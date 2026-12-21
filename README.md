@@ -61,7 +61,9 @@ Each application carries a `.nyx/` directory in its own repository. `app.toml` d
 - `[secrets]`: the names of the secrets it needs. Values are stored encrypted on the Nyx host and never committed;
 - `[data]`: whether code or business data may leave the host. The default is no, and the guard refuses an outside engine accordingly.
 
-A job makes one of three kinds of thing, and the guard treats each kind identically for every job: items, reports and drafts stay inside Nyx; issues and pull requests are proposals; a declared output is an effect and always requires approval. A source or output Nyx has no connector for is supplied by the application in `.nyx/connectors/`. Nyx reads `.nyx/` only from the default branch.
+A job makes one of three kinds of thing, and the guard treats each kind identically for every job: items, reports and drafts stay inside Nyx; issues and pull requests are proposals; a declared output is an effect and always requires approval. A source or output Nyx has no connector for is supplied by the application in `.nyx/connectors/`.
+
+Marketing through social media is a set of such jobs: plan, write, publish, listen, measure. Each account is one output with a daily limit, and every post and reply requires approval of its exact text. Nyx reads `.nyx/` only from the default branch.
 
 A public repository exposes `.nyx/` to everyone: it must not contain secrets or customer text.
 
