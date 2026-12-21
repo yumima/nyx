@@ -1,8 +1,8 @@
 # Nyx
 
-Nyx is a control framework for AI agents that run a software application and the business operations around it: testing, maintenance, customer feedback and support, content, and reporting. Nyx schedules the work, checks every write against a guard implemented in code, records every action in an append-only ledger, and delivers results as proposals: pull requests, issues, replies and drafts. It never merges, approves or releases. The application's own authority does.
+Nyx is a control framework for AI agents that run a software application and the business operations around it: testing, maintenance, customer feedback and support, social media and marketing, content, and reporting. Nyx defines no fixed set of jobs: an application declares the jobs it needs, the sources they read and the outputs they produce. Nyx schedules the work, checks every write against a guard implemented in code, records every action in an append-only ledger, and delivers results as proposals: pull requests, issues, replies and drafts. It never merges, approves or releases. The application's own authority does.
 
-The agents are pluggable engines, selected per job: a local model, a local coding agent, or a cloud coding agent. Every engine runs under the same guard and the same ledger.
+Nyx runs on the owner's own computer, and application and business data stay there. The agents are pluggable engines, selected per job: a local model, a local coding agent, or, by the owner's explicit choice, a cloud coding agent. Every engine runs under the same guard and the same ledger.
 
 ## Architecture
 
@@ -38,9 +38,8 @@ Set per job. Each mode includes the permissions of the one before it.
 | Mode | Permitted |
 |---|---|
 | `shadow` | run and store the result locally |
-| `draft` | create proposals: queue items, pull requests, drafts |
-| `approve` | send a reply or post, after approval |
-| `auto` | act without approval, only for internal, reversible actions |
+| `draft` | create proposals: queue items, issues, pull requests, drafts |
+| `approve` | carry out effects (a reply, a post, any declared output), each after approval by a person |
 
 ### Roles
 
@@ -52,7 +51,17 @@ Set per job. Each mode includes the permissions of the one before it.
 
 ## Plug-in
 
-Each application carries a `.nyx/` directory in its own repository. `app.toml` defines its test commands, feedback source, authority, protected paths, jobs, permitted engines and the names of its secrets. Nyx reads `.nyx/` only from the default branch. Secret values are stored encrypted on the Nyx host and never committed.
+Each application carries a `.nyx/` directory in its own repository. `app.toml` declares:
+
+- `[authority]`: the people who approve, and the accounts that review and merge;
+- `[sources.<name>]`: what jobs read, each through a connector;
+- `[outputs.<name>]`: effects outside Nyx, such as a reply or a post, each through a connector;
+- `[jobs.<name>]`: what a job reads, what it makes, its mode and its schedule;
+- `[tests]`, `[build]`, `[monitor]`, `[paths]`: test commands, live URLs, protected paths;
+- `[secrets]`: the names of the secrets it needs. Values are stored encrypted on the Nyx host and never committed;
+- `[data]`: whether code or customer text may leave the host. The default is no.
+
+A job makes one of three kinds of thing, and the guard treats each kind identically for every job: items, reports and drafts stay inside Nyx; issues and pull requests are proposals; a declared output is an effect and always requires approval. A source or output Nyx has no connector for is supplied by the application in `.nyx/connectors/`. Nyx reads `.nyx/` only from the default branch.
 
 A public repository exposes `.nyx/` to everyone: it must not contain secrets or customer text.
 

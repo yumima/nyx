@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""State: an action happens once, a saved step isn't run again, one lock, and demotions only tighten."""
+import pathlib, sys, tempfile, time, unittest
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import state
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(); self.folder = pathlib.Path(self.dir.name)
+        self.s = state.State(self.folder / "state.db"); self.calls = []
+    def tearDown(self): self.s.db.close(); self.dir.cleanup()
+    def do(self):
+        self.calls.append(1); return {"url": "pr/1"}
+    def crash(self): raise RuntimeError("power cut")
+
+
+class Once(Base):
+    def test_the_same_action_sent_twice_happens_once(self):
+        for _ in range(2):
+            self.assertEqual(self.s.once("a1", "app", "fix", "pull-request", self.do), {"url": "pr/1"})
+        self.assertEqual(len(self.calls), 1)
+    def test_it_survives_a_restart(self):
+        self.s.once("a1", "app", "fix", "pull-request", self.do)
+        again = state.State(self.folder / "state.db")
+        self.assertEqual(again.once("a1", "app", "fix", "pull-request", self.do), {"url": "pr/1"}); again.db.close()
+        self.assertEqual(len(self.calls), 1)
+    def test_after_a_crash_halfway_it_is_unknown_and_never_repeated(self):
+        with self.assertRaises(RuntimeError): self.s.once("a1", "app", "fix", "reply", self.crash)
+        with self.assertRaises(state.Unknown): self.s.once("a1", "app", "fix", "reply", self.do)
+        self.assertEqual(self.calls, []); self.assertEqual(self.s.unknown(), ["a1"])
+    def test_after_a_crash_it_looks_outside_first(self):
+        with self.assertRaises(RuntimeError): self.s.once("a1", "app", "fix", "reply", self.crash)
+        self.assertEqual(self.s.once("a1", "app", "fix", "reply", self.do, find=lambda id: {"url": "found"}), {"url": "found"})
+        self.assertEqual(self.calls, []); self.assertEqual(self.s.unknown(), [])
+    def test_after_a_crash_it_acts_when_nothing_is_found_outside(self):
+        with self.assertRaises(RuntimeError): self.s.once("a1", "app", "fix", "reply", self.crash)
+        self.assertEqual(self.s.once("a1", "app", "fix", "reply", self.do, find=lambda id: None), {"url": "pr/1"})
+        self.assertEqual(len(self.calls), 1)
+    def test_an_id_comes_from_the_inputs(self):
+        one = state.action_id("app", "fix", "reply", {"to": 7, "text": "x"})
+        self.assertEqual(one, state.action_id("app", "fix", "reply", {"text": "x", "to": 7}))
+        self.assertNotEqual(one, state.action_id("app", "fix", "reply", {"to": 8, "text": "x"}))
+        self.assertNotEqual(one, state.action_id("other", "fix", "reply", {"to": 7, "text": "x"}))
+    def test_finished_actions_are_counted_for_the_limits(self):
+        start = time.time()
+        self.s.once("a1", "app", "fix", "pull-request", self.do); self.s.once("a2", "other", "fix", "pull-request", self.do)
+        with self.assertRaises(RuntimeError): self.s.once("a3", "app", "fix", "pull-request", self.crash)
+        self.assertEqual(self.s.done_since("pull-request", start), 2)
+        self.assertEqual(self.s.done_since("pull-request", start, "app"), 1)
+        self.assertEqual(self.s.done_since("pull-request", time.time() + 60), 0)
+
+
+class Steps(Base):
+    def test_a_saved_step_is_not_run_again(self):
+        for _ in range(2): self.assertEqual(self.s.step("run1", "sorted", self.do), {"url": "pr/1"})
+        self.assertEqual(len(self.calls), 1)
+    def test_a_failed_step_is_not_saved(self):
+        with self.assertRaises(RuntimeError): self.s.step("run1", "sorted", self.crash)
+        self.assertEqual(self.s.step("run1", "sorted", self.do), {"url": "pr/1"})
+    def test_runs_are_apart(self):
+        self.s.step("run1", "sorted", self.do); self.s.step("run2", "sorted", self.do)
+        self.assertEqual(len(self.calls), 2)
+
+
+class Lock(Base):
+    def test_a_second_holder_is_refused(self):
+        with state.lock(self.folder):
+            with self.assertRaises(state.Busy):
+                with state.lock(self.folder): self.fail("two cycles ran at once")
+    def test_it_is_free_again_afterwards(self):
+        with state.lock(self.folder): pass
+        with state.lock(self.folder): pass
+
+
+class Demotions(Base):
+    def test_a_demotion_is_what_the_guard_reads(self):
+        self.s.demote("app", "fix", "draft", "a reply was undone")
+        self.assertEqual(self.s.demoted("app"), {"fix": "draft"}); self.assertEqual(self.s.demoted("other"), {})
+    def test_a_demotion_only_tightens(self):
+        self.s.demote("app", "fix", "shadow", "harm"); self.s.demote("app", "fix", "approve", "later")
+        self.assertEqual(self.s.demoted("app"), {"fix": "shadow"})
+        self.s.demote("app", "fix", "shadow", "again")
+    def test_an_unknown_mode_is_refused(self):
+        with self.assertRaises(ValueError): self.s.demote("app", "fix", "boss", "x")
+    def test_only_a_restore_lifts_it(self):
+        self.s.demote("app", "fix", "shadow", "harm"); self.s.restore("app", "fix")
+        self.assertEqual(self.s.demoted("app"), {})
+
+
+if __name__ == "__main__":
+    unittest.main()
