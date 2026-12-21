@@ -38,7 +38,17 @@ OPTIONAL = {"build": {"serve", "ready_url"}}
 
 # The engine's own rules. No app can set them, so an app's config can never loosen them.
 FIXED = ("no job can merge or release", "no agent changes .nyx/, and Nyx reads it only from the main branch", "the rule of two", "the reader has no tools", "agent code runs only in the sealed container",
-         "limits: 3 open PRs, 5 jobs a day, 45 minutes and 2 tries a job")
+         "limits: 2 open PRs per application, 5 coding tasks a day, 45 minutes and 2 tries a task")
+
+
+def risks(job, config):
+    """Which of U, P and C a job holds (the rule of two). Unknown sources and actions count as all three."""
+    if any(x not in READS for x in job["reads"]) or any(x not in WRITES for x in job["writes"]):
+        return {"U", "P", "C"}
+    traits = set("".join(READS[x] for x in job["reads"]) + "".join(WRITES[x] for x in job["writes"]))
+    if ("code" in job["reads"] and config["visibility"] == "private") or ("feedback" in job["reads"] and config["feedback"]["has_personal_data"]):
+        traits.add("P")
+    return traits
 
 
 def job_problems(job, config):
@@ -52,9 +62,7 @@ def job_problems(job, config):
         found.append(f"mode must be one of {sorted(MODES)}")
     if found:
         return found
-    traits = set("".join(READS[x] for x in job["reads"]) + "".join(WRITES[x] for x in job["writes"]))
-    if ("code" in job["reads"] and config["visibility"] == "private") or ("feedback" in job["reads"] and config["feedback"]["has_personal_data"]):
-        traits.add("P")
+    traits = risks(job, config)
     if job["mode"] == "auto" and traits == {"U", "P", "C"}:
         found.append("reads strangers' text, touches private data and changes things: a person must approve it (mode can't be auto)")
     if job["mode"] == "shadow" and "C" in traits:

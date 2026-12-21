@@ -2,7 +2,7 @@
 
 Nyx is an independent, open-source (AGPL 3.0) agent platform. It manages other applications; each one carries its own plug-in, a `.nyx/` folder in its own repository. Read `docs/DESIGN.md` before changing anything, and `docs/ROADMAP.md` for what comes next.
 
-**State:** the configuration, its safety check and the feedback test exist. No agent runs yet. **Next: roadmap step 1, the core.**
+**State:** the configuration, its safety check, the feedback test, and the guard with its stop (`guard.py`) exist. No agent runs yet. **Next: roadmap step 1, the core: state and action ids.**
 
 ## Commands
 

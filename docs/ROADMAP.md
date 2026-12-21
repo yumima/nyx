@@ -13,4 +13,4 @@
 | ☐ 6 | **Improvement loop** with hidden and impossible cases, under a separate grader | two of Nyx's own proposals passed the hidden cases and held for a month |
 | ☐ 7 | **One outside small business** | they'd miss it if it stopped |
 
-Step 1 is large. Build it in this order, each part with its refusing test: guard and stop → state and ids → ledger → keys and tokens → `.nyx/` from main → heartbeat.
+Step 1 is large. Build it in this order, each part with its refusing test: guard and stop (done: `guard.py`, `tests/test_guard.py`) → state and ids → ledger → keys and tokens → `.nyx/` from main → heartbeat.
