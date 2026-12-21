@@ -2,7 +2,7 @@
 
 Agents that examine, run and improve a business's operations while its owner sleeps, inside limits the owner sets.
 
-You tell Nyx about an application or business in one file, `apps/<name>/app.toml`: how to test it, where its feedback comes from, what is off limits, and which jobs to run. Each job says what it may read, what it may write, and how much it may do alone.
+You tell Nyx about an application or business in one file in its own repository, `.nyx/app.toml`: how to test it, where its feedback comes from, what is off limits, and which jobs to run. Each job says what it may read, what it may write, and how much it may do alone.
 
 | Mode | The job may |
 |---|---|
@@ -13,12 +13,12 @@ You tell Nyx about an application or business in one file, `apps/<name>/app.toml
 
 ```sh
 python3 -m unittest discover tests
-python3 evals/triage.py template        # can a local model sort feedback? (needs hearth)
-cp -r examples/template apps/my-app     # add an application, then fill in its app.toml
-python3 nyx.py check                    # is every application's config usable and safe?
+python3 evals/triage.py examples/template      # can a local model sort feedback? (needs hearth)
+cp -r examples/template/.nyx ~/code/my-app/    # add an application, then fill in its app.toml
+python3 nyx.py check ~/code/my-app             # is it usable and safe?
 ```
 
-Python 3.11 or later, nothing to install. `apps/` is ignored by git, because it describes your own business: keep it in a private repository.
+Python 3.11 or later, nothing to install. List your applications in `~/.config/nyx/apps`, one path per line, and `check` with no path covers them all. **In a public repository, everyone can read `.nyx/`**: never put a key or a customer's words in it.
 
 **What exists:** the configuration, its safety check, and the feedback test. **No agent runs yet.**
 

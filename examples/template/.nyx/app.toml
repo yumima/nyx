@@ -1,8 +1,9 @@
-# Copy this folder to apps/<name>/, fill it in, then run: python3 nyx.py check
+# Copy this .nyx folder into your application's repository, fill it in, then run from Nyx:
+#   python3 nyx.py check /path/to/your/app
+# Never put a key, a customer's words or anything secret here. In a public repository, everyone can read it.
 name = "template"
 repo = "owner/name"
 visibility = "private"                 # private | public
-path = "~/path/to/checkout"
 about = "one phrase saying what the app is"
 
 [feedback]

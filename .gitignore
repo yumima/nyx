@@ -2,5 +2,3 @@ __pycache__/
 *.pyc
 .env
 /state/
-# The owner's applications: a folder or a link to a private repository. No trailing slash, so a link is ignored too.
-/apps
