@@ -53,8 +53,30 @@ class Ledger(unittest.TestCase):
         for field in ("ts", "prev"):
             with self.assertRaises(ValueError): ledger.append(self.path, {"app": "shop", field: "0"})
     def test_long_lines_still_chain(self):
-        ledger.append(self.path, {"app": "shop", "ref": "x" * 200000}); ledger.append(self.path, {"app": "shop"})
+        ledger.append(self.path, {f"ref{n}": "x" * 200 for n in range(1000)}); ledger.append(self.path, {"app": "shop"})
         self.assertEqual(ledger.verify(self.path), [])
+    def test_an_entry_holds_references_not_texts(self):
+        for entry in ({"note": "x" * 201}, {"inputs": {"text": "hello"}}, {"paths": ["a", "b"]}):
+            with self.assertRaises(ValueError): ledger.append(self.path, entry)
+        self.assertEqual(len(self.lines()), 4)
+    def test_more_keys_and_addresses_are_recognised(self):
+        for text in ("ceo" + "@example.company", "x" + "@example.com.evil.org", "u" + "@почта.рф", "xox" + "b-123456789012-abcdef", "eyJ" + "a" * 12 + "." + "b" * 12 + ".c"):
+            with self.assertRaises(ValueError, msg=text): ledger.append(self.path, {"note": text})
+        ledger.append(self.path, {"note": "sam" + "@example.com"})   # the one address that is nobody's
+    def test_a_ledger_rewritten_and_chained_again_is_detected(self):
+        """Change line 2, then recompute every later prev: the chain holds, but the heads reported outside are gone."""
+        import hashlib
+        lines = self.lines(); lines[1] = lines[1].replace(b'"n": 1', b'"n": 9')
+        for n in range(2, len(lines)):
+            entry = json.loads(lines[n]); entry["prev"] = hashlib.sha256(lines[n - 1]).hexdigest()
+            lines[n] = json.dumps(entry, sort_keys=True, ensure_ascii=False).encode()
+        self.write(lines)
+        self.assertEqual(ledger.verify(self.path), [])
+        self.assertEqual(ledger.verify(self.path, ledger.head(self.path)), [])   # its own new head proves nothing
+        self.assertIn("no longer in the ledger", " ".join(ledger.verify(self.path, self.heads)))
+        self.assertIn("no longer in the ledger", " ".join(ledger.verify(self.path, self.heads[2])))
+    def test_every_reported_head_is_still_there_in_an_untouched_ledger(self):
+        self.assertEqual(ledger.verify(self.path, self.heads), [])
 
 
 if __name__ == "__main__":

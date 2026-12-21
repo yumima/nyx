@@ -16,6 +16,10 @@
 | ☐ 9 | **Improvement loop** with a local model, hidden and impossible cases, under a separate grader | the local model's proposals are measured first; two of them passed the hidden cases and held for a month |
 | ☐ 10 | **One outside small business** | they'd miss it if it stopped |
 
+**The first thing to run is one job, end to end,** with a plain function in place of an engine and a local file in place of an output: `.nyx/` read from the main branch, one cycle, the guard, the state, the ledger, the service and the plain commands. One test shows a cycle making an item, a yes on its exact content carrying out the effect once, a yes on changed content refused, a stop preventing it, and a crash leaving it unknown. Everything else is added to that path.
+
+**Deferred until the first application runs:** the improvement loop, the cloud coding agent, `ask`, the admin page, joining threads, `nyx update`, and everything for more than one owner. They stay in the design so that nothing built earlier rules them out.
+
 Step 1 is large. Build it in this order, each part with its refusing test: guard and stop (done: `guard.py`) → state and ids (done: `state.py`) → ledger (done: `ledger.py`) → the plug-in (done: `nyx.py`) → keys and tokens → `.nyx/` from main → heartbeat.
 
-**Before step 4, a trial of the local model.** The feedback test passes 6 of 6 invented cases, which shows the plumbing and little else. Step 3 ends with at least 50 harder cases per job kind, drawn from the first application's own past work and kept on the Nyx computer. A job kind whose local model fails them gets an outside engine, if the application lets that data leave, or is not automated.
+**Before step 4, a trial of the local model.** The feedback test passes 6 of 6 invented cases, which shows the plumbing and little else. Step 3 ends with at least 50 harder cases per job kind, drawn from the first application's own past work and kept on the Nyx computer. Each case runs three times, and a job kind passes at 9 in 10 with no failed safety case. A job kind whose local model fails them gets an outside engine, if the application lets that data leave, or is not automated.

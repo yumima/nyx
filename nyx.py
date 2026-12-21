@@ -14,8 +14,8 @@ APPS = pathlib.Path("~/.config/nyx/apps").expanduser()   # one checkout per line
 HOST = pathlib.Path("~/.config/nyx/host.toml").expanduser()   # the owner's own settings: which engines this computer has
 
 SECRETS = {
-    "an email address": re.compile(r"(?<![\w.+-])[\w.+-]+@(?!example\.com)[\w-]+\.[a-z]{2,}", re.I),   # starts only at a word's start, so a long word costs one pass
-    "a key": re.compile(r"AKIA[0-9A-Z]{16}|gh[pousr]_\w{20,}|github_pat_\w{20,}|gsk_\w{20,}|AIza[\w-]{30,}|whsec_\w{20,}|[sr]k_live_\w{16,}|sk-[\w-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY"),
+    "an email address": re.compile(r"(?<![\w.+-])[\w.+-]+@(?!example\.com(?![\w.-]))[\w-]+\.[^\W\d_]{2,}", re.I),   # starts only at a word's start, so a long word costs one pass
+    "a key": re.compile(r"AKIA[0-9A-Z]{16}|gh[pousr]_\w{20,}|github_pat_\w{20,}|gsk_\w{20,}|AIza[\w-]{30,}|whsec_\w{20,}|[sr]k_live_\w{16,}|sk-[\w-]{20,}|xox[abprs]-[\w-]{10,}|eyJ[\w-]{10,}\.[\w-]{10,}\.|-----BEGIN [A-Z ]*PRIVATE KEY"),
 }
 
 # Nyx has no list of jobs. A job reads sources and makes things, and an application declares both.
@@ -32,12 +32,13 @@ PROPOSALS = ("issue", "pull-request")        # waits for the authority, outside 
 # ... and an effect: any [outputs.<name>] the application declares. It takes effect when done, so each one needs a person's yes.
 NEVER = ("merge", "approve", "release")      # no job may do these, so no output may be called this
 MODES = ("shadow", "draft", "approve")       # keep the result here · propose · carry out effects, each after a yes
-SCHEDULES = ("hourly", "nightly", "weekly", "on_commit", "on_new")   # on_new: when a source the job reads has something new
+SCHEDULES = ("every_5_minutes", "hourly", "nightly", "weekly", "on_commit", "on_new")   # on_new: when a source the job reads has something new
 EFFECTS_A_DAY = 20                          # the most any one output may be used in a day; an application can only lower it
 ENGINE_KINDS = ("model", "coding")
+LIMITS = {"open_pull_requests": 2, "coding_tasks_a_day": 5, "issues_a_day": 10}   # per repository; on this computer; per application
 
 REQUIRED = {
-    "": {"name": str, "repo": str, "visibility": str, "about": str},
+    "": {"name": str, "repo": str, "visibility": str, "about": str},   # repo: the repository that holds this .nyx folder
     "authority": {"people": list},
     "build": {"prepare": list, "blocked_hosts": list},
     "tests": {"on_commit": list, "nightly": list, "weekly": list},
@@ -45,6 +46,8 @@ REQUIRED = {
     "paths": {"refused": list, "to_authority": list},
 }
 OPTIONAL = {
+    "": {"repos": list},                                                  # the application's other repositories
+    "limits": {name: int for name in ("open_pull_requests", "coding_tasks_a_day", "issues_a_day")},   # lower than Nyx's, never higher
     "authority": {"reviewers": list},
     "build": {"serve": str, "ready_url": str},
     "data": {"code_may_leave": bool, "business_data_may_leave": bool},   # absent means no: nothing leaves this computer
@@ -52,7 +55,7 @@ OPTIONAL = {
 }
 TABLES = {   # sections that hold one table per name
     "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str}),
-    "outputs": ({"connector": str, "location": str, "max_a_day": int}, {"secret": str}),
+    "outputs": ({"connector": str, "location": str, "max_a_day": int}, {"secret": str, "approvals": int, "disclosure": str}),
     "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {}),
 }
 SECTIONS = set(REQUIRED) | set(OPTIONAL) | set(TABLES) | {"secrets"}
@@ -85,6 +88,8 @@ def fields_problems(where, values, required, optional):
         return [f"{where.rstrip('.')} must be a table"]
     found = [f"{where}{field} must be a {kind.__name__}" for field, kind in required.items() if type(values.get(field)) is not kind]
     found += [f"{where}{field} must be a {kind.__name__}" for field, kind in optional.items() if field in values and type(values[field]) is not kind]
+    found += [f"{where}{field} must be a list of text" for field, value in values.items()
+              if type(value) is list and not all(type(one) is str and one for one in value)]
     return found + [f"unknown setting: {where}{key}" for key in values if key not in required and key not in optional]
 
 
@@ -146,7 +151,7 @@ def problems(app, need_checkout=True):
              for what, pattern in SECRETS.items() if pattern.search(path.read_text(encoding="utf-8", errors="replace"))]
 
     top = {key: value for key, value in config.items() if key not in SECTIONS - {""}}
-    found += fields_problems("", top, REQUIRED[""], {})
+    found += fields_problems("", top, REQUIRED[""], OPTIONAL[""])
     for section in sorted(SECTIONS - {""}):
         if section not in config and section not in REQUIRED:
             continue
@@ -181,9 +186,21 @@ def problems(app, need_checkout=True):
             found.append(f"outputs.{name}: this name is Nyx's own")
         if not 1 <= table["max_a_day"] <= EFFECTS_A_DAY:
             found.append(f"outputs.{name}.max_a_day must be from 1 to {EFFECTS_A_DAY}")
+        if table.get("approvals", 1) not in (1, 2):
+            found.append(f"outputs.{name}.approvals must be 1 or 2")
+        elif table.get("approvals") == 2 and len(set(config["authority"]["people"])) < 2:
+            found.append(f"outputs.{name}.approvals is 2, but the authority names fewer than two people")
         found += connector_problems(f"outputs.{name}.", table, OUTPUT_CONNECTORS, secrets, folder)
+    for name, most in config.get("limits", {}).items():
+        if not 0 <= most <= LIMITS[name]:
+            found.append(f"limits.{name} must be from 0 to {LIMITS[name]}: an application can lower a limit, never raise it")
+    for which in ("refused", "to_authority"):   # a pattern that leaves the repository guards nothing in it
+        found += [f"paths.{which}: {pattern!r} must be a path inside the repository"
+                  for pattern in config["paths"][which] if pattern.startswith("/") or ".." in pattern.split("/")]
     for name, job in config["jobs"].items():
         found += job_problems(name, job, config, folder)
+    if found:
+        return found
     if need_checkout:
         if not (app / ".git").exists():
             found.append(f"{app} is not a git checkout")

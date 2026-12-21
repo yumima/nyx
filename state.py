@@ -25,13 +25,16 @@ SCHEMA = """
 create table if not exists steps (run text, name text, result text not null, at real not null, primary key (run, name));
 create table if not exists actions (id text primary key, app text not null, job text not null, kind text not null,
     status text not null check (status in ('intended', 'done')), result text, at real not null);
-create table if not exists approvals (id text, content text, who text not null, at real not null, primary key (id, content));
+create table if not exists approvals (id text, content text, who text, at real not null, primary key (id, content, who));
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 """
 
 
 class Busy(Exception):
     """Another cycle holds the lock."""
+
+
+ABSENT = object()   # what `find` returns when it looked and the action certainly did not happen
 
 
 class Unknown(Exception):
@@ -71,7 +74,10 @@ class State:
         self.db.executescript(SCHEMA)
 
     def step(self, run, name, work):
-        """The saved result of this step, or the result of doing it now. The result must be JSON."""
+        """The saved result of this step, or the result of doing it now. The result must be JSON.
+
+        A result may hold a customer's words, so steps are kept only as long as a run may still resume: see forget.
+        """
         row = self.db.execute("select result from steps where run = ? and name = ?", (run, name)).fetchone()
         if row:
             return json.loads(row[0])
@@ -80,7 +86,12 @@ class State:
         return result
 
     def once(self, id, app, job, kind, do, find=None):
-        """Do an action at most once. `find(id)` looks outside for an earlier result and returns it, or None."""
+        """Do an action at most once.
+
+        After a crash, `find(id)` looks outside. It returns the earlier result, or ABSENT when it is certain
+        there is none. Anything else, None included, means it can't tell (a search index that lags, a
+        timeout), and the action stays unknown.
+        """
         row = self.db.execute("select status, result from actions where id = ?", (id,)).fetchone()
         if row and row[0] == "done":
             return json.loads(row[1])
@@ -89,6 +100,8 @@ class State:
                 raise Unknown(f"action {id} was started, and there is no way to look whether it happened")
             result = find(id)
             if result is None:
+                raise Unknown(f"action {id} was started, and looking outside couldn't tell whether it happened")
+            if result is ABSENT:
                 result = do()
         else:
             self.db.execute("insert into actions values (?, ?, ?, ?, 'intended', null, ?)", (id, app, job, kind, time.time()))
@@ -112,9 +125,12 @@ class State:
         self.db.execute("insert or replace into approvals values (?, ?, ?, ?)", (id, digest(content), who, time.time()))
 
     def approved_by(self, id, content):
-        """Who said yes to this action with this content; None when nobody did, or when the content changed since."""
-        row = self.db.execute("select who from approvals where id = ? and content = ?", (id, digest(content))).fetchone()
-        return row[0] if row else None
+        """Everyone who said yes to this action with this content; nobody when the content changed since."""
+        return [row[0] for row in self.db.execute("select who from approvals where id = ? and content = ? order by who", (id, digest(content)))]
+
+    def forget(self, before):
+        """Delete saved steps older than a time, and with them any customer's words they hold. Returns how many."""
+        return self.db.execute("delete from steps where at < ?", (before,)).rowcount
 
     def demote(self, app, job, mode, reason):
         """Take freedom away from a job on this computer. It only ever tightens: a looser mode changes nothing."""

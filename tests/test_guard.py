@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Every rule of the guard, shown refusing."""
-import pathlib, sys, tempfile, unittest
+import pathlib, subprocess, sys, tempfile, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import guard
 
@@ -10,7 +10,7 @@ STRANGERS = ("feedback", "code")
 
 def config(mode="draft", reads=("code",), makes=EVERYTHING, visibility="public", people=("the-owner",)):
     return {
-        "visibility": visibility, "authority": {"people": list(people)},
+        "repo": "owner/name", "visibility": visibility, "authority": {"people": list(people)},
         "sources": {"feedback": {"connector": "github-issues", "location": "owner/name"}},
         "outputs": {"social": {"connector": "./connectors/social.py", "location": "the account", "max_a_day": 3}},
         "paths": {"refused": ["infra/**"], "to_authority": ["**/migrations/**"]},
@@ -18,7 +18,8 @@ def config(mode="draft", reads=("code",), makes=EVERYTHING, visibility="public",
     }
 
 
-CALM = {"stop": None, "open_pull_requests": 0, "coding_tasks_a_day": 0, "demoted": {}, "effects_today": {"social": 0}, "spent_this_month": {"cloud": 0}}
+CALM = {"stop": None, "open_pull_requests": 0, "coding_tasks_a_day": 0, "issues_a_day": 0, "demoted": {}, "approved_by": [], "marks": [],
+        "effects_today": {"social": 0}, "spent_this_month": {"cloud": 0}}
 HOST = {"engines": {"local": {"kind": "model", "runs": "local"}, "cloud": {"kind": "coding", "runs": "outside", "monthly_cap": 20}}}
 
 
@@ -27,11 +28,65 @@ def pr(**changes):
 
 
 class Guard(unittest.TestCase):
+    def decide(self, action, cfg=None, **situation):
+        """approved_by in a test's action stands for this computer's record of who said yes; the guard never reads it from the action."""
+        who = action.get("approved_by")
+        action = {k: v for k, v in action.items() if k != "approved_by"}
+        return guard.decide(action, cfg or config(), {**CALM, "approved_by": [who] if who else [], **situation})
     def refused(self, action, cfg=None, **situation):
-        decision = guard.decide(action, cfg or config(), {**CALM, **situation})
+        decision = self.decide(action, cfg, **situation)
         self.assertFalse(decision.allowed, decision.reason)
         return decision.reason
-    def allowed(self, action, cfg=None): return guard.decide(action, cfg or config(), CALM).allowed
+    def allowed(self, action, cfg=None, **situation): return self.decide(action, cfg, **situation).allowed
+
+    def test_a_yes_written_into_the_action_counts_for_nothing(self):
+        cfg = config(mode="approve")
+        self.assertIn("waits for a yes", guard.decide(pr(kind="social", approved_by="the-owner"), cfg, CALM).reason)
+    def test_an_output_can_need_two_people(self):
+        cfg = config(mode="approve", people=("the-owner", "a-partner")); cfg["outputs"]["social"]["approvals"] = 2
+        self.assertIn("two people", self.refused(pr(kind="social", approved_by="the-owner"), cfg))
+        self.assertIn("two people", self.refused(pr(kind="social"), cfg, approved_by=["the-owner", "the-owner", "a-stranger"]))
+        self.assertTrue(self.allowed(pr(kind="social"), cfg, approved_by=["the-owner", "a-partner"]))
+        cfg["outputs"]["social"]["approvals"] = 0
+        self.assertIn("unreadable", self.refused(pr(kind="social", approved_by="the-owner"), cfg))
+    def test_an_item_keeps_the_marks_of_what_it_was_made_from(self):
+        """A coder reads only code, but the item it fixes began as a stranger's text."""
+        for marks in (["U"], ["U", "P"], None, "U", ["X"]):
+            self.assertIn("strangers' text", self.refused(pr(), marks=marks), marks)
+        self.assertTrue(self.allowed(pr(), marks=["P"]))
+        self.assertTrue(self.allowed(pr(approved_by="the-owner"), marks=["U"]))
+    def test_issues_have_a_daily_limit(self):
+        self.assertIn("issues a day: 10 of 10", self.refused(pr(kind="issue"), issues_a_day=10))
+        self.assertIn("is unknown", self.refused(pr(kind="issue"), issues_a_day=None))
+    def test_an_application_can_lower_a_limit_never_raise_it(self):
+        cfg = config(); cfg["limits"] = {"open_pull_requests": 1}
+        self.assertIn("open pull requests: 1 of 1", self.refused(pr(), cfg, open_pull_requests=1))
+        cfg["limits"] = {"open_pull_requests": 50}
+        self.assertIn("open pull requests: 2 of 2", self.refused(pr(), cfg, open_pull_requests=2))
+        cfg["limits"] = {"open_pull_requests": "many"}
+        self.assertIn("unreadable", self.refused(pr(), cfg))
+    def test_an_unknown_record_of_demotions_is_refused(self):
+        self.assertIn("unreadable", guard.decide(pr(), config(), {k: v for k, v in CALM.items() if k != "demoted"}).reason)
+    def test_a_pull_request_goes_only_to_the_applications_repositories(self):
+        self.assertIn("not one of", self.refused(pr(repo="someone/else")))
+        cfg = config(); cfg["repos"] = ["owner/mobile"]
+        self.assertTrue(self.allowed(pr(repo="owner/mobile"), cfg))
+    def test_what_checks_the_next_change_is_guarded(self):
+        for path in ("CODEOWNERS", "docs/CODEOWNERS", "AGENTS.md", "web/CLAUDE.md", ".claude/settings.json", ".husky/pre-commit",
+                     ".circleci/config.yml", "Jenkinsfile", "ios/bitrise.yml", ".nyx", ".github", ".pre-commit-config.yaml"):
+            self.assertIn("guarded paths", self.refused(pr(paths=[path])), path)
+    def test_a_changed_build_goes_to_the_authority(self):
+        for path in ("Makefile", "conftest.py", "web/jest.config.js", "pytest.ini", "Dockerfile", "ios/fastlane/Fastfile", "ios/Podfile", "app/pubspec.yaml"):
+            decision = guard.decide(pr(paths=[path]), config(), CALM)
+            self.assertTrue(decision.allowed and decision.to_authority, path)
+    def test_a_renamed_file_shows_under_both_names(self):
+        with tempfile.TemporaryDirectory() as d:
+            def git(*args): subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True)
+            git("init", "-q", "-b", "main"); (pathlib.Path(d) / ".github").mkdir(); (pathlib.Path(d) / ".github/ci.yml").write_text("on: push\n" * 20)
+            git("add", "-A"); git("commit", "-qm", "one"); git("checkout", "-qb", "nyx/x"); git("mv", ".github/ci.yml", "old.yml"); git("commit", "-qm", "two")
+            paths = guard.changed_paths(d, "main", "nyx/x")
+            self.assertEqual(sorted(paths), [".github/ci.yml", "old.yml"])
+            self.assertIn("guarded paths", self.refused(pr(paths=paths)))
 
     def test_a_plain_pull_request_is_allowed(self):
         self.assertEqual(guard.decide(pr(), config(), CALM), guard.Decision(True, "allowed"))
@@ -102,7 +157,7 @@ class Guard(unittest.TestCase):
     def test_an_unreadable_demotion_is_refused(self): self.assertIn("unknown mode", self.refused(pr(), demoted={"fix": "boss"}))
 
     def test_only_nyx_branches(self):
-        for branch in ("main", "", "feature/nyx/x"):
+        for branch in ("main", "", "feature/nyx/x", "nyx/x:refs/heads/main", "nyx/../main", "nyx/", "nyx/X y", None):
             self.assertIn("nyx/*", self.refused(pr(branch=branch)))
     def test_a_pull_request_that_changes_nyx_has_no_effect(self):
         for path in (".nyx/app.toml", "./.nyx/cases/x.toml", "src/../.nyx/app.toml", ".NYX/app.toml"):
@@ -132,6 +187,14 @@ class Guard(unittest.TestCase):
 
 
 class Engine(unittest.TestCase):
+    def test_an_item_made_from_business_data_stays_here(self):
+        for marks in (["U"], ["P"], None):
+            self.assertIn("carries business data", self.refused("cloud", visibility="public", marks=marks), marks)
+        self.assertTrue(self.decide("cloud", visibility="public", data={"business_data_may_leave": True}, marks=["U"]).allowed)
+    def test_a_cost_that_is_not_a_real_amount_is_unknown(self):
+        for spent in (float("nan"), float("inf"), -1e9):
+            self.assertIn("is unknown", self.refused("cloud", visibility="public", spent_this_month={"cloud": spent}), spent)
+
     def decide(self, name, reads=("code",), visibility="private", data=None, allow=None, host=HOST, **situation):
         cfg = config(reads=reads, visibility=visibility)
         if data is not None: cfg["data"] = data

@@ -35,8 +35,12 @@ class Once(Base):
         self.assertEqual(self.calls, []); self.assertEqual(self.s.unknown(), [])
     def test_after_a_crash_it_acts_when_nothing_is_found_outside(self):
         with self.assertRaises(RuntimeError): self.s.once("a1", "app", "fix", "reply", self.crash)
-        self.assertEqual(self.s.once("a1", "app", "fix", "reply", self.do, find=lambda id: None), {"url": "pr/1"})
+        self.assertEqual(self.s.once("a1", "app", "fix", "reply", self.do, find=lambda id: state.ABSENT), {"url": "pr/1"})
         self.assertEqual(len(self.calls), 1)
+    def test_after_a_crash_a_look_that_cant_tell_leaves_it_unknown(self):
+        with self.assertRaises(RuntimeError): self.s.once("a1", "app", "fix", "reply", self.crash)
+        with self.assertRaises(state.Unknown): self.s.once("a1", "app", "fix", "reply", self.do, find=lambda id: None)
+        self.assertEqual(self.calls, [])
     def test_an_id_comes_from_the_inputs(self):
         one = state.action_id("app", "fix", "reply", {"to": 7, "text": "x"})
         self.assertEqual(one, state.action_id("app", "fix", "reply", {"text": "x", "to": 7}))
@@ -95,12 +99,19 @@ class Approvals(unittest.TestCase):
 
     def test_a_yes_belongs_to_the_content_the_person_saw(self):
         self.state.approve("a1", {"text": "hello", "to": "the account"}, "the-owner")
-        self.assertEqual(self.state.approved_by("a1", {"to": "the account", "text": "hello"}), "the-owner")
-        self.assertIsNone(self.state.approved_by("a1", {"text": "hello, and more", "to": "the account"}))
+        self.assertEqual(self.state.approved_by("a1", {"to": "the account", "text": "hello"}), ["the-owner"])
+        self.assertEqual(self.state.approved_by("a1", {"text": "hello, and more", "to": "the account"}), [])
+    def test_a_second_persons_yes_is_kept_beside_the_first(self):
+        for who in ("the-owner", "a-partner", "the-owner"): self.state.approve("a1", "hello", who)
+        self.assertEqual(self.state.approved_by("a1", "hello"), ["a-partner", "the-owner"])
+    def test_old_steps_are_forgotten_with_what_they_hold(self):
+        self.state.step("run1", "sorted", lambda: {"text": "a customer's words"})
+        self.assertEqual(self.state.forget(time.time() + 1), 1)
+        self.assertEqual(self.state.db.execute("select count(*) from steps").fetchone()[0], 0)
     def test_a_yes_to_one_action_is_not_a_yes_to_another(self):
         self.state.approve("a1", "hello", "the-owner")
-        self.assertIsNone(self.state.approved_by("a2", "hello"))
-    def test_nobody_said_yes(self): self.assertIsNone(self.state.approved_by("a1", "hello"))
+        self.assertEqual(self.state.approved_by("a2", "hello"), [])
+    def test_nobody_said_yes(self): self.assertEqual(self.state.approved_by("a1", "hello"), [])
 
 
 if __name__ == "__main__":

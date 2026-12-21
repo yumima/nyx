@@ -5,11 +5,12 @@
     problems = ledger.verify(path, head)      # [] when nothing was edited, deleted or cut off
 
 Each line carries the hash of the line before it, so a changed or missing line breaks the chain.
-A cut-off tail still makes a valid chain, so the newest hash (the head) is also sent outside with every
-heartbeat, and `verify` compares against it.
+A cut-off tail still makes a valid chain, and so does a ledger rewritten from some line on and chained
+again. So the newest hash (the head) is sent outside with every heartbeat, and `verify` takes every head
+reported so far: each must still be a line of the chain.
 
-A line never holds a key or an address, and so never a customer's contact: such an entry is refused.
-Inputs are recorded by reference (an id, a path, a hash), never by their text.
+An entry is flat and short: names, numbers and references (an id, a path, a hash), never a text. An
+entry in which a key or an address is recognised is refused too, but that check is a net, not the rule.
 """
 import fcntl
 import hashlib
@@ -20,6 +21,7 @@ import time
 import nyx
 
 START = "0" * 64   # what the first line names as the line before it
+LONGEST = 200      # characters in one value: room for a reason or a path, not for a message
 
 
 def digest(line):
@@ -45,6 +47,9 @@ def append(path, entry):
     """Add one line and return its hash, the new head. Refuses an entry that holds a key or an address."""
     if not isinstance(entry, dict) or "prev" in entry or "ts" in entry:
         raise ValueError("an entry is a dict, and the ledger sets its ts and prev")
+    for field, value in entry.items():
+        if not isinstance(value, (str, int, float, bool, type(None))) or (isinstance(value, str) and len(value) > LONGEST):
+            raise ValueError(f"refused: {field!r} must be a number or a text of at most {LONGEST} characters; record a reference instead")
     text = json.dumps(entry, sort_keys=True, ensure_ascii=False)
     found = [what for what, pattern in nyx.SECRETS.items() if pattern.search(text)]
     if found:
@@ -73,13 +78,14 @@ def head(path):
     return digest(last) if last is not None else START
 
 
-def verify(path, expected_head=None):
-    """What is wrong with the ledger; empty when the chain holds and, if given, the head matches."""
+def verify(path, reported=()):
+    """What is wrong with the ledger; empty when the chain holds and every head reported outside is still a line of it."""
+    reported = [reported] if isinstance(reported, str) else list(reported)
     try:
         data = path.read_bytes()
     except FileNotFoundError:
         data = b""
-    found, prev = [], START
+    found, prev, seen = [], START, {START}
     if data and not data.endswith(b"\n"):
         found.append("the last line is incomplete")
     for number, line in enumerate(data.split(b"\n")[:-1] if data.endswith(b"\n") else data.split(b"\n"), 1):
@@ -91,6 +97,7 @@ def verify(path, expected_head=None):
         if named != prev:
             found.append(f"line {number} doesn't follow the line before it: edited, deleted or inserted")
         prev = digest(line)
-    if expected_head is not None and prev != expected_head:
-        found.append("the newest line is not the one last reported outside: lines were cut off or changed")
+        seen.add(prev)
+    if any(one not in seen for one in reported):
+        found.append("a line reported outside is no longer in the ledger: lines were cut off or changed")
     return found

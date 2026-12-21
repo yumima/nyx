@@ -34,6 +34,24 @@ class Check(unittest.TestCase):
     def test_an_unknown_section_is_refused(self): self.assertIn("unknown setting: release", self.found(TEMPLATE + '\n[release]\ncommand = "make release"\n'))
     def test_the_authority_needs_a_person(self): self.assertIn("at least one person", self.change('people = ["owner-account"]', "people = []"))
     def test_a_key_in_the_folder_is_refused(self): self.assertIn("contains a key", self.found(TEMPLATE + "\n# AKIA" + "A" * 16))
+    def test_a_list_holds_text_only(self):
+        self.assertIn("jobs.x.reads must be a list of text", self.found(TEMPLATE + job(reads='[["code"]]')))
+        self.assertIn("paths.refused must be a list of text", self.change("refused = []", "refused = [5]"))
+    def test_a_guarded_path_stays_inside_the_repository(self):
+        for pattern in ("/etc/*", "../other/**"):
+            self.assertIn("must be a path inside the repository", self.change('to_authority = ["**/migrations/**"]', f'to_authority = ["{pattern}"]'))
+    def test_an_application_can_only_lower_a_limit(self):
+        self.assertEqual(self.found(TEMPLATE + "\n[limits]\nopen_pull_requests = 1\n"), "")
+        self.assertIn("never raise it", self.found(TEMPLATE + "\n[limits]\nopen_pull_requests = 9\n"))
+        self.assertIn("unknown setting: limits.merges", self.found(TEMPLATE + "\n[limits]\nmerges = 1\n"))
+    def test_two_approvals_need_two_people(self):
+        self.assertIn("fewer than two people", self.found(TEMPLATE + SOCIAL + "approvals = 2\n"))
+        self.assertIn("approvals must be 1 or 2", self.found(TEMPLATE + SOCIAL + "approvals = 3\n"))
+        two = TEMPLATE.replace('people = ["owner-account"]', 'people = ["owner-account", "partner-account"]')
+        self.assertEqual(self.found(two + SOCIAL + 'approvals = 2\ndisclosure = "Drafted with AI, approved by a person."\n'), "")
+    def test_an_application_may_have_several_repositories(self):
+        self.assertEqual(self.change('repo = "owner/name"', 'repo = "owner/name"\nrepos = ["owner/mobile"]'), "")
+    def test_a_job_may_run_every_five_minutes(self): self.assertEqual(self.found(TEMPLATE + job(schedule="every_5_minutes")), "")
     def test_broken_toml_is_reported(self): self.assertIn("can't be read", self.found("name = "))
     def test_what_may_leave_is_yes_or_no(self): self.assertIn("data.code_may_leave must be a bool", self.found(TEMPLATE + '\n[data]\ncode_may_leave = "yes"\n'))
 
