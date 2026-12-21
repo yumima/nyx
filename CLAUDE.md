@@ -2,7 +2,7 @@
 
 Nyx is an independent, open-source (AGPL 3.0) agent framework. It looks after other applications and the businesses behind them; each one carries its own plug-in, a `.nyx/` folder in its own repository. The models and coding agents that do the work are engines the owner chooses; Nyx is the guard, the record and the rules around them. Read `docs/DESIGN.md` before changing anything, and `docs/ROADMAP.md` for what comes next.
 
-**State:** the plug-in check (`nyx.py`), the feedback test, the guard with its stop (`guard.py`), the state with action ids (`state.py`) and the ledger (`ledger.py`) exist. Nothing calls them yet, and no agent runs. **Next: roadmap step 1, the core: keys and tokens.**
+**State:** the plug-in check (`nyx.py`), the feedback test, the guard with its stop and its engine rule (`guard.py`), the state with action ids and approvals (`state.py`) and the ledger (`ledger.py`) exist. Nothing calls them yet, and no agent runs. **Next: roadmap step 1, the core: keys and tokens.**
 
 ## Commands
 

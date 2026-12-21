@@ -91,7 +91,8 @@ A reviewing assistant can be part of an authority: reviewing and merging a pull 
 | In the application's repository, `.nyx/` | On the Nyx computer only |
 |---|---|
 | `app.toml`: about, authority, sources, outputs, jobs, tests, guarded paths, the names of its keys, what may leave | `~/.config/nyx/`: which applications, the owner's choice of engines, the limits |
-| `cases/`: invented test cases | the key values, encrypted, one set per application |
+| `jobs/<name>.md`: each job's instructions | `~/.config/nyx/host.toml`: each engine, whether it runs here or outside, and its monthly cap |
+| `cases/<name>.toml`: invented cases that grade a job | the key values, encrypted, one set per application |
 | `connectors/`, for what only this application needs | state, ledger, inbox, hidden cases, lessons learned |
 | notes and a plan | |
 
@@ -107,6 +108,10 @@ Every job runs the same five stages. Each stage is its own process with only wha
 | **Guard** | the proposal, and the facts it checks for itself | the rules | takes a stage's word for anything, or can be configured by the job |
 | **Act** | the allowed proposal only | one narrowed key, for one hour | sees strangers' raw text, or changes what the guard checked |
 
+**A job is three things in `.nyx/`:** its block in `app.toml` (what it reads, what it makes, its mode, its schedule), its instructions in `jobs/<name>.md`, and the cases that grade it in `cases/<name>.toml`. `nyx.py check` refuses a job without instructions, and a job without cases can't leave `shadow`, because nothing shows that it works.
+
+**A job runs** hourly, nightly, weekly, on a commit, or when a source it reads has something new. The sense stage finds that out with a cheap, exact check, and no engine is started when there is nothing new.
+
 **A stage's output is a proposal, as data.** The read and decide stages can't change anything. They hand over a proposal, the guard checks it, and a separate, plain act stage carries it out. This is the "safe outputs" pattern of GitHub Agentic Workflows, and a small version of Google DeepMind's CaMeL: the model that reads untrusted text holds nothing, and the code that acts never reads it.
 
 **What a stranger wrote stays a stranger's text.** A summary of it is still theirs, and so is anything made from it. So the decide stage is contained too: it holds nothing, and nothing it makes from a stranger's text leaves Nyx until a person has confirmed the item (section 7).
@@ -119,7 +124,16 @@ Every job runs the same five stages. Each stage is its own process with only wha
 - The act stage pushes to a `nyx/*` branch and opens a pull request that links its ledger entries.
 - The application's tests are run on the result, sealed in the same way. This saves the authority's time. It is not a safety check: the authority's own review and CI are.
 - A pull request that changes `.nyx/`, CI or a guarded path is refused. One that changes tests, dependencies or an owner path goes to the authority marked as such, and never counts as a success.
-- **The application's CI will run Nyx's branch.** `nyx.py check` refuses an application whose CI would give its secrets to a `nyx/*` branch without a person's approval.
+- **The application's CI will run Nyx's branch.** Before the coder is switched on for an application, `nyx.py check` asks GitHub two things and refuses the application when either fails or can't be read: the main branch requires a review by an account in the authority, and no workflow that runs on a `nyx/*` branch receives a secret without a person's approval (a protected environment, or no secrets at all on those branches).
+
+**A connector** is one program with one small contract. Nyx's own connectors and an application's follow the same one:
+
+- It reads one JSON request on standard input and writes one answer: `read` (new items since a cursor), `act` (carry out one approved action), `find` (does an action with this id already exist), `undo`.
+- It runs sealed like an engine: no home folder, an empty environment, one folder to write in, and the network limited to the host of its location.
+- It gets the one key its source or output names, and nothing else.
+- `act` leaves the action's id where `find` can see it, so an action sent twice happens once.
+- Any other answer, a failure or a timeout is unknown, and an unknown action is never repeated.
+- An application's connector is read from the main branch like the rest of `.nyx/`, and whatever it returns counts as a stranger's text and as private data.
 
 ## 5. Engines
 
@@ -146,7 +160,12 @@ An engine is whatever does the model work for a stage. The owner chooses engines
 - The guard checks its pull request the way it checks any other, from git. One that fails is closed, with the reason.
 - Its cost is often unknown, and is recorded as unknown.
 
-**What may leave the computer** is the application's choice, in `.nyx/`: its code, and separately its customers' text. The default for both is no. Customer text is read by a local model unless the application names another engine for it.
+**What may leave the computer** is the application's choice, in `.nyx/`: its code, and separately its business data, which is everything a source brings. The default for both is no. The guard enforces it before an engine is started:
+
+- The owner lists each engine in `host.toml` with where it runs. An engine that isn't listed can't be used, and one that doesn't say where it runs counts as outside.
+- A local engine may read anything.
+- An outside engine gets a job's reading only when the application lets that data leave. Public code may always leave.
+- An outside engine has a monthly cap, 0 unless the owner sets one. A cost that isn't known is not 0, and stops the engine.
 
 **Which engine is good** is decided by evidence: acceptance is kept per engine, and changing a job's engine or its model sends the job back to `shadow` (section 7).
 
@@ -158,6 +177,13 @@ An engine is whatever does the model work for a stage. The owner chooses engines
 | a pull request on a `nyx/*` branch | reviews, asks for changes, merges or closes | revises it twice at most, then hands it back |
 | a reply or a post, as a draft | uses, edits or drops it | sends it only after a yes, and records which of these happened |
 | a change to its own prompts or lessons | approves or refuses | applies it only after a yes |
+
+**A yes** is accepted in two places only, and it belongs to the exact content the person saw:
+
+- on the Nyx computer, from `nyx approve <id>`, typed by the owner;
+- on GitHub, as a tick or a comment whose author, as GitHub's API reports it, is an account in the application's `authority.people`. The text of a comment never says who wrote it.
+
+Nyx stores the yes with a fingerprint of the content. If the content changes afterwards, the yes no longer counts and the item waits again. A yes from an assistant's account doesn't count: reviewers review pull requests, and only people answer what Nyx waits for.
 
 **The inbox** holds everything that waits for a person. It lives on the Nyx computer, because much of it comes from customers. Each entry says what will happen, why, and how to undo it. An entry that isn't answered in time expires, and nothing happens. If people can't keep up, Nyx proposes less.
 
@@ -213,6 +239,7 @@ The guard knows no job, only these kinds. That is what lets a job be anything.
 1. **Separate powers:** the authority decides, Nyx proposes, the stage that reads never acts, and no engine reports on itself.
 2. **Least access:**
    - one key set per application, and one narrowed key per action;
+   - key values encrypted with `systemd-creds`, bound to this computer and the owner's account, and decrypted only into the one process that needs one;
    - GitHub access through one GitHub App, with a one-hour token per action;
    - each application's tests run as its own Linux user, and engines run sealed.
 3. **GitHub can't give the right to push without the right to merge.** So the line is drawn on the application's side: its branch protection must require a review by its authority, and `nyx.py check` refuses an application where it doesn't. For a private repository this needs a paid GitHub plan.
@@ -220,7 +247,8 @@ The guard knows no job, only these kinds. That is what lets a job be anything.
    - 2 open pull requests per application;
    - 5 coding tasks a day on one Nyx computer;
    - 45 minutes and 2 tries per task;
-   - a monthly spending cap per paid service, 0 by default, checked before an engine is started.
+   - each output at most as often a day as the application set for it, and never more than 20;
+   - a monthly spending cap per outside engine, 0 by default, checked before the engine is started.
 5. **Safe to repeat:** every action has an id made from its inputs. Before it acts, Nyx looks for an earlier result carrying that id (a hidden `nyx:<id>` marker on everything it creates on GitHub). A crash halfway can't send a reply twice.
 6. **Undo:** each write connector says how its action is undone, and `nyx undo` does it.
 7. **Stop:**

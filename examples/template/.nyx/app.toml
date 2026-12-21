@@ -13,7 +13,7 @@ reviewers = []                         # accounts that review and merge pull req
 # Nothing leaves the Nyx computer unless you say so here. Leave this out to keep everything local.
 # [data]
 # code_may_leave = true                # needed for a coding engine that runs in someone's cloud
-# customer_text_may_leave = false
+# business_data_may_leave = false     # everything a source brings: customers' text, comments, metrics
 
 # Which engines this application allows. Leave it out to allow whatever the Nyx computer's owner chose.
 # [engines]
@@ -52,13 +52,15 @@ owner_topics = ""                      # besides money, accounts, security and c
 # [outputs.social]
 # connector = "./connectors/social.py"
 # location = "the account's name"
+# max_a_day = 3                        # the most Nyx allows is 20
 # secret = "social_post"
 
 # One block per job. A job is whatever the application and its business need: Nyx has no list of them.
+# Each job has its instructions in jobs/<name>.md, and needs cases/<name>.toml before it may leave shadow.
 #   reads: code, or the name of a source above
 #   makes: item, report, draft (stay inside) · issue, pull-request (proposals) · the name of an output above (an effect)
 #   mode:  shadow (keep the result on the Nyx computer) | draft (propose) | approve (carry out effects, each after a yes)
-#   schedule: hourly | nightly | weekly | on_commit
+#   schedule: hourly | nightly | weekly | on_commit | on_new (when a source it reads has something new)
 # Start every job at shadow.
 [jobs.tests]
 enabled = true

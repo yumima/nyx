@@ -11,6 +11,7 @@ import sys
 import tomllib
 
 APPS = pathlib.Path("~/.config/nyx/apps").expanduser()   # one checkout per line, on this computer only
+HOST = pathlib.Path("~/.config/nyx/host.toml").expanduser()   # the owner's own settings: which engines this computer has
 
 SECRETS = {
     "an email address": re.compile(r"(?<![\w.+-])[\w.+-]+@(?!example\.com)[\w-]+\.[a-z]{2,}", re.I),   # starts only at a word's start, so a long word costs one pass
@@ -31,7 +32,9 @@ PROPOSALS = ("issue", "pull-request")        # waits for the authority, outside 
 # ... and an effect: any [outputs.<name>] the application declares. It takes effect when done, so each one needs a person's yes.
 NEVER = ("merge", "approve", "release")      # no job may do these, so no output may be called this
 MODES = ("shadow", "draft", "approve")       # keep the result here · propose · carry out effects, each after a yes
-SCHEDULES = ("hourly", "nightly", "weekly", "on_commit")
+SCHEDULES = ("hourly", "nightly", "weekly", "on_commit", "on_new")   # on_new: when a source the job reads has something new
+EFFECTS_A_DAY = 20                          # the most any one output may be used in a day; an application can only lower it
+ENGINE_KINDS = ("model", "coding")
 
 REQUIRED = {
     "": {"name": str, "repo": str, "visibility": str, "about": str},
@@ -44,12 +47,12 @@ REQUIRED = {
 OPTIONAL = {
     "authority": {"reviewers": list},
     "build": {"serve": str, "ready_url": str},
-    "data": {"code_may_leave": bool, "customer_text_may_leave": bool},   # absent means no: nothing leaves this computer
+    "data": {"code_may_leave": bool, "business_data_may_leave": bool},   # absent means no: nothing leaves this computer
     "engines": {"model": list, "coding": list},                           # narrows the owner's choice, never widens it
 }
 TABLES = {   # sections that hold one table per name
     "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str}),
-    "outputs": ({"connector": str, "location": str}, {"secret": str}),
+    "outputs": ({"connector": str, "location": str, "max_a_day": int}, {"secret": str}),
     "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {}),
 }
 SECTIONS = set(REQUIRED) | set(OPTIONAL) | set(TABLES) | {"secrets"}
@@ -99,9 +102,14 @@ def connector_problems(where, table, known, secrets, folder):
     return found
 
 
-def job_problems(name, job, config):
+def job_problems(name, job, config, folder):
     """What is wrong with one job, beyond its fields."""
     where, found = f"jobs.{name}: ", []
+    # A job is its instructions and the cases that grade it. Without cases nothing shows it works, so it stays in shadow.
+    if not (folder / "jobs" / f"{name}.md").is_file():
+        found.append(f"{where}its instructions, .nyx/jobs/{name}.md, are missing")
+    if job["mode"] != "shadow" and not (folder / "cases" / f"{name}.toml").is_file():
+        found.append(f"{where}it has no cases, .nyx/cases/{name}.toml, so it can't leave shadow")
     for source in job["reads"]:
         if source != "code" and source not in config.get("sources", {}):
             found.append(f"{where}reads {source!r}, which is neither code nor a [sources.{source}]")
@@ -171,9 +179,11 @@ def problems(app, need_checkout=True):
             found.append(f"outputs.{name}: no job may {name}")
         elif name in INSIDE or name in PROPOSALS:
             found.append(f"outputs.{name}: this name is Nyx's own")
+        if not 1 <= table["max_a_day"] <= EFFECTS_A_DAY:
+            found.append(f"outputs.{name}.max_a_day must be from 1 to {EFFECTS_A_DAY}")
         found += connector_problems(f"outputs.{name}.", table, OUTPUT_CONNECTORS, secrets, folder)
     for name, job in config["jobs"].items():
-        found += job_problems(name, job, config)
+        found += job_problems(name, job, config, folder)
     if need_checkout:
         if not (app / ".git").exists():
             found.append(f"{app} is not a git checkout")
@@ -181,6 +191,20 @@ def problems(app, need_checkout=True):
             # A refused path may name something that doesn't exist yet: an agent must not create it either.
             found += [f"paths.to_authority: {pattern} matches nothing in the app, so it guards nothing"
                       for pattern in config["paths"]["to_authority"] if not any(app.glob(pattern))]
+    return found
+
+
+def host_problems(host):
+    """What is wrong with the owner's settings on this computer. An engine that isn't listed here can't be used."""
+    if not isinstance(host, dict) or set(host) - {"engines"} or not isinstance(host.get("engines", {}), dict):
+        return ["host.toml may hold only [engines.<name>] tables"]
+    found = []
+    for name, engine in host.get("engines", {}).items():
+        found += fields_problems(f"engines.{name}.", engine, {"kind": str, "runs": str}, {"monthly_cap": int})
+        if isinstance(engine, dict) and engine.get("kind") not in ENGINE_KINDS:
+            found.append(f"engines.{name}.kind must be one of {', '.join(ENGINE_KINDS)}")
+        if isinstance(engine, dict) and engine.get("runs") not in ("local", "outside"):
+            found.append(f"engines.{name}.runs must be local or outside")
     return found
 
 

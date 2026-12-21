@@ -6,7 +6,7 @@ import nyx
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TEMPLATE = (ROOT / "examples/template/.nyx/app.toml").read_text(encoding="utf-8")
-SOCIAL = '[outputs.social]\nconnector = "./connectors/social.py"\nlocation = "the account"\n'
+SOCIAL = '[outputs.social]\nconnector = "./connectors/social.py"\nlocation = "the account"\nmax_a_day = 3\n'
 
 
 def job(reads='["code"]', makes='["item"]', mode="shadow", schedule="nightly"):
@@ -14,11 +14,14 @@ def job(reads='["code"]', makes='["item"]', mode="shadow", schedule="nightly"):
 
 
 class Check(unittest.TestCase):
-    def found(self, text, files=("social.py",)):
+    def found(self, text, files=("social.py",), jobs=("tests", "feedback", "x"), cases=("x",)):
         with tempfile.TemporaryDirectory() as d:
-            folder = pathlib.Path(d) / ".nyx"; (folder / "connectors").mkdir(parents=True)
+            folder = pathlib.Path(d) / ".nyx"
+            for sub in ("connectors", "jobs", "cases"): (folder / sub).mkdir(parents=True)
             (folder / "app.toml").write_text(text, encoding="utf-8")
             for name in files: (folder / "connectors" / name).write_text("# a connector\n")
+            for name in jobs: (folder / "jobs" / f"{name}.md").write_text("what to do\n")
+            for name in cases: (folder / "cases" / f"{name}.toml").write_text("")
             return " ".join(nyx.problems(folder.parent, need_checkout=False))
 
     def change(self, old, new):
@@ -47,6 +50,15 @@ class Check(unittest.TestCase):
         self.assertIn("this name is Nyx's own", self.found(TEMPLATE + SOCIAL.replace("outputs.social", "outputs.pull-request")))
     def test_there_is_no_mode_that_acts_alone(self): self.assertIn("mode must be one of", self.found(TEMPLATE + SOCIAL + job(makes='["social"]', mode="auto")))
     def test_a_job_that_only_proposes_stops_at_draft(self): self.assertIn("draft is as far as it goes", self.found(TEMPLATE + job(makes='["pull-request"]', mode="approve")))
+    def test_a_job_needs_its_instructions(self): self.assertIn(".nyx/jobs/feedback.md, are missing", self.found(TEMPLATE, jobs=("tests",)))
+    def test_a_job_without_cases_stays_in_shadow(self):
+        self.assertIn("so it can't leave shadow", self.found(TEMPLATE + job(mode="draft"), cases=()))
+        self.assertEqual(self.found(TEMPLATE + job(mode="shadow"), cases=()), "")
+    def test_a_job_may_wait_for_something_new(self): self.assertEqual(self.found(TEMPLATE + job(reads='["feedback"]', schedule="on_new")), "")
+    def test_an_output_has_a_daily_limit_no_higher_than_nyxs(self):
+        self.assertIn("outputs.social.max_a_day must be a int", self.found(TEMPLATE + SOCIAL.replace("max_a_day = 3\n", "")))
+        for most in (0, nyx.EFFECTS_A_DAY + 1):
+            self.assertIn("max_a_day must be from 1 to", self.found(TEMPLATE + SOCIAL.replace("max_a_day = 3", f"max_a_day = {most}")))
     def test_an_unknown_schedule_is_refused(self): self.assertIn("schedule must be one of", self.found(TEMPLATE + job(schedule="always")))
 
     def test_an_unknown_connector_is_refused(self): self.assertIn("Nyx has no connector 'zendesk'", self.change('connector = "github-issues"', 'connector = "zendesk"'))
@@ -57,6 +69,19 @@ class Check(unittest.TestCase):
         self.assertIn("'social_post' is not named in [secrets]", self.found(TEMPLATE + SOCIAL + 'secret = "social_post"\n'))
         named = TEMPLATE.replace("[secrets]", '[secrets]\nsocial_post = "may post to the account"', 1)
         self.assertEqual(self.found(named + SOCIAL + 'secret = "social_post"\n'), "")
+
+
+class Host(unittest.TestCase):
+    def test_a_plain_host_is_fine(self):
+        self.assertEqual(nyx.host_problems({"engines": {"hearth": {"kind": "model", "runs": "local"}, "cloud": {"kind": "coding", "runs": "outside", "monthly_cap": 20}}}), [])
+        self.assertEqual(nyx.host_problems({}), [])
+    def test_an_engine_must_say_what_it_is_and_where_it_runs(self):
+        self.assertIn("engines.x.runs must be a str", nyx.host_problems({"engines": {"x": {"kind": "model"}}}))
+        self.assertIn("engines.x.runs must be local or outside", nyx.host_problems({"engines": {"x": {"kind": "model", "runs": "nearby"}}}))
+        self.assertIn("engines.x.kind must be one of model, coding", nyx.host_problems({"engines": {"x": {"kind": "boss", "runs": "local"}}}))
+    def test_unknown_settings_are_refused(self):
+        self.assertIn("unknown setting: engines.x.may_merge", nyx.host_problems({"engines": {"x": {"kind": "model", "runs": "local", "may_merge": True}}}))
+        self.assertTrue(nyx.host_problems({"limits": {}}))
 
 
 class Risks(unittest.TestCase):

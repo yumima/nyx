@@ -12,13 +12,14 @@ def config(mode="draft", reads=("code",), makes=EVERYTHING, visibility="public",
     return {
         "visibility": visibility, "authority": {"people": list(people)},
         "sources": {"feedback": {"connector": "github-issues", "location": "owner/name"}},
-        "outputs": {"social": {"connector": "./connectors/social.py", "location": "the account"}},
+        "outputs": {"social": {"connector": "./connectors/social.py", "location": "the account", "max_a_day": 3}},
         "paths": {"refused": ["infra/**"], "to_authority": ["**/migrations/**"]},
         "jobs": {"fix": {"enabled": True, "reads": list(reads), "makes": list(makes), "mode": mode, "purpose": "x", "schedule": "nightly"}},
     }
 
 
-CALM = {"stop": None, "open_pull_requests": 0, "coding_tasks_a_day": 0, "demoted": {}}
+CALM = {"stop": None, "open_pull_requests": 0, "coding_tasks_a_day": 0, "demoted": {}, "effects_today": {"social": 0}, "spent_this_month": {"cloud": 0}}
+HOST = {"engines": {"local": {"kind": "model", "runs": "local"}, "cloud": {"kind": "coding", "runs": "outside", "monthly_cap": 20}}}
 
 
 def pr(**changes):
@@ -62,6 +63,17 @@ class Guard(unittest.TestCase):
         self.assertIn("waits for a yes", self.refused(pr(kind="social"), cfg))
         self.assertIn("waits for a yes", self.refused(pr(kind="social", approved_by="someone-else"), cfg))
         self.assertTrue(self.allowed(pr(kind="social", approved_by="the-owner"), cfg))
+    def test_an_effect_has_a_daily_limit(self):
+        send, cfg = pr(kind="social", approved_by="the-owner"), config(mode="approve")
+        self.assertIn("3 of 3 today", self.refused(send, cfg, effects_today={"social": 3}))
+        cfg["outputs"]["social"]["max_a_day"] = 500   # an application can't raise Nyx's own limit
+        self.assertIn("20 of 20 today", self.refused(send, cfg, effects_today={"social": 20}))
+    def test_an_unknown_count_of_effects_is_not_zero(self):
+        send, cfg = pr(kind="social", approved_by="the-owner"), config(mode="approve")
+        for today in (None, {}, {"social": None}, {"social": True}, {"social": -1}):
+            self.assertIn("is unknown", self.refused(send, cfg, effects_today=today), today)
+        del cfg["outputs"]["social"]["max_a_day"]
+        self.assertIn("is unknown", self.refused(send, cfg))
     def test_strangers_text_needs_a_confirmed_item_before_any_proposal(self):
         for mode in ("draft", "approve"):
             for kind in ("pull-request", "issue"):
@@ -117,6 +129,45 @@ class Guard(unittest.TestCase):
         for path in ("tests/test_app.py", "src/app.test.ts", "db/migrations/001.sql", "package.json", "web/package-lock.json", "requirements-dev.txt"):
             decision = guard.decide(pr(paths=[path]), config(), CALM)
             self.assertTrue(decision.allowed and decision.to_authority, path)
+
+
+class Engine(unittest.TestCase):
+    def decide(self, name, reads=("code",), visibility="private", data=None, allow=None, host=HOST, **situation):
+        cfg = config(reads=reads, visibility=visibility)
+        if data is not None: cfg["data"] = data
+        if allow is not None: cfg["engines"] = allow
+        return guard.engine(name, cfg["jobs"]["fix"], cfg, host, {**CALM, **situation})
+    def refused(self, *args, **more):
+        decision = self.decide(*args, **more)
+        self.assertFalse(decision.allowed, decision.reason)
+        return decision.reason
+
+    def test_a_local_engine_may_read_anything(self): self.assertTrue(self.decide("local", reads=STRANGERS).allowed)
+    def test_an_engine_nobody_set_up_is_refused(self):
+        self.assertIn("not set up", self.refused("other"))
+        self.assertIn("not set up", self.refused("local", host={}))
+    def test_an_application_can_narrow_the_engines(self):
+        self.assertIn("doesn't allow", self.refused("local", allow={"model": ["another"]}))
+        self.assertIn("doesn't allow", self.refused("local", allow={"coding": ["local"]}))
+        self.assertTrue(self.decide("local", allow={"model": ["local"]}).allowed)
+    def test_an_application_cannot_add_an_engine(self): self.assertIn("not set up", self.refused("other", allow={"coding": ["other"]}))
+    def test_nothing_leaves_this_computer_unless_the_application_says_so(self):
+        self.assertIn("its code leave", self.refused("cloud"))
+        self.assertIn("its code leave", self.refused("cloud", data={"code_may_leave": "yes"}))
+        self.assertIn("its business data leave", self.refused("cloud", reads=STRANGERS, data={"code_may_leave": True}))
+        self.assertTrue(self.decide("cloud", data={"code_may_leave": True}).allowed)
+        self.assertTrue(self.decide("cloud", reads=STRANGERS, data={"code_may_leave": True, "business_data_may_leave": True}).allowed)
+    def test_public_code_may_leave(self): self.assertTrue(self.decide("cloud", visibility="public").allowed)
+    def test_an_engine_that_doesnt_say_where_it_runs_counts_as_outside(self):
+        host = {"engines": {"odd": {"kind": "model"}}}
+        self.assertIn("runs outside", self.refused("odd", host=host))
+    def test_an_outside_engine_stops_at_the_owners_cap(self):
+        self.assertIn("20 of 20 spent", self.refused("cloud", visibility="public", spent_this_month={"cloud": 20}))
+        free = {"engines": {"cloud": {"kind": "coding", "runs": "outside"}}}   # no cap given means a cap of 0
+        self.assertIn("0 of 0 spent", self.refused("cloud", visibility="public", host=free))
+    def test_an_unknown_cost_is_not_zero(self):
+        for spent in (None, {}, {"cloud": None}, {"cloud": True}):
+            self.assertIn("is unknown", self.refused("cloud", visibility="public", spent_this_month=spent), spent)
 
 
 class Stop(unittest.TestCase):

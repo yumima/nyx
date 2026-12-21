@@ -88,5 +88,20 @@ class Demotions(Base):
         self.assertEqual(self.s.demoted("app"), {})
 
 
+class Approvals(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(); self.state = state.State(pathlib.Path(self.dir.name) / "state.db")
+    def tearDown(self): self.dir.cleanup()
+
+    def test_a_yes_belongs_to_the_content_the_person_saw(self):
+        self.state.approve("a1", {"text": "hello", "to": "the account"}, "the-owner")
+        self.assertEqual(self.state.approved_by("a1", {"to": "the account", "text": "hello"}), "the-owner")
+        self.assertIsNone(self.state.approved_by("a1", {"text": "hello, and more", "to": "the account"}))
+    def test_a_yes_to_one_action_is_not_a_yes_to_another(self):
+        self.state.approve("a1", "hello", "the-owner")
+        self.assertIsNone(self.state.approved_by("a2", "hello"))
+    def test_nobody_said_yes(self): self.assertIsNone(self.state.approved_by("a1", "hello"))
+
+
 if __name__ == "__main__":
     unittest.main()
