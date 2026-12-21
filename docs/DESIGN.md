@@ -52,11 +52,11 @@ A reviewing assistant can be part of an authority: reviewing and merging a pull 
 ```
        authority: reviews, merges, says yes               owner: limits, engines, stop
               ▲                                                │
-              │ proposals                                      ▼  command line · admin page
+              │ proposals                                      ▼  session · commands · admin page
  ┌────────────┴───────────────────────────────────────────────────────────────────────┐
  │ NYX, on the owner's always-on computer                                            │
  │                                                                                   │
- │  scheduler ─► job:  sense ─► read ─► decide ─► guard ─► act          inbox        │
+ │  scheduler ─► job:  sense ─► read ─► decide ─► guard ─► act    service, inbox     │
  │                               │         │        every stage recorded             │
  │                               ▼         ▼                                         │
  │                      engines, sealed: local model · local coding agent ·          │
@@ -84,6 +84,8 @@ A reviewing assistant can be part of an authority: reviewing and merging a pull 
 | **Ledger** | One line per stage and per action, in append-only JSON Lines. Each line carries the hash of the line before, and the latest hash goes out with every heartbeat, so an edited, deleted or cut-off record shows. The intent is written before an action, the result after. It records the application, job, stage, engine and its version, prompt version, inputs by reference, the guard's decision, the result, the cost and who said yes. It never stores a customer's text or a key |
 | **Keys** | Stored encrypted on the Nyx computer, one set per application. `.nyx/` names them, so the application owns the list, but the values never enter git, a model's context or the ledger |
 | **Inbox** | Everything that waits for the owner or a person in the authority, on the Nyx computer (section 6) |
+| **Service** | The one set of functions behind every interface: queries, commands and ask. A command checks the stop, passes the guard and writes the ledger (section 6) |
+| **Interfaces** | A terminal session, plain commands, a web page on this computer's own address, and a written report. They hold no logic of their own (section 6) |
 | **Heartbeat** | Section 9 |
 
 **What makes it general:** the scheduler, stages, guard, state, ledger and evals know nothing about any application or engine. A new application is a `.nyx/` folder and its keys. A new source or action is one small connector. A new engine is one small adapter.
@@ -180,27 +182,64 @@ An engine is whatever does the model work for a stage. The owner chooses engines
 
 **A yes** is accepted in two places only, and it belongs to the exact content the person saw:
 
-- on the Nyx computer, from `nyx approve <id>`, typed by the owner;
+- on the Nyx computer, from the owner, through the service's `approve`;
 - on GitHub, as a tick or a comment whose author, as GitHub's API reports it, is an account in the application's `authority.people`. The text of a comment never says who wrote it.
 
 Nyx stores the yes with a fingerprint of the content. If the content changes afterwards, the yes no longer counts and the item waits again. A yes from an assistant's account doesn't count: reviewers review pull requests, and only people answer what Nyx waits for.
 
 **The inbox** holds everything that waits for a person. It lives on the Nyx computer, because much of it comes from customers. Each entry says what will happen, why, and how to undo it. An entry that isn't answered in time expires, and nothing happens. If people can't keep up, Nyx proposes less.
 
-**Three ways to reach it, one set of functions behind them:**
+**An item** is in one state at a time:
+
+| State | Meaning |
+|---|---|
+| waiting | a person has to answer |
+| approved | a yes is recorded for its exact content; the guard decides next |
+| held | approved, but a limit or a stop is in the way. Nyx tries again when that clears, and checks everything again then |
+| done | carried out, with a reference to where |
+| rejected | a person said no. Nothing happens |
+| undone | carried out, then taken back |
+| unknown | started, and it can't be told whether it happened. Never repeated; a person decides |
+
+### The service: one set of functions
+
+Everything a person can see or do goes through one module, the service. The interfaces hold no logic of their own, so the guard and the ledger see no difference between them.
+
+| | Functions | Rule |
+|---|---|---|
+| **Queries** | `status`, `apps`, `inbox`, `item`, `timeline`, `runs`, `log`, `report` | read only. They never start an engine and never change the state |
+| **Commands** | `approve`, `reject`, `edit`, `undo`, `stop`, `resume`, `demote`, `restore` | each checks the stop, passes the guard, and writes the ledger before it answers |
+| **Ask** | `ask` | read only. It answers a question about an item or a refusal, and can't call a command |
+
+- **Who is calling** comes from the interface: the account logged in at the terminal, or the page's session. It is never an argument a caller fills in.
+- **`approve` carries the fingerprint of the content the interface showed.** If the content changed in between, the command is refused and the item is shown again.
+- **A command answers with one of four results:** done, held, refused or unknown, each with its reason. The interfaces show that reason word for word.
+- **A command is safe to repeat:** sent twice with the same id, it happens once.
+- **No command takes more than one item.** There is no "approve all", in any interface.
+- **`edit` makes new content,** so the item waits again for a yes on the new text.
+- **`timeline` is the item's ledger lines,** in order: what each stage saw, which engine ran, what the guard decided and why.
+- **`ask`** runs a local model sealed like the read stage, with no tools, over the item's fields and its ledger lines. Its answer is shown as plain text. With no local engine it says so and answers nothing.
+- **`resume` and `restore` are accepted from the terminal only.** The page can stop and demote, never the reverse.
+
+### The interfaces
 
 | | What | Rule |
 |---|---|---|
-| **Command line** | `nyx status`, `inbox`, `show`, `approve`, `reject`, `undo`, `stop`, `resume`, `log`, `check` | the first interface, and the one the other two are built on. One id at a time, never "approve all" |
-| **Report** | `nyx report` writes one read-only page: jobs, their modes and records, the inbox, costs, the ledger's state | a file, not a server. No script in it, and every word from outside escaped |
-| **Admin page** | `nyx ui`: the report, with buttons | started by the owner and gone when idle. Each button calls the same function as the command line, so the guard and the ledger see no difference |
+| **Session** | `nyx` alone opens a session in the terminal: the next waiting item with one-key choices, a line to type a question or a `/command`, and a status line | the everyday way to work through the inbox |
+| **Commands** | `nyx inbox`, `show`, `approve`, `reject`, `undo`, `stop`, `resume`, `log`, `status`, `check`, `report`, `ui`; `--json` on every query | for scripts. Each prints once and exits with a code that says done, held or refused |
+| **Admin page** | `nyx ui` serves a web page, opened in any browser: a sidebar (inbox, runs, ledger, settings, applications), the list of items, and one item in full with its timeline, its buttons and the ask box | the same functions, over HTTP as JSON: a query is a `GET`, a command is a `POST` |
+| **Report** | `nyx report` writes the queries' answers as one read-only page | a file, not a server. No script in it, and every word from outside escaped |
+
+In all of them the screen is built around one item at a time: what will happen, the exact content, the rule that applies, then the choices. Status stays in one quiet line and grows only when something is wrong.
 
 **The admin page is the only thing in Nyx that listens**, and only while the owner has it open:
 
 - this computer's own address only, on a random port, and callers from elsewhere refused;
 - a one-time address printed in the terminal, then a cookie;
-- a change needs the page's own form token, and a request that the browser says came from the same page;
+- a command needs the page's own form token, and a request that the browser says came from the same page;
 - no access from other sites, no scripts from elsewhere, nothing changed by merely opening an address.
+
+To use it from another device, the owner brings that device to this computer with an SSH tunnel or a private network. Nyx never listens on an open address.
 
 It never shows a key, and can't change the guard, the limits, `.nyx/` or the hidden cases. A local page that trusted its own computer is how the best-known agent gateway of 2026 was taken over from a web page.
 
