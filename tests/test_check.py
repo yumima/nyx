@@ -73,8 +73,11 @@ class Check(unittest.TestCase):
 
 class Host(unittest.TestCase):
     def test_a_plain_host_is_fine(self):
-        self.assertEqual(nyx.host_problems({"engines": {"hearth": {"kind": "model", "runs": "local"}, "cloud": {"kind": "coding", "runs": "outside", "monthly_cap": 20}}}), [])
-        self.assertEqual(nyx.host_problems({}), [])
+        self.assertEqual(nyx.host_problems({"owner": "the-owner", "engines": {"hearth": {"kind": "model", "runs": "local"}, "cloud": {"kind": "coding", "runs": "outside", "monthly_cap": 20}}}), [])
+        self.assertEqual(nyx.host_problems({"owner": "the-owner"}), [])
+    def test_a_host_names_its_owner(self):
+        for host in ({}, {"owner": ""}, {"owner": ["the-owner"]}):
+            self.assertIn("owner must name the owner's account", nyx.host_problems(host))
     def test_an_engine_must_say_what_it_is_and_where_it_runs(self):
         self.assertIn("engines.x.runs must be a str", nyx.host_problems({"engines": {"x": {"kind": "model"}}}))
         self.assertIn("engines.x.runs must be local or outside", nyx.host_problems({"engines": {"x": {"kind": "model", "runs": "nearby"}}}))

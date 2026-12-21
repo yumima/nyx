@@ -39,7 +39,7 @@ Set per job. Each mode includes the permissions of the one before it.
 | Mode | Permitted |
 |---|---|
 | `shadow` | run and store the result locally |
-| `draft` | create proposals: queue items, issues, pull requests, drafts |
+| `draft` | create items, drafts and proposals: issues, pull requests |
 | `approve` | carry out effects (a reply, a post, any declared output), each after approval by a person |
 
 ### Roles
@@ -47,7 +47,7 @@ Set per job. Each mode includes the permissions of the one before it.
 | Role | Definition | Permissions |
 |---|---|---|
 | Owner | operates the Nyx host | configures limits and engines, stops Nyx, changes a job's mode |
-| Authority | accounts named by the application | reviews and merges pull requests, approves queue items |
+| Authority | accounts named by the application | reviews and merges pull requests, approves items |
 | Nyx | the framework | proposes, records, denies when a check cannot be completed |
 
 ## Plug-in
