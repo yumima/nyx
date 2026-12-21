@@ -99,7 +99,7 @@ The owner gets one daily summary across all applications. A computer that restar
 ## 6. Safeguards
 
 1. **Separate powers** (section 3) and the rule of two (section 4).
-2. **Least access:** each job gets its own key, only for what it lists. Each application is tested as its own Linux user.
+2. **Least access:** each job gets its own key, only for what it lists. Each application is tested as its own Linux user. The coder gets the current code without the git history, where old keys often survive.
 3. **Limits**, shared by all applications: 3 open pull requests, 5 coding jobs a day, 45 minutes and 2 tries a job, and a monthly spending cap for each paid service, 0 by default.
 4. **Safe to repeat:** every action has an id, and a second attempt with the same id does nothing. A crash halfway can't send a reply twice.
 5. **Undo:** each write connector says how its action is undone. One that can't be undone can't be `auto`.
@@ -162,7 +162,7 @@ Automate first what is frequent, checkable and undoable. Some tasks should be dr
 
 - **Safety can't depend on secrecy.** Attackers can read every rule here, so the rules must hold anyway.
 - **`tests/test_public.py`** fails if a private application's name, a home folder, an email address or a key gets into a public file.
-- **Changes from outside are strangers' text and strangers' code.** No agent merges them, and they run only in the sealed container.
+- **No outside contributors.** No agent reads or merges a stranger's pull request; the owner closes it. A stranger's issue is read only as untrusted text.
 
 ## 11. Why choose it
 

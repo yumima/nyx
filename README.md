@@ -28,4 +28,4 @@ Python 3.11 or later, nothing to install. List your applications in `~/.config/n
 | [docs/RESEARCH.md](docs/RESEARCH.md) | what else matters in agent systems, and what we do about it |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | what gets built, in order |
 
-Free software under the [GNU AGPL 3.0](LICENSE). Outside code isn't accepted yet; ideas and bug reports are welcome.
+Free software under the [GNU AGPL 3.0](LICENSE). Outside code isn't accepted; bug reports are welcome.
