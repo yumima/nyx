@@ -33,11 +33,11 @@ refused_paths = [".github/**"]
 [release]
 command = "make release"
 
-# One block per job. mode: watch (report only) | draft (prepare) | approve (act after a yes) | auto (act alone)
+# One block per job. Start every job at shadow. mode: shadow (record only) | draft (prepare) | approve (act after a yes) | auto (act alone)
 # reads: code feedback social web metrics queue    writes: queue report pull-request reply post content-draft
 [jobs.tests]
 enabled = true
 purpose = "find what broke"
 reads = ["code"]
 writes = ["queue", "report"]
-mode = "auto"
+mode = "shadow"

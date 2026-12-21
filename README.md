@@ -1,12 +1,12 @@
 # Nyx
 
-Agents that examine, run and improve a business's operations while its owner sleeps, inside limits the owner sets.
+Agents that look after a small business that runs on software, its code and its customers, while the owner sleeps. Nyx proposes; the application's own authority decides. It never merges, approves or releases.
 
-You tell Nyx about an application or business in one file in its own repository, `.nyx/app.toml`: how to test it, where its feedback comes from, what is off limits, and which jobs to run. Each job says what it may read, what it may write, and how much it may do alone.
+Each application carries its own plug-in, a `.nyx/` folder in its own repository: how to test it, where its feedback comes from, who its authority is, what is off limits, which jobs to run, and the names of its keys. The keys themselves stay encrypted on the Nyx computer, never in git. Each job says what it may read, what it may write, and how much it may do alone.
 
 | Mode | The job may |
 |---|---|
-| `watch` | report |
+| `shadow` | record what it would have done |
 | `draft` | prepare something for a person |
 | `approve` | act after a person says yes |
 | `auto` | act alone |

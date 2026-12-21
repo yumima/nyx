@@ -22,7 +22,7 @@ SECRETS = {
 # text), P = private data or systems, C = changes something people outside Nyx see.
 READS = {"code": "", "feedback": "U", "social": "U", "web": "U", "metrics": "P", "queue": "U"}
 WRITES = {"queue": "", "report": "", "pull-request": "C", "reply": "C", "post": "C", "content-draft": "C"}
-MODES = {"watch", "draft", "approve", "auto"}   # report only · prepare · act after a yes · act alone
+MODES = {"shadow", "draft", "approve", "auto"}   # record only · prepare · act after a yes · act alone
 SOURCES = {"github-issues", "s3-json", "none"}
 REQUIRED = {
     "": {"name": str, "repo": str, "visibility": str, "about": str},
@@ -57,8 +57,8 @@ def job_problems(job, config):
         traits.add("P")
     if job["mode"] == "auto" and traits == {"U", "P", "C"}:
         found.append("reads strangers' text, touches private data and changes things: a person must approve it (mode can't be auto)")
-    if job["mode"] == "watch" and "C" in traits:
-        found.append("mode is watch, but it writes something people see")
+    if job["mode"] == "shadow" and "C" in traits:
+        found.append("mode is shadow, but it writes something people see")
     return found
 
 
