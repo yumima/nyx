@@ -29,7 +29,7 @@
 | 11 | **Who pays when it is wrong?** | A business is answerable for what its agent tells a customer. Insurance and contracts need a lawyer | Open; before stage 3 |
 | 12 | **Disclosure** | EU rules say people must be told they are dealing with an AI. [Those rules applied from August 2026](https://digital-strategy.ec.europa.eu/en/policies/regulatory-framework-ai); the ones for high-risk uses moved to December 2027 | Automated replies say so. Get legal advice before selling in the EU |
 | 13 | **Keeping customers apart** | One business's data in another's results would end the product | Name on every record now; full separation at stage 4 |
-| 14 | **What the AGPL means for sales** | Some companies don't allow AGPL software. Selling them a different license needs the rights to every line, including outsiders' contributions | Open. No outside code is accepted until the owner decides |
+| 14 | **What the AGPL means for sales** | Some companies don't allow AGPL software. Selling them a different license needs the rights to every line, including outsiders' contributions | No outside code is accepted, so every right stays with the owner |
 | 15 | **Jobs to refuse** | Hiring, credit, medical and legal decisions carry heavy duties and real harm | Proposed: not offered |
 
 ## Decides whether it is worth having
