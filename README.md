@@ -70,7 +70,7 @@ A public repository exposes `.nyx/` to everyone: it must not contain secrets or 
 
 ## Usage
 
-Requires Python 3.11 or later. No dependencies.
+Requires Linux and Python 3.11 or later. No dependencies.
 
 ```sh
 python3 -m unittest discover tests             # run the test suite

@@ -22,5 +22,6 @@ python3 evals/triage.py examples/template     # needs hearth; about 15 seconds
 - **No rule depends on an engine.** What an engine changed is read with git, never taken from its report.
 - **Borrow designs freely; copy code only under MIT, BSD or Apache 2.0,** and list the source and its notice in `THIRD_PARTY.md`.
 - **Skipped is skipped, unknown is unknown.** Never report either as passed or 0.
+- **The guard takes nothing from a stage but the proposal.** Who said yes, what an item was made from, counts and changed paths come from Nyx's own record or from git.
 - Python 3.11 or later, standard library only, plain scripts. Add a dependency, a framework or a web page only when a roadmap step can't be done without it.
 - Commit and push only when the owner says so.

@@ -2,7 +2,8 @@
 #   python3 nyx.py check /path/to/your/app
 # Never put a key, a customer's words or anything secret here. In a public repository, everyone can read it.
 name = "template"
-repo = "owner/name"
+repo = "owner/name"                    # the repository that holds this folder
+# repos = ["owner/mobile-app"]         # the application's other repositories, if it has any
 visibility = "private"                 # private | public
 about = "one phrase saying what the application is"
 
@@ -35,6 +36,10 @@ weekly = []
 [monitor]
 urls = []
 
+# Nyx allows 2 open pull requests per repository, 5 coding tasks and 10 issues a day. You can lower them.
+# [limits]
+# open_pull_requests = 1
+
 [paths]
 refused = []                           # besides .nyx/ and CI, which no pull request from Nyx may ever change
 to_authority = ["**/migrations/**"]    # allowed, but marked for the authority; tests and dependencies always are
@@ -53,6 +58,8 @@ owner_topics = ""                      # besides money, accounts, security and c
 # connector = "./connectors/social.py"   # one output per account; the account's official API only
 # location = "the account's name"
 # max_a_day = 3                        # the most Nyx allows is 20
+# approvals = 2                        # two different people must say yes; needs two in [authority]
+# disclosure = "Drafted with AI, approved by a person."   # added to everything sent through this output
 # secret = "social_post"
 
 # One block per job. A job is whatever the application and its business need: Nyx has no list of them.
@@ -60,7 +67,7 @@ owner_topics = ""                      # besides money, accounts, security and c
 #   reads: code, or the name of a source above
 #   makes: item, report, draft (stay inside) · issue, pull-request (proposals) · the name of an output above (an effect)
 #   mode:  shadow (keep the result on the Nyx computer) | draft (propose) | approve (carry out effects, each after a yes)
-#   schedule: hourly | nightly | weekly | on_commit | on_new (when a source it reads has something new)
+#   schedule: every_5_minutes | hourly | nightly | weekly | on_commit | on_new (when a source it reads has something new)
 # Start every job at shadow.
 [jobs.tests]
 enabled = true
