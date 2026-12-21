@@ -2,7 +2,7 @@
 
 Nyx is an independent, open-source (AGPL 3.0) agent framework. It looks after other applications and the businesses behind them; each one carries its own plug-in, a `.nyx/` folder in its own repository. The models and coding agents that do the work are engines the owner chooses; Nyx is the guard, the record and the rules around them. Read `docs/DESIGN.md` before changing anything, and `docs/ROADMAP.md` for what comes next.
 
-**State:** the configuration, its safety check, the feedback test, and the guard with its stop (`guard.py`) exist. No agent runs yet. **Next: roadmap step 1, the core: state and action ids.**
+**State:** the plug-in check (`nyx.py`), the feedback test, the guard with its stop (`guard.py`), the state with action ids (`state.py`) and the ledger (`ledger.py`) exist. Nothing calls them yet, and no agent runs. **Next: roadmap step 1, the core: keys and tokens.**
 
 ## Commands
 
@@ -15,7 +15,8 @@ python3 evals/triage.py examples/template     # needs hearth; about 15 seconds
 ## Rules
 
 - **This repository is public.** Never name a private application, person, path, address or key, in files or commit messages. `tests/test_public.py` checks the files, not the messages.
-- **Nyx knows nothing about any application.** Something one application needs goes in its `.nyx/`, never in Nyx.
+- **Nyx knows nothing about any application, and has no list of jobs.** An application declares its own sources, outputs and jobs in its `.nyx/`. Nyx fixes only the three kinds of action (inside, proposal, effect) and the rules for each.
+- **Describe the final state.** No version labels, no "was", no compatibility with an older form: the files say what is correct now.
 - **Safety lives in code, not in prompts.** An application's settings can tighten the rules, never loosen them. Every guard gets a test that shows it refusing.
 - **Nyx never merges, approves or releases, and no agent changes `.nyx/`, the guard, the limits or the cases that grade it.** Nyx reads `.nyx/` only from the main branch.
 - **No rule depends on an engine.** What an engine changed is read with git, never taken from its report.

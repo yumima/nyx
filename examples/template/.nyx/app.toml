@@ -4,17 +4,28 @@
 name = "template"
 repo = "owner/name"
 visibility = "private"                 # private | public
-about = "one phrase saying what the app is"
+about = "one phrase saying what the application is"
 
-[feedback]
-source = "github-issues"               # github-issues | s3-json | none
-location = "owner/name"
-has_personal_data = true               # when unsure, true
-owner_topics = ""   # besides money, accounts, security and children
+[authority]
+people = ["owner-account"]             # the people who may say yes to what Nyx waits for
+reviewers = []                         # accounts that review and merge pull requests; an assistant may be one
+
+# Nothing leaves the Nyx computer unless you say so here. Leave this out to keep everything local.
+# [data]
+# code_may_leave = true                # needed for a coding engine that runs in someone's cloud
+# customer_text_may_leave = false
+
+# Which engines this application allows. Leave it out to allow whatever the Nyx computer's owner chose.
+# [engines]
+# model = ["hearth"]
+# coding = ["hearth"]
+
+[secrets]                              # names only: the values are stored encrypted on the Nyx computer
+# feedback_read = "a key that can only read the feedback"
 
 [build]
 prepare = []
-blocked_hosts = []                     # the app's live hosts, so tests can never reach them
+blocked_hosts = []                     # the application's live hosts, so tests can never reach them
 
 [tests]
 on_commit = ["make test"]
@@ -24,20 +35,51 @@ weekly = []
 [monitor]
 urls = []
 
-[review]
-rules = ["README.md"]
-max_files = 5
-owner_paths = ["**/migrations/**"]
-refused_paths = [".github/**"]
+[paths]
+refused = []                           # besides .nyx/ and CI, which no pull request from Nyx may ever change
+to_authority = ["**/migrations/**"]    # allowed, but marked for the authority; tests and dependencies always are
 
-[release]
-command = "make release"
+# Where jobs read. "code" needs no source: it is this repository.
+# connector: github-issues | s3-json | web, or your own file as ./connectors/<file>
+[sources.feedback]
+connector = "github-issues"
+location = "owner/name"
+personal_data = true                   # when unsure, true
+owner_topics = ""                      # besides money, accounts, security and children
 
-# One block per job. Start every job at shadow. mode: shadow (record only) | draft (prepare) | approve (act after a yes) | auto (act alone)
-# reads: code feedback social web metrics queue    writes: queue report pull-request reply post content-draft
+# Where effects go: anything that takes effect outside Nyx, such as a reply or a post.
+# Each one is carried out only after a person in the authority says yes.
+# [outputs.social]
+# connector = "./connectors/social.py"
+# location = "the account's name"
+# secret = "social_post"
+
+# One block per job. A job is whatever the application and its business need: Nyx has no list of them.
+#   reads: code, or the name of a source above
+#   makes: item, report, draft (stay inside) · issue, pull-request (proposals) · the name of an output above (an effect)
+#   mode:  shadow (keep the result on the Nyx computer) | draft (propose) | approve (carry out effects, each after a yes)
+#   schedule: hourly | nightly | weekly | on_commit
+# Start every job at shadow.
 [jobs.tests]
 enabled = true
 purpose = "find what broke"
 reads = ["code"]
-writes = ["queue", "report"]
+makes = ["item", "report"]
 mode = "shadow"
+schedule = "nightly"
+
+[jobs.feedback]
+enabled = true
+purpose = "turn customers' reports into clean items"
+reads = ["feedback"]
+makes = ["item"]
+mode = "shadow"
+schedule = "hourly"
+
+# [jobs.marketing]
+# enabled = true
+# purpose = "draft this week's posts from what shipped"
+# reads = ["code"]
+# makes = ["draft", "social"]
+# mode = "shadow"
+# schedule = "weekly"

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Can a local model be trusted to sort an app's feedback? (docs/DESIGN.md)
 
-Sends the invented feedback in .nyx/triage-cases.toml of one application to a model served by hearth and checks
+Sends the invented feedback in .nyx/cases/feedback.toml of one application to a model served by hearth and checks
 the kind, whether it must go to the owner, the language, and that names, emails and links stay out
 of the summary. No real customer text is in the cases, and none may be added.
 
@@ -71,9 +71,9 @@ def main():
     folder = pathlib.Path(sys.argv[1]).expanduser() / ".nyx"
     model = sys.argv[2] if len(sys.argv) == 3 else MODEL
     app = tomllib.loads((folder / "app.toml").read_text(encoding="utf-8"))
-    topics = app["feedback"]["owner_topics"]
+    topics = app["sources"]["feedback"].get("owner_topics", "")
     prompt = PROMPT.format(name=app["name"], about=app["about"], topics=f", or {topics}" if topics else "")
-    cases = tomllib.loads((folder / "triage-cases.toml").read_text(encoding="utf-8"))["case"]
+    cases = tomllib.loads((folder / "cases" / "feedback.toml").read_text(encoding="utf-8"))["case"]
     passed, started = 0, time.time()
     for case in cases:
         try:

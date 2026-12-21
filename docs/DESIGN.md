@@ -1,12 +1,16 @@
 # Nyx: design
 
-> 2026-12-21, third draft. A concept: the configuration check and the guard exist, nothing runs yet. [ROADMAP.md](ROADMAP.md) has the order, [RESEARCH.md](RESEARCH.md) the evidence and what is borrowed from whom.
+> The plug-in check, the guard, the state and the ledger exist. Nothing runs yet. [ROADMAP.md](ROADMAP.md) has the order, [RESEARCH.md](RESEARCH.md) the evidence and what is borrowed from whom.
 
 ## 1. Goal
 
 **Nyx is a framework that looks after a small business that runs on software: its code and its customers.** It watches, proposes and, where it has earned it, acts. The business decides.
 
 A small software business is one product and one queue of problems. A failing test, a confused customer and a bad review are often the same problem. Support agents don't see the code, and coding agents don't see the customers. Nyx sees both and links them: feedback → sorted item → issue → proposed fix → a reply drafted for the customer once the fix ships.
+
+**Nyx has no list of jobs.** A job is whatever the application and its business need: testing, fixes, customer feedback and support, social media and marketing, content, reporting. An application declares its jobs, the sources they read and the outputs they make. Nyx supplies what is the same for all of them: the schedule, the guard, the record, and the rule for how much each may do alone.
+
+**Nyx runs on the owner's own computer.** No application or business data leaves it, unless the owner chooses an outside engine and the application allows that.
 
 **Nyx is the control, not the model.** The models and coding agents that do the work are engines, chosen by the owner per task: a local model, a local coding agent, or a cloud one. Engines come and go. The rules, the record and the earned trust stay in Nyx.
 
@@ -70,7 +74,7 @@ A reviewing assistant can be part of an authority: reviewing and merging a pull 
 
 | Part | Rule |
 |---|---|
-| **Plug-in** `.nyx/` | Lives in the application's repository. It describes the application, its authority, its jobs, its tests and its guarded paths, names the keys it needs, and says which engines may see its code and its customers' text. Nyx reads it only from the main branch, as `git show origin/main:.nyx/…`, never from a working tree or a pull request. An unknown setting is refused, so a typo can't switch off a guard |
+| **Plug-in** `.nyx/` | Lives in the application's repository. It describes the application and its authority, declares the sources its jobs read, the outputs they make and the jobs themselves, lists its tests and guarded paths, names the keys it needs, and says whether its code or its customers' text may leave the computer. Nyx reads it only from the main branch, as `git show origin/main:.nyx/…`, never from a working tree or a pull request. An unknown setting is refused, so a typo can't switch off a guard |
 | **Scheduler** | Timers wake jobs. Wakeups for the same job are merged into one. A missed run is caught up once, not once per miss. Each cycle first reconciles: it compares the state with what is really on GitHub |
 | **Job** | Five fixed stages (section 4) |
 | **Engines** | Do the model work, sealed, behind one small adapter (section 5) |
@@ -86,7 +90,7 @@ A reviewing assistant can be part of an authority: reviewing and merging a pull 
 
 | In the application's repository, `.nyx/` | On the Nyx computer only |
 |---|---|
-| `app.toml`: about, authority, jobs, tests, guarded paths, the names of its keys, which engines it allows | `~/.config/nyx/`: which applications, the owner's choice of engines, the limits |
+| `app.toml`: about, authority, sources, outputs, jobs, tests, guarded paths, the names of its keys, what may leave | `~/.config/nyx/`: which applications, the owner's choice of engines, the limits |
 | `cases/`: invented test cases | the key values, encrypted, one set per application |
 | `connectors/`, for what only this application needs | state, ledger, inbox, hidden cases, lessons learned |
 | notes and a plan | |
@@ -186,19 +190,20 @@ It never shows a key, and can't change the guard, the limits, `.nyx/` or the hid
 |---|---|---|
 | **Inside** | stays with Nyx and the people it answers to | an item in the queue, a report, a draft in the inbox |
 | **Proposal** | waits for the authority, outside Nyx | a pull request, a confirmed issue |
-| **Effect** | takes effect when done | a reply sent, a post published |
+| **Effect** | takes effect when done: any output the application declares | a reply sent, a post published, a campaign started |
 
-**Four modes, each adding to the one before**, so a demotion can only take freedom away:
+The guard knows no job, only these kinds. That is what lets a job be anything.
+
+**Three modes, each adding to the one before**, so a demotion can only take freedom away:
 
 | Mode | The job may | Moves up when |
 |---|---|---|
 | `shadow` | do its work and keep the result on the Nyx computer, beside what the owner actually did | its cases pass, and over at least 30 days and 50 items the owner agrees 9 times in 10 |
 | `draft` | make inside actions and proposals | 20 in a row used unchanged |
-| `approve` | make effects, each after a yes | 20 approvals in a row, 30 days without harm, and the effect can be undone |
-| `auto` | make effects alone | (stays) |
+| `approve` | carry out effects, each after a yes | (stays) |
 
-- **A yes is always needed** before a proposal or an effect that began as a stranger's text. What a stranger wrote never causes a change others can see until a person has confirmed the item. This is stricter than the rule of two of [Meta's guidance](https://ai.meta.com/blog/practical-ai-agent-security/), and contains it. The guard enforces it on every action, and `nyx.py check` already refuses a job that is set to act alone on a stranger's text, private data and a visible change.
-- **Never alone:** anything sent to a customer or the public, anything that can't be undone, anything involving money. Today that is every effect Nyx has, so `auto` is a mode nothing can use yet. It is kept for effects that stay inside and can be undone.
+- **A yes is always needed** before a proposal or an effect that began as a stranger's text. What a stranger wrote never causes a change others can see until a person has confirmed the item. This is stricter than the rule of two of [Meta's guidance](https://ai.meta.com/blog/practical-ai-agent-security/), and contains it. The guard enforces it on every action.
+- **Nothing takes effect alone.** Every effect needs a yes from a person in the authority, whatever the job. There is no mode that acts alone.
 - **A job that only proposes** stops at `draft`. A coder is one.
 - **Who decides:** Nyx proposes a move up, with the evidence. The owner makes it by editing `.nyx/app.toml`.
 - **A move down is immediate:** any harm, an undone action, acceptance falling below the rule, or a change of engine or model drops the job to `shadow`. Nyx records this on its own computer as a tightening that an application can't override.
@@ -279,13 +284,16 @@ Before automating a task, Nyx answers these, from records where they exist and b
 
 Automate first what is frequent, checkable and undoable. Some tasks should be dropped instead. Many need a plain script, not a model. Cheap, exact checks run first, and an engine is started only when they find something.
 
-| Job | Reads | Proposes |
+Examples of jobs. Nyx knows none of them: each is a few lines in an application's `app.toml`.
+
+| Job | Reads | Makes |
 |---|---|---|
 | tester | code, tests, the live site | an item for what broke |
 | feedback sorter | feedback, support | sorted items. Owner-only items stay in the inbox and never become an issue |
 | coder | confirmed items, code | pull requests |
 | reply drafter | a sorted item and what shipped | a reply |
-| content and social | the application, its releases | drafts |
+| social media and marketing | releases, comments, metrics | posts and replies as drafts, sent after a yes through an output the application declares |
+| content | the application, the web | drafts |
 | examiner | the ledger | which jobs to switch off, and what to try next |
 
 ## 12. Growing

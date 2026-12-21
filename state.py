@@ -1,0 +1,118 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Nyx's working memory: runs, their saved steps, actions that happen once, and demotions. See docs/DESIGN.md, sections 3, 7 and 8.
+
+    with state.lock(folder):                       # one cycle at a time on this computer
+        s = state.State(folder / "state.db")
+        s.step(run, "sorted", sort)                # after a crash, a saved step is not run again
+        s.once(action, app, job, "reply", send, find)   # the same action sent twice happens once
+
+An action's id is made from its inputs, so a second attempt carries the same id. Before an action,
+its intent is saved. If Nyx then crashes, the next attempt can't know from its own memory whether the
+action happened, so it looks outside with `find` (for instance, for the hidden nyx:<id> marker on
+GitHub). When it can't look, the answer is unknown, and unknown is never repeated.
+"""
+import contextlib
+import fcntl
+import hashlib
+import json
+import sqlite3
+import time
+
+import nyx
+
+RANK = list(nyx.MODES)   # from least to most freedom
+SCHEMA = """
+create table if not exists steps (run text, name text, result text not null, at real not null, primary key (run, name));
+create table if not exists actions (id text primary key, app text not null, job text not null, kind text not null,
+    status text not null check (status in ('intended', 'done')), result text, at real not null);
+create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
+"""
+
+
+class Busy(Exception):
+    """Another cycle holds the lock."""
+
+
+class Unknown(Exception):
+    """An action was started and it can't be told whether it happened. Never repeat it; a person decides."""
+
+
+def action_id(app, job, kind, *inputs):
+    """The same inputs give the same id, whatever their order inside a dict."""
+    text = json.dumps([app, job, kind, *inputs], sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()[:20]
+
+
+@contextlib.contextmanager
+def lock(folder):
+    """The one lock. A second holder is refused at once; it never waits and never shares."""
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / "lock", "w") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise Busy(f"another cycle holds {folder / 'lock'}") from None
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+class State:
+    def __init__(self, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(path, isolation_level=None)   # every write below is its own transaction
+        self.db.executescript(SCHEMA)
+
+    def step(self, run, name, work):
+        """The saved result of this step, or the result of doing it now. The result must be JSON."""
+        row = self.db.execute("select result from steps where run = ? and name = ?", (run, name)).fetchone()
+        if row:
+            return json.loads(row[0])
+        result = work()
+        self.db.execute("insert into steps values (?, ?, ?, ?)", (run, name, json.dumps(result), time.time()))
+        return result
+
+    def once(self, id, app, job, kind, do, find=None):
+        """Do an action at most once. `find(id)` looks outside for an earlier result and returns it, or None."""
+        row = self.db.execute("select status, result from actions where id = ?", (id,)).fetchone()
+        if row and row[0] == "done":
+            return json.loads(row[1])
+        if row:   # intended, and then a crash: did it happen?
+            if find is None:
+                raise Unknown(f"action {id} was started, and there is no way to look whether it happened")
+            result = find(id)
+            if result is None:
+                result = do()
+        else:
+            self.db.execute("insert into actions values (?, ?, ?, ?, 'intended', null, ?)", (id, app, job, kind, time.time()))
+            result = do()
+        self.db.execute("update actions set status = 'done', result = ?, at = ? where id = ?", (json.dumps(result), time.time(), id))
+        return result
+
+    def unknown(self):
+        """Actions that were started and never finished. Each needs a look outside, or a person."""
+        return [row[0] for row in self.db.execute("select id from actions where status = 'intended' order by at")]
+
+    def done_since(self, kind, since, app=None):
+        """How many actions of one kind finished since a time, for the guard's limits."""
+        query, values = "select count(*) from actions where status = 'done' and kind = ? and at >= ?", [kind, since]
+        if app is not None:
+            query, values = query + " and app = ?", values + [app]
+        return self.db.execute(query, values).fetchone()[0]
+
+    def demote(self, app, job, mode, reason):
+        """Take freedom away from a job on this computer. It only ever tightens: a looser mode changes nothing."""
+        if mode not in RANK:
+            raise ValueError(f"unknown mode {mode!r}")
+        now = self.demoted(app).get(job)
+        if now is None or RANK.index(mode) < RANK.index(now):
+            self.db.execute("insert or replace into demotions values (?, ?, ?, ?, ?)", (app, job, mode, reason, time.time()))
+
+    def demoted(self, app):
+        """What the guard's situation needs: job -> the strictest mode this computer recorded."""
+        return dict(self.db.execute("select job, mode from demotions where app = ?", (app,)))
+
+    def restore(self, app, job):
+        """Lift a demotion. Only the owner's command calls this; no job can."""
+        self.db.execute("delete from demotions where app = ? and job = ?", (app, job))

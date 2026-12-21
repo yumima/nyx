@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
-"""nyx: tests, watches and improves other applications. See docs/DESIGN.md.
+"""nyx: a control framework for agents that run an application and its business operations. See docs/DESIGN.md.
 
   python3 nyx.py check ~/code/my-app    one application: reads its .nyx/app.toml
   python3 nyx.py check                  every application listed in ~/.config/nyx/apps
@@ -13,60 +13,110 @@ import tomllib
 APPS = pathlib.Path("~/.config/nyx/apps").expanduser()   # one checkout per line, on this computer only
 
 SECRETS = {
-    "an email address": re.compile(r"[\w.+-]+@(?!example\.com)[\w-]+\.[a-z]{2,}", re.I),
+    "an email address": re.compile(r"(?<![\w.+-])[\w.+-]+@(?!example\.com)[\w-]+\.[a-z]{2,}", re.I),   # starts only at a word's start, so a long word costs one pass
     "a key": re.compile(r"AKIA[0-9A-Z]{16}|gh[pousr]_\w{20,}|github_pat_\w{20,}|gsk_\w{20,}|AIza[\w-]{30,}|whsec_\w{20,}|[sr]k_live_\w{16,}|sk-[\w-]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY"),
 }
 
-# What a job may touch, and what each thing brings with it. This is the engine's knowledge, not the
-# app's: an app can't declare its feedback "trusted".  U = written by strangers (or made from such
-# text), P = private data or systems, C = changes something people outside Nyx see.
-READS = {"code": "", "feedback": "U", "social": "U", "web": "U", "metrics": "P", "queue": "U"}
-WRITES = {"queue": "", "report": "", "pull-request": "C", "reply": "C", "post": "C", "content-draft": "C"}
-MODES = {"shadow", "draft", "approve", "auto"}   # record only · prepare · act after a yes · act alone
-SOURCES = {"github-issues", "s3-json", "none"}
+# Nyx has no list of jobs. A job reads sources and makes things, and an application declares both.
+# What Nyx fixes is what each of them carries, because an application can't declare its own input "trusted".
+#
+# A source carries U (text written by strangers) and P (private data). Nyx's own connectors are listed
+# here; a connector an application brings (./connectors/...) counts as both.
+SOURCE_CONNECTORS = {"github-issues": "U", "s3-json": "U", "web": "U"}
+OUTPUT_CONNECTORS = {}                       # Nyx's own connectors for effects; none yet
+OWN = "./connectors/"                        # an application's own connector, inside its .nyx folder
+# What a job makes is one of three kinds, and the guard treats each kind the same whatever the job is:
+INSIDE = ("item", "report", "draft")         # stays with Nyx and the people it answers to
+PROPOSALS = ("issue", "pull-request")        # waits for the authority, outside Nyx
+# ... and an effect: any [outputs.<name>] the application declares. It takes effect when done, so each one needs a person's yes.
+NEVER = ("merge", "approve", "release")      # no job may do these, so no output may be called this
+MODES = ("shadow", "draft", "approve")       # keep the result here · propose · carry out effects, each after a yes
+SCHEDULES = ("hourly", "nightly", "weekly", "on_commit")
+
 REQUIRED = {
     "": {"name": str, "repo": str, "visibility": str, "about": str},
-    "feedback": {"source": str, "location": str, "has_personal_data": bool, "owner_topics": str},
+    "authority": {"people": list},
     "build": {"prepare": list, "blocked_hosts": list},
     "tests": {"on_commit": list, "nightly": list, "weekly": list},
     "monitor": {"urls": list},
-    "review": {"rules": list, "max_files": int, "owner_paths": list, "refused_paths": list},
-    "release": {"command": str},
-    "jobs": {},
+    "paths": {"refused": list, "to_authority": list},
 }
-OPTIONAL = {"build": {"serve", "ready_url"}}
-
-# The engine's own rules. No app can set them, so an app's config can never loosen them.
-FIXED = ("no job can merge or release", "no agent changes .nyx/, and Nyx reads it only from the main branch", "the rule of two", "the reader has no tools", "agent code runs only in the sealed container",
-         "limits: 2 open PRs per application, 5 coding tasks a day, 45 minutes and 2 tries a task")
+OPTIONAL = {
+    "authority": {"reviewers": list},
+    "build": {"serve": str, "ready_url": str},
+    "data": {"code_may_leave": bool, "customer_text_may_leave": bool},   # absent means no: nothing leaves this computer
+    "engines": {"model": list, "coding": list},                           # narrows the owner's choice, never widens it
+}
+TABLES = {   # sections that hold one table per name
+    "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str}),
+    "outputs": ({"connector": str, "location": str}, {"secret": str}),
+    "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {}),
+}
+SECTIONS = set(REQUIRED) | set(OPTIONAL) | set(TABLES) | {"secrets"}
 
 
 def risks(job, config):
-    """Which of U, P and C a job holds (the rule of two). Unknown sources and actions count as all three."""
-    if any(x not in READS for x in job["reads"]) or any(x not in WRITES for x in job["writes"]):
-        return {"U", "P", "C"}
-    traits = set("".join(READS[x] for x in job["reads"]) + "".join(WRITES[x] for x in job["writes"]))
-    if ("code" in job["reads"] and config["visibility"] == "private") or ("feedback" in job["reads"] and config["feedback"]["has_personal_data"]):
-        traits.add("P")
-    return traits
+    """What a job's reading brings: U for strangers' text, P for private data. Anything unknown counts as both."""
+    found = set()
+    reads = job.get("reads") if isinstance(job, dict) else None
+    if not isinstance(reads, list):
+        return {"U", "P"}
+    for name in reads:
+        if name == "code":
+            if config.get("visibility") != "public":
+                found.add("P")
+            continue
+        sources = config.get("sources")
+        source = sources.get(name) if isinstance(sources, dict) and isinstance(name, str) else None
+        if not isinstance(source, dict):
+            return {"U", "P"}
+        found |= set(SOURCE_CONNECTORS.get(source.get("connector"), "UP"))
+        if source.get("personal_data", True) is not False:   # when unsure, private
+            found.add("P")
+    return found
 
 
-def job_problems(job, config):
-    """What is wrong with one job, including the rule of two (docs/RESEARCH.md)."""
-    fields = {"enabled": bool, "reads": list, "writes": list, "mode": str, "purpose": str}
-    if not isinstance(job, dict) or any(type(job.get(f)) is not kind for f, kind in fields.items()) or set(job) - set(fields):
-        return [f"needs exactly {', '.join(fields)}"]
-    found = [f"can't read {x!r}" for x in job["reads"] if x not in READS]
-    found += [f"can't write {x!r}" for x in job["writes"] if x not in WRITES]   # merge and release are not on the list
+def fields_problems(where, values, required, optional):
+    """Wrong or unknown settings in one table. An unknown setting is refused: a typo in a guard must not switch it off silently."""
+    if not isinstance(values, dict):
+        return [f"{where.rstrip('.')} must be a table"]
+    found = [f"{where}{field} must be a {kind.__name__}" for field, kind in required.items() if type(values.get(field)) is not kind]
+    found += [f"{where}{field} must be a {kind.__name__}" for field, kind in optional.items() if field in values and type(values[field]) is not kind]
+    return found + [f"unknown setting: {where}{key}" for key in values if key not in required and key not in optional]
+
+
+def connector_problems(where, table, known, secrets, folder):
+    found = []
+    connector = table["connector"]
+    if connector.startswith(OWN):
+        path = (folder / connector).resolve()
+        if folder.resolve() / "connectors" not in path.parents or not path.is_file():
+            found.append(f"{where}connector: {connector} is not a file in .nyx/connectors")
+    elif connector not in known:
+        found.append(f"{where}connector: Nyx has no connector {connector!r}; put your own in .nyx/connectors/ and name it {OWN}<file>")
+    if "secret" in table and table["secret"] not in secrets:
+        found.append(f"{where}secret: {table['secret']!r} is not named in [secrets]")
+    return found
+
+
+def job_problems(name, job, config):
+    """What is wrong with one job, beyond its fields."""
+    where, found = f"jobs.{name}: ", []
+    for source in job["reads"]:
+        if source != "code" and source not in config.get("sources", {}):
+            found.append(f"{where}reads {source!r}, which is neither code nor a [sources.{source}]")
+    effects = [made for made in job["makes"] if made in config.get("outputs", {})]
+    for made in job["makes"]:
+        if made not in INSIDE and made not in PROPOSALS and made not in effects:
+            found.append(f"{where}makes {made!r}, which is neither one of {', '.join(INSIDE + PROPOSALS)} nor an [outputs.{made}]")
+    if not job["makes"]:
+        found.append(f"{where}makes nothing")
     if job["mode"] not in MODES:
-        found.append(f"mode must be one of {sorted(MODES)}")
-    if found:
-        return found
-    traits = risks(job, config)
-    if job["mode"] == "auto" and traits == {"U", "P", "C"}:
-        found.append("reads strangers' text, touches private data and changes things: a person must approve it (mode can't be auto)")
-    if job["mode"] == "shadow" and "C" in traits:
-        found.append("mode is shadow, but it writes something people see")
+        found.append(f"{where}mode must be one of {', '.join(MODES)}")
+    elif job["mode"] == "approve" and not effects:
+        found.append(f"{where}mode is approve, but the job only proposes: draft is as far as it goes")
+    if job["schedule"] not in SCHEDULES:
+        found.append(f"{where}schedule must be one of {', '.join(SCHEDULES)}")
     return found
 
 
@@ -86,39 +136,51 @@ def problems(app, need_checkout=True):
     # Checked for a private repository too: it may be opened up, and its history stays.
     found = [f"{path.name} contains {what}" for path in sorted(folder.rglob("*")) if path.is_file()
              for what, pattern in SECRETS.items() if pattern.search(path.read_text(encoding="utf-8", errors="replace"))]
-    jobs = config.get("jobs")
-    if not isinstance(jobs, dict) or not jobs:
-        return ["at least one [jobs.<name>] is needed"]
-    for section, fields in REQUIRED.items():
-        if section == "jobs":
+
+    top = {key: value for key, value in config.items() if key not in SECTIONS - {""}}
+    found += fields_problems("", top, REQUIRED[""], {})
+    for section in sorted(SECTIONS - {""}):
+        if section not in config and section not in REQUIRED:
             continue
-        values = config if section == "" else config.get(section, {})
-        for field, kind in fields.items():
-            if type(values.get(field)) is not kind:
-                found.append(f"{section + '.' if section else ''}{field} must be a {kind.__name__}")
-        # An unknown setting is refused: a typo in a guard must not switch it off silently.
-        known = set(fields) | OPTIONAL.get(section, set()) | (set(REQUIRED) if section == "" else set())
-        found += [f"unknown setting: {section + '.' if section else ''}{key}" for key in values if key not in known]
+        values = config.get(section, {})
+        if section == "secrets":   # name = "what it is"; the value itself is never here
+            if not isinstance(values, dict) or not all(isinstance(note, str) for note in values.values()):
+                found.append("secrets must be a table of name = \"what it is\"")
+        elif section in TABLES:
+            required, optional = TABLES[section]
+            for name, table in (values.items() if isinstance(values, dict) else [("", values)]):
+                found += fields_problems(f"{section}.{name}.", table, required, optional)
+        else:
+            found += fields_problems(f"{section}.", values, REQUIRED.get(section, {}), OPTIONAL.get(section, {}))
+    if not isinstance(config.get("jobs"), dict) or not config.get("jobs"):
+        found.append("at least one [jobs.<name>] is needed")
     if found:
         return found
+
     if config["visibility"] not in ("private", "public"):
         found.append("visibility must be private or public")
-    if config["feedback"]["source"] not in SOURCES:
-        found.append(f"feedback.source must be one of {sorted(SOURCES)}")
-    for name, job in jobs.items():
-        found += [f"jobs.{name}: {line}" for line in job_problems(job, config)]
-    if not config["review"]["owner_paths"] or not config["review"]["refused_paths"]:
-        found.append("review.owner_paths and review.refused_paths can't be empty")
+    if not config["authority"]["people"] or not all(isinstance(who, str) and who for who in config["authority"]["people"]):
+        found.append("authority.people must name at least one person, who can say yes to what Nyx waits for")
+    secrets = config.get("secrets", {})
+    for name, table in config.get("sources", {}).items():
+        if name == "code":
+            found.append("sources.code: code is the application's own repository, and needs no source")
+        found += connector_problems(f"sources.{name}.", table, SOURCE_CONNECTORS, secrets, folder)
+    for name, table in config.get("outputs", {}).items():
+        if name in NEVER:
+            found.append(f"outputs.{name}: no job may {name}")
+        elif name in INSIDE or name in PROPOSALS:
+            found.append(f"outputs.{name}: this name is Nyx's own")
+        found += connector_problems(f"outputs.{name}.", table, OUTPUT_CONNECTORS, secrets, folder)
+    for name, job in config["jobs"].items():
+        found += job_problems(name, job, config)
     if need_checkout:
-        checkout = app
-        if not (checkout / ".git").exists():
-            found.append(f"{checkout} is not a git checkout")
+        if not (app / ".git").exists():
+            found.append(f"{app} is not a git checkout")
         else:
-            found += [f"review.rules: {rule} is not in the app" for rule in config["review"]["rules"] if not (checkout / rule).is_file()]
             # A refused path may name something that doesn't exist yet: an agent must not create it either.
-            for pattern in config["review"]["owner_paths"]:
-                if not any(checkout.glob(pattern)):
-                    found.append(f"{pattern} matches nothing in the app, so it guards nothing")
+            found += [f"paths.to_authority: {pattern} matches nothing in the app, so it guards nothing"
+                      for pattern in config["paths"]["to_authority"] if not any(app.glob(pattern))]
     return found
 
 

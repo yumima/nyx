@@ -4,13 +4,17 @@ import pathlib, sys, tempfile, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import guard
 
+EVERYTHING = ("report", "item", "draft", "issue", "pull-request", "social")   # social is an effect this application declares
+STRANGERS = ("feedback", "code")
 
-def config(mode="auto", reads=("code",), writes=("pull-request", "report", "queue", "reply"), visibility="public", authority=("the-owner",)):
+
+def config(mode="draft", reads=("code",), makes=EVERYTHING, visibility="public", people=("the-owner",)):
     return {
-        "visibility": visibility, "authority": list(authority),
-        "feedback": {"has_personal_data": True},
-        "review": {"refused_paths": ["infra/**"], "owner_paths": ["**/migrations/**"]},
-        "jobs": {"fix": {"enabled": True, "reads": list(reads), "writes": list(writes), "mode": mode, "purpose": "x"}},
+        "visibility": visibility, "authority": {"people": list(people)},
+        "sources": {"feedback": {"connector": "github-issues", "location": "owner/name"}},
+        "outputs": {"social": {"connector": "./connectors/social.py", "location": "the account"}},
+        "paths": {"refused": ["infra/**"], "to_authority": ["**/migrations/**"]},
+        "jobs": {"fix": {"enabled": True, "reads": list(reads), "makes": list(makes), "mode": mode, "purpose": "x", "schedule": "nightly"}},
     }
 
 
@@ -18,7 +22,7 @@ CALM = {"stop": None, "open_pull_requests": 0, "coding_tasks_a_day": 0, "demoted
 
 
 def pr(**changes):
-    return {"job": "fix", "kind": "pull-request", "id": "a1", "branch": "nyx/fix-1", "paths": ["src/app.py"], "undoable": True, **changes}
+    return {"job": "fix", "kind": "pull-request", "id": "a1", "branch": "nyx/fix-1", "paths": ["src/app.py"], **changes}
 
 
 class Guard(unittest.TestCase):
@@ -26,6 +30,7 @@ class Guard(unittest.TestCase):
         decision = guard.decide(action, cfg or config(), {**CALM, **situation})
         self.assertFalse(decision.allowed, decision.reason)
         return decision.reason
+    def allowed(self, action, cfg=None): return guard.decide(action, cfg or config(), CALM).allowed
 
     def test_a_plain_pull_request_is_allowed(self):
         self.assertEqual(guard.decide(pr(), config(), CALM), guard.Decision(True, "allowed"))
@@ -36,46 +41,52 @@ class Guard(unittest.TestCase):
 
     def test_no_job_may_merge_approve_or_release(self):
         for power in ("merge", "approve", "release"):
-            self.assertIn("no job may", self.refused(pr(kind=power), config(writes=(power,))))
-    def test_an_unknown_action_is_refused(self): self.assertIn("no job may", self.refused(pr(kind="delete-repo")))
+            cfg = config(mode="approve", makes=(power,)); cfg["outputs"][power] = cfg["outputs"]["social"]
+            self.assertIn("no job may", self.refused(pr(kind=power, approved_by="the-owner"), cfg))
+    def test_an_action_nobody_declared_is_refused(self):
+        self.assertIn("no job may", self.refused(pr(kind="delete-repo")))
+        self.assertIn("no job may", self.refused(pr(kind=None)))
     def test_an_action_without_id_is_refused(self): self.assertIn("needs an id", self.refused(pr(id="")))
-    def test_a_job_may_only_do_what_it_lists(self): self.assertIn("doesn't list", self.refused(pr(), config(writes=("report",))))
+    def test_a_job_may_only_make_what_it_lists(self): self.assertIn("doesn't list", self.refused(pr(), config(makes=("report",))))
     def test_a_disabled_or_unknown_job_is_refused(self):
         cfg = config(); cfg["jobs"]["fix"]["enabled"] = False
         self.assertIn("not enabled", self.refused(pr(), cfg))
         self.assertIn("not enabled", self.refused(pr(job="other")))
 
     def test_shadow_does_nothing(self): self.assertIn("shadow", self.refused(pr(), config(mode="shadow")))
-    def test_shadow_may_still_report(self): self.assertTrue(guard.decide(pr(kind="report"), config(mode="shadow"), CALM).allowed)
-    def test_draft_never_sends(self): self.assertIn("as a draft", self.refused(pr(kind="reply"), config(mode="draft")))
-    def test_a_reply_waits_for_the_authority_in_every_mode(self):
-        for mode in ("approve", "auto"):
-            self.assertIn("waits for a yes", self.refused(pr(kind="reply"), config(mode=mode)))
-            self.assertTrue(guard.decide(pr(kind="reply", approved_by="the-owner"), config(mode=mode), CALM).allowed)
-    def test_strangers_text_needs_a_confirmed_item_in_every_mode(self):
-        for mode in ("draft", "approve", "auto"):
-            cfg = config(mode=mode, reads=("queue", "code"))
-            self.assertIn("strangers' text", self.refused(pr(), cfg), mode)
-            self.assertIn("strangers' text", self.refused(pr(approved_by="someone-else"), cfg), mode)
-            self.assertTrue(guard.decide(pr(approved_by="the-owner"), cfg, CALM).allowed, mode)
-    def test_an_authority_written_as_text_is_not_a_list(self):
-        cfg = config(mode="approve", reads=("queue", "code")); cfg["authority"] = "the-owner"
+    def test_shadow_may_still_report(self): self.assertTrue(self.allowed(pr(kind="report"), config(mode="shadow")))
+    def test_draft_never_carries_out_an_effect(self):
+        self.assertIn("as a draft", self.refused(pr(kind="social", approved_by="the-owner"), config(mode="draft")))
+    def test_an_effect_waits_for_a_person(self):
+        cfg = config(mode="approve")
+        self.assertIn("waits for a yes", self.refused(pr(kind="social"), cfg))
+        self.assertIn("waits for a yes", self.refused(pr(kind="social", approved_by="someone-else"), cfg))
+        self.assertTrue(self.allowed(pr(kind="social", approved_by="the-owner"), cfg))
+    def test_strangers_text_needs_a_confirmed_item_before_any_proposal(self):
+        for mode in ("draft", "approve"):
+            for kind in ("pull-request", "issue"):
+                cfg = config(mode=mode, reads=STRANGERS)
+                self.assertIn("strangers' text", self.refused(pr(kind=kind), cfg), (mode, kind))
+                self.assertIn("strangers' text", self.refused(pr(kind=kind, approved_by="someone-else"), cfg), (mode, kind))
+                self.assertTrue(self.allowed(pr(kind=kind, approved_by="the-owner"), cfg), (mode, kind))
+    def test_people_written_as_text_are_not_a_list(self):
+        cfg = config(reads=STRANGERS); cfg["authority"]["people"] = "the-owner"
         self.assertIn("strangers' text", self.refused(pr(approved_by="owner"), cfg))
+        self.assertIn("strangers' text", self.refused(pr(approved_by="the-owner"), cfg))
     def test_what_stays_inside_needs_no_yes(self):
-        cfg = config(mode="draft", reads=("feedback",), writes=("queue", "content-draft"))
-        for kind in ("queue", "content-draft"):
-            self.assertTrue(guard.decide(pr(kind=kind), cfg, CALM).allowed, kind)
+        for kind in ("item", "draft", "report"):
+            self.assertTrue(self.allowed(pr(kind=kind), config(reads=STRANGERS)), kind)
     def test_a_demotion_never_adds_freedom(self):
-        """Whatever a stricter mode allows, every looser mode allows too."""
-        actions = [pr(kind=k, approved_by=who) for k in ("report", "queue", "content-draft", "pull-request", "reply", "post") for who in (None, "the-owner")]
-        for reads in (("code",), ("queue", "code")):
-            for action in actions:
-                allowed = [guard.decide(action, config(mode=m, reads=reads, writes=("report", "queue", "content-draft", "pull-request", "reply", "post")), CALM).allowed for m in guard.RANK]
-                self.assertEqual(allowed, sorted(allowed), (reads, action["kind"], action["approved_by"]))
+        """Whatever a stricter mode allows, every looser mode allows too, for any kind of action."""
+        for reads in (("code",), STRANGERS):
+            for kind in EVERYTHING:
+                for who in (None, "the-owner"):
+                    allowed = [self.allowed(pr(kind=kind, approved_by=who), config(mode=mode, reads=reads)) for mode in guard.RANK]
+                    self.assertEqual(allowed, sorted(allowed), (reads, kind, who))
 
     def test_a_demotion_on_this_computer_wins(self): self.assertIn("shadow", self.refused(pr(), demoted={"fix": "shadow"}))
     def test_an_app_cannot_promote_past_a_demotion(self):
-        self.assertIn("as a draft", self.refused(pr(kind="reply", approved_by="the-owner"), config(mode="auto"), demoted={"fix": "draft"}))
+        self.assertIn("as a draft", self.refused(pr(kind="social", approved_by="the-owner"), config(mode="approve"), demoted={"fix": "draft"}))
     def test_an_unreadable_demotion_is_refused(self): self.assertIn("unknown mode", self.refused(pr(), demoted={"fix": "boss"}))
 
     def test_only_nyx_branches(self):
@@ -91,6 +102,9 @@ class Guard(unittest.TestCase):
         for path in ("/etc/passwd", "../other/x", "a\\..\\b", "", None):
             self.assertIn("leaves the repository", self.refused(pr(paths=[path])), path)
     def test_a_pull_request_must_name_its_paths(self): self.assertIn("which paths", self.refused(pr(paths=[])))
+    def test_unreadable_guarded_paths_are_refused(self):
+        cfg = config(); del cfg["paths"]["refused"]
+        self.assertIn("unreadable", self.refused(pr(), cfg))
 
     def test_limits(self):
         self.assertIn("open pull requests: 2 of 2", self.refused(pr(), open_pull_requests=2))
@@ -99,7 +113,7 @@ class Guard(unittest.TestCase):
         self.assertIn("is unknown", self.refused(pr(), open_pull_requests=None))
         self.assertIn("is unknown", self.refused(pr(), coding_tasks_a_day=True))
 
-    def test_changed_tests_go_to_the_authority(self):
+    def test_changed_tests_and_dependencies_go_to_the_authority(self):
         for path in ("tests/test_app.py", "src/app.test.ts", "db/migrations/001.sql", "package.json", "web/package-lock.json", "requirements-dev.txt"):
             decision = guard.decide(pr(paths=[path]), config(), CALM)
             self.assertTrue(decision.allowed and decision.to_authority, path)
