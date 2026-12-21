@@ -1,14 +1,23 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The guard: every write passes here first, and it refuses when unsure. See docs/DESIGN.md, sections 4 to 7.
+"""The guard: every write passes here first, and it refuses when unsure. See docs/DESIGN.md, sections 4, 7 and 8.
 
     decision = guard.decide(action, config, situation)
     if not decision.allowed: record decision.reason, and do nothing
 
 An action is a dict: app, job, kind (one of nyx.WRITES), id, and for a pull request its branch and the
-paths it changes. `approved_by` names who said yes, `undoable` says whether its connector can undo it.
+paths it changes. The caller takes those paths from git, never from the stage that wrote the change.
+`approved_by` names the person who said yes to the item this action belongs to.
 The situation is what only the running system knows: whether a stop is on, how many pull requests are
 open, how many coding tasks ran today, and how far a job was demoted on this computer. Anything the
 situation doesn't know is unknown, and unknown is refused, never taken as 0.
+
+Three kinds of action, and the modes add them in order, so a demotion can only take freedom away:
+  inside    stays with Nyx and the authority (report, queue, content-draft)    from draft; a report from shadow
+  proposal  waits for the authority outside Nyx (pull-request)                  from draft
+  effect    takes effect when done (reply, post)                                from approve, each with a yes
+A yes is also needed for any proposal or effect of a job that reads strangers' text: what a stranger
+wrote never causes a change others can see until a person has confirmed it. That is stricter than the
+rule of two, and contains it.
 
 Nothing an application writes can loosen these rules: its settings may only add to what is guarded.
 """
@@ -22,12 +31,13 @@ import nyx
 STOP_FILE = pathlib.Path("~/.config/nyx/STOP").expanduser()   # exists: everything stops
 STOP_LABEL = "nyx:stop"
 NEVER = {"merge", "approve", "release"}                       # no job may do these, whatever its settings
-GUARDED = (".nyx/**", ".github/**", ".gitlab-ci.yml", "**/.git/**")   # always refused in a pull request
+GUARDED = (".nyx/**", ".github/**", ".gitlab-ci.yml", "**/.git/**", ".gitmodules", "**/.gitattributes")   # always refused in a pull request
 TESTS = ("**/test/**", "**/tests/**", "**/__tests__/**", "**/test_*", "**/*_test.*", "**/*.test.*", "**/*.spec.*", "**/*Test.java", "**/*Tests.java")
-LIMITS = {"open_pull_requests": 2, "coding_tasks_a_day": 5}
+DEPENDENCIES = ("**/package.json", "**/requirements*.txt", "**/pyproject.toml", "**/pom.xml", "**/build.gradle*", "**/go.mod", "**/Cargo.toml", "**/Gemfile", "**/*.lock", "**/*-lock.*", "**/go.sum")
+LIMITS = {"open_pull_requests": 2, "coding_tasks_a_day": 5}   # pull requests per application; coding tasks on this computer
 RANK = ["shadow", "draft", "approve", "auto"]                 # from least to most freedom
-PROPOSALS = {"queue", "report", "pull-request", "content-draft"}   # things the authority looks at before anyone else does
-PUBLIC = {"reply", "post"}                                    # reach customers or the public: never auto
+INSIDE = {"report", "queue", "content-draft"}                 # stays with Nyx and the authority
+EFFECTS = {"reply", "post"}                                   # reach customers or the public: never without a yes
 
 
 @dataclasses.dataclass(frozen=True)
@@ -111,17 +121,13 @@ def decide(action, config, situation):
 
     if mode == "shadow" and kind != "report":
         return refuse(f"job {name!r} is in shadow: it records what it would do, and does nothing")
-    if mode == "draft" and kind not in PROPOSALS:
-        return refuse(f"job {name!r} drafts: {kind!r} goes to the authority as a draft")
-    if mode == "approve" and kind not in ("report",) and not approved:
-        return refuse(f"job {name!r} waits for a yes from the authority")
-    if mode == "auto" and not approved:
-        if nyx.risks(job, config) == {"U", "P", "C"}:
-            return refuse("the rule of two: strangers' text, private data and a visible change need the authority's yes")
-        if kind in PUBLIC:
-            return refuse(f"{kind!r} reaches customers or the public, so it is never sent alone")
-        if action.get("undoable") is not True:
-            return refuse(f"{kind!r} can't be undone, so it is never done alone")
+    if kind in EFFECTS:
+        if mode == "draft":
+            return refuse(f"job {name!r} drafts: {kind!r} goes to the authority as a draft")
+        if not approved:   # auto included: nothing that reaches customers or the public is sent alone
+            return refuse(f"{kind!r} reaches customers or the public: it waits for a yes from the authority")
+    elif kind not in INSIDE and not approved and "U" in nyx.risks(job, config):
+        return refuse("strangers' text never causes a visible change until the authority has confirmed the item")
 
     if kind == "pull-request":
         return pull_request(action, config, situation)
@@ -147,7 +153,7 @@ def pull_request(action, config, situation):
             return refuse(f"{limit.replace('_', ' ')} is unknown")
         if count >= most:
             return refuse(f"{limit.replace('_', ' ')}: {count} of {most}")
-    flagged = [p for p in cleaned if matches(p, TESTS + tuple(review.get("owner_paths", [])))]
+    flagged = [p for p in cleaned if matches(p, TESTS + DEPENDENCIES + tuple(review.get("owner_paths", [])))]
     if flagged:
-        return Decision(True, f"for the authority: changes tests or owner paths: {', '.join(flagged)}", to_authority=True)
+        return Decision(True, f"for the authority: changes tests, dependencies or owner paths: {', '.join(flagged)}", to_authority=True)
     return Decision(True, "allowed")
