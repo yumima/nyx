@@ -1,0 +1,155 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 864" role="img" aria-label="Nyx job pipeline: scheduler, sense, read, decide, guard, act. Read and decide call sandboxed engines. The guard routes actions that need approval to the inbox. Act writes proposals to the application repository, where the authority reviews and merges.">
+  <title>Nyx architecture</title>
+  <style>
+    .bg { fill: #ffffff; }
+    .nyx { fill: #e9ebf3; stroke: #c3c8d9; stroke-width: 1.5; }
+    .box { fill: #ffffff; stroke: #c3c8d9; stroke-width: 1.5; }
+    .out { fill: #f4f5f8; stroke: #5b6078; stroke-width: 1.5; }
+    .built { fill: #fbefd9; stroke: #a8620a; stroke-width: 2; }
+    .sealed { fill: none; stroke: #5b6078; stroke-width: 1.5; stroke-dasharray: 6 5; }
+    .t { fill: #171a2b; font: 600 14px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .s { fill: #5b6078; font: 400 12px system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+    .lab { fill: #5b6078; font: 500 11.5px ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+    .head { fill: #5b6078; font: 600 12px ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: 0.06em; }
+    .flow { stroke: #171a2b; stroke-width: 1.5; fill: none; }
+  </style>
+  <rect class="bg" width="1120" height="864" rx="10"/>
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="#171a2b"/>
+          </marker>
+        </defs>
+
+        <!-- outside, top -->
+        <rect class="out" x="60" y="24" width="340" height="60" rx="8"/>
+        <text class="t" x="76" y="49">External monitor</text>
+        <text class="s" x="76" y="68">alerts the owner on a missed heartbeat</text>
+
+        <rect class="out" x="700" y="24" width="360" height="60" rx="8"/>
+        <text class="t" x="716" y="49">Owner</text>
+        <text class="s" x="716" y="68">configures limits and engines, approves, stops</text>
+
+        <!-- Nyx -->
+        <rect class="nyx" x="40" y="130" width="1040" height="454" rx="12"/>
+        <text class="head" x="64" y="158">NYX (SINGLE HOST)</text>
+
+        <rect class="box" x="64" y="176" width="336" height="48" rx="6"/>
+        <text class="t" x="78" y="198">Heartbeat</text>
+        <text class="s" x="78" y="214">each cycle; carries the ledger head hash</text>
+        <path class="flow" d="M384 176 V84" marker-end="url(#arrow)"/>
+        <text class="lab" x="374" y="112" text-anchor="end">ping</text>
+
+        <rect class="box" x="700" y="176" width="360" height="48" rx="6"/>
+        <text class="t" x="714" y="198">Inbox</text>
+        <text class="s" x="714" y="214">pending approvals · CLI · report · admin UI</text>
+        <path class="flow" d="M880 84 V176" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+        <text class="lab" x="890" y="112">approve · undo · stop</text>
+
+        <!-- pipeline -->
+        <rect class="box" x="64" y="276" width="112" height="64" rx="6"/>
+        <text class="t" x="120" y="304" text-anchor="middle">Scheduler</text>
+        <text class="s" x="120" y="322" text-anchor="middle">timers, one lock</text>
+
+        <rect class="box" x="212" y="276" width="124" height="64" rx="6"/>
+        <text class="t" x="274" y="304" text-anchor="middle">Sense</text>
+        <text class="s" x="274" y="322" text-anchor="middle">read connectors</text>
+
+        <rect class="box" x="368" y="276" width="124" height="64" rx="6"/>
+        <text class="t" x="430" y="304" text-anchor="middle">Read</text>
+        <text class="s" x="430" y="322" text-anchor="middle">untrusted input</text>
+
+        <rect class="box" x="524" y="276" width="124" height="64" rx="6"/>
+        <text class="t" x="586" y="304" text-anchor="middle">Decide</text>
+        <text class="s" x="586" y="322" text-anchor="middle">builds proposal</text>
+
+        <rect class="built" x="680" y="276" width="124" height="64" rx="6"/>
+        <text class="t" x="742" y="304" text-anchor="middle">Guard</text>
+        <text class="s" x="742" y="322" text-anchor="middle">checks every write</text>
+
+        <rect class="box" x="836" y="276" width="124" height="64" rx="6"/>
+        <text class="t" x="898" y="304" text-anchor="middle">Act</text>
+        <text class="s" x="898" y="322" text-anchor="middle">scoped 1 h token</text>
+
+        <path class="flow" d="M176 308 H212" marker-end="url(#arrow)"/>
+        <path class="flow" d="M336 308 H368" marker-end="url(#arrow)"/>
+        <path class="flow" d="M492 308 H524" marker-end="url(#arrow)"/>
+        <path class="flow" d="M648 308 H680" marker-end="url(#arrow)"/>
+        <path class="flow" d="M804 308 H836" marker-end="url(#arrow)"/>
+        <text class="lab" x="194" y="266" text-anchor="middle">trigger</text>
+        <text class="lab" x="352" y="266" text-anchor="middle">items</text>
+        <text class="lab" x="508" y="266" text-anchor="middle">typed fields</text>
+        <text class="lab" x="664" y="266" text-anchor="middle">proposal</text>
+        <text class="lab" x="820" y="266" text-anchor="middle">allowed</text>
+
+        <path class="flow" d="M716 276 V224" marker-end="url(#arrow)"/>
+        <text class="lab" x="726" y="246">needs approval</text>
+
+        <!-- row 2 -->
+        <rect class="built" x="64" y="378" width="236" height="84" rx="6"/>
+        <text class="t" x="78" y="402">Plug-ins</text>
+        <text class="s" x="78" y="422">.nyx/ in each application repo,</text>
+        <text class="s" x="78" y="439">read from origin/main only</text>
+        <path class="flow" d="M120 378 V340" marker-end="url(#arrow)"/>
+        <text class="lab" x="130" y="364">config</text>
+
+        <rect class="sealed" x="330" y="378" width="356" height="84" rx="8"/>
+        <text class="head" x="344" y="398">ENGINES, SANDBOXED</text>
+        <rect class="box" x="342" y="410" width="104" height="40" rx="5"/>
+        <text class="s" x="394" y="434" text-anchor="middle">local model</text>
+        <rect class="box" x="456" y="410" width="110" height="40" rx="5"/>
+        <text class="s" x="511" y="427" text-anchor="middle">local coding</text>
+        <text class="s" x="511" y="442" text-anchor="middle">agent</text>
+        <rect class="box" x="576" y="410" width="100" height="40" rx="5"/>
+        <text class="s" x="626" y="427" text-anchor="middle">cloud coding</text>
+        <text class="s" x="626" y="442" text-anchor="middle">agent</text>
+        <path class="flow" d="M430 340 V378" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+        <path class="flow" d="M586 340 V378" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+        <text class="lab" x="440" y="364">call</text>
+        <text class="lab" x="596" y="364">call</text>
+
+        <rect class="box" x="700" y="378" width="230" height="84" rx="6"/>
+        <text class="t" x="714" y="402">Guard checks</text>
+        <text class="s" x="714" y="422">stop · mode · action kind</text>
+        <text class="s" x="714" y="439">approval · protected paths · limits</text>
+
+        <!-- stores -->
+        <rect class="box" x="64" y="492" width="236" height="68" rx="6"/>
+        <text class="t" x="78" y="518">State</text>
+        <text class="s" x="78" y="538">SQLite: jobs, steps, action ids</text>
+
+        <rect class="box" x="330" y="492" width="356" height="68" rx="6"/>
+        <text class="t" x="344" y="518">Ledger</text>
+        <text class="s" x="344" y="538">append-only JSONL, hash-chained, one line per step</text>
+
+        <rect class="box" x="700" y="492" width="230" height="68" rx="6"/>
+        <text class="t" x="714" y="518">Secrets</text>
+        <text class="s" x="714" y="538">encrypted, one set per application</text>
+
+        <!-- outside, bottom -->
+        <rect class="out" x="60" y="634" width="420" height="70" rx="8"/>
+        <text class="t" x="76" y="662">Application sources</text>
+        <text class="s" x="76" y="684">code · tests · feedback · support · metrics · social</text>
+        <path class="flow" d="M315 634 V340" marker-end="url(#arrow)"/>
+        <text class="lab" x="325" y="612">read connectors</text>
+
+        <rect class="out" x="640" y="634" width="420" height="70" rx="8"/>
+        <text class="t" x="656" y="662">Application repository and channels</text>
+        <text class="s" x="656" y="684">nyx/* branches · pull requests · issues · replies</text>
+        <path class="flow" d="M945 340 V634" marker-end="url(#arrow)"/>
+        <text class="lab" x="955" y="612">write</text>
+        <text class="lab" x="955" y="626">connectors</text>
+
+        <rect class="out" x="640" y="744" width="420" height="56" rx="8"/>
+        <text class="t" x="656" y="768">Authority</text>
+        <text class="s" x="656" y="787">reviews, merges, releases; Nyx does none of these</text>
+        <path class="flow" d="M850 704 V744" marker-end="url(#arrow)"/>
+        <text class="lab" x="860" y="729">decides</text>
+
+        <!-- legend -->
+        <rect class="built" x="60" y="826" width="22" height="14" rx="3"/>
+        <text class="s" x="90" y="838">implemented, tested</text>
+        <rect class="box" x="250" y="826" width="22" height="14" rx="3"/>
+        <text class="s" x="280" y="838">planned</text>
+        <rect class="sealed" x="350" y="826" width="22" height="14" rx="3"/>
+        <text class="s" x="380" y="838">sandboxed: no secrets, no home directory, network limited to the model endpoint</text>
+      </svg>

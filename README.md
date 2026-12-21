@@ -1,33 +1,73 @@
 # Nyx
 
-A framework for agents that look after a small business that runs on software, its code and its customers, while the owner sleeps. Nyx proposes; the application's own authority decides. It never merges, approves or releases.
+Nyx is a control framework for AI agents that maintain a software product and process its customer feedback. It schedules jobs, checks every write against a guard implemented in code, records every action in an append-only ledger, and submits results as proposals: pull requests, issues and drafts. Nyx does not merge, approve or release. The application's own reviewers do.
 
-Nyx is the control, not the model. The models and coding agents that do the work are engines you choose per task: a local model through [hearth](https://github.com/yumima/hearth), a local coding agent, or a cloud one. Every engine works under the same guard and the same record.
+Model work is done by pluggable engines selected per job: a local model, a local coding agent, or a cloud coding agent. All engines run under the same guard and ledger.
 
-Each application carries its own plug-in, a `.nyx/` folder in its own repository: how to test it, where its feedback comes from, who its authority is, what is off limits, which jobs to run, and the names of its keys. The keys themselves stay encrypted on the Nyx computer, never in git. Each job says what it may read, what it may write, and how much it may do alone.
+## Architecture
 
-| Mode | The job may |
+![Nyx job pipeline: scheduler, sense, read, decide, guard, act. Read and decide call sandboxed engines. The guard routes actions that need approval to the inbox. Act writes proposals to the application repository, where the authority reviews and merges.](docs/architecture.svg)
+
+- The read and decide stages have no write access. Each returns a proposal as data.
+- The guard validates the proposal against state it reads itself, such as the changed paths from git. It denies by default.
+- The act stage executes an allowed proposal with a token scoped to one repository and valid for one hour.
+- An action derived from untrusted input requires approval by a person before it leaves the host.
+
+### Pipeline
+
+| Stage | Input | Privileges |
+|---|---|---|
+| Sense | sources listed by the job | read-only credentials |
+| Read | untrusted input | none: no tools, no secrets |
+| Decide | typed fields, source code | none that can write outside its sandbox |
+| Guard | proposal, changed paths from git | read-only; applies the rules |
+| Act | allowed proposal | one scoped token, 1 h |
+
+### Engines
+
+| Kind | Examples | Integration |
+|---|---|---|
+| Model | [hearth](https://github.com/yumima/hearth) or any OpenAI-compatible endpoint; a paid API | one request, response validated against a JSON schema |
+| Local coding agent | hearth's agent, Claude Code, Codex, OpenHands | runs sandboxed; Nyx computes the diff with git |
+| Cloud coding agent | GitHub Copilot | receives an approved issue; opens its own pull request |
+
+### Autonomy modes
+
+Set per job. Each mode includes the permissions of the one before it.
+
+| Mode | Permitted |
 |---|---|
-| `shadow` | do its work and keep the result on the Nyx computer |
-| `draft` | propose: an item, a pull request, a draft |
-| `approve` | send something, after a person says yes |
-| `auto` | act alone, where nothing reaches a customer and everything can be undone |
+| `shadow` | run and store the result locally |
+| `draft` | create proposals: queue items, pull requests, drafts |
+| `approve` | send a reply or post, after approval |
+| `auto` | act without approval, only for internal, reversible actions |
+
+### Roles
+
+| Role | Definition | Permissions |
+|---|---|---|
+| Owner | operates the Nyx host | configures limits and engines, stops Nyx, changes a job's mode |
+| Authority | accounts named by the application | reviews and merges pull requests, approves queue items |
+| Nyx | the framework | proposes, records, denies when a check cannot be completed |
+
+## Plug-in
+
+Each application carries a `.nyx/` directory in its own repository. `app.toml` defines its test commands, feedback source, authority, protected paths, jobs, permitted engines and the names of its secrets. Nyx reads `.nyx/` only from the default branch. Secret values are stored encrypted on the Nyx host and never committed.
+
+A public repository exposes `.nyx/` to everyone: it must not contain secrets or customer text.
+
+## Usage
+
+Requires Python 3.11 or later. No dependencies.
 
 ```sh
-python3 -m unittest discover tests
-python3 evals/triage.py examples/template      # can a local model sort feedback? (needs hearth)
-cp -r examples/template/.nyx ~/code/my-app/    # add an application, then fill in its app.toml
-python3 nyx.py check ~/code/my-app             # is it usable and safe?
+python3 -m unittest discover tests             # run the test suite
+cp -r examples/template/.nyx ~/code/my-app/    # add the plug-in to an application, then edit app.toml
+python3 nyx.py check ~/code/my-app             # validate one application's plug-in
+python3 nyx.py check                           # validate every path listed in ~/.config/nyx/apps
+python3 evals/triage.py examples/template      # evaluate feedback classification with a local model (requires hearth)
 ```
 
-Python 3.11 or later, nothing to install. List your applications in `~/.config/nyx/apps`, one path per line, and `check` with no path covers them all. **In a public repository, everyone can read `.nyx/`**: never put a key or a customer's words in it.
+## License
 
-**What exists:** the configuration, its safety check, the guard, and the feedback test. **No agent runs yet.**
-
-| Read | For |
-|---|---|
-| [docs/DESIGN.md](docs/DESIGN.md) | how Nyx works |
-| [docs/RESEARCH.md](docs/RESEARCH.md) | what else matters in agent systems, similar projects, and what Nyx borrows |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | what gets built, in order |
-
-Free software under the [GNU AGPL 3.0](LICENSE). Outside code isn't accepted; bug reports are welcome.
+[GNU AGPL 3.0](LICENSE). Outside code contributions are not accepted. Bug reports are welcome.
