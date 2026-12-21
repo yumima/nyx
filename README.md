@@ -12,6 +12,7 @@ Nyx runs on the owner's own computer, and application and business data stay the
 - The guard validates the proposal against state it reads itself, such as the changed paths from git. It denies by default.
 - The act stage executes an allowed proposal with a token scoped to one repository and valid for one hour.
 - An action derived from untrusted input requires approval by a person before it leaves the host.
+- The owner works through a terminal session, plain commands or a local web page. All three call one service layer: queries, commands and a read-only `ask`. Each command handles one item and passes the guard.
 
 ### Pipeline
 
