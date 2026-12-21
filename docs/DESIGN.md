@@ -48,7 +48,7 @@ Three commitments shape everything else:
 | In the application's repository, `.nyx/` | On the Nyx computer only |
 |---|---|
 | `app.toml`: jobs, tests, guarded files, release | `~/.config/nyx/apps`: which applications, and where |
-| `triage-cases.jsonl`: invented test cases | keys, one per job |
+| `triage-cases.toml`: invented test cases | keys, one per job |
 | `connectors/`, for something only this application needs | the ledger, and the hidden cases |
 | notes and a plan | |
 
