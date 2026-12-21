@@ -55,11 +55,11 @@ Each application carries a `.nyx/` directory in its own repository. `app.toml` d
 
 - `[authority]`: the people who approve, and the accounts that review and merge;
 - `[sources.<name>]`: what jobs read, each through a connector;
-- `[outputs.<name>]`: effects outside Nyx, such as a reply or a post, each through a connector;
-- `[jobs.<name>]`: what a job reads, what it makes, its mode and its schedule;
+- `[outputs.<name>]`: effects outside Nyx, such as a reply or a post, each through a connector and with a daily limit;
+- `[jobs.<name>]`: what a job reads, what it makes, its mode and its schedule. Its instructions are in `jobs/<name>.md`, and the cases that grade it in `cases/<name>.toml`;
 - `[tests]`, `[build]`, `[monitor]`, `[paths]`: test commands, live URLs, protected paths;
 - `[secrets]`: the names of the secrets it needs. Values are stored encrypted on the Nyx host and never committed;
-- `[data]`: whether code or customer text may leave the host. The default is no.
+- `[data]`: whether code or business data may leave the host. The default is no, and the guard refuses an outside engine accordingly.
 
 A job makes one of three kinds of thing, and the guard treats each kind identically for every job: items, reports and drafts stay inside Nyx; issues and pull requests are proposals; a declared output is an effect and always requires approval. A source or output Nyx has no connector for is supplied by the application in `.nyx/connectors/`. Nyx reads `.nyx/` only from the default branch.
 

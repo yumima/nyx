@@ -8,7 +8,9 @@ An action is a dict: app, job, kind, id, and for a pull request its branch and t
 The caller takes those paths from git, never from the stage that wrote the change. `approved_by` names
 the person who said yes to the item this action belongs to.
 The situation is what only the running system knows: whether a stop is on, how many pull requests are
-open, how many coding tasks ran today, and how far a job was demoted on this computer. Anything the
+open, how many coding tasks ran today, how often each output was used today, what each engine has cost
+this month, and how far a job was demoted on this computer. `approved_by` comes from state.approved_by,
+which gives a name only for the exact content that person saw. Anything the
 situation doesn't know is unknown, and unknown is refused, never taken as 0.
 
 The guard knows no job. It knows three kinds of action, and each mode adds one, so a demotion can only
@@ -34,6 +36,7 @@ GUARDED = (".nyx/**", ".github/**", ".gitlab-ci.yml", "**/.git/**", ".gitmodules
 TESTS = ("**/test/**", "**/tests/**", "**/__tests__/**", "**/test_*", "**/*_test.*", "**/*.test.*", "**/*.spec.*", "**/*Test.java", "**/*Tests.java")
 DEPENDENCIES = ("**/package.json", "**/requirements*.txt", "**/pyproject.toml", "**/pom.xml", "**/build.gradle*", "**/go.mod", "**/Cargo.toml", "**/Gemfile", "**/*.lock", "**/*-lock.*", "**/go.sum")
 LIMITS = {"open_pull_requests": 2, "coding_tasks_a_day": 5}   # pull requests per application; coding tasks on this computer
+# An effect has its own limit: each output's max_a_day, never above nyx.EFFECTS_A_DAY.
 RANK = list(nyx.MODES)                                       # from least to most freedom
 
 
@@ -126,11 +129,58 @@ def decide(action, config, situation):
             return refuse(f"job {name!r} drafts: {kind!r} goes to the authority as a draft")
         if not approved:   # nothing that takes effect outside is done without a person
             return refuse(f"{kind!r} takes effect outside Nyx: it waits for a yes from a person in the authority")
+        most, today = whole(outputs[kind].get("max_a_day") if isinstance(outputs[kind], dict) else None), situation.get("effects_today")
+        done = whole(today.get(kind)) if isinstance(today, dict) else None
+        if most is None or done is None:
+            return refuse(f"how often {kind!r} was used today, or may be, is unknown")
+        if done >= min(most, nyx.EFFECTS_A_DAY):
+            return refuse(f"{kind!r}: {done} of {min(most, nyx.EFFECTS_A_DAY)} today")
     elif kind in nyx.PROPOSALS and not approved and "U" in nyx.risks(job, config):
         return refuse("strangers' text never causes a visible change until the authority has confirmed the item")
 
     if kind == "pull-request":
         return pull_request(action, config, situation)
+    return Decision(True, "allowed")
+
+
+def whole(value):
+    """A count, or None when it isn't one. True is not 1."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def engine(name, job, config, host, situation):
+    """May this engine do this job's work? Asked before the engine is started.
+
+    A local engine may read anything. An engine that runs outside this computer gets a job's reading only
+    when the application said that data may leave, and only within the owner's monthly cap for it.
+    Whatever isn't known to be local counts as outside.
+    """
+    engines = host.get("engines") if isinstance(host, dict) else None
+    chosen = engines.get(name) if isinstance(engines, dict) and isinstance(name, str) else None
+    if not isinstance(chosen, dict) or chosen.get("kind") not in nyx.ENGINE_KINDS:
+        return refuse(f"engine {name!r} is not set up on this computer")
+    allowed = config.get("engines")
+    if allowed is not None:   # the application narrows the owner's choice
+        names = allowed.get(chosen["kind"]) if isinstance(allowed, dict) else None
+        if not isinstance(names, list) or name not in names:
+            return refuse(f"the application doesn't allow engine {name!r}")
+    if chosen.get("runs") == "local":
+        return Decision(True, "allowed")
+    reads, data = job.get("reads") if isinstance(job, dict) else None, config.get("data")
+    data = data if isinstance(data, dict) else {}
+    if not isinstance(reads, list):
+        return refuse("what the job reads is unknown, so nothing may leave this computer")
+    for source in reads:
+        if source == "code" and config.get("visibility") == "public":
+            continue
+        if data.get("code_may_leave" if source == "code" else "business_data_may_leave") is not True:
+            return refuse(f"engine {name!r} runs outside this computer, and the application doesn't let {'its code' if source == 'code' else 'its business data'} leave")
+    cap, spent = whole(chosen.get("monthly_cap", 0)), situation.get("spent_this_month")
+    spent = spent.get(name) if isinstance(spent, dict) else None
+    if cap is None or not isinstance(spent, (int, float)) or isinstance(spent, bool):
+        return refuse(f"what engine {name!r} has cost this month is unknown")   # an unknown cost is not 0
+    if spent >= cap:
+        return refuse(f"engine {name!r}: {spent} of {cap} spent this month")
     return Decision(True, "allowed")
 
 
@@ -150,8 +200,8 @@ def pull_request(action, config, situation):
     if refused:
         return refuse(f"changes guarded paths: {', '.join(refused)}")
     for limit, most in LIMITS.items():
-        count = situation.get(limit)
-        if not isinstance(count, int) or isinstance(count, bool):
+        count = whole(situation.get(limit))
+        if count is None:
             return refuse(f"{limit.replace('_', ' ')} is unknown")
         if count >= most:
             return refuse(f"{limit.replace('_', ' ')}: {count} of {most}")

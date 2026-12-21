@@ -25,6 +25,7 @@ SCHEMA = """
 create table if not exists steps (run text, name text, result text not null, at real not null, primary key (run, name));
 create table if not exists actions (id text primary key, app text not null, job text not null, kind text not null,
     status text not null check (status in ('intended', 'done')), result text, at real not null);
+create table if not exists approvals (id text, content text, who text not null, at real not null, primary key (id, content));
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 """
 
@@ -35,6 +36,11 @@ class Busy(Exception):
 
 class Unknown(Exception):
     """An action was started and it can't be told whether it happened. Never repeat it; a person decides."""
+
+
+def digest(content):
+    """A fingerprint of what an action would do, whatever the order of its fields."""
+    return hashlib.sha256(json.dumps(content, sort_keys=True, default=str).encode()).hexdigest()
 
 
 def action_id(app, job, kind, *inputs):
@@ -100,6 +106,15 @@ class State:
         if app is not None:
             query, values = query + " and app = ?", values + [app]
         return self.db.execute(query, values).fetchone()[0]
+
+    def approve(self, id, content, who):
+        """Record a yes. It belongs to one action and to the exact content the person saw."""
+        self.db.execute("insert or replace into approvals values (?, ?, ?, ?)", (id, digest(content), who, time.time()))
+
+    def approved_by(self, id, content):
+        """Who said yes to this action with this content; None when nobody did, or when the content changed since."""
+        row = self.db.execute("select who from approvals where id = ? and content = ?", (id, digest(content))).fetchone()
+        return row[0] if row else None
 
     def demote(self, app, job, mode, reason):
         """Take freedom away from a job on this computer. It only ever tightens: a looser mode changes nothing."""
