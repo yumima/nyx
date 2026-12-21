@@ -324,6 +324,29 @@ Examples of jobs. Nyx knows none of them: each is a few lines in an application'
 | content | the application, the web | drafts |
 | examiner | the ledger | which jobs to switch off, and what to try next |
 
+### Marketing through social media
+
+For an application and a small business this is core work, so the design carries it end to end. It is still a set of ordinary jobs in `.nyx/`, under the same guard:
+
+| Job | Reads | Makes |
+|---|---|---|
+| plan | releases, the changelog, last month's results | a weekly plan, as a draft |
+| write | the plan, the application's public pages | posts, as drafts with the source of every claim |
+| publish | an approved draft | the post, through one output per account, at the approved time |
+| listen | comments and mentions | sorted items; a reply is a draft |
+| measure | each account's figures | a report: what was posted, what it brought, what to stop |
+
+Rules, all in code:
+
+- **Every post and every reply waits for a person's yes,** and the yes belongs to the exact text. An edited draft needs a new one.
+- **A yes may carry a time.** The act stage publishes then, and checks the stop and the limits again at that moment.
+- **Each account is one output, with its daily limit.** A post can be undone: its connector deletes it.
+- **Claims come from the application's own files.** A draft lists the source of each claim, and its cases include releases that must produce no post, and text that tries to give the job instructions.
+- **Comments are strangers' text.** They are read by the sealed read stage, and nothing built from them is sent alone.
+- **Official interfaces only.** A connector uses the account's own API and key. Nyx never drives a browser as if it were a person, never follows, likes or messages to raise numbers, and never runs an account that hides what it is.
+
+Nyx ships connectors for networks with an open API. The others need the application's own connector and that network's approval of the owner's developer account.
+
 ## 12. Growing
 
 | Stage | Proof needed before the next |

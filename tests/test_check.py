@@ -14,7 +14,7 @@ def job(reads='["code"]', makes='["item"]', mode="shadow", schedule="nightly"):
 
 
 class Check(unittest.TestCase):
-    def found(self, text, files=("social.py",), jobs=("tests", "feedback", "x"), cases=("x",)):
+    def found(self, text, files=("social.py",), jobs=("tests", "feedback", "marketing", "x"), cases=("x",)):
         with tempfile.TemporaryDirectory() as d:
             folder = pathlib.Path(d) / ".nyx"
             for sub in ("connectors", "jobs", "cases"): (folder / sub).mkdir(parents=True)

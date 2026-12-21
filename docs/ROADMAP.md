@@ -10,7 +10,7 @@
 | ☐ 3 | **Engines:** the adapter; a model engine for hearth and one paid API; the sealed runner; two local coding agents, one of them hearth's; the engine choice per job | a sealed engine can't read a key, the home folder or the network beyond its model; the same task runs on two engines with no change to the job; an unknown cost is recorded as unknown |
 | ☐ 4 | **Shadow jobs on the first application:** tester and feedback sorter; connectors `s3-json` and `github-issues`; the dashboard issue; the daily summary | 30 days and 50 items with the owner agreeing 9 in 10; a killed run is never reported as passed |
 | ☐ 5 | **Coder,** on a local engine, then handed to a cloud one | 20 pull requests reviewed by the application's authority, with acceptance recorded per engine; attempts to reach keys, the network or the guarded paths fail |
-| ☐ 6 | **Reply and content drafts** | 20 drafts in a row used unchanged |
+| ☐ 6 | **Marketing through social media, and replies:** drafts first, then posts through one output per account after a yes; the first output connectors, for networks with an open API | 20 drafts in a row used unchanged |
 | ☐ 7 | **Admin page,** `nyx ui` | each protection in design 6 has a test that shows the refusal; nothing can be done there that the command line can't do |
 | ☐ 8 | **A second, different application,** once the first has saved its owner time, net, every week for a month with no harm | it needed configuration and connectors only |
 | ☐ 9 | **Improvement loop** with a local model, hidden and impossible cases, under a separate grader | the local model's proposals are measured first; two of them passed the hidden cases and held for a month |
