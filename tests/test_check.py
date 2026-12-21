@@ -3,15 +3,17 @@ import pathlib, sys, tempfile, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import nyx
 
-TEMPLATE = (nyx.ROOT / "examples/template/app.toml").read_text(encoding="utf-8")
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+TEMPLATE = (ROOT / "examples/template/.nyx/app.toml").read_text(encoding="utf-8")
 
 
 class Check(unittest.TestCase):
     def found(self, text):
         with tempfile.TemporaryDirectory() as d:
-            folder = pathlib.Path(d) / "template"; folder.mkdir()
+            folder = pathlib.Path(d) / ".nyx"; folder.mkdir()
             (folder / "app.toml").write_text(text, encoding="utf-8")
-            return nyx.problems(folder, need_checkout=False)
+            return nyx.problems(folder.parent, need_checkout=False)
 
     def change(self, old, new):
         self.assertEqual(TEMPLATE.count(old), 1)
@@ -33,6 +35,7 @@ class Check(unittest.TestCase):
     def test_no_job_can_merge_or_release(self):
         for power in ("merge", "release"): self.assertIn("can't write", self.job('["code"]', f'["{power}"]', "approve"))
     def test_watching_changes_nothing(self): self.assertIn("mode is watch", self.job('["social"]', '["reply"]', "watch"))
+    def test_a_key_in_the_folder_is_refused(self): self.assertIn("contains a key", " ".join(self.found(TEMPLATE + "\n# AKIA" + "A" * 16)))
     def test_broken_toml_is_reported(self): self.assertIn("can't be read", " ".join(self.found("name = ")))
 
 

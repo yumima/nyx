@@ -19,7 +19,7 @@ Three commitments shape everything else:
                         │
  ┌──────────────────────▼───────────────────────┐
  │ NYX                                          │
- │  config     one file per application         │
+ │  config     read from each application       │
  │  scheduler  timers, one lock, limits         │
  │  queue      private issues, one state each   │
  │  workers    reader · coder · reviewer        │
@@ -41,7 +41,20 @@ Three commitments shape everything else:
 | **Guard** | Runs before every write: mode, limits, protected files, off switch |
 | **Ledger** | For each run: job, application, versions of the prompt and model, what was read by reference, what was done, the cost, the result, who approved. Entries are only added. No customer text is kept in it |
 
-**What makes it general:** the scheduler, queue, guard, ledger and evals know nothing about any application. A new application is a file. A new kind of source or action is one small connector. Work that belongs to one application is a job, switched on in its file.
+**What makes it general:** the scheduler, queue, guard, ledger and evals know nothing about any application. A new application is a `.nyx/` folder in its own repository. A new kind of source or action is one small connector.
+
+**What an application holds, and what it doesn't:**
+
+| In the application's repository, `.nyx/` | On the Nyx computer only |
+|---|---|
+| `app.toml`: jobs, tests, guarded files, release | `~/.config/nyx/apps`: which applications, and where |
+| `triage-cases.jsonl`: invented test cases | keys, one per job |
+| `connectors/`, for something only this application needs | the ledger, and the hidden cases |
+| notes and a plan | |
+
+An application's own connectors are its code, not Nyx's: they run as that application's test user, and get only the key of the job that uses them.
+
+**The coder works in the same repository as its own limits**, so two rules are fixed in Nyx's code: no agent may change `.nyx/`, and Nyx reads the folder only from the main branch, never from a pull request.
 
 ## 3. Roles
 
@@ -70,7 +83,7 @@ One harmful action puts the job back to `watch`. Trust is earned per job and per
 
 ## 5. The queue
 
-Issues in the owner's private repository, the one that also holds `apps/`, for every application. Never in this public one. Each carries `app:<name>`, the job, and one state.
+Issues in the application's own repository, labelled `nyx:` with one state. A private application's problems stay in its private repository. In a public one, everyone can read them, so a security report or anything with personal data never becomes an issue there: it goes to the owner directly.
 
 | State | Who acts | Next |
 |---|---|---|
@@ -81,7 +94,7 @@ Issues in the owner's private repository, the one that also holds `apps/`, for e
 | `owner` | the owner decides | any |
 | `merged` | waits for the owner to say "release <name>" | closed after the release |
 
-One inbox for the owner. A computer that restarts reads the states and carries on. A private application's problems never show in a public place.
+The owner gets one daily summary across all applications. A computer that restarts reads the states and carries on.
 
 ## 6. Safeguards
 
@@ -90,7 +103,7 @@ One inbox for the owner. A computer that restarts reads the states and carries o
 3. **Limits**, shared by all applications: 3 open pull requests, 5 coding jobs a day, 45 minutes and 2 tries a job, and a monthly spending cap for each paid service, 0 by default.
 4. **Safe to repeat:** every action has an id, and a second attempt with the same id does nothing. A crash halfway can't send a reply twice.
 5. **Undo:** each write connector says how its action is undone. One that can't be undone can't be `auto`.
-6. **Stop:** an open issue labelled `stop` halts everything, or one application. Every script checks first, and also stops when it can't check. The stop is tested monthly.
+6. **Stop:** an open issue labelled `nyx:stop` halts that application, and a file on the Nyx computer halts everything. Every script checks first, and also stops when it can't check. The stop is tested monthly.
 7. **Silence is an alarm:** a scheduled check on GitHub alerts the owner when a computer hasn't reported for 26 hours.
 8. **Few, clear approvals:** batched once a day, each showing what will happen, why, and how to undo it. If the owner can't keep up, Nyx does less. It never approves for them.
 9. **Honest reports:** skipped is skipped, unknown is unknown, never 0 or passed.
@@ -142,10 +155,10 @@ Automate first what is frequent, checkable and undoable. Some tasks should be dr
 
 **License: GNU AGPL 3.0.** Anyone may use, change and sell Nyx. Whoever changes it and lets others use it, even only over a network, must offer them their changed source. Using Nyx on an application doesn't put that application under the license, as long as Nyx's code isn't built into it.
 
-| Public, here | Private, in the owner's own repository |
+| Here, for everyone | Never here |
 |---|---|
-| the engine, connectors, guard, example, docs | `apps/`: what is off limits, where feedback is kept, test cases |
-| invented test cases | the queue, the ledger, the hidden cases |
+| the engine, connectors, guard, example, docs | any application's `.nyx/` |
+| invented test cases | queues, ledgers, keys, hidden cases |
 
 - **Safety can't depend on secrecy.** Attackers can read every rule here, so the rules must hold anyway.
 - **`tests/test_public.py`** fails if a private application's name, a home folder, an email address or a key gets into a public file.
