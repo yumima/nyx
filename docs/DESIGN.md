@@ -189,6 +189,18 @@ Nyx stores the yes with a fingerprint of the content. If the content changes aft
 
 **The inbox** holds everything that waits for a person. It lives on the Nyx computer, because much of it comes from customers. Each entry says what will happen, why, and how to undo it. An entry that isn't answered in time expires, and nothing happens. If people can't keep up, Nyx proposes less.
 
+**The inbox is ranked, not rationed.** Nyx puts no limit on how much it asks, and shows the most important item first. The order is fixed in code, from an item's kind and its deadline, so nothing a stranger writes can move an item up:
+
+1. production: the application is down, or failing for its users;
+2. owner-only matters: money, accounts, security, privacy requests;
+3. anything with a time on it that is about to pass, such as a post approved for 09:00;
+4. replies to customers;
+5. pull requests and issues;
+6. marketing drafts;
+7. threads Nyx found to engage with.
+
+Within one rank, the oldest comes first. Every item says why it sits where it does.
+
 **An item** is in one state at a time:
 
 | State | Meaning |
@@ -373,6 +385,7 @@ For an application and a small business this is core work, so the design carries
 | write | the plan, the application's public pages | posts, as drafts with the source of every claim |
 | publish | an approved draft | the post, through one output per account, at the approved time |
 | listen | comments and mentions | sorted items; a reply is a draft |
+| discover | a search of the networks and the web for threads about the application's subject | a thread worth joining, with a draft reply |
 | measure | each account's figures | a report: what was posted, what it brought, what to stop |
 
 Rules, all in code:
@@ -382,9 +395,62 @@ Rules, all in code:
 - **Each account is one output, with its daily limit.** A post can be undone: its connector deletes it.
 - **Claims come from the application's own files.** A draft lists the source of each claim, and its cases include releases that must produce no post, and text that tries to give the job instructions.
 - **Comments are strangers' text.** They are read by the sealed read stage, and nothing built from them is sent alone.
+- **Daily posts are planned by the week.** The plan job drafts the week, and the owner goes through it in one sitting: one yes per post, each with its time.
+- **Joining someone else's thread is the riskiest thing here,** so it has the tightest rules: a person approves every reply, the account says plainly whose it is, the application lists topics Nyx never joins, and a network's own rules on promotion come first. It ranks last in the inbox and starts last.
+- **An idea or a complaint found in a thread becomes an item** like any other feedback. From there it follows the same path: confirmed by a person, then an issue, a fix, its tests and a pull request.
 - **Official interfaces only.** A connector uses the account's own API and key. Nyx never drives a browser as if it were a person, never follows, likes or messages to raise numbers, and never runs an account that hides what it is.
 
 Nyx ships connectors for networks with an open API. The others need the application's own connector and that network's approval of the owner's developer account.
+
+### A web and mobile application
+
+The first application is a typical one: a web site, mobile apps, customers, and accounts on social networks. This is what Nyx does for it, all as jobs in its `.nyx/`.
+
+**Tests, issues and fixes**
+
+- Web tests run sealed on the Nyx computer. Mobile tests run in the application's own CI, which has the machines for it, and Nyx reads the results.
+- A failure becomes an item, then an issue. A failure already filed is recognised by its test and its message, and adds a line to that issue instead of a new one. A test that fails only sometimes is filed once, as flaky.
+- A confirmed issue goes to the coder, which answers with a pull request and the tests that show the fix.
+
+**Feedback, from arrival to closing**
+
+Feedback comes from the app stores' reviews, support mail, the application's own form and the social accounts. Each report becomes a ticket, and Nyx carries it through one life cycle:
+
+| State | What moves it on |
+|---|---|
+| new | the read stage sorts it |
+| sorted | a person confirms it, drops it, or keeps it as owner-only |
+| confirmed | the coder proposes a fix, or a person answers it without one |
+| fix proposed | the authority merges the pull request |
+| merged | Nyx sees a release that contains the fix: a tag, or a new version in a store |
+| released | Nyx drafts the reply, and a person approves it |
+| replied | no answer for 14 days, or the customer confirms |
+| closed | |
+
+- Reports about the same thing are joined to one ticket, so one fix answers all of them.
+- Nyx never tells a customer something is fixed before it has seen the release.
+- A ticket that stops moving is shown in the weekly report with the stage it is stuck at.
+- A customer's own words are kept on the Nyx computer for 90 days after the ticket closes, or less if the application says so. After that only the sorted fields remain.
+
+**Production**
+
+- Sources: the live addresses, the error tracker, crash reports from the mobile apps, and the stores' ratings.
+- A site that is down, a new crash, or an error rate that jumps becomes an item at the top of the inbox, and the owner is told at once, through the same outside channel as the heartbeat.
+- While such an item is open, everything scheduled to be published is held. A cheerful post during an outage does harm.
+- Nyx never restarts, rolls back or changes the live system. It reports, and it can propose a fix like any other.
+
+**Around these**
+
+| Job | Makes |
+|---|---|
+| release notes | the changelog, and the stores' "what's new" text, as drafts. Nyx never releases |
+| security and dependencies | items from the alerts the code host already raises. Nyx doesn't rebuild those tools |
+| help pages | a draft correction when a release makes a page wrong |
+| weekly report | sign-ups, retention, ratings, what each post brought, tickets by stage, and what Nyx cost and saved |
+
+**Owner-only, always:** refunds, account deletion and privacy requests go to the inbox, near the top, and no job acts on them.
+
+**Connectors this needs:** the code host, the two app stores, each social network, the error tracker, analytics and mail. They are the largest part of the work, and some networks charge for access or restrict automated posting, so each is checked against its network's terms before it is built.
 
 ## 12. Growing
 
