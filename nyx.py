@@ -196,9 +196,10 @@ def problems(app, need_checkout=True):
 
 def host_problems(host):
     """What is wrong with the owner's settings on this computer. An engine that isn't listed here can't be used."""
-    if not isinstance(host, dict) or set(host) - {"engines"} or not isinstance(host.get("engines", {}), dict):
-        return ["host.toml may hold only [engines.<name>] tables"]
-    found = []
+    if not isinstance(host, dict) or set(host) - {"owner", "engines"} or not isinstance(host.get("engines", {}), dict):
+        return ["host.toml may hold only owner and [engines.<name>] tables"]
+    # The owner's account. Their yes counts for an application only when its authority.people lists this account.
+    found = [] if isinstance(host.get("owner"), str) and host["owner"] else ["owner must name the owner's account"]
     for name, engine in host.get("engines", {}).items():
         found += fields_problems(f"engines.{name}.", engine, {"kind": str, "runs": str}, {"monthly_cap": int})
         if isinstance(engine, dict) and engine.get("kind") not in ENGINE_KINDS:
