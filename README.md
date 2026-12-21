@@ -1,8 +1,8 @@
 # Nyx
 
-Nyx is a control framework for AI agents that maintain a software product and process its customer feedback. It schedules jobs, checks every write against a guard implemented in code, records every action in an append-only ledger, and submits results as proposals: pull requests, issues and drafts. Nyx does not merge, approve or release. The application's own reviewers do.
+Nyx is a control framework for AI agents that run a software application and the business operations around it: testing, maintenance, customer feedback and support, content, and reporting. Nyx schedules the work, checks every write against a guard implemented in code, records every action in an append-only ledger, and delivers results as proposals: pull requests, issues, replies and drafts. It never merges, approves or releases. The application's own authority does.
 
-Model work is done by pluggable engines selected per job: a local model, a local coding agent, or a cloud coding agent. All engines run under the same guard and ledger.
+The agents are pluggable engines, selected per job: a local model, a local coding agent, or a cloud coding agent. Every engine runs under the same guard and the same ledger.
 
 ## Architecture
 
