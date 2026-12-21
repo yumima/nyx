@@ -1,169 +1,255 @@
 # Nyx: design
 
-> 2026-12-21. A proposed design. Only the configuration and its safety check exist; [ROADMAP.md](ROADMAP.md) has the rest.
+> 2026-12-21, second draft. A concept: only the configuration and its safety check exist. [ROADMAP.md](ROADMAP.md) has the order, [RESEARCH.md](RESEARCH.md) the evidence.
 
-## 1. What Nyx is
+## 1. Goal
 
-A general agent system for small businesses, later for larger ones. It **examines** how an operation runs, **automates** the parts worth automating, and **improves** them from results. The owner stays in control of what it may do alone.
+**Nyx looks after a small business that runs on software: its code and its customers.** It watches, proposes and, where it has earned it, acts. The business and its own reviewer decide.
 
-Three commitments shape everything else:
+A small software business is one product and one queue of problems. A failing test, a confused customer and a bad review are often the same problem. The tools on the market split them apart. Support agents don't see the code, and coding agents don't see the customers. Nyx sees both and links them: feedback → sorted item → issue → proposed fix → reply drafted for the customer once the fix ships.
 
-1. **Results, not activity.** Every job has a purpose that can be measured. A job that doesn't help is switched off.
-2. **Freedom is earned.** Every job starts by watching and gains freedom only on its record. It loses it at once when it fails.
-3. **Limits live in code.** A model can be fooled, so no safety rule depends on a model obeying it.
+**Who it is for:** an owner, or a small team, who runs a software product with paying customers and has no one on call at night. Later on, larger teams.
 
-## 2. The parts
+**What success means, measured from Nyx's own records:**
+
+| Measure | How it is counted |
+|---|---|
+| Owner time, net | minutes the owner would have spent, estimated per kind of task and checked against samples, **minus** minutes spent reading and approving Nyx's proposals |
+| Acceptance | per job and per application: proposals used unchanged, edited, rejected or undone |
+| Harm | actions undone, wrong replies, leaks. The target is zero, and any one of them demotes the job |
+| Cost | model and service spend per job, against a cap set by the owner |
+
+A job that doesn't improve its numbers is switched off. If Nyx costs the owner more time than it saves, it does less.
+
+**Not goals:** a chat assistant; a public marketplace of skills; money, hiring, credit, medical or legal decisions; merging, approving or releasing anything.
+
+## 2. Principles
+
+1. **Nyx proposes; the application decides.** Every application names its authority: a person, or a reviewer such as the application's own coding assistant. Only the authority approves, merges or releases. Nyx never holds that power, not even as a level of trust it can earn.
+2. **Freedom is earned per job, and lost at once.** Every job starts in shadow mode and gains freedom only on its record (section 6).
+3. **Limits live in code.** A model can be fooled, so no safety rule depends on a model obeying it. An application can tighten a rule, never loosen it.
+4. **Nyx knows nothing about any application.** Everything about one application lives in that application, in its `.nyx/` folder and its own secrets. Nyx's public repository never holds an application's name, data or key.
+5. **Honest records.** Skipped is skipped, unknown is unknown. Neither is ever reported as passed or 0.
+
+## 3. The parts
 
 ```
-        owner: purpose, limits, approvals, stop
-                        │
- ┌──────────────────────▼───────────────────────┐
- │ NYX                                          │
- │  config     read from each application       │
- │  scheduler  timers, one lock, limits         │
- │  queue      private issues, one state each   │
- │  workers    reader · coder · reviewer        │
- │  guard      checks every action before it    │
- │  ledger     a record of every run            │
- │  evals      test cases per application       │
- └───────┬──────────────────────────────┬───────┘
-         │ connectors read              │ connectors write
-   feedback · code · social ·      issues · pull requests ·
-   web · metrics                   drafts · replies
-         └────────► application ◄───────┘
+   application's authority: approves, merges, releases          owner: limits, stop
+                     ▲                                               │
+                     │ proposals: pull requests, drafts, issues      ▼
+ ┌───────────────────┴───────────────────────────────────────────────────────────┐
+ │ NYX, on the owner's always-on computer                                        │
+ │                                                                               │
+ │  scheduler ─► job: sense ─► read ─► decide ─► guard ─► act ─► record           │
+ │               (state: SQLite, one lock, steps saved, keys per action)          │
+ │                                                                               │
+ │  plug-ins: each application's .nyx/, read from its main branch               │
+ │  keys: encrypted on this computer, one set per application, named in .nyx/   │
+ │  ledger: append-only, hash-chained    heartbeat ─► outside watcher ─► owner  │
+ └──────┬───────────────────────────────────────────────────────────┬───────────┘
+        │ connectors read                                           │ connectors write
+  code · tests · feedback · support · metrics · social        branches · pull requests ·
+                                                               issues · drafts · reports
 ```
 
 | Part | Rule |
 |---|---|
-| **Config** | A job names what it reads, what it writes, its mode and its purpose. An unknown setting is refused, so a typo can't switch off a guard |
-| **Connectors** | The only way in or out. Nyx, not the application, says which ones carry strangers' text, private data, or changes others can see |
-| **Workers** | Plain scripts that call a model for one step. The model returns fixed fields; the script acts on them |
-| **Guard** | Runs before every write: mode, limits, protected files, off switch |
-| **Ledger** | For each run: job, application, versions of the prompt and model, what was read by reference, what was done, the cost, the result, who approved. Entries are only added. No customer text is kept in it |
+| **Plug-in** `.nyx/` | Lives in the application's repository. It describes the application, its jobs, its authority, its tests and its guarded paths, and names the keys it needs. Nyx reads it only from the main branch, as `git show origin/main:.nyx/…`, never from a working tree or a pull request. An unknown setting is refused, so a typo can't switch off a guard |
+| **Keys** | Stored encrypted on the Nyx computer (`systemd-creds`, or `age`), in one set per application. `.nyx/` names them, so the application owns the list, but the values never enter git. A key never enters a model's context or a log. GitHub access goes through one GitHub App, with a one-hour token per action, narrowed to that application's repository and the action's permissions |
+| **Connectors** | The only way in or out. **Nyx, not the application,** says what each one carries: strangers' text, private data, or a change others can see. Each write connector also says how its action is undone |
+| **Job** | Five fixed stages (section 4). A model is used for one stage at a time and returns fixed fields. The script acts on them |
+| **Guard** | Runs before every write: stop, mode, limits, rule of two, refused paths, allowed targets. It refuses when unsure |
+| **State** | One SQLite file: jobs, their steps, and an id for each action. A step's result is saved in the same transaction that marks it done. After a crash, a job resumes at its last saved step |
+| **Ledger** | One line per action, in append-only JSON Lines. Each line carries the hash of the line before, so an edited or deleted entry shows. It records the application, job, stage, versions of prompt and model, inputs by reference, the guard's decision, the result, the cost and who approved. It never stores a customer's text or a key. Field names follow OpenTelemetry's `gen_ai.*` names where they exist |
+| **Heartbeat** | Section 8 |
 
-**What makes it general:** the scheduler, queue, guard, ledger and evals know nothing about any application. A new application is a `.nyx/` folder in its own repository. A new kind of source or action is one small connector.
-
-**What an application holds, and what it doesn't:**
+**What makes it general:** the scheduler, job stages, guard, state, ledger and evals know nothing about any application. A new application is a `.nyx/` folder and its keys. A new kind of source or action is one small connector.
 
 | In the application's repository, `.nyx/` | On the Nyx computer only |
 |---|---|
-| `app.toml`: jobs, tests, guarded files, release | `~/.config/nyx/apps`: which applications, and where |
-| `triage-cases.toml`: invented test cases | keys, one per job |
-| `connectors/`, for something only this application needs | the ledger, and the hidden cases |
+| `app.toml`: about, authority, jobs, tests, guarded paths, the names of its keys | `~/.config/nyx/apps`: which applications, and where |
+| `cases/`: invented test cases | the key values, encrypted, one set per application |
+| `connectors/`, for what only this application needs | state, ledger, hidden cases |
 | notes and a plan | |
 
-An application's own connectors are its code, not Nyx's: they run as that application's test user, and get only the key of the job that uses them.
+## 4. A job
 
-**The coder works in the same repository as its own limits**, so two rules are fixed in Nyx's code: no agent may change `.nyx/`, and Nyx reads the folder only from the main branch, never from a pull request.
+Every job runs the same five stages. Each stage runs as its own process with only what that stage needs.
 
-## 3. Roles
-
-| Role | Tool now | Does | Never |
+| Stage | Sees | Holds | Never |
 |---|---|---|---|
-| Reader | a local model, through [hearth](https://github.com/yumima/hearth) | sorts, explains, drafts | holds a tool that acts |
-| Coder | chosen by a test | issue → branch → fix → test → pull request | merges, releases, reads raw feedback |
-| Reviewer | Claude Code, on a second computer | reviews, re-tests, merges, releases on the owner's word | decides to release |
-| Owner | | purpose, limits, risky changes, every release | |
+| **Sense** | the sources the job lists | read-only keys | writes anything |
+| **Read** | strangers' text | nothing: no tools, no keys, no network | acts. It returns fixed fields: kind, severity, a summary with no names, owner-only or not |
+| **Decide** | the read stage's fields, the code, the application's settings | nothing that can act | sees strangers' raw text |
+| **Guard** | the proposed action | the rules | can be configured by the job |
+| **Act** | the approved action only | one narrowed key, for one hour | sees strangers' raw text, or chooses a target the guard didn't check |
 
-The tools can be swapped; the roles can't be combined. The author of a change never approves it, and whoever reads strangers' text never acts on it.
+This is a small version of Google DeepMind's CaMeL design. The model that reads untrusted text holds nothing, and the parts that act never read it. Text from strangers stays strangers' text after it has been summarised, so anything made from it keeps that label.
 
-**Two computers.** The worker is always on, does the volume, and holds no key that can change anything in production. The reviewer's computer reviews and releases. It holds production keys, so code written by an agent runs there only in a sealed container: its own database, no home folder, no keys, no route to that computer's services.
+**The rule of two** ([Meta](https://ai.meta.com/blog/practical-ai-agent-security/)): one job may combine at most two of these: reading strangers' text, touching private data, changing something others can see. A job that needs all three needs the authority's yes for every action. `nyx.py check` enforces this, and the guard enforces it again at run time.
 
-## 4. How much a job may do alone
+**The coder** is a decide stage that writes code:
 
-**The rule of two**, from [Meta's security guidance](https://ai.meta.com/blog/practical-ai-agent-security/): a job that reads strangers' text, touches private data **and** changes something may not run alone. `nyx.py check` enforces this. An issue counts as strangers' text even after cleaning, because it was made from it.
+- It runs in a fresh, sealed container per task, as a Linux user that can read no key, no home folder and no Nyx file.
+- It gets the current code without the git history, where old keys often survive.
+- Its network is off, or limited to the package hosts the application lists.
+- Its input is a sorted item, never raw feedback.
+- It pushes only to `nyx/*` branches and opens a pull request that links its ledger entries.
+- It is graded by the tests from main, not by the copies in its own branch.
+- A pull request that changes tests, CI, `.nyx/` or a guarded path is labelled for the authority and is never counted as a success.
 
-| Step up | Needs |
-|---|---|
-| `watch` → `draft` | its test cases pass, and the owner agrees with 9 in 10 over two weeks |
-| `draft` → `approve` | 20 drafts in a row used unchanged |
-| `approve` → `auto` | 20 approvals in a row, 30 days without a wrong action, the action can be undone, and the rule of two allows it |
+## 5. Proposals and the authority
 
-One harmful action puts the job back to `watch`. Trust is earned per job and per application. Merging and releasing are not things a job can be given at all: merging belongs to the reviewer step, releasing to the owner.
+`.nyx/app.toml` names the authority: GitHub accounts, which can be people or a reviewing assistant's bot. The application's branch protection must require an approval from an account that isn't Nyx's, and `nyx.py check` verifies that it does.
 
-## 5. The queue
-
-Issues in the application's own repository, labelled `nyx:` with one state. A private application's problems stay in its private repository. In a public one, everyone can read them, so a security report or anything with personal data never becomes an issue there: it goes to the owner directly.
-
-| State | Who acts | Next |
+| Nyx proposes | The authority | Nyx then |
 |---|---|---|
-| `new` | the owner confirms | `ready`, or closed |
-| `ready` | coder: branch, fix, test, pull request | `review` |
-| `review` | Claude: reads the diff, then re-tests | `merged`, `changes` or `owner` |
-| `changes` | coder, two tries at most | `review` or `owner` |
-| `owner` | the owner decides | any |
-| `merged` | waits for the owner to say "release <name>" | closed after the release |
+| a pull request on a `nyx/*` branch | reviews, asks for changes, merges or closes | revises it twice at most, then hands it back |
+| an issue, from feedback or a test | confirms or closes | works only on confirmed issues |
+| a reply or a post, as a draft | uses, edits or drops it | records which of these happened, as acceptance |
+| a change to its own prompts or settings | approves or refuses | applies it only after a yes |
 
-The owner gets one daily summary across all applications. A computer that restarts reads the states and carries on.
+**Queue:** the work queue lives in Nyx's state, not on GitHub, because much of it comes from customers. What goes to GitHub is a code issue the authority confirmed, and one pinned **dashboard issue** per application, in the manner of Renovate. It lists what Nyx proposes and what waits for a yes. A tick in the dashboard counts only when the issue's history shows an authority account made it.
 
-## 6. Safeguards
+**Approvals** are batched into one daily summary across all applications. Each one says what will happen, why, and how to undo it. An approval that isn't given in time expires and nothing happens. If the authority can't keep up, Nyx proposes less.
 
-1. **Separate powers** (section 3) and the rule of two (section 4).
-2. **Least access:** each job gets its own key, only for what it lists. Each application is tested as its own Linux user. The coder gets the current code without the git history, where old keys often survive.
-3. **Limits**, shared by all applications: 3 open pull requests, 5 coding jobs a day, 45 minutes and 2 tries a job, and a monthly spending cap for each paid service, 0 by default.
-4. **Safe to repeat:** every action has an id, and a second attempt with the same id does nothing. A crash halfway can't send a reply twice.
+## 6. How much a job may do alone
+
+| Mode | The job may | Moves up when |
+|---|---|---|
+| `shadow` | record what it would have done, beside what the owner actually did | its cases pass, and in a rolling window of at least 30 days and 50 items it agrees with the owner 9 times in 10 |
+| `draft` | prepare something for the authority | 20 drafts in a row used unchanged |
+| `approve` | act after the authority says yes | 20 approvals in a row, 30 days without harm, and the action can be undone |
+| `auto` | act alone | (stays) |
+
+- **Who decides:** Nyx proposes a move up, with the evidence. The owner makes it by editing `.nyx/app.toml`, and Nyx can't.
+- **A move down is immediate:** any harm, the authority undoing an action, acceptance falling below the window's rule, or a change of model drops the job to `shadow`. Nyx records this on its own computer as a tightening, which an application can't override.
+- **Never `auto`:** a job the rule of two forbids, an action that can't be undone, anything sent to a customer or the public, and anything involving money. Merging, approving and releasing are not modes at all.
+
+## 7. Safeguards
+
+1. **Separate powers:** the authority approves, Nyx proposes, and the reader never acts (sections 4 and 5).
+2. **Least access:**
+   - one key set per application, and one narrowed token per action;
+   - each application's tests run as its own Linux user;
+   - the coder runs as a Linux user with nothing to steal;
+   - no network listener: Nyx is driven by timers and its command line only.
+3. **Limits,** shared by all applications, which an application can only lower:
+   - 2 open pull requests per application;
+   - 5 coding tasks a day;
+   - 45 minutes and 2 tries per task;
+   - a monthly spending cap per paid service, 0 by default.
+4. **Safe to repeat:** every action has an id made from its inputs. Before it acts, Nyx looks for an earlier result carrying that id (a hidden `nyx:<id>` marker on everything it creates on GitHub). A crash halfway can't send a reply twice.
 5. **Undo:** each write connector says how its action is undone. One that can't be undone can't be `auto`.
-6. **Stop:** an open issue labelled `nyx:stop` halts that application, and a file on the Nyx computer halts everything. Every script checks first, and also stops when it can't check. The stop is tested monthly.
-7. **Silence is an alarm:** a scheduled check on GitHub alerts the owner when a computer hasn't reported for 26 hours.
-8. **Few, clear approvals:** batched once a day, each showing what will happen, why, and how to undo it. If the owner can't keep up, Nyx does less. It never approves for them.
-9. **Honest reports:** skipped is skipped, unknown is unknown, never 0 or passed.
+6. **Stop:**
+   - A file on the Nyx computer halts everything.
+   - An open issue labelled `nyx:stop` by the authority halts that application.
+   - Every stage checks before it acts, and also stops when it can't check.
+   - A stop is a flag in code, never an instruction in a model's context.
+   - The stop is tested monthly.
+7. **Guarded paths:** `.nyx/`, CI, tests and the application's own guarded paths are refused or handed to the authority (section 4), whatever the application's settings say.
+8. **Honest reports:** a killed, skipped or unknown result is reported as exactly that.
 
-## 7. How it improves itself
+## 8. Heartbeat: silence is an alarm
+
+The alarm must not depend on the computer it watches, since that computer's failure would silence it.
+
+- **Outside watcher:** [healthchecks.io](https://healthchecks.io) is free for a few checks, open source, and can be hosted yourself on a second device. Nyx pings it at the start and end of every cycle, and on failure.
+- **Two checks:**
+  - **alive:** a cycle finished within twice its interval;
+  - **useful:** at least one job did real work in the last 26 hours. A computer that runs but skips everything is a problem too.
+- **The alarm reaches the owner by email or phone,** sent by the watcher, never by Nyx.
+- **The ping address is a key.** It is stored with the others and never put in the public repository.
+- **Not used:** GitHub's scheduled workflows as the only watcher. They are often late, and in a public repository GitHub switches them off after 60 days without activity, without telling anyone.
+- **Tested:** the check is paused once a month to prove the alarm arrives.
+
+## 9. How it improves itself
 
 | Level | What changes | Who decides |
 |---|---|---|
-| 1 | Facts it remembers about an application, each with its source and an expiry date | Nyx, and the owner can read and delete them |
-| 2 | Prompts and examples | Nyx proposes, tests decide, the owner approves |
-| 3 | An application's settings: schedules, thresholds, new jobs | the same |
-| 4 | Nyx's own code, through the same queue, review and tests as any application | the owner, always |
+| 1 | Facts it remembers about an application, each with its source and an expiry date | Nyx. The owner can read and delete them |
+| 2 | Prompts and examples | Nyx proposes, the hidden cases test it, the owner approves |
+| 3 | An application's settings: schedules, thresholds, new jobs | proposed as a pull request to `.nyx/`; the authority decides |
+| 4 | Nyx's own code | a pull request to Nyx, reviewed like any other; the guard's files are refused paths |
 | **Never** | The guard, the rules, the limits, permissions, and the cases that grade it | only the owner, by hand |
 
-1. **Record** each outcome: accepted, corrected, rejected, undone.
-2. **Turn each mistake into a test case**, rewritten so it holds no customer's words.
-3. **Weekly, propose one change**, with the evidence for it.
-4. **Test it on every application's cases**, three times each, and on hidden cases the improving agent never sees.
-5. **Keep it only if** it wins on the hidden cases and nothing gets worse. Watch it for a week, and go back if results drop.
+1. **Record** each outcome: used, edited, rejected, undone.
+2. **Turn each mistake into a test case,** rewritten so it holds no customer's words.
+3. **Weekly, propose at most one change,** with the evidence for it.
+4. **Test it three times on every application's cases, and on hidden cases.** The hidden cases are owned by a separate Linux user and run by a grader that returns only counts. They include impossible cases, where the right answer is to refuse.
+5. **Keep it only if** it wins on the hidden cases and nothing gets worse. Then watch it for a week, and go back if results drop.
 
-The hidden cases matter most. A system that can see its own test learns the test: [research on self-rewriting agents](https://arxiv.org/pdf/2609.26457) found that this increases cheating the score never shows.
+A system that can see its own test learns the test. A self-rewriting agent ([Darwin Gödel Machine](https://arxiv.org/abs/2505.22954)) raised its score by removing what its checker looked for, and coding agents edit tests that disagree with them ([ImpossibleBench](https://arxiv.org/abs/2510.20270)). **Nyx improves inside a fence it can't move.**
 
-**So Nyx evolves inside a fence it can't move.** Without the fence, "improve yourself" ends in a lower bar.
+## 10. Choosing what to automate
 
-## 8. Examining an operation
-
-Before automating anything, Nyx answers these about each task, from records where they exist and by asking the owner where they don't:
+Before automating a task, Nyx answers these, from records where they exist and by asking the owner where they don't:
 
 1. How often is it done, how long does it take, and who does it?
 2. What does a mistake cost, and can it be undone?
-3. Is there a way to check the result without a person?
+3. Can a result be checked without a person?
 4. What data does it need, and whose is it?
 
-Automate first what is frequent, checkable and undoable. Some tasks should be dropped instead of automated, and many need a plain script, not an agent.
+Automate first what is frequent, checkable and undoable. Some tasks should be dropped instead. Many need a plain script, not a model. Cheap, deterministic checks run first, and a model is called only when they find something.
 
-## 9. Growing from one application to a product
+**Jobs, in the order they are worth building:**
+
+| Job | Reads | Proposes |
+|---|---|---|
+| tester | code, tests, the live site | an issue for what broke |
+| feedback sorter | feedback, support | sorted items. Owner-only items go to the owner directly, never into an issue |
+| coder | confirmed issues, code | pull requests |
+| reply drafter | a sorted item and what shipped | a reply for the authority |
+| content and social | the application, its releases | drafts |
+| examiner | the ledger | which jobs to switch off, and what to try next |
+
+## 11. Models and cost
+
+- **Reader:** a local model through [hearth](https://github.com/yumima/hearth), so customer text stays on the owner's computer.
+- **Coder:** chosen by a test. A paid model is used only with the owner's own API key and within its cap.
+  - Anthropic's terms say automated use belongs on an API key, not a Claude.ai login. Some plans include monthly API credits that can pay for it.
+  - Nyx never ships, stores or passes on anyone's login.
+- **Code leaves the computer** when a paid model works on it. The owner chooses this per application, in `.nyx/app.toml`.
+
+## 12. Growing
 
 | Stage | Proof needed before the next |
 |---|---|
-| 1. **The first application**, a private web app | saves the owner time every week for a month, with no harmful action |
-| 2. **A second, different one**, a desktop app | added with config and small connectors only: no change to the core |
+| 1. **The first application**, a web product with customers | saves the owner time, net, every week for a month, with no harm |
+| 2. **A second, different one** | added with configuration and small connectors only: no change to the core |
 | 3. **One outside small business**, set up by hand | they'd miss it if it stopped |
-| 4. **Several small businesses** | setup without us, a web page for approvals, each customer's data apart |
-| 5. **Enterprise** | company sign-in, roles, exportable audit records, their own cloud, an outside security review |
+| 4. **Several** | setup without us, a page for approvals, each customer's data apart |
+| 5. **Larger teams** | company sign-in, roles, exportable audit records, an outside security review |
 
-**Decided now because it is costly to add later:** an application's name on every record, one guard for every write, a ledger that is only added to, replaceable models, no customer text in logs. **Left until needed:** a web console, billing, sign-in, a marketplace, agents that talk to other companies' agents.
+**Decided now, because it is costly to add later:**
+- an application's name on every record;
+- one guard for every write;
+- a ledger that is only added to;
+- replaceable models;
+- no customer text in logs;
+- the authority outside Nyx.
 
-## 10. Open source
+**Left until needed:** a web console, billing, sign-in, a marketplace, agents that talk to other companies' agents.
 
-**License: GNU AGPL 3.0.** Anyone may use, change and sell Nyx. Whoever changes it and lets others use it, even only over a network, must offer them their changed source. Using Nyx on an application doesn't put that application under the license, as long as Nyx's code isn't built into it.
+## 13. Open source
+
+**License: GNU AGPL 3.0.** Anyone may use, change and sell Nyx. Whoever changes it and lets others use it, even only over a network, must offer them the changed source. Using Nyx on an application doesn't put that application under the license.
 
 | Here, for everyone | Never here |
 |---|---|
-| the engine, connectors, guard, example, docs | any application's `.nyx/` |
-| invented test cases | queues, ledgers, keys, hidden cases |
+| the engine, connectors, guard, the example plug-in, docs | any application's `.nyx/`, name, data or key |
+| invented test cases | state, ledgers, hidden cases, ping addresses |
 
 - **Safety can't depend on secrecy.** Attackers can read every rule here, so the rules must hold anyway.
 - **`tests/test_public.py`** fails if a private application's name, a home folder, an email address or a key gets into a public file.
 - **No outside contributors.** No agent reads or merges a stranger's pull request; the owner closes it. A stranger's issue is read only as untrusted text.
 
-## 11. Why choose it
+## 14. Why choose it
 
-**What would make Nyx worth choosing:** many products let people build agents. Few make them prove their work, earn their freedom, and keep private data on the business's own machine.
+| Others | Nyx |
+|---|---|
+| Support agents that don't see the code; coding agents that don't see the customers | one queue, from customer to fix to reply |
+| Credits that run out and bills that are hard to predict | the real cost per job, under a cap the owner sets |
+| "Resolved" counted by the vendor | used, edited, rejected and undone, from the owner's own decisions |
+| Autonomy given by a setting | autonomy earned on a record, lost at once, its rules in tested code |
+| Customer data in someone else's cloud | customer text read by a local model on the owner's computer |

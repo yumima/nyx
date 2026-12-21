@@ -34,7 +34,7 @@ class Check(unittest.TestCase):
     def test_two_risks_may_run_alone(self): self.assertEqual(self.job('["queue", "code"]', '["pull-request"]', "auto", "public"), "")
     def test_no_job_can_merge_or_release(self):
         for power in ("merge", "release"): self.assertIn("can't write", self.job('["code"]', f'["{power}"]', "approve"))
-    def test_watching_changes_nothing(self): self.assertIn("mode is watch", self.job('["social"]', '["reply"]', "watch"))
+    def test_shadowing_changes_nothing(self): self.assertIn("mode is shadow", self.job('["social"]', '["reply"]', "shadow"))
     def test_a_key_in_the_folder_is_refused(self): self.assertIn("contains a key", " ".join(self.found(TEMPLATE + "\n# AKIA" + "A" * 16)))
     def test_broken_toml_is_reported(self): self.assertIn("can't be read", " ".join(self.found("name = ")))
 
