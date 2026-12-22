@@ -56,6 +56,14 @@ class Guard(unittest.TestCase):
             self.assertIn("strangers' text", self.refused(pr(), marks=marks), marks)
         self.assertTrue(self.allowed(pr(), marks=["P"]))
         self.assertTrue(self.allowed(pr(approved_by="the-owner"), marks=["U"]))
+    def test_a_job_can_be_refused_more_paths_and_a_proof_adds_tests_only(self):
+        cfg = config(); cfg["jobs"]["fix"]["refused"] = ["tests/**"]
+        self.assertIn("changes guarded paths: tests/test_app.py", self.refused(pr(paths=["src/app.py", "tests/test_app.py"]), cfg))
+        self.assertTrue(self.allowed(pr(), cfg))
+        cfg = config(makes=["pull-request"]); cfg["jobs"]["fix"]["proof"] = True; cfg["tests"]["on_commit"] = ["make test"]
+        self.assertIn("a proof adds tests and nothing else: src/app.py", self.refused(pr(paths=["tests/test_new.py", "src/app.py"]), cfg))
+        self.assertIn("infra", self.refused(pr(paths=["infra/tests/test_new.py"]), cfg))                    # the application's own refusals still hold
+        self.assertTrue(self.allowed(pr(paths=["tests/test_new.py"]), cfg))
     def test_issues_have_a_daily_limit(self):
         self.assertIn("issues a day: 10 of 10", self.refused(pr(kind="issue"), issues_a_day=10))
         self.assertIn("is unknown", self.refused(pr(kind="issue"), issues_a_day=None))

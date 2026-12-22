@@ -87,7 +87,7 @@ OPTIONAL = {
 TABLES = {   # sections that hold one table per name
     "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str}),
     "outputs": ({"connector": str, "location": str, "max_a_day": int}, {"secret": str, "approvals": int, "disclosure": str}),
-    "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list, "verify": bool}),
+    "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list, "verify": bool, "refused": list, "proof": bool}),
 }
 SECTIONS = set(REQUIRED) | set(OPTIONAL) | set(TABLES) | {"secrets"}
 
@@ -216,6 +216,10 @@ def shape(config):
             found.append(f"{where}same names the fields that tell one item from another, so it needs at least one field and a job that makes items")
         if job.get("verify") and (not {"item", "issue"} & set(job["makes"]) or "pull-request" in job["makes"]):
             found.append(f"{where}verify has each item tried again before it is kept, so it needs a job that makes items and no pull requests")
+        if "refused" in job and not all(isinstance(path, str) and path and not path.startswith(("/", "./")) and ".." not in path.split("/") for path in job["refused"]):
+            found.append(f"{where}refused lists paths this job may not change, each a pattern for a path inside the repository")
+        if job.get("proof") and (job["makes"] != ["pull-request"] or not config["tests"]["on_commit"]):
+            found.append(f"{where}proof has a job add tests that fail on the main branch, so it makes pull requests and nothing else, and the application lists on_commit tests")
         if "pull-request" in job["makes"] and not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", name):
             found.append(f"{where}a job that makes pull requests names their branches, so its name is lowercase letters, digits, dots and dashes")
         if job["mode"] not in MODES:

@@ -23,8 +23,9 @@ weekly = []
 urls = []
 
 [paths]
-# No agent changes what judges it: its own settings, the guard, the tests and the cases.
-refused = [".nyx/**", "guard.py", "tests/**", "examples/**", "LICENSE", "THIRD_PARTY.md", "CLAUDE.md"]
+# No agent changes what judges it: its own settings, the guard and the cases. A test that is there is changed by no
+# agent either: the fixer may touch none, and the prover may only add new ones.
+refused = [".nyx/**", "guard.py", "examples/**", "LICENSE", "THIRD_PARTY.md", "CLAUDE.md"]
 to_authority = ["seal.py", "keys.py", "codehost.py", "ledger.py", "state.py"]
 
 [jobs.tester]
@@ -51,5 +52,15 @@ enabled = true
 purpose = "fix what the tester found, and propose the change"
 reads = ["tester"]
 makes = ["pull-request"]
+refused = ["tests/**"]
 mode = "draft"
 schedule = "on_new"
+
+[jobs.prover]
+enabled = true
+purpose = "show one thing that is broken, with a new test that fails"
+reads = ["code"]
+makes = ["pull-request"]
+proof = true
+mode = "draft"
+schedule = "on_commit"

@@ -401,7 +401,7 @@ def tested(home, application, one, folder=None):
             end(served)
     lines.insert(1, "Totals: " + ", ".join(f"{count} {name}" for name, count in counts.items()) + ". Nothing was skipped." if sum(counts.values()) else "No command is listed, so nothing ran.")
     whole = bool(commands) and not counts["didn't finish"] and not why
-    return {**one, "text": "\n".join(lines), "totals": lines[1], "whole": whole}
+    return {**one, "text": "\n".join(lines), "totals": lines[1], "whole": whole, "failed": counts["failed"]}
 
 
 def answers(url):
@@ -486,6 +486,22 @@ def coded(home, st, application, job_name, engine, brief, new, host):
     config, made = application.config, []
     app, day = config["name"], datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
     most = min(nyx.LIMITS["coding_tasks_a_day"], config.get("limits", {}).get("coding_tasks_a_day", nyx.LIMITS["coding_tasks_a_day"]))
+    proof = config["jobs"][job_name].get("proof")
+    if proof and (host or {}).get("applications", {}).get(app, {}).get("tests") != "open":   # a proof is a test Nyx itself saw fail
+        raise connectors.NotReady(f"a proof needs the application's tests run on this computer: [applications.{app}] tests = \"open\" in host.toml")
+    if proof and new:   # against tests that don't pass, a failing one proves nothing: looked at first, in a copy of its own, before any task is started
+        base = home.data / "work" / app / "proof-base"
+        git(application.path, "worktree", "prune")
+        if base.exists():
+            git(application.path, "worktree", "remove", "--force", str(base))
+        base.parent.mkdir(parents=True, exist_ok=True)
+        git(application.path, "worktree", "add", "--quiet", "--force", "--detach", str(base), application.ref)
+        try:
+            before = tested(home, application, {"tests": "on_commit"}, base)
+        finally:
+            git(application.path, "worktree", "remove", "--force", str(base))
+        if not before["whole"] or before["failed"]:
+            raise connectors.NotReady(f"the main branch's own tests don't all pass, so nothing can be proved against them: {before['totals']}")
     for one in new:
         if st.starts_since(app, "coding", day) >= most:
             made.append(f"held: coding tasks a day: {most} of {most}")
@@ -507,7 +523,16 @@ def coded(home, st, application, job_name, engine, brief, new, host):
             checked = "not run on this change"
             if changed:
                 if (host or {}).get("applications", {}).get(app, {}).get("tests") == "open":   # the application's own tests, on the change itself
-                    checked = tested(home, application, {"tests": "on_commit"}, folder)["totals"]
+                    after = tested(home, application, {"tests": "on_commit"}, folder)
+                    checked = after["totals"]
+                    shown = after["text"][-TAIL:] if proof else ""   # how it failed, for whoever judges whether it failed for the right reason
+            # A proof is new test files and nothing else, and Nyx saw the tests fail with them that passed without them.
+            # Anything less is no proof, and nothing is proposed from it.
+            lacking = "" if not proof or not changed else "it changed or removed a file that was there" if changed != added_paths(folder, application.ref) \
+                else "its tests didn't all finish" if not after["whole"] else "the tests still pass with it" if not after["failed"] else ""
+            if lacking:
+                record(home, app=app, job=job_name, stage="decide", result="no proof", reason=lacking)
+                changed = []
         except BaseException:   # nothing was proposed, so nothing of the attempt stays
             git(application.path, "worktree", "remove", "--force", str(folder))
             git(application.path, "branch", "--quiet", "-D", branch)
@@ -518,12 +543,19 @@ def coded(home, st, application, job_name, engine, brief, new, host):
             record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""))
             made.append("made nothing")
         else:
-            content = {"title": f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": str(said)[:2000], "tests": checked,
+            content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": str(said)[:2000], "tests": checked,
                        "commit": git(application.path, "rev-parse", branch), **({"for": one["item"]} if "item" in one else {}),
+                       **({"proof": "Nyx saw the tests pass without these files and fail with them. Whether they fail for the right reason is the reviewer's to judge.", "failure": shown} if proof else {}),
                        "paths": guard.changed_paths(application.path, application.ref, branch)}
             made.append(propose(home, st, application, job_name, {"kind": "pull-request", "content": content, **({"from": one["item"]} if "item" in one else {})}))
         st.saw(app, job_name, [one["id"]])
     return ", ".join(made) or "made nothing"
+
+
+def added_paths(folder, base):
+    """The files a change adds, read with git."""
+    out = subprocess.run(["git", "-C", str(folder), "diff", "--no-renames", "--diff-filter=A", "--name-only", "-z", f"{base}...HEAD"], check=True, capture_output=True).stdout
+    return [path.decode("utf-8", "surrogateescape") for path in out.split(b"\0") if path]
 
 
 def batches(inputs, room):

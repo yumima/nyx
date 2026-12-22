@@ -213,7 +213,7 @@ def decide(action, config, situation):
     if kind == "issue":
         return over("issues_a_day", config, now) or Decision(True, "allowed")
     if kind == "pull-request":
-        return pull_request(action, config, now)
+        return pull_request(action, config, now, job)
     return Decision(True, "allowed")
 
 
@@ -270,7 +270,7 @@ def engine(name, job, config, host, situation):
     return Decision(True, "allowed")
 
 
-def pull_request(action, config, now):
+def pull_request(action, config, now, job):
     if not BRANCH.fullmatch(action.branch) or ".." in action.branch:
         return refuse("Nyx pushes only to nyx/* branches")
     if action.repo is None or (action.repo or config["repo"]) not in [config["repo"], *config.get("repos", [])]:
@@ -279,9 +279,12 @@ def pull_request(action, config, now):
         return refuse("a pull request must say which paths it changes")
     if None in action.paths:
         return refuse("a changed path leaves the repository or hides what it is")
-    refused = [p for p in action.paths if matches(p, GUARDED + tuple(config["paths"]["refused"]))]
+    refused = [p for p in action.paths if matches(p, GUARDED + tuple(config["paths"]["refused"]) + tuple(job.get("refused", ())))]   # a job's own list only adds to the application's
     if refused:
         return refuse(f"changes guarded paths: {', '.join(refused)}")
+    beside = [p for p in action.paths if not matches(p, TESTS)] if job.get("proof") else []
+    if beside:
+        return refuse(f"a proof adds tests and nothing else: {', '.join(beside)}")
     for limit in ("open_pull_requests", "coding_tasks_a_day"):
         refusal = over(limit, config, now)
         if refusal:
