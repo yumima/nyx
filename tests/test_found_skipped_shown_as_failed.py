@@ -6,7 +6,10 @@ import run, service, ui
 import test_path
 
 
-class Agents(test_path.Path):
+Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})   # its set-up, without its tests
+
+
+class Agents(Fixture):
     def test_a_skipped_run_is_shown_as_skipped_and_never_as_failed(self):
         (self.home.config / "host.toml").write_text('owner = "the-owner"\n[engines.plain]\nkind = "model"\nruns = "local"\nurl = "http://127.0.0.1:11435"\nmodel = "m"\n')
         def broken(app, job, *a): raise TimeoutError("no answer")

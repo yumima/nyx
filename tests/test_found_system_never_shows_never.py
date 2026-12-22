@@ -6,7 +6,10 @@ import run, service, ui
 import test_path
 
 
-class System(test_path.Path):
+Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})   # its set-up, without its tests
+
+
+class System(Fixture):
     def test_a_nyx_that_never_ran_a_cycle_shows_never_and_not_a_date(self):
         self.assertEqual(service.topology(self.home, 1234)["nyx"]["last"], 0)   # no run yet: 0 stands for none, not for a moment
         self.assertIn("never", ui.system(service.topology(self.home, 1234)))

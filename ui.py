@@ -42,8 +42,13 @@ table { border-collapse: collapse; width: 100%; font-size: .9rem; } td { padding
 form { display: inline; } button { font: inherit; padding: .45rem 1rem; border-radius: .5rem; border: 1px solid var(--line); background: none; color: inherit; cursor: pointer; }
 button.small { padding: .1rem .6rem; font-size: .8rem; margin-top: .2rem; } button.yes { background: #1a6b3c; border-color: #1a6b3c; color: #fff; } button.halt { border-color: #b3261e; color: #b3261e; }
 .said { padding: .6rem 1rem; border-radius: .5rem; background: var(--line); margin-bottom: 1rem; }
-.flows { display: flex; gap: 2.5rem; padding: 1rem 1.25rem 1.25rem; border-bottom: 1px solid var(--line); overflow-x: auto; align-items: flex-start; background: var(--band); }
-.flow { flex: none; } .flow.off { max-width: 15rem; } .flow h3 { margin: 0 0 .25rem; font-size: .8rem; font-weight: 600; color: var(--soft); } .flow p { margin: .2rem 0; font-size: .85rem; } .flow svg { display: block; }
+.flows { padding: .6rem 1.25rem 1rem; border-bottom: 1px solid var(--line); background: var(--band); overflow-x: auto; }
+.flows > summary { cursor: pointer; list-style: none; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; font-size: .8rem; color: var(--soft); padding: .2rem 0; } .flows > summary::-webkit-details-marker { display: none; }
+.flows > summary::before { content: "▸"; } .flows[open] > summary::before { content: "▾"; } .chip { display: inline-flex; align-items: center; padding: .1rem .6rem; border-radius: 1rem; background: var(--card); border: 1px solid var(--line); color: CanvasText; }
+.flow { margin: .6rem 0 0; } .flow svg { display: block; margin: 0 auto; max-width: 100%; height: auto; } .flow svg.long { min-width: 44rem; } .offs { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .8rem; font-size: .8rem; color: var(--soft); align-items: center; }
+.in p.now { display: flex; align-items: center; } .now .word { flex: 1; overflow: hidden; text-overflow: ellipsis; } .now .dot { flex: none; } .now .when { margin-left: .5rem; }
+.card.shadow { stroke-dasharray: 5 4; filter: none; } a.box.dim { opacity: .6; } .tag.mode { background: none; border: 1px solid var(--line); } header .count { padding: .1rem .6rem; border-radius: 1rem; background: var(--pill); font-size: .8rem; color: inherit; } header .count.due { background: #ff9f0a; color: #fff; }
+.flow.off { max-width: 15rem; } .flow h3 { margin: 0 0 .25rem; font-size: .8rem; font-weight: 600; color: var(--soft); } .flow p { margin: .2rem 0; font-size: .85rem; } .flow svg { display: block; }
 .card { fill: var(--card); stroke: var(--line); stroke-width: 1; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .08)) drop-shadow(0 4px 12px rgb(0 0 0 / .06)); }
 .card.reading, .card.target { fill: var(--pill); filter: none; stroke: none; }
 .edge { fill: none; stroke: var(--wire); stroke-width: 1.5; stroke-linecap: round; } .edge.live { stroke: var(--tint); stroke-width: 2; } .tip { fill: var(--wire); } .tip-live { fill: var(--tint); }
@@ -52,7 +57,7 @@ a.box { cursor: pointer; } a.box:hover .card, a.box.on .card { stroke: var(--tin
 pre.words { white-space: pre-wrap; font: inherit; font-size: .9rem; padding: .8rem 1rem; border-radius: .6rem; background: var(--pill); max-width: 50rem; }
 .in p { margin: .3rem 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in form { float: right; }
 .in.reading, .in.target { display: flex; flex-direction: column; justify-content: center; padding: 0 1rem; } .in.reading b, .in.target b { font-size: .82rem; } .in.reading small, .in.target small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .72rem; }
-.dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .4rem; background: #8e8e93; } .dot.fine { background: #34c759; } .dot.wrong { background: #ff3b30; }
+.dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .4rem; background: #8e8e93; } .dot.fine { background: #34c759; } .dot.skip { background: #ff9f0a; } .dot.wrong { background: #ff3b30; }
 .tags { display: flex; gap: .3rem; align-items: center; } .tag { padding: .05rem .5rem; border-radius: 1rem; background: var(--pill); font-size: .72rem; } .tag.open { background: #ff9f0a; color: #fff; } .tag.right { background: color-mix(in srgb, #30a46c 18%, transparent); color: #1a6b3c; } .tag.wrong { background: color-mix(in srgb, #e5484d 16%, transparent); color: #b3261e; }
 header a.tab { color: var(--soft); text-decoration: none; padding: .25rem .7rem; border-radius: 1rem; font-size: .9rem; } header a.tab.on { background: var(--pill); color: inherit; font-weight: 600; }
 .wide { padding: 1.25rem; background: var(--band); min-height: calc(100vh - 3.4rem); } .wide h3 { margin: 1.5rem 0 .5rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
@@ -101,9 +106,9 @@ def drawn(one, token, chosen=""):
     with its state. Laid out in columns; a line that passes a column gets a lane of its own there, so no line runs
     under a card. Drawn as SVG with no script; a card holds plain text and one button."""
     if "problem" in one:
-        return f'<section class="flow off"><h3>{e(one["app"])}</h3><p><span class="dot wrong"></span>skipped</p><p class="meta">{e(one["problem"])}</p></section>'
+        return f'<span class="chip" title="{e(one["problem"])}"><span class="dot wrong"></span>{e(one["app"])}: {e(one["problem"][:60])}</span>'
     if not one["nodes"]:
-        return f'<section class="flow off"><h3>{e(one["app"])}</h3><p class="meta">No job is enabled.</p></section>'
+        return f'<span class="chip"><span class="dot"></span>{e(one["app"])}: No job is enabled.</span>'
     nodes = {node["id"]: node for node in one["nodes"]}
     columns, chains = {}, []
     for node in one["nodes"]:
@@ -159,20 +164,21 @@ def drawn(one, token, chosen=""):
         if node["kind"] != "job":
             inside = f'<b>{e(node["name"])}</b><small>{e(node["note"])}</small>'
         else:
-            state, word = (("wrong", node["problem"] or "failed") if node["problem"] or not node["ok"] else ("idle", "not yet run") if not node["ran"] else ("fine", node["last"] or "ran"))
+            state = {"idle": "fine", "not yet run": "", "skipped": "skip"}.get(node["state"], "wrong")
+            word = node["problem"] or (node["last"] if node["state"] in ("idle", "skipped") and node["last"] else node["state"])
             waiting = f'<span class="tag open">{node["open"]} open</span>' if node["open"] else ""
             waiting += "".join(f'<span class="tag {name}">{node[name]} {name}</span>' for name in ("right", "wrong") if node[name])   # its record, by people's word
-            inside = (f'{button("run", token, "Run", "run", app=one["app"], job=node["name"])}<b>{e(node["name"])}</b><small>{e(node["mode"])} · {e(node["schedule"]).replace("_", " ")}</small>'
-                      f'<p><span class="dot {state}"></span>{e(word[:60])}</p>'
-                      f'<p class="tags"><span class="tag">{e(node["engine"] or "no engine")}</span>{waiting}'
-                      f'<span class="when">{e(moment(node["ran"], short=True))}</span></p>')
+            inside = (f'{button("run", token, "Run", "run", app=one["app"], job=node["name"])}<b>{e(node["name"])}</b><small>{e(node["schedule"]).replace("_", " ")}</small>'
+                      f'<p class="now"><span class="dot {state}"></span><span class="word">{e(word[:60])}</span><span class="when">{e(moment(node["ran"], short=True))}</span></p>'
+                      f'<p class="tags"><span class="tag">{e(node["engine"] or "no engine")}</span><span class="tag mode">{e(node["mode"])}</span>{waiting}</p>')
         where = "/?" + urllib.parse.urlencode({"app": one["app"], "box": node["id"]})   # a click on a box shows it in full, below
         mark = " on" if chosen == one["app"] + "/" + node["id"] else ""
-        return (f'<a class="box{mark}" href="{e(where)}"><title>{e(node["name"])}: details</title>'
-                f'<rect class="card {node["kind"]}" x="{x:.0f}" y="{y:.0f}" width="{w}" height="{h}" rx="{14 if node["kind"] == "job" else h / 2:.0f}"/>'
+        dim = " shadow" if node.get("mode") == "shadow" else ""   # a job that does nothing on its own looks it
+        return (f'<a class="box{mark}{" dim" if dim else ""}" href="{e(where)}"><title>{e(node["name"])}: details</title>'
+                f'<rect class="card {node["kind"]}{dim}" x="{x:.0f}" y="{y:.0f}" width="{w}" height="{h}" rx="{14 if node["kind"] == "job" else h / 2:.0f}"/>'
                 f'<foreignObject x="{x:.0f}" y="{y:.0f}" width="{w}" height="{h}"><div class="in {node["kind"]}">{inside}</div></foreignObject></a>')
     tip = lambda name: f'<marker id="{name}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path class="{name}" d="M1,1 L9,5 L1,9 z"/></marker>'
-    return (f'<section class="flow"><h3>{e(one["app"])}</h3><svg viewBox="0 0 {width} {height:.0f}" width="{width}" height="{height:.0f}" role="img" aria-label="the jobs of {e(one["app"])}">'
+    return (f'<section class="flow"><h3>{e(one["app"])}</h3><svg class="{"long" if width > 760 else ""}" viewBox="0 0 {width} {height:.0f}" width="{width}" height="{height:.0f}" role="img" aria-label="the jobs of {e(one["app"])}">'
             f'<defs>{tip("tip")}{tip("tip-live")}</defs>{"".join(line(chain) for chain in chains)}{"".join(card(node) for node in one["nodes"])}</svg></section>')
 
 
@@ -241,7 +247,7 @@ def system(told):
 def crew(found, lines):
     """Every agent as a card: what it is for, who does its work, what it is doing, and what became of what it made."""
     def one(agent):
-        dot = {"working": "busy", "idle": "fine", "failed": "wrong", "no engine": "wrong"}.get(agent["state"], "")
+        dot = {"working": "busy", "idle": "fine", "failed": "wrong", "no engine": "wrong", "skipped": "skip"}.get(agent["state"], "")
         word = f'working since {moment(agent["since"], short=True)}' if agent["state"] == "working" else agent["state"]
         record = agent["record"]
         tags = "".join(f'<span class="tag {name}">{record[name]} {label}</span>' for name, label in (("right", "right"), ("wrong", "wrong"), ("open", "open"), ("unjudged", "not judged"), ("refused", "refused")) if record.get(name))
@@ -268,7 +274,7 @@ def boxed(box):
         ends = "read by" if box["kind"] == "reading" else "made by"
         return (f'<h2>{e(box["name"])}</h2><p class="meta">{e(box["app"])} · {e(box["note"])}</p>'
                 + (f'<dl><dt>{ends}</dt><dd>{e(", ".join(box["jobs"]))}</dd></dl>' if box["jobs"] else "") + (items if box["kind"] != "reading" else ""))
-    state = box["problem"] or ("failed" if not box["ok"] else box["last"] or "ran" if box["ran"] else "not yet run")
+    state = box["problem"] or (box["last"] if box["state"] in ("idle", "skipped") and box["last"] else box["state"])   # the same word as on its card
     lines = "".join(f"<tr><td>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('stage', '')))}</td><td>{e(str(line.get('kind', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td>"
                     f"<td>{e(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in reversed(box["lines"]))
     return (f'<h2>{e(box["name"])}</h2><p class="meta">job · {e(box["app"])} · <b>{e(box["mode"])}</b> · {e(box["schedule"]).replace("_", " ")} · last ran {e(moment(box["ran"]) or "never")}</p><p>{e(box["purpose"])}</p>'
@@ -282,21 +288,26 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None):
     now, inbox = service.status(home), service.inbox(home)
     view = view if view in ("system", "agents") else ""
     tabs = "".join(f'<a class="tab{" on" if view == name else ""}" href="/{"?view=" + name if name else ""}">{label}</a>' for name, label in (("", "Pipeline"), ("system", "System"), ("agents", "Agents")))
-    waiting, held = [one for one in inbox if one["status"] != "held"], [one for one in inbox if one["status"] == "held"]
+    waiting, held = [one for one in inbox if one["status"] != "held" and one["listed"]], [one for one in inbox if one["status"] == "held" and one["listed"]]
+    gone = [one for one in inbox if not one["listed"]]
     standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else "<span>running</span>"
     ledger = "" if not now["ledger"] else f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>'
     top = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nyx</title>'
            + ('<meta http-equiv="refresh" content="10">' if view else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them
-           f'<header><b>Nyx</b>{tabs}{standing}{ledger}<span>{len(waiting)} for your yes · {len(held)} held</span>{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>')
+           f'<header><b>Nyx</b>{tabs}{standing}{ledger}<span class="count{" due" if waiting else ""}">{len(waiting)} for your yes</span><span class="count">{len(held)} held</span>{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>')
     if view == "system":   # these two are asked for again and again, so nothing of the pipeline is read for them
         return top + f'<div class="wide">{system(service.topology(home, port))}</div></html>'
     if view == "agents":
         lines = service.log(home, limit=None)
         return top + f'<div class="wide">{crew(service.agents(home, lines), [line for line in lines if line.get("job")][-25:][::-1])}</div></html>'
-    drafts = service.drafts(home)
+    drafts, pictures = service.drafts(home), service.graph(home)
+    drawable, off = [one for one in pictures if one.get("nodes")], [one for one in pictures if not one.get("nodes")]
+    spot = {"idle": "fine", "not yet run": "", "skipped": "skip", "working": "busy"}   # folded, the picture is still one dot for each agent
+    chips = "".join(f'<span class="chip"><span class="dot {spot.get(node["state"], "wrong")}"></span>{e(node["name"])}</span>' for one in drawable for node in one["nodes"] if node["kind"] == "job")
     opened = service.detail(home, *box) if all(box) else None
     lit = f"{box[0]}/{box[1]}" if opened else ""   # the box that is shown in full
-    item = service.item(home, chosen) if chosen else (inbox[0] if inbox and not opened else None)
+    mine = [one for one in inbox if one["listed"]]   # what waits for an application that is no longer listed is shown apart, and is never what the page opens on
+    item = service.item(home, chosen) if chosen else (mine[0] if mine and not opened else None)
     def link(one):
         text = service.title(one)
         return (f'<a class="{"on" if item and one["id"] == item["id"] else ""}" href="/?item={e(one["id"])}">{e(text[:70]) or e(one["kind"])}'
@@ -330,8 +341,9 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None):
                 f'{fields(item["content"])}{"<h3>The change</h3>" + changed(change) if change else ""}<p>{acts}</p>{verdict}'
                 f'<p class="meta">fingerprint {e(item["fingerprint"][:16])} · a yes is for this content only</p><h3>How Nyx got here</h3><table>{lines}</table>')
     return (top +
-            f'<div class="flows">{"".join(drawn(one, token, lit) for one in sorted(service.graph(home), key=lambda one: "problem" in one)) or "<p class=meta>No application is set up yet.</p>"}</div>'
-            f'<main><nav>{group("Waits for your yes", waiting, "Nothing waits for your yes")}{group("Held", held)}{group("Drafts: nothing happens with these", drafts)}'
+            f'<details class="flows"{"" if chosen else " open"}><summary>Pipeline{chips}</summary>{"".join(drawn(one, token, lit) for one in drawable) or ("" if pictures else "<p class=meta>No application is set up yet.</p>")}'
+            f'{"<div class=offs>Not running: " + "".join(drawn(one, token) for one in off) + "</div>" if off else ""}</details>'
+            f'<main><nav>{group("Waits for your yes", waiting, "Nothing waits for your yes")}{group("Held", held)}{group("Drafts: nothing happens with these", drafts)}{group("Of applications no longer listed", gone)}'
             f'{group("Lately", service.recent(home))}<h3>Engines</h3>{engines_shown or "<p class=meta>None is set up in host.toml.</p>"}</nav>'
             f'<article>{f"<div class=said>{e(said)}</div>" if said else ""}{body}</article></main></html>')
 
