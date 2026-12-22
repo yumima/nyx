@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The System view says a job ran before it ever ran: `topology` keeps 0 as the time of the last run, and `ui.system` shows it as a date, so a Nyx that never ran a cycle reads "last ran Jan 01 1970" instead of "never"."""
+"""The System view says "never" for a Nyx that has not run a cycle: 0 stands for no run, and is never shown as a date."""
 import pathlib, sys, unittest
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import run, service, ui
