@@ -355,7 +355,10 @@ def boxed(box):
             f'<dt>on its present instructions</dt><dd>{e(service.said(box["present"]))}</dd></dl>'
             f'{items}<h3>What it last did</h3>{"<table>" + lines + "</table>" if lines else "<p class=meta>Nothing recorded yet.</p>"}'
             f'<h3>Its instructions, from the main branch</h3><pre class="words">{e(box["instructions"]) or "none"}</pre>'
-            + ("<h3>Lessons, from the reasons people gave with their verdicts</h3><ul>" + "".join(f'<li><span class="tag {e(one["verdict"])}">{e(one["verdict"])}</span> {e(one["text"])} <small>{e(LESSON[one["state"]])} · on its cases: {e(one["tested"] or "not tested")}</small></li>' for one in box["lessons"]) + "</ul>" if box["lessons"] else ""))
+            + (("<h3>Its record by what it was told</h3><table>" + "".join(f"<tr><td>{e(moment(one['at']))}</td><td>main at <code>{e(one['main'])}</code>{' · now' if one['present'] else ''}</td><td>{e(service.said(one['record']))}</td>"
+                f"<td>{one['runs']} runs{', ' + str(one['failed']) + ' failed or was skipped' if one['failed'] else ''}{', ' + str(one['nothing']) + ' made nothing' if one['nothing'] else ''}</td></tr>" for one in box["versions"]) + "</table>"
+                + (f"<p class=\"meta\">What it was told when main was at <code>{e(box['better']['main'])}</code> did better by people's word: {e(service.said(box['better']['record']))}. Going back is a change to the main branch, and the chief's.</p>" if box["better"] else "")) if box["versions"] else "")
+            + ("<h3>Lessons, from the reasons people gave with their verdicts</h3><ul>" + "".join(f'<li><span class="tag {e(one["verdict"])}">{e(one["verdict"])}</span> {e(one["text"])} <small>{e(LESSON[one["state"]])} · on its cases: {e(one["tested"] or "not tested")}{" · " + e(one["without"]) if one["without"] else ""}</small></li>' for one in box["lessons"]) + "</ul>" if box["lessons"] else ""))
 
 
 def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit=""):

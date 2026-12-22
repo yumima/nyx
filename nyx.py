@@ -7,6 +7,7 @@
   nyx cases <checkout> [--runs n]   grade every job on its cases, with the engine a cycle would use
   nyx compare <checkout> <job> <file>   the job as it is against the job with the instructions in <file>, on its cases
   nyx compare <checkout> <job> --lesson <id>   the same, against the job told one lesson more
+  nyx study <application> <job>         a local model proposes one lesson from what people called wrong; it and every lesson told are tested on the job's cases
   nyx run --once            one cycle: every enabled job of every application, once
   nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
   nyx status                the stop, the ledger, the applications and their jobs
@@ -95,6 +96,7 @@ OPTIONAL = {
 TABLES = {   # sections that hold one table per name
     "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str}),
     "outputs": ({"connector": str, "location": str, "max_a_day": int}, {"secret": str, "approvals": int, "disclosure": str}),
+    "notes": ({"when": list}, {}),   # what is known about the application, in .nyx/notes/<name>.md: told to a job only when what it reads holds one of these words
     "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list, "verify": bool, "refused": list, "proof": bool, "unproven": list}),
 }
 SECTIONS = set(REQUIRED) | set(OPTIONAL) | set(TABLES) | {"secrets"}
@@ -283,6 +285,14 @@ def load(files):
             found.append(f"jobs.{name}: its instructions are {len(files[f'jobs/{name}.md'])} bytes, more than the {INSTRUCTIONS} a job may be told on every run")
         if job["mode"] != "shadow" and f"cases/{name}.toml" not in files:
             found.append(f"jobs.{name}: it has no cases, .nyx/cases/{name}.toml, so it can't leave shadow")
+    # A note is told only when it applies, so it costs nothing the rest of the time; it is still held to a job's size.
+    for name, note in config.get("notes", {}).items():
+        if not note["when"]:
+            found.append(f"notes.{name}.when names no word, so it would never be told")
+        if f"notes/{name}.md" not in files:
+            found.append(f"notes.{name}: its text, .nyx/notes/{name}.md, is missing")
+        elif len(files[f"notes/{name}.md"]) > INSTRUCTIONS:
+            found.append(f"notes.{name}: it is {len(files[f'notes/{name}.md'])} bytes, more than the {INSTRUCTIONS} a note may be")
     return (None, found) if found else (config, [])
 
 
@@ -303,25 +313,38 @@ def host_problems(host):
     if not isinstance(host, dict) or set(host) - {"owner", "engines", "applications"} or not isinstance(host.get("engines", {}), dict):
         return ["host.toml may hold only owner, [engines.<name>] and [applications.<name>] tables"]
     # What the owner lets one application do on this computer. tests = "open": its test commands run here as they are.
+    # tests = "sealed": they run in a room: its checkout to change, the system's files and what `reads` names to read,
+    # nothing else of the home folder, and no network.
     # proposals = "open": Nyx pushes its own branches for it and opens their pull requests and issues at its code host.
     # review_rule = "waived": the owner accepts that its main branch has no rule requiring a review; Nyx still pushes only its own branches.
     grants = host.get("applications", {})
-    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "web", "api", "keeps"}
-                                         or any(value != ("waived" if name == "review_rule" else "open") for name, value in grant.items() if name not in ("web", "api", "keeps"))
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "web", "api", "keeps", "reads"}
+                                         or any(value not in (("waived",) if name == "review_rule" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads"))
                                          for grant in grants.values()):
-        return ['an [applications.<name>] table may hold only tests = "open", proposals = "open", review_rule = "waived", keeps, and web and api, the addresses of its code host']
+        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", review_rule = "waived", keeps, reads, and web and api, the addresses of its code host']
     # keeps: the variables of this computer's environment that are handed on to an application's commands, or to a coding
     # engine, though they look like keys. Everything else that looks like one is withheld.
     if any("keeps" in table and (not isinstance(table["keeps"], list) or not all(isinstance(name, str) and name for name in table["keeps"]))
            for table in [*grants.values(), *(engine for engine in host.get("engines", {}).values() if isinstance(engine, dict))]):
         return ["keeps must be a list of variable names"]
+    # A coding engine with sealed = true is started in a room too: the folder of its task to change, `reads` to read,
+    # the ports of this computer in `ports` to reach, or with network = "open" whatever this computer reaches.
+    for name, table in [*((f"applications.{name}", grant) for name, grant in grants.items()), *((f"engines.{name}", engine) for name, engine in host.get("engines", {}).items() if isinstance(engine, dict))]:
+        if "reads" in table and (not isinstance(table["reads"], list) or not all(isinstance(path, str) and path.startswith(("/", "~/")) for path in table["reads"])):
+            return [f"{name}.reads must be a list of paths, each from / or from ~/"]
+        if "ports" in table and (not isinstance(table["ports"], list) or not all(type(port) is int and 0 < port < 65536 for port in table["ports"])):
+            return [f"{name}.ports must be a list of port numbers"]
+        if table.get("network", "open") != "open" or (name.startswith("engines.") and any(option in table for option in ("reads", "ports", "network")) and table.get("sealed") is not True):
+            return [f'{name}: reads, ports and network = "open" go with sealed = true']
     import codehost   # here, not at the top: it reads this module's settings
     if any(codehost.addresses_problems(grant) for grant in grants.values()):
         return [f"applications.{name}.{problem}" for name, grant in grants.items() for problem in codehost.addresses_problems(grant)]
     # The owner's account. Their yes counts for an application only when its authority.people lists this account.
     found = [] if isinstance(host.get("owner"), str) and host["owner"] else ["owner must name the owner's account"]
     for name, engine in host.get("engines", {}).items():
-        found += fields_problems(f"engines.{name}.", engine, {"kind": str, "runs": str}, {"monthly_cap": int, "url": str, "model": str, "command": list, "room": int, "keeps": list})
+        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field != "ports"} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"monthly_cap": int, "url": str, "model": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "network": str})   # ports are numbers, and were looked at above
+        if isinstance(engine, dict) and "sealed" in engine and engine.get("kind") != "coding":
+            found.append(f"engines.{name}: only a coding engine is started in a room; a model is asked at its address")
         if isinstance(engine, dict) and engine.get("runs") == "local" and isinstance(engine.get("url"), str):
             import engines   # here, not at the top: a model that answers from elsewhere does not run on this computer
             if not engines.is_local(engine["url"]):
@@ -529,6 +552,11 @@ def command(home, name, rest, run, service):
         return check(rest)
     if name == "compare" and rest:
         return compare(home, rest)
+    if name == "study" and len(rest) == 2:
+        import service
+        said = service.study(home, rest[0], rest[1])
+        print("\n".join(said) or "nothing to study")
+        return 3 if said and all(line.startswith("skipped") for line in said) else 0
     if name == "cases" and rest:
         return grade(home, rest)
     if name == "run":   # ended from outside, Nyx still stops what it started: an engine or a test is not left running on its own
@@ -548,10 +576,19 @@ def command(home, name, rest, run, service):
     if name == "run" and rest in ([], ["--once"]):
         import engines, time
         import state
+        looked = 0
         while True:   # one loop wakes every job: each minute, the jobs that are due
             try:
                 for app, job, what in run.cycle(home, engines.available(home.host()), due_only=not rest):
                     print(f"{app:<16} {job:<14} {what}", flush=True)
+                if not rest and time.time() - looked >= 3600:   # weekly at most, a job whose work people called wrong since is studied; looked for each hour, and a cycle waits for it
+                    import service
+                    looked = time.time()
+                    for app, application in run.applications(home).items():
+                        for job in getattr(application, "config", None) and application.config["jobs"] or ():
+                            for line in service.study(home, app, job, unasked=True):
+                                if not line.startswith("skipped"):
+                                    print(f"{app:<16} {job:<14} studied: {line.splitlines()[0]}", flush=True)
             except state.Busy:
                 if rest:
                     raise
@@ -601,7 +638,7 @@ def command(home, name, rest, run, service):
     if name == "lessons" and len(rest) <= 1:
         found = service.lessons(home, rest[0] if rest else None)
         for one in found:
-            print(f"{one['source'][:8]}  {one['state']:<9} {one['app']} · {one['job']} · {one['verdict']}: {one['text']}\n          on its cases: {one['tested'] or 'not tested'}")
+            print(f"{one['source'][:8]}  {one['state']:<9} {one['app']} · {one['job']} · {one['verdict']}: {one['text']}\n          on its cases: {one['tested'] or 'not tested'}" + (f"\n          {one['without']}" if one["without"] else ""))
         if not found:
             print("no lessons: a verdict with a reason makes one (nyx judge <id> right|wrong <why>)")
         return 0

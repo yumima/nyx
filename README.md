@@ -1,4 +1,4 @@
-# Nyx
+# <img src="docs/nyx.svg" alt="Nyx" height="44">
 
 Nyx is a control framework for AI agents that run a software application and the business operations around it: testing, maintenance, customer feedback and support, social media and marketing, content, and reporting. Nyx defines no fixed set of jobs: an application declares the jobs it needs, the sources they read and the outputs they produce. Nyx schedules the work, checks every write against a guard implemented in code, records every action in an append-only ledger, and delivers results as proposals: pull requests, issues, replies and drafts. It never merges, approves or releases. The application's own authority does: its people, and its chief, the agent that reviews, fixes and merges what the others propose.
 
@@ -29,7 +29,7 @@ Nyx runs on the owner's own computer, and application and business data stay the
 | Kind | Examples | Integration |
 |---|---|---|
 | Model | [hearth](https://github.com/yumima/hearth) or any OpenAI-compatible endpoint; a paid API | one request, response validated against a JSON schema |
-| Local coding agent | hearth's agent, Claude Code, Codex, OpenHands | runs sandboxed; Nyx computes the diff with git |
+| Local coding agent | hearth's agent, Claude Code, Codex, OpenHands | started without this computer's keys and, with `sealed = true`, in a room: its task's folder to change, the paths and local ports the owner names, nothing else of the home folder. Nyx computes the diff with git |
 | Cloud coding agent | GitHub Copilot | receives an approved issue; opens its own pull request |
 | Chief | Claude Code or another authoritative agent, on this computer or another | reviews, fixes and merges the pull requests Nyx opens. It meets Nyx only at the code host, where Nyx reads the outcome |
 
@@ -53,12 +53,15 @@ Set per job. Each mode includes the permissions of the one before it.
 
 ## Plug-in
 
+![An application's plug-in to Nyx: the .nyx folder on the main branch of its own repository, with app.toml, each job's instructions and cases, notes and connectors. The owner and the chief change it through a merge, Nyx reads it from the main branch only, and no agent changes it.](docs/plugin.svg)
+
 Each application carries a `.nyx/` directory in its own repository. `app.toml` declares:
 
 - `[authority]`: the people who approve, and the accounts that review and merge;
 - `[sources.<name>]`: what jobs read, each through a connector;
 - `[outputs.<name>]`: effects outside Nyx, such as a reply or a post, each through a connector and with a daily limit;
 - `[jobs.<name>]`: what a job reads, what it makes, its mode and its schedule. Its instructions are in `jobs/<name>.md`, and the cases that grade it in `cases/<name>.toml`;
+- `[notes.<name>]`: what is known about the application, in `notes/<name>.md`. A job is told a note only when what it reads holds one of the note's words;
 - `[tests]`, `[build]`, `[monitor]`, `[paths]`: test commands, live URLs, protected paths;
 - `[secrets]`: the names of the secrets it needs. Values are stored encrypted on the Nyx host and never committed;
 - `[data]`: whether code or business data may leave the host. The default is no, and the guard refuses an outside engine accordingly.
@@ -73,8 +76,9 @@ A public repository exposes `.nyx/` to everyone: it must not contain secrets or 
 
 ![How a job improves in Nyx: an agent does its job, the guard decides on what it proposes, the chief or the owner judges the work with a reason, Nyx keeps the record, and the owner decides what the job learns. Lessons return to the agent on every run.](docs/learning.svg)
 
-- A job's record is counted from people's verdicts, per job and per version of what the job is told. Four in five wrong, of five or more judged, puts the job in shadow.
+- A job's record is counted from people's verdicts, per job and per version of what the job is told. An earlier version that did better is named; going back is a merge. Four in five wrong, of five or more judged, puts the job in shadow.
 - The reason given with a verdict is kept as a lesson. A job is told it only after the owner's yes, and only by an engine on this computer. It expires when the job's instructions change.
+- `nyx study <application> <job>`, and the loop once a week, has a local model study what people called wrong and propose one lesson. A lesson a model wrote is told only after a clear win on the job's cases and the owner's yes. Each lesson already told is measured against the job without it.
 - `nyx case <id>` prints a judged item as a case for the job's case file. `nyx compare` runs a job's cases under its present and under changed instructions, three runs each, and measures the present ones twice to know the noise.
 - A coding engine whose change breaks tests, or proves nothing, is asked once more with the reason. Nothing that still fails is proposed.
 - No agent edits `.nyx/`, the guard, the limits or the cases. New instructions reach a job only through a merge.
@@ -96,6 +100,10 @@ python3 nyx.py ui                              # the admin page, on this compute
 python3 nyx.py                                 # the terminal session; python3 nyx.py help lists every command
 python3 nyx.py cases examples/template         # grade every job on its cases, with an engine named in host.toml
 ```
+
+`python3 nyx.py demo` prints:
+
+![The output of python3 nyx.py demo: a cycle, the inbox, a refused yes, the owner's yes and its effect, the verified ledger, and a verdict whose reason becomes a lesson.](docs/demo.svg)
 
 ## License
 

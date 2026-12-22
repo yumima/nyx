@@ -20,6 +20,7 @@ import shutil
 import signal
 import ssl
 import subprocess
+import seal
 import tempfile
 import urllib.error
 import urllib.request
@@ -341,8 +342,8 @@ def work(home, st, application, job_name, engines, host, again=False):
     new = [one for one in inputs if one["id"] in unseen]
     if not new:
         return "nothing new"
-    if any("tests" in one for one in new) and (host or {}).get("applications", {}).get(app, {}).get("tests") != "open":
-        raise connectors.NotReady(f"the owner hasn't let this application's tests run on this computer: [applications.{app}] tests = \"open\" in host.toml")
+    if any("tests" in one for one in new) and not allowed(host, app):
+        raise connectors.NotReady(f"the owner hasn't let this application's tests run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml")
     commits = [one["id"] for one in new if "commit" in one]   # a commit is seen once every file of it was handed on, not before
     by_file = "pull-request" not in job["makes"]   # a coding engine takes a change as one task; a model reads it file by file
     new = [part for one in new for part in (changes(application, st, job_name, one, by_file) if "commit" in one else [tested(home, application, one)] if "tests" in one else [one])]
@@ -350,7 +351,7 @@ def work(home, st, application, job_name, engines, host, again=False):
     room = getattr(engine, "room", engines_module.ROOM)
     began, whole = time.time(), not any(isinstance(one.get("text"), str) and len(one["text"]) > room for one in new)   # an input that was cut was not looked at whole
     brief, made = cases.brief(config, job_name, files[f"jobs/{job_name}.md"].decode("utf-8", "replace")), []
-    brief += told(st, application, job_name, host, chosen)
+    brief += told(st, application, job_name, host, chosen) + cases.known(config, files, new)
     if "pull-request" in job["makes"]:
         return coded(home, st, application, job_name, engine, brief, new, host)
     own = git(application.path, "rev-parse", "HEAD") == git(application.path, "rev-parse", application.ref) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
@@ -396,7 +397,7 @@ def tested(home, application, one, folder=None):
     commands, folder = application.config["tests"].get(one["tests"], []), folder or application.path
     at = git(folder, "rev-parse", "--short", "HEAD") + (" with changes not committed" if git(folder, "status", "--porcelain") else "")
     lines, counts, each = [f"Checkout at {at}. {len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0}, []
-    served, why = serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application)) if commands else (None, "")
+    served, why = serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application), room=roomed(home, application)) if commands else (None, "")
     if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure
         counts["didn't finish"], each, commands = len(commands), ["didn't finish"] * len(commands), []
         lines.append(f"\nThe application could not be made ready, so no command ran: {why}")
@@ -436,15 +437,38 @@ def end(process):
             continue
 
 
+def allowed(host, app):
+    """How the owner lets this application's test commands run on this computer: "open", "sealed", or None for not at all."""
+    way = (host or {}).get("applications", {}).get(app, {}).get("tests")
+    if way == "sealed" and not seal.available():
+        raise connectors.NotReady("this application's tests are to run sealed, and bubblewrap (bwrap) is not installed")
+    return way if way in ("open", "sealed") else None
+
+
+def roomed(home, application):
+    """None when this application's commands run as they are; when they run in a room, what they may read there besides their checkout."""
+    grant = (home.host() or {}).get("applications", {}).get(application.config["name"], {})
+    return list(grant.get("reads", ())) if grant.get("tests") == "sealed" else None
+
+
 def kept(home, application):
     """The variables the owner hands on to this application's commands though they look like keys: `keeps` in its table in host.toml."""
     return tuple(((home.host() or {}).get("applications", {}).get(application.config["name"], {})).get("keeps", ()))
 
 
-def shell(command, folder, limit, keeps=()):
+def shell(command, folder, limit, keeps=(), room=None):
     """Run one command line. Returns (exit code, output), or (None, what it wrote so far) when it ran out of time.
-    It runs in a group of its own, so whatever it started ends with it."""
-    process = subprocess.Popen(["bash", "-c", command], cwd=folder, env=engines_module.plain(keeps), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    It runs in a group of its own, so whatever it started ends with it. With `room`, a list of what it may read, it
+    runs in a room: the folder to change and never its history, no other part of the home folder, no network."""
+    with contextlib.ExitStack() as held:
+        words = ["bash", "-c", command]
+        if room is not None:
+            words = held.enter_context(seal.room(words, folder, [*room, *engines_module.repository(folder)], hidden=engines_module.nyx_own()))
+        return spoken(words, folder, limit, keeps)
+
+
+def spoken(words, folder, limit, keeps):
+    process = subprocess.Popen(words, cwd=folder, env=engines_module.plain(keeps), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
     try:
         output = process.communicate(timeout=limit)[0]
         return process.returncode, output.decode("utf-8", "replace")
@@ -457,12 +481,14 @@ def shell(command, folder, limit, keeps=()):
         return None, (output or b"").decode("utf-8", "replace")
 
 
-def serve(build, folder, reuse=True, keeps=()):
+def serve(build, folder, reuse=True, keeps=(), room=None):
     """Get the application ready for its tests: run its prepare commands, and start it unless it already answers.
     Returns (the process Nyx started or None, why it isn't ready or ""). With reuse off, one that already runs is not
     used: it was started from other code, and its results would be that code's."""
+    if room is not None and "serve" in build:
+        return None, "its tests are to run sealed, and a sealed test reaches no application that is served: tests = \"open\" in host.toml lets them"
     for command in build["prepare"]:
-        code, output = shell(command, folder, READY * 4, keeps)
+        code, output = shell(command, folder, READY * 4, keeps, room)
         if code is None:
             return None, f"`{command}` didn't finish"
         if code:
@@ -485,7 +511,7 @@ def serve(build, folder, reuse=True, keeps=()):
 def results(home, application, commands, folder, lines, counts, each):
     for command in commands:
         started = time.time()
-        code, output = shell(command, folder, LONGEST_TEST, kept(home, application))
+        code, output = shell(command, folder, LONGEST_TEST, kept(home, application), roomed(home, application))
         result = "didn't finish (stopped after its time)" if code is None else "passed" if code == 0 else f"failed (exit {code})"
         counts[result.split(" (")[0]] += 1
         each.append(result.split(" (")[0])
@@ -569,8 +595,9 @@ def coded(home, st, application, job_name, engine, brief, new, host):
     app, day = config["name"], datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
     most = config.get("limits", {}).get("coding_tasks_a_day")   # the application's own; without one, the day has no limit
     proof = config["jobs"][job_name].get("proof")
-    if proof and (host or {}).get("applications", {}).get(app, {}).get("tests") != "open":   # a proof is a test Nyx itself saw fail
-        raise connectors.NotReady(f"a proof needs the application's tests run on this computer: [applications.{app}] tests = \"open\" in host.toml")
+    tests = allowed(host, app)   # asked before any task starts: tests that are to run sealed where nothing can be sealed stop the job here, not after an engine's work
+    if proof and not tests:   # a proof is a test Nyx itself saw fail
+        raise connectors.NotReady(f"a proof needs the application's tests run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml")
     before = None   # the main branch's own tests, run once when something is to be measured against them
     if proof and new:   # against tests that don't pass, a failing one proves nothing: looked at first, in a copy of its own, before any task is started
         before = on_main(home, application)
@@ -600,7 +627,7 @@ def coded(home, st, application, job_name, engine, brief, new, host):
                 changed = guard.changed_paths(folder, application.ref, "HEAD")   # read with git, whether the engine committed or Nyx did
                 checked, broke, alone, after = "not run on this change", "", "", None
                 if changed:
-                    if (host or {}).get("applications", {}).get(app, {}).get("tests") == "open":   # the application's own tests, on the change itself
+                    if tests:   # the application's own tests, on the change itself
                         after = tested(home, application, {"tests": "on_commit"}, folder)
                         checked = after["totals"]
                         shown = after["text"][-TAIL:] if proof else ""   # how it failed, for whoever judges whether it failed for the right reason
@@ -793,17 +820,19 @@ def cycle(home, engines=None, now=None, due_only=False, only=None):
                         record(home, app=name, job=job_name, stage="demote", result="shadow", reason=bad, by="nyx")
                     if due_only and not due(job["schedule"], st.last_ran(name, job_name)[0], now, st.last_ran(name, job_name)[1]):
                         continue
-                    began = time.time()
+                    began, mark = time.time(), None
                     try:
+                        mark = marked(st, application, job_name)
+                        st.version_seen(name, job_name, mark, git(application.path, "rev-parse", "--short", application.ref))
                         with noted(home, name, job_name):
                             did = work(home, st, application, job_name, engines, host, again=bool(only))
                         happened.append((name, job_name, did))
                         st.ran(name, job_name, now)
                         if did != "nothing new":
-                            st.run_ended(name, job_name, not did.startswith("skipped"), time.time() - began)
+                            st.run_ended(name, job_name, not did.startswith("skipped"), time.time() - began, mark, "made nothing" in did)
                     except Exception as error:   # an engine that fails, a source that can't be read: this job only
                         reason = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
-                        st.run_ended(name, job_name, False, time.time() - began)
+                        st.run_ended(name, job_name, False, time.time() - began, mark)
                         st.ran(name, job_name, now, ok=False)   # it waits for its next time; it is not tried again each minute
                         record(home, app=name, job=job_name, stage="decide", result="skipped", reason=reason)
                         happened.append((name, job_name, f"skipped: {reason}"))
@@ -862,7 +891,8 @@ def standing(lesson, written, now=None):
 
 def lessons(st, application, job_name):
     """What a job is told beyond its instructions, newest first: [(verdict, why)]. Each is the reason a named person gave
-    with a verdict, said yes to by the owner, for the instructions the job has now. Never an engine's words."""
+    with a verdict, or advice a local model drew from such reasons that did clearly better on the job's cases; each said
+    yes to by the owner, for the instructions the job has now."""
     written = instructed(application, job_name)
     return [(one["verdict"], one["text"]) for one in st.lessons(application.config["name"]) if one["job"] == job_name and standing(one, written) == "told"][:LESSONS]
 
@@ -870,7 +900,7 @@ def lessons(st, application, job_name):
 def taught(found):
     """Those lessons as the words a job is told after its instructions; nothing when there are none."""
     return "" if not found else ("\n\nWhat the people who judge this job's work said of what it made before, newest first. Keep to what they called right, "
-                                 "and don't repeat what they called wrong:\n" + "".join(f"- {verdict}: {why}\n" for verdict, why in found))
+                                 "don't repeat what they called wrong, and follow the advice drawn from their reasons:\n" + "".join(f"- {verdict}: {why}\n" for verdict, why in found))
 
 
 def told(st, application, job_name, host, engine):
@@ -886,8 +916,9 @@ def instructed(application, job_name):
 
 
 def marked(st, application, job_name):
-    """A short mark of everything a job is told: what the main branch says, and the lessons it has."""
-    return state.digest([instructed(application, job_name), lessons(st, application, job_name)])[:10]
+    """A short mark of everything a job is told: what the main branch says, the lessons it has, and the application's notes."""
+    notes = sorted((name, state.digest(application.files.get(f"notes/{name}.md", b"").decode("utf-8", "replace")), note["when"]) for name, note in application.config.get("notes", {}).items())
+    return state.digest([instructed(application, job_name), lessons(st, application, job_name), *([notes] if notes else [])])[:10]
 
 
 def named(st, one):

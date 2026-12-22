@@ -14,6 +14,7 @@ import subprocess
 import time
 import urllib.parse
 
+import cases
 import codehost
 import connectors
 import engines
@@ -164,6 +165,7 @@ def detail(home, app, node):
     items, verdicts, told = st.items(app=app), st.verdicts(), st.told()
     taught = [one for one in lessons(home, app, st) if one["job"] == found["name"]] if found["kind"] == "job" else []
     mark = run.marked(st, application, found["name"]) if found["kind"] == "job" else ""
+    told_before = versions(st.versions(app, found["name"]), [item for item in items if item["job"] == found["name"]], verdicts, told, mark) if found["kind"] == "job" else []
     st.db.close()
     judged = lambda item: item | ({"verdict": dict(zip(("verdict", "who", "why"), verdicts[item["id"]]))} if item["id"] in verdicts else {})
     newest = lambda chosen: [shown(judged(item)) for item in sorted(chosen, key=lambda item: (item["id"] not in verdicts, -item["changed"]))[:25]]   # what a person judged comes first
@@ -174,7 +176,7 @@ def detail(home, app, node):
                         "record": tally([item for item in items if item["job"] == job], verdicts).get((app, job), {}),
                         "present": tally([item for item in items if item["job"] == job and told.get(item["id"]) == mark], verdicts).get((app, job), {}),   # what it made as it is told now; anything older, or made before this was noted, is left out
                         "lines": [line for line in log(home, limit=None) if line.get("app") == app and line.get("job") == job][-15:],
-                        "lessons": taught,
+                        "lessons": taught, "versions": told_before, "better": better(told_before),
                         "items": newest(item for item in items if item["job"] == job)}
     near = sorted({(a if b == node else b).removeprefix("job/") for a, b in one["edges"] if node in (a, b)})
     kinds = () if found["kind"] == "reading" else nyx.PROPOSALS if node == "out/host" else (found["name"],)
@@ -325,7 +327,7 @@ def topology(home, port=None):
                               "repo": one.config["repo"] if one.config else "", "jobs": sum(1 for values in one.config["jobs"].values() if values["enabled"]) if one.config else 0,
                               "host": one.config["code_host"]["connector"] if one.config and "code_host" in one.config else "",
                               "proposals": host.get("applications", {}).get(name, {}).get("proposals") == "open",
-                              "tests": host.get("applications", {}).get(name, {}).get("tests") == "open"} for name, one in apps.items()],
+                              "tests": host.get("applications", {}).get(name, {}).get("tests") in ("open", "sealed")} for name, one in apps.items()],
             "engines": [{"name": name, "kind": setting["kind"], "runs": setting["runs"], "where": where(setting), "model": setting.get("model", ""), "ready": name in ready,
                          "jobs": uses.get(name, [])} for name, setting in host.get("engines", {}).items()]}
 
@@ -526,12 +528,120 @@ def lesson(home, id, word, who):
             config = settings(run.applications(home), one["app"])
             if not who or who != owner(home) or config is None or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not the owner, named by {one['app']}")
+            if word == "tell" and one["verdict"] == "advice" and not one["tested"].startswith("better:"):   # a model's words reach a job only after its cases showed a clear win
+                return answer(run.REFUSED, f"a lesson a model wrote is told only after a clear win on the job's cases, and this one is: {one['tested'] or 'not tested'}")
             status = "told" if word == "tell" else "retired"
             st.lesson_decided(one["source"], status, who)
             run.record(home, app=one["app"], job=one["job"], stage="lesson", item=one["source"], result=status, by=who)
             return answer(status, f"{one['job']} of {one['app']}: {one['verdict']}: {one['text']}. On its cases: {one['tested'] or 'not tested'}")
         finally:
             st.db.close()
+
+
+STUDY = """You study the mistakes of a job that an AI engine carries out, to find one thing it should be told.
+The input `instructions` is what the job is told now. Every other input is something it made that a person judged wrong, with that person's reason.
+Ask of each one: was an instruction vague, was a limit missing, was an example wrong?
+Then write ONE lesson of at most two sentences: a rule in general words that the job can follow, and that would have prevented the most of these mistakes.
+Do not repeat what the instructions already say. Never quote a customer's words, a name, an address or a key. When nothing general follows from the mistakes, make nothing.
+Make at most one thing: {"kind": "item", "content": {"text": "<the lesson>"}}"""
+LESSON, STUDIED, WEEK = 400, 8, 7 * 86400   # letters in a lesson a model writes; mistakes it is shown; how often a job is studied without being asked
+
+
+def study(home, name, job, asked=None, unasked=False):
+    with state.lock(home.data):   # like a cycle, it has engines work: one at a time on this computer
+        return studied(home, name, job, asked, unasked)
+
+
+def studied(home, name, job, asked, unasked):
+    """Have a model study what people called wrong in a job's work and propose one lesson, then hold the job with that
+    lesson against the job without it, on its cases. The lesson waits for the owner like any other, and is told only
+    after a clear win. Then each lesson the job is told is held against the job without it, and one it does better
+    without is said so. Nothing here tells or retires a lesson. With `unasked`, only when a week has passed and a
+    mistake was named since the job was last studied. Returns what happened, in words, one line for each step."""
+    application = run.applications(home).get(name)
+    config = getattr(application, "config", None)
+    if config is None or job not in config["jobs"]:
+        return [f"skipped: {name} has no job {job!r}"]
+    if "pull-request" in config["jobs"][job]["makes"]:
+        return ["skipped: a job that makes pull requests is not graded by cases, so nothing a model proposes for it can be tested"]
+    stop = guard.stop_reason(name, home.stop_file, lambda app: [])
+    if stop or not config["jobs"][job]["enabled"]:   # no engine is started while a stop is on, nor for a job that is switched off
+        return [f"skipped: {stop or 'the job is not enabled'}"]
+    host = home.host()
+    engine, chosen = run.choose(engines.available(host) if asked is None else asked, job, config, host)
+    if engine is None:
+        return [f"skipped: {chosen}"]
+    if (host or {}).get("engines", {}).get(chosen, {}).get("runs") != "local":   # what people said of the work may quote what must not leave
+        return [f"skipped: engine {chosen!r} runs outside this computer, and a lesson goes to no such engine"]
+    st, said = home.state(), []
+    try:
+        verdicts, mine = st.verdicts(), {item["id"]: item for item in st.items() if item["app"] == name and item["job"] == job}
+        wrong = sorted(((at, id, why) for id, (verdict, who, why, at) in verdicts.items() if id in mine and verdict == "wrong" and why), reverse=True)[:STUDIED]
+        if unasked and (not wrong or st.starts_since(name, f"study {job}", min(wrong[0][0], time.time() - WEEK))):
+            return []   # studied within the week, or nothing was called wrong since it was last studied
+        st.start(name, f"study {job}")
+        now, written = run.lessons(st, application, job), run.instructed(application, job)
+        taught = lambda found: run.taught(found[:run.LESSONS])
+        if not wrong:
+            said.append("no lesson proposed: no one has said why anything it made was wrong")
+        else:
+            told_now = application.files[f"jobs/{job}.md"].decode("utf-8", "replace")
+            left = getattr(engine, "room", engines.ROOM) - len(STUDY) - len(told_now) - 500   # never more than the engine has room for: fewer mistakes first, then shorter ones
+            while len(wrong) > 1 and left // len(wrong) < 400:
+                wrong = wrong[:-1]
+            each = max(left // len(wrong), 200)
+            shown = [{"id": "instructions", "text": told_now},
+                     *({"id": id[:8], "text": json.dumps(mine[id]["content"], ensure_ascii=False)[:min(2000, each - min(len(why), each // 2))], "reason": why[:each // 2]} for at, id, why in wrong)]
+            try:
+                answer = engine(name, job, STUDY, shown)
+            except Exception as error:
+                answer, text = [], None
+                said.append(f"no lesson proposed: the engine gave no answer ({type(error).__name__})")
+            else:
+                text = next((" ".join(one["content"]["text"].split()) for one in answer if isinstance(one, dict) and isinstance(one.get("content"), dict) and isinstance(one["content"].get("text"), str)), "")
+                refused = ("the model found nothing general in them" if not text else f"what it wrote is longer than {LESSON} letters" if len(text) > LESSON
+                           else next((f"what it wrote holds {what}" for what, pattern in nyx.SECRETS.items() if pattern.search(text)), "")
+                           or ("the job has it already, told or waiting" if any(text == one["text"] and run.standing(one, written) in ("proposed", "told") for one in st.lessons(name) if one["job"] == job) else ""))
+                if refused:
+                    said.append(f"no lesson proposed: {refused}")
+                    text = None
+            if text:
+                source = "nyx-" + state.digest([name, job, text])[:10]
+                result = cases.compare(config, application.files, job, engine, None, (taught(now), taught([("advice", text), *now])))
+                st.lesson_dropped(source)   # the same words, proposed before and no longer standing: they wait anew, for the instructions the job has now
+                st.lesson_proposed(source, name, job, "advice", text, f"nyx, with {chosen}, from {len(wrong)} judged wrong", written)
+                st.lesson_tested(source, f"{result['result']}: {result['reason']}")
+                run.record(home, app=name, job=job, stage="study", item=source, result=result["result"], engine=chosen)
+                said.append(f"proposed {source}: {text}\n  on its cases: {result['result']}: {result['reason']}"
+                            + (f"\n  the owner may have the job told it: nyx lesson {source} tell" if result["result"] == "better" else "\n  it is not told without a clear win"))
+        for verdict, text in now:   # the other lane: what the job is told already, held against the job without it
+            one = next(one for one in st.lessons(name) if one["job"] == job and (one["verdict"], one["text"]) == (verdict, text) and one["status"] == "told")
+            without = [other for other in now if other != (verdict, text)]
+            result = cases.compare(config, application.files, job, engine, None, (taught(now), taught(without)))
+            words = {"better": "the job does better without it", "not better": "the job does no better without it"}.get(result["result"], "skipped") + f": {result['reason']}"
+            st.lesson_without(one["source"], words)
+            run.record(home, app=name, job=job, stage="study", item=one["source"], result=words.split(":")[0], engine=chosen)
+            said.append(f"told {one['source'][:8]}: {words}" + (f"\n  the owner may take it away: nyx lesson {one['source'][:8]} retire" if result["result"] == "better" else ""))
+        return said
+    finally:
+        st.db.close()
+
+
+def versions(seen, items, verdicts, told, mark):
+    """A job's record for each thing it was ever told, newest first: what people said of what it made then, and how its runs ended."""
+    return [one | {"present": one["mark"] == mark, "record": tally([item for item in items if told.get(item["id"]) == one["mark"]], verdicts).get((items[0]["app"], items[0]["job"]), {}) if items else {}}
+            for one in seen]
+
+
+def better(found):
+    """The earlier version of what a job was told that did better than the present one, by people's word, or None.
+    Said only with enough judged on both sides to tell, and never acted on: going back is a change to the main branch."""
+    share = lambda one: (one["record"].get("right", 0), one["record"].get("right", 0) + one["record"].get("wrong", 0))
+    now = next((one for one in found if one["present"]), None)
+    if now is None or share(now)[1] < run.JUDGED:
+        return None
+    earlier = [one for one in found if not one["present"] and share(one)[1] >= run.JUDGED and share(one)[0] * share(now)[1] > share(now)[0] * share(one)[1]]
+    return max(earlier, key=lambda one: share(one)[0] / share(one)[1], default=None)
 
 
 def tally(items, verdicts):

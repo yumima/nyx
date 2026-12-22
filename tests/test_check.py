@@ -17,7 +17,8 @@ class Check(unittest.TestCase):
     def found(self, text, files=("social.py",), jobs=("tests", "feedback", "marketing", "x"), cases=("x",)):
         with tempfile.TemporaryDirectory() as d:
             folder = pathlib.Path(d) / ".nyx"
-            for sub in ("connectors", "jobs", "cases"): (folder / sub).mkdir(parents=True)
+            for sub in ("connectors", "jobs", "cases", "notes"): (folder / sub).mkdir(parents=True)
+            (folder / "notes" / "charges.md").write_text("what is known\n")
             (folder / "app.toml").write_text(text, encoding="utf-8")
             for name in files: (folder / "connectors" / name).write_text("# a connector\n")
             for name in jobs: (folder / "jobs" / f"{name}.md").write_text("what to do\n")

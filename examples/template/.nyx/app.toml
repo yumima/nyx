@@ -79,6 +79,11 @@ owner_topics = ""                      # besides money, accounts, security and c
 #   mode:  shadow (keep the result on the Nyx computer) | draft (propose) | approve (carry out effects, each after a yes)
 #   schedule: every_5_minutes | hourly | nightly | weekly | on_commit | on_new (when a source it reads has something new)
 # Start every job at shadow.
+# What is known about the application, apart from how a job does its work: .nyx/notes/<name>.md.
+# A job is told a note only when what it reads holds one of these words, so a note costs nothing the rest of the time.
+[notes.charges]
+when = ["charged", "refund", "invoice"]
+
 [jobs.tests]
 enabled = true
 purpose = "find what broke"

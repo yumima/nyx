@@ -35,10 +35,11 @@ create table if not exists same (app text, job text, key text, item text not nul
     primary key (app, job, key, item));
 create table if not exists started (app text not null, what text not null, at real not null);
 create table if not exists verdicts (id text primary key, verdict text not null check (verdict in ('right', 'wrong')), who text not null, why text not null, at real not null);
-create table if not exists runs (app text not null, job text not null, at real not null, ok integer not null, took real);
+create table if not exists runs (app text not null, job text not null, at real not null, ok integer not null, took real, mark text, idle integer);
+create table if not exists versions (app text, job text, mark text, main text not null, at real not null, primary key (app, job, mark));
 create table if not exists told (id text primary key, brief text not null);
 create table if not exists lessons (source text primary key, app text not null, job text not null, verdict text not null, text text not null,
-    who text not null, at real not null, written text not null, status text not null check (status in ('proposed', 'told', 'retired')), decided text not null, tested text not null);
+    who text not null, at real not null, written text not null, status text not null check (status in ('proposed', 'told', 'retired')), decided text not null, tested text not null, without text not null);
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 """
 
@@ -85,6 +86,21 @@ class State:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(path, isolation_level=None)   # every write below is its own transaction
         self.db.executescript(SCHEMA)
+        self.grown()
+
+    def grown(self):
+        """A record written before a table gained a column gets that column, empty: nothing kept is lost or changed.
+        What a column means is never converted, and none is taken away; a change of that kind needs a person."""
+        wanted = sqlite3.connect(":memory:")
+        wanted.executescript(SCHEMA)
+        for (table,) in wanted.execute("select name from sqlite_master where type = 'table'").fetchall():
+            have = {row[1] for row in self.db.execute(f"pragma table_info({table})")}
+            for _, name, kind, needed, _, key in wanted.execute(f"pragma table_info({table})").fetchall():
+                if name not in have and not key:
+                    empty = "''" if kind.lower() == "text" else "0"
+                    with contextlib.suppress(sqlite3.OperationalError):   # another Nyx on this computer gave it the column a moment ago
+                        self.db.execute(f"alter table {table} add column {name} {kind}" + (f" not null default {empty}" if needed else ""))
+        wanted.close()
 
     def step(self, run, name, work):
         """The saved result of this step, or the result of doing it now. The result must be JSON.
@@ -252,14 +268,26 @@ class State:
     def starts_since(self, app, what, since):
         return self.db.execute("select count(*) from started where app = ? and what = ? and at >= ?", (app, what, since)).fetchone()[0]
 
-    def run_ended(self, app, job, ok, took=None):
-        """Note how one run of a job ended and how long it took, when it had something to do. The last fifty of each job are kept."""
-        self.db.execute("insert into runs values (?, ?, ?, ?, ?)", (app, job, time.time(), int(ok), took))
+    def run_ended(self, app, job, ok, took=None, mark=None, nothing=None):
+        """Note how one run of a job ended and how long it took, when it had something to do; with the mark of what the
+        job was told, and whether it made nothing, where those are known. The last fifty of each job are kept."""
+        self.db.execute("insert into runs values (?, ?, ?, ?, ?, ?, ?)", (app, job, time.time(), int(ok), took, mark, None if nothing is None else int(nothing)))
         self.db.execute("delete from runs where app = ? and job = ? and rowid not in (select rowid from runs where app = ? and job = ? order by rowid desc limit 50)", (app, job, app, job))
 
     def last_runs(self, app, job, most=12):
         """A job's last runs, oldest first: when each ended, whether it did its work, and the seconds it took (None when that isn't known)."""
         return [{"at": at, "ok": bool(ok), "took": took} for at, ok, took in self.db.execute("select at, ok, took from runs where app = ? and job = ? order by rowid desc limit ?", (app, job, most))][::-1]
+
+    def version_seen(self, app, job, mark, main):
+        """Note the first time a job was told this: the commit the main branch was at, and when."""
+        self.db.execute("insert or ignore into versions values (?, ?, ?, ?, ?)", (app, job, mark, main, time.time()))
+
+    def versions(self, app, job):
+        """Everything a job was ever told, newest first: its mark, the main branch's commit then, when, and how the runs
+        kept of it ended: how many, how many failed or were skipped, how many made nothing."""
+        runs = {mark: counts for mark, *counts in self.db.execute("select mark, count(*), sum(1 - ok), sum(coalesce(idle, 0)) from runs where app = ? and job = ? group by mark", (app, job))}
+        return [{"mark": mark, "main": main, "at": at, "runs": runs.get(mark, (0, 0, 0))[0], "failed": runs.get(mark, (0, 0, 0))[1] or 0, "nothing": runs.get(mark, (0, 0, 0))[2] or 0}
+                for mark, main, at in self.db.execute("select mark, main, at from versions where app = ? and job = ? order by at desc, rowid desc", (app, job))]
 
     def unseen(self, app, job, inputs):
         """Of these input ids, the ones this job was not yet given."""
@@ -302,7 +330,7 @@ class State:
         """Keep the reason of a verdict as a lesson that waits for the owner: one for each judged item, with the mark of
         the instructions the job had then. The same words again change nothing; other words wait for a yes of their own."""
         if not self.db.execute("select 1 from lessons where source = ? and verdict = ? and text = ?", (source, verdict, text)).fetchone():
-            self.db.execute("insert or replace into lessons values (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', '', '')", (source, app, job, verdict, text, who, time.time(), written))
+            self.db.execute("insert or replace into lessons values (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', '', '', '')", (source, app, job, verdict, text, who, time.time(), written))
 
     def lesson_dropped(self, source):
         """A verdict that has no reason any more leaves no lesson."""
@@ -312,12 +340,20 @@ class State:
         """What came of holding the job with this lesson against the job without it, on its cases; in words."""
         self.db.execute("update lessons set tested = ? where source = ?", (result, source))
 
+    def lesson_without(self, source, result):
+        """What came of holding the job without this lesson, which it is told, against the job with it; in words."""
+        self.db.execute("update lessons set without = ? where source = ?", (result, source))
+
+    def lesson_dropped(self, source):
+        """Forget a lesson that no longer stands, so the same words can be proposed anew."""
+        self.db.execute("delete from lessons where source = ?", (source,))
+
     def lesson_decided(self, source, status, who):
         self.db.execute("update lessons set status = ?, decided = ? where source = ?", (status, who, source))
 
     def lessons(self, app=None):
         """Every lesson, newest first, or one application's."""
-        names = ("source", "app", "job", "verdict", "text", "who", "at", "written", "status", "decided", "tested")
+        names = ("source", "app", "job", "verdict", "text", "who", "at", "written", "status", "decided", "tested", "without")
         return [dict(zip(names, row)) for row in self.db.execute(f"select {', '.join(names)} from lessons where ? is null or app = ? order by at desc", (app, app))]
 
     def judge(self, id, verdict, who, why):
