@@ -16,7 +16,7 @@
 | ☐ 9 | **Improvement loop** with a local model, hidden and impossible cases, under a separate grader | the local model's proposals are measured first; two of them passed the hidden cases and held for a month |
 | ☐ 10 | **One outside small business** | they'd miss it if it stopped |
 
-**The first thing to run is one job, end to end,** after the guard parses its inputs into fixed records, with a plain function in place of an engine and a local file in place of an output: `.nyx/` read from the main branch, one cycle, the guard, the state, the ledger, the service and the plain commands. One test shows a cycle making an item, a yes on its exact content carrying out the effect once, a yes on changed content refused, a stop preventing it, and a crash leaving it unknown. Everything else is added to that path.
+**Done: one job runs end to end** (`tests/test_path.py`), without a model, sealing, keys or a code host. What it was: **the first thing to run is one job, end to end,** after the guard parses its inputs into fixed records, with a plain function in place of an engine and a local file in place of an output: `.nyx/` read from the main branch, one cycle, the guard, the state, the ledger, the service and the plain commands. One test shows a cycle making an item, a yes on its exact content carrying out the effect once, a yes on changed content refused, a stop preventing it, and a crash leaving it unknown. Everything else is added to that path.
 
 **Deferred until the first application runs:** the improvement loop, the cloud coding agent, `ask`, the admin page, joining threads, `nyx update`, and everything for more than one owner. They stay in the design so that nothing built earlier rules them out.
 

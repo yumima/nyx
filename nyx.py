@@ -2,11 +2,22 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """nyx: a control framework for agents that run an application and its business operations. See docs/DESIGN.md.
 
-  python3 nyx.py check ~/code/my-app    one application: reads its .nyx/app.toml
-  python3 nyx.py check                  every application listed in ~/.config/nyx/apps
+  nyx check [checkout]      is an application's .nyx usable? With no path: every application in ~/.config/nyx/apps
+  nyx run --once            one cycle: every enabled job of every application, once
+  nyx status                the stop, the ledger, the applications and their jobs
+  nyx inbox                 what waits for you, the most important first
+  nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
+  nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
+  nyx reject <id>           say no; nothing happens
+  nyx stop | nyx resume     halt everything on this computer, or let it run again
+  nyx log [--refused]       the ledger's latest lines
+
+Run as: python3 nyx.py <command>
 """
 import pathlib
+import posixpath
 import re
+import subprocess
 import sys
 import tomllib
 
@@ -23,8 +34,9 @@ SECRETS = {
 #
 # A source carries U (text written by strangers) and P (private data). Nyx's own connectors are listed
 # here; a connector an application brings (./connectors/...) counts as both.
-SOURCE_CONNECTORS = {"github-issues": "U", "s3-json": "U", "web": "U"}
-OUTPUT_CONNECTORS = {}                       # Nyx's own connectors for effects; none yet
+SOURCE_CONNECTORS = {"folder": "U", "github-issues": "U", "s3-json": "U", "web": "U"}   # folder: files in a folder on this computer
+OUTPUT_CONNECTORS = ("file",)                # Nyx's own connectors for effects. file: one line per effect, in a file on this computer
+LOCAL = ("folder", "file")                   # connectors that touch this computer's own files
 OWN = "./connectors/"                        # an application's own connector, inside its .nyx folder
 # What a job makes is one of three kinds, and the guard treats each kind the same whatever the job is:
 INSIDE = ("item", "report", "draft")         # stays with Nyx and the people it answers to
@@ -93,65 +105,22 @@ def fields_problems(where, values, required, optional):
     return found + [f"unknown setting: {where}{key}" for key in values if key not in required and key not in optional]
 
 
-def connector_problems(where, table, known, secrets, folder):
-    found = []
-    connector = table["connector"]
-    if connector.startswith(OWN):
-        path = (folder / connector).resolve()
-        if folder.resolve() / "connectors" not in path.parents or not path.is_file():
-            found.append(f"{where}connector: {connector} is not a file in .nyx/connectors")
-    elif connector not in known:
-        found.append(f"{where}connector: Nyx has no connector {connector!r}; put your own in .nyx/connectors/ and name it {OWN}<file>")
-    if "secret" in table and table["secret"] not in secrets:
-        found.append(f"{where}secret: {table['secret']!r} is not named in [secrets]")
-    return found
-
-
-def job_problems(name, job, config, folder):
-    """What is wrong with one job, beyond its fields."""
-    where, found = f"jobs.{name}: ", []
-    # A job is its instructions and the cases that grade it. Without cases nothing shows it works, so it stays in shadow.
-    if not (folder / "jobs" / f"{name}.md").is_file():
-        found.append(f"{where}its instructions, .nyx/jobs/{name}.md, are missing")
-    if job["mode"] != "shadow" and not (folder / "cases" / f"{name}.toml").is_file():
-        found.append(f"{where}it has no cases, .nyx/cases/{name}.toml, so it can't leave shadow")
-    for source in job["reads"]:
-        if source != "code" and source not in config.get("sources", {}):
-            found.append(f"{where}reads {source!r}, which is neither code nor a [sources.{source}]")
-    effects = [made for made in job["makes"] if made in config.get("outputs", {})]
-    for made in job["makes"]:
-        if made not in INSIDE and made not in PROPOSALS and made not in effects:
-            found.append(f"{where}makes {made!r}, which is neither one of {', '.join(INSIDE + PROPOSALS)} nor an [outputs.{made}]")
-    if not job["makes"]:
-        found.append(f"{where}makes nothing")
-    if job["mode"] not in MODES:
-        found.append(f"{where}mode must be one of {', '.join(MODES)}")
-    elif job["mode"] == "approve" and not effects:
-        found.append(f"{where}mode is approve, but the job only proposes: draft is as far as it goes")
-    if job["schedule"] not in SCHEDULES:
-        found.append(f"{where}schedule must be one of {', '.join(SCHEDULES)}")
-    return found
-
-
-def app_paths():
+def app_paths(apps=None):
     """The applications this computer manages."""
-    lines = APPS.read_text(encoding="utf-8").splitlines() if APPS.is_file() else []
+    apps = apps or APPS
+    lines = apps.read_text(encoding="utf-8").splitlines() if apps.is_file() else []
     return [pathlib.Path(line.strip()).expanduser() for line in lines if line.strip() and not line.startswith("#")]
 
 
-def problems(app, need_checkout=True):
-    """What is wrong with the .nyx folder in one application; empty when it can be used."""
-    folder = app / ".nyx"
-    try:
-        config = tomllib.loads((folder / "app.toml").read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError) as error:
-        return [f"app.toml can't be read: {error}"]
-    # Checked for a private repository too: it may be opened up, and its history stays.
-    found = [f"{path.name} contains {what}" for path in sorted(folder.rglob("*")) if path.is_file()
-             for what, pattern in SECRETS.items() if pattern.search(path.read_text(encoding="utf-8", errors="replace"))]
+def shape(config):
+    """What is wrong with an application's settings by themselves, without looking at any file; empty when they are sound.
 
+    The guard calls this too, so every rule after it can rely on each setting having its type.
+    """
+    if not isinstance(config, dict):
+        return ["the settings must be a table"]
     top = {key: value for key, value in config.items() if key not in SECTIONS - {""}}
-    found += fields_problems("", top, REQUIRED[""], OPTIONAL[""])
+    found = fields_problems("", top, REQUIRED[""], OPTIONAL[""])
     for section in sorted(SECTIONS - {""}):
         if section not in config and section not in REQUIRED:
             continue
@@ -172,14 +141,21 @@ def problems(app, need_checkout=True):
 
     if config["visibility"] not in ("private", "public"):
         found.append("visibility must be private or public")
-    if not config["authority"]["people"] or not all(isinstance(who, str) and who for who in config["authority"]["people"]):
+    if not config["authority"]["people"]:
         found.append("authority.people must name at least one person, who can say yes to what Nyx waits for")
-    secrets = config.get("secrets", {})
-    for name, table in config.get("sources", {}).items():
-        if name == "code":
-            found.append("sources.code: code is the application's own repository, and needs no source")
-        found += connector_problems(f"sources.{name}.", table, SOURCE_CONNECTORS, secrets, folder)
-    for name, table in config.get("outputs", {}).items():
+    secrets, sources, outputs = config.get("secrets", {}), config.get("sources", {}), config.get("outputs", {})
+    for section, tables, known in (("sources", sources, SOURCE_CONNECTORS), ("outputs", outputs, OUTPUT_CONNECTORS)):
+        for name, table in tables.items():
+            if not table["connector"].startswith(OWN) and table["connector"] not in known:
+                found.append(f"{section}.{name}.connector: Nyx has no connector {table['connector']!r}; put your own in .nyx/connectors/ and name it {OWN}<file>")
+            if "secret" in table and table["secret"] not in secrets:
+                found.append(f"{section}.{name}.secret: {table['secret']!r} is not named in [secrets]")
+            # A local connector works only inside the folder Nyx keeps for this application, so no plug-in can point it elsewhere.
+            if table["connector"] in LOCAL and (not re.fullmatch(r"[\w.-]+(/[\w.-]+)*", table["location"]) or ".." in table["location"].split("/")):
+                found.append(f"{section}.{name}.location must be a plain path inside the application's folder on the Nyx computer, such as inbox or out/posts.jsonl")
+    if "code" in sources:
+        found.append("sources.code: code is the application's own repository, and needs no source")
+    for name, table in outputs.items():
         if name in NEVER:
             found.append(f"outputs.{name}: no job may {name}")
         elif name in INSIDE or name in PROPOSALS:
@@ -190,7 +166,6 @@ def problems(app, need_checkout=True):
             found.append(f"outputs.{name}.approvals must be 1 or 2")
         elif table.get("approvals") == 2 and len(set(config["authority"]["people"])) < 2:
             found.append(f"outputs.{name}.approvals is 2, but the authority names fewer than two people")
-        found += connector_problems(f"outputs.{name}.", table, OUTPUT_CONNECTORS, secrets, folder)
     for name, most in config.get("limits", {}).items():
         if not 0 <= most <= LIMITS[name]:
             found.append(f"limits.{name} must be from 0 to {LIMITS[name]}: an application can lower a limit, never raise it")
@@ -198,17 +173,76 @@ def problems(app, need_checkout=True):
         found += [f"paths.{which}: {pattern!r} must be a path inside the repository"
                   for pattern in config["paths"][which] if pattern.startswith("/") or ".." in pattern.split("/")]
     for name, job in config["jobs"].items():
-        found += job_problems(name, job, config, folder)
-    if found:
-        return found
-    if need_checkout:
-        if not (app / ".git").exists():
-            found.append(f"{app} is not a git checkout")
-        else:
-            # A refused path may name something that doesn't exist yet: an agent must not create it either.
-            found += [f"paths.to_authority: {pattern} matches nothing in the app, so it guards nothing"
-                      for pattern in config["paths"]["to_authority"] if not any(app.glob(pattern))]
+        where = f"jobs.{name}: "
+        for source in job["reads"]:
+            if source != "code" and source not in sources:
+                found.append(f"{where}reads {source!r}, which is neither code nor a [sources.{source}]")
+        effects = [made for made in job["makes"] if made in outputs]
+        for made in job["makes"]:
+            if made not in INSIDE and made not in PROPOSALS and made not in effects:
+                found.append(f"{where}makes {made!r}, which is neither one of {', '.join(INSIDE + PROPOSALS)} nor an [outputs.{made}]")
+        if not job["makes"]:
+            found.append(f"{where}makes nothing")
+        if job["mode"] not in MODES:
+            found.append(f"{where}mode must be one of {', '.join(MODES)}")
+        elif job["mode"] == "approve" and not effects:
+            found.append(f"{where}mode is approve, but the job only proposes: draft is as far as it goes")
+        if job["schedule"] not in SCHEDULES:
+            found.append(f"{where}schedule must be one of {', '.join(SCHEDULES)}")
     return found
+
+
+def read_folder(app):
+    """The .nyx folder as it lies on disk: path inside it -> bytes. For `nyx check` while writing a plug-in."""
+    folder = app / ".nyx"
+    return {path.relative_to(folder).as_posix(): path.read_bytes() for path in sorted(folder.rglob("*")) if path.is_file()}
+
+
+def read_main(app, ref="origin/main"):
+    """The .nyx folder as the main branch has it, read with git. A running Nyx uses nothing else: a change on
+    another branch, or one not yet committed, has no effect."""
+    def git(*args):
+        return subprocess.run(["git", "-C", str(app), *args], check=True, capture_output=True).stdout
+    names = [name.decode() for name in git("ls-tree", "-r", "-z", "--name-only", ref, ".nyx/").split(b"\0") if name]
+    return {name[len(".nyx/"):]: git("show", f"{ref}:{name}") for name in names}
+
+
+def load(files):
+    """The settings and what is wrong with them, from the files of one .nyx folder. The settings are None when unusable."""
+    try:
+        config = tomllib.loads(files["app.toml"].decode("utf-8"))
+    except (KeyError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        return None, [f"app.toml can't be read: {error!r}"]
+    # Checked for a private repository too: it may be opened up, and its history stays.
+    found = [f"{posixpath.basename(name)} contains {what}" for name, data in files.items()
+             for what, pattern in SECRETS.items() if pattern.search(data.decode("utf-8", errors="replace"))]
+    found += shape(config)
+    if found:
+        return None, found
+    for section in ("sources", "outputs"):
+        for name, table in config.get(section, {}).items():
+            connector = table["connector"]
+            if connector.startswith(OWN) and (not posixpath.normpath(connector).startswith("connectors/") or posixpath.normpath(connector) not in files):
+                found.append(f"{section}.{name}.connector: {connector} is not a file in .nyx/connectors")
+    # A job is its instructions and the cases that grade it. Without cases nothing shows it works, so it stays in shadow.
+    for name, job in config["jobs"].items():
+        if f"jobs/{name}.md" not in files:
+            found.append(f"jobs.{name}: its instructions, .nyx/jobs/{name}.md, are missing")
+        if job["mode"] != "shadow" and f"cases/{name}.toml" not in files:
+            found.append(f"jobs.{name}: it has no cases, .nyx/cases/{name}.toml, so it can't leave shadow")
+    return (None, found) if found else (config, [])
+
+
+def problems(app, need_checkout=True):
+    """What is wrong with the .nyx folder in one application's checkout; empty when it can be used."""
+    config, found = load(read_folder(app))
+    if config is None or not need_checkout:
+        return found
+    if not (app / ".git").exists():
+        return [f"{app} is not a git checkout"]
+    # A refused path may name something that doesn't exist yet: an agent must not create it either.
+    return [f"paths.to_authority: {pattern} matches nothing in the app, so it guards nothing"
+            for pattern in config["paths"]["to_authority"] if not any(app.glob(pattern))]
 
 
 def host_problems(host):
@@ -223,14 +257,13 @@ def host_problems(host):
             found.append(f"engines.{name}.kind must be one of {', '.join(ENGINE_KINDS)}")
         if isinstance(engine, dict) and engine.get("runs") not in ("local", "outside"):
             found.append(f"engines.{name}.runs must be local or outside")
+        if isinstance(engine, dict) and type(engine.get("monthly_cap", 0)) is int and engine.get("monthly_cap", 0) < 0:
+            found.append(f"engines.{name}.monthly_cap can't be below 0")
     return found
 
 
-def main(args):
-    if not args or args[0] != "check" or len(args) > 2:
-        print(__doc__)
-        return 2
-    apps = [pathlib.Path(args[1]).expanduser().resolve()] if len(args) == 2 else app_paths()
+def check(args):
+    apps = [pathlib.Path(args[0]).expanduser().resolve()] if args else app_paths()
     if not apps:
         print(f"No applications listed in {APPS}. Copy examples/template/.nyx into your repository to start.")
         return 1
@@ -242,6 +275,97 @@ def main(args):
         for line in found:
             print(f"  - {line}")
     return 1 if failed else 0
+
+
+CODES = {"done": 0, "running": 0, "stopped": 0, "rejected": 0, "waiting": 3, "held": 3, "refused": 4, "unknown": 5}   # what a command's result exits with
+
+
+def show(item):
+    import json
+    print(f"{item['id'][:8]}  {item['app']} · {item['job']} · {item['kind']} · {item['status']}")
+    if item["reason"]:
+        print(f"  {item['reason']}")
+    print("  content")
+    for line in json.dumps(item["content"], indent=2, ensure_ascii=False, sort_keys=True).splitlines():
+        print(f"  │ {line}")
+    print(f"  fingerprint {item['fingerprint'][:16]}")
+
+
+def main(args):
+    """The plain commands. Each calls one function of the service, prints once and exits with a code that says what happened."""
+    import run, service, state   # here, not at the top: they import this module
+    home, name, rest = run.Home.default(), args[0] if args else "", args[1:]
+    try:
+        return command(home, name, rest, run, service)
+    except state.Busy:
+        print("held: a cycle is running on this computer; try again when it has finished")
+        return CODES["held"]
+
+
+def command(home, name, rest, run, service):
+    if name == "check" and len(rest) <= 1:
+        return check(rest)
+    if name == "run" and rest == ["--once"]:
+        for app, job, what in run.cycle(home):
+            print(f"{app:<16} {job:<14} {what}")
+        return 0
+    if name == "status" and not rest:
+        now = service.status(home)
+        print(f"stop        {now['stop'] or 'off'}")
+        print(f"ledger      {'verified' if not now['ledger'] else 'BROKEN: ' + now['ledger'][0]}")
+        print("owner       " + (now["owner"] or 'not named: put owner = "your account" in host.toml'))
+        print("items       " + (" · ".join(f"{count} {state}" for state, count in now["items"].items() if count) or "none"))
+        for app, about in now["applications"].items():
+            print(f"{app:<16} " + (" · ".join(f"{job} {mode}" for job, mode in about["jobs"].items()) if about["usable"] else f"NOT USABLE: {about['problems'][0]}"))
+        return 0
+    if name == "inbox" and not rest:
+        for item in service.inbox(home):
+            print(f"{item['id'][:8]}  {item['status']:<8} {item['app']} · {item['job']} · {item['kind']}   {item['reason']}")
+        drafts = service.drafts(home)
+        if drafts:
+            print("kept as drafts; nothing happens with them:")
+        for item in drafts:
+            print(f"{item['id'][:8]}  {item['status']:<8} {item['app']} · {item['job']} · {item['kind']}   {item['reason']}")
+        return 0
+    if name == "show" and len(rest) == 1:
+        item = service.item(home, rest[0])
+        if item is None:
+            print(f"nyx: no single item begins with {rest[0]!r}")
+            return 4
+        show(item)
+        for line in service.timeline(home, item["id"]):
+            print(f"  {line['stage']:<7} {line.get('result', '')} {line.get('reason', '')}")
+        return 0
+    if name == "log" and rest in ([], ["--refused"]):
+        for line in service.log(home, refused=bool(rest)):
+            print("  ".join(f"{str(line.get(key, ''))[:width]:<{width}}" for key, width in (("item", 8), ("app", 14), ("job", 12), ("stage", 6), ("kind", 12), ("result", 8), ("reason", 200))).rstrip())
+        return 0
+    who = service.owner(home)
+    if name == "approve" and len(rest) in (1, 3) and rest[1:2] in ([], ["--content"]):
+        item = service.item(home, rest[0])
+        if item is None:
+            print(f"nyx: no single item begins with {rest[0]!r}. One id at a time: there is no \"approve all\".")
+            return 4
+        if len(rest) == 3:   # a script names the content it means, from `nyx show`
+            fingerprint = item["fingerprint"] if item["fingerprint"].startswith(rest[2]) and len(rest[2]) >= 16 else rest[2]
+        elif sys.stdin.isatty():
+            show(item)
+            fingerprint = item["fingerprint"] if input("Approve this exact content? [y/N] ").strip().lower() == "y" else None
+        else:
+            print("nyx: say which content you approve: --content <fingerprint from nyx show>")
+            return 4
+        result = service.approve(home, item["id"], fingerprint, who) if fingerprint else {"result": "waiting", "reason": "not approved"}
+    elif name == "reject" and len(rest) == 1:
+        result = service.reject(home, rest[0], who)
+    elif name == "stop" and not rest:
+        result = service.stop(home, who)
+    elif name == "resume" and not rest:
+        result = service.resume(home, who)
+    else:
+        print(__doc__)
+        return 2
+    print(f"{result['result']}: {result['reason']}")
+    return CODES.get(result["result"], 4)
 
 
 if __name__ == "__main__":

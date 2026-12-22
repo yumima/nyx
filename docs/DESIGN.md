@@ -1,6 +1,6 @@
 # Nyx: design
 
-> The plug-in check, the guard, the state and the ledger exist. Nothing runs yet. [ROADMAP.md](ROADMAP.md) has the order, [RESEARCH.md](RESEARCH.md) the evidence and what is borrowed from whom.
+> One job runs end to end, with a plain function in an engine's place and files on this computer as its sources and outputs. No model, no sealing, no keys and no code host yet. [ROADMAP.md](ROADMAP.md) has the order, [RESEARCH.md](RESEARCH.md) the evidence and what is borrowed from whom.
 
 ## 1. Goal
 
@@ -227,10 +227,11 @@ Within one rank, the oldest comes first. Every item says why it sits where it do
 
 | State | Meaning |
 |---|---|
-| waiting | a person has to answer |
-| approved | a yes is recorded for its exact content; the guard decides next |
+| waiting | a person has to answer. Once a yes is recorded for the exact content, the guard decides at once |
 | held | approved, but a limit or a stop is in the way. Nyx tries again when that clears, and checks everything again then |
 | done | carried out, with a reference to where |
+| draft | its job's mode only lets it show what it would do. Listed under the inbox; nothing happens |
+| refused | the guard said no, for a reason no yes and no waiting can change. Nothing happens |
 | rejected | a person said no. Nothing happens |
 | undone | carried out, then taken back |
 | unknown | started, and it can't be told whether it happened. Never repeated; a person decides |

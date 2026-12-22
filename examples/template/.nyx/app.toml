@@ -45,7 +45,7 @@ refused = []                           # besides .nyx/ and CI, which no pull req
 to_authority = ["**/migrations/**"]    # allowed, but marked for the authority; tests and dependencies always are
 
 # Where jobs read. "code" needs no source: it is this repository.
-# connector: github-issues | s3-json | web, or your own file as ./connectors/<file>
+# connector: folder (files in a folder Nyx keeps for this application; location is a plain path inside it) | github-issues | s3-json | web, or your own file as ./connectors/<file>
 [sources.feedback]
 connector = "github-issues"
 location = "owner/name"
@@ -54,6 +54,7 @@ owner_topics = ""                      # besides money, accounts, security and c
 
 # Where effects go: anything that takes effect outside Nyx, such as a reply or a post.
 # Each one is carried out only after a person in the authority says yes.
+# Nyx's own output connector is file: one line per effect, in a file inside the folder Nyx keeps for this application.
 # [outputs.social]
 # connector = "./connectors/social.py"   # one output per account; the account's official API only
 # location = "the account's name"

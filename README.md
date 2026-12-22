@@ -77,6 +77,9 @@ python3 -m unittest discover tests             # run the test suite
 cp -r examples/template/.nyx ~/code/my-app/    # add the plug-in to an application, then edit app.toml
 python3 nyx.py check ~/code/my-app             # validate one application's plug-in
 python3 nyx.py check                           # validate every path listed in ~/.config/nyx/apps
+python3 nyx.py run --once                      # one cycle: every enabled job of every application
+python3 nyx.py inbox                           # what waits for a person; then show, approve, reject <id>
+python3 nyx.py status                          # stop, ledger, applications; also stop, resume, log
 python3 evals/triage.py examples/template      # evaluate feedback classification with a local model (requires hearth)
 ```
 
