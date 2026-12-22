@@ -123,6 +123,8 @@ class Page(Fixture):
         run.said_kept(self.home, "example", folder)
         self.assertEqual([one["live"] for one in service.outputs(self.home, "example", "notes")], [False])
         self.assertIn("aside", service.output(self.home, "example", "notes-0123456789")["text"])
+        self.assertEqual(run.plain("\x1b[36m→ read_file\x1b[0m \x1b[2mcalc.py\x1b[0m"), "→ read_file calc.py")   # a terminal's colours are not words
+        self.assertEqual(run.ended_with("step\n" * 1000 + "the answer")[-10:], "the answer"); self.assertLessEqual(len(run.ended_with("x" * 9000)), run.SUMMARY + 10)
 
     def test_no_command_without_the_pages_own_token_or_under_another_name(self):
         item = self.waiting(); form = {"id": item["id"], "fingerprint": item["fingerprint"]}
