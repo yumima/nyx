@@ -26,6 +26,9 @@ create table if not exists steps (run text, name text, result text not null, at 
 create table if not exists actions (id text primary key, app text not null, job text not null, kind text not null,
     status text not null check (status in ('intended', 'done')), result text, at real not null);
 create table if not exists approvals (id text, content text, who text, at real not null, primary key (id, content, who));
+create table if not exists items (id text primary key, app text not null, job text not null, kind text not null, content text not null,
+    marks text not null, status text not null, reason text not null, ref text, made real not null, changed real not null);
+create table if not exists seen (app text, job text, input text, at real not null, primary key (app, job, input));
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 """
 
@@ -113,12 +116,49 @@ class State:
         """Actions that were started and never finished. Each needs a look outside, or a person."""
         return [row[0] for row in self.db.execute("select id from actions where status = 'intended' order by at")]
 
-    def done_since(self, kind, since, app=None):
-        """How many actions of one kind finished since a time, for the guard's limits."""
-        query, values = "select count(*) from actions where status = 'done' and kind = ? and at >= ?", [kind, since]
+    def started_since(self, kind, since, app=None):
+        """How many actions of one kind were started since a time, for the guard's limits. One that may have happened counts as one that did."""
+        query, values = "select count(*) from actions where kind = ? and at >= ?", [kind, since]
         if app is not None:
             query, values = query + " and app = ?", values + [app]
         return self.db.execute(query, values).fetchone()[0]
+
+    def add_item(self, id, app, job, kind, content, marks):
+        """Keep something a job made. The same thing made twice is kept once; says whether it was new."""
+        now = time.time()
+        return self.db.execute("insert or ignore into items values (?, ?, ?, ?, ?, ?, 'new', '', null, ?, ?)",
+                               (id, app, job, kind, json.dumps(content, sort_keys=True), "".join(sorted(marks)), now, now)).rowcount == 1
+
+    def item(self, id):
+        row = self.db.execute("select id, app, job, kind, content, marks, status, reason, ref, made, changed from items where id = ?", (id,)).fetchone()
+        return None if row is None else {**dict(zip(("id", "app", "job", "kind", "content", "marks", "status", "reason", "ref", "made", "changed"), row)),
+                                         "content": json.loads(row[4])}
+
+    def items(self, *statuses, app=None):
+        """Items in the given states, oldest first; all of them when none is named."""
+        query, values = "select id from items where 1", []
+        if statuses:
+            query, values = query + f" and status in ({','.join('?' * len(statuses))})", [*statuses]
+        if app is not None:
+            query, values = query + " and app = ?", values + [app]
+        return [self.item(row[0]) for row in self.db.execute(query + " order by made, id", values)]
+
+    def find_item(self, start):
+        """The one item whose id begins like this; None when there is none, or more than one."""
+        rows = self.db.execute("select id from items where id like ? escape '!'", (start.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%",)).fetchall()
+        return self.item(rows[0][0]) if len(rows) == 1 and start else None
+
+    def set_item(self, id, status, reason, ref=None):
+        self.db.execute("update items set status = ?, reason = ?, ref = coalesce(?, ref), changed = ? where id = ?", (status, reason, ref, time.time(), id))
+
+    def unseen(self, app, job, inputs):
+        """Of these input ids, the ones this job was not yet given."""
+        seen = {row[0] for row in self.db.execute("select input from seen where app = ? and job = ?", (app, job))}
+        return [one for one in inputs if one not in seen]
+
+    def saw(self, app, job, inputs):
+        """Remember that a job has worked through these inputs, so it is never handed them again."""
+        self.db.executemany("insert or ignore into seen values (?, ?, ?, ?)", [(app, job, one, time.time()) for one in inputs])
 
     def approve(self, id, content, who):
         """Record a yes. It belongs to one action and to the exact content the person saw."""

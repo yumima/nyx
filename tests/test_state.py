@@ -46,13 +46,17 @@ class Once(Base):
         self.assertEqual(one, state.action_id("app", "fix", "reply", {"text": "x", "to": 7}))
         self.assertNotEqual(one, state.action_id("app", "fix", "reply", {"to": 8, "text": "x"}))
         self.assertNotEqual(one, state.action_id("other", "fix", "reply", {"to": 7, "text": "x"}))
-    def test_finished_actions_are_counted_for_the_limits(self):
+    def test_started_actions_are_counted_for_the_limits(self):
         start = time.time()
         self.s.once("a1", "app", "fix", "pull-request", self.do); self.s.once("a2", "other", "fix", "pull-request", self.do)
         with self.assertRaises(RuntimeError): self.s.once("a3", "app", "fix", "pull-request", self.crash)
-        self.assertEqual(self.s.done_since("pull-request", start), 2)
-        self.assertEqual(self.s.done_since("pull-request", start, "app"), 1)
-        self.assertEqual(self.s.done_since("pull-request", time.time() + 60), 0)
+        self.assertEqual(self.s.started_since("pull-request", start), 3)   # the one that may have happened counts
+        self.assertEqual(self.s.started_since("pull-request", start, "app"), 2)
+        self.assertEqual(self.s.started_since("pull-request", time.time() + 60), 0)
+    def test_a_job_is_handed_each_input_once(self):
+        self.assertEqual(self.s.unseen("app", "fix", ["a", "b"]), ["a", "b"])
+        self.s.saw("app", "fix", ["a"])
+        self.assertEqual(self.s.unseen("app", "fix", ["a", "b"]), ["b"]); self.assertEqual(self.s.unseen("app", "other", ["a"]), ["a"])
 
 
 class Steps(Base):

@@ -2,13 +2,14 @@
 
 Nyx is an independent, open-source (AGPL 3.0) agent framework. It looks after other applications and the businesses behind them; each one carries its own plug-in, a `.nyx/` folder in its own repository. The models and coding agents that do the work are engines the owner chooses; Nyx is the guard, the record and the rules around them. Read `docs/DESIGN.md` before changing anything, and `docs/ROADMAP.md` for what comes next.
 
-**State:** the plug-in check (`nyx.py`), the feedback test, the guard with its stop and its engine rule (`guard.py`), the state with action ids and approvals (`state.py`) and the ledger (`ledger.py`) exist. Nothing calls them yet, and no agent runs. **Next: roadmap step 1, the core: keys and tokens.**
+**State:** one job runs end to end with a plain function in an engine's place: `.nyx/` read from the main branch (`nyx.py`), a cycle (`run.py`), the guard (`guard.py`), the state (`state.py`), the ledger (`ledger.py`), local connectors (`connectors.py`), the service (`service.py`) and the plain commands. No model, no sealing, no keys and no code host yet. **Next: one runner for every job's cases, then a local model as the engine.**
 
 ## Commands
 
 ```sh
 python3 -m unittest discover tests            # under a second; run before every commit
 python3 nyx.py check                          # every application in ~/.config/nyx/apps
+python3 nyx.py status                         # and: run --once, inbox, show, approve, reject, stop, resume, log
 python3 evals/triage.py examples/template     # needs hearth; about 15 seconds
 ```
 

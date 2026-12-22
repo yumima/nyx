@@ -1,0 +1,278 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""One job, end to end: a cycle, the guard, the inbox, a person's yes, the effect, the ledger."""
+import contextlib, io, json, os, pathlib, subprocess, sys, tempfile, unittest
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import connectors, ledger, nyx, run, service, state
+
+APP = '''name = "example"
+repo = "owner/example"
+visibility = "public"
+about = "an example"
+[authority]
+people = ["the-owner"]
+[build]
+prepare = []
+blocked_hosts = []
+[tests]
+on_commit = []
+nightly = []
+weekly = []
+[monitor]
+urls = []
+[paths]
+refused = []
+to_authority = []
+[outputs.outbox]
+connector = "file"
+location = "outbox.jsonl"
+max_a_day = 2
+disclosure = "Drafted with AI, approved by a person."
+[jobs.notes]
+enabled = true
+purpose = "note what changed"
+reads = ["code"]
+makes = ["item"]
+mode = "draft"
+schedule = "nightly"
+[jobs.post]
+enabled = true
+purpose = "announce what changed"
+reads = ["code"]
+makes = ["outbox"]
+mode = "approve"
+schedule = "weekly"
+'''
+
+
+def engine(app, job, instructions, inputs):
+    """A plain function in the engine's place: it answers the same for the same commit."""
+    if job == "notes":
+        return [{"kind": "item", "content": {"summary": "one commit on main"}}]
+    return [{"kind": "outbox", "content": {"text": f"New in {inputs[0]['commit'][:7]}"}}]
+
+
+ENGINES = {"plain": engine}
+HOST = 'owner = "the-owner"\n[engines.plain]\nkind = "model"\nruns = "local"\n'
+
+
+class Path(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(); root = pathlib.Path(self.dir.name)
+        self.root, self.app = root, root / "example"
+        self.home = run.Home(root / "config", root / "data"); self.outbox = self.home.files("example") / "outbox.jsonl"
+        self.home.config.mkdir(); (self.home.config / "apps").write_text(f"{self.app}\n"); (self.home.config / "host.toml").write_text(HOST)
+        nyx_folder = self.app / ".nyx"
+        for sub in ("jobs", "cases"): (nyx_folder / sub).mkdir(parents=True)
+        (nyx_folder / "app.toml").write_text(APP)
+        for job in ("notes", "post"):
+            (nyx_folder / "jobs" / f"{job}.md").write_text("what to do\n"); (nyx_folder / "cases" / f"{job}.toml").write_text("")
+        self.git("init", "-q", "-b", "main"); self.commit("first")
+    def tearDown(self): self.dir.cleanup()
+
+    def git(self, *args): subprocess.run(["git", "-C", str(self.app), "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True)
+    def commit(self, message):
+        """Commit everything and move origin/main there, as a merged pull request would."""
+        self.git("add", "-A"); self.git("commit", "-qm", message, "--allow-empty"); self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    def sent(self): return [json.loads(line) for line in self.outbox.read_text().splitlines()] if self.outbox.exists() else []
+    def waiting(self):
+        run.cycle(self.home, ENGINES)
+        return service.inbox(self.home)[0]
+    def yes(self, item, who="the-owner", fingerprint=None): return service.approve(self.home, item["id"], fingerprint or item["fingerprint"], who)
+
+    def test_a_cycle_makes_an_item_and_a_yes_carries_out_the_effect_once(self):
+        self.assertEqual(run.cycle(self.home, ENGINES), [("example", "notes", "done"), ("example", "post", "waiting")])
+        (item,) = service.inbox(self.home)
+        self.assertEqual((item["kind"], item["status"]), ("outbox", "waiting")); self.assertEqual(self.sent(), [])
+        self.assertEqual(self.yes(item)["result"], "done")
+        self.assertEqual(self.yes(item)["result"], "refused")   # it no longer waits
+        self.assertEqual(run.cycle(self.home, ENGINES), [("example", "notes", "nothing new"), ("example", "post", "nothing new")])
+        (line,) = self.sent()
+        self.assertEqual(line["id"], item["id"])
+        self.assertEqual(line["content"], {**item["content"], "disclosure": "Drafted with AI, approved by a person."})
+        self.assertEqual(service.inbox(self.home), [])
+        self.assertEqual(ledger.verify(self.home.ledger), [])
+        self.assertEqual([line["stage"] for line in service.timeline(self.home, item["id"])], ["guard", "yes", "guard", "act"])
+
+    def test_a_yes_on_other_content_is_refused(self):
+        item = self.waiting()
+        self.assertIn("not the one you were shown", self.yes(item, fingerprint=state.digest({"text": "something else"}))["reason"])
+        self.assertEqual(self.sent(), [])
+    def test_a_yes_from_someone_the_application_doesnt_name_is_refused(self):
+        item = self.waiting()
+        for who in ("a-stranger", "", None):
+            self.assertIn("not among the people", self.yes(item, who=who)["reason"])
+        self.assertEqual(self.sent(), [])
+    def test_a_stop_holds_it_and_resume_lets_it_through(self):
+        item = self.waiting()
+        service.stop(self.home, "the-owner")
+        self.assertEqual(self.yes(item)["result"], "held"); self.assertEqual(self.sent(), [])
+        service.resume(self.home, "the-owner"); run.cycle(self.home, ENGINES)
+        self.assertEqual(len(self.sent()), 1)
+    def test_a_crash_while_acting_leaves_it_unknown_and_it_is_never_repeated(self):
+        item, act, find = self.waiting(), connectors.act, connectors.find
+        def crash(base, output, id, content): raise OSError("the disk is full")
+        connectors.act, connectors.find = crash, lambda base, output, id: None   # and looking afterwards can't tell
+        try:
+            self.assertEqual(self.yes(item)["result"], "unknown")
+            connectors.act = act
+            run.cycle(self.home, ENGINES)
+        finally:
+            connectors.act, connectors.find = act, find
+        self.assertEqual(self.sent(), []); self.assertEqual(service.item(self.home, item["id"])["status"], "unknown")
+    def test_an_output_stops_at_its_daily_limit(self):
+        results = []
+        for n in range(3):
+            results.append(self.yes(self.waiting())["result"])
+            (self.app / "note.txt").write_text(str(n)); self.commit(f"change {n}")
+        self.assertEqual(results, ["done", "done", "held"]); self.assertEqual(len(self.sent()), 2)
+    def test_a_rejected_item_does_nothing(self):
+        item = self.waiting()
+        self.assertEqual(service.reject(self.home, item["id"], "the-owner")["result"], "rejected")
+        self.assertEqual(self.yes(item)["result"], "refused"); self.assertEqual(self.sent(), [])
+
+    def test_only_the_main_branch_counts(self):
+        """A change to .nyx that is not on main, committed elsewhere or not at all, has no effect."""
+        looser = APP.replace('people = ["the-owner"]', 'people = ["the-owner", "a-stranger"]')
+        (self.app / ".nyx/app.toml").write_text(looser)                      # not committed
+        item = self.waiting()
+        self.assertIn("not among the people", self.yes(item, who="a-stranger")["reason"])
+        self.git("checkout", "-qb", "nyx/looser"); self.git("add", "-A"); self.git("commit", "-qm", "looser")   # committed, on another branch
+        self.assertIn("not among the people", self.yes(item, who="a-stranger")["reason"])
+        self.assertEqual(self.sent(), [])
+    def test_an_unusable_application_is_skipped_and_said_so(self):
+        (self.app / ".nyx/app.toml").write_text(APP + "\n[release]\ncommand = \"make release\"\n"); self.commit("broken")
+        ((app, job, what),) = run.cycle(self.home, ENGINES)
+        self.assertIn("skipped: unknown setting: release", what); self.assertEqual(service.inbox(self.home), [])
+        self.assertFalse(service.status(self.home)["applications"]["example"]["usable"])
+    def test_without_an_engine_every_job_is_skipped_not_passed(self):
+        self.assertEqual({what for app, job, what in run.cycle(self.home)}, {"skipped: no engine is set up"})
+    def test_what_an_engine_returns_is_only_a_proposal(self):
+        def rogue(app, job, instructions, inputs):
+            return [{"kind": "merge", "content": {}}, {"kind": "outbox", "content": {"text": "x"}, "approved_by": "the-owner"}, "nonsense", {"kind": "item"}]
+        happened = dict((job, what) for app, job, what in run.cycle(self.home, {"plain": rogue}))
+        self.assertEqual(happened["post"], "dropped, waiting, dropped, dropped"); self.assertEqual(self.sent(), [])
+        self.assertNotIn("merge", self.home.ledger.read_text())   # what an engine wrote as a kind is never recorded
+
+    def test_an_engine_is_used_only_where_the_owner_and_the_guard_allow(self):
+        called = []
+        def outside(app, job, instructions, inputs): called.append(job); return []
+        (self.app / ".nyx/app.toml").write_text(APP.replace('visibility = "public"', 'visibility = "private"')); self.commit("private")
+        (self.home.config / "host.toml").write_text('owner = "the-owner"\n[engines.cloud]\nkind = "model"\nruns = "outside"\nmonthly_cap = 5\n')
+        happened = run.cycle(self.home, {"cloud": outside, "unlisted": outside})
+        self.assertTrue(all("its code leave" in what for app, job, what in happened), happened); self.assertEqual(called, [])
+    def test_nothing_is_read_and_no_engine_starts_while_a_stop_is_on(self):
+        called = []
+        service.stop(self.home, "the-owner")
+        self.assertEqual(run.cycle(self.home, {"plain": lambda *a: called.append(a) or []}), [("example", "", "skipped: stopped")]); self.assertEqual(called, [])
+    def test_one_failing_engine_doesnt_end_the_cycle(self):
+        def failing(app, job, instructions, inputs):
+            if job == "notes": raise TimeoutError("no answer")
+            return engine(app, job, instructions, inputs)
+        self.assertEqual(run.cycle(self.home, {"plain": failing}), [("example", "notes", "skipped: TimeoutError"), ("example", "post", "waiting")])
+        self.assertEqual(run.cycle(self.home, ENGINES)[0], ("example", "notes", "done"))   # and it is tried again
+    def test_a_crash_between_proposals_loses_none(self):
+        def two(app, job, instructions, inputs): return [{"kind": "outbox", "content": {"text": "one"}}, {"kind": "outbox", "content": {"text": "two"}}] if job == "post" else []
+        carry, calls = run.carry, []
+        def crash_on_second(*args):
+            calls.append(1)
+            if len(calls) == 2: raise KeyboardInterrupt
+            return carry(*args)
+        run.carry = crash_on_second
+        try:
+            with self.assertRaises(KeyboardInterrupt): run.cycle(self.home, {"plain": two})
+        finally:
+            run.carry = carry
+        run.cycle(self.home, {"plain": lambda *a: self.fail("the saved answer is used, the engine is not asked again")})
+        self.assertEqual(sorted(item["content"]["text"] for item in service.inbox(self.home)), ["one", "two"])
+    def test_two_applications_with_one_name_are_both_unusable(self):
+        subprocess.run(["git", "clone", "-q", str(self.app), str(self.root / "copy")], check=True, capture_output=True)
+        (self.home.config / "apps").write_text(f"{self.app}\n{self.root / 'copy'}\n")
+        happened = run.cycle(self.home, ENGINES)
+        self.assertEqual(len(happened), 2); self.assertTrue(all("are named 'example'" in what for app, job, what in happened), happened)
+    def test_a_local_connector_stays_inside_the_applications_folder(self):
+        for location in ("/etc/passwd", "~/.ssh", "../other/x", "a/../../x", "", "a b"):
+            found = nyx.load({"app.toml": APP.replace('location = "outbox.jsonl"', f'location = "{location}"').encode(), "jobs/notes.md": b"x", "jobs/post.md": b"x", "cases/notes.toml": b"", "cases/post.toml": b""})[1]
+            self.assertIn("location must be a plain path", " ".join(found), location)
+        (self.root / "elsewhere").mkdir(); self.home.files("example").mkdir(parents=True); (self.home.files("example") / "link").symlink_to(self.root / "elsewhere")
+        with self.assertRaises(ValueError): connectors.act(self.home.files("example"), {"connector": "file", "location": "link/x.jsonl"}, "a1", {})
+    def test_an_output_whose_connector_is_not_built_is_held_not_unknown(self):
+        (self.app / ".nyx/connectors").mkdir(); (self.app / ".nyx/connectors/post.py").write_text("")
+        (self.app / ".nyx/app.toml").write_text(APP.replace('connector = "file"', 'connector = "./connectors/post.py"')); self.commit("own connector")
+        answer = self.yes(self.waiting())
+        self.assertEqual(answer["result"], "held"); self.assertIn("not built", answer["reason"])
+    def test_a_pull_request_is_held_until_a_code_host_can_carry_it(self):
+        (self.app / ".nyx/app.toml").write_text(APP.replace('makes = ["item"]', 'makes = ["item", "pull-request"]')); self.commit("prs")
+        run.cycle(self.home, {"plain": lambda app, job, *a: [{"kind": "pull-request", "content": {"title": "fix"}}] if job == "notes" else []})
+        (item,) = service.inbox(self.home)
+        self.assertEqual(item["status"], "held"); self.assertIn("code host", item["reason"])
+    def test_what_a_draft_job_would_send_is_kept_where_the_owner_sees_it(self):
+        (self.app / ".nyx/app.toml").write_text(APP.replace('mode = "approve"', 'mode = "draft"')); self.commit("draft")
+        run.cycle(self.home, ENGINES)
+        (draft,) = service.drafts(self.home)
+        self.assertEqual(draft["kind"], "outbox"); self.assertEqual(service.inbox(self.home), []); self.assertEqual(self.sent(), [])
+        self.assertEqual(self.yes(draft)["result"], "refused")
+    def test_no_content_moves_an_item_up_the_inbox(self):
+        run.cycle(self.home, {"plain": lambda app, job, *a: [{"kind": "outbox", "content": {"text": "x", "owner_only": True, "rank": 1}}] if job == "post" else []})
+        self.assertEqual(service.inbox(self.home)[0]["rank"], 4)
+    def test_only_the_people_an_application_names_can_reject(self):
+        item = self.waiting()
+        for who in ("a-stranger", "", None):
+            self.assertEqual(service.reject(self.home, item["id"], who)["result"], "refused")
+        self.assertEqual(len(service.inbox(self.home)), 1)
+    def test_an_effect_that_may_have_happened_counts_against_the_limit(self):
+        act, find = connectors.act, connectors.find
+        def crash(base, output, id, content): raise OSError
+        connectors.act, connectors.find = crash, lambda base, output, id: None
+        try:
+            for n in range(2):
+                self.assertEqual(self.yes(self.waiting())["result"], "unknown")
+                (self.app / "note.txt").write_text(str(n)); self.commit(f"change {n}")
+        finally:
+            connectors.act, connectors.find = act, find
+        self.assertEqual(self.yes(self.waiting())["result"], "held")
+    def test_a_job_is_handed_only_what_is_new(self):
+        feedback = APP + '[sources.feedback]\nconnector = "folder"\nlocation = "feedback"\n[jobs.sort]\nenabled = true\npurpose = "sort"\nreads = ["feedback"]\nmakes = ["item"]\nmode = "draft"\nschedule = "on_new"\n'
+        (self.app / ".nyx/app.toml").write_text(feedback); (self.app / ".nyx/jobs/sort.md").write_text("x"); (self.app / ".nyx/cases/sort.toml").write_text(""); self.commit("feedback")
+        given, folder = [], self.home.files("example") / "feedback"; folder.mkdir(parents=True)
+        engines = {"plain": lambda app, job, instructions, inputs: given.append([one["text"] for one in inputs]) if job == "sort" else None}
+        run.cycle(self.home, engines); self.assertEqual(given, [])            # an empty folder: the engine is not asked
+        (folder / "1.txt").write_text("first"); run.cycle(self.home, engines)
+        (folder / "2.txt").write_text("second"); run.cycle(self.home, engines); run.cycle(self.home, engines)
+        self.assertEqual(given, [["first"], ["second"]])
+    def test_the_main_branch_is_fetched_before_it_is_read(self):
+        """Settings merged at the code host count at the next cycle, with nobody fetching by hand."""
+        origin = self.root / "origin.git"
+        subprocess.run(["git", "clone", "-q", "--bare", str(self.app), str(origin)], check=True, capture_output=True)
+        self.git("remote", "add", "origin", str(origin)); self.git("fetch", "-q", "origin")
+        self.assertEqual(service.status(self.home)["applications"]["example"]["jobs"], {"notes": "draft", "post": "approve"})
+        (self.app / ".nyx/app.toml").write_text(APP.replace('mode = "approve"', 'mode = "shadow"')); self.git("add", "-A"); self.git("commit", "-qm", "tighter")
+        self.git("push", "-q", "origin", "HEAD:main"); self.git("update-ref", "refs/remotes/origin/main", "HEAD~1")   # merged there, not yet fetched here
+        self.assertEqual(service.status(self.home)["applications"]["example"]["jobs"]["post"], "shadow")
+
+    def test_the_plain_commands(self):
+        def nyx_command(*args):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out): code = nyx.main(list(args))
+            return code, out.getvalue()
+        item = self.waiting()
+        os.environ["NYX_CONFIG"], os.environ["NYX_DATA"] = str(self.home.config), str(self.home.data)
+        try:
+            self.assertIn("post approve", nyx_command("status")[1]); self.assertIn(item["id"][:8], nyx_command("inbox")[1])
+            self.assertIn(item["fingerprint"][:16], nyx_command("show", item["id"][:8])[1])
+            self.assertEqual(nyx_command("approve", item["id"][:8])[0], 4)                     # no terminal, and no content named
+            self.assertEqual(nyx_command("approve", item["id"][:8], "--content", "0" * 64)[0], 4)
+            self.assertEqual(nyx_command("approve", "--all")[0], 4)
+            self.assertEqual(nyx_command("stop")[0], 0)
+            self.assertEqual(nyx_command("approve", item["id"][:8], "--content", item["fingerprint"])[0], 3)   # held by the stop
+            self.assertEqual(nyx_command("resume")[0], 0)
+            with state.lock(self.home.data):
+                self.assertEqual(nyx_command("reject", item["id"][:8])[0], 3)                  # a cycle is running: held, not a traceback
+            self.assertEqual(nyx_command("run", "--once")[0], 0)                                # no engine: the held item is still tried
+            self.assertEqual(len(self.sent()), 1)
+            self.assertIn("act", nyx_command("log")[1])
+        finally:
+            del os.environ["NYX_CONFIG"], os.environ["NYX_DATA"]
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -88,7 +88,7 @@ def verify(path, reported=()):
     found, prev, seen = [], START, {START}
     if data and not data.endswith(b"\n"):
         found.append("the last line is incomplete")
-    for number, line in enumerate(data.split(b"\n")[:-1] if data.endswith(b"\n") else data.split(b"\n"), 1):
+    for number, line in enumerate(data.split(b"\n")[:-1] if data.endswith(b"\n") else data.split(b"\n") if data else [], 1):
         try:
             entry = json.loads(line)
             named = entry.get("prev") if isinstance(entry, dict) else None

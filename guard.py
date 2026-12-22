@@ -21,6 +21,10 @@ take freedom away:
 A yes is also needed for a proposal of a job that reads strangers' text: what a stranger wrote never
 causes a change others can see until a person has confirmed it.
 
+Everything is parsed once, here at the edge: the action into an Action, the situation into a Situation,
+and the settings through nyx.shape. What doesn't fit is refused before any rule runs, so no rule below
+ever handles a value of the wrong kind.
+
 Nothing an application writes can loosen these rules: its settings may only add to what is guarded.
 """
 import dataclasses
@@ -57,9 +61,68 @@ class Decision:
     allowed: bool
     reason: str
     to_authority: bool = False   # allowed, but labelled for the authority and never counted as a success
+    waits: str = ""              # why a refusal isn't final: "yes" (a person must say yes), "later" (a limit or a stop is in the
+                                 # way), or "draft" (the job's mode only lets it show what it would do)
 
 
-def refuse(reason): return Decision(False, reason)
+def refuse(reason, waits=""): return Decision(False, reason, waits=waits)
+
+
+def whole(value):
+    """A count, or None when it isn't one. True is not 1."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def text(value):
+    return value if isinstance(value, str) else ""
+
+
+@dataclasses.dataclass(frozen=True)
+class Action:
+    """What a stage proposes. Nothing in it is trusted; it only says what is asked for."""
+    job: str
+    kind: str
+    id: str
+    repo: str | None     # "" means the application's own repository; None means a value of the wrong kind was given
+    branch: str
+    paths: tuple | None  # each path cleaned, or None where it tries to leave the repository; None when no list was given
+
+    @classmethod
+    def read(cls, raw):
+        raw = raw if isinstance(raw, dict) else {}
+        paths = raw.get("paths")
+        repo = raw.get("repo", "")
+        return cls(text(raw.get("job")), text(raw.get("kind")), text(raw.get("id")), repo if isinstance(repo, str) else None, text(raw.get("branch")),
+                   tuple(clean(path) for path in paths) if isinstance(paths, list) else None)
+
+
+@dataclasses.dataclass(frozen=True)
+class Situation:
+    """What only the running system knows. It comes from Nyx's own record and from git, never from a stage.
+    Whatever is missing or of the wrong kind is unknown, and each rule refuses on unknown."""
+    stop: str | None              # None: no stop is on. Anything else is the reason, "unknown" included
+    demoted: dict | None          # job -> mode on this computer; None when the record is unreadable
+    approved_by: frozenset        # the names this computer recorded a yes from, for this action's exact content
+    marks: frozenset              # what the item was made from: U strangers' text, P private data; unknown is both
+    counts: dict                  # limit -> count or None
+    effects_today: dict           # output -> count; a missing output is unknown
+    spent: dict                   # engine -> amount this month, in the engine's own unit; missing is unknown
+
+    @classmethod
+    def read(cls, raw):
+        raw = raw if isinstance(raw, dict) else {}
+        stop = raw.get("stop", "unknown whether a stop is on")
+        demoted, said, marks, today, spent = (raw.get(key) for key in ("demoted", "approved_by", "marks", "effects_today", "spent_this_month"))
+        known = isinstance(marks, (list, tuple, set, frozenset)) and all(mark in ("U", "P") for mark in marks)
+        return cls(
+            stop if stop is None else text(stop) or "unknown whether a stop is on",
+            dict(demoted) if isinstance(demoted, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in demoted.items()) else None,
+            frozenset(who for who in said if isinstance(who, str) and who) if isinstance(said, list) else frozenset(),
+            frozenset(marks) if known else frozenset("UP"),
+            {limit: whole(raw.get(limit)) for limit in nyx.LIMITS},
+            {name: count for name, count in today.items() if whole(count) is not None} if isinstance(today, dict) else {},
+            {name: cost for name, cost in spent.items() if isinstance(cost, (int, float)) and not isinstance(cost, bool) and math.isfinite(cost) and cost >= 0} if isinstance(spent, dict) else {},
+        )
 
 
 def stop_reason(app=None, stop_file=None, stop_issues=None):
@@ -105,82 +168,62 @@ def matches(path, patterns):
 
 def decide(action, config, situation):
     """May this action happen now? The first rule that refuses decides."""
-    kind, name = action.get("kind"), action.get("job")
-    if situation.get("stop", "unknown") is not None:
-        return refuse(f"stopped: {situation.get('stop', 'unknown whether a stop is on')}")
-    outputs = config.get("outputs")
-    effects = set(outputs) if isinstance(outputs, dict) else set()
-    if not isinstance(kind, str) or kind in nyx.NEVER or kind not in {*nyx.INSIDE, *nyx.PROPOSALS, *effects}:
+    action, now = Action.read(action), Situation.read(situation)
+    if now.stop is not None:
+        return refuse(f"stopped: {now.stop}", waits="later")
+    wrong = nyx.shape(config)
+    if wrong:
+        return refuse(f"the application's settings are not usable: {wrong[0]}")
+    outputs = config.get("outputs", {})
+    kind, name = action.kind, action.job
+    if kind in nyx.NEVER or kind not in {*nyx.INSIDE, *nyx.PROPOSALS, *outputs}:
         return refuse(f"no job may {kind!r}")
-    if not action.get("id"):
+    if not action.id:
         return refuse("an action needs an id, so a second attempt does nothing")
-    job = config.get("jobs", {}).get(name)
-    if not isinstance(job, dict) or job.get("enabled") is not True:
+    job = config["jobs"].get(name)
+    if job is None or not job["enabled"]:
         return refuse(f"job {name!r} is not enabled")
-    makes = job.get("makes")
-    if not isinstance(makes, list) or kind not in makes:
+    if kind not in job["makes"]:
         return refuse(f"job {name!r} doesn't list {kind!r} in what it makes")
-    mode = job.get("mode")
-    if mode not in RANK:
-        return refuse(f"job {name!r} has an unknown mode")
-    demoted = situation.get("demoted")
-    if not isinstance(demoted, dict):
+    mode = job["mode"]
+    if now.demoted is None:
         return refuse("this computer's record of demotions is unreadable")
-    if name in demoted:
-        if demoted[name] not in RANK:
+    if name in now.demoted:
+        if now.demoted[name] not in RANK:
             return refuse(f"job {name!r} was demoted to an unknown mode")
-        if RANK.index(demoted[name]) < RANK.index(mode):
-            mode = demoted[name]   # this computer's record wins when it is stricter, never when it is looser
-    authority = config.get("authority")
-    people = authority.get("people") if isinstance(authority, dict) else None
-    # Who said yes comes from this computer's own record (state.approved_by), never from the action a stage handed over.
-    said, people = situation.get("approved_by"), people if isinstance(people, list) else []
-    yeses = {who for who in said if isinstance(who, str) and who and who in people} if isinstance(said, list) else set()
-    approved = bool(yeses)
-    # What the item this action belongs to was made from. A coder that reads only code still carries a stranger's
-    # text when the item it works on began as one. Unknown counts as both.
-    marks = situation.get("marks")
-    marks = set(marks) if isinstance(marks, (list, tuple, set, frozenset)) and set(marks) <= {"U", "P"} else {"U", "P"}
+        if RANK.index(now.demoted[name]) < RANK.index(mode):
+            mode = now.demoted[name]   # this computer's record wins when it is stricter, never when it is looser
+    yeses = now.approved_by & set(config["authority"]["people"])
 
     if mode == "shadow" and kind != "report":
-        return refuse(f"job {name!r} is in shadow: it records what it would do, and does nothing")
-    if kind in effects:
+        return refuse(f"job {name!r} is in shadow: it records what it would do, and does nothing", waits="draft")
+    if kind in outputs:
         if mode == "draft":
-            return refuse(f"job {name!r} drafts: {kind!r} goes to the authority as a draft")
-        need = outputs[kind].get("approvals", 1) if isinstance(outputs[kind], dict) else None
-        if need not in (1, 2) or isinstance(need, bool):
-            return refuse(f"how many people must say yes to {kind!r} is unreadable")
+            return refuse(f"job {name!r} drafts: {kind!r} goes to the authority as a draft", waits="draft")
+        need = outputs[kind].get("approvals", 1)
         if len(yeses) < need:   # nothing that takes effect outside is done without a person
-            return refuse(f"{kind!r} takes effect outside Nyx: it waits for a yes from {'a person' if need == 1 else 'two people'} in the authority")
-        most, today = whole(outputs[kind].get("max_a_day") if isinstance(outputs[kind], dict) else None), situation.get("effects_today")
-        done = whole(today.get(kind)) if isinstance(today, dict) else None
-        if most is None or done is None:
-            return refuse(f"how often {kind!r} was used today, or may be, is unknown")
-        if done >= min(most, nyx.EFFECTS_A_DAY):
-            return refuse(f"{kind!r}: {done} of {min(most, nyx.EFFECTS_A_DAY)} today")
-    elif kind in nyx.PROPOSALS and not approved and "U" in nyx.risks(job, config) | marks:
-        return refuse("strangers' text never causes a visible change until the authority has confirmed the item")
+            return refuse(f"{kind!r} takes effect outside Nyx: it waits for a yes from {'a person' if need == 1 else 'two people'} in the authority", waits="yes")
+        done, most = now.effects_today.get(kind), min(outputs[kind]["max_a_day"], nyx.EFFECTS_A_DAY)
+        if done is None:
+            return refuse(f"how often {kind!r} was used today is unknown", waits="later")
+        if done >= most:
+            return refuse(f"{kind!r}: {done} of {most} today", waits="later")
+    elif kind in nyx.PROPOSALS and not yeses and "U" in nyx.risks(job, config) | now.marks:
+        return refuse("strangers' text never causes a visible change until the authority has confirmed the item", waits="yes")
     if kind == "issue":
-        refusal = over("issues_a_day", config, situation)
-        if refusal:
-            return refusal
-
+        return over("issues_a_day", config, now) or Decision(True, "allowed")
     if kind == "pull-request":
-        return pull_request(action, config, situation)
+        return pull_request(action, config, now)
     return Decision(True, "allowed")
 
 
-def over(limit, config, situation):
+def over(limit, config, now):
     """A refusal when a limit is reached or its count is unknown. An application's own limit counts only when it is lower."""
-    most, limits = nyx.LIMITS[limit], config.get("limits")
-    own = whole(limits.get(limit)) if isinstance(limits, dict) and limit in limits else None
-    if isinstance(limits, dict) and limit in limits and own is None:
-        return refuse(f"the application's limit for {limit.replace('_', ' ')} is unreadable")
-    most = min(most, own) if own is not None else most
-    count = whole(situation.get(limit))
+    most = min(nyx.LIMITS[limit], config.get("limits", {}).get(limit, nyx.LIMITS[limit]))
+    count = now.counts[limit]
     if count is None:
-        return refuse(f"{limit.replace('_', ' ')} is unknown")
-    return refuse(f"{limit.replace('_', ' ')}: {count} of {most}") if count >= most else None
+        return refuse(f"{limit.replace('_', ' ')} is unknown", waits="later")
+    return refuse(f"{limit.replace('_', ' ')}: {count} of {most}", waits="later") if count >= most else None
 
 
 def changed_paths(repo, base, head):
@@ -190,75 +233,60 @@ def changed_paths(repo, base, head):
     return [path.decode("utf-8", "surrogateescape") for path in out.split(b"\0") if path]
 
 
-def whole(value):
-    """A count, or None when it isn't one. True is not 1."""
-    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
-
-
 def engine(name, job, config, host, situation):
-    """May this engine do this job's work? Asked before the engine is started.
+    """May this engine do the work of this job (by name)? Asked before the engine is started.
 
     `runs` says where the model runs, not where the program runs: a coding agent on this computer that
-    sends the code to a paid model runs outside. A local engine may read anything. An engine that runs outside this computer gets a job's reading only
-    when the application said that data may leave, and only within the owner's monthly cap for it.
-    Whatever isn't known to be local counts as outside.
+    sends the code to a paid model runs outside. A local engine may read anything. An engine that runs
+    outside this computer gets a job's reading only when the application said that data may leave, and
+    only within the owner's monthly cap for it.
     """
-    engines = host.get("engines") if isinstance(host, dict) else None
-    chosen = engines.get(name) if isinstance(engines, dict) and isinstance(name, str) else None
-    if not isinstance(chosen, dict) or chosen.get("kind") not in nyx.ENGINE_KINDS:
+    now = Situation.read(situation)
+    wrong = nyx.shape(config) or nyx.host_problems(host)
+    if wrong:
+        return refuse(f"the settings are not usable: {wrong[0]}")
+    chosen, job = host.get("engines", {}).get(name) if isinstance(name, str) else None, config["jobs"].get(job) if isinstance(job, str) else None
+    if chosen is None:
         return refuse(f"engine {name!r} is not set up on this computer")
-    allowed = config.get("engines")
-    if allowed is not None:   # the application narrows the owner's choice
-        names = allowed.get(chosen["kind"]) if isinstance(allowed, dict) else None
-        if not isinstance(names, list) or name not in names:
-            return refuse(f"the application doesn't allow engine {name!r}")
-    if chosen.get("runs") == "local":
+    if job is None:
+        return refuse("the job is unknown, so nothing may leave this computer")
+    if "engines" in config and name not in config["engines"].get(chosen["kind"], []):   # the application narrows the owner's choice
+        return refuse(f"the application doesn't allow engine {name!r}")
+    if chosen["runs"] == "local":
         return Decision(True, "allowed")
-    reads, data = job.get("reads") if isinstance(job, dict) else None, config.get("data")
-    data = data if isinstance(data, dict) else {}
-    if not isinstance(reads, list):
-        return refuse("what the job reads is unknown, so nothing may leave this computer")
-    marks = situation.get("marks")   # what the item being worked on was made from; unknown counts as business data
-    if not (isinstance(marks, (list, tuple, set, frozenset)) and not set(marks)) and data.get("business_data_may_leave") is not True:
+    data = config.get("data", {})
+    if now.marks and not data.get("business_data_may_leave", False):   # what the item being worked on was made from
         return refuse(f"engine {name!r} runs outside this computer, and the item it would work on carries business data")
-    for source in reads:
-        if source == "code" and config.get("visibility") == "public":
+    for source in job["reads"]:
+        if source == "code" and config["visibility"] == "public":
             continue
-        if data.get("code_may_leave" if source == "code" else "business_data_may_leave") is not True:
+        if not data.get("code_may_leave" if source == "code" else "business_data_may_leave", False):
             return refuse(f"engine {name!r} runs outside this computer, and the application doesn't let {'its code' if source == 'code' else 'its business data'} leave")
-    cap, spent = whole(chosen.get("monthly_cap", 0)), situation.get("spent_this_month")
-    spent = spent.get(name) if isinstance(spent, dict) else None
-    if cap is None or not isinstance(spent, (int, float)) or isinstance(spent, bool) or not math.isfinite(spent) or spent < 0:
+    cap, spent = chosen.get("monthly_cap", 0), now.spent.get(name)
+    if spent is None:
         return refuse(f"what engine {name!r} has cost this month is unknown")   # an unknown cost is not 0
     if spent >= cap:
         return refuse(f"engine {name!r}: {spent} of {cap} spent this month")
     return Decision(True, "allowed")
 
 
-def pull_request(action, config, situation):
-    branch = action.get("branch")
-    if not isinstance(branch, str) or not BRANCH.fullmatch(branch) or ".." in branch:
+def pull_request(action, config, now):
+    if not BRANCH.fullmatch(action.branch) or ".." in action.branch:
         return refuse("Nyx pushes only to nyx/* branches")
-    repos = config.get("repos", [])
-    if action.get("repo", config.get("repo")) not in [config.get("repo"), *(repos if isinstance(repos, list) else [])]:
-        return refuse(f"{action.get('repo')!r} is not one of the application's repositories")
-    paths = action.get("paths")
-    if not isinstance(paths, list) or not paths:
+    if action.repo is None or (action.repo or config["repo"]) not in [config["repo"], *config.get("repos", [])]:
+        return refuse(f"{action.repo!r} is not one of the application's repositories")
+    if not action.paths:
         return refuse("a pull request must say which paths it changes")
-    cleaned = [clean(p) for p in paths]
-    if None in cleaned:
+    if None in action.paths:
         return refuse("a changed path leaves the repository or hides what it is")
-    paths = config.get("paths")
-    if not isinstance(paths, dict) or not all(isinstance(paths.get(k), list) and all(isinstance(p, str) for p in paths[k]) for k in ("refused", "to_authority")):
-        return refuse("the application's guarded paths are unreadable")
-    refused = [p for p in cleaned if matches(p, GUARDED + tuple(paths["refused"]))]
+    refused = [p for p in action.paths if matches(p, GUARDED + tuple(config["paths"]["refused"]))]
     if refused:
         return refuse(f"changes guarded paths: {', '.join(refused)}")
     for limit in ("open_pull_requests", "coding_tasks_a_day"):
-        refusal = over(limit, config, situation)
+        refusal = over(limit, config, now)
         if refusal:
             return refusal
-    flagged = [p for p in cleaned if matches(p, TESTS + DEPENDENCIES + BUILD + tuple(paths["to_authority"]))]
+    flagged = [p for p in action.paths if matches(p, TESTS + DEPENDENCIES + BUILD + tuple(config["paths"]["to_authority"]))]
     if flagged:
         return Decision(True, f"for the authority: changes tests, dependencies, the build or marked paths: {', '.join(flagged)}", to_authority=True)
     return Decision(True, "allowed")

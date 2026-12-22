@@ -75,6 +75,9 @@ class Ledger(unittest.TestCase):
         self.assertEqual(ledger.verify(self.path, ledger.head(self.path)), [])   # its own new head proves nothing
         self.assertIn("no longer in the ledger", " ".join(ledger.verify(self.path, self.heads)))
         self.assertIn("no longer in the ledger", " ".join(ledger.verify(self.path, self.heads[2])))
+    def test_a_ledger_not_yet_written_is_sound(self):
+        self.assertEqual(ledger.verify(self.path.with_name("none.jsonl")), [])
+        self.assertIn("no longer in the ledger", " ".join(ledger.verify(self.path.with_name("none.jsonl"), self.heads[0])))
     def test_every_reported_head_is_still_there_in_an_untouched_ledger(self):
         self.assertEqual(ledger.verify(self.path, self.heads), [])
 
