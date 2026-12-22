@@ -8,9 +8,17 @@ code doesn't handle, or a rule of the project that the code breaks. The rules: s
 reported as passed, unknown never as 0; nothing an engine says is trusted, what it changed is read with git; settings
 can tighten the rules and never loosen them.
 
-- Your steps are counted, and a run that ends without an answer is thrown away. Read the change, then at most ten more
-  places in the code. Then stop reading: pick the one defect you are most sure of, or say you found none.
-- A candidate you refuted is done with. Don't go looking through the rest of the code for another.
+Work in this order, and no other:
+
+1. From the change you are given, pick one function it added or altered whose doc line makes a promise you can check.
+   When the change touches no code, pick one function of `run.py`, `service.py` or `cases.py` the same way.
+2. Read that function, and nothing but it: find its lines with a search for `def <name>`, and read those lines. Never
+   read a whole file: the files are long, and what you read early is lost when you read on.
+3. Read at most three more functions, the ones it calls or is called by, each the same way.
+4. Now decide. Either the function breaks its promise for an input you can name, or you found nothing. Don't go
+   looking for another candidate: a run that ends without an answer is thrown away, and one that says "nothing" is not.
+5. If it does, read one file in `tests/` that tests the same module, for its form, and write your test at once.
+
 - Add exactly one new file, `tests/test_found_<a_few_words>.py`, in the form the other files in `tests/` have: the
   licence line, a doc line that says what is wrong, `unittest`, and the same two lines that put the repository on the path.
 - The test must fail now because the code is wrong, and pass once the code is right. A test that fails because of its

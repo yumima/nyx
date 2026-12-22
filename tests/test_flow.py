@@ -295,6 +295,10 @@ class Flow(Fixture):
         import engines
         engine = engines.coding({"command": ["python3", "-c", "import sys; print(len(sys.argv[1]))", "{task}"]})
         self.assertLess(int(engine("a", "j", "brief", [{"text": "x" * 500000}], self.root)), 40000)
+        small = engines.coding({"room": 2000, "command": ["python3", "-c", "import sys; print(len(sys.argv[1]), 'read the files' in sys.argv[1])", "{task}"]})   # an agent with little room is handed less, and told so
+        length, told = small("a", "j", "brief", [{"text": "x" * 500000}], self.root).split()
+        self.assertLess(int(length), 2100); self.assertEqual(told, "True")
+        self.assertLess(int(engines.coding({"room": 10 ** 9, "command": ["python3", "-c", "import sys; print(len(sys.argv[1]))", "{task}"]})("a", "j", "brief", [{"text": "x" * 500000}], self.root)), 40000)   # never more than a command's word can hold
         with self.assertRaises(engines.Failed): engines.coding({"command": ["bash", "-c", "echo not here >&2; exit 2"]})("a", "j", "b", [], self.root)
     def test_a_coding_engine_and_an_applications_commands_are_started_without_this_computers_keys(self):
         import engines
