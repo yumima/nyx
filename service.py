@@ -58,6 +58,24 @@ def status(home):
                              for name, (config, wrong) in ((name, (one.config, one.problems)) for name, one in apps.items())}}
 
 
+def jobs(home):
+    """Every enabled job: its mode and schedule, when it last ran, and the last thing the ledger says about it."""
+    st, apps, last = home.state(), run.applications(home), {}
+    for line in log(home, limit=None):
+        if line.get("job") and line.get("stage") in ("sense", "decide"):
+            last[(line.get("app"), line["job"])] = line
+    found = []
+    for name, one in apps.items():
+        for job, values in (one.config["jobs"] if one.config else {}).items():
+            if values["enabled"]:
+                at, ok = st.last_ran(name, job)
+                line = last.get((name, job), {})
+                said = f"{line.get('stage', '')} {line.get('result', '')}".strip() + (f": {line['reason']}" if line.get("reason") else f" ({line['count']})" if "count" in line else "")
+                found.append({"app": name, "job": job, "mode": st.demoted(name).get(job, values["mode"]), "schedule": values["schedule"], "ran": at, "ok": ok, "last": said})
+    st.db.close()
+    return found
+
+
 def inbox(home):
     """Everything that waits, the most important first and the oldest first within one rank."""
     st, apps = home.state(), run.applications(home)

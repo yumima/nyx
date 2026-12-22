@@ -258,10 +258,10 @@ def engine(name, job, config, host, situation):
     if now.marks and not data.get("business_data_may_leave", False):   # what the item being worked on was made from
         return refuse(f"engine {name!r} runs outside this computer, and the item it would work on carries business data")
     for source in job["reads"]:
-        if source == "code" and config["visibility"] == "public":
+        if source in nyx.OWN_READINGS and config["visibility"] == "public":
             continue
-        if not data.get("code_may_leave" if source == "code" else "business_data_may_leave", False):
-            return refuse(f"engine {name!r} runs outside this computer, and the application doesn't let {'its code' if source == 'code' else 'its business data'} leave")
+        if not data.get("code_may_leave" if source in nyx.OWN_READINGS else "business_data_may_leave", False):
+            return refuse(f"engine {name!r} runs outside this computer, and the application doesn't let {'its code' if source in nyx.OWN_READINGS else 'its business data'} leave")
     cap, spent = chosen.get("monthly_cap", 0), now.spent.get(name)
     if spent is None:
         return refuse(f"what engine {name!r} has cost this month is unknown")   # an unknown cost is not 0

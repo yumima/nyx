@@ -31,6 +31,7 @@ create table if not exists items (id text primary key, app text not null, job te
 create table if not exists seen (app text, job text, input text, at real not null, primary key (app, job, input));
 create table if not exists ran (app text, job text, at real not null, ok integer not null, primary key (app, job));
 create table if not exists said (about text primary key, what text not null);
+create table if not exists started (app text not null, what text not null, at real not null);
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 """
 
@@ -187,6 +188,13 @@ class State:
         row = self.db.execute("select input from seen where app = ? and job = ? and input like ? escape '!' order by at desc, rowid desc limit 1",
                               (app, job, start.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%")).fetchone()
         return row[0] if row else None
+
+    def start(self, app, what):
+        """Note that something costly was started, whatever becomes of it."""
+        self.db.execute("insert into started values (?, ?, ?)", (app, what, time.time()))
+
+    def starts_since(self, app, what, since):
+        return self.db.execute("select count(*) from started where app = ? and what = ? and at >= ?", (app, what, since)).fetchone()[0]
 
     def unseen(self, app, job, inputs):
         """Of these input ids, the ones this job was not yet given."""

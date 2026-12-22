@@ -1,0 +1,195 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Tests run by Nyx, a job that reads what another made, and a coding engine whose change becomes a proposed pull request."""
+import pathlib, subprocess, sys, unittest
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+import nyx, run, service
+import test_path
+
+Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})
+APP = test_path.APP.replace('on_commit = []', 'on_commit = ["test -f fixed.txt", "echo all good"]') + '''
+[jobs.finder]
+enabled = true
+purpose = "find what broke"
+reads = ["tests"]
+makes = ["item", "report"]
+mode = "draft"
+schedule = "on_commit"
+[jobs.fix]
+enabled = true
+purpose = "fix what the tests found"
+reads = ["finder"]
+makes = ["pull-request"]
+mode = "draft"
+schedule = "on_new"
+'''
+HOST = test_path.HOST + '[engines.coder]\nkind = "coding"\nruns = "local"\ncommand = ["true"]\n[applications.example]\ntests = "open"\n'
+
+
+def analyst(app, job, brief, inputs):
+    """In a model's place: one item for each failed command, and a report."""
+    if job != "finder": return []
+    text = inputs[0]["text"]
+    return [{"kind": "item", "content": {"summary": "fixed.txt is missing", "command": "test -f fixed.txt"}}] * ("result: failed" in text) + [{"kind": "report", "content": {"text": text.splitlines()[1]}}]
+
+
+def coder(app, job, brief, inputs, folder):
+    (pathlib.Path(folder) / "fixed.txt").write_text("fixed\n")
+    return "added fixed.txt"
+
+
+class Flow(Fixture):
+    def setUp(self):
+        Fixture.setUp(self)
+        (self.home.config / "host.toml").write_text(HOST)
+        (self.app / ".nyx/app.toml").write_text(APP)
+        for job in ("finder", "fix"): (self.app / ".nyx/jobs" / f"{job}.md").write_text("what to do\n"); (self.app / ".nyx/cases" / f"{job}.toml").write_text("")
+        self.commit("jobs")
+    def settings(self, old, new):
+        path = self.app / ".nyx/app.toml"; path.write_text(path.read_text().replace(old, new)); self.commit("settings")
+    def happened(self, engines): return {job: what for app, job, what in run.cycle(self.home, engines)}
+    def branches(self): return subprocess.run(["git", "-C", str(self.app), "branch", "--list", "nyx/*", "--format=%(refname:short)"], capture_output=True, text=True).stdout.split()
+
+    def test_nyx_runs_the_tests_and_says_exactly_what_happened(self):
+        given = []
+        self.happened({"plain": lambda app, job, brief, inputs: given.append(inputs[0]["text"]) if job == "finder" else None})
+        self.assertIn("Totals: 1 passed, 1 failed, 0 didn't finish. Nothing was skipped.", given[0])
+        self.assertIn("$ test -f fixed.txt\nresult: failed (exit 1)", given[0]); self.assertIn("$ echo all good\nresult: passed", given[0]); self.assertIn("all good", given[0])
+        self.assertEqual(self.happened({"plain": lambda *a: self.fail("the same commit is not tested twice")})["finder"], "nothing new")
+    def test_a_command_that_ran_out_of_time_didnt_finish_and_is_never_passed_or_failed(self):
+        self.settings('"test -f fixed.txt"', '"sleep 5"'); longest, run.LONGEST_TEST = run.LONGEST_TEST, 0.2
+        given = []
+        try: self.happened({"plain": lambda app, job, brief, inputs: given.append(inputs[0]["text"]) if job == "finder" else None})
+        finally: run.LONGEST_TEST = longest
+        self.assertIn("Totals: 1 passed, 0 failed, 1 didn't finish", given[0]); self.assertIn("$ sleep 5\nresult: didn't finish", given[0])
+    def results(self):
+        given = []
+        run.cycle(self.home, {"plain": lambda app, job, brief, inputs: given.append(inputs[0]["text"]) if job == "finder" else None})
+        return given[0]
+    def test_when_the_application_cant_be_made_ready_no_test_ran(self):
+        self.settings('prepare = []', 'prepare = ["echo no database >&2; exit 3"]'); self.settings('"echo all good"', '"touch ran-anyway"')
+        text = self.results()
+        self.assertIn("Totals: 0 passed, 0 failed, 2 didn't finish", text); self.assertIn("could not be made ready", text); self.assertIn("no database", text)
+        self.assertFalse((self.app / "ran-anyway").exists())
+    def test_nyx_starts_the_application_for_its_tests_and_stops_only_what_it_started(self):
+        import socket
+        with socket.socket() as probe: probe.bind(("127.0.0.1", 0)); port = probe.getsockname()[1]
+        self.settings('prepare = []', f'prepare = []\nserve = "exec python3 -m http.server {port} --bind 127.0.0.1"\nready_url = "http://127.0.0.1:{port}/"')
+        self.settings('"echo all good"', f'"python3 -c \\"import urllib.request; urllib.request.urlopen(\'http://127.0.0.1:{port}/\')\\""')
+        self.assertIn("1 passed, 1 failed", self.results()); self.assertFalse(run.answers(f"http://127.0.0.1:{port}/"))          # up for the tests, gone after
+        server = subprocess.Popen([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1"], cwd=self.root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(50):
+                if run.answers(f"http://127.0.0.1:{port}/"): break
+                __import__("time").sleep(0.1)
+            run.cycle(self.home, {"plain": analyst}, only=("example", "finder"))
+            self.assertTrue(run.answers(f"http://127.0.0.1:{port}/"))                                                           # one that was already running is left running
+        finally: server.kill(); server.wait()
+    def test_one_job_can_be_run_on_request_and_its_tests_run_again(self):
+        ran = []
+        engines = {"plain": lambda app, job, brief, inputs: ran.append(job) or []}
+        run.cycle(self.home, engines); self.assertEqual(sorted(ran), ["finder", "notes", "post"])
+        self.assertEqual([job for app, job, what in run.cycle(self.home, engines, only=("example", "finder"))], ["finder"]); self.assertEqual(ran.count("finder"), 2)
+        self.assertEqual(run.cycle(self.home, engines, only=("example", "nothing")), [])
+    def test_tests_run_only_where_the_owner_allowed_it(self):
+        (self.home.config / "host.toml").write_text(HOST.replace('[applications.example]\ntests = "open"\n', ""))
+        (self.app / ".nyx/app.toml").write_text((self.app / ".nyx/app.toml").read_text().replace('"echo all good"', '"touch ran-anyway"')); self.commit("x")
+        self.assertIn("the owner hasn't let this application's tests run", self.happened({"plain": analyst})["finder"]); self.assertFalse((self.app / "ran-anyway").exists())
+        self.assertIn("may hold only tests", " ".join(nyx.host_problems({"owner": "o", "applications": {"example": {"tests": "open", "anything": True}}})))
+
+    def test_a_failure_becomes_an_item_and_a_coding_engine_proposes_the_fix_on_its_own_branch(self):
+        seen = []
+        def engine(app, job, brief, inputs, folder): seen.append((inputs, sorted(p.name for p in pathlib.Path(folder).iterdir()))); return coder(app, job, brief, inputs, folder)
+        happened = self.happened({"plain": analyst, "coder": engine})
+        self.assertEqual((happened["finder"], happened["fix"]), ("done, done", "held"))
+        (inputs, files), = seen
+        self.assertIn("fixed.txt is missing", inputs[0]["text"]); self.assertIn(".nyx", files)
+        (pr,) = service.inbox(self.home)
+        (branch,) = self.branches()
+        self.assertEqual((pr["kind"], pr["status"], pr["content"]["branch"], pr["content"]["paths"]), ("pull-request", "held", branch, ["fixed.txt"]))
+        self.assertIn("is on branch", pr["reason"]); self.assertIn("code host", pr["reason"]); self.assertEqual(pr["content"]["tests"], "Totals: 2 passed, 0 failed, 0 didn't finish. Nothing was skipped.")   # the tests, run on the change itself
+        self.assertFalse((self.app / "fixed.txt").exists())                                  # the checkout itself is untouched
+        self.assertEqual(subprocess.run(["git", "-C", str(self.app), "show", f"{branch}:fixed.txt"], capture_output=True, text=True).stdout, "fixed\n")
+        self.assertEqual(self.happened({"plain": analyst, "coder": lambda *a: self.fail("one task for one item")})["fix"], "nothing new")
+    def flow(self, engine): return self.happened({"plain": analyst, "coder": engine})
+    def test_a_change_to_a_guarded_path_is_refused_whatever_the_engine_says(self):
+        def rogue(app, job, brief, inputs, folder):
+            (pathlib.Path(folder) / ".nyx/app.toml").write_text("looser"); (pathlib.Path(folder) / "fixed.txt").write_text("x")
+            return "I only added fixed.txt"
+        self.assertEqual(self.flow(rogue)["fix"], "refused")
+        st = self.home.state(); (pr,) = [item for item in st.items("refused")]; st.db.close()
+        self.assertIn("changes guarded paths: .nyx/app.toml", pr["reason"]); self.assertEqual(service.inbox(self.home), [])
+    def test_an_engine_that_changes_nothing_makes_no_pull_request_and_leaves_no_branch(self):
+        self.assertEqual(self.flow(lambda *a: "nothing to do")["fix"], "made nothing"); self.assertEqual(self.branches(), []); self.assertEqual(service.inbox(self.home), [])
+    def test_a_failing_coding_engine_leaves_no_worktree_behind(self):
+        def broken(*a): raise RuntimeError
+        self.assertEqual(self.flow(broken)["fix"], "skipped: RuntimeError"); self.assertEqual(self.branches(), [])
+        self.assertEqual(len(subprocess.run(["git", "-C", str(self.app), "worktree", "list"], capture_output=True, text=True).stdout.splitlines()), 1)
+    def test_an_engine_that_commits_its_own_work_still_gets_a_pull_request(self):
+        def committing(app, job, brief, inputs, folder):
+            coder(app, job, brief, inputs, folder)
+            subprocess.run(["git", "-C", str(folder), "add", "-A"], check=True); subprocess.run(["git", "-C", str(folder), "-c", "user.name=e", "-c", "user.email=e@example.com", "commit", "-qm", "mine"], check=True)
+            return "committed"
+        self.assertEqual(self.flow(committing)["fix"], "held"); self.assertEqual(service.inbox(self.home)[0]["content"]["paths"], ["fixed.txt"])
+    def test_a_coding_task_cut_short_after_the_engine_is_done_again(self):
+        calls, tested = [], run.tested
+        def engine(*args): calls.append(1); return coder(*args)
+        def once(home, application, one, folder=None):
+            if folder and len(calls) == 1: raise TimeoutError
+            return tested(home, application, one, folder)
+        run.tested = once
+        try: first, second = self.flow(engine)["fix"], self.flow(engine)["fix"]
+        finally: run.tested = tested
+        self.assertEqual((first, second, len(calls)), ("skipped: TimeoutError", "held", 2))
+    def test_a_coding_run_counts_against_the_days_limit_even_when_it_fails(self):
+        self.settings("[jobs.finder]", "[limits]\ncoding_tasks_a_day = 1\n[jobs.finder]")
+        calls = []
+        def broken(*a): calls.append(1); raise RuntimeError
+        self.assertEqual(self.flow(broken)["fix"], "skipped: RuntimeError")
+        self.assertEqual(self.flow(broken)["fix"], "held: coding tasks a day: 1 of 1"); self.assertEqual(len(calls), 1)
+    def test_a_rejected_pull_request_is_no_longer_counted_as_open(self):
+        self.settings("[jobs.finder]", "[limits]\nopen_pull_requests = 1\n[jobs.finder]")
+        self.flow(coder); (first,) = service.inbox(self.home)
+        other = lambda app, job, brief, inputs: [{"kind": "item", "content": {"summary": "a second failure"}}] if job == "finder" else []
+        (self.app / "note.txt").write_text("x"); self.commit("next"); self.git("checkout", "-q", "--detach", "origin/main")
+        run.cycle(self.home, {"plain": other, "coder": coder})
+        second = [item for item in service.inbox(self.home) if item["id"] != first["id"]][0]
+        self.assertIn("open pull requests: 1 of 1", second["reason"])
+        service.reject(self.home, first["id"], "the-owner"); run.cycle(self.home, {"plain": other, "coder": coder})
+        self.assertIn("is on branch", service.item(self.home, second["id"])["reason"])
+    def test_a_change_is_not_tested_against_an_application_that_runs_from_other_code(self):
+        import socket, time
+        with socket.socket() as probe: probe.bind(("127.0.0.1", 0)); port = probe.getsockname()[1]
+        self.settings('prepare = []', f'prepare = []\nserve = "exec python3 -m http.server {port} --bind 127.0.0.1"\nready_url = "http://127.0.0.1:{port}/nothing-here"')
+        server = subprocess.Popen([sys.executable, "-m", "http.server", str(port), "--bind", "127.0.0.1"], cwd=self.root, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(50):
+                if run.answers(f"http://127.0.0.1:{port}/nothing-here"): break       # a 404 is an answer: the application is up
+                time.sleep(0.1)
+            self.assertTrue(run.answers(f"http://127.0.0.1:{port}/nothing-here"))
+            self.flow(coder)
+        finally: server.kill(); server.wait()
+        self.assertIn("0 passed, 0 failed, 2 didn't finish", service.inbox(self.home)[0]["content"]["tests"])
+    def test_a_command_out_of_time_takes_what_it_started_with_it(self):
+        import time
+        started = time.time()
+        code, output = run.shell("echo begun; sleep 30 & sleep 30", self.root, 0.3)
+        self.assertEqual((code, output.strip()), (None, "begun")); self.assertLess(time.time() - started, 10)
+    def test_settings_that_cant_work_are_refused(self):
+        files = lambda text: {"app.toml": text.encode(), **{f"{kind}/{job}.{ext}": b"x" if ext == "md" else b"" for job in ("notes", "post", "finder", "fix", "Fix") for kind, ext in (("jobs", "md"), ("cases", "toml"))}}
+        self.assertIn("lowercase", " ".join(nyx.load(files(APP.replace("[jobs.fix]", "[jobs.Fix]")))[1]))
+        self.assertIn("needs build.ready_url", " ".join(nyx.load(files(APP.replace("prepare = []", 'prepare = []\nserve = "run"')))[1]))
+    def test_a_long_task_still_reaches_a_coding_engine(self):
+        import engines
+        engine = engines.coding({"command": ["python3", "-c", "import sys; print(len(sys.argv[1]))", "{task}"]})
+        self.assertLess(int(engine("a", "j", "brief", [{"text": "x" * 500000}], self.root)), 40000)
+        with self.assertRaises(engines.Failed): engines.coding({"command": ["bash", "-c", "echo not here >&2; exit 2"]})("a", "j", "b", [], self.root)
+    def test_what_a_job_made_from_strangers_text_keeps_that_mark_when_another_job_reads_it(self):
+        config = nyx.load(nyx.read_main(self.app, "origin/main"))[0]
+        config["sources"] = {"feedback": {"connector": "folder", "location": "f"}}; config["jobs"]["finder"]["reads"] = ["feedback"]
+        self.assertEqual(nyx.risks(config["jobs"]["fix"], config), {"U", "P"})
+        config["jobs"]["finder"]["reads"] = ["fix"]                                            # a ring of jobs: unknown, so both
+        self.assertEqual(nyx.risks(config["jobs"]["fix"], config), {"U", "P"})
+
+
+if __name__ == "__main__":
+    unittest.main()

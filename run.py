@@ -9,22 +9,30 @@ only under a name the owner listed in host.toml, and only where the guard allows
 Everything it returns is only a proposal: the guard decides, and Nyx's own record says who approved.
 """
 import dataclasses
+import hashlib
+import json
 import datetime
 import os
 import pathlib
+import signal
+import ssl
 import subprocess
+import urllib.error
+import urllib.request
 import time
 import tomllib
 
 import cases
 import connectors
+import engines as engines_module
+from engines import Failed as engines_failed
 import guard
 import ledger
 import nyx
 import state
 
 WAITING, HELD, DONE, DRAFT, REFUSED, REJECTED, UNDONE, UNKNOWN = "waiting", "held", "done", "draft", "refused", "rejected", "undone", "unknown"
-NO_CODE_HOST = "nothing can carry this out yet: the code host's connector is not built"
+NO_CODE_HOST = "nothing can open it at the code host yet: its connector is not built"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -162,17 +170,26 @@ def carry(home, st, application, item):
     """Ask the guard about one item and do what it allows. Returns the item's new state and the reason."""
     config, where = application.config, application.where(home)
     app, job, kind, id = item["app"], item["job"], item["kind"], item["id"]
-    if kind == "pull-request":   # its branch and paths come from git, through the code host's connector
-        st.set_item(id, HELD, NO_CODE_HOST)
-        return HELD, NO_CODE_HOST
-    decision = guard.decide({"job": job, "kind": kind, "id": id}, config, situation(home, st, config, item))
+    action, now = {"job": job, "kind": kind, "id": id}, situation(home, st, config, item)
+    if kind == "pull-request":   # what it changes is read with git, never taken from what an engine said
+        branch = item["content"].get("branch")
+        try:
+            paths = guard.changed_paths(application.path, application.ref, branch) if isinstance(branch, str) and guard.BRANCH.fullmatch(branch) else None
+        except subprocess.CalledProcessError:
+            paths = None
+        day = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
+        waiting = [one for one in st.items(WAITING, HELD, app=app) if one["kind"] == "pull-request" and one["id"] != id]   # what was rejected or refused is not open
+        action |= {"branch": branch, "paths": paths}
+        now |= {"open_pull_requests": len(waiting), "coding_tasks_a_day": max(st.starts_since(app, "coding", day) - 1, 0)}
+    decision = guard.decide(action, config, now)
     status = DONE if decision.allowed else {"yes": WAITING, "later": HELD, "draft": DRAFT}.get(decision.waits, REFUSED)
     reason, ref = decision.reason, None
     if st.news(f"guard/{id}", f"{decision.allowed}/{status}/{reason}/{state.digest(item['content'])}"):   # an item held for the same reason is recorded once
         record(home, app=app, job=job, stage="guard", item=id, kind=kind, result="allowed" if decision.allowed else status, reason=reason)
     output = config.get("outputs", {}).get(kind)
     if decision.allowed and kind in nyx.PROPOSALS:
-        status, reason = HELD, NO_CODE_HOST
+        status = HELD
+        reason = (f"the change is on branch {item['content']['branch']} of the checkout{' (for the authority: ' + decision.reason + ')' if decision.to_authority else ''}; " if kind == "pull-request" else "") + NO_CODE_HOST
     elif decision.allowed and output and connectors.not_ready(where, output):   # certain: nothing was started
         status, reason = HELD, f"nothing can carry this out yet: {connectors.not_ready(where, output)}"
     elif decision.allowed and output:
@@ -187,23 +204,32 @@ def carry(home, st, application, item):
     return status, reason
 
 
-def sense(application, home, job):
+def sense(application, home, job, st):
     """What a job could work on: a list of {id, ...}. Reading code means the main branch's current commit."""
     found, config = [], application.config
     for name in job["reads"]:
         if name == "code":
             commit = git(application.path, "rev-parse", application.ref)
             found.append({"id": f"code@{commit}", "commit": commit})   # what changed is added in `work`, for a commit not yet seen
+        elif name == "tests":   # the commands are run in `work`, once for each commit, and once more each night or week
+            # The commands run in the checkout as it stands, so the run is named by the commit checked out there, not by the main branch's.
+            commit, slot = git(application.path, "rev-parse", "HEAD"), {"nightly": "%Y-%m-%d", "weekly": "%G-w%V"}.get(job["schedule"])
+            found.append({"id": f"tests@{commit}" + (f"@{datetime.date.today().strftime(slot)}" if slot else ""), "tests": job["schedule"]})
+        elif name in config["jobs"] and name not in config.get("sources", {}):   # what another job made and Nyx kept
+            found += [{"id": f"{name}/{one['id']}", "item": one["id"], "text": json.dumps(one["content"], ensure_ascii=False, sort_keys=True)}
+                      for one in st.items(DONE, app=config["name"]) if one["job"] == name and one["kind"] == "item"]
         else:
             found += [{"source": name, **one, "id": f"{name}/{one['id']}"} for one in connectors.read(application.where(home), config["sources"][name])]
     return found
 
 
 def choose(engines, job_name, config, host):
-    """The first engine the owner listed that is here and that the guard allows for this job; or the reason there is none."""
-    reason = "no engine is set up"
-    for name in (host or {}).get("engines", {}):
-        if name in (engines or {}):
+    """The first engine of the right kind the owner listed that is here and that the guard allows for this job; or the reason there is none.
+    A job that makes pull requests needs a coding engine; every other job needs a model."""
+    wanted = "coding" if "pull-request" in config["jobs"][job_name]["makes"] else "model"
+    reason = f"no {wanted} engine is set up"
+    for name, setting in (host or {}).get("engines", {}).items():
+        if name in (engines or {}) and setting["kind"] == wanted:
             decision = guard.engine(name, job_name, config, host, {"marks": [], "spent_this_month": {}})
             if decision.allowed:
                 return engines[name], name
@@ -211,7 +237,7 @@ def choose(engines, job_name, config, host):
     return None, reason
 
 
-def work(home, st, application, job_name, engines, host):
+def work(home, st, application, job_name, engines, host, again=False):
     """One job, once: sense, decide, and take each proposal to the guard. Returns what happened, in a few words."""
     config, files = application.config, application.files
     app, job = config["name"], config["jobs"][job_name]
@@ -221,13 +247,20 @@ def work(home, st, application, job_name, engines, host):
             record(home, app=app, job=job_name, stage="decide", result="skipped", reason=chosen)
         return f"skipped: {chosen}"
     st.news(f"engine/{app}/{job_name}", "")
-    inputs = sense(application, home, job)
+    inputs = sense(application, home, job, st)
+    if again:   # asked for by a person: the tests run once more, under a name of their own
+        inputs = [{**one, "id": f"{one['id']}@asked-{int(time.time())}"} if "tests" in one else one for one in inputs]
     unseen = set(st.unseen(app, job_name, [one["id"] for one in inputs]))
-    new = [changes(application, st, job_name, one) if "commit" in one else one for one in inputs if one["id"] in unseen]
+    new = [one for one in inputs if one["id"] in unseen]
     if not new:
         return "nothing new"
+    if any("tests" in one for one in new) and (host or {}).get("applications", {}).get(app, {}).get("tests") != "open":
+        raise connectors.NotReady(f"the owner hasn't let this application's tests run on this computer: [applications.{app}] tests = \"open\" in host.toml")
+    new = [changes(application, st, job_name, one) if "commit" in one else tested(home, application, one) if "tests" in one else one for one in new]
     record(home, app=app, job=job_name, stage="sense", result="done", count=len(new), engine=chosen)
     brief, made = cases.brief(config, job_name, files[f"jobs/{job_name}.md"].decode("utf-8", "replace")), []
+    if "pull-request" in job["makes"]:
+        return coded(home, st, application, job_name, engine, brief, new, host)
     for start in range(0, len(new), BATCH):   # a few at a time, so one answer is never too long, and what is done stays done
         batch = new[start:start + BATCH]
         ids = [one["id"] for one in batch]
@@ -237,6 +270,151 @@ def work(home, st, application, job_name, engines, host):
         made += [propose(home, st, application, job_name, one) for one in proposals] if isinstance(proposals, list) else []
         st.saw(app, job_name, ids)
     record(home, app=app, job=job_name, stage="decide", result="done", count=len(made))
+    return ", ".join(made) or "made nothing"
+
+
+TAIL = 6000             # how many characters of a test command's output are kept
+LONGEST_TEST = 3 * 3600
+READY = 300             # how long an application gets to answer after it is started
+
+
+def tested(home, application, one, folder=None):
+    """Run the application's test commands for this schedule, in its checkout or in the folder given, and say exactly what happened.
+    A command that was stopped or timed out didn't finish: it is never reported as passed or as failed."""
+    commands, folder = application.config["tests"].get(one["tests"], []), folder or application.path
+    at = git(folder, "rev-parse", "--short", "HEAD") + (" with changes not committed" if git(folder, "status", "--porcelain") else "")
+    lines, counts = [f"Checkout at {at}. {len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0}
+    served, why = serve(application.config["build"], folder, reuse=folder == application.path) if commands else (None, "")
+    if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure
+        counts["didn't finish"], commands = len(commands), []
+        lines.append(f"\nThe application could not be made ready, so no command ran: {why}")
+    try:
+        results(home, application, commands, folder, lines, counts)
+    finally:
+        if served:   # only what Nyx started is stopped, and it is gone before anything else starts
+            end(served)
+    lines.insert(1, "Totals: " + ", ".join(f"{count} {name}" for name, count in counts.items()) + ". Nothing was skipped." if sum(counts.values()) else "No command is listed, so nothing ran.")
+    return {**one, "text": "\n".join(lines), "totals": lines[1]}
+
+
+def answers(url):
+    """Does the application answer at this address? A local address may use a certificate of its own making."""
+    try:
+        context = ssl._create_unverified_context() if engines_module.is_local(url) else None
+        with urllib.request.urlopen(url, timeout=5, context=context) as response:
+            return response.status < 500
+    except urllib.error.HTTPError as error:   # "sign in first" is an answer too
+        error.close()
+        return error.code < 500
+    except (OSError, ValueError):
+        return False
+
+
+def end(process):
+    """Stop a process Nyx started and everything it started, and wait until it is gone."""
+    for sign in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(process.pid, sign)
+            process.wait(timeout=20)
+            return
+        except ProcessLookupError:
+            return
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def shell(command, folder, limit):
+    """Run one command line. Returns (exit code, output), or (None, what it wrote so far) when it ran out of time.
+    It runs in a group of its own, so whatever it started ends with it."""
+    process = subprocess.Popen(["bash", "-c", command], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    try:
+        output = process.communicate(timeout=limit)[0]
+        return process.returncode, output.decode("utf-8", "replace")
+    except subprocess.TimeoutExpired:
+        end(process)
+        try:
+            output = process.communicate(timeout=5)[0]
+        except subprocess.TimeoutExpired:
+            output = b""
+        return None, (output or b"").decode("utf-8", "replace")
+
+
+def serve(build, folder, reuse=True):
+    """Get the application ready for its tests: run its prepare commands, and start it unless it already answers.
+    Returns (the process Nyx started or None, why it isn't ready or ""). With reuse off, one that already runs is not
+    used: it was started from other code, and its results would be that code's."""
+    for command in build["prepare"]:
+        code, output = shell(command, folder, READY * 4)
+        if code is None:
+            return None, f"`{command}` didn't finish"
+        if code:
+            return None, f"`{command}` failed (exit {code}): {output.strip()[-300:]}"
+    url = build.get("ready_url")
+    if "serve" in build and not reuse and answers(url):
+        return None, f"the application already runs at {url} from other code, so tests here would test that code"
+    if "serve" not in build or answers(url):   # already running: it is used as it is, and left running afterwards
+        return None, ""
+    started = subprocess.Popen(["bash", "-c", build["serve"]], cwd=folder, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
+    until = time.time() + READY
+    while not answers(url):
+        if started.poll() is not None or time.time() > until:
+            end(started)
+            return None, f"it was started and didn't answer at {url}"
+        time.sleep(2)
+    return started, ""
+
+
+def results(home, application, commands, folder, lines, counts):
+    for command in commands:
+        started = time.time()
+        code, output = shell(command, folder, LONGEST_TEST)
+        result = "didn't finish (stopped after its time)" if code is None else "passed" if code == 0 else f"failed (exit {code})"
+        counts[result.split(" (")[0]] += 1
+        record(home, app=application.config["name"], stage="test", result=result.split(" (")[0], seconds=round(time.time() - started))
+        lines.append(f"\n$ {command}\nresult: {result}, {round(time.time() - started)}s\noutput (the end of it):\n{output[-TAIL:].strip()}")
+
+
+def coded(home, st, application, job_name, engine, brief, new, host):
+    """One coding task for each input: the engine changes a copy of the main branch, and what it changed becomes a proposed pull request."""
+    config, made = application.config, []
+    app, day = config["name"], datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
+    most = min(nyx.LIMITS["coding_tasks_a_day"], config.get("limits", {}).get("coding_tasks_a_day", nyx.LIMITS["coding_tasks_a_day"]))
+    for one in new:
+        if st.starts_since(app, "coding", day) >= most:
+            made.append(f"held: coding tasks a day: {most} of {most}")
+            break
+        short = hashlib.sha256(one["id"].encode()).hexdigest()[:10]
+        branch, folder = f"nyx/{job_name}-{short}", home.data / "work" / app / short
+        git(application.path, "worktree", "prune")
+        if folder.exists():
+            git(application.path, "worktree", "remove", "--force", str(folder))
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        git(application.path, "worktree", "add", "--quiet", "--force", "-B", branch, str(folder), application.ref)
+        st.start(app, "coding")   # counted when it starts: a run that fails or changes nothing was still a run
+        try:
+            said = engine(app, job_name, brief, [one], folder)
+            git(folder, "add", "--all")
+            if git(folder, "status", "--porcelain"):
+                git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit", "--quiet", "--no-verify", "-m", f"nyx: {job_name} for {one['id'][:60]}")
+            changed = guard.changed_paths(folder, application.ref, "HEAD")   # read with git, whether the engine committed or Nyx did
+            checked = "not run on this change"
+            if changed:
+                if (host or {}).get("applications", {}).get(app, {}).get("tests") == "open":   # the application's own tests, on the change itself
+                    checked = tested(home, application, {"tests": "on_commit"}, folder)["totals"]
+        except BaseException:   # nothing was proposed, so nothing of the attempt stays
+            git(application.path, "worktree", "remove", "--force", str(folder))
+            git(application.path, "branch", "--quiet", "-D", branch)
+            raise
+        git(application.path, "worktree", "remove", "--force", str(folder))
+        if not changed:
+            git(application.path, "branch", "--quiet", "-D", branch)
+            record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""))
+            made.append("made nothing")
+        else:
+            content = {"title": f"{job_name}: {one['id'][:60]}", "branch": branch, "summary": str(said)[:2000], "tests": checked,
+                       "paths": guard.changed_paths(application.path, application.ref, branch)}
+            made.append(propose(home, st, application, job_name, {"kind": "pull-request", "content": content, **({"from": one["item"]} if "item" in one else {})}))
+        st.saw(app, job_name, [one["id"]])
     return ", ".join(made) or "made nothing"
 
 
@@ -251,8 +429,9 @@ def changes(application, st, job_name, one):
     return {**one, "text": text[:MOST] + ("\n(cut here: the change is longer)" if len(text) > MOST else "")}
 
 
-def cycle(home, engines=None, now=None, due_only=False):
-    """Run every enabled job of every application once; with due_only, only the jobs whose schedule says so.
+def cycle(home, engines=None, now=None, due_only=False, only=None):
+    """Run every enabled job of every application once; with due_only, only the jobs whose schedule says so; with
+    only = (application, job), that one job now, its tests run again even for a commit already tested.
     Returns one line per job: (app, job, what happened). One job that fails is recorded and skipped; the others still run."""
     happened, now = [], time.time() if now is None else now
     with state.lock(home.data):
@@ -273,13 +452,15 @@ def cycle(home, engines=None, now=None, due_only=False):
                 for item in st.items(HELD, app=name):   # whatever was in the way may be gone
                     carry(home, st, application, item)
                 for job_name, job in config["jobs"].items():
+                    if only and (name, job_name) != only:
+                        continue
                     if not job["enabled"] or due_only and not due(job["schedule"], st.last_ran(name, job_name)[0], now, st.last_ran(name, job_name)[1]):
                         continue
                     try:
-                        happened.append((name, job_name, work(home, st, application, job_name, engines, host)))
+                        happened.append((name, job_name, work(home, st, application, job_name, engines, host, again=bool(only))))
                         st.ran(name, job_name, now)
                     except Exception as error:   # an engine that fails, a source that can't be read: this job only
-                        reason = str(error) if isinstance(error, connectors.NotReady) else type(error).__name__
+                        reason = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
                         st.ran(name, job_name, now, ok=False)   # it waits for its next time; it is not tried again each minute
                         record(home, app=name, job=job_name, stage="decide", result="skipped", reason=reason)
                         happened.append((name, job_name, f"skipped: {reason}"))

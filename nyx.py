@@ -5,6 +5,7 @@
   nyx check [checkout]      is an application's .nyx usable? With no path: every application in ~/.config/nyx/apps
   nyx cases <checkout> [--runs n]   grade every job on its cases, with the engine a cycle would use
   nyx run --once            one cycle: every enabled job of every application, once
+  nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
   nyx status                the stop, the ledger, the applications and their jobs
   nyx inbox                 what waits for you, the most important first
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
@@ -52,7 +53,8 @@ SECRETS = {
 SOURCE_CONNECTORS = {"folder": "U", "github-issues": "U", "s3-json": "U", "web": "U"}   # folder: files in a folder on this computer
 OUTPUT_CONNECTORS = ("file",)                # Nyx's own connectors for effects. file: one line per effect, in a file on this computer
 LOCAL = ("folder", "file")                   # connectors that touch this computer's own files
-OWN = "./connectors/"                        # an application's own connector, inside its .nyx folder
+OWN = "./connectors/"
+OWN_READINGS = ("code", "tests")            # code: the main branch's commits. tests: the results of the commands in [tests], run by Nyx                        # an application's own connector, inside its .nyx folder
 # What a job makes is one of three kinds, and the guard treats each kind the same whatever the job is:
 INSIDE = ("item", "report", "draft")         # stays with Nyx and the people it answers to
 PROPOSALS = ("issue", "pull-request")        # waits for the authority, outside Nyx
@@ -88,18 +90,23 @@ TABLES = {   # sections that hold one table per name
 SECTIONS = set(REQUIRED) | set(OPTIONAL) | set(TABLES) | {"secrets"}
 
 
-def risks(job, config):
+def risks(job, config, depth=0):
     """What a job's reading brings: U for strangers' text, P for private data. Anything unknown counts as both."""
     found = set()
     reads = job.get("reads") if isinstance(job, dict) else None
     if not isinstance(reads, list):
         return {"U", "P"}
     for name in reads:
-        if name == "code":
+        if name in OWN_READINGS:
             if config.get("visibility") != "public":
                 found.add("P")
             continue
-        sources = config.get("sources")
+        jobs, sources = config.get("jobs"), config.get("sources")
+        if isinstance(jobs, dict) and isinstance(name, str) and name in jobs and not (isinstance(sources, dict) and name in sources):
+            if depth > len(jobs):   # jobs that read each other in a ring
+                return {"U", "P"}
+            found |= risks(jobs[name], config, depth + 1)   # what another job made carries what that job read
+            continue
         source = sources.get(name) if isinstance(sources, dict) and isinstance(name, str) else None
         if not isinstance(source, dict):
             return {"U", "P"}
@@ -168,8 +175,11 @@ def shape(config):
             # A local connector works only inside the folder Nyx keeps for this application, so no plug-in can point it elsewhere.
             if table["connector"] in LOCAL and (not re.fullmatch(r"[\w.-]+(/[\w.-]+)*", table["location"]) or ".." in table["location"].split("/")):
                 found.append(f"{section}.{name}.location must be a plain path inside the application's folder on the Nyx computer, such as inbox or out/posts.jsonl")
-    if "code" in sources:
-        found.append("sources.code: code is the application's own repository, and needs no source")
+    for name in sources:
+        if name in OWN_READINGS:
+            found.append(f"sources.{name}: this name is Nyx's own; a job reads it without a source")
+    if "serve" in config["build"] and "ready_url" not in config["build"]:
+        found.append("build.serve needs build.ready_url, the address that answers once the application is up")
     for name, table in outputs.items():
         if name in NEVER:
             found.append(f"outputs.{name}: no job may {name}")
@@ -190,14 +200,16 @@ def shape(config):
     for name, job in config["jobs"].items():
         where = f"jobs.{name}: "
         for source in job["reads"]:
-            if source != "code" and source not in sources:
-                found.append(f"{where}reads {source!r}, which is neither code nor a [sources.{source}]")
+            if source not in OWN_READINGS and source not in sources and (source not in config["jobs"] or source == name):
+                found.append(f"{where}reads {source!r}, which is neither code, tests, another job nor a [sources.{source}]")
         effects = [made for made in job["makes"] if made in outputs]
         for made in job["makes"]:
             if made not in INSIDE and made not in PROPOSALS and made not in effects:
                 found.append(f"{where}makes {made!r}, which is neither one of {', '.join(INSIDE + PROPOSALS)} nor an [outputs.{made}]")
         if not job["makes"]:
             found.append(f"{where}makes nothing")
+        if "pull-request" in job["makes"] and not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", name):
+            found.append(f"{where}a job that makes pull requests names their branches, so its name is lowercase letters, digits, dots and dashes")
         if job["mode"] not in MODES:
             found.append(f"{where}mode must be one of {', '.join(MODES)}")
         elif job["mode"] == "approve" and not effects:
@@ -262,12 +274,16 @@ def problems(app, need_checkout=True):
 
 def host_problems(host):
     """What is wrong with the owner's settings on this computer. An engine that isn't listed here can't be used."""
-    if not isinstance(host, dict) or set(host) - {"owner", "engines"} or not isinstance(host.get("engines", {}), dict):
-        return ["host.toml may hold only owner and [engines.<name>] tables"]
+    if not isinstance(host, dict) or set(host) - {"owner", "engines", "applications"} or not isinstance(host.get("engines", {}), dict):
+        return ["host.toml may hold only owner, [engines.<name>] and [applications.<name>] tables"]
+    # What the owner lets one application do on this computer. tests = "open": its test commands run here as they are.
+    grants = host.get("applications", {})
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests"} or grant.get("tests", "open") != "open" for grant in grants.values()):
+        return ['an [applications.<name>] table may hold only tests = "open"']
     # The owner's account. Their yes counts for an application only when its authority.people lists this account.
     found = [] if isinstance(host.get("owner"), str) and host["owner"] else ["owner must name the owner's account"]
     for name, engine in host.get("engines", {}).items():
-        found += fields_problems(f"engines.{name}.", engine, {"kind": str, "runs": str}, {"monthly_cap": int, "url": str, "model": str})
+        found += fields_problems(f"engines.{name}.", engine, {"kind": str, "runs": str}, {"monthly_cap": int, "url": str, "model": str, "command": list})
         if isinstance(engine, dict) and engine.get("runs") == "local" and isinstance(engine.get("url"), str):
             import engines   # here, not at the top: a model that answers from elsewhere does not run on this computer
             if not engines.is_local(engine["url"]):
@@ -312,6 +328,8 @@ def grade(home, args):
     host, results = home.host(), []
     for job in config["jobs"]:
         engine, chosen = run.choose(engines.available(host), job, config, host)
+        if "pull-request" in config["jobs"][job]["makes"]:   # a coding job changes a folder; cases grade what a model answers
+            engine, chosen = None, "a job that makes pull requests is not graded by cases"
         result = cases.run(config, files, job, engine, runs)
         results.append(result["result"])
         said = f"{result['passed']} of {result['of']}" + (f", {runs} runs each" if runs > 1 else "") + f", with {chosen}" if result["result"] != "skipped" else result["reason"] if engine or not result["of"] else chosen
@@ -407,6 +425,15 @@ def command(home, name, rest, run, service):
         return check(rest)
     if name == "cases" and rest:
         return grade(home, rest)
+    if name == "run" and len(rest) == 2 and not rest[0].startswith("-"):   # one job, now
+        import engines
+        happened = run.cycle(home, engines.available(home.host()), only=(rest[0], rest[1]))
+        for app, job, what in happened:
+            print(f"{app:<16} {job:<14} {what}")
+        if not any(job == rest[1] for app, job, what in happened):
+            print(f"nyx: {rest[0]} has no enabled job {rest[1]!r}, or the application is skipped")
+            return 4
+        return 0
     if name == "run" and rest in ([], ["--once"]):
         import engines, time
         import state

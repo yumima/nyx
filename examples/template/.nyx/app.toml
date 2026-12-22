@@ -25,7 +25,9 @@ reviewers = []                         # accounts that review and merge pull req
 # feedback_read = "a key that can only read the feedback"
 
 [build]
-prepare = []
+prepare = []                           # commands run before the tests, each time
+# serve = "…"                          # how to start the application for its tests; Nyx stops what it started
+# ready_url = "https://localhost:8443/health"   # answers once it is up; one that already answers is used as it is
 blocked_hosts = []                     # the application's live hosts, so tests can never reach them
 
 [tests]
@@ -73,7 +75,8 @@ owner_topics = ""                      # besides money, accounts, security and c
 [jobs.tests]
 enabled = true
 purpose = "find what broke"
-reads = ["code"]
+reads = ["tests"]                      # the results of the commands in [tests] for this schedule, run by Nyx.
+                                       # A job also reads "code" (what changed), a [sources.<name>], or another job's items by its name
 makes = ["item", "report"]
 mode = "shadow"
 schedule = "nightly"

@@ -181,6 +181,8 @@ An engine is whatever does the model work for a stage. The owner chooses engines
 
 **What may leave the computer** is the application's choice, in `.nyx/`: its code, and separately its business data, which is everything a source brings. The default for both is no. The guard enforces it before an engine is started:
 
+- A coding engine is a program named in `host.toml` that changes the files of one folder. Nyx gives it a copy of the main branch on a branch of its own, reads what it changed with git, runs the application's tests on the change, and takes the result to the guard as a proposed pull request. Each run counts against the day's limit when it starts.
+- A job reads `code`, `tests`, a source, or what another job made, by that job's name; what it makes from those keeps their marks.
 - A model engine is anything that answers the chat completions request: `host.toml` gives its address and its model. One that says it runs here must have an address on this computer.
 - The owner lists each engine in `host.toml` with where it runs. An engine that isn't listed can't be used, and one that doesn't say where it runs counts as outside.
 - Where an engine runs means where its model runs. A coding agent on this computer that sends the code to a paid model runs outside.
@@ -436,7 +438,7 @@ Such an application often lives in several repositories: the web site, each mobi
 
 **Tests, issues and fixes**
 
-- Web tests run sealed on the Nyx computer, with whatever they need (a database, a browser) installed by the application's `prepare` commands and started inside the seal. A test that needs the live network doesn't run there. Mobile tests run in the application's own CI, which has the machines for it, and Nyx reads the results.
+- Tests run on the Nyx computer, by the commands the application lists for each schedule, after its `prepare` commands; Nyx starts the application with `serve` unless it already answers at `ready_url`, and stops only what it started. The owner allows this per application in `host.toml`; without that the job is skipped. A command that ran out of time didn't finish, and is reported as neither passed nor failed. A proposed change is tested in its own folder, never against an application running from other code.
 - A failure becomes an item, then an issue. A failure already filed is recognised by its test and its message, and adds a line to that issue instead of a new one. A test that fails only sometimes is filed once, as flaky.
 - A confirmed issue goes to the coder, which answers with a pull request and the tests that show the fix.
 
