@@ -189,6 +189,15 @@ class Commands(Fixture):
         self.assertEqual(self.yes(item)["result"], "done"); self.assertEqual((record("post")["right"], record("post")["open"]), (1, 0))   # a person's yes was their word on it
         service.judge(self.home, item["id"], "wrong", "it went out, and was a mistake", "the-owner"); self.assertEqual((record("post")["right"], record("post")["wrong"]), (0, 1))
         self.assertTrue(any("post: 1 wrong" in line for line in service.report_lines(self.home)))
+    def test_a_jobs_record_is_also_read_for_its_present_instructions_alone(self):
+        self.waiting()
+        note = next(one for one in service.recent(self.home) if one["job"] == "notes")
+        service.judge(self.home, note["id"], "wrong", "", "the-owner")
+        box = lambda: service.detail(self.home, "example", "job/notes")
+        self.assertEqual((box()["record"]["wrong"], box()["present"]["wrong"]), (1, 1))
+        (self.app / ".nyx" / "jobs" / "notes.md").write_text("what to do, said better\n"); self.commit("new instructions")
+        self.assertEqual((box()["record"]["wrong"], box()["present"]), (1, {}))                                 # the whole record stands; on the new instructions nothing is judged yet
+        self.assertIn("nothing judged yet", service.said(box()["present"]))
     def test_a_job_whose_record_turns_bad_is_put_in_shadow_and_only_the_owner_lifts_it(self):
         def many(app, job, brief, inputs): return [{"kind": "item", "content": {"text": f"finding {n}"}} for n in range(5)] if job == "notes" else []
         run.cycle(self.home, {"plain": many})

@@ -161,7 +161,7 @@ def detail(home, app, node):
         return None
     application = run.applications(home)[app]
     config, st = application.config, home.state()
-    items, verdicts = st.items(app=app), st.verdicts()
+    items, verdicts, told = st.items(app=app), st.verdicts(), st.told()
     st.db.close()
     judged = lambda item: item | ({"verdict": dict(zip(("verdict", "who", "why"), verdicts[item["id"]]))} if item["id"] in verdicts else {})
     newest = lambda chosen: [shown(judged(item)) for item in sorted(chosen, key=lambda item: (item["id"] not in verdicts, -item["changed"]))[:25]]   # what a person judged comes first
@@ -170,6 +170,7 @@ def detail(home, app, node):
         words = application.files.get(f"jobs/{job}.md", b"").decode("utf-8", "replace")
         return found | {"app": app, "purpose": values["purpose"], "reads": values["reads"], "makes": values["makes"], "instructions": words,
                         "record": tally([item for item in items if item["job"] == job], verdicts).get((app, job), {}),
+                        "present": tally([item for item in items if item["job"] == job and told.get(item["id"]) == run.instructed(application, job)], verdicts).get((app, job), {}),   # what it made as it is told now; anything older, or made before this was noted, is left out
                         "lines": [line for line in log(home, limit=None) if line.get("app") == app and line.get("job") == job][-15:],
                         "items": newest(item for item in items if item["job"] == job)}
     near = sorted({(a if b == node else b).removeprefix("job/") for a, b in one["edges"] if node in (a, b)})

@@ -36,6 +36,7 @@ create table if not exists same (app text, job text, key text, item text not nul
 create table if not exists started (app text not null, what text not null, at real not null);
 create table if not exists verdicts (id text primary key, verdict text not null check (verdict in ('right', 'wrong')), who text not null, why text not null, at real not null);
 create table if not exists runs (app text not null, job text not null, at real not null, ok integer not null, took real);
+create table if not exists told (id text primary key, brief text not null);
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 """
 
@@ -286,6 +287,14 @@ class State:
         now = self.demoted(app).get(job)
         if now is None or RANK.index(mode) < RANK.index(now):
             self.db.execute("insert or replace into demotions values (?, ?, ?, ?, ?)", (app, job, mode, reason, time.time()))
+
+    def tell(self, id, brief):
+        """Note which instructions an item was made on: the mark of what its job was told, the first time the item was made."""
+        self.db.execute("insert or ignore into told values (?, ?)", (id, brief))
+
+    def told(self):
+        """id -> the mark of the instructions it was made on, for every item that has one."""
+        return dict(self.db.execute("select id, brief from told"))
 
     def judge(self, id, verdict, who, why):
         """What a person of the authority said of one item a job made. Their latest word is the one that stands."""
