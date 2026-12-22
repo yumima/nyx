@@ -603,6 +603,38 @@ def changed(application, st, job_name, one):
                 git(application.path, "show", "--no-color", "--no-ext-diff", "--patch", "--format=", one["commit"], "--", ".", ":(exclude).nyx"))
 
 
+LAST, JUDGED, WRONG = 10, 5, 0.8   # of the last ten things of a job that people judged: with five or more judged and four in five of them wrong, it goes to shadow
+
+
+def outcome(item, verdicts):
+    """What became of one thing a job made: right, wrong, refused, open or unjudged; None for a report no one judged.
+    A person's verdict counts first. Without one, only what a person already decided counts: a pull request that was
+    merged and an effect a person approved were right; what a person rejected or took back was wrong."""
+    status, kind = item["status"], item["kind"]
+    if item["id"] in verdicts:
+        return verdicts[item["id"]][0]
+    if status in (REJECTED, UNDONE):
+        return "wrong"
+    if status == REFUSED:
+        return "refused"
+    if status == DONE and kind not in nyx.INSIDE and kind != "issue":   # merged by the authority, or carried out after a person's yes
+        return "right"
+    if status in (WAITING, HELD, DRAFT, UNKNOWN):
+        return "open"
+    return None if kind == "report" else "unjudged"   # a report says what ran; there is nothing in it to be right about unless a person says so
+
+
+def turned_bad(st, app, job):
+    """Why a job's record says it should do nothing on its own any more, or None. Counted from people's word only, and
+    only from verdicts given and things made since its demotion was last lifted, so the owner's restore is a fresh start."""
+    verdicts, since = st.verdicts(), st.restored(app, job)
+    judged = sorted((verdicts[item["id"]][3] if item["id"] in verdicts else item["made"], outcome(item, verdicts))   # a verdict by when it was given, anything else by when the thing was made
+                    for item in st.items(app=app) if item["job"] == job and outcome(item, verdicts) in ("right", "wrong"))
+    last = [word for at, word in judged if at > since][-LAST:]
+    wrong = last.count("wrong")
+    return f"its record: {wrong} of the last {len(last)} things people judged were wrong" if len(last) >= JUDGED and wrong >= WRONG * len(last) else None
+
+
 def born(pid):
     """When a process started, as this computer counts it; None when there is no such process. A process number is used
     again after a restart, the two together are not."""
@@ -651,7 +683,13 @@ def cycle(home, engines=None, now=None, due_only=False, only=None):
                 for job_name, job in config["jobs"].items():
                     if only and (name, job_name) != only:
                         continue
-                    if not job["enabled"] or due_only and not due(job["schedule"], st.last_ran(name, job_name)[0], now, st.last_ran(name, job_name)[1]):
+                    if not job["enabled"]:
+                        continue
+                    bad = turned_bad(st, name, job_name)   # looked at every cycle, due or not: a record that turned bad takes its freedom at once
+                    if bad and st.demoted(name).get(job_name) != "shadow":   # it keeps running and being measured, and does nothing; only the owner lifts it
+                        st.demote(name, job_name, "shadow", bad)
+                        record(home, app=name, job=job_name, stage="demote", result="shadow", reason=bad, by="nyx")
+                    if due_only and not due(job["schedule"], st.last_ran(name, job_name)[0], now, st.last_ran(name, job_name)[1]):
                         continue
                     try:
                         with noted(home, name, job_name):

@@ -283,8 +283,8 @@ class State:
         self.db.execute("insert or replace into verdicts values (?, ?, ?, ?, ?)", (id, verdict, who, why, time.time()))
 
     def verdicts(self):
-        """id -> (verdict, who, why) for every item a person judged."""
-        return {row[0]: row[1:] for row in self.db.execute("select id, verdict, who, why from verdicts")}
+        """id -> (verdict, who, why, when) for every item a person judged."""
+        return {row[0]: row[1:] for row in self.db.execute("select id, verdict, who, why, at from verdicts")}
 
     def demoted(self, app):
         """What the guard's situation needs: job -> the strictest mode this computer recorded."""
@@ -293,3 +293,9 @@ class State:
     def restore(self, app, job):
         """Lift a demotion. Only the owner's command calls this; no job can."""
         self.db.execute("delete from demotions where app = ? and job = ?", (app, job))
+        self.db.execute("insert or replace into said values (?, ?)", (f"restored/{app}/{job}", repr(time.time())))   # its record counts from here
+
+    def restored(self, app, job):
+        """When a job's demotion was last lifted; 0 when it never was."""
+        row = self.db.execute("select what from said where about = ?", (f"restored/{app}/{job}",)).fetchone()
+        return float(row[0]) if row else 0.0
