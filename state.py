@@ -35,7 +35,7 @@ create table if not exists same (app text, job text, key text, item text not nul
     primary key (app, job, key, item));
 create table if not exists started (app text not null, what text not null, at real not null);
 create table if not exists verdicts (id text primary key, verdict text not null check (verdict in ('right', 'wrong')), who text not null, why text not null, at real not null);
-create table if not exists runs (app text not null, job text not null, at real not null, ok integer not null);
+create table if not exists runs (app text not null, job text not null, at real not null, ok integer not null, took real);
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 """
 
@@ -240,14 +240,14 @@ class State:
     def starts_since(self, app, what, since):
         return self.db.execute("select count(*) from started where app = ? and what = ? and at >= ?", (app, what, since)).fetchone()[0]
 
-    def run_ended(self, app, job, ok):
-        """Note how one run of a job ended, when it had something to do. The last fifty of each job are kept."""
-        self.db.execute("insert into runs values (?, ?, ?, ?)", (app, job, time.time(), int(ok)))
+    def run_ended(self, app, job, ok, took=None):
+        """Note how one run of a job ended and how long it took, when it had something to do. The last fifty of each job are kept."""
+        self.db.execute("insert into runs values (?, ?, ?, ?, ?)", (app, job, time.time(), int(ok), took))
         self.db.execute("delete from runs where app = ? and job = ? and rowid not in (select rowid from runs where app = ? and job = ? order by rowid desc limit 50)", (app, job, app, job))
 
     def last_runs(self, app, job, most=12):
-        """How a job's last runs ended, oldest first: True where it did its work."""
-        return [bool(row[0]) for row in self.db.execute("select ok from runs where app = ? and job = ? order by rowid desc limit ?", (app, job, most))][::-1]
+        """A job's last runs, oldest first: when each ended, whether it did its work, and the seconds it took (None when that isn't known)."""
+        return [{"at": at, "ok": bool(ok), "took": took} for at, ok, took in self.db.execute("select at, ok, took from runs where app = ? and job = ? order by rowid desc limit ?", (app, job, most))][::-1]
 
     def unseen(self, app, job, inputs):
         """Of these input ids, the ones this job was not yet given."""
