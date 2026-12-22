@@ -20,9 +20,10 @@ import service
 import state
 
 STYLE = """
-:root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 15%, transparent); --soft: color-mix(in srgb, currentColor 60%, transparent); }
+:root { color-scheme: light dark; --tint: #007aff; --band: #f5f5f7; --card: #fff; --pill: #e9e9ee; --wire: #b9b9c0; --line: color-mix(in srgb, currentColor 15%, transparent); --soft: color-mix(in srgb, currentColor 60%, transparent); }
+@media (prefers-color-scheme: dark) { :root { --tint: #0a84ff; --band: #101012; --card: #1c1c1e; --pill: #2c2c2e; --wire: #5a5a60; } }
 * { box-sizing: border-box; }
-body { margin: 0; font: 15px/1.5 system-ui, sans-serif; }
+body { margin: 0; font: 15px/1.5 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
 header { display: flex; gap: 1rem; align-items: center; padding: .75rem 1.25rem; border-bottom: 1px solid var(--line); }
 header b { font-size: 1.05rem; } header span { color: var(--soft); } header form { margin-left: auto; }
 .stopped { color: #b3261e; font-weight: 600; }
@@ -40,6 +41,17 @@ table { border-collapse: collapse; width: 100%; font-size: .9rem; } td { padding
 form { display: inline; } button { font: inherit; padding: .45rem 1rem; border-radius: .5rem; border: 1px solid var(--line); background: none; color: inherit; cursor: pointer; }
 button.small { padding: .1rem .6rem; font-size: .8rem; margin-top: .2rem; } button.yes { background: #1a6b3c; border-color: #1a6b3c; color: #fff; } button.halt { border-color: #b3261e; color: #b3261e; }
 .said { padding: .6rem 1rem; border-radius: .5rem; background: var(--line); margin-bottom: 1rem; }
+.flows { display: flex; gap: 2.5rem; padding: 1rem 1.25rem 1.25rem; border-bottom: 1px solid var(--line); overflow-x: auto; align-items: flex-start; background: var(--band); }
+.flow { flex: none; } .flow.off { max-width: 15rem; } .flow h3 { margin: 0 0 .25rem; font-size: .8rem; font-weight: 600; color: var(--soft); } .flow p { margin: .2rem 0; font-size: .85rem; } .flow svg { display: block; }
+.card { fill: var(--card); stroke: var(--line); stroke-width: 1; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .08)) drop-shadow(0 4px 12px rgb(0 0 0 / .06)); }
+.card.reading, .card.target { fill: var(--pill); filter: none; stroke: none; }
+.edge { fill: none; stroke: var(--wire); stroke-width: 1.5; stroke-linecap: round; } .edge.live { stroke: var(--tint); stroke-width: 2; } .tip { fill: var(--wire); } .tip-live { fill: var(--tint); }
+.in { padding: .55rem .8rem; font-size: .8rem; line-height: 1.3; height: 100%; overflow: hidden; color: CanvasText; } .in b { font-size: .92rem; font-weight: 600; margin-right: .4rem; } .in small, .when { color: var(--soft); }
+.in p { margin: .3rem 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in form { float: right; }
+.in.reading, .in.target { display: flex; flex-direction: column; justify-content: center; padding: 0 1rem; } .in.reading b, .in.target b { font-size: .82rem; } .in.reading small, .in.target small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .72rem; }
+.dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .4rem; background: #8e8e93; } .dot.fine { background: #34c759; } .dot.wrong { background: #ff3b30; }
+.tags { display: flex; gap: .3rem; align-items: center; } .tag { padding: .05rem .5rem; border-radius: 1rem; background: var(--pill); font-size: .72rem; } .tag.open { background: #ff9f0a; color: #fff; } .when { margin-left: auto; font-size: .72rem; }
+button.run { padding: .1rem .7rem; font-size: .75rem; font-weight: 600; border: 0; border-radius: 1rem; background: color-mix(in srgb, var(--tint) 14%, transparent); color: var(--tint); }
 @media (max-width: 720px) { main { grid-template-columns: 1fr; } nav { border-right: 0; border-bottom: 1px solid var(--line); } }
 """
 
@@ -51,8 +63,10 @@ def button(action, token, label, css="", **fields):
     return f'<form method="post" action="/{action}">{hidden}<button class="{css}">{e(label)}</button></form>'
 
 
-def moment(at):
-    return time.strftime("%b %d %H:%M", time.localtime(at)) if at else ""
+def moment(at, short=False):
+    """A time as the page shows it; in short, only the hour when it was today."""
+    today = short and at and time.localtime(at)[:3] == time.localtime()[:3]
+    return time.strftime("%H:%M" if today else "%b %d" if short else "%b %d %H:%M", time.localtime(at)) if at else ""
 
 
 def fields(content):
@@ -68,6 +82,83 @@ def changed(text):
     return '<pre class="change">' + "".join(f'<span class="{kind(line)}">{e(line)}</span>\n' for line in text.splitlines()) + "</pre>"
 
 
+WIDE, HIGH, PILL, LOW, ACROSS, DOWN, LANE, EDGE = 240, 92, 208, 44, 76, 18, 14, 14   # a job's card, a smaller pill, the room between, a passing line's lane
+
+
+def drawn(one, token):
+    """One application's jobs as a picture: what they read on the left, what they make on the right, each job a card
+    with its state. Laid out in columns; a line that passes a column gets a lane of its own there, so no line runs
+    under a card. Drawn as SVG with no script; a card holds plain text and one button."""
+    if "problem" in one:
+        return f'<section class="flow off"><h3>{e(one["app"])}</h3><p><span class="dot wrong"></span>skipped</p><p class="meta">{e(one["problem"])}</p></section>'
+    if not one["nodes"]:
+        return f'<section class="flow off"><h3>{e(one["app"])}</h3><p class="meta">No job is enabled.</p></section>'
+    nodes = {node["id"]: node for node in one["nodes"]}
+    columns, chains = {}, []
+    for node in one["nodes"]:
+        columns.setdefault(node["column"], []).append(node["id"])
+    for number, (a, b) in enumerate(one["edges"]):   # a line across several columns passes each one in between through a lane
+        between = [f"lane/{number}/{column}" for column in range(nodes[a]["column"] + 1, nodes[b]["column"])]
+        for lane in between:
+            columns.setdefault(int(lane.rsplit("/", 1)[1]), []).append(lane)
+        chains.append([a, *between, b])
+    before, after = {}, {}
+    for chain in chains:
+        for a, b in zip(chain, chain[1:]):
+            after.setdefault(a, []).append(b); before.setdefault(b, []).append(a)
+    def settle(order, others, toward):   # each slot moves toward the middle of what it is joined to, so fewer lines cross
+        rank = {slot: place for place, slot in enumerate(others)}
+        middle = lambda slot: (lambda joined: sum(joined) / len(joined) if joined else len(others) / 2)([rank[other] for other in toward.get(slot, []) if other in rank])
+        return sorted(order, key=lambda slot: (middle(slot), order.index(slot)))
+    across = sorted(columns)
+    for sweep in range(3):
+        for here, there in zip(across[1:], across):
+            columns[here] = settle(columns[here], columns[there], before)
+        for here, there in zip(reversed(across[:-1]), reversed(across[1:])):
+            columns[here] = settle(columns[here], columns[there], after)
+    tall = lambda slot: LANE if slot.startswith("lane/") else HIGH if nodes[slot]["kind"] == "job" else LOW
+    height = max(sum(tall(slot) + DOWN for slot in column) for column in columns.values()) + DOWN + 2 * EDGE
+    place = {}
+    for column, slots in columns.items():
+        y = (height - sum(tall(slot) + DOWN for slot in slots) + DOWN) / 2
+        for slot in slots:
+            left = EDGE + column * (WIDE + ACROSS)
+            wide = WIDE if slot.startswith("lane/") or nodes[slot]["kind"] == "job" else PILL
+            place[slot] = (left + (WIDE - PILL if slot in nodes and nodes[slot]["kind"] == "reading" else 0), y, wide, tall(slot))
+            y += tall(slot) + DOWN
+    width = len(across) * (WIDE + ACROSS) - ACROSS + 2 * EDGE
+    def line(chain):
+        x, y, w, h = place[chain[0]]
+        at = (x + w, y + h / 2)
+        path = f"M{at[0]:.0f},{at[1]:.0f}"
+        for slot in chain[1:]:
+            x, y, w, h = place[slot]
+            to = (x - (0 if slot.startswith("lane/") else 4), y + h / 2)
+            bend = (to[0] - at[0]) / 2
+            path += f" C{at[0] + bend:.0f},{at[1]:.0f} {to[0] - bend:.0f},{to[1]:.0f} {to[0]:.0f},{to[1]:.0f}"
+            if slot.startswith("lane/"):
+                path += f" L{x + w:.0f},{to[1]:.0f}"
+            at = (x + w, y + h / 2)
+        live = nodes[chain[0]]["kind"] == "job" and nodes[chain[-1]]["kind"] == "job"
+        return f'<path class="edge{" live" if live else ""}" marker-end="url(#tip{"-live" if live else ""})" d="{path}"/>'
+    def card(node):
+        x, y, w, h = place[node["id"]]
+        if node["kind"] != "job":
+            inside = f'<b>{e(node["name"])}</b><small>{e(node["note"])}</small>'
+        else:
+            state, word = (("wrong", node["problem"] or "failed") if node["problem"] or not node["ok"] else ("idle", "not yet run") if not node["ran"] else ("fine", node["last"] or "ran"))
+            waiting = f'<span class="tag open">{node["open"]} open</span>' if node["open"] else ""
+            inside = (f'{button("run", token, "Run", "run", app=one["app"], job=node["name"])}<b>{e(node["name"])}</b><small>{e(node["mode"])} · {e(node["schedule"]).replace("_", " ")}</small>'
+                      f'<p><span class="dot {state}"></span>{e(word[:60])}</p>'
+                      f'<p class="tags"><span class="tag">{e(node["engine"] or "no engine")}</span>{waiting}'
+                      f'<span class="when">{e(moment(node["ran"], short=True))}</span></p>')
+        return (f'<rect class="card {node["kind"]}" x="{x:.0f}" y="{y:.0f}" width="{w}" height="{h}" rx="{14 if node["kind"] == "job" else h / 2:.0f}"/>'
+                f'<foreignObject x="{x:.0f}" y="{y:.0f}" width="{w}" height="{h}"><div class="in {node["kind"]}">{inside}</div></foreignObject>')
+    tip = lambda name: f'<marker id="{name}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path class="{name}" d="M1,1 L9,5 L1,9 z"/></marker>'
+    return (f'<section class="flow"><h3>{e(one["app"])}</h3><svg viewBox="0 0 {width} {height:.0f}" width="{width}" height="{height:.0f}" role="img" aria-label="the jobs of {e(one["app"])}">'
+            f'<defs>{tip("tip")}{tip("tip-live")}</defs>{"".join(line(chain) for chain in chains)}{"".join(card(node) for node in one["nodes"])}</svg></section>')
+
+
 def page(home, token, chosen="", said=""):
     now, inbox, drafts = service.status(home), service.inbox(home), service.drafts(home)
     waiting, held = [one for one in inbox if one["status"] != "held"], [one for one in inbox if one["status"] == "held"]
@@ -76,14 +167,8 @@ def page(home, token, chosen="", said=""):
         text = service.title(one)
         return (f'<a class="{"on" if item and one["id"] == item["id"] else ""}" href="/?item={e(one["id"])}">{e(text[:70]) or e(one["kind"])}'
                 f'<br><small>{e(one["status"])} · {e(one["app"])} · {e(one["job"])} · {e(one["kind"])}</small></a>')
-    def job(one):
-        return (f'<div class="job"><b>{e(one["app"])} · {e(one["job"])}</b> <small>{e(one["mode"])} · {e(one["schedule"])}</small>'
-                f'{button("run", token, "Run now", "small", app=one["app"], job=one["job"])}<br>'
-                f'<small>{e(moment(one["ran"]) or "not yet run")}{"" if one["ok"] else " · failed"} · {e(one["last"]) or "nothing recorded"}</small></div>')
     def group(name, items, empty=""):
         return f"<h3>{e(name)}</h3>" + "".join(link(one) for one in items) if items else f"<h3>{e(empty)}</h3>" if empty else ""
-    unusable = "".join(f'<div class="job"><b>{e(name)}</b> <small class="stopped">skipped</small><br><small>{e(one["problems"][0] if one["problems"] else "its settings are not usable")}</small></div>'
-                       for name, one in now["applications"].items() if not one["usable"])
     engines_shown = "".join(f'<div class="job"><b>{e(one["name"])}</b> <small>{e(one["kind"])} · {e(one["runs"])} · {"ready" if one["ready"] else "<span class=stopped>can not be started</span>"}</small></div>'
                             for one in service.engines_set(home))
     standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else "<span>running</span>"
@@ -100,16 +185,17 @@ def page(home, token, chosen="", said=""):
         if item["status"] in (*service.OPEN, "draft"):
             acts += " " + button("demote", token, f"Put {item['job']} in shadow", app=item["app"], job=item["job"])
         change = service.change(home, item)
+        where = f'<p><a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a></p>' if str(item["ref"] or "").startswith("https://") else ""
         seen = f" · found {item['times']} time(s){', and no longer' if item['over'] else ''}" if "times" in item else ""
         body = (f'<h2>{e(service.title(item)[:120] or item["kind"])}</h2><p class="meta">{e(item["kind"])} · {e(item["app"])} · {e(item["job"])} · <b>{e(item["status"])}</b> · {e(moment(item["made"]))}'
-                f'{seen}</p><p>{e(item["reason"])}</p>'
+                f'{seen}</p><p>{e(item["reason"])}</p>{where}'
                 f'{fields(item["content"])}{"<h3>The change</h3>" + changed(change) if change else ""}<p>{acts}</p>'
                 f'<p class="meta">fingerprint {e(item["fingerprint"][:16])} · a yes is for this content only</p><h3>How Nyx got here</h3><table>{lines}</table>')
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nyx</title>'
             '<link rel="stylesheet" href="/style.css">'
             f'<header><b>Nyx</b>{standing}{ledger}<span>{len(waiting)} for your yes · {len(held)} held</span>{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>'
+            f'<div class="flows">{"".join(drawn(one, token) for one in sorted(service.graph(home), key=lambda one: "problem" in one)) or "<p class=meta>No application is set up yet.</p>"}</div>'
             f'<main><nav>{group("Waits for your yes", waiting, "Nothing waits for your yes")}{group("Held", held)}{group("Drafts: nothing happens with these", drafts)}'
-            f'<h3>Jobs</h3>{"".join(job(one) for one in service.jobs(home)) or "<p class=meta>No application is usable yet.</p>"}{unusable}'
             f'{group("Lately", service.recent(home))}<h3>Engines</h3>{engines_shown or "<p class=meta>None is set up in host.toml.</p>"}</nav>'
             f'<article>{f"<div class=said>{e(said)}</div>" if said else ""}{body}</article></main></html>')
 

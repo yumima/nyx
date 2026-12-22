@@ -24,6 +24,7 @@ import time
 import tomllib
 
 import cases
+import codehost
 import connectors
 import engines as engines_module
 from engines import Failed as engines_failed
@@ -33,7 +34,6 @@ import nyx
 import state
 
 WAITING, HELD, DONE, DRAFT, REFUSED, REJECTED, UNDONE, UNKNOWN = "waiting", "held", "done", "draft", "refused", "rejected", "undone", "unknown"
-NO_CODE_HOST = "nothing can open it at the code host yet: its connector is not built"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -183,6 +183,15 @@ def carry(home, st, application, item):
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=DONE, reason="its change is in the main branch")
             drop_branch(application, branch)
             return DONE, "its change is in the main branch"
+        if item["ref"]:   # open at the code host: what became of it there is the authority's doing, and Nyx only reads it
+            there = codehost.standing(home, application, item)
+            if there in ("merged", "closed"):
+                status, reason = (DONE, "merged at the code host") if there == "merged" else (REJECTED, "closed at the code host without a merge")
+                st.set_item(id, status, reason, item["ref"])
+                record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason, ref=item["ref"])
+                drop_branch(application, branch)
+                return status, reason
+            return item["status"], item["reason"]
         day = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
         # Open means proposed before this one and not yet closed: what was rejected or refused is not open, and a later
         # proposal never stands in the way of an earlier one.
@@ -195,9 +204,37 @@ def carry(home, st, application, item):
     if st.news(f"guard/{id}", f"{decision.allowed}/{status}/{reason}/{state.digest(item['content'])}"):   # an item held for the same reason is recorded once
         record(home, app=app, job=job, stage="guard", item=id, kind=kind, result="allowed" if decision.allowed else status, reason=reason)
     output = config.get("outputs", {}).get(kind)
-    if decision.allowed and kind in nyx.PROPOSALS:
-        status = HELD
-        reason = (f"the change is on branch {item['content']['branch']} of the checkout{' (for the authority: ' + decision.reason + ')' if decision.to_authority else ''}; " if kind == "pull-request" else "") + NO_CODE_HOST
+    if decision.allowed and kind == "pull-request":
+        status, note = HELD, f" ({decision.reason})" if decision.to_authority else ""
+        why = codehost.not_ready(home, application, home.host())
+        if not why:
+            try:
+                ref = st.once(id, app, job, kind, lambda: codehost.open(home, application, item, home.host()), lambda id: codehost.find(home, application, item))["ref"]
+                reason = f"open for the authority at {ref}{note}: review and merge are theirs"
+                record(home, app=app, job=job, stage="act", item=id, kind=kind, result="opened", ref=ref)
+            except codehost.NotReady as error:   # certain: nothing was opened
+                st.not_started(id)
+                why = str(error)
+            except Exception as error:   # started, and it can't be told whether it is there
+                status, reason = UNKNOWN, f"it can't be told whether it was opened: {type(error).__name__}"
+        if why:
+            reason = f"the change is on branch {item['content']['branch']} of the checkout{note}; {why}"
+        if status == UNKNOWN or why and st.news(f"act/{id}", why):   # what stood in the way is said once, and again when it changes
+            record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason)
+    elif decision.allowed and kind in nyx.PROPOSALS:   # an issue: opened for the authority, and then it is theirs
+        status, reason = HELD, codehost.not_ready(home, application, home.host())
+        if not reason:
+            try:
+                ref = st.once(id, app, job, kind, lambda: codehost.open_issue(home, application, item), lambda id: codehost.find(home, application, item))["ref"]
+                status, reason = DONE, f"opened for the authority at {ref}"
+                record(home, app=app, job=job, stage="act", item=id, kind=kind, result="opened", ref=ref)
+            except codehost.NotReady as error:
+                st.not_started(id)
+                reason = str(error)
+            except Exception as error:
+                status, reason = UNKNOWN, f"it can't be told whether it was opened: {type(error).__name__}"
+        if status == UNKNOWN or status == HELD and st.news(f"act/{id}", reason):
+            record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason)
     elif decision.allowed and output and connectors.not_ready(where, output):   # certain: nothing was started
         status, reason = HELD, f"nothing can carry this out yet: {connectors.not_ready(where, output)}"
     elif decision.allowed and output:
@@ -495,7 +532,8 @@ def cycle(home, engines=None, now=None, due_only=False, only=None):
                 if standing:   # nothing is read, and no engine is started, while a stop is on or the settings are not usable
                     happened.append((name, "", "skipped: stopped" if config is not None else f"skipped: {standing}"))
                     continue
-                for item in st.items(HELD, app=name) + [one for one in st.items(WAITING, app=name) if one["kind"] == "pull-request"]:
+                for item in st.items(HELD, app=name) + [one for one in st.items(WAITING, app=name) if one["kind"] == "pull-request"] \
+                        + [one for one in st.items(UNKNOWN, app=name) if one["kind"] in nyx.PROPOSALS]:   # the code host is asked again whether it is there
                     carry(home, st, application, item)   # whatever was in the way may be gone, and a proposal may have been merged
                 for job_name, job in config["jobs"].items():
                     if only and (name, job_name) != only:
@@ -528,7 +566,7 @@ def propose(home, st, application, job_name, proposal, source=""):
     marks = nyx.risks(job, config) | (set(parent["marks"]) if parent else set("UP") if "from" in proposal else set())
     # The fields a job names in `same` tell one thing from another. The same thing found again is the item it already has,
     # seen once more, however the words around it differ this time.
-    key = same(job, content) if kind == "item" else None
+    key = same(job, content, kind) if kind in ("item", "issue") else None   # an item in Nyx's record, an issue at the code host: one of each for one thing
     if key:
         standing = st.standing(app, job_name, key)
         if standing:
@@ -551,8 +589,8 @@ def named(st, one):
     return next((made[name] for name in ("title", "summary", "text") if isinstance(made.get(name), str) and made[name].strip()), one["id"]).splitlines()[0]
 
 
-def same(job, content):
+def same(job, content, kind="item"):
     """What tells this item from another, from the fields the job names; None when the job names none or one is missing."""
     values = [content.get(field) for field in job.get("same", [])]
     values = [" ".join(str(value).split()) if isinstance(value, (str, int)) and not isinstance(value, bool) else "" for value in values]
-    return state.digest(values) if values and all(values) else None   # spacing aside, a name is taken as written: a sign or a capital can be the whole difference
+    return state.digest(values if kind == "item" else [kind, *values]) if values and all(values) else None   # spacing aside, a name is taken as written: a sign or a capital can be the whole difference

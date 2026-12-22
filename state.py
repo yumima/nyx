@@ -191,6 +191,10 @@ class State:
                               (app, job, start.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%")).fetchone()
         return row[0] if row else None
 
+    def not_started(self, id):
+        """Take back the note that an action was started, when it is certain that nothing happened."""
+        self.db.execute("delete from actions where id = ? and status = 'intended'", (id,))
+
     def standing(self, app, job, key):
         """The item that stands for this thing now, if it was found before and is not over: (item id, times seen)."""
         return self.db.execute("select item, times from same where app = ? and job = ? and key = ? and over is null", (app, job, key)).fetchone()

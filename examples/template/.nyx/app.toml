@@ -24,6 +24,11 @@ reviewers = []                         # accounts that review and merge pull req
 [secrets]                              # names only: the values are stored encrypted on the Nyx computer
 # feedback_read = "a key that can only read the feedback"
 
+# [code_host]                           # where Nyx opens the pull requests it proposes; without it they stay local branches
+# connector = "github"                   # or "git": a plain remote, where the proposal is a branch the authority pulls
+# secret = "code_host"                   # a key listed in [secrets]: it can push branches and open issues and pull requests,
+                                         # nothing more. Without it, Nyx signs in as the Nyx computer's own account
+
 [build]
 prepare = []                           # commands run before the tests, each time
 # serve = "…"                          # how to start the application for its tests; Nyx stops what it started

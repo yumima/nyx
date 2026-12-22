@@ -1,0 +1,184 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""The code host: Nyx pushes its own branch and opens one pull request, only where a review is required, and never merges."""
+import http.server, json, pathlib, subprocess, sys, threading, unittest
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+import codehost, nyx, run, service
+import test_flow
+from test_flow import analyst, coder
+
+
+class Host:
+    """A code host in miniature: it answers the few requests Nyx makes, and keeps what was asked."""
+    def __init__(self):
+        self.asked, self.pulls, self.review, self.broken, self.bypass, self.refuse = [], [], True, False, "never", 0
+        host = self
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args): pass
+            def answer(self, status, body):
+                data = json.dumps(body).encode(); self.send_response(status); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+            def handle_one(self, method):
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"null")
+                host.asked.append((method, self.path, body, self.headers.get("Authorization")))
+                if host.broken and method == "POST": return self.answer(500, {"message": "down"})
+                if "/rules/branches/" in self.path: return self.answer(200, [{"type": "pull_request", "ruleset_id": 7, "parameters": {"required_approving_review_count": 1}}] if host.review else [])
+                if self.path.endswith("/rulesets/7"): return self.answer(200, {"enforcement": "active", "current_user_can_bypass": host.bypass})
+                if self.path.endswith("/protection"): return self.answer(404, {"message": "Branch not protected" if host.review is not None else "Not Found"})
+                if host.refuse and method == "POST": return self.answer(host.refuse, {"message": "Resource not accessible"})
+                if method == "GET" and "/pulls?" in self.path: return self.answer(200, [one for one in host.pulls if one["head"] in self.path.replace("%3A", ":").replace("%2F", "/")])
+                if method == "POST" and self.path.endswith("/pulls"):
+                    host.pulls.append({"number": len(host.pulls) + 1, "html_url": f"https://code.example/owner/example/pull/{len(host.pulls) + 1}", "state": "open", "merged_at": None, "head": body["head"], **body})
+                    return self.answer(201, host.pulls[-1])
+                if method == "PATCH": host.pulls[int(self.path.rsplit("/", 1)[1]) - 1].update(body); return self.answer(200, {})
+                if method == "DELETE": return self.answer(204, None)
+                self.answer(404, {})
+            do_GET = lambda self: self.handle_one("GET"); do_POST = lambda self: self.handle_one("POST")
+            do_PATCH = lambda self: self.handle_one("PATCH"); do_DELETE = lambda self: self.handle_one("DELETE")
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+    def made(self, method): return [one for one in self.asked if one[0] == method]
+
+
+Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in {**vars(test_flow.Fixture), **vars(test_flow.Flow)}.items() if not name.startswith("test_")})
+
+
+class CodeHost(Fixture):
+    def setUp(self):
+        Fixture.setUp(self)
+        self.host = Host(); self.addCleanup(self.host.server.shutdown); self.addCleanup(self.host.server.server_close)
+        self.bare = self.root / "host/owner/example.git"; subprocess.run(["git", "init", "-q", "--bare", str(self.bare)], check=True)
+        self.settings("[jobs.finder]", f'[secrets]\nhost_token = "the code host\'s token"\n[code_host]\nconnector = "github"\nsecret = "host_token"\nweb = "file://{self.root}/host"\napi = "{self.host.url}"\n[jobs.finder]')
+        self.grant(); self.token = "t0ken"
+        kept = codehost.keys.get; codehost.keys.get = lambda home, app, name: self.token; self.addCleanup(setattr, codehost.keys, "get", kept)
+    def grant(self, text='proposals = "open"\n'): (self.home.config / "host.toml").write_text(test_flow.HOST + text)
+    def there(self): return subprocess.run(["git", "-C", str(self.bare), "branch", "--format=%(refname:short)"], capture_output=True, text=True).stdout.split()
+    def proposal(self):
+        self.flow(coder); (item,) = service.inbox(self.home)
+        return item
+
+    def test_an_allowed_proposal_is_pushed_and_opened_once_for_the_authority(self):
+        item = self.proposal()
+        self.assertEqual(item["status"], "held"); self.assertIn("open for the authority at https://code.example/owner/example/pull/1", item["reason"])
+        self.assertEqual(self.there(), [item["content"]["branch"]])                                             # Nyx's branch, and nothing else
+        ((method, path, body, key),) = self.host.made("POST")
+        self.assertEqual((path, body["head"], body["base"], key), ("/repos/owner/example/pulls", item["content"]["branch"], "main", "Bearer t0ken"))
+        self.assertIn(f"<!-- nyx:{item['id']} -->", body["body"]); self.assertIn("Nyx does not merge", body["body"])
+        for _ in range(2): run.cycle(self.home, {"plain": analyst, "coder": coder})
+        self.assertEqual(len(self.host.made("POST")), 1); self.assertEqual(self.host.made("PATCH") + self.host.made("DELETE"), [])
+        self.assertIn("a yes changes nothing", service.approve(self.home, item["id"], item["fingerprint"], "the-owner")["reason"])
+    def test_nothing_is_pushed_where_the_main_branch_can_change_without_a_review(self):
+        self.host.review = False; item = self.proposal()
+        for change, said in ((lambda: None, "does not require a review"), (lambda: setattr(self.host, "review", None), "did not say whether it requires a review"),   # it could not read the rule
+                             (lambda: (setattr(self.host, "review", True), setattr(self.host, "bypass", "always")), "did not say whether it requires a review")):   # a rule this sign-in can step around
+            with self.subTest(said):
+                change(); run.cycle(self.home, {"plain": analyst, "coder": coder})
+                self.assertIn(said, service.item(self.home, item["id"])["reason"]); self.assertEqual(self.there(), []); self.assertEqual(self.host.made("POST"), [])
+        self.assertIn("did not say", [line.get("reason", "") for line in service.timeline(self.home, item["id"]) if line["stage"] == "act"][-1])   # and the record says what stood in the way
+    def test_nothing_is_pushed_without_the_owners_word_or_without_the_key(self):
+        self.grant(""); item = self.proposal()
+        self.assertIn('proposals = "open"', item["reason"]); self.assertEqual(self.there(), [])
+        self.grant(); self.token = None; run.cycle(self.home, {"plain": analyst, "coder": coder})
+        self.assertIn("is not kept on this computer", service.item(self.home, item["id"])["reason"]); self.assertEqual(self.there(), []); self.assertEqual(self.host.asked, [])
+        self.token = "t0ken"; run.cycle(self.home, {"plain": analyst, "coder": coder})                          # what was in the way is gone
+        self.assertIn("open for the authority", service.item(self.home, item["id"])["reason"])
+    def test_what_the_authority_did_at_the_code_host_ends_the_proposal(self):
+        for change, status in (({"merged_at": "2030-01-01T00:00:00Z", "state": "closed"}, "done"), ({"state": "closed"}, "rejected")):
+            with self.subTest(status):
+                self.tearDown(); self.doCleanups(); self.setUp()
+                item = self.proposal(); self.host.pulls[0].update(change)
+                run.cycle(self.home, {"plain": analyst, "coder": coder})
+                self.assertEqual(service.item(self.home, item["id"])["status"], status); self.assertEqual(self.branches(), []); self.assertEqual(service.inbox(self.home), [])
+    def test_a_no_in_nyx_closes_what_nyx_opened(self):
+        item = self.proposal()
+        self.assertEqual(service.reject(self.home, item["id"], "the-owner")["result"], "rejected")
+        self.assertEqual([(method, path, body) for method, path, body, key in self.host.made("PATCH")], [("PATCH", "/repos/owner/example/pulls/1", {"state": "closed"})])
+        self.assertEqual(len(self.host.made("DELETE")), 1); self.assertEqual(self.branches(), [])
+    def test_when_the_code_host_gives_no_clear_answer_the_proposal_is_unknown_and_not_opened_twice(self):
+        self.host.broken = True; self.flow(coder)
+        st = self.home.state(); (item,) = [one for one in st.items("unknown")]; st.db.close()
+        self.assertIn("can't be told", item["reason"])
+        self.assertIn("unknown", [line.get("result") for line in service.timeline(self.home, item["id"])])
+        self.host.broken = False; run.cycle(self.home, {"plain": analyst, "coder": coder})                      # asked again: it is not there, so it is opened, once
+        self.assertEqual(len(self.host.pulls), 1); self.assertIn("open for the authority", service.item(self.home, item["id"])["reason"])
+    def test_a_refused_pull_request_leaves_no_branch_at_the_code_host(self):
+        self.host.refuse = 403; item = self.proposal()
+        self.assertIn("refused the pull request (403)", item["reason"]); self.assertEqual(self.there(), [])
+    def test_no_hook_of_the_checkout_runs_when_nyx_pushes(self):
+        hook = self.app / ".git/hooks/pre-push"; hook.write_text(f"#!/bin/sh\nenv > {self.root}/seen\n"); hook.chmod(0o755)
+        self.assertIn("open for the authority", self.proposal()["reason"]); self.assertFalse((self.root / "seen").exists())
+    def test_the_main_branch_is_named_as_the_code_host_names_it(self):
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        application = type("A", (), {"path": self.app, "ref": "origin/HEAD"})
+        self.assertEqual(codehost.main_branch(application), "main"); application.ref = "main"; self.assertEqual(codehost.main_branch(application), "main")
+    def test_a_no_that_the_code_host_didnt_hear_is_not_over(self):
+        item = self.proposal(); self.settings(f'api = "{self.host.url}"', 'api = "http://127.0.0.1:9"')
+        said = service.reject(self.home, item["id"], "the-owner")
+        self.assertEqual(said["result"], "held"); self.assertEqual(service.item(self.home, item["id"])["status"], "held"); self.assertEqual(self.branches(), [item["content"]["branch"]])
+        self.settings('api = "http://127.0.0.1:9"', f'api = "{self.host.url}"')
+        self.assertEqual(service.reject(self.home, item["id"], "the-owner")["result"], "rejected"); self.assertEqual(self.host.pulls[0]["state"], "closed")
+    def test_the_page_draws_an_application_with_no_enabled_job(self):
+        import ui
+        path = self.app / ".nyx/app.toml"; path.write_text(path.read_text().replace("enabled = true", "enabled = false")); self.commit("all off")
+        self.assertIn("No job is enabled", ui.page(self.home, "t"))
+    def test_a_plain_remote_gets_the_branch_and_nothing_else(self):
+        self.settings(f'connector = "github"\nsecret = "host_token"\nweb = "file://{self.root}/host"\napi = "{self.host.url}"', 'connector = "git"')
+        self.git("remote", "add", "origin", str(self.bare)); self.git("push", "-q", "origin", "HEAD:refs/heads/main")
+        item = self.proposal(); self.assertIn('review_rule = "waived"', item["reason"]); self.assertEqual(self.there(), ["main"])   # a plain remote can't be asked: the owner's word is needed
+        self.grant('proposals = "open"\nreview_rule = "waived"\n'); run.cycle(self.home, {"plain": analyst, "coder": coder}); item = service.item(self.home, item["id"])
+        self.assertIn(f"open for the authority at {item['content']['branch']} at the checkout's remote", item["reason"]); self.assertEqual(sorted(self.there()), sorted(["main", item["content"]["branch"]]))
+        self.assertEqual(self.host.asked, [])
+    def test_the_owner_can_accept_a_main_branch_with_no_review_rule_and_no_one_else_can(self):
+        self.host.review = False; item = self.proposal(); self.assertEqual(self.there(), [])
+        self.assertIn('review_rule = "waived"', item["reason"])
+        self.settings("[jobs.finder]", "[jobs.finder]\n# the application can't waive it: only host.toml can"); self.grant('proposals = "open"\nreview_rule = "waived"\n')
+        run.cycle(self.home, {"plain": analyst, "coder": coder})
+        self.assertIn("open for the authority", service.item(self.home, item["id"])["reason"]); self.assertEqual(self.there(), [item["content"]["branch"]])
+        self.assertTrue(nyx.host_problems({"owner": "o", "applications": {"example": {"review_rule": "open"}}}))
+    def test_without_a_key_named_this_computers_own_sign_in_is_used(self):
+        self.settings('secret = "host_token"\n', "")
+        asked, real = [], codehost.subprocess.run
+        def fake(command, **more):
+            if command[0] != "gh": return real(command, **more)
+            asked.append(command)
+            status, body = codehost.ask({"api": self.host.url}, "from-gh", command[4], "/" + command[5], __import__("json").loads(more["input"]) if more.get("input") else None)
+            return subprocess.CompletedProcess(command, 0, f"HTTP/2.0 {status} X\r\nA: b\r\n\r\n{__import__('json').dumps(body)}", "")
+        codehost.subprocess.run = fake; self.addCleanup(setattr, codehost.subprocess, "run", real)
+        kept = codehost.shutil.which; codehost.shutil.which = lambda name: "/usr/bin/gh"; self.addCleanup(setattr, codehost.shutil, "which", kept)
+        item = self.proposal()
+        self.assertIn("open for the authority at https://code.example", item["reason"]); self.assertIn(item["content"]["branch"], self.there())
+        self.assertTrue(asked); self.assertEqual({key for method, path, body, key in self.host.asked}, {"Bearer from-gh"})   # the test's stand-in for gh signed in; Nyx held no key
+    def test_an_issue_is_opened_once_for_one_failure(self):
+        self.settings('makes = ["item", "report"]', 'makes = ["item", "report", "issue"]\nsame = ["command"]')
+        kept = self.host.asked
+        both = lambda app, job, brief, inputs: [] if job != "finder" else analyst(app, job, brief, inputs) + [{"kind": "issue", "content": {"title": "fixed.txt is missing", "command": "test -f fixed.txt", "evidence": "exit 1"}}] * ("result: failed" in inputs[0]["text"])
+        seen = self.host.pulls
+        import http.server
+        opened = []
+        handler = self.host.server.RequestHandlerClass; plain = handler.handle_one
+        def with_issues(request, method):
+            if "/issues" not in request.path: return plain(request, method)
+            body = __import__("json").loads(request.rfile.read(int(request.headers.get("Content-Length", 0))) or b"null")
+            self.host.asked.append((method, request.path, body, request.headers.get("Authorization")))
+            if method == "POST": opened.append({"html_url": f"https://code.example/owner/example/issues/{len(opened) + 1}", **body}); return request.answer(201, opened[-1])
+            return request.answer(200, opened)
+        handler.handle_one = with_issues
+        engines = {"plain": both, "coder": coder}
+        self.happened(engines); self.again(engines, "a"); self.again(engines, "b")
+        (issue,) = opened
+        self.assertEqual(issue["title"], "fixed.txt is missing"); self.assertIn("**evidence**", issue["body"]); self.assertIn("<!-- nyx:", issue["body"])
+        st = self.home.state(); (item,) = [one for one in st.items("done") if one["kind"] == "issue"]; st.db.close()
+        self.assertIn("opened for the authority at https://code.example/owner/example/issues/1", item["reason"])
+    def test_settings_that_cant_work_are_refused(self):
+        config = {"repo": "owner/example", "secrets": {"host_token": "x"}}
+        good = {"connector": "github", "secret": "host_token"}
+        self.assertEqual(codehost.problems(config | {"code_host": good}), []); self.assertEqual(codehost.problems(config), [])
+        self.assertEqual(codehost.problems(config | {"code_host": {"connector": "github"}}), [])   # no key named: this computer's own sign-in
+        for wrong in ({"connector": "elsewhere"}, {"connector": "github", "secret": "unlisted"}, good | {"api": "http://code.example"}, {"connector": "git", "secret": "host_token"}):
+            self.assertTrue(codehost.problems(config | {"code_host": wrong}), wrong)
+        self.assertTrue(codehost.problems({"repo": "not a repository", "secrets": {"host_token": "x"}, "code_host": good}))
+        self.assertTrue(nyx.host_problems({"owner": "o", "applications": {"example": {"proposals": "shut"}}})); self.assertTrue(nyx.host_problems({"owner": "o", "applications": {"example": {"merge": "open"}}}))
+        for wrong in (["open"], {"a": 1}, True): self.assertTrue(nyx.host_problems({"owner": "o", "applications": {"example": {"tests": wrong}}}))
+
+
+if __name__ == "__main__":
+    unittest.main()
