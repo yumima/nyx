@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The admin page: `nyx ui`. See docs/DESIGN.md, section 6.
 
-One page, served only to this computer, over the same service the commands use. It shows what waits, one item
-in full with its exact content, and how Nyx got there. It can approve, reject, stop and demote. It can't resume
+One page, served only to this computer, over the same service the commands use, in three views: the system and
+where each part of it is, the agents and what each is doing, and the pipeline with what waits, one item in full
+with its exact content, and how Nyx got there. It can approve, reject, judge, stop and demote. It can't resume
 or restore: those are the terminal's. No script runs in it, and everything a job or a stranger wrote is shown
 as text.
 """
@@ -53,6 +54,13 @@ pre.words { white-space: pre-wrap; font: inherit; font-size: .9rem; padding: .8r
 .in.reading, .in.target { display: flex; flex-direction: column; justify-content: center; padding: 0 1rem; } .in.reading b, .in.target b { font-size: .82rem; } .in.reading small, .in.target small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .72rem; }
 .dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .4rem; background: #8e8e93; } .dot.fine { background: #34c759; } .dot.wrong { background: #ff3b30; }
 .tags { display: flex; gap: .3rem; align-items: center; } .tag { padding: .05rem .5rem; border-radius: 1rem; background: var(--pill); font-size: .72rem; } .tag.open { background: #ff9f0a; color: #fff; } .tag.right { background: color-mix(in srgb, #30a46c 18%, transparent); color: #1a6b3c; } .tag.wrong { background: color-mix(in srgb, #e5484d 16%, transparent); color: #b3261e; }
+header a.tab { color: var(--soft); text-decoration: none; padding: .25rem .7rem; border-radius: 1rem; font-size: .9rem; } header a.tab.on { background: var(--pill); color: inherit; font-weight: 600; }
+.wide { padding: 1.25rem; background: var(--band); min-height: calc(100vh - 3.4rem); } .wide h3 { margin: 1.5rem 0 .5rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
+.topo { display: block; max-width: 100%; height: auto; } .lab { font-size: 11px; fill: var(--soft); } .card.nyx { stroke: var(--tint); stroke-width: 1.5; } .card.chief { stroke: #af52de; stroke-width: 1.5; }
+.in.sys { white-space: normal; } .in.sys small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in.sys code { font: 12px ui-monospace, monospace; color: inherit; }
+.agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 1rem; } a.agent { display: block; padding: .9rem 1rem; border-radius: 14px; background: var(--card); border: 1px solid var(--line); color: inherit; text-decoration: none; box-shadow: 0 1px 2px rgb(0 0 0 / .06), 0 4px 12px rgb(0 0 0 / .05); }
+a.agent:hover { border-color: var(--tint); } .agent b { font-size: 1rem; } .agent p { margin: .35rem 0 0; font-size: .85rem; } .agent small { color: var(--soft); } .agent .state { float: right; font-size: .8rem; font-weight: 600; }
+.agent .when .dot { margin: 0 0 0 .2rem; width: .45rem; height: .45rem; } .dot.busy { background: var(--tint); animation: beat 1.2s ease-in-out infinite; } @keyframes beat { 50% { opacity: .35; } } .wide table { background: var(--card); border-radius: 12px; } .wide td { padding: .35rem .8rem; }
 .judge { display: flex; gap: .4rem; align-items: center; margin-top: .6rem; } .judge input[type=text] { font: inherit; flex: 1; max-width: 26rem; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: .5rem; background: none; color: inherit; } .when { margin-left: auto; font-size: .72rem; }
 button.run { padding: .1rem .7rem; font-size: .75rem; font-weight: 600; border: 0; border-radius: 1rem; background: color-mix(in srgb, var(--tint) 14%, transparent); color: var(--tint); }
 @media (max-width: 720px) { main { grid-template-columns: 1fr; } nav { border-right: 0; border-bottom: 1px solid var(--line); } }
@@ -168,6 +176,87 @@ def drawn(one, token, chosen=""):
             f'<defs>{tip("tip")}{tip("tip-live")}</defs>{"".join(line(chain) for chain in chains)}{"".join(card(node) for node in one["nodes"])}</svg></section>')
 
 
+def system(told):
+    """Everything involved and where it is, as one picture: the owner and this computer's Nyx in the middle, the
+    applications it looks after on the left, the code hosts and their chiefs on the right, the engines below."""
+    nyx, apps, engines_shown = told["nyx"], told["applications"], told["engines"]
+    hosts = [one for one in apps if one["host"]]
+    W, GAP, LEFT, MID, RIGHT, TOP = 300, 14, 20, 500, 980, 150
+    place, cards, lines = {}, [], []
+    def card(key, x, y, h, kind, title, rows, state="fine"):
+        place[key] = (x, y, W, h)
+        inside = (f'<b><span class="dot {state}"></span>{e(title)}</b>' if state else f"<b>{e(title)}</b>") + "".join(f"<small>{row}</small>" for row in rows if row)
+        cards.append(f'<rect class="card {kind}" x="{x}" y="{y}" width="{W}" height="{h}" rx="14"/><foreignObject x="{x}" y="{y}" width="{W}" height="{h}"><div class="in sys">{inside}</div></foreignObject>')
+    def wire(a, b, text="", side="across"):
+        ax, ay, aw, ah = place[a]; bx, by, bw, bh = place[b]
+        if side == "down":
+            x1, y1, x2, y2 = ax + aw / 2, ay + ah, bx + bw / 2, by
+            path = f"M{x1:.0f},{y1:.0f} C{x1:.0f},{(y1 + y2) / 2:.0f} {x2:.0f},{(y1 + y2) / 2:.0f} {x2:.0f},{y2 - 4:.0f}"
+        else:
+            x1, y1, x2, y2 = ax + aw, ay + ah / 2, bx, by + bh / 2
+            path = f"M{x1:.0f},{y1:.0f} C{(x1 + x2) / 2:.0f},{y1:.0f} {(x1 + x2) / 2:.0f},{y2:.0f} {x2 - 4:.0f},{y2:.0f}"
+        lines.append(f'<path class="edge" marker-end="url(#tip)" d="{path}"/>')
+        if text:
+            lx, ly = ((x1 + x2) / 2 + 8, (y1 + y2) / 2 + 4) if side == "down" else ((x1 + x2) / 2, min(y1, y2) - 8)
+            lines.append(f'<text class="lab" x="{lx:.0f}" y="{ly:.0f}" text-anchor="{"start" if side == "down" else "middle"}">{e(text)}</text>')
+    doing = nyx["doing"]
+    card("owner", MID, 20, 64, "target", f'Owner: {nyx["owner"] or "not named"}', ["says yes or no · can stop everything"], "")
+    card("nyx", MID, TOP, 176, "nyx", "Nyx", [f'page <code>{e(nyx["page"])}</code> · terminal <code>nyx</code>' if nyx["page"] else "",
+         f'<b>working: {e(doing["app"])} · {e(doing["job"])}</b>' if doing else f'idle · last ran {e(moment(nyx["last"]) or "never")}',
+         "stopped: " + e(nyx["stop"]) if nyx["stop"] else "not stopped", "ledger verified" if nyx["ledger"] else "LEDGER BROKEN",
+         f'record <code>{e(nyx["data"])}</code>', f'settings <code>{e(nyx["settings"])}</code>'], "wrong" if nyx["stop"] or not nyx["ledger"] else "busy" if doing else "fine")
+    wire("owner", "nyx", "the page and the terminal", "down")
+    y = TOP
+    for one in apps:
+        card(f'app/{one["name"]}', LEFT, y, 88, "job", one["name"], [e(one["repo"]) or "no repository named", f'<code>{e(one["where"])}</code>',
+             e(one["problem"]) if not one["usable"] else f'{one["jobs"]} agents · tests {"run here" if one["tests"] else "not run here"}'], "fine" if one["usable"] else "wrong")
+        wire(f'app/{one["name"]}', "nyx", "" if y > TOP else "reads .nyx · runs tests")
+        y += 88 + GAP
+    left = y
+    y = TOP
+    for one in hosts:
+        card(f'host/{one["name"]}', RIGHT, y, 76, "target", f'{one["host"]}: {one["repo"]}', ["issues · pull requests on nyx/* branches", "Nyx opens there" if one["proposals"] else "not allowed yet in host.toml"],
+             "fine" if one["proposals"] else "idle")
+        wire("nyx", f'host/{one["name"]}', "" if y > TOP else "issues · pull requests")
+        y += 76 + GAP
+    if hosts:
+        card("chief", RIGHT, 20, 64, "chief", "Chief", ["reviews · fixes · merges, at the code host"], "")
+        wire("chief", f'host/{hosts[0]["name"]}', "", "down")
+    low = max(left, y, TOP + 176) + 64
+    across = max(len(engines_shown), 1) * (W + 40) - 40
+    x = MID + W / 2 - across / 2
+    for one in engines_shown:
+        card(f'engine/{one["name"]}', round(x), low, 104, "job", one["name"], [f'{e(one["kind"])} · {e(one["runs"])} · <code>{e(one["where"])}</code>', e(one["model"]),
+             "does: " + e(", ".join(one["jobs"])) if one["jobs"] else "no agent uses it", "" if one["ready"] else "can not be started"], "fine" if one["ready"] else "wrong")
+        wire("nyx", f'engine/{one["name"]}', "task down · answer up" if one is engines_shown[0] else "", "down")
+        x += W + 40
+    width = max([px + pw for px, py, pw, ph in place.values()]) + 20
+    shift = -min(0, min(px for px, py, pw, ph in place.values()) - 20)
+    height = low + 104 + 20
+    tip = '<marker id="tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path class="tip" d="M1,1 L9,5 L1,9 z"/></marker>'
+    return (f'<svg class="topo" viewBox="{-shift:.0f} 0 {width + shift:.0f} {height:.0f}" width="{width + shift:.0f}" height="{height:.0f}" role="img" aria-label="what is involved, and where">'
+            f'<defs>{tip}</defs>{"".join(lines)}{"".join(cards)}</svg>')
+
+
+def crew(found, lines):
+    """Every agent as a card: what it is for, who does its work, what it is doing, and what became of what it made."""
+    def one(agent):
+        dot = {"working": "busy", "idle": "fine", "failed": "wrong", "no engine": "wrong"}.get(agent["state"], "")
+        word = f'working since {moment(agent["since"], short=True)}' if agent["state"] == "working" else agent["state"]
+        record = agent["record"]
+        tags = "".join(f'<span class="tag {name}">{record[name]} {label}</span>' for name, label in (("right", "right"), ("wrong", "wrong"), ("open", "open"), ("unjudged", "not judged"), ("refused", "refused")) if record.get(name))
+        where = "/?" + urllib.parse.urlencode({"app": agent["app"], "box": "job/" + agent["job"]})
+        runs = "".join(f'<span class="dot {"fine" if ran else "wrong"}" title="{"did its work" if ran else "failed or was skipped"}"></span>' for ran in agent["runs"])   # its last runs, oldest first
+        return (f'<a class="agent" href="{e(where)}"><span class="state"><span class="dot {dot}"></span>{e(word)}</span><b>{e(agent["job"])}</b> <small>{e(agent["app"])}</small>'
+                f'<p>{e(agent["purpose"])}</p><p><small>engine</small> {e(agent["engine"] or "none: " + agent["problem"])} · <small>{e(agent["mode"])} · {e(agent["schedule"]).replace("_", " ")}</small></p>'
+                f'<p><small>reads</small> {e(", ".join(agent["reads"]))} <small>makes</small> {e(", ".join(agent["makes"]))}</p>'
+                f'<p><small>last run</small> {e(moment(agent["ran"]) or "never")} · {e(agent["last"] or "")}</p><p class="tags">{tags or "<small>no record yet</small>"}<span class="when">{runs}</span></p></a>')
+    rows = "".join(f"<tr><td>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('app', '')))}</td><td>{e(str(line.get('job', '')))}</td><td>{e(str(line.get('stage', '')))}</td>"
+                   f"<td>{e(str(line.get('kind', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td><td>{e(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in lines)
+    return (f'<div class="agents">{"".join(one(agent) for agent in found) or "<p class=meta>No agent is enabled.</p>"}</div>'
+            f'<h3>What they last did</h3>{"<table>" + rows + "</table>" if rows else "<p class=meta>Nothing recorded yet.</p>"}')
+
+
 def boxed(box):
     """One box of the picture in full, as the page's main part."""
     def word(one):
@@ -189,9 +278,22 @@ def boxed(box):
             f'<h3>Its instructions, from the main branch</h3><pre class="words">{e(box["instructions"]) or "none"}</pre>')
 
 
-def page(home, token, chosen="", said="", box=("", "")):
-    now, inbox, drafts = service.status(home), service.inbox(home), service.drafts(home)
+def page(home, token, chosen="", said="", box=("", ""), view="", port=None):
+    now, inbox = service.status(home), service.inbox(home)
+    view = view if view in ("system", "agents") else ""
+    tabs = "".join(f'<a class="tab{" on" if view == name else ""}" href="/{"?view=" + name if name else ""}">{label}</a>' for name, label in (("", "Pipeline"), ("system", "System"), ("agents", "Agents")))
     waiting, held = [one for one in inbox if one["status"] != "held"], [one for one in inbox if one["status"] == "held"]
+    standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else "<span>running</span>"
+    ledger = "" if not now["ledger"] else f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>'
+    top = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nyx</title>'
+           + ('<meta http-equiv="refresh" content="10">' if view else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them
+           f'<header><b>Nyx</b>{tabs}{standing}{ledger}<span>{len(waiting)} for your yes · {len(held)} held</span>{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>')
+    if view == "system":   # these two are asked for again and again, so nothing of the pipeline is read for them
+        return top + f'<div class="wide">{system(service.topology(home, port))}</div></html>'
+    if view == "agents":
+        lines = service.log(home, limit=None)
+        return top + f'<div class="wide">{crew(service.agents(home, lines), [line for line in lines if line.get("job")][-25:][::-1])}</div></html>'
+    drafts = service.drafts(home)
     opened = service.detail(home, *box) if all(box) else None
     lit = f"{box[0]}/{box[1]}" if opened else ""   # the box that is shown in full
     item = service.item(home, chosen) if chosen else (inbox[0] if inbox and not opened else None)
@@ -203,8 +305,6 @@ def page(home, token, chosen="", said="", box=("", "")):
         return f"<h3>{e(name)}</h3>" + "".join(link(one) for one in items) if items else f"<h3>{e(empty)}</h3>" if empty else ""
     engines_shown = "".join(f'<div class="job"><b>{e(one["name"])}</b> <small>{e(one["kind"])} · {e(one["runs"])} · {"ready" if one["ready"] else "<span class=stopped>can not be started</span>"}</small></div>'
                             for one in service.engines_set(home))
-    standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else "<span>running</span>"
-    ledger = "" if not now["ledger"] else f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>'
     body = boxed(opened) if opened else '<p class="meta">Nothing waits for you.</p>'
     if item:
         lines = "".join(f"<tr><td>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('stage', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td>"
@@ -229,9 +329,7 @@ def page(home, token, chosen="", said="", box=("", "")):
                 f'{seen}</p><p>{e(item["reason"])}</p>{where}'
                 f'{fields(item["content"])}{"<h3>The change</h3>" + changed(change) if change else ""}<p>{acts}</p>{verdict}'
                 f'<p class="meta">fingerprint {e(item["fingerprint"][:16])} · a yes is for this content only</p><h3>How Nyx got here</h3><table>{lines}</table>')
-    return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nyx</title>'
-            '<link rel="stylesheet" href="/style.css">'
-            f'<header><b>Nyx</b>{standing}{ledger}<span>{len(waiting)} for your yes · {len(held)} held</span>{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>'
+    return (top +
             f'<div class="flows">{"".join(drawn(one, token, lit) for one in sorted(service.graph(home), key=lambda one: "problem" in one)) or "<p class=meta>No application is set up yet.</p>"}</div>'
             f'<main><nav>{group("Waits for your yes", waiting, "Nothing waits for your yes")}{group("Held", held)}{group("Drafts: nothing happens with these", drafts)}'
             f'{group("Lately", service.recent(home))}<h3>Engines</h3>{engines_shown or "<p class=meta>None is set up in host.toml.</p>"}</nav>'
@@ -268,7 +366,7 @@ def handler(home, token, port):
             if url.path != "/":
                 return self.send(404, "not found")
             query = urllib.parse.parse_qs(url.query)
-            self.send(200, page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200])))
+            self.send(200, page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port))
 
         def do_POST(self):
             try:

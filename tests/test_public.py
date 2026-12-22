@@ -14,9 +14,15 @@ def leaks(text, app_names=()):
     return found + [f"the private app {name}" for name in app_names if re.search(re.escape(name), text, re.I)]
 
 
+def repository(path):
+    """The repository a folder belongs to, the same for a checkout and for every other working copy of it."""
+    done = subprocess.run(["git", "-C", str(path), "rev-parse", "--git-common-dir"], capture_output=True, text=True)
+    return (path / done.stdout.strip()).resolve() if done.returncode == 0 else path.resolve()
+
+
 class Public(unittest.TestCase):
     def test_no_file_that_git_would_publish_is_private(self):
-        names = [app.name for app in nyx.app_paths() if app.resolve() != ROOT]   # this repository, when Nyx looks after itself, is no private application
+        names = [app.name for app in nyx.app_paths() if repository(app) != repository(ROOT)]   # this repository, when Nyx looks after itself, is no private application
         files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
         files = [f for f in files if f and (ROOT / f).is_file()]
         self.assertIn("nyx.py", files)
