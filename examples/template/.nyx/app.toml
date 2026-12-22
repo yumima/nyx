@@ -24,6 +24,7 @@ reviewers = []                         # accounts that review and merge pull req
 [secrets]                              # names only: the values are stored encrypted on the Nyx computer
 # feedback_read = "a key that can only read the feedback"
 
+# The application's chief, Claude Code or another agent, takes up each pull request there: it reviews, fixes and merges.
 # [code_host]                           # where Nyx opens the pull requests it proposes; without it they stay local branches
 # connector = "github"                   # or "git": a plain remote, where the proposal is a branch the authority pulls
 # secret = "code_host"                   # a key listed in [secrets]: it can push branches and open issues and pull requests,

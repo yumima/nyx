@@ -128,6 +128,9 @@ def graph(home):
                 edges.append((f"job/{job}", target["id"]))
         last = max((node["column"] for node in nodes if node["kind"] == "job"), default=0) + 1
         unique = {node["id"]: node | ({"column": last} if node["kind"] == "target" else {}) for node in nodes}
+        if "out/host" in unique and host_table:   # who reviews what is opened there
+            unique["out/chief"] = {"id": "out/chief", "kind": "target", "name": "chief", "column": last + 1, "note": "reviews, fixes, merges there"}
+            edges.append(("out/host", "out/chief"))
         found.append({"app": name, "nodes": list(unique.values()), "edges": sorted(set(edges))})
     st.db.close()
     return found

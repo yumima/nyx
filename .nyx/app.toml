@@ -1,0 +1,51 @@
+# Nyx, looked after by Nyx: its own tests run on each commit, each change is read, and a fix is proposed on a branch.
+name = "nyx"
+repo = "yumima/nyx"
+visibility = "public"
+about = "a control framework for AI agents that run a software application and the business around it (Python, standard library only)"
+
+[authority]
+people = ["yumima"]
+
+[build]
+prepare = []
+blocked_hosts = []
+
+[tests]
+on_commit = ["python3 -m unittest discover tests"]
+nightly = []
+weekly = []
+
+[monitor]
+urls = []
+
+[paths]
+# No agent changes what judges it: its own settings, the guard, the tests and the cases.
+refused = [".nyx/**", "guard.py", "tests/**", "examples/**", "LICENSE", "THIRD_PARTY.md", "CLAUDE.md"]
+to_authority = ["seal.py", "keys.py", "codehost.py", "ledger.py", "state.py"]
+
+[jobs.tester]
+enabled = true
+purpose = "run the unit tests after each change, find what broke, and say why"
+reads = ["tests"]
+makes = ["item", "report"]
+same = ["test"]
+mode = "draft"
+schedule = "on_commit"
+
+[jobs.reviewer]
+enabled = true
+purpose = "read each change and find what is wrong in it"
+reads = ["code"]
+makes = ["item"]
+same = ["where", "what"]
+mode = "draft"
+schedule = "on_commit"
+
+[jobs.fixer]
+enabled = true
+purpose = "fix what the tester found, and propose the change"
+reads = ["tester"]
+makes = ["pull-request"]
+mode = "draft"
+schedule = "on_new"

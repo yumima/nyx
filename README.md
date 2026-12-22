@@ -1,12 +1,12 @@
 # Nyx
 
-Nyx is a control framework for AI agents that run a software application and the business operations around it: testing, maintenance, customer feedback and support, social media and marketing, content, and reporting. Nyx defines no fixed set of jobs: an application declares the jobs it needs, the sources they read and the outputs they produce. Nyx schedules the work, checks every write against a guard implemented in code, records every action in an append-only ledger, and delivers results as proposals: pull requests, issues, replies and drafts. It never merges, approves or releases. The application's own authority does.
+Nyx is a control framework for AI agents that run a software application and the business operations around it: testing, maintenance, customer feedback and support, social media and marketing, content, and reporting. Nyx defines no fixed set of jobs: an application declares the jobs it needs, the sources they read and the outputs they produce. Nyx schedules the work, checks every write against a guard implemented in code, records every action in an append-only ledger, and delivers results as proposals: pull requests, issues, replies and drafts. It never merges, approves or releases. The application's own authority does: its people, and its chief, the agent that reviews, fixes and merges what the others propose.
 
 Nyx runs on the owner's own computer, and application and business data stay there. Nyx itself depends only on Python's standard library, git and the operating system. The services a job works with, such as an AI engine, a coding agent or a code host, are the owner's choice, each behind a connector. The agents are pluggable engines, selected per job: a local model, a local coding agent, or, by the owner's explicit choice, a cloud coding agent. Every engine runs under the same guard and the same ledger.
 
 ## Architecture
 
-![Nyx job pipeline: scheduler, sense, read, decide, guard, act. Read and decide call sandboxed engines. The guard routes actions that need approval to the inbox. Act writes proposals to the application repository, where the authority reviews and merges.](docs/architecture.svg)
+![Nyx architecture: the owner and each application's chief decide. Nyx schedules the application's agents through sense, decide, guard and act. Engines do the work. Proposals go to the code host and effects to outside networks. A merged change returns to the application.](docs/architecture.svg)
 
 - The read and decide stages have no write access. Each returns a proposal as data.
 - The guard validates the proposal against state it reads itself, such as the changed paths from git. It denies by default.
@@ -31,6 +31,7 @@ Nyx runs on the owner's own computer, and application and business data stay the
 | Model | [hearth](https://github.com/yumima/hearth) or any OpenAI-compatible endpoint; a paid API | one request, response validated against a JSON schema |
 | Local coding agent | hearth's agent, Claude Code, Codex, OpenHands | runs sandboxed; Nyx computes the diff with git |
 | Cloud coding agent | GitHub Copilot | receives an approved issue; opens its own pull request |
+| Chief | Claude Code or another authoritative agent, on this computer or another | reviews, fixes and merges the pull requests Nyx opens. It meets Nyx only at the code host, where Nyx reads the outcome |
 
 ### Autonomy modes
 
@@ -47,7 +48,7 @@ Set per job. Each mode includes the permissions of the one before it.
 | Role | Definition | Permissions |
 |---|---|---|
 | Owner | operates the Nyx host | configures limits and engines, stops Nyx, changes a job's mode |
-| Authority | accounts named by the application | reviews and merges pull requests, approves items |
+| Authority | accounts named by the application, and its chief | reviews and merges pull requests, approves items |
 | Nyx | the framework | proposes, records, denies when a check cannot be completed |
 
 ## Plug-in

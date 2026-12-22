@@ -1,0 +1,8 @@
+[[case]]
+input = "commit 1a2b3c4 count the day's posts\n--- a/limits.py\n+++ b/limits.py\n@@ -3,4 +3,4 @@ def allowed(done, most):\n     \"\"\"May one more be sent today?\"\"\"\n-    return done < most\n+    return done <= most\n"
+makes = 1
+contains = ["limits.py"]
+
+[[case]]
+input = "commit 5d6e7f8 a clearer name\n--- a/limits.py\n+++ b/limits.py\n@@ -1,3 +1,3 @@\n-def ok(done, most):\n+def allowed(done, most):\n     \"\"\"May one more be sent today?\"\"\"\n     return done < most\n"
+makes = 0
