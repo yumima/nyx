@@ -38,7 +38,7 @@ enabled = true
 purpose = "read each change and find what is wrong in it"
 reads = ["code"]
 makes = ["item"]
-same = ["where", "what"]
+same = ["where", "title"]
 mode = "draft"
 schedule = "on_commit"
 

@@ -148,6 +148,9 @@ class CodeHost(Fixture):
         self.grant('proposals = "open"\nreview_rule = "waived"\n'); run.cycle(self.home, {"plain": analyst, "coder": coder}); item = service.item(self.home, item["id"])
         self.assertIn(f"open for the authority at {item['content']['branch']} at the checkout's remote", item["reason"]); self.assertEqual(sorted(self.there()), sorted(["main", item["content"]["branch"]]))
         self.assertEqual(self.host.asked, [])
+        away = self.bare.with_name("away"); self.bare.rename(away)                                              # a remote that can't be reached says nothing
+        run.cycle(self.home, {"plain": analyst, "coder": coder}); self.assertEqual(service.item(self.home, item["id"])["status"], "held"); self.assertEqual(self.branches(), [item["content"]["branch"]])
+        away.rename(self.bare)
         subprocess.run(["git", "-C", str(self.bare), "branch", "-q", "-D", item["content"]["branch"]], check=True)   # the authority declined it and removed it there
         run.cycle(self.home, {"plain": analyst, "coder": coder})                                                # which is their no, read from the remote
         found = service.item(self.home, item["id"]); self.assertEqual(found["status"], "rejected"); self.assertIn("without a merge", found["reason"]); self.assertEqual(self.branches(), [])

@@ -134,7 +134,7 @@ NIGHT = 2               # the hour nightly and weekly work starts
 
 AGAIN = 900             # how long a job that looks each time waits after a try that failed
 BATCH = 10              # how many inputs an engine is handed at once
-MOST = 30000            # how many characters of a change a job that reads code is shown
+MOST = 30000            # how many characters of one file's change a job that reads code is shown at most
 
 
 def due(schedule, last, now, ok=True):
@@ -339,14 +339,16 @@ def work(home, st, application, job_name, engines, host, again=False):
         return "nothing new"
     if any("tests" in one for one in new) and (host or {}).get("applications", {}).get(app, {}).get("tests") != "open":
         raise connectors.NotReady(f"the owner hasn't let this application's tests run on this computer: [applications.{app}] tests = \"open\" in host.toml")
-    new = [changes(application, st, job_name, one) if "commit" in one else tested(home, application, one) if "tests" in one else one for one in new]
+    commits = [one["id"] for one in new if "commit" in one]   # a commit is seen once every file of it was handed on, not before
+    by_file = "pull-request" not in job["makes"]   # a coding engine takes a change as one task; a model reads it file by file
+    new = [part for one in new for part in (changes(application, st, job_name, one, by_file) if "commit" in one else [tested(home, application, one)] if "tests" in one else [one])]
     record(home, app=app, job=job_name, stage="sense", result="done", count=len(new), engine=chosen)
-    began, whole = time.time(), True
+    room = getattr(engine, "room", engines_module.ROOM)
+    began, whole = time.time(), not any(isinstance(one.get("text"), str) and len(one["text"]) > room for one in new)   # an input that was cut was not looked at whole
     brief, made = cases.brief(config, job_name, files[f"jobs/{job_name}.md"].decode("utf-8", "replace")), []
     if "pull-request" in job["makes"]:
         return coded(home, st, application, job_name, engine, brief, new, host)
-    for start in range(0, len(new), BATCH):   # a few at a time, so one answer is never too long, and what is done stays done
-        batch = new[start:start + BATCH]
+    for batch in batches(new, room):   # a few at a time and never more than the engine can hold, so what is done stays done
         ids = [one["id"] for one in batch]
         # The engine's answer is saved before anything is made from it. After a crash the same inputs give the same run,
         # the saved answer is used again, and every proposal is taken up where it was left.
@@ -354,7 +356,8 @@ def work(home, st, application, job_name, engines, host, again=False):
         step = state.action_id(app, job_name, "run", ids)
         whole = whole and isinstance(proposals, list)
         made += [propose(home, st, application, job_name, one, step) for one in proposals] if isinstance(proposals, list) else []
-        st.saw(app, job_name, ids)
+        st.saw(app, job_name, [id for id in ids if id not in commits])
+    st.saw(app, job_name, commits)
     # A test run of the main branch's own commit, in which every command finished and the engine answered, is a whole look:
     # what it no longer shows is over, and would be a new item if it came back. Anything less says nothing about what stands.
     if whole and any("tests" in one for one in new) and all(one["whole"] for one in new if "tests" in one) and git(application.path, "rev-parse", "HEAD") == git(application.path, "rev-parse", application.ref):
@@ -511,15 +514,48 @@ def coded(home, st, application, job_name, engine, brief, new, host):
     return ", ".join(made) or "made nothing"
 
 
-def changes(application, st, job_name, one):
-    """What a job that reads code is shown for a new commit: the commits since the one it last saw, and what they changed."""
+def batches(inputs, room):
+    """The inputs in groups an engine can hold: at most BATCH of them, and no more text than there is room for.
+    One input longer than the room is cut, and says so."""
+    group, size = [], 0
+    for one in inputs:
+        text = one.get("text")
+        if isinstance(text, str) and len(text) > room:
+            one = {**one, "text": text[:room] + "\n(cut here: the rest is longer than can be read at once)"}
+        length = len(one.get("text") or "") if isinstance(one.get("text"), str) else 0
+        if group and (len(group) == BATCH or size + length > room):
+            yield group
+            group, size = [], 0
+        group.append(one)
+        size += length
+    if group:
+        yield group
+
+
+def changes(application, st, job_name, one, by_file=True):
+    """What a job that reads code is shown for a new commit, since the commit it last saw: first, under
+    the commit's own name, what was committed and which files it touched; then one input for each file, so that a long
+    change is read whole and not cut off after its first files."""
+    said, patch = changed(application, st, job_name, one)
+    parts = []
+    if not by_file or patch.strip() and not ("\n" + patch).count("\ndiff --git "):   # one task, or a patch in a form that has no files to tell apart
+        return [{**one, "text": (said + "\n" + patch)[:MOST] + ("\n(cut here: the change is longer)" if len(said) + len(patch) >= MOST else "")}]
+    for part in ("diff --git " + piece for piece in ("\n" + patch).split("\ndiff --git ")[1:]):
+        path = part.split("\n", 1)[0].rsplit(" b/", 1)[-1]
+        parts.append({"id": f"part@{one['commit']}/{path}", "text": part[:MOST] + ("\n(cut here: the change to this file is longer)" if len(part) > MOST else "")})
+    return [{**one, "text": said[:MOST]}, *parts]
+
+
+def changed(application, st, job_name, one):
+    """What was committed since the commit a job last saw, and the patch of it, without the application's own .nyx folder."""
     last = st.last_seen(application.config["name"], job_name, "code@")
     try:
         since = last[len("code@"):] if last else git(application.path, "rev-parse", "--verify", "--quiet", f"{one['commit']}~1")
-        text = git(application.path, "log", "--format=%h %s%n%b", f"{since}..{one['commit']}") + "\n" + git(application.path, "diff", "--stat", "--patch", since, one["commit"], "--", ".", ":(exclude).nyx")
+        return (git(application.path, "log", "--no-color", "--format=%h %s%n%b", f"{since}..{one['commit']}") + "\n" + git(application.path, "diff", "--no-color", "--stat", since, one["commit"], "--", ".", ":(exclude).nyx"),
+                git(application.path, "diff", "--no-color", "--no-ext-diff", "--patch", since, one["commit"], "--", ".", ":(exclude).nyx"))
     except subprocess.CalledProcessError:   # the first commit of a repository: there is nothing before it
-        text = git(application.path, "show", "--stat", "--patch", "--format=%h %s%n%b", one["commit"], "--", ".", ":(exclude).nyx")
-    return {**one, "text": text[:MOST] + ("\n(cut here: the change is longer)" if len(text) > MOST else "")}
+        return (git(application.path, "show", "--no-color", "--stat", "--format=%h %s%n%b", one["commit"], "--", ".", ":(exclude).nyx"),
+                git(application.path, "show", "--no-color", "--no-ext-diff", "--patch", "--format=", one["commit"], "--", ".", ":(exclude).nyx"))
 
 
 def cycle(home, engines=None, now=None, due_only=False, only=None):

@@ -56,9 +56,40 @@ class Schedule(Fixture):
         for _ in range(3): run.cycle(self.home)
         held = [line for line in service.timeline(self.home, last["id"]) if line.get("result") == "held"]
         self.assertEqual(len(held), 1); self.assertEqual(service.item(self.home, last["id"])["status"], "held")                                                                  # it changed, so it is said again
+    def test_a_long_change_is_handed_on_file_by_file_and_never_more_than_the_engine_holds(self):
+        for name in "abc": (self.app / f"{name}.txt").write_text(name * 5000 + "\n")
+        self.commit("three long files")
+        given = []
+        def engine(app, job, brief, inputs): given.append(inputs) if job == "notes" else None; return []
+        engine.room = 6000
+        run.cycle(self.home, {"plain": engine})
+        mine = [batch for batch in given if any(one["id"].startswith(("code@", "part@")) for one in batch)]
+        self.assertEqual(sorted(one["id"].rsplit("/", 1)[-1] for batch in mine for one in batch if one["id"].startswith("part@")), ["a.txt", "b.txt", "c.txt"])   # every file, none cut off
+        self.assertTrue(all(sum(len(one["text"]) for one in batch) <= 6000 + 100 for batch in mine)); self.assertEqual(len(mine), 3)   # the summary and the first file together, then one file each
+        self.assertIn("three long files", mine[0][0]["text"])
+        given.clear(); run.cycle(self.home, {"plain": engine}); self.assertEqual([b for b in given if any(o["id"].startswith(("code@", "part@")) for o in b)], [])   # seen, once
+    def test_an_input_that_was_cut_is_not_a_whole_look_and_a_coding_engine_takes_a_change_as_one_task(self):
+        long = [{"id": "a", "text": "x" * 50}, {"id": "b", "text": "y" * 500}]
+        cut = [one for batch in run.batches(long, 100) for one in batch]; self.assertIn("cut here", cut[1]["text"]); self.assertLess(len(cut[1]["text"]), 200)
+        for name in "ab": (self.app / f"{name}.txt").write_text(name + "\n")
+        self.commit("two files"); head = self.git("rev-parse", "HEAD") if hasattr(self, "git") else ""
+        st = self.home.state(); application = run.applications(self.home)["example"]
+        one = {"id": f"code@{application and run.git(application.path, 'rev-parse', application.ref)}", "commit": run.git(application.path, "rev-parse", application.ref)}
+        self.assertEqual(len(run.changes(application, st, "notes", one, by_file=False)), 1); self.assertGreaterEqual(len(run.changes(application, st, "notes", one)), 3); st.db.close()
+    def test_a_model_that_refuses_is_recorded_by_its_code_and_not_its_words(self):
+        import engines, http.server, threading
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"])); body = b'{"error": {"message": "the input is longer than the context"}}'
+                self.send_response(400); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler); threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
+        with self.assertRaises(engines.Failed) as raised: engines.model({"url": f"http://127.0.0.1:{server.server_address[1]}", "model": "m"})("a", "j", "b", [])
+        self.assertIn("400", str(raised.exception)); self.assertIn("room", str(raised.exception)); self.assertNotIn("context", str(raised.exception))   # its words stay out of the record
     def test_a_job_that_reads_code_is_shown_what_changed(self):
         given = []
-        engines = {"plain": lambda app, job, brief, inputs: given.append(inputs[0]["text"]) if job == "notes" else None}
+        engines = {"plain": lambda app, job, brief, inputs: given.append("\n".join(one["text"] for one in inputs)) if job == "notes" else None}
         (self.app / "README.md").write_text("what the application is\n"); self.git("add", "-A"); self.git("commit", "-q", "--amend", "-m", "first"); self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         run.cycle(self.home, engines)
         self.assertIn("+what the application is", given[0]); self.assertNotIn("purpose", given[0])   # a first commit is shown too, without its .nyx
@@ -105,6 +136,32 @@ class Commands(Fixture):
         self.assertEqual(self.yes(item)["result"], "refused")                           # nor does the old fingerprint
         self.assertEqual(self.yes(service.item(self.home, item["id"]))["result"], "done")
         self.assertEqual(self.sent()[0]["content"]["text"], "better words")
+    def test_a_jobs_record_is_counted_from_what_people_said_and_never_from_silence(self):
+        item = self.waiting()
+        note = next(one for one in service.recent(self.home) if one["job"] == "notes")
+        record = lambda job: service.records(self.home)[("example", job)]
+        self.assertEqual((record("notes")["right"], record("notes")["unjudged"]), (0, 1))                    # made, and no one said anything: not right, not wrong
+        self.assertEqual((record("post")["open"], record("post")["right"]), (1, 0))
+        for who, verdict in (("a-stranger", "wrong"), ("", "wrong"), ("the-owner", "perfect")):               # only a named person judges, and only in the two words
+            self.assertEqual(service.judge(self.home, note["id"], verdict, "", who)["result"], "refused")
+        self.assertEqual(service.judge(self.home, "no-such-id", "wrong", "", "the-owner")["result"], "refused")
+        self.assertEqual(record("notes")["wrong"], 0)
+        said = service.judge(self.home, note["id"], "wrong", "the file says no such thing", "the-owner")
+        self.assertEqual(said["result"], "wrong"); self.assertIn("1 wrong", said["reason"])
+        self.assertEqual((record("notes")["wrong"], record("notes")["unjudged"]), (1, 0))
+        shown = service.item(self.home, note["id"]); self.assertEqual(shown["status"], note["status"])      # nothing happens to the item
+        self.assertEqual(shown["verdict"], {"verdict": "wrong", "who": "the-owner", "why": "the file says no such thing"})
+        last = service.timeline(self.home, note["id"])[-1]; self.assertEqual((last["stage"], last["result"], last["by"]), ("verdict", "wrong", "the-owner")); self.assertNotIn("reason", last)
+        service.judge(self.home, note["id"], "right", "", "the-owner")                                        # a person's latest word stands
+        self.assertEqual((record("notes")["right"], record("notes")["wrong"]), (1, 0))
+        self.assertEqual(self.yes(item)["result"], "done"); self.assertEqual((record("post")["right"], record("post")["open"]), (1, 0))   # a person's yes was their word on it
+        service.judge(self.home, item["id"], "wrong", "it went out, and was a mistake", "the-owner"); self.assertEqual((record("post")["right"], record("post")["wrong"]), (0, 1))
+        self.assertTrue(any("post: 1 wrong" in line for line in service.report_lines(self.home)))
+    def test_what_a_person_rejected_counts_against_the_job(self):
+        item = self.waiting()
+        self.assertEqual(service.reject(self.home, item["id"], "the-owner")["result"], "rejected")
+        counts = service.records(self.home)[("example", "post")]
+        self.assertEqual((counts["wrong"], counts["right"], counts["open"]), (1, 0, 0))
     def test_only_named_people_edit_and_only_what_waits(self):
         item = self.waiting()
         self.assertEqual(service.edit(self.home, item["id"], {"text": "x"}, "a-stranger")["result"], "refused")
