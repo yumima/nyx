@@ -75,6 +75,8 @@ owner_topics = ""                      # besides money, accounts, security and c
 [jobs.tests]
 enabled = true
 purpose = "find what broke"
+same = ["test"]                        # the fields that tell one item from another: the same failure found again is
+                                       # the item it already has, seen once more, until a run no longer shows it
 reads = ["tests"]                      # the results of the commands in [tests] for this schedule, run by Nyx.
                                        # A job also reads "code" (what changed), a [sources.<name>], or another job's items by its name
 makes = ["item", "report"]

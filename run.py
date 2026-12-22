@@ -14,6 +14,7 @@ import json
 import datetime
 import os
 import pathlib
+import re
 import signal
 import ssl
 import subprocess
@@ -177,8 +178,15 @@ def carry(home, st, application, item):
             paths = guard.changed_paths(application.path, application.ref, branch) if isinstance(branch, str) and guard.BRANCH.fullmatch(branch) else None
         except subprocess.CalledProcessError:
             paths = None
+        if merged(application, item["content"].get("commit")):   # someone with the right to merged it: read from git, and the proposal is over
+            st.set_item(id, DONE, "its change is in the main branch", None)
+            record(home, app=app, job=job, stage="act", item=id, kind=kind, result=DONE, reason="its change is in the main branch")
+            drop_branch(application, branch)
+            return DONE, "its change is in the main branch"
         day = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
-        waiting = [one for one in st.items(WAITING, HELD, app=app) if one["kind"] == "pull-request" and one["id"] != id]   # what was rejected or refused is not open
+        # Open means proposed before this one and not yet closed: what was rejected or refused is not open, and a later
+        # proposal never stands in the way of an earlier one.
+        waiting = [one for one in st.items(WAITING, HELD, app=app) if one["kind"] == "pull-request" and (one["made"], one["id"]) < (item["made"], id)]
         action |= {"branch": branch, "paths": paths}
         now |= {"open_pull_requests": len(waiting), "coding_tasks_a_day": max(st.starts_since(app, "coding", day) - 1, 0)}
     decision = guard.decide(action, config, now)
@@ -204,6 +212,34 @@ def carry(home, st, application, item):
     return status, reason
 
 
+def again(st, app, item):
+    """A mark that makes an item new to its readers once more: for each proposal made for it that was closed, by a no or
+    by a merge, and after which the thing it stands for was found again. Empty for an item seen once, or still being worked on."""
+    seen = st.seen_times(item["id"])
+    if not seen or seen[2] is not None:
+        return ""
+    closed = [one for one in st.items(REJECTED, DONE, REFUSED, app=app) if one["kind"] in nyx.PROPOSALS and one["content"].get("for") == item["id"] and one["changed"] < seen[1]]
+    return f"#{len(closed)}" if closed else ""
+
+
+def merged(application, commit):
+    """Is a proposal's change in the main branch now? Asked of its commit, kept when it was proposed, so the answer
+    stands when the branch is gone. Merged as it is, or squashed or moved: merging it again would change nothing."""
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40,64}", commit):
+        return False
+    ask = lambda *args: subprocess.run(["git", "-C", str(application.path), *args], capture_output=True, text=True)
+    if ask("merge-base", "--is-ancestor", commit, application.ref).returncode == 0:
+        return True
+    again, tree = ask("merge-tree", "--write-tree", application.ref, commit), ask("rev-parse", f"{application.ref}^{{tree}}")
+    return again.returncode == 0 and tree.returncode == 0 and again.stdout.split()[:1] == tree.stdout.split()[:1]
+
+
+def drop_branch(application, branch):
+    """Remove a branch Nyx made for a proposal that is over. Only a branch of Nyx's own naming is ever removed."""
+    if isinstance(branch, str) and guard.BRANCH.fullmatch(branch):
+        subprocess.run(["git", "-C", str(application.path), "branch", "--quiet", "-D", branch], capture_output=True)
+
+
 def sense(application, home, job, st):
     """What a job could work on: a list of {id, ...}. Reading code means the main branch's current commit."""
     found, config = [], application.config
@@ -216,7 +252,7 @@ def sense(application, home, job, st):
             commit, slot = git(application.path, "rev-parse", "HEAD"), {"nightly": "%Y-%m-%d", "weekly": "%G-w%V"}.get(job["schedule"])
             found.append({"id": f"tests@{commit}" + (f"@{datetime.date.today().strftime(slot)}" if slot else ""), "tests": job["schedule"]})
         elif name in config["jobs"] and name not in config.get("sources", {}):   # what another job made and Nyx kept
-            found += [{"id": f"{name}/{one['id']}", "item": one["id"], "text": json.dumps(one["content"], ensure_ascii=False, sort_keys=True)}
+            found += [{"id": f"{name}/{one['id']}" + again(st, config["name"], one), "item": one["id"], "text": json.dumps(one["content"], ensure_ascii=False, sort_keys=True)}
                       for one in st.items(DONE, app=config["name"]) if one["job"] == name and one["kind"] == "item"]
         else:
             found += [{"source": name, **one, "id": f"{name}/{one['id']}"} for one in connectors.read(application.where(home), config["sources"][name])]
@@ -258,6 +294,7 @@ def work(home, st, application, job_name, engines, host, again=False):
         raise connectors.NotReady(f"the owner hasn't let this application's tests run on this computer: [applications.{app}] tests = \"open\" in host.toml")
     new = [changes(application, st, job_name, one) if "commit" in one else tested(home, application, one) if "tests" in one else one for one in new]
     record(home, app=app, job=job_name, stage="sense", result="done", count=len(new), engine=chosen)
+    began, whole = time.time(), True
     brief, made = cases.brief(config, job_name, files[f"jobs/{job_name}.md"].decode("utf-8", "replace")), []
     if "pull-request" in job["makes"]:
         return coded(home, st, application, job_name, engine, brief, new, host)
@@ -267,8 +304,15 @@ def work(home, st, application, job_name, engines, host, again=False):
         # The engine's answer is saved before anything is made from it. After a crash the same inputs give the same run,
         # the saved answer is used again, and every proposal is taken up where it was left.
         proposals = st.step(state.action_id(app, job_name, "run", ids), "decide", lambda: engine(app, job_name, brief, batch))
-        made += [propose(home, st, application, job_name, one) for one in proposals] if isinstance(proposals, list) else []
+        step = state.action_id(app, job_name, "run", ids)
+        whole = whole and isinstance(proposals, list)
+        made += [propose(home, st, application, job_name, one, step) for one in proposals] if isinstance(proposals, list) else []
         st.saw(app, job_name, ids)
+    # A test run of the main branch's own commit, in which every command finished and the engine answered, is a whole look:
+    # what it no longer shows is over, and would be a new item if it came back. Anything less says nothing about what stands.
+    if whole and any("tests" in one for one in new) and all(one["whole"] for one in new if "tests" in one) and git(application.path, "rev-parse", "HEAD") == git(application.path, "rev-parse", application.ref):
+        for gone in st.close_unseen(app, job_name, began):
+            record(home, app=app, job=job_name, stage="decide", item=gone, kind="item", result="no longer seen")
     record(home, app=app, job=job_name, stage="decide", result="done", count=len(made))
     return ", ".join(made) or "made nothing"
 
@@ -294,7 +338,8 @@ def tested(home, application, one, folder=None):
         if served:   # only what Nyx started is stopped, and it is gone before anything else starts
             end(served)
     lines.insert(1, "Totals: " + ", ".join(f"{count} {name}" for name, count in counts.items()) + ". Nothing was skipped." if sum(counts.values()) else "No command is listed, so nothing ran.")
-    return {**one, "text": "\n".join(lines), "totals": lines[1]}
+    whole = bool(commands) and not counts["didn't finish"] and not why
+    return {**one, "text": "\n".join(lines), "totals": lines[1], "whole": whole}
 
 
 def answers(url):
@@ -411,7 +456,8 @@ def coded(home, st, application, job_name, engine, brief, new, host):
             record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""))
             made.append("made nothing")
         else:
-            content = {"title": f"{job_name}: {one['id'][:60]}", "branch": branch, "summary": str(said)[:2000], "tests": checked,
+            content = {"title": f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": str(said)[:2000], "tests": checked,
+                       "commit": git(application.path, "rev-parse", branch), **({"for": one["item"]} if "item" in one else {}),
                        "paths": guard.changed_paths(application.path, application.ref, branch)}
             made.append(propose(home, st, application, job_name, {"kind": "pull-request", "content": content, **({"from": one["item"]} if "item" in one else {})}))
         st.saw(app, job_name, [one["id"]])
@@ -449,8 +495,8 @@ def cycle(home, engines=None, now=None, due_only=False, only=None):
                 if standing:   # nothing is read, and no engine is started, while a stop is on or the settings are not usable
                     happened.append((name, "", "skipped: stopped" if config is not None else f"skipped: {standing}"))
                     continue
-                for item in st.items(HELD, app=name):   # whatever was in the way may be gone
-                    carry(home, st, application, item)
+                for item in st.items(HELD, app=name) + [one for one in st.items(WAITING, app=name) if one["kind"] == "pull-request"]:
+                    carry(home, st, application, item)   # whatever was in the way may be gone, and a proposal may have been merged
                 for job_name, job in config["jobs"].items():
                     if only and (name, job_name) != only:
                         continue
@@ -469,7 +515,7 @@ def cycle(home, engines=None, now=None, due_only=False, only=None):
     return happened
 
 
-def propose(home, st, application, job_name, proposal):
+def propose(home, st, application, job_name, proposal, source=""):
     """Keep one proposal as an item and take it to the guard. A proposal of the wrong shape is dropped and recorded."""
     config = application.config
     app, job = config["name"], config["jobs"][job_name]
@@ -480,7 +526,33 @@ def propose(home, st, application, job_name, proposal):
     # An item keeps the marks of what it was made from: its job's reading, and the item it came from.
     parent = st.item(proposal["from"]) if isinstance(proposal.get("from"), str) else None
     marks = nyx.risks(job, config) | (set(parent["marks"]) if parent else set("UP") if "from" in proposal else set())
-    id = state.action_id(app, job_name, kind, content)
+    # The fields a job names in `same` tell one thing from another. The same thing found again is the item it already has,
+    # seen once more, however the words around it differ this time.
+    key = same(job, content) if kind == "item" else None
+    if key:
+        standing = st.standing(app, job_name, key)
+        if standing:
+            st.found(app, job_name, key, standing[0], source)
+            record(home, app=app, job=job_name, stage="decide", item=standing[0], kind=kind, result="seen again", count=st.seen_times(standing[0])[0])
+            if st.item(standing[0])["status"] in ("new", DRAFT, REFUSED):   # never got through: the guard is asked again, on today's settings
+                carry(home, st, application, st.item(standing[0]))
+            return "seen again"
+    id = state.action_id(app, job_name, kind, [key, st.occurrences(app, job_name, key)] if key else content)
     if not st.add_item(id, app, job_name, kind, content, marks) and st.item(id)["status"] != "new":
         return "seen before"
+    if key:
+        st.found(app, job_name, key, id, source)
     return carry(home, st, application, st.item(id))[0]
+
+
+def named(st, one):
+    """A few words for what a coding task works on: the title of the item it reads, else the reading's own name."""
+    made = (st.item(one["item"]) or {}).get("content", {}) if isinstance(one.get("item"), str) else {}
+    return next((made[name] for name in ("title", "summary", "text") if isinstance(made.get(name), str) and made[name].strip()), one["id"]).splitlines()[0]
+
+
+def same(job, content):
+    """What tells this item from another, from the fields the job names; None when the job names none or one is missing."""
+    values = [content.get(field) for field in job.get("same", [])]
+    values = [" ".join(str(value).split()) if isinstance(value, (str, int)) and not isinstance(value, bool) else "" for value in values]
+    return state.digest(values) if values and all(values) else None   # spacing aside, a name is taken as written: a sign or a capital can be the whole difference

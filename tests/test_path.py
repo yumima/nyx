@@ -95,6 +95,12 @@ class Path(unittest.TestCase):
         self.assertEqual(ledger.verify(self.home.ledger), [])
         self.assertEqual([line["stage"] for line in service.timeline(self.home, item["id"])], ["guard", "yes", "guard", "act"])
 
+    def test_the_same_persons_second_yes_is_not_recorded_again(self):
+        (self.app / ".nyx/app.toml").write_text(APP.replace('people = ["the-owner"]', 'people = ["the-owner", "a-second"]').replace("max_a_day = 2", "max_a_day = 2\napprovals = 2", 1)); self.commit("two people")
+        item = self.waiting()
+        self.assertEqual(self.yes(item)["result"], "waiting"); self.assertEqual(self.yes(item)["result"], "waiting")   # asked again, the guard answers again; the yes is not recorded twice
+        self.assertEqual([line["stage"] for line in service.timeline(self.home, item["id"])].count("yes"), 1); self.assertEqual(self.sent(), [])
+        self.assertEqual(self.yes(item, who="a-second")["result"], "done"); self.assertEqual(len(self.sent()), 1)
     def test_a_yes_on_other_content_is_refused(self):
         item = self.waiting()
         self.assertIn("not the one you were shown", self.yes(item, fingerprint=state.digest({"text": "something else"}))["reason"])

@@ -30,10 +30,12 @@ main { display: grid; grid-template-columns: minmax(18rem, 26rem) 1fr; min-heigh
 nav { border-right: 1px solid var(--line); padding: .5rem; }
 nav a { display: block; padding: .55rem .75rem; border-radius: .5rem; color: inherit; text-decoration: none; }
 nav a:hover, nav a.on { background: var(--line); }
-.job { margin: 0; padding: .4rem .75rem; } nav small, .meta, h2 small { color: var(--soft); } nav h3 { margin: 1rem .75rem .25rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
+.job { margin: 0; padding: .4rem .75rem; } .job form { float: right; } nav small, .meta, dt { color: var(--soft); } nav h3, article h3 { margin: 1rem .75rem .25rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
 article { padding: 1.25rem 1.75rem; max-width: 52rem; }
 h2 { margin: 0 0 .25rem; font-size: 1.15rem; }
 pre { padding: .9rem 1rem; border: 1px solid var(--line); border-radius: .5rem; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, monospace; }
+article h3 { margin: 1.5rem 0 .4rem; } dl { margin: 1rem 0; } dt { font-size: .8rem; margin-top: .7rem; } dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.change { overflow-x: auto; white-space: pre; } .add { color: #1a6b3c; } .cut { color: #b3261e; } td { white-space: nowrap; } td:last-child { white-space: normal; }
 table { border-collapse: collapse; width: 100%; font-size: .9rem; } td { padding: .25rem .75rem .25rem 0; vertical-align: top; border-top: 1px solid var(--line); }
 form { display: inline; } button { font: inherit; padding: .45rem 1rem; border-radius: .5rem; border: 1px solid var(--line); background: none; color: inherit; cursor: pointer; }
 button.small { padding: .1rem .6rem; font-size: .8rem; margin-top: .2rem; } button.yes { background: #1a6b3c; border-color: #1a6b3c; color: #fff; } button.halt { border-color: #b3261e; color: #b3261e; }
@@ -49,36 +51,66 @@ def button(action, token, label, css="", **fields):
     return f'<form method="post" action="/{action}">{hidden}<button class="{css}">{e(label)}</button></form>'
 
 
+def moment(at):
+    return time.strftime("%b %d %H:%M", time.localtime(at)) if at else ""
+
+
+def fields(content):
+    """An item's content, one field under another, each value as plain text."""
+    def text(value):
+        return value if isinstance(value, str) else "\n".join(map(str, value)) if isinstance(value, list) and all(isinstance(one, (str, int)) for one in value) else json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True)
+    return "<dl>" + "".join(f"<dt>{e(str(name))}</dt><dd>{e(text(value))}</dd>" for name, value in sorted(content.items())) + "</dl>"
+
+
+def changed(text):
+    """A change as git shows it, its added and removed lines marked."""
+    kind = lambda line: "add" if line.startswith("+") and not line.startswith("+++") else "cut" if line.startswith("-") and not line.startswith("---") else ""
+    return '<pre class="change">' + "".join(f'<span class="{kind(line)}">{e(line)}</span>\n' for line in text.splitlines()) + "</pre>"
+
+
 def page(home, token, chosen="", said=""):
-    now, waiting, drafts = service.status(home), service.inbox(home), service.drafts(home)
-    item = service.item(home, chosen) if chosen else (waiting[0] if waiting else None)
+    now, inbox, drafts = service.status(home), service.inbox(home), service.drafts(home)
+    waiting, held = [one for one in inbox if one["status"] != "held"], [one for one in inbox if one["status"] == "held"]
+    item = service.item(home, chosen) if chosen else (inbox[0] if inbox else None)
     def link(one):
         text = service.title(one)
         return (f'<a class="{"on" if item and one["id"] == item["id"] else ""}" href="/?item={e(one["id"])}">{e(text[:70]) or e(one["kind"])}'
                 f'<br><small>{e(one["status"])} · {e(one["app"])} · {e(one["job"])} · {e(one["kind"])}</small></a>')
     def job(one):
-        when = time.strftime("%b %d %H:%M", time.localtime(one["ran"])) if one["ran"] else "not yet run"
-        return (f'<p class="job"><b>{e(one["app"])} · {e(one["job"])}</b> <small>{e(one["mode"])} · {e(one["schedule"])}</small><br>'
-                f'<small>{e(when)}{"" if one["ok"] else " · failed"} · {e(one["last"]) or "nothing recorded"}</small><br>'
-                f'{button("run", token, "Run now", "small", app=one["app"], job=one["job"])}</p>')
+        return (f'<div class="job"><b>{e(one["app"])} · {e(one["job"])}</b> <small>{e(one["mode"])} · {e(one["schedule"])}</small>'
+                f'{button("run", token, "Run now", "small", app=one["app"], job=one["job"])}<br>'
+                f'<small>{e(moment(one["ran"]) or "not yet run")}{"" if one["ok"] else " · failed"} · {e(one["last"]) or "nothing recorded"}</small></div>')
+    def group(name, items, empty=""):
+        return f"<h3>{e(name)}</h3>" + "".join(link(one) for one in items) if items else f"<h3>{e(empty)}</h3>" if empty else ""
+    unusable = "".join(f'<div class="job"><b>{e(name)}</b> <small class="stopped">skipped</small><br><small>{e(one["problems"][0] if one["problems"] else "its settings are not usable")}</small></div>'
+                       for name, one in now["applications"].items() if not one["usable"])
+    engines_shown = "".join(f'<div class="job"><b>{e(one["name"])}</b> <small>{e(one["kind"])} · {e(one["runs"])} · {"ready" if one["ready"] else "<span class=stopped>can not be started</span>"}</small></div>'
+                            for one in service.engines_set(home))
     standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else "<span>running</span>"
     ledger = "" if not now["ledger"] else f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>'
     body = '<p class="meta">Nothing waits for you.</p>'
     if item:
-        lines = "".join(f"<tr><td>{e(str(line.get('stage', '')))}</td><td>{e(str(line.get('result', '')))}</td><td>{e(str(line.get('reason', '')))}</td></tr>"
-                        for line in service.timeline(home, item["id"]))
-        acts = (button("approve", token, "Approve this exact content", "yes", id=item["id"], fingerprint=item["fingerprint"]) + " "
-                + button("reject", token, "Reject", id=item["id"])) if item["status"] in service.OPEN else ""
-        acts += " " + button("demote", token, f"Put {item['job']} in shadow", app=item["app"], job=item["job"])
-        body = (f'<h2>{e(item["kind"])} <small>{e(item["app"])} · {e(item["job"])} · {e(item["status"])}</small></h2><p class="meta">{e(item["reason"])}</p>'
-                f'<pre>{e(json.dumps(item["content"], indent=2, ensure_ascii=False, sort_keys=True))}</pre><p>{acts}</p>'
-                f'<p class="meta">fingerprint {e(item["fingerprint"][:16])} · a yes is for this content only</p><table>{lines}</table>')
+        lines = "".join(f"<tr><td>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('stage', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td>"
+                        f"<td>{e(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in service.timeline(home, item["id"]))
+        acts = button("reject", token, "Reject", id=item["id"]) if item["status"] in service.OPEN else ""
+        if item["status"] == "held":
+            acts = "<small>Held: a yes changes nothing now.</small> " + acts
+        elif acts:
+            acts = button("approve", token, "Approve this exact content", "yes", id=item["id"], fingerprint=item["fingerprint"]) + " " + acts
+        if item["status"] in (*service.OPEN, "draft"):
+            acts += " " + button("demote", token, f"Put {item['job']} in shadow", app=item["app"], job=item["job"])
+        change = service.change(home, item)
+        seen = f" · found {item['times']} time(s){', and no longer' if item['over'] else ''}" if "times" in item else ""
+        body = (f'<h2>{e(service.title(item)[:120] or item["kind"])}</h2><p class="meta">{e(item["kind"])} · {e(item["app"])} · {e(item["job"])} · <b>{e(item["status"])}</b> · {e(moment(item["made"]))}'
+                f'{seen}</p><p>{e(item["reason"])}</p>'
+                f'{fields(item["content"])}{"<h3>The change</h3>" + changed(change) if change else ""}<p>{acts}</p>'
+                f'<p class="meta">fingerprint {e(item["fingerprint"][:16])} · a yes is for this content only</p><h3>How Nyx got here</h3><table>{lines}</table>')
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nyx</title>'
             '<link rel="stylesheet" href="/style.css">'
-            f'<header><b>Nyx</b>{standing}{ledger}<span>{len(waiting)} waiting</span>{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>'
-            f'<main><nav>{"".join(link(one) for one in waiting) or "<h3>Inbox is empty</h3>"}'
-            f'{"<h3>Drafts: nothing happens with these</h3>" + "".join(link(one) for one in drafts) if drafts else ""}'
-            f'<h3>Jobs</h3>{"".join(job(one) for one in service.jobs(home)) or "<p class=meta>No application is usable yet.</p>"}</nav>'
+            f'<header><b>Nyx</b>{standing}{ledger}<span>{len(waiting)} for your yes · {len(held)} held</span>{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>'
+            f'<main><nav>{group("Waits for your yes", waiting, "Nothing waits for your yes")}{group("Held", held)}{group("Drafts: nothing happens with these", drafts)}'
+            f'<h3>Jobs</h3>{"".join(job(one) for one in service.jobs(home)) or "<p class=meta>No application is usable yet.</p>"}{unusable}'
+            f'{group("Lately", service.recent(home))}<h3>Engines</h3>{engines_shown or "<p class=meta>None is set up in host.toml.</p>"}</nav>'
             f'<article>{f"<div class=said>{e(said)}</div>" if said else ""}{body}</article></main></html>')
 
 

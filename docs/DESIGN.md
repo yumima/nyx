@@ -182,6 +182,7 @@ An engine is whatever does the model work for a stage. The owner chooses engines
 **What may leave the computer** is the application's choice, in `.nyx/`: its code, and separately its business data, which is everything a source brings. The default for both is no. The guard enforces it before an engine is started:
 
 - A coding engine is a program named in `host.toml` that changes the files of one folder. Nyx gives it a copy of the main branch on a branch of its own, reads what it changed with git, runs the application's tests on the change, and takes the result to the guard as a proposed pull request. Each run counts against the day's limit when it starts.
+- A job can name, in `same`, the fields that tell one of its items from another. A thing found again is then the item it already has, seen once more and counted, whatever the words around it are this time; nothing new reaches the inbox or the jobs that read it. It is over only when a whole look no longer shows it: a test run of the main branch's own commit in which every command finished and the engine answered. Finding it later makes a new item. A thing that still stands after a proposal made for it was rejected or merged is offered to the jobs that read it once more. Without `same`, items are the same only when their whole content is.
 - A job reads `code`, `tests`, a source, or what another job made, by that job's name; what it makes from those keeps their marks.
 - A model engine is anything that answers the chat completions request: `host.toml` gives its address and its model. One that says it runs here must have an address on this computer.
 - The owner lists each engine in `host.toml` with where it runs. An engine that isn't listed can't be used, and one that doesn't say where it runs counts as outside.
@@ -265,7 +266,7 @@ Everything a person can see or do goes through one module, the service. The inte
 |---|---|---|
 | **Session** | `nyx` alone opens a session in the terminal: the next waiting item with one-key choices, a line to type a question or a `/command`, and a status line | the everyday way to work through the inbox |
 | **Commands** | `nyx inbox`, `show`, `approve`, `reject`, `undo`, `stop`, `resume`, `log`, `status`, `check`, `report`, `ui`; `--json` on every query | for scripts. Each prints once and exits with a code that says done, held or refused |
-| **Admin page** | `nyx ui` serves a web page, opened in any browser: a sidebar (inbox, runs, ledger, settings, applications), the list of items, and one item in full with its timeline, its buttons and the ask box | the same functions, over HTTP as JSON: a query is a `GET`, a command is a `POST` |
+| **Admin page** | `nyx ui` serves one web page, opened in any browser. Left: what waits for a yes, what is held, drafts, every job with when it last ran and a button to run it now, the applications that are skipped and why, what was made lately, and the engines. Right: one item in full, with its fields, the change itself for a proposed pull request, its buttons and how Nyx got there | the same functions as the commands. It can approve, reject, stop, demote and run one job; resuming and restoring are the terminal's |
 | **Report** | `nyx report` writes the queries' answers as one read-only page | a file, not a server. No script in it, and every word from outside escaped |
 
 In all of them the screen is built around one item at a time: what will happen, the exact content, the rule that applies, then the choices. Status stays in one quiet line and grows only when something is wrong.
@@ -276,6 +277,10 @@ In all of them the screen is built around one item at a time: what will happen, 
 - a one-time address printed in the terminal, then a cookie;
 - a command needs the page's own form token, and a request that the browser says came from the same page;
 - no access from other sites, no scripts from elsewhere, nothing changed by merely opening an address.
+
+A yes is taken only for an item that waits for one. An item that is held waits for something else, so a yes to it is refused with the reason and not recorded, and one person's second yes to the same content is not recorded again.
+
+A proposed pull request is over when a person rejects it, and its branch is removed, or when its change is in the main branch, which Nyx reads from git by the commit it proposed: merged as it is, squashed or moved, with or without its branch. Proposals count against the limit of open pull requests in the order they were made, so a later one never holds an earlier one.
 
 To use it from another device, the owner brings that device to this computer with an SSH tunnel or a private network. Nyx never listens on an open address.
 

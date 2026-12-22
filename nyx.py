@@ -85,7 +85,7 @@ OPTIONAL = {
 TABLES = {   # sections that hold one table per name
     "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str}),
     "outputs": ({"connector": str, "location": str, "max_a_day": int}, {"secret": str, "approvals": int, "disclosure": str}),
-    "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {}),
+    "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list}),
 }
 SECTIONS = set(REQUIRED) | set(OPTIONAL) | set(TABLES) | {"secrets"}
 
@@ -208,6 +208,8 @@ def shape(config):
                 found.append(f"{where}makes {made!r}, which is neither one of {', '.join(INSIDE + PROPOSALS)} nor an [outputs.{made}]")
         if not job["makes"]:
             found.append(f"{where}makes nothing")
+        if "same" in job and (not job["same"] or "item" not in job["makes"]):
+            found.append(f"{where}same names the fields that tell one item from another, so it needs at least one field and a job that makes items")
         if "pull-request" in job["makes"] and not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", name):
             found.append(f"{where}a job that makes pull requests names their branches, so its name is lowercase letters, digits, dots and dashes")
         if job["mode"] not in MODES:
@@ -400,6 +402,8 @@ def show(item):
     print(f"{item['id'][:8]}  {item['app']} · {item['job']} · {item['kind']} · {item['status']}")
     if item["reason"]:
         print(f"  {item['reason']}")
+    if "times" in item:
+        print(f"  found {item['times']} time(s){', and no longer' if item['over'] else ''}")
     print("  content")
     for line in json.dumps(item["content"], indent=2, ensure_ascii=False, sort_keys=True).splitlines():
         print(f"  │ {line}")
