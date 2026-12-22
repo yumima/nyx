@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Tests run by Nyx, a job that reads what another made, and a coding engine whose change becomes a proposed pull request."""
-import pathlib, subprocess, sys, unittest
+import os, pathlib, subprocess, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import nyx, run, service
 import test_path
@@ -255,6 +255,16 @@ class Flow(Fixture):
         engine = engines.coding({"command": ["python3", "-c", "import sys; print(len(sys.argv[1]))", "{task}"]})
         self.assertLess(int(engine("a", "j", "brief", [{"text": "x" * 500000}], self.root)), 40000)
         with self.assertRaises(engines.Failed): engines.coding({"command": ["bash", "-c", "echo not here >&2; exit 2"]})("a", "j", "b", [], self.root)
+    def test_a_coding_engine_and_an_applications_commands_are_started_without_this_computers_keys(self):
+        import engines
+        kept = {"PATH": os.environ["PATH"], "HOME": "/h", "XAUTHORITY": "/h/.Xauthority", "EDITOR": "vi"}
+        gone = {"SERVICE_API_KEY": "k", "Some_Token": "t", "DB_PASSWORD": "p", "SSH_AUTH_SOCK": "/s", "STORE": "postgres://me:pw@localhost/x"}
+        self.assertEqual(engines.plain({**kept, **gone}), kept)
+        with unittest.mock.patch.dict(os.environ, {"NYX_TEST_SECRET_KEY": "not-for-engines", "NYX_TEST_PLAIN": "seen"}):
+            said = engines.coding({"command": ["bash", "-c", "env"]})("a", "j", "b", [], self.root)
+            code, output = run.shell("env", self.root, 10)
+        for told in (said, output):
+            self.assertIn("NYX_TEST_PLAIN=seen", told); self.assertNotIn("not-for-engines", told)
     def worded(self):
         """In a model's place, wording the same failure differently each time, as a model does."""
         n = [0]

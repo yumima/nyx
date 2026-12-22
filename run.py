@@ -438,7 +438,7 @@ def end(process):
 def shell(command, folder, limit):
     """Run one command line. Returns (exit code, output), or (None, what it wrote so far) when it ran out of time.
     It runs in a group of its own, so whatever it started ends with it."""
-    process = subprocess.Popen(["bash", "-c", command], cwd=folder, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    process = subprocess.Popen(["bash", "-c", command], cwd=folder, env=engines_module.plain(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
     try:
         output = process.communicate(timeout=limit)[0]
         return process.returncode, output.decode("utf-8", "replace")
@@ -466,7 +466,7 @@ def serve(build, folder, reuse=True):
         return None, f"the application already runs at {url} from other code, so tests here would test that code"
     if "serve" not in build or answers(url):   # already running: it is used as it is, and left running afterwards
         return None, ""
-    started = subprocess.Popen(["bash", "-c", build["serve"]], cwd=folder, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
+    started = subprocess.Popen(["bash", "-c", build["serve"]], cwd=folder, env=engines_module.plain(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
     until = time.time() + READY
     while not answers(url):
         if started.poll() is not None or time.time() > until:
