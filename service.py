@@ -436,6 +436,41 @@ def reject(home, id, who):
 VERDICTS = ("right", "wrong")
 
 
+def case(home, id):
+    """One judged item as a case its job can be graded on: the input its run was shown, and how many things made from it
+    people judged right. Returns (the TOML text, "") or (None, why not). It is written for the owner to put into
+    .nyx/cases/<job>.toml on the main branch: Nyx itself never changes the cases that grade a job."""
+    st = home.state()
+    try:
+        found = st.find_item(id)
+        if found is None:
+            return None, f"no single item begins with {id!r}"
+        verdicts, kept = st.verdicts(), st.made_from(found["id"])
+        if found["id"] not in verdicts:
+            return None, "a case comes from a person's verdict: judge it first"
+        if kept is None:
+            return None, "what it was made from is not kept: only a model's run keeps its input, and only as long as items are kept"
+        texts, made = kept
+        right, wrong = (sum(1 for one in made if verdicts.get(one, ("",))[0] == word) for word in ("right", "wrong"))
+        verdict, who, why = verdicts[found["id"]][:3]
+        clean = lambda words: "".join(letter for letter in " ".join(str(words).split()) if letter.isprintable())   # a comment takes no control character
+        text = "\n\n".join(texts).encode("utf-8", "replace").decode("utf-8")
+        quoted = json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007f")   # a JSON string is a TOML string, but for this one character
+        lines = [f"# {clean(found['job'])}: {clean(title(found))[:100]}", f"# judged {verdict} by {clean(who)}" + (f": {clean(why)}" if why else "")]
+        if len(texts) > 1:
+            lines.append(f"# the run was shown {len(texts)} inputs at once; they are joined here")
+        # How many things the input should give is the owner's to say. It is filled in only where people judged everything the run made.
+        counted = f"makes = {right}"
+        if len(made) > right + wrong:
+            lines.append(f"# of {len(made)} made from this input, {right} judged right, {wrong} wrong, the rest not judged: say how many it should make")
+            counted = "# " + counted
+        elif not right:
+            lines.append("# makes = 0 says nothing should be made from this input. If something should, only not this, say how many and what it must contain.")
+        return "\n".join(lines + ["[[case]]", f"input = {quoted}", counted]) + "\n", ""
+    finally:
+        st.db.close()
+
+
 def judge(home, id, verdict, why, who):
     """A person the application names says whether what a job made was right. Nothing happens to the item: this is how
     a job's work is measured, and the measure is a person's word, never an engine's."""

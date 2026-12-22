@@ -390,11 +390,13 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out=
                    '<label><input type="radio" name="verdict" value="right" required> right</label> <label><input type="radio" name="verdict" value="wrong" required> wrong</label>'
                    '<button class="small">Judge</button></form>') if item["kind"] != "report" else ""
         change = service.change(home, item)
+        as_case = service.case(home, item["id"])[0] if judged else None
         where = f'<p><a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a></p>' if str(item["ref"] or "").startswith("https://") else ""
         seen = f" · found {item['times']} time(s){', and no longer' if item['over'] else ''}" if "times" in item else ""
         body = (f'<h2>{e(service.title(item)[:120] or item["kind"])}</h2><p class="meta">{e(item["kind"])} · {e(item["app"])} · {e(item["job"])} · <b>{e(item["status"])}</b> · {e(moment(item["made"]))}'
                 f'{seen}</p><p>{e(item["reason"])}</p>{where}'
                 f'{fields(item["content"])}{"<h3>The change</h3>" + changed(change) if change else ""}<p>{acts}</p>{verdict}'
+                f'{"<details><summary>As a case for .nyx/cases/" + e(item["job"]) + ".toml</summary><pre>" + e(as_case) + "</pre></details>" if as_case else ""}'
                 f'<p class="meta">fingerprint {e(item["fingerprint"][:16])} · a yes is for this content only</p><h3>How Nyx got here</h3><table>{lines}</table>')
     return (top +
             f'<details class="flows"{"" if chosen else " open"}><summary>Pipeline{chips}</summary>{"".join(drawn(one, token, lit) for one in drawable) or ("" if pictures else "<p class=meta>No application is set up yet.</p>")}'

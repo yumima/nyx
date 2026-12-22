@@ -357,6 +357,8 @@ Nyx improves with a local model, so learning costs nothing per try and no record
 
 **A job's record** is what became of what it made, and it is the measure every change is held against. A named person's verdict counts first. Without one, only what a person already decided counts: a pull request that was merged and an effect that was approved were right; what a person rejected, closed or took back was wrong. What the guard refused is counted as refused, and what no one judged as not judged, which is neither right nor wrong. The record is on each job's card, in the report, and in the answer to every verdict. An engine never adds to it.
 
+**A judged item becomes a case.** Nyx keeps what each run of a model was shown, for as long as items are kept, and which items came of it. `nyx case <id>`, and the item's own view on the page, print a judged item as a case for its job: that input, and how many things made from it people judged right. The owner puts it into `.nyx/cases/<job>.toml`; Nyx never writes the cases that grade a job. So a mistake a person caught once is one the job is graded on from then on.
+
 **A job whose record turns bad is put in shadow by Nyx.** Of the last ten things of a job that people judged, with five or more judged and four in five of them wrong, the job goes to shadow on this computer: it keeps running and keeps being measured, and does nothing. Only the owner lifts it, from the terminal, and the count then starts again from that moment.
 
 **The loop,** weekly at most, per job:

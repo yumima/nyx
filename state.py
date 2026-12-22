@@ -95,6 +95,15 @@ class State:
         self.db.execute("insert into steps values (?, ?, ?, ?)", (run, name, json.dumps(result), time.time()))
         return result
 
+    def made_from(self, id):
+        """What Nyx kept of the run that made an item: (the texts the engine was shown, the ids of everything made from them);
+        None when nothing is kept, which is so once steps are forgotten."""
+        row = self.db.execute("select run from steps where name = ? order by at limit 1", (f"made/{id}",)).fetchone()   # the first run that made it: the one a person judged it from
+        shown = row and self.db.execute("select result from steps where run = ? and name = 'input'", (row[0],)).fetchone()
+        if not shown:
+            return None
+        return json.loads(shown[0]), [name[5:] for (name,) in self.db.execute("select name from steps where run = ? and name like 'made/%'", (row[0],))]
+
     def once(self, id, app, job, kind, do, find=None):
         """Do an action at most once.
 

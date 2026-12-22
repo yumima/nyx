@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-import http.client, json, os, pathlib, re, sys, threading, unittest, urllib.parse
+import http.client, json, os, pathlib, re, sys, threading, time, tomllib, unittest, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import engines, run, service, state, ui
 import test_path
@@ -125,6 +125,25 @@ class Page(Fixture):
         self.assertIn("aside", service.output(self.home, "example", "notes-0123456789")["text"])
         self.assertEqual(run.plain("\x1b[36m→ read_file\x1b[0m \x1b[2mcalc.py\x1b[0m"), "→ read_file calc.py")   # a terminal's colours are not words
         self.assertEqual(run.ended_with("step\n" * 1000 + "the answer")[-10:], "the answer"); self.assertLessEqual(len(run.ended_with("x" * 9000)), run.SUMMARY + 10)
+
+    def test_a_judged_item_becomes_a_case_from_what_nyx_kept_and_nothing_else_does(self):
+        item = self.waiting()
+        self.assertIn("judge it first", service.case(self.home, item["id"])[1])
+        self.assertEqual(service.judge(self.home, item["id"], "wrong", "nothing is wrong there", "the-owner")["result"], "wrong")
+        text, why = service.case(self.home, item["id"]); self.assertEqual(why, "")
+        case, = tomllib.loads(text)["case"]                                                                # what is printed is a case as the cases file takes it
+        self.assertEqual(case["makes"], 0); self.assertIn("judged wrong by the-owner: nothing is wrong there", text)
+        st = self.home.state(); shown, made = st.made_from(item["id"]); st.db.close()
+        self.assertEqual(case["input"], "\n\n".join(shown)); self.assertIn(item["id"], made)                 # the input is Nyx's own record of the run, not the engine's word
+        service.judge(self.home, item["id"], "right", "", "the-owner"); self.assertEqual(tomllib.loads(service.case(self.home, item["id"])[0])["case"][0]["makes"], 1)
+        self.assertIn("As a case for .nyx/cases/", self.ask("GET", "/?item=" + item["id"])[1])
+        st = self.home.state(); run_id = st.db.execute("select run from steps where name = ?", ("made/" + item["id"],)).fetchone()[0]
+        st.step(run_id, "made/another-one", lambda: True); st.judge(item["id"], "wrong", "the-owner", "a\x1b[31mred\x7f word"); st.db.close()
+        text = service.case(self.home, item["id"])[0]
+        self.assertNotIn("makes", tomllib.loads(text)["case"][0]); self.assertIn("the rest not judged", text)   # not everything was judged: the count is the owner's to say
+        self.assertNotIn("\x1b", text); self.assertNotIn("\x7f", text)
+        st = self.home.state(); st.forget(time.time() + 1); st.db.close()
+        self.assertIn("not kept", service.case(self.home, item["id"])[1]); self.assertIn("no single item", service.case(self.home, "zzzz")[1])
 
     def test_no_command_without_the_pages_own_token_or_under_another_name(self):
         item = self.waiting(); form = {"id": item["id"], "fingerprint": item["fingerprint"]}
