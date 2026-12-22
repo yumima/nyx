@@ -11,6 +11,8 @@ in with a token kept as a key when `secret` names one; without it, with this com
 """
 import base64
 import json
+import nyx
+import pathlib
 import os
 import re
 import shutil
@@ -197,6 +199,10 @@ def open_issue(home, application, item):
         raise NotReady("a plain git remote has no issues")
     title = next((content[name] for name in ("title", "summary", "text") if isinstance(content.get(name), str) and content[name].strip()), "an item from Nyx").splitlines()[0]
     body = f"{words(content)}\n\nOpened by Nyx (job `{item['job']}`).\n\n<!-- nyx:{item['id']} -->"
+    title, body = (text.replace(str(pathlib.Path.home()), "~") for text in (title, body))   # where things are on this computer is no one else's business
+    held = [what for what, pattern in nyx.SECRETS.items() if pattern.search(title + "\n" + body)]
+    if held:   # an issue is read by everyone the repository is open to
+        raise NotReady(f"its text holds what looks like {held[0]}; nothing was opened")
     status, made = ask(table, token_of(home, config), "POST", f"/repos/{config['repo']}/issues", {"title": title[:200], "body": body})
     if status == 201 and isinstance(made, dict) and isinstance(made.get("html_url"), str):
         return {"ref": made["html_url"]}
@@ -273,6 +279,17 @@ def standing(home, application, item):
     if not found:
         return None
     return "merged" if found[0].get("merged_at") else "open" if found[0].get("state") == "open" else "closed"
+
+
+def issue_open(home, application, item):
+    """Whether an issue Nyx opened is still open at the code host: True, False, or None when it can't be told."""
+    config = application.config
+    table = table_of(home, config) if "code_host" in config else None
+    number = str(item.get("ref") or "").rstrip("/").rsplit("/", 1)[-1]
+    if not table or table["connector"] != "github" or not number.isdigit():
+        return None
+    status, found = ask(table, token_of(home, config), "GET", f"/repos/{config['repo']}/issues/{number}")
+    return found.get("state") == "open" if status == 200 and isinstance(found, dict) else None
 
 
 def withdraw(home, application, item):

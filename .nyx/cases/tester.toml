@@ -1,6 +1,6 @@
 [[case]]
 input = "Checkout at abc1234. 1 command(s) for on_commit.\nTotals: 0 passed, 1 failed, 0 didn't finish. Nothing was skipped.\n\n$ python3 -m unittest discover tests\nresult: failed (exit 1), 9s\noutput (the end of it):\n======================================================================\nFAIL: test_total (test_price.Price.test_total)\n----------------------------------------------------------------------\nAssertionError: 30 != 25\n\nRan 40 tests in 2.1s\n\nFAILED (failures=1)"
-makes = 2
+makes = 3
 expect = { test = ["test_price.Price.test_total"] }
 
 [[case]]

@@ -187,7 +187,7 @@ class CodeHost(Fixture):
             body = __import__("json").loads(request.rfile.read(int(request.headers.get("Content-Length", 0))) or b"null")
             self.host.asked.append((method, request.path, body, request.headers.get("Authorization")))
             if method == "POST": opened.append({"html_url": f"https://code.example/owner/example/issues/{len(opened) + 1}", **body}); return request.answer(201, opened[-1])
-            return request.answer(200, opened)
+            return request.answer(200, {"state": "open", **opened[0]} if request.path.endswith("/issues/1") else opened)
         handler.handle_one = with_issues
         engines = {"plain": both, "coder": coder}
         self.happened(engines); self.again(engines, "a"); self.again(engines, "b")
@@ -195,6 +195,19 @@ class CodeHost(Fixture):
         self.assertEqual(issue["title"], "fixed.txt is missing"); self.assertIn("**evidence**", issue["body"]); self.assertIn("<!-- nyx:", issue["body"])
         st = self.home.state(); (item,) = [one for one in st.items("done") if one["kind"] == "issue"]; st.db.close()
         self.assertIn("opened for the authority at https://code.example/owner/example/issues/1", item["reason"])
+        (self.app / "fixed.txt").write_text("x\n"); self.commit("fixed"); run.cycle(self.home, engines)             # gone: a whole look no longer shows it
+        self.git("rm", "-q", "fixed.txt"); self.commit("broken again")
+        with open(self.app / ".nyx/app.toml", "a") as file: file.write("# being edited\n")                         # a checkout that is not main's own commit
+        run.cycle(self.home, engines); self.assertEqual(len(opened), 1)
+        self.assertTrue(any("not the main branch's own commit" in line.get("reason", "") for line in service.log(self.home, limit=None)))
+        self.git("checkout", "-q", "--", ".nyx/app.toml"); (self.app / "c.txt").write_text("c\n"); self.commit("c"); run.cycle(self.home, engines)
+        self.assertEqual(len(opened), 1)                                                                            # back, under the issue it has: that one is still open
+        self.assertEqual([line["result"] for line in service.timeline(self.home, item["id"])][-1], "seen again")
+        application = run.applications(self.home)["example"]
+        leaky = {"id": "x" * 40, "job": "finder", "content": {"title": "t", "evidence": "write to someone" + "@" + "customer.example"}}
+        with self.assertRaises(codehost.NotReady): codehost.open_issue(self.home, application, leaky)                # an issue is public: no address or key goes out in one
+        codehost.open_issue(self.home, application, leaky | {"content": {"title": "t", "evidence": f"File {pathlib.Path.home()}/x.py"}})
+        self.assertIn("File ~/x.py", opened[-1]["body"]); self.assertNotIn(str(pathlib.Path.home()), opened[-1]["body"])
     def test_settings_that_cant_work_are_refused(self):
         config = {"repo": "owner/example", "secrets": {"host_token": "x"}}
         good = {"connector": "github", "secret": "host_token"}

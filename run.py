@@ -330,6 +330,7 @@ def work(home, st, application, job_name, engines, host, again=False):
             record(home, app=app, job=job_name, stage="decide", result="skipped", reason=chosen)
         return f"skipped: {chosen}"
     st.news(f"engine/{app}/{job_name}", "")
+    engine = cases.verifying(engine, job)
     inputs = sense(application, home, job, st)
     if again:   # asked for by a person: the tests run once more, under a name of their own
         inputs = [{**one, "id": f"{one['id']}@asked-{int(time.time())}"} if "tests" in one else one for one in inputs]
@@ -348,6 +349,7 @@ def work(home, st, application, job_name, engines, host, again=False):
     brief, made = cases.brief(config, job_name, files[f"jobs/{job_name}.md"].decode("utf-8", "replace")), []
     if "pull-request" in job["makes"]:
         return coded(home, st, application, job_name, engine, brief, new, host)
+    own = git(application.path, "rev-parse", "HEAD") == git(application.path, "rev-parse", application.ref) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
     for batch in batches(new, room):   # a few at a time and never more than the engine can hold, so what is done stays done
         ids = [one["id"] for one in batch]
         # The engine's answer is saved before anything is made from it. After a crash the same inputs give the same run,
@@ -355,14 +357,24 @@ def work(home, st, application, job_name, engines, host, again=False):
         proposals = st.step(state.action_id(app, job_name, "run", ids), "decide", lambda: engine(app, job_name, brief, batch))
         step = state.action_id(app, job_name, "run", ids)
         whole = whole and isinstance(proposals, list)
+        if not own and isinstance(proposals, list) and any("tests" in one for one in batch):   # what fails only in a checkout that isn't main's own commit is no one else's news
+            kept = [one for one in proposals if not (isinstance(one, dict) and one.get("kind") in nyx.PROPOSALS)]
+            if len(kept) < len(proposals):
+                record(home, app=app, job=job_name, stage="decide", result="skipped", count=len(proposals) - len(kept), reason="the tests ran in a checkout that is not the main branch's own commit: nothing goes to the code host from it")
+            proposals = kept
         made += [propose(home, st, application, job_name, one, step) for one in proposals] if isinstance(proposals, list) else []
         st.saw(app, job_name, [id for id in ids if id not in commits])
     st.saw(app, job_name, commits)
     # A test run of the main branch's own commit, in which every command finished and the engine answered, is a whole look:
     # what it no longer shows is over, and would be a new item if it came back. Anything less says nothing about what stands.
-    if whole and any("tests" in one for one in new) and all(one["whole"] for one in new if "tests" in one) and git(application.path, "rev-parse", "HEAD") == git(application.path, "rev-parse", application.ref):
+    whole = whole and not getattr(engine, "dropped", 0)   # what a second look took away was still found: it isn't gone
+    if whole and own and any("tests" in one for one in new) and all(one["whole"] for one in new if "tests" in one):
         for gone in st.close_unseen(app, job_name, began):
             record(home, app=app, job=job_name, stage="decide", item=gone, kind="item", result="no longer seen")
+    if getattr(engine, "dropped", 0):   # what the second look took away is said, not lost
+        record(home, app=app, job=job_name, stage="verify", result="dropped", count=engine.dropped)
+    if getattr(engine, "unchecked", 0):
+        record(home, app=app, job=job_name, stage="verify", result="unknown", count=engine.unchecked, reason="the second look gave no clear word: kept, not checked")
     record(home, app=app, job=job_name, stage="decide", result="done", count=len(made))
     return ", ".join(made) or "made nothing"
 
@@ -620,6 +632,12 @@ def propose(home, st, application, job_name, proposal, source=""):
             record(home, app=app, job=job_name, stage="decide", item=standing[0], kind=kind, result="seen again", count=st.seen_times(standing[0])[0])
             if st.item(standing[0])["status"] in ("new", DRAFT, REFUSED):   # never got through: the guard is asked again, on today's settings
                 carry(home, st, application, st.item(standing[0]))
+            return "seen again"
+        before = st.ended(app, job_name, key) if kind == "issue" else None
+        if before and (st.item(before) or {}).get("ref") and codehost.issue_open(home, application, st.item(before)) is not False:
+            st.back(app, job_name, key, before)   # its issue is still open there, or may be: the thing is back under the issue it has, not under a second one
+            st.found(app, job_name, key, before, source)
+            record(home, app=app, job=job_name, stage="decide", item=before, kind=kind, result="seen again", count=st.seen_times(before)[0])
             return "seen again"
     id = state.action_id(app, job_name, kind, [key, st.occurrences(app, job_name, key)] if key else content)
     if not st.add_item(id, app, job_name, kind, content, marks) and st.item(id)["status"] != "new":

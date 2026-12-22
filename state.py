@@ -200,6 +200,15 @@ class State:
         """The item that stands for this thing now, if it was found before and is not over: (item id, times seen)."""
         return self.db.execute("select item, times from same where app = ? and job = ? and key = ? and over is null", (app, job, key)).fetchone()
 
+    def ended(self, app, job, key):
+        """The item that last stood for this thing and is over; None when there was none."""
+        row = self.db.execute("select item from same where app = ? and job = ? and key = ? and over is not null order by over desc", (app, job, key)).fetchone()
+        return row[0] if row else None
+
+    def back(self, app, job, key, item):
+        """The thing an item stood for is there again, and the item stands for it once more."""
+        self.db.execute("update same set over = null where app = ? and job = ? and key = ? and item = ?", (app, job, key, item))
+
     def found(self, app, job, key, item, run):
         """Note that a thing was found: once more for the item that stands for it, or for the first time. One run counts
         once, however often it is gone through again."""
