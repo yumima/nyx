@@ -11,6 +11,7 @@ import json
 import subprocess
 import time
 
+import codehost
 import connectors
 import engines
 import guard
@@ -83,6 +84,51 @@ def jobs(home):
                         else f"read {line['count']} new" if line.get("stage") == "sense" and "count" in line
                         else f"made {line['count']}" if "count" in line else line.get("result", ""))
                 found.append({"app": name, "job": job, "mode": st.demoted(name).get(job, values["mode"]), "schedule": values["schedule"], "ran": at, "ok": ok, "last": said})
+    st.db.close()
+    return found
+
+
+def graph(home):
+    """Every application as a picture's worth of facts: what its jobs read, the jobs with their state and engine, what
+    they make and where that goes. One entry per application; an unusable one carries only its problem."""
+    st, apps, host, found = home.state(), run.applications(home), home.host() or {}, []
+    ready, listed = engines.available(host), {(one["app"], one["job"]): one for one in jobs(home)}
+    open_items = st.items(*OPEN)
+    for name, application in apps.items():
+        config = application.config
+        if not config:
+            found.append({"app": name, "problem": (application.problems or ["its settings are not usable"])[0]})
+            continue
+        enabled = {job: values for job, values in config["jobs"].items() if values["enabled"]}
+        def depth(job, seen=()):
+            return 0 if job in seen else 1 + max([depth(read, (*seen, job)) for read in enabled[job]["reads"] if read in enabled and read not in config.get("sources", {})] or [0])
+        nodes, edges, host_table = [], [], config.get("code_host")
+        for job, values in enabled.items():
+            engine, chosen = run.choose(ready, job, config, host)
+            about = listed[(name, job)]
+            nodes.append({"id": f"job/{job}", "kind": "job", "name": job, "column": depth(job), "mode": about["mode"], "schedule": about["schedule"], "ran": about["ran"],
+                          "ok": about["ok"], "last": about["last"], "engine": chosen if engine else "", "problem": "" if engine else chosen,
+                          "open": sum(1 for item in open_items if item["app"] == name and item["job"] == job)})
+            for read in values["reads"]:
+                if read in enabled and read not in config.get("sources", {}):
+                    edges.append((f"job/{read}", f"job/{job}"))
+                else:
+                    source = config.get("sources", {}).get(read)
+                    note = source["connector"] if source else "test commands, run by Nyx" if read == "tests" else "what changed on main"
+                    nodes.append({"id": f"in/{read}", "kind": "reading", "name": read, "note": note, "column": 0})
+                    edges.append((f"in/{read}", f"job/{job}"))
+            for made in values["makes"]:
+                if made in nyx.INSIDE:
+                    target = {"id": "out/record", "name": "Nyx's record", "note": "items, reports, drafts"}
+                elif made in nyx.PROPOSALS:
+                    target = {"id": "out/host", "name": "code host", "note": f"{host_table['connector']}: {config['repo']}" if host_table else "local branches only"}
+                else:
+                    target = {"id": f"out/{made}", "name": made, "note": f"{config['outputs'][made]['connector']} · needs a yes"}
+                nodes.append({**target, "kind": "target"})
+                edges.append((f"job/{job}", target["id"]))
+        last = max((node["column"] for node in nodes if node["kind"] == "job"), default=0) + 1
+        unique = {node["id"]: node | ({"column": last} if node["kind"] == "target" else {}) for node in nodes}
+        found.append({"app": name, "nodes": list(unique.values()), "edges": sorted(set(edges))})
     st.db.close()
     return found
 
@@ -194,15 +240,19 @@ def reject(home, id, who):
         st = home.state()
         try:
             found = st.find_item(id)
-            if found is None or found["status"] not in OPEN:
+            if found is None or found["status"] not in OPEN and not (found["status"] == run.UNKNOWN and found["kind"] in nyx.PROPOSALS):
                 return answer(run.REFUSED, f"no waiting item begins with {id!r}")
             apps = run.applications(home)
             config = settings(apps, found["app"])
             if config is None or not who or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
-            if found["kind"] == "pull-request":   # the branch Nyx made for it goes with it
+            if found["kind"] == "pull-request":   # what Nyx opened and the branch it made go with it
+                left = codehost.withdraw(home, apps[found["app"]], found) if found["ref"] else ""
+                if left:   # still open there, so it is not over here: the no is given again when the code host answers
+                    st.set_item(found["id"], run.HELD, f"{who} said no, but {left}; say no again later", found["ref"])
+                    return answer(run.HELD, left)
                 run.drop_branch(apps[found["app"]], found["content"].get("branch"))
-            st.set_item(found["id"], run.REJECTED, f"rejected by {who}")
+            st.set_item(found["id"], run.REJECTED, f"rejected by {who}", found["ref"])
             run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who or "")
             return answer(run.REJECTED, "nothing happens")
         finally:

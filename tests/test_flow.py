@@ -265,6 +265,7 @@ class Flow(Fixture):
         self.settings('makes = ["item", "report"]\nmode = "shadow"', 'makes = ["item", "report"]\nmode = "draft"'); self.git("checkout", "-q", "--detach", "origin/main")
         self.happened(engines); (item,) = self.items(); self.assertEqual(item["status"], "done")
     def test_names_that_differ_by_a_sign_or_a_capital_are_two_things(self):
+        self.assertNotEqual(run.same({"same": ["test"]}, {"test": "a"}), run.same({"same": ["test"]}, {"test": "a"}, "issue"))   # an item and an issue for one thing: one of each
         job = {"same": ["test"]}
         keys = {run.same(job, {"test": name}) for name in ("test_div[-1]", "test_div[1]", "TestParseURL", "TestParseUrl")}
         self.assertEqual(len(keys), 4); self.assertEqual(run.same(job, {"test": " a  b "}), run.same(job, {"test": "a b"}))

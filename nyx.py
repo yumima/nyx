@@ -81,6 +81,7 @@ OPTIONAL = {
     "build": {"serve": str, "ready_url": str},
     "data": {"code_may_leave": bool, "business_data_may_leave": bool},   # absent means no: nothing leaves this computer
     "engines": {"model": list, "coding": list},                           # narrows the owner's choice, never widens it
+    "code_host": {"connector": str, "secret": str, "web": str, "api": str},   # where a proposed pull request is opened; absent, it stays a local branch
 }
 TABLES = {   # sections that hold one table per name
     "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str}),
@@ -178,6 +179,8 @@ def shape(config):
     for name in sources:
         if name in OWN_READINGS:
             found.append(f"sources.{name}: this name is Nyx's own; a job reads it without a source")
+    import codehost   # here, not at the top: it reads this module's settings
+    found += codehost.problems(config)
     if "serve" in config["build"] and "ready_url" not in config["build"]:
         found.append("build.serve needs build.ready_url, the address that answers once the application is up")
     for name, table in outputs.items():
@@ -208,7 +211,7 @@ def shape(config):
                 found.append(f"{where}makes {made!r}, which is neither one of {', '.join(INSIDE + PROPOSALS)} nor an [outputs.{made}]")
         if not job["makes"]:
             found.append(f"{where}makes nothing")
-        if "same" in job and (not job["same"] or "item" not in job["makes"]):
+        if "same" in job and (not job["same"] or not {"item", "issue"} & set(job["makes"])):
             found.append(f"{where}same names the fields that tell one item from another, so it needs at least one field and a job that makes items")
         if "pull-request" in job["makes"] and not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", name):
             found.append(f"{where}a job that makes pull requests names their branches, so its name is lowercase letters, digits, dots and dashes")
@@ -279,9 +282,12 @@ def host_problems(host):
     if not isinstance(host, dict) or set(host) - {"owner", "engines", "applications"} or not isinstance(host.get("engines", {}), dict):
         return ["host.toml may hold only owner, [engines.<name>] and [applications.<name>] tables"]
     # What the owner lets one application do on this computer. tests = "open": its test commands run here as they are.
+    # proposals = "open": Nyx pushes its own branches for it and opens their pull requests and issues at its code host.
+    # review_rule = "waived": the owner accepts that its main branch has no rule requiring a review; Nyx still pushes only its own branches.
     grants = host.get("applications", {})
-    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests"} or grant.get("tests", "open") != "open" for grant in grants.values()):
-        return ['an [applications.<name>] table may hold only tests = "open"']
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule"} or any(value != ("waived" if name == "review_rule" else "open") for name, value in grant.items())
+                                         for grant in grants.values()):
+        return ['an [applications.<name>] table may hold only tests = "open", proposals = "open" and review_rule = "waived"']
     # The owner's account. Their yes counts for an application only when its authority.people lists this account.
     found = [] if isinstance(host.get("owner"), str) and host["owner"] else ["owner must name the owner's account"]
     for name, engine in host.get("engines", {}).items():
