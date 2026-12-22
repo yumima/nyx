@@ -249,7 +249,7 @@ def output(home, app, name, most=40000):
             with open(folder / (name + ".log"), "rb") as told:
                 size = told.seek(0, os.SEEK_END)
                 told.seek(max(0, size - most))
-                return {"name": name, "text": told.read().decode("utf-8", "replace"), "live": live, "at": os.fstat(told.fileno()).st_mtime, "cut": size > most}
+                return {"name": name, "text": run.plain(told.read().decode("utf-8", "replace")), "live": live, "at": os.fstat(told.fileno()).st_mtime, "cut": size > most}
         except OSError:
             continue
     return None

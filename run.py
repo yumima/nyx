@@ -485,6 +485,20 @@ def results(home, application, commands, folder, lines, counts, each):
         lines.append(f"\n$ {command}\nresult: {result}, {round(time.time() - started)}s\noutput (the end of it):\n{output[-TAIL:].strip()}")
 
 
+SUMMARY = 2000   # characters of a coding engine's own words that go into a proposal
+
+
+def plain(text):
+    """Words without the marks a terminal colours them with."""
+    return re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", text)
+
+
+def ended_with(said):
+    """The end of what a coding engine said, where its answer is: what it printed on the way there comes first."""
+    said = plain(said).strip()
+    return said if len(said) <= SUMMARY else "(its end) " + said[-SUMMARY:]
+
+
 def said_kept(home, app, folder):
     """What a coding engine said while it worked moves from beside its folder to logs/<application>/, under its branch's own name.
     It is for reading: one that can't be kept stops nothing."""
@@ -605,7 +619,7 @@ def coded(home, st, application, job_name, engine, brief, new, host):
             record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""))
             made.append("made nothing")
         else:
-            content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": str(said)[:2000], "tests": checked,
+            content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": ended_with(str(said)), "tests": checked,
                        "commit": git(application.path, "rev-parse", branch), **({"for": one["item"]} if "item" in one else {}),
                        **({"proof": "Nyx saw the tests pass without these files and fail with them. Whether they fail for the right reason is the reviewer's to judge.", "failure": shown, **({"alone": alone} if alone else {})} if proof else {}),
                        "paths": guard.changed_paths(application.path, application.ref, branch)}
