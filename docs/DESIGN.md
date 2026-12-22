@@ -12,6 +12,8 @@ A small software business is one product and one queue of problems. A failing te
 
 **Nyx runs on the owner's own computer.** No application or business data leaves it, unless the owner chooses an outside engine and the application allows that.
 
+**Nyx itself needs nothing but this computer.** It is Python's standard library, git and the operating system's own tools. The only outside services are the ones a job works with: the engines the owner chose, local or not, and the places an application lives, such as its code host and its social networks. Each sits behind a connector. Take one away and the jobs that need it are skipped and reported as skipped, while the rest run.
+
 **Nyx is the control, not the model.** The models and coding agents that do the work are engines, chosen by the owner per task: a local model, a local coding agent, or a cloud one. Engines come and go. The rules, the record and the earned trust stay in Nyx.
 
 **Who it is for:** an owner, or a small team, who runs a software product with paying customers and has no one on call at night. Later on, larger teams.
@@ -123,6 +125,8 @@ Every job runs the same five stages. Each stage is its own process with only wha
 **A job is three things in `.nyx/`:** its block in `app.toml` (what it reads, what it makes, its mode, its schedule), its instructions in `jobs/<name>.md`, and the cases that grade it in `cases/<name>.toml`. `nyx.py check` refuses a job without instructions, and a job without cases can't leave `shadow`, because nothing shows that it works. A case is an invented input and exact checks on the result: what it must contain, what it must never contain, how many things it must make. One runner grades every job's cases the same way, and no model judges another model's work.
 
 **A job runs** every five minutes, hourly, nightly, weekly, on a commit, or when a source it reads has something new. A time of day belongs to an action, not to a schedule: a post approved for 09:00 is carried out at 09:00. The sense stage finds that out with a cheap, exact check, and no engine is started when there is nothing new.
+
+**Everything is parsed once, at the guard's edge.** The proposal, the application's settings and the situation are each turned into a fixed record with known types before any rule runs, and whatever doesn't fit is refused there. No rule ever sees a value of the wrong kind.
 
 **The guard takes nothing from a stage but the proposal itself.** Who said yes, what the item was made from, the counts for the limits and the changed paths all come from Nyx's own record or from git.
 
@@ -309,7 +313,7 @@ The guard knows no job, only these kinds. That is what lets a job be anything.
 2. **Least access:**
    - one key set per application, and one narrowed key per action;
    - key values encrypted with `systemd-creds`, bound to this computer and the owner's account, and decrypted only into the one process that needs one;
-   - GitHub access through one GitHub App, with a one-hour token per action;
+   - the code host through a connector like any other. For GitHub that is one GitHub App with a one-hour token per action; a plain git remote works with no code host at all, and then a proposal is a branch the authority pulls;
    - each application's tests run as its own Linux user, and engines run sealed.
 3. **GitHub can't give the right to push without the right to merge.** So the line is drawn on the application's side, and `nyx.py check` refuses an application where it isn't: the main branch requires a review by its authority, and changes to `.nyx/` require a review by a person the application names, through a code-owners rule. Without that, a reviewing assistant or a cloud agent could change Nyx's own rules for the application. For a private repository this needs a paid GitHub plan.
 4. **Limits,** which an application can only lower, in `[limits]`:
@@ -322,7 +326,7 @@ The guard knows no job, only these kinds. That is what lets a job be anything.
 6. **Undo:** each write connector says how its action is undone, and `nyx undo` does it.
 7. **Stop:**
    - A file on the Nyx computer halts everything; `nyx stop` writes it.
-   - An open issue labelled `nyx:stop` by the authority halts that application.
+   - Where the application has a code host, an open issue labelled `nyx:stop` by the authority halts that application.
    - Every stage checks before it acts, and also stops when it can't check.
    - A stop is a flag in code, never an instruction in a model's context.
    - The stop is tested monthly.
@@ -332,7 +336,7 @@ The guard knows no job, only these kinds. That is what lets a job be anything.
 
 The alarm must not depend on the computer it watches, since that computer's failure would silence it.
 
-- **Outside watcher:** [healthchecks.io](https://healthchecks.io), which is free for a few checks, open source, and can be run on a second device. Nyx pings it at the start and end of every cycle, and on failure.
+- **Outside watcher:** anything that accepts a ping at an address and raises an alarm when the pings stop. The plain choice is `nyx watch`, the same small program run on a second device the owner has, such as an old laptop or a home server. A hosted service such as [healthchecks.io](https://healthchecks.io) works too. Nyx pings at the start and end of every cycle, and on failure. Without a watcher Nyx still runs, and says at every start that nothing would notice its silence.
 - **Two checks:**
   - **alive:** a cycle finished within twice its interval;
   - **useful:** in the last 26 hours at least one job finished with a real result, not a skip and not an unknown.
