@@ -12,6 +12,7 @@
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
   nyx reject <id>           say no; nothing happens
   nyx judge <id> right|wrong [why]   say whether what a job made was right; a job's record is counted from this
+  nyx case <id>             a judged item as a case for its job's .nyx/cases file: the input it was made from and what was right
   nyx edit <id> <field> <text>   change one field of a waiting item; it then waits for a yes to the new content
   nyx undo <id>             take back one effect that was carried out, where its connector can
   nyx stop | nyx resume     halt everything on this computer, or let it run again
@@ -514,6 +515,10 @@ def command(home, name, rest, run, service):
         for item in drafts:
             print(f"{item['id'][:8]}  {item['status']:<8} {item['app']} · {item['job']} · {item['kind']}   {item['reason']}")
         return 0
+    if name == "case" and len(rest) == 1:   # printed for the owner to keep: Nyx never writes the cases that grade a job
+        text, why = service.case(home, rest[0])
+        print(text if text else f"nyx: {why}", end="" if text else "\n")
+        return 0 if text else 4
     if name == "show" and len(rest) == 1:
         item = service.item(home, rest[0])
         if item is None:

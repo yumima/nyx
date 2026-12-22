@@ -357,6 +357,8 @@ def work(home, st, application, job_name, engines, host, again=False):
         ids = [one["id"] for one in batch]
         # The engine's answer is saved before anything is made from it. After a crash the same inputs give the same run,
         # the saved answer is used again, and every proposal is taken up where it was left.
+        # What it is shown is kept first, and as long as its answer: a wrong answer and its input make a case.
+        st.step(state.action_id(app, job_name, "run", ids), "input", lambda: [one["text"] if isinstance(one.get("text"), str) else json.dumps({name: value for name, value in one.items() if name != "id"}, ensure_ascii=False, default=str) for one in batch])
         proposals = st.step(state.action_id(app, job_name, "run", ids), "decide", lambda: engine(app, job_name, brief, batch))
         step = state.action_id(app, job_name, "run", ids)
         whole = whole and isinstance(proposals, list)
@@ -806,6 +808,8 @@ def propose(home, st, application, job_name, proposal, source=""):
     if key:
         standing = st.standing(app, job_name, key)
         if standing:
+            if source:
+                st.step(source, f"made/{standing[0]}", lambda: True)   # found again by this run: it counts among what the run made
             st.found(app, job_name, key, standing[0], source)
             record(home, app=app, job=job_name, stage="decide", item=standing[0], kind=kind, result="seen again", count=st.seen_times(standing[0])[0])
             if st.item(standing[0])["status"] in ("new", DRAFT, REFUSED):   # never got through: the guard is asked again, on today's settings
@@ -818,6 +822,8 @@ def propose(home, st, application, job_name, proposal, source=""):
             record(home, app=app, job=job_name, stage="decide", item=before, kind=kind, result="seen again", count=st.seen_times(before)[0])
             return "seen again"
     id = state.action_id(app, job_name, kind, [key, st.occurrences(app, job_name, key)] if key else content)
+    if source:
+        st.step(source, f"made/{id}", lambda: True)   # which run made it, from Nyx's own record
     if not st.add_item(id, app, job_name, kind, content, marks) and st.item(id)["status"] != "new":
         return "seen before"
     if key:
