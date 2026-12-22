@@ -44,11 +44,42 @@ class Flow(Fixture):
         (self.app / ".nyx/app.toml").write_text(APP)
         for job in ("finder", "fix"): (self.app / ".nyx/jobs" / f"{job}.md").write_text("what to do\n"); (self.app / ".nyx/cases" / f"{job}.toml").write_text("")
         self.commit("jobs")
+    def state_items(self):
+        st = self.home.state(); found = st.items(); st.db.close()
+        return found
     def settings(self, old, new):
         path = self.app / ".nyx/app.toml"; path.write_text(path.read_text().replace(old, new)); self.commit("settings")
     def happened(self, engines): return {job: what for app, job, what in run.cycle(self.home, engines)}
     def branches(self): return subprocess.run(["git", "-C", str(self.app), "branch", "--list", "nyx/*", "--format=%(refname:short)"], capture_output=True, text=True).stdout.split()
 
+    def test_a_proof_is_a_new_test_that_nyx_saw_fail_and_nothing_less(self):
+        self.settings('on_commit = ["test -f fixed.txt", "echo all good"]', """on_commit = ["sh -c '! grep -rqs BROKEN tests'"]""")
+        self.settings('[jobs.fix]', '[jobs.prove]\nenabled = true\npurpose = "show what is broken"\nreads = ["code"]\nmakes = ["pull-request"]\nproof = true\nmode = "draft"\nschedule = "on_commit"\n[jobs.fix]')
+        for name in ("jobs/prove.md", "cases/prove.toml"): (self.app / ".nyx" / name).write_text("")
+        (self.app / "tests").mkdir(); (self.app / "tests/test_old.txt").write_text("fine\n"); self.commit("a test that passes")
+        def writes(path, text):
+            def engine(app, job, brief, inputs, folder):
+                if job == "prove": (pathlib.Path(folder) / path).parent.mkdir(exist_ok=True); (pathlib.Path(folder) / path).write_text(text)
+                return "wrote it"
+            return engine
+        proposals = lambda: [one for one in self.state_items() if one["job"] == "prove"]
+        reasons = lambda: [line.get("reason") for line in service.log(self.home, limit=None) if line.get("result") == "no proof"]
+        self.happened({"plain": analyst, "coder": writes("tests/test_new.txt", "fine\n")}); self.assertEqual(proposals(), []); self.assertEqual(reasons(), ["the tests still pass with it"])
+        self.again({"plain": analyst, "coder": writes("tests/test_old.txt", "BROKEN\n")}, "b"); self.assertEqual(proposals(), []); self.assertIn("it changed or removed a file that was there", reasons())
+        self.assertEqual(self.branches(), [])                                                                 # nothing of either attempt stays
+        self.again({"plain": analyst, "coder": writes("tests/test_new.txt", "BROKEN\n")}, "c")
+        (item,) = proposals(); self.assertEqual(item["content"]["paths"], ["tests/test_new.txt"]); self.assertIn("1 failed", item["content"]["tests"])
+        self.assertIn("a test that fails on the main branch, tests/test_new.txt", item["content"]["title"]); self.assertIn("result: failed", item["content"]["failure"]); self.assertIn("reviewer's to judge", item["content"]["proof"])
+        self.again({"plain": analyst, "coder": writes("src/new.txt", "BROKEN\n")}, "d"); self.assertEqual(len(proposals()), 1)   # not a test: the tests pass with it, and the guard would refuse it too
+        (self.app / "tests/test_red.txt").write_text("BROKEN\n"); self.commit("main is red")
+        st = self.home.state(); started = st.starts_since("example", "coding", 0); st.db.close()
+        (self.app / "e.txt").write_text("x"); self.commit("e"); self.git("checkout", "-q", "--detach", "origin/main")
+        self.assertIn("don't all pass", run.cycle(self.home, {"plain": analyst, "coder": writes("tests/test_more.txt", "BROKEN\n")}, only=("example", "prove"))[0][2])
+        st = self.home.state(); self.assertEqual(st.starts_since("example", "coding", 0), started); st.db.close()   # and no coding task was used up finding that out
+        bad = lambda old, new: nyx.load({**nyx.read_folder(self.app), "app.toml": (self.app / ".nyx/app.toml").read_text().replace(old, new).encode()})[1]
+        self.assertTrue(any("proof" in problem for problem in bad("""on_commit = ["sh -c '! grep -rqs BROKEN tests'"]""", "on_commit = []")))
+        self.assertTrue(any("inside the repository" in problem for problem in bad("proof = true", 'proof = true\nrefused = ["/tests/**"]')))
+        self.assertTrue(any("proof" in problem for problem in nyx.load({**nyx.read_folder(self.app), "app.toml": (self.app / ".nyx/app.toml").read_text().replace('makes = ["pull-request"]\nproof', 'makes = ["pull-request", "item"]\nproof').encode()})[1]))
     def test_nyx_runs_the_tests_and_says_exactly_what_happened(self):
         given = []
         self.happened({"plain": lambda app, job, brief, inputs: given.append(inputs[0]["text"]) if job == "finder" else None})
