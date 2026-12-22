@@ -482,6 +482,15 @@ def results(home, application, commands, folder, lines, counts):
         lines.append(f"\n$ {command}\nresult: {result}, {round(time.time() - started)}s\noutput (the end of it):\n{output[-TAIL:].strip()}")
 
 
+def said_kept(home, app, folder):
+    """What a coding engine said while it worked moves from beside its folder to logs/<application>/, under its branch's own name.
+    It is for reading: one that can't be kept stops nothing."""
+    with contextlib.suppress(OSError):
+        kept = home.data / "logs" / app
+        kept.mkdir(parents=True, exist_ok=True)
+        os.replace(str(folder) + ".log", kept / (folder.name + ".log"))
+
+
 def coded(home, st, application, job_name, engine, brief, new, host):
     """One coding task for each input: the engine changes a copy of the main branch, and what it changed becomes a proposed pull request."""
     config, made = application.config, []
@@ -508,7 +517,7 @@ def coded(home, st, application, job_name, engine, brief, new, host):
             made.append(f"held: coding tasks a day: {most} of {most}")
             break
         short = hashlib.sha256(one["id"].encode()).hexdigest()[:10]
-        branch, folder = f"nyx/{job_name}-{short}", home.data / "work" / app / short
+        branch, folder = f"nyx/{job_name}-{short}", home.data / "work" / app / f"{job_name}-{short}"
         git(application.path, "worktree", "prune")
         if folder.exists():
             git(application.path, "worktree", "remove", "--force", str(folder))
@@ -534,10 +543,12 @@ def coded(home, st, application, job_name, engine, brief, new, host):
             if lacking:
                 record(home, app=app, job=job_name, stage="decide", result="no proof", reason=lacking)
                 changed = []
-        except BaseException:   # nothing was proposed, so nothing of the attempt stays
+        except BaseException:   # nothing was proposed, so nothing of the attempt stays but what the engine said
+            said_kept(home, app, folder)
             git(application.path, "worktree", "remove", "--force", str(folder))
             git(application.path, "branch", "--quiet", "-D", branch)
             raise
+        said_kept(home, app, folder)
         git(application.path, "worktree", "remove", "--force", str(folder))
         if not changed:
             git(application.path, "branch", "--quiet", "-D", branch)
@@ -666,6 +677,10 @@ def cycle(home, engines=None, now=None, due_only=False, only=None):
         st, host = home.state(), home.host()
         try:
             forgotten = st.forget_items(now - KEEP_DAYS * 86400, (WAITING, HELD, UNKNOWN)) + st.forget(now - KEEP_DAYS * 86400)
+            for old in [*(home.data / "logs").glob("*/*.log"), *(home.data / "work").glob("*/*.log")]:   # what a coding engine said is kept as long as what was made from it
+                with contextlib.suppress(OSError):
+                    if old.stat().st_mtime < now - KEEP_DAYS * 86400:
+                        old.unlink()
             if forgotten:
                 record(home, stage="forget", result="done", count=forgotten)
             for name, application in applications(home, fetch=True).items():
@@ -691,16 +706,17 @@ def cycle(home, engines=None, now=None, due_only=False, only=None):
                         record(home, app=name, job=job_name, stage="demote", result="shadow", reason=bad, by="nyx")
                     if due_only and not due(job["schedule"], st.last_ran(name, job_name)[0], now, st.last_ran(name, job_name)[1]):
                         continue
+                    began = time.time()
                     try:
                         with noted(home, name, job_name):
                             did = work(home, st, application, job_name, engines, host, again=bool(only))
                         happened.append((name, job_name, did))
                         st.ran(name, job_name, now)
                         if did != "nothing new":
-                            st.run_ended(name, job_name, not did.startswith("skipped"))
+                            st.run_ended(name, job_name, not did.startswith("skipped"), time.time() - began)
                     except Exception as error:   # an engine that fails, a source that can't be read: this job only
                         reason = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
-                        st.run_ended(name, job_name, False)
+                        st.run_ended(name, job_name, False, time.time() - began)
                         st.ran(name, job_name, now, ok=False)   # it waits for its next time; it is not tried again each minute
                         record(home, app=name, job=job_name, stage="decide", result="skipped", reason=reason)
                         happened.append((name, job_name, f"skipped: {reason}"))

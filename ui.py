@@ -57,7 +57,10 @@ a.box { cursor: pointer; } a.box:hover .card, a.box.on .card { stroke: var(--tin
 pre.words { white-space: pre-wrap; font: inherit; font-size: .9rem; padding: .8rem 1rem; border-radius: .6rem; background: var(--pill); max-width: 50rem; }
 .in p { margin: .3rem 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in form { float: right; }
 .in.reading, .in.target { display: flex; flex-direction: column; justify-content: center; padding: 0 1rem; } .in.reading b, .in.target b { font-size: .82rem; } .in.reading small, .in.target small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .72rem; }
-.dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .4rem; background: #8e8e93; } .dot.fine { background: #34c759; } .dot.skip { background: #ff9f0a; } .dot.wrong { background: #ff3b30; }
+.dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .4rem; background: #8e8e93; } .timeline { display: block; max-width: 100%; height: auto; background: var(--card); border-radius: 12px; border: 1px solid var(--line); } .timeline .tick { stroke: var(--line); } .timeline .lane { stroke: var(--line); stroke-dasharray: 2 4; }
+.timeline text { font-size: 11px; fill: var(--soft); } .timeline .who { font-size: 12px; fill: CanvasText; } .bar.fine { fill: #34c759; } .bar.wrong { fill: #ff3b30; } .bar.busy { fill: var(--tint); }
+pre.said { max-height: 32rem; overflow: auto; background: var(--card); } a.chip { text-decoration: none; } .tag.by-agent { background: var(--tint); color: #fff; } .tag.by-merge { background: none; border: 1px solid var(--line); }
+.dot.fine { background: #34c759; } .dot.skip { background: #ff9f0a; } .dot.wrong { background: #ff3b30; }
 .tags { display: flex; gap: .3rem; align-items: center; } .tag { padding: .05rem .5rem; border-radius: 1rem; background: var(--pill); font-size: .72rem; } .tag.open { background: #ff9f0a; color: #fff; } .tag.right { background: color-mix(in srgb, #30a46c 18%, transparent); color: #1a6b3c; } .tag.wrong { background: color-mix(in srgb, #e5484d 16%, transparent); color: #b3261e; }
 header a.tab { color: var(--soft); text-decoration: none; padding: .25rem .7rem; border-radius: 1rem; font-size: .9rem; } header a.tab.on { background: var(--pill); color: inherit; font-weight: 600; }
 .wide { padding: 1.25rem; background: var(--band); min-height: calc(100vh - 3.4rem); } .wide h3 { margin: 1.5rem 0 .5rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
@@ -244,7 +247,49 @@ def system(told):
             f'<defs>{tip}</defs>{"".join(lines)}{"".join(cards)}</svg>')
 
 
-def crew(found, lines):
+def took(seconds):
+    """How long something took, in words; nothing when it isn't known."""
+    return "" if seconds is None else f"{seconds:.0f} s" if seconds < 90 else f"{seconds / 60:.0f} min" if seconds < 5400 else f"{seconds / 3600:.1f} h"
+
+
+def timeline(found, now, span=86400):
+    """The last day, one row for each agent: a bar for each run, where it was and as long as it took."""
+    LEFT, WIDE, ROW, TOP = 150, 820, 26, 22
+    start, height = now - span, TOP + ROW * len(found) + 6
+    def x(at):
+        return LEFT + max(0.0, min(1.0, (at - start) / span)) * WIDE
+    hours = [at for at in range(int(start // 10800 + 1) * 10800, int(now) + 1, 10800)]
+    ticks = "".join(f'<line class="tick" x1="{x(at):.0f}" y1="{TOP - 4}" x2="{x(at):.0f}" y2="{height}"/><text class="hour" x="{x(at):.0f}" y="12" text-anchor="middle">{time.strftime("%H:%M", time.localtime(at))}</text>' for at in hours)
+    rows = []
+    for at, agent in enumerate(found):
+        y = TOP + ROW * at
+        bars = []
+        for ran in agent["runs"]:
+            if ran["at"] < start:
+                continue
+            begun = ran["at"] - (ran["took"] or 0)
+            words = f'{moment(ran["at"], short=True)} · {took(ran["took"]) or "how long is not known"} · {"did its work" if ran["ok"] else "failed or was skipped"}'
+            bars.append(f'<rect class="bar {"fine" if ran["ok"] else "wrong"}" x="{min(x(begun), LEFT + WIDE - 4):.1f}" y="{y + 5}" width="{max(4.0, x(ran["at"]) - x(begun)):.1f}" height="{ROW - 10}" rx="3"><title>{e(words)}</title></rect>')
+        if agent["since"]:
+            bars.append(f'<rect class="bar busy" x="{min(x(agent["since"]), LEFT + WIDE - 4):.1f}" y="{y + 5}" width="{max(4.0, x(now) - x(agent["since"])):.1f}" height="{ROW - 10}" rx="3"><title>working since {e(moment(agent["since"], short=True))}</title></rect>')
+        rows.append(f'<text class="who" x="{LEFT - 12}" y="{y + ROW / 2 + 4:.0f}" text-anchor="end">{e(agent["job"][:18])}</text><line class="lane" x1="{LEFT}" y1="{y + ROW / 2:.0f}" x2="{LEFT + WIDE}" y2="{y + ROW / 2:.0f}"/>{"".join(bars)}')
+    return (f'<svg class="timeline" viewBox="0 0 {LEFT + WIDE + 20} {height}" width="{LEFT + WIDE + 20}" height="{height}" role="img" aria-label="the runs of the last day">{ticks}{"".join(rows)}</svg>')
+
+
+def commits(found, opened):
+    """The newest commits of every application's main branch and who made each; one of them in full when it is opened."""
+    def row(one):
+        where = "/?" + urllib.parse.urlencode({"view": "changes", "app": one["app"], "commit": one["commit"]})
+        who = f'<span class="tag by-{one["kind"]}">{e("agent · " + one["who"] if one["kind"] == "agent" else "merge · " + one["who"] if one["kind"] == "merge" else one["who"])}</span>'
+        return (f'<tr><td>{e(moment(one["at"]))}</td><td>{e(one["app"])}</td><td>{who}{" <small>with " + e(one["with"]) + "</small>" if one["with"] else ""}</td>'
+                f'<td><a href="{e(where)}">{e(one["subject"][:110])}</a></td><td><code>{e(one["commit"][:7])}</code></td></tr>')
+    shown = "" if opened is None else (f'<h3>{e(opened["app"])} · {e(opened["commit"][:10])}</h3><pre class="said">{e(opened["text"])}</pre>'
+                                       + ("<p class=meta>Cut here: the rest is in git.</p>" if opened["cut"] else ""))
+    return (shown + f'<h3>What changed on the main branch, and who changed it</h3><p class="meta">An agent\'s commit is one Nyx made of what a coding engine changed. Every other commit is listed under the name it carries, with whoever it names as working with them.</p>'
+            + ("<table>" + "".join(row(one) for one in found) + "</table>" if found else "<p class=meta>No application can be read.</p>"))
+
+
+def crew(found, lines, said=None):
     """Every agent as a card: what it is for, who does its work, what it is doing, and what became of what it made."""
     def one(agent):
         dot = {"working": "busy", "idle": "fine", "failed": "wrong", "no engine": "wrong", "skipped": "skip"}.get(agent["state"], "")
@@ -252,14 +297,23 @@ def crew(found, lines):
         record = agent["record"]
         tags = "".join(f'<span class="tag {name}">{record[name]} {label}</span>' for name, label in (("right", "right"), ("wrong", "wrong"), ("open", "open"), ("unjudged", "not judged"), ("refused", "refused")) if record.get(name))
         where = "/?" + urllib.parse.urlencode({"app": agent["app"], "box": "job/" + agent["job"]})
-        runs = "".join(f'<span class="dot {"fine" if ran else "wrong"}" title="{"did its work" if ran else "failed or was skipped"}"></span>' for ran in agent["runs"])   # its last runs, oldest first
+        runs = "".join(f'<span class="dot {"fine" if ran["ok"] else "wrong"}" title="{"did its work" if ran["ok"] else "failed or was skipped"}{" · " + took(ran["took"]) if took(ran["took"]) else ""}"></span>' for ran in agent["runs"][-12:])   # its last runs, oldest first
+        last = took(agent["runs"][-1]["took"]) if agent["runs"] and agent["runs"][-1]["at"] >= (agent["ran"] or 0) else ""   # only of the run the line is about: one that found nothing new is not in the list
         return (f'<a class="agent" href="{e(where)}"><span class="state"><span class="dot {dot}"></span>{e(word)}</span><b>{e(agent["job"])}</b> <small>{e(agent["app"])}</small>'
                 f'<p>{e(agent["purpose"])}</p><p><small>engine</small> {e(agent["engine"] or "none: " + agent["problem"])} · <small>{e(agent["mode"])} · {e(agent["schedule"]).replace("_", " ")}</small></p>'
                 f'<p><small>reads</small> {e(", ".join(agent["reads"]))} <small>makes</small> {e(", ".join(agent["makes"]))}</p>'
-                f'<p><small>last run</small> {e(moment(agent["ran"]) or "never")} · {e(agent["last"] or "")}</p><p class="tags">{tags or "<small>no record yet</small>"}<span class="when">{runs}</span></p></a>')
+                f'<p><small>last run</small> {e(moment(agent["ran"]) or "never")}{" · took " + last if last else ""} · {e(agent["last"] or "")}</p><p class="tags">{tags or "<small>no record yet</small>"}<span class="when">{runs}</span></p></a>')
     rows = "".join(f"<tr><td>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('app', '')))}</td><td>{e(str(line.get('job', '')))}</td><td>{e(str(line.get('stage', '')))}</td>"
                    f"<td>{e(str(line.get('kind', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td><td>{e(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in lines)
-    return (f'<div class="agents">{"".join(one(agent) for agent in found) or "<p class=meta>No agent is enabled.</p>"}</div>'
+    def told(agent, one):
+        where = "/?" + urllib.parse.urlencode({"view": "agents", "app": agent["app"], "out": one["name"]})
+        return f'<a class="chip" href="{e(where)}"><span class="dot {"busy" if one["live"] else ""}"></span>{e(agent["job"])} · {e(moment(one["at"]))}{" · being written" if one["live"] else ""}</a>'
+    outputs = "".join(told(agent, one) for agent in found for one in agent["outputs"])
+    opened = "" if said is None else (f'<h3>What the coding engine said: {e(said["name"])}{" · being written now" if said["live"] else " · " + e(moment(said["at"]))}</h3>'
+                                      + ("<p class=meta>Only its end is shown; the file has all of it.</p>" if said["cut"] else "") + f'<pre class="said">{e(said["text"]) or "nothing yet"}</pre>')
+    return (opened + (f'<h3>The last day</h3>{timeline(found, time.time())}' if found else "")
+            + f'<h3>Agents</h3><div class="agents">{"".join(one(agent) for agent in found) or "<p class=meta>No agent is enabled.</p>"}</div>'
+            + (f'<h3>What the coding engines said</h3><p class="offs">{outputs}</p>' if outputs else "") +
             f'<h3>What they last did</h3>{"<table>" + rows + "</table>" if rows else "<p class=meta>Nothing recorded yet.</p>"}')
 
 
@@ -284,22 +338,24 @@ def boxed(box):
             f'<h3>Its instructions, from the main branch</h3><pre class="words">{e(box["instructions"]) or "none"}</pre>')
 
 
-def page(home, token, chosen="", said="", box=("", ""), view="", port=None):
+def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit=""):
     now, inbox = service.status(home), service.inbox(home)
-    view = view if view in ("system", "agents") else ""
-    tabs = "".join(f'<a class="tab{" on" if view == name else ""}" href="/{"?view=" + name if name else ""}">{label}</a>' for name, label in (("", "Pipeline"), ("system", "System"), ("agents", "Agents")))
+    view = view if view in ("system", "agents", "changes") else ""
+    tabs = "".join(f'<a class="tab{" on" if view == name else ""}" href="/{"?view=" + name if name else ""}">{label}</a>' for name, label in (("", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes")))
     waiting, held = [one for one in inbox if one["status"] != "held" and one["listed"]], [one for one in inbox if one["status"] == "held" and one["listed"]]
     gone = [one for one in inbox if not one["listed"]]
     standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else "<span>running</span>"
     ledger = "" if not now["ledger"] else f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>'
     top = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nyx</title>'
-           + ('<meta http-equiv="refresh" content="10">' if view else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them
+           + ('<meta http-equiv="refresh" content="10">' if view in ("system", "agents") else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them
            f'<header><b>Nyx</b>{tabs}{standing}{ledger}<span class="count{" due" if waiting else ""}">{len(waiting)} for your yes</span><span class="count">{len(held)} held</span>{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>')
     if view == "system":   # these two are asked for again and again, so nothing of the pipeline is read for them
         return top + f'<div class="wide">{system(service.topology(home, port))}</div></html>'
     if view == "agents":
         lines = service.log(home, limit=None)
-        return top + f'<div class="wide">{crew(service.agents(home, lines), [line for line in lines if line.get("job")][-25:][::-1])}</div></html>'
+        return top + f'<div class="wide">{crew(service.agents(home, lines), [line for line in lines if line.get("job")][-25:][::-1], service.output(home, box[0], out) if out else None)}</div></html>'
+    if view == "changes":
+        return top + f'<div class="wide">{commits(service.commits(home), service.commit(home, box[0], commit) if commit else None)}</div></html>'
     drafts, pictures = service.drafts(home), service.graph(home)
     drawable, off = [one for one in pictures if one.get("nodes")], [one for one in pictures if not one.get("nodes")]
     spot = {"idle": "fine", "not yet run": "", "skipped": "skip", "working": "busy"}   # folded, the picture is still one dot for each agent
@@ -378,7 +434,7 @@ def handler(home, token, port):
             if url.path != "/":
                 return self.send(404, "not found")
             query = urllib.parse.parse_qs(url.query)
-            self.send(200, page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port))
+            self.send(200, page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40]))
 
         def do_POST(self):
             try:

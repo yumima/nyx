@@ -25,6 +25,7 @@ Make nothing when there is nothing to make: {"proposals": []}.
 
 
 LONGEST_TASK = 30000
+LONGEST_SAID = 1_000_000     # characters of a coding engine's own words that are read back; the file keeps all of it
 LONGEST_CODING = 45 * 60   # seconds one coding task may take
 ROOM = 9000   # how many characters of input a model is handed at once, unless its [engines.<name>] says room = <more>
 
@@ -61,32 +62,45 @@ def model(setting):
 def coding(setting):
     """An engine from one [engines.<name>] table of kind coding: a program that changes the files of one folder.
     `command` is its words; {folder} and {task} are filled in. It is given a copy of the main branch and nothing else of Nyx's:
-    what it changed is read with git afterwards, never taken from what it says."""
+    what it changed is read with git afterwards, never taken from what it says. What it says goes, as it says it, into
+    the file `<folder>.log` beside its folder, so it can be read while it works and afterwards."""
     def engine(app, job, brief, inputs, folder):
         task = brief + "\n\nWhat to work on:\n" + json.dumps(inputs, ensure_ascii=False, indent=1)
         if len(task) > LONGEST_TASK:   # one word of a command can't be longer than the system allows
             task = task[:LONGEST_TASK] + "\n(cut here: the rest was too long to pass on)"
-        done = subprocess.Popen([word.replace("{folder}", str(folder)).replace("{task}", task) for word in setting["command"]], cwd=folder,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", stdin=subprocess.DEVNULL, start_new_session=True)
+        log, err = str(folder) + ".log", ""
+        with open(log, "w", encoding="utf-8") as told:
+            done = subprocess.Popen([word.replace("{folder}", str(folder)).replace("{task}", task) for word in setting["command"]], cwd=folder,
+                                    stdout=told, stderr=subprocess.PIPE, text=True, errors="replace", stdin=subprocess.DEVNULL, start_new_session=True)
         try:   # in a group of its own, so that when its time is up everything it started ends with it
-            out, err = done.communicate(timeout=LONGEST_CODING)
+            err = done.communicate(timeout=LONGEST_CODING)[1]
         except subprocess.TimeoutExpired:
             raise Failed(f"the coding engine was stopped after its time, {LONGEST_CODING // 60} minutes") from None
         finally:
-            if done.poll() is None:   # still there: its time is up, or Nyx itself is ending. Asked first, so it can finish what it is writing
-                for sign, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, None)):
-                    with contextlib.suppress(OSError):
-                        os.killpg(done.pid, sign)
-                    try:
-                        done.wait(timeout=wait)
-                        break
-                    except subprocess.TimeoutExpired:
-                        continue
+            ended(done)
+        with open(log, encoding="utf-8", errors="replace") as told:
+            out = told.read(LONGEST_SAID)
+        if err.strip():   # what it said aside is kept with the rest, for whoever reads it; it is no part of its answer
+            with contextlib.suppress(OSError), open(log, "a", encoding="utf-8") as told:
+                told.write("\n--- what it said aside ---\n" + err)
         if done.returncode:   # its own last words say why, and are worth more than a number
             said = (err.strip() or out.strip()).splitlines()
             raise Failed(f"the coding engine ended with {done.returncode}" + (f": {said[-1][:300]}" if said else ""))
         return out
     return engine
+
+
+def ended(done):
+    """A coding engine that is still there is ended with everything it started."""
+    if done.poll() is None:   # still there: its time is up, or Nyx itself is ending. Asked first, so it can finish what it is writing
+        for sign, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, None)):
+            with contextlib.suppress(OSError):
+                os.killpg(done.pid, sign)
+            try:
+                done.wait(timeout=wait)
+                break
+            except subprocess.TimeoutExpired:
+                continue
 
 
 def available(host):

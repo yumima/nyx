@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 import http.client, json, os, pathlib, re, sys, threading, unittest, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import run, service, state, ui
+import engines, run, service, state, ui
 import test_path
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})
@@ -70,7 +70,7 @@ class Page(Fixture):
         (self.app / "more.txt").write_text("x"); self.commit("more")
         def broken(*a): raise TimeoutError
         run.cycle(self.home, {"plain": broken})
-        self.assertEqual({one["job"]: one["runs"] for one in service.agents(self.home)}["notes"], [True, False])
+        self.assertEqual([ran["ok"] for ran in {one["job"]: one["runs"] for one in service.agents(self.home)}["notes"]], [True, False])
         host = self.home.config / "host.toml"; kept = host.read_text()
         for url, shown in (("http://me:hunter2@127.0.0.1:8080/v1", "127.0.0.1:8080"), ("http://[::1", "no address that can be read")):
             host.write_text(kept + f'[engines.other]\nkind = "model"\nruns = "outside"\nmonthly_cap = 1\nurl = "{url}"\nmodel = "m"\n')
@@ -91,6 +91,39 @@ class Page(Fixture):
         path = self.app / ".nyx/app.toml"; path.write_text(path.read_text() + "\nnonsense = 1\n"); self.commit("settings that can't be used")
         body = self.ask("GET", "/")[1]
         self.assertIn("1 for your yes", body); self.assertNotIn("no longer listed", body); self.assertNotIn("No application is set up yet", body); self.assertIn("Not running", body)
+    def test_what_a_coding_engine_said_and_what_changed_on_main_can_be_read_and_nothing_else_can(self):
+        logs = self.home.data / "logs/example"; logs.mkdir(parents=True)
+        (logs / "notes-0123456789.log").write_text("I read the file and <changed> it")
+        (self.home.data / "secret.log").write_text("not for the page")
+        self.assertEqual([one["name"] for one in service.outputs(self.home, "example", "notes")], ["notes-0123456789"])
+        self.assertEqual(service.outputs(self.home, "example", "note"), [])                                       # another job's, by a name that begins the same
+        body = self.ask("GET", "/?view=agents&app=example&out=notes-0123456789")[1]
+        self.assertIn("I read the file and &lt;changed&gt; it", body); self.assertIn("The last day", body)
+        for name in ("../secret", "..%2Fsecret", "notes-0123456789/../../secret", "secret"):
+            self.assertIsNone(service.output(self.home, "example", urllib.parse.unquote(name)))
+        self.assertIsNone(service.output(self.home, "../logs/example", "notes-0123456789"))                       # an application that isn't listed names no folder
+        found = service.commits(self.home)
+        self.assertTrue(found); self.assertEqual({one["kind"] for one in found}, {"person"})
+        body = self.ask("GET", "/?view=changes&app=example&commit=" + found[0]["commit"])[1]
+        self.assertIn(found[0]["commit"][:10], body); self.assertIn("who changed it", body)
+        for commit in ("HEAD", "--output=/tmp/x", found[0]["commit"] + ";", ""):
+            self.assertIsNone(service.commit(self.home, "example", commit))
+        self.assertIsNone(service.commit(self.home, "nowhere", found[0]["commit"]))
+
+    def test_a_run_is_kept_with_how_long_it_took_and_a_coding_engine_writes_what_it_says_as_it_goes(self):
+        st = self.home.state(); st.run_ended("example", "notes", True, 90.0); st.run_ended("example", "notes", False)
+        self.assertEqual([(ran["ok"], ran["took"]) for ran in st.last_runs("example", "notes")], [(True, 90.0), (False, None)]); st.db.close()
+        self.assertEqual([ui.took(None), ui.took(45), ui.took(1500), ui.took(7200)], ["", "45 s", "25 min", "2.0 h"])   # not known is not 0
+        folder = self.home.data / "work/example/notes-0123456789"; folder.mkdir(parents=True)
+        engine = engines.coding({"command": ["sh", "-c", "echo first; echo aside >&2; echo last"]})
+        self.assertEqual(engine("example", "notes", "brief", [], folder), "first\nlast\n")
+        self.assertEqual([one["live"] for one in service.outputs(self.home, "example", "notes", running=True)], [True])
+        self.assertEqual([one["live"] for one in service.outputs(self.home, "example", "notes")], [False])   # left by a run that died: not being written
+        self.assertFalse(service.output(self.home, "example", "notes-0123456789")["live"])
+        run.said_kept(self.home, "example", folder)
+        self.assertEqual([one["live"] for one in service.outputs(self.home, "example", "notes")], [False])
+        self.assertIn("aside", service.output(self.home, "example", "notes-0123456789")["text"])
+
     def test_no_command_without_the_pages_own_token_or_under_another_name(self):
         item = self.waiting(); form = {"id": item["id"], "fingerprint": item["fingerprint"]}
         self.assertEqual(self.ask("POST", "/approve", form)[0], 403)

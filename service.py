@@ -9,6 +9,7 @@ A command answers {"result": done | waiting | held | refused | unknown, "reason"
 """
 import json
 import os
+import re
 import subprocess
 import time
 import urllib.parse
@@ -218,9 +219,79 @@ def agents(home, lines=None):
         node, values = pictures[one["app"]][one["job"]], apps[one["app"]].config["jobs"][one["job"]]
         running = now is not None and (now["app"], now["job"]) == (one["app"], one["job"])
         found.append(one | {"purpose": values["purpose"], "reads": values["reads"], "makes": values["makes"], "engine": node["engine"], "problem": node["problem"],
-                            "state": standing(one, node["problem"], running), "since": now["since"] if running else None, "runs": st.last_runs(one["app"], one["job"]), "record": record.get((one["app"], one["job"]), {})})
+                            "state": standing(one, node["problem"], running), "since": now["since"] if running else None, "runs": st.last_runs(one["app"], one["job"], 50), "outputs": outputs(home, one["app"], one["job"], running), "record": record.get((one["app"], one["job"]), {})})
     st.db.close()
     return found
+
+
+def outputs(home, app, job, running=False, most=3):
+    """What coding engines said while they worked for a job, the newest first: {"name", "at", "live"}. Live is one still being
+    written: only while the job is being worked on. One left beside a folder by a run that died is read like any other."""
+    found = []
+    for folder, live in ((home.data / "work" / app, running), (home.data / "logs" / app, False)):
+        for path in folder.glob("*.log"):
+            if re.fullmatch(re.escape(job) + r"-[0-9a-f]{10}\.log", path.name):
+                try:
+                    found.append({"name": path.name[:-4], "at": path.stat().st_mtime, "live": live})
+                except OSError:
+                    continue
+    return sorted(found, key=lambda one: -one["at"])[:most]
+
+
+def output(home, app, name, most=40000):
+    """The end of what one coding engine said: {"name", "text", "live", "at", "cut"}; None when there is none by that name."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+-[0-9a-f]{10}", name) or app not in run.applications(home):
+        return None
+    now = doing(home)
+    running = now is not None and (now["app"], now["job"]) == (app, name.rsplit("-", 1)[0])
+    for folder, live in ((home.data / "work" / app, running), (home.data / "logs" / app, False)):
+        try:
+            with open(folder / (name + ".log"), "rb") as told:
+                size = told.seek(0, os.SEEK_END)
+                told.seek(max(0, size - most))
+                return {"name": name, "text": told.read().decode("utf-8", "replace"), "live": live, "at": os.fstat(told.fileno()).st_mtime, "cut": size > most}
+        except OSError:
+            continue
+    return None
+
+
+def commits(home, most=40):
+    """The newest commits on each application's main branch, the newest first, and who made each: an agent (a commit Nyx
+    made of what a coding engine changed), a merge, or whoever the commit names, with whoever it names as working with them.
+    Read with git, so it says what the commits say: an engine that commits by itself is listed under the name it used."""
+    found = []
+    for name, application in run.applications(home).items():
+        if application.ref is None:   # an application that can't be read has no changes to show
+            continue
+        try:
+            said = run.git(application.path, "log", "--no-color", f"-n{most}", "--format=%H%x1f%at%x1f%an%x1f%P%x1f%s%x1f%(trailers:key=Co-Authored-By,valueonly,separator=%x2C)%x1e", application.ref)
+        except (subprocess.SubprocessError, OSError):
+            continue
+        for line in said.split("\x1e"):
+            parts = line.strip("\n").split("\x1f")   # by name: the separators themselves count as blank to a plain strip
+            if len(parts) == 5:
+                parts.append("")
+            if len(parts) != 6:
+                continue
+            commit, at, author, parents, subject, others = parts
+            agent = re.fullmatch(r"nyx: (\S+) for .*", subject) if author == "Nyx" else None
+            kind = "agent" if agent else "merge" if len(parents.split()) > 1 else "person"
+            who = agent.group(1) if agent else author
+            found.append({"app": name, "commit": commit, "at": float(at), "kind": kind, "who": who, "subject": subject,
+                          "with": ", ".join(re.sub(r"\s*<[^>]*>", "", one).strip() for one in others.split(",") if one.strip())})
+    return sorted(found, key=lambda one: -one["at"])[:most]
+
+
+def commit(home, app, commit, most=80000):
+    """One commit of an application in full: what it says and what it changed; None when there is none."""
+    application = run.applications(home).get(app)
+    if application is None or application.ref is None or not re.fullmatch(r"[0-9a-f]{7,40}", commit):
+        return None
+    try:
+        text = run.git(application.path, "show", "--no-color", "--no-ext-diff", "--stat", "--patch", "--format=%H%n%an, %ad%n%n%B", "--date=format:%b %d %H:%M", commit + "^{commit}")
+    except (subprocess.SubprocessError, OSError):
+        return None
+    return {"app": app, "commit": commit, "text": text[:most], "cut": len(text) > most}
 
 
 def topology(home, port=None):
