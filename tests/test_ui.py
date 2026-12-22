@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+import http.client, pathlib, re, sys, threading, unittest, urllib.parse
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+import run, service, state, ui
+import test_path
+
+Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})
+
+
+class Page(Fixture):
+    def setUp(self):
+        Fixture.setUp(self)
+        self.server = ui.server(self.home, 0); self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+    def tearDown(self):
+        self.server.shutdown(); self.server.server_close(); Fixture.tearDown(self)
+    def ask(self, method, path, form=None, host=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Host": host or f"127.0.0.1:{self.port}", "Content-Type": "application/x-www-form-urlencoded"})
+        answer = conn.getresponse(); body = answer.read().decode(); conn.close()
+        return answer.status, body, answer.getheader("Location") or "", answer.getheader("Content-Security-Policy") or ""
+    def token(self): return re.search(r'name="token" value="([^"]+)"', self.ask("GET", "/")[1]).group(1)
+
+    def test_it_shows_what_waits_and_a_yes_carries_the_content_shown(self):
+        item = self.waiting()
+        status, body, _, policy = self.ask("GET", "/")
+        self.assertEqual(status, 200); self.assertIn(item["fingerprint"], body); self.assertIn("New in", body); self.assertIn("default-src 'none'", policy); self.assertNotIn("<script", body)
+        status, _, where, _ = self.ask("POST", "/approve", {"token": self.token(), "id": item["id"], "fingerprint": item["fingerprint"]})
+        self.assertEqual(status, 303); self.assertIn("done", where); self.assertEqual(len(self.sent()), 1)
+        self.assertIn("Nothing waits for you", self.ask("GET", "/")[1])
+    def test_no_command_without_the_pages_own_token_or_under_another_name(self):
+        item = self.waiting(); form = {"id": item["id"], "fingerprint": item["fingerprint"]}
+        self.assertEqual(self.ask("POST", "/approve", form)[0], 403)
+        self.assertEqual(self.ask("POST", "/approve", {**form, "token": "guess"})[0], 403)
+        self.assertEqual(self.ask("POST", "/approve", {**form, "token": self.token()}, host="evil.example.com")[0], 403)
+        self.assertEqual(self.ask("GET", "/", host=f"evil.example.com:{self.port}")[0], 403)
+        self.assertEqual(self.ask("POST", "/approve", {"token": self.token(), "id": item["id"], "fingerprint": "0" * 64})[0], 303)   # asked, and refused by the service
+        self.assertEqual(self.sent(), []); self.assertEqual(self.server.server_address[0], "127.0.0.1")
+    def test_it_can_stop_and_demote_and_never_the_reverse(self):
+        item = self.waiting(); token = self.token()
+        self.assertEqual(self.ask("POST", "/demote", {"token": token, "app": "example", "job": "post"})[0], 303)
+        self.assertEqual(self.ask("POST", "/stop", {"token": token})[0], 303)
+        for path in ("/resume", "/restore", "/edit", "/undo"):
+            self.assertEqual(self.ask("POST", path, {"token": token, "app": "example", "job": "post"})[0], 404)
+        self.assertTrue(self.home.stop_file.exists()); self.assertIn("nyx resume", self.ask("GET", "/")[1])
+        st = self.home.state(); self.assertEqual(st.demoted("example"), {"post": "shadow"}); st.db.close()
+    def test_a_command_during_a_cycle_is_held_not_a_crash(self):
+        item = self.waiting(); token = self.token()
+        with state.lock(self.home.data):
+            status, _, where, _ = self.ask("POST", "/approve", {"token": token, "id": item["id"], "fingerprint": item["fingerprint"]})
+        self.assertEqual(status, 303); self.assertIn("held", where); self.assertEqual(self.sent(), [])
+    def test_what_a_job_or_a_stranger_wrote_is_shown_as_text(self):
+        nasty = '<script>alert(1)</script><img src=x onerror=alert(1)>"'
+        run.cycle(self.home, {"plain": lambda app, job, *a: [{"kind": "outbox", "content": {"text": nasty}}] if job == "post" else []})
+        for body in (self.ask("GET", "/")[1], self.ask("GET", "/?said=" + urllib.parse.quote(nasty) + "&item=" + urllib.parse.quote(nasty))[1]):
+            self.assertNotIn("<script>", body); self.assertNotIn("<img", body)
+        self.assertIn("&lt;script&gt;", body)
+
+
+if __name__ == "__main__":
+    unittest.main()
