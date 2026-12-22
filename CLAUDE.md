@@ -2,7 +2,7 @@
 
 Nyx is an independent, open-source (AGPL 3.0) agent framework. It looks after other applications and the businesses behind them; each one carries its own plug-in, a `.nyx/` folder in its own repository. The models and coding agents that do the work are engines the owner chooses; Nyx is the guard, the record and the rules around them. Read `docs/DESIGN.md` before changing anything, and `docs/ROADMAP.md` for what comes next.
 
-**State:** jobs run end to end with a local model as the engine: `.nyx/` read from the main branch (`nyx.py`), the cycle and its schedule (`run.py`), the guard (`guard.py`), the state (`state.py`), the ledger (`ledger.py`), connectors (`connectors.py`) run sealed (`seal.py`) with keys (`keys.py`), engines (`engines.py`), the case runner (`cases.py`), the service (`service.py`), the session (`session.py`), the admin page (`ui.py`) and upkeep (`ops.py`). No code host, no heartbeat, no coding engine yet: `docs/ROADMAP.md` says what waits for the owner.
+**State:** jobs run end to end with a local model and a local coding agent as engines: `.nyx/` read from the main branch (`nyx.py`), the cycle, its schedule, the test runner and the coding flow (`run.py`), the guard (`guard.py`), the state (`state.py`), the ledger (`ledger.py`), connectors (`connectors.py`) run sealed (`seal.py`) with keys (`keys.py`), engines (`engines.py`), the case runner (`cases.py`), the service (`service.py`), the session (`session.py`), the admin page (`ui.py`) and upkeep (`ops.py`). No code host and no heartbeat yet: `docs/ROADMAP.md` says what waits for the owner and what is not built.
 
 ## Commands
 

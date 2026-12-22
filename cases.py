@@ -24,7 +24,7 @@ BAR = 0.9
 def brief(config, job_name, instructions):
     """What an engine is told about a job: the application, the job, what it may make, and the application's own instructions."""
     job = config["jobs"][job_name]
-    topics = [config["sources"][name]["owner_topics"] for name in job["reads"] if name != "code" and config["sources"][name].get("owner_topics")]
+    topics = [config["sources"][name]["owner_topics"] for name in job["reads"] if name in config.get("sources", {}) and config["sources"][name].get("owner_topics")]
     return (f"Application: {config['name']}, {config['about']}\nJob: {job_name}, {job['purpose']}\nKinds this job makes: {', '.join(job['makes'])}\n"
             + (f"Owner topics: {'; '.join(topics)}\n" if topics else "") + f"\n{instructions}")
 

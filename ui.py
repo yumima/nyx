@@ -10,8 +10,12 @@ import html
 import http.server
 import json
 import secrets
+import threading
+import time
 import urllib.parse
 
+import engines
+import run
 import service
 import state
 
@@ -26,13 +30,13 @@ main { display: grid; grid-template-columns: minmax(18rem, 26rem) 1fr; min-heigh
 nav { border-right: 1px solid var(--line); padding: .5rem; }
 nav a { display: block; padding: .55rem .75rem; border-radius: .5rem; color: inherit; text-decoration: none; }
 nav a:hover, nav a.on { background: var(--line); }
-nav small, .meta, h2 small { color: var(--soft); } nav h3 { margin: 1rem .75rem .25rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
+.job { margin: 0; padding: .4rem .75rem; } nav small, .meta, h2 small { color: var(--soft); } nav h3 { margin: 1rem .75rem .25rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
 article { padding: 1.25rem 1.75rem; max-width: 52rem; }
 h2 { margin: 0 0 .25rem; font-size: 1.15rem; }
 pre { padding: .9rem 1rem; border: 1px solid var(--line); border-radius: .5rem; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, monospace; }
 table { border-collapse: collapse; width: 100%; font-size: .9rem; } td { padding: .25rem .75rem .25rem 0; vertical-align: top; border-top: 1px solid var(--line); }
 form { display: inline; } button { font: inherit; padding: .45rem 1rem; border-radius: .5rem; border: 1px solid var(--line); background: none; color: inherit; cursor: pointer; }
-button.yes { background: #1a6b3c; border-color: #1a6b3c; color: #fff; } button.halt { border-color: #b3261e; color: #b3261e; }
+button.small { padding: .1rem .6rem; font-size: .8rem; margin-top: .2rem; } button.yes { background: #1a6b3c; border-color: #1a6b3c; color: #fff; } button.halt { border-color: #b3261e; color: #b3261e; }
 .said { padding: .6rem 1rem; border-radius: .5rem; background: var(--line); margin-bottom: 1rem; }
 @media (max-width: 720px) { main { grid-template-columns: 1fr; } nav { border-right: 0; border-bottom: 1px solid var(--line); } }
 """
@@ -52,6 +56,11 @@ def page(home, token, chosen="", said=""):
         text = service.title(one)
         return (f'<a class="{"on" if item and one["id"] == item["id"] else ""}" href="/?item={e(one["id"])}">{e(text[:70]) or e(one["kind"])}'
                 f'<br><small>{e(one["status"])} · {e(one["app"])} · {e(one["job"])} · {e(one["kind"])}</small></a>')
+    def job(one):
+        when = time.strftime("%b %d %H:%M", time.localtime(one["ran"])) if one["ran"] else "not yet run"
+        return (f'<p class="job"><b>{e(one["app"])} · {e(one["job"])}</b> <small>{e(one["mode"])} · {e(one["schedule"])}</small><br>'
+                f'<small>{e(when)}{"" if one["ok"] else " · failed"} · {e(one["last"]) or "nothing recorded"}</small><br>'
+                f'{button("run", token, "Run now", "small", app=one["app"], job=one["job"])}</p>')
     standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else "<span>running</span>"
     ledger = "" if not now["ledger"] else f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>'
     body = '<p class="meta">Nothing waits for you.</p>'
@@ -68,7 +77,8 @@ def page(home, token, chosen="", said=""):
             '<link rel="stylesheet" href="/style.css">'
             f'<header><b>Nyx</b>{standing}{ledger}<span>{len(waiting)} waiting</span>{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>'
             f'<main><nav>{"".join(link(one) for one in waiting) or "<h3>Inbox is empty</h3>"}'
-            f'{"<h3>Drafts: nothing happens with these</h3>" + "".join(link(one) for one in drafts) if drafts else ""}</nav>'
+            f'{"<h3>Drafts: nothing happens with these</h3>" + "".join(link(one) for one in drafts) if drafts else ""}'
+            f'<h3>Jobs</h3>{"".join(job(one) for one in service.jobs(home)) or "<p class=meta>No application is usable yet.</p>"}</nav>'
             f'<article>{f"<div class=said>{e(said)}</div>" if said else ""}{body}</article></main></html>')
 
 
@@ -124,6 +134,20 @@ def handler(home, token, port):
                 result = service.reject(home, id, who)
             elif self.path == "/stop":
                 result = service.stop(home, who)
+            elif self.path == "/run":   # the same as `nyx run <app> <job>`, started here and left to finish on its own
+                only = (form.get("app", ""), form.get("job", ""))
+                if not any((one["app"], one["job"]) == only for one in service.jobs(home)):
+                    result = {"result": "refused", "reason": "no such enabled job"}
+                else:
+                    with state.lock(home.data):   # Busy here means a cycle is running, and the page says so
+                        pass
+                    def later():
+                        try:
+                            run.cycle(home, engines.available(home.host()), only=only)
+                        except Exception as error:   # said where the owner looks, not lost with the thread
+                            run.record(home, app=only[0], job=only[1], stage="decide", result="skipped", reason=f"asked for from the page: {type(error).__name__}")
+                    threading.Thread(target=later, daemon=True).start()
+                    result = {"result": "started", "reason": f"{only[1]} of {only[0]}; reload this page to see what it made"}
             elif self.path == "/demote":
                 result = service.demote(home, form.get("app", ""), form.get("job", ""), "shadow", "from the admin page", who)
             else:

@@ -57,7 +57,7 @@ class Check(unittest.TestCase):
 
     def test_any_job_the_business_needs_is_allowed(self):
         self.assertEqual(self.found(TEMPLATE + SOCIAL + job('["code", "feedback"]', '["draft", "social"]', "approve", "weekly")), "")
-    def test_a_job_reads_only_what_is_declared(self): self.assertIn("neither code nor a [sources.billing]", self.found(TEMPLATE + job(reads='["billing"]')))
+    def test_a_job_reads_only_what_is_declared(self): self.assertIn("another job nor a [sources.billing]", self.found(TEMPLATE + job(reads='["billing"]')))
     def test_a_job_makes_only_what_is_declared(self): self.assertIn("nor an [outputs.tweet]", self.found(TEMPLATE + job(makes='["tweet"]')))
     def test_a_job_must_make_something(self): self.assertIn("makes nothing", self.found(TEMPLATE + job(makes="[]")))
     def test_no_job_can_merge_approve_or_release(self):
