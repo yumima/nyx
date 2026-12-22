@@ -44,7 +44,8 @@ weekly = []
 [monitor]
 urls = []
 
-# Nyx allows 2 open pull requests per repository, 5 coding tasks and 10 issues a day. You can lower them.
+# Nyx allows 2 open pull requests per repository and 10 issues a day. You can lower them.
+# Coding tasks a day have no number of Nyx's; coding_tasks_a_day here sets one.
 # [limits]
 # open_pull_requests = 1
 

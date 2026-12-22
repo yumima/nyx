@@ -44,6 +44,9 @@ class Check(unittest.TestCase):
         self.assertEqual(self.found(TEMPLATE + "\n[limits]\nopen_pull_requests = 1\n"), "")
         self.assertIn("never raise it", self.found(TEMPLATE + "\n[limits]\nopen_pull_requests = 9\n"))
         self.assertIn("unknown setting: limits.merges", self.found(TEMPLATE + "\n[limits]\nmerges = 1\n"))
+        self.assertFalse(self.found(TEMPLATE + "\n[limits]\ncoding_tasks_a_day = 40\n"))               # the application's own bound on work on this computer: any number
+        self.assertIn("limits.coding_tasks_a_day must be 0 or more", self.found(TEMPLATE + "\n[limits]\ncoding_tasks_a_day = -1\n"))
+        self.assertIn("never raise it", self.found(TEMPLATE + "\n[limits]\nopen_pull_requests = 9\n"))
     def test_two_approvals_need_two_people(self):
         self.assertIn("fewer than two people", self.found(TEMPLATE + SOCIAL + "approvals = 2\n"))
         self.assertIn("approvals must be 1 or 2", self.found(TEMPLATE + SOCIAL + "approvals = 3\n"))

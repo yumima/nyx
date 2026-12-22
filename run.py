@@ -558,7 +558,7 @@ def coded(home, st, application, job_name, engine, brief, new, host):
     """One coding task for each input: the engine changes a copy of the main branch, and what it changed becomes a proposed pull request."""
     config, made = application.config, []
     app, day = config["name"], datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
-    most = min(nyx.LIMITS["coding_tasks_a_day"], config.get("limits", {}).get("coding_tasks_a_day", nyx.LIMITS["coding_tasks_a_day"]))
+    most = config.get("limits", {}).get("coding_tasks_a_day")   # the application's own; without one, the day has no limit
     proof = config["jobs"][job_name].get("proof")
     if proof and (host or {}).get("applications", {}).get(app, {}).get("tests") != "open":   # a proof is a test Nyx itself saw fail
         raise connectors.NotReady(f"a proof needs the application's tests run on this computer: [applications.{app}] tests = \"open\" in host.toml")
@@ -568,7 +568,7 @@ def coded(home, st, application, job_name, engine, brief, new, host):
         if not before["whole"] or before["failed"]:
             raise connectors.NotReady(f"the main branch's own tests don't all pass, so nothing can be proved against them: {before['totals']}")
     for one in new:
-        if st.starts_since(app, "coding", day) >= most:
+        if most is not None and st.starts_since(app, "coding", day) >= most:
             made.append(f"held: coding tasks a day: {most} of {most}")
             break
         short = hashlib.sha256(one["id"].encode()).hexdigest()[:10]

@@ -119,7 +119,7 @@ class Situation:
             dict(demoted) if isinstance(demoted, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in demoted.items()) else None,
             frozenset(who for who in said if isinstance(who, str) and who) if isinstance(said, list) else frozenset(),
             frozenset(marks) if known else frozenset("UP"),
-            {limit: whole(raw.get(limit)) for limit in nyx.LIMITS},
+            {limit: whole(raw.get(limit)) for limit in (*nyx.LIMITS, *nyx.OWN_LIMITS)},
             {name: count for name, count in today.items() if whole(count) is not None} if isinstance(today, dict) else {},
             {name: cost for name, cost in spent.items() if isinstance(cost, (int, float)) and not isinstance(cost, bool) and math.isfinite(cost) and cost >= 0} if isinstance(spent, dict) else {},
         )
@@ -218,8 +218,12 @@ def decide(action, config, situation):
 
 
 def over(limit, config, now):
-    """A refusal when a limit is reached or its count is unknown. An application's own limit counts only when it is lower."""
-    most = min(nyx.LIMITS[limit], config.get("limits", {}).get(limit, nyx.LIMITS[limit]))
+    """A refusal when a limit is reached or its count is unknown. An application's own number counts only when it is lower
+    than Nyx's; where Nyx has none, the application's is the limit, and without one there is none."""
+    most = config.get("limits", {}).get(limit, nyx.LIMITS.get(limit))
+    if most is None:
+        return None
+    most = min(most, nyx.LIMITS.get(limit, most))
     count = now.counts[limit]
     if count is None:
         return refuse(f"{limit.replace('_', ' ')} is unknown", waits="later")
