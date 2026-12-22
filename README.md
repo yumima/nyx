@@ -2,7 +2,7 @@
 
 Nyx is a control framework for AI agents that run a software application and the business operations around it: testing, maintenance, customer feedback and support, social media and marketing, content, and reporting. Nyx defines no fixed set of jobs: an application declares the jobs it needs, the sources they read and the outputs they produce. Nyx schedules the work, checks every write against a guard implemented in code, records every action in an append-only ledger, and delivers results as proposals: pull requests, issues, replies and drafts. It never merges, approves or releases. The application's own authority does.
 
-Nyx runs on the owner's own computer, and application and business data stay there. The agents are pluggable engines, selected per job: a local model, a local coding agent, or, by the owner's explicit choice, a cloud coding agent. Every engine runs under the same guard and the same ledger.
+Nyx runs on the owner's own computer, and application and business data stay there. Nyx itself depends only on Python's standard library, git and the operating system. The services a job works with, such as an AI engine, a coding agent or a code host, are the owner's choice, each behind a connector. The agents are pluggable engines, selected per job: a local model, a local coding agent, or, by the owner's explicit choice, a cloud coding agent. Every engine runs under the same guard and the same ledger.
 
 ## Architecture
 
