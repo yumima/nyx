@@ -201,10 +201,14 @@ class Guard(unittest.TestCase):
 
     def test_limits(self):
         self.assertIn("open pull requests: 2 of 2", self.refused(pr(), open_pull_requests=2))
-        self.assertIn("coding tasks a day: 5 of 5", self.refused(pr(), coding_tasks_a_day=5))
+        cfg = config(); cfg["limits"] = {"coding_tasks_a_day": 5}
+        self.assertIn("coding tasks a day: 5 of 5", self.refused(pr(), cfg, coding_tasks_a_day=5))
+        self.assertTrue(self.allowed(pr(), coding_tasks_a_day=500))                                    # no number of Nyx's: without the application's own, the day has no limit
+        cfg["limits"] = {"open_pull_requests": 9}; self.assertIn("never raise it", self.refused(pr(), cfg, open_pull_requests=0))   # and Nyx's own can't be raised
     def test_an_unknown_count_is_not_zero(self):
         self.assertIn("is unknown", self.refused(pr(), open_pull_requests=None))
-        self.assertIn("is unknown", self.refused(pr(), coding_tasks_a_day=True))
+        cfg = config(); cfg["limits"] = {"coding_tasks_a_day": 5}
+        self.assertIn("is unknown", self.refused(pr(), cfg, coding_tasks_a_day=True))
 
     def test_changed_tests_and_dependencies_go_to_the_authority(self):
         for path in ("tests/test_app.py", "src/app.test.ts", "db/migrations/001.sql", "package.json", "web/package-lock.json", "requirements-dev.txt"):

@@ -316,7 +316,7 @@ The guard knows no job, only these kinds. That is what lets a job be anything.
 3. **GitHub can't give the right to push without the right to merge.** So the line is drawn on the application's side, and `nyx.py check` refuses an application where it isn't: the main branch requires a review by its authority, and changes to `.nyx/` require a review by a person the application names, through a code-owners rule. Without that, a reviewing assistant or a cloud agent could change Nyx's own rules for the application. For a private repository this needs a paid GitHub plan.
 4. **Limits,** which an application can only lower, in `[limits]`:
    - 2 open pull requests per repository, and 10 new issues a day per application;
-   - 5 coding tasks a day on one Nyx computer;
+   - coding tasks a day: no number of Nyx's. Work on this computer costs time, not money, and one task runs at a time; an application that wants a bound sets `coding_tasks_a_day`;
    - 45 minutes and 2 tries per task;
    - each output at most as often a day as the application set for it, and never more than 20;
    - a monthly spending cap per outside engine, 0 by default, checked before the engine is started.

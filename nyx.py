@@ -65,7 +65,8 @@ MODES = ("shadow", "draft", "approve")       # keep the result here Â· propose Â
 SCHEDULES = ("every_5_minutes", "hourly", "nightly", "weekly", "on_commit", "on_new")   # on_new: when a source the job reads has something new
 EFFECTS_A_DAY = 20                          # the most any one output may be used in a day; an application can only lower it
 ENGINE_KINDS = ("model", "coding")
-LIMITS = {"open_pull_requests": 2, "coding_tasks_a_day": 5, "issues_a_day": 10}   # per repository; on this computer; per application
+LIMITS = {"open_pull_requests": 2, "issues_a_day": 10}   # per repository; per application. What reaches other people is bounded by Nyx itself
+OWN_LIMITS = ("coding_tasks_a_day",)                    # work on this computer is bounded only when the application says so: no number is Nyx's
 
 REQUIRED = {
     "": {"name": str, "repo": str, "visibility": str, "about": str},   # repo: the repository that holds this .nyx folder
@@ -77,7 +78,7 @@ REQUIRED = {
 }
 OPTIONAL = {
     "": {"repos": list},                                                  # the application's other repositories
-    "limits": {name: int for name in ("open_pull_requests", "coding_tasks_a_day", "issues_a_day")},   # lower than Nyx's, never higher
+    "limits": {name: int for name in (*LIMITS, *OWN_LIMITS)},   # lower than Nyx's, never higher; a limit of the application's own is any number from 0
     "authority": {"reviewers": list},
     "build": {"serve": str, "ready_url": str},
     "data": {"code_may_leave": bool, "business_data_may_leave": bool},   # absent means no: nothing leaves this computer
@@ -196,7 +197,9 @@ def shape(config):
         elif table.get("approvals") == 2 and len(set(config["authority"]["people"])) < 2:
             found.append(f"outputs.{name}.approvals is 2, but the authority names fewer than two people")
     for name, most in config.get("limits", {}).items():
-        if not 0 <= most <= LIMITS[name]:
+        if name in OWN_LIMITS and most < 0:
+            found.append(f"limits.{name} must be 0 or more")
+        elif name in LIMITS and not 0 <= most <= LIMITS[name]:
             found.append(f"limits.{name} must be from 0 to {LIMITS[name]}: an application can lower a limit, never raise it")
     for which in ("refused", "to_authority"):   # a pattern that leaves the repository guards nothing in it
         found += [f"paths.{which}: {pattern!r} must be a path inside the repository"
