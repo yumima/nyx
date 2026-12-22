@@ -130,6 +130,9 @@ class Room(unittest.TestCase):
         import engines
         show = "touch changed; echo 'gitdir: ./x' > .git; rm -f .git; cat ../../secret; ls /run; echo done"
         said = engines.coding({"command": ["bash", "-c", show], "sealed": True, "reads": ["~/work"]})("a", "j", "b", [], task)
+        (self.home / "bin").mkdir(); (self.home / "bin" / "tool").symlink_to(self.home / "shown" / "file")
+        with seal.room(["cat", str(self.home / "bin" / "tool")], task, reads=["~/bin/tool"]) as words:            # a link that is named is there under its own name
+            self.assertEqual(subprocess.run(words, capture_output=True, text=True).stdout, "for its eyes")
         self.assertTrue((task / "changed").exists()); self.assertNotIn("a key", said)                              # the folder is still its to change, under a named parent
         self.assertTrue((task / ".git").read_text().startswith("gitdir: " + str(self.folder)))                     # the line that says where its history is can't be pointed elsewhere
         self.assertEqual([line for line in said.splitlines() if line and "done" not in line], [])                 # and where this computer's services listen is empty
@@ -156,6 +159,9 @@ class Room(unittest.TestCase):
         host = lambda **more: {"owner": "o", "engines": {"c": {"kind": "coding", "runs": "local", "command": ["x"], **more}}}
         self.assertEqual(nyx.host_problems(host(sealed=True, reads=["~/.agent", "/opt/agent"], ports=[11435])), [])
         self.assertEqual(nyx.host_problems(host(sealed=True, network="open")), [])
+        self.assertEqual(nyx.host_problems(host(sealed=True, writes=["~/.agent"])), []); self.assertTrue(nyx.host_problems(host(writes=["~/.agent"])))
+        with seal.room(["bash", "-c", f"touch {self.home}/shown/kept; cat {self.home}/secret"], self.folder, writes=["~/shown", "~/not-there"]) as words:
+            self.assertEqual(subprocess.run(words, capture_output=True, text=True).stdout, ""); self.assertTrue((self.home / "shown" / "kept").exists())   # a folder of its own to change, and still nothing else
         for wrong in ({"reads": ["~/.agent"]}, {"ports": [1]}, {"network": "open"}, {"sealed": True, "network": "closed"}, {"sealed": True, "reads": ["relative"]}, {"sealed": True, "ports": ["80"]}, {"sealed": "yes"}):
             self.assertTrue(nyx.host_problems(host(**wrong)), wrong)
         self.assertTrue(nyx.host_problems({"owner": "o", "engines": {"m": {"kind": "model", "runs": "local", "sealed": True}}}))

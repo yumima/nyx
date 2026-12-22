@@ -197,12 +197,12 @@ def through(listener, port):
 
 
 @contextlib.contextmanager
-def room(command, folder, reads=(), ports=(), network=False, hidden=()):
+def room(command, folder, reads=(), ports=(), network=False, hidden=(), writes=()):
     """The words that start `command` in a room, for as long as the block lasts. The program may change `folder` and
     what it writes in /tmp, which is gone afterwards. It reads the system's files and the files and folders in `reads`,
     and nothing else under the home folder. It reaches the ports of this computer in `ports`, each at its own number,
     and no other address; with `network`, it reaches what this computer reaches. `hidden` names more folders that are
-    not there for it. Raises Missing before anything starts."""
+    not there for it, and `writes` the folders of its own that it may change besides: where a program keeps its sessions. Raises Missing before anything starts."""
     if not available():
         raise Missing("bubblewrap (bwrap) is not installed, or is not let start here")
     home, folder = pathlib.Path.home().resolve(), pathlib.Path(folder).resolve()
@@ -229,12 +229,15 @@ def room(command, folder, reads=(), ports=(), network=False, hidden=()):
                     words += ["--tmpfs", gone]
             if network and os.path.isdir("/run/systemd/resolve"):   # how names are looked up, where that is kept under /run
                 words += ["--ro-bind", "/run/systemd/resolve", "/run/systemd/resolve"]
-            named = [path for path in (pathlib.Path(path).expanduser().resolve() for path in reads) if path.exists()]
+            named = [path for path in (pathlib.Path(os.path.abspath(pathlib.Path(path).expanduser())) for path in reads) if path.exists()]   # at the place it was named: a link is there under its own name
             for path in named:   # first, so that one of them that holds the folder doesn't lie over it
                 words += ["--ro-bind", str(path), str(path)]
+            for path in (pathlib.Path(os.path.abspath(pathlib.Path(path).expanduser())) for path in writes):
+                if path.is_dir():
+                    words += ["--bind", str(path), str(path)]
             words += ["--ro-bind", str(scratch), "/tmp/.nyx", "--bind", str(folder), str(folder)]
             for path in named:   # and again what lies in the folder: it can be read there and not changed
-                if folder in path.parents:
+                if folder in path.resolve().parents:
                     words += ["--ro-bind", str(path), str(path)]
             yield [*words, "--chdir", str(folder), python, "/tmp/.nyx/within.py", *(() if network else map(str, ports)), "--", *command]
         finally:
