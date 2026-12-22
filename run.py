@@ -700,9 +700,8 @@ def cycle(home, engines=None, now=None, due_only=False, only=None):
                             st.run_ended(name, job_name, not did.startswith("skipped"))
                     except Exception as error:   # an engine that fails, a source that can't be read: this job only
                         reason = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
-                        failed = isinstance(error, engines_failed)   # an engine ran and failed; anything else was skipped
-                        st.run_ended(name, job_name, not failed)
-                        st.ran(name, job_name, now, ok=not failed)
+                        st.run_ended(name, job_name, False)
+                        st.ran(name, job_name, now, ok=False)   # it waits for its next time; it is not tried again each minute
                         record(home, app=name, job=job_name, stage="decide", result="skipped", reason=reason)
                         happened.append((name, job_name, f"skipped: {reason}"))
         finally:
