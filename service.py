@@ -8,15 +8,18 @@ never lets its user type that name.
 A command answers {"result": done | waiting | held | refused | unknown, "reason": ...}.
 """
 import json
+import subprocess
 import time
 
 import connectors
+import engines
 import guard
 import ledger
 import nyx
 import run
 import state
 
+LONGEST_CHANGE = 40000
 OPEN = (run.WAITING, run.HELD)
 
 
@@ -46,6 +49,12 @@ def shown(item):
     return {**item, "fingerprint": state.digest(item["content"])}
 
 
+def with_times(st, item):
+    """An item with how often the thing it stands for was found, where its job tells things apart."""
+    seen = st.seen_times(item["id"])
+    return item | ({"times": seen[0], "last": seen[1], "over": seen[2] is not None} if seen else {})
+
+
 # Queries
 
 def status(home):
@@ -70,10 +79,39 @@ def jobs(home):
             if values["enabled"]:
                 at, ok = st.last_ran(name, job)
                 line = last.get((name, job), {})
-                said = f"{line.get('stage', '')} {line.get('result', '')}".strip() + (f": {line['reason']}" if line.get("reason") else f" ({line['count']})" if "count" in line else "")
+                said = (f"{line.get('result', '')}: {line['reason']}" if line.get("reason") else "nothing new" if line.get("count") == 0
+                        else f"read {line['count']} new" if line.get("stage") == "sense" and "count" in line
+                        else f"made {line['count']}" if "count" in line else line.get("result", ""))
                 found.append({"app": name, "job": job, "mode": st.demoted(name).get(job, values["mode"]), "schedule": values["schedule"], "ran": at, "ok": ok, "last": said})
     st.db.close()
     return found
+
+
+def recent(home, most=12):
+    """What was last made and is closed: the items and reports no one has to act on, the newest first."""
+    st = home.state()
+    found = sorted((item for item in st.items() if item["status"] not in (*OPEN, run.DRAFT)), key=lambda item: -item["changed"])[:most]
+    st.db.close()
+    return [shown(item) for item in found]
+
+
+def change(home, item):
+    """What a proposed pull request changes, read with git from its branch; None when there is nothing to read."""
+    application, branch = run.applications(home).get(item["app"]), item["content"].get("branch")
+    if item["kind"] != "pull-request" or application is None or not application.config or not isinstance(branch, str) or not guard.BRANCH.fullmatch(branch):
+        return None
+    done = subprocess.run(["git", "-C", str(application.path), "diff", "--no-color", f"{application.ref}...{branch}", "--"], capture_output=True, timeout=30)
+    if done.returncode:
+        return None
+    text = done.stdout.decode("utf-8", "replace")
+    return text if len(text) <= LONGEST_CHANGE else text[:LONGEST_CHANGE] + "\n(cut here: the change is longer than this page shows)"
+
+
+def engines_set(home):
+    """The engines this computer names, and whether each can be started."""
+    host = home.host() or {}
+    ready = engines.available(host)
+    return [{"name": name, "kind": setting["kind"], "runs": setting["runs"], "ready": name in ready} for name, setting in host.get("engines", {}).items()]
 
 
 def inbox(home):
@@ -99,6 +137,7 @@ def settings(apps, name):
 def item(home, id):
     st = home.state()
     found = st.find_item(id)
+    found = with_times(st, found) if found else None
     st.db.close()
     return shown(found) if found else None
 
@@ -132,6 +171,8 @@ def approve(home, id, fingerprint, who):
                 return answer(run.REFUSED, f"no single item begins with {id!r}")
             if found["status"] not in OPEN:
                 return answer(run.REFUSED, f"the item is {found['status']}, and no longer waits")
+            if found["status"] == run.HELD:   # a yes is not what it waits for, so none is taken or recorded
+                return answer(run.REFUSED, f"the item is held, and a yes changes nothing: {found['reason']}")
             if fingerprint != state.digest(found["content"]):
                 return answer(run.REFUSED, "the content is not the one you were shown; look at the item again")
             apps = run.applications(home)
@@ -140,8 +181,9 @@ def approve(home, id, fingerprint, who):
                 return answer(run.REFUSED, f"the settings of {found['app']} are not usable")
             if not who or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
-            st.approve(found["id"], found["content"], who)
-            run.record(home, app=found["app"], job=found["job"], stage="yes", item=found["id"], kind=found["kind"], by=who, content=fingerprint)
+            if who not in st.approved_by(found["id"], found["content"]):   # one person's yes to one content is recorded once; the guard is asked each time
+                st.approve(found["id"], found["content"], who)
+                run.record(home, app=found["app"], job=found["job"], stage="yes", item=found["id"], kind=found["kind"], by=who, content=fingerprint)
             return answer(*run.carry(home, st, apps[found["app"]], found))
         finally:
             st.db.close()
@@ -154,9 +196,12 @@ def reject(home, id, who):
             found = st.find_item(id)
             if found is None or found["status"] not in OPEN:
                 return answer(run.REFUSED, f"no waiting item begins with {id!r}")
-            config = settings(run.applications(home), found["app"])
+            apps = run.applications(home)
+            config = settings(apps, found["app"])
             if config is None or not who or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
+            if found["kind"] == "pull-request":   # the branch Nyx made for it goes with it
+                run.drop_branch(apps[found["app"]], found["content"].get("branch"))
             st.set_item(found["id"], run.REJECTED, f"rejected by {who}")
             run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who or "")
             return answer(run.REJECTED, "nothing happens")

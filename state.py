@@ -31,6 +31,8 @@ create table if not exists items (id text primary key, app text not null, job te
 create table if not exists seen (app text, job text, input text, at real not null, primary key (app, job, input));
 create table if not exists ran (app text, job text, at real not null, ok integer not null, primary key (app, job));
 create table if not exists said (about text primary key, what text not null);
+create table if not exists same (app text, job text, key text, item text not null, times integer not null, last real not null, over real, run text,
+    primary key (app, job, key, item));
 create table if not exists started (app text not null, what text not null, at real not null);
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 """
@@ -188,6 +190,33 @@ class State:
         row = self.db.execute("select input from seen where app = ? and job = ? and input like ? escape '!' order by at desc, rowid desc limit 1",
                               (app, job, start.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%")).fetchone()
         return row[0] if row else None
+
+    def standing(self, app, job, key):
+        """The item that stands for this thing now, if it was found before and is not over: (item id, times seen)."""
+        return self.db.execute("select item, times from same where app = ? and job = ? and key = ? and over is null", (app, job, key)).fetchone()
+
+    def found(self, app, job, key, item, run):
+        """Note that a thing was found: once more for the item that stands for it, or for the first time. One run counts
+        once, however often it is gone through again."""
+        now, where = time.time(), (app, job, key, item)
+        row = self.db.execute("select run from same where app = ? and job = ? and key = ? and item = ?", where).fetchone()
+        if row is None:
+            self.db.execute("insert into same values (?, ?, ?, ?, 1, ?, null, ?)", (*where, now, run))
+        elif row[0] != run:
+            self.db.execute("update same set times = times + 1, last = ?, run = ? where app = ? and job = ? and key = ? and item = ?", (now, run, *where))
+
+    def occurrences(self, app, job, key):
+        return self.db.execute("select count(*) from same where app = ? and job = ? and key = ?", (app, job, key)).fetchone()[0]
+
+    def close_unseen(self, app, job, since):
+        """What a job's last whole look no longer shows is over. Returns the items it stood for."""
+        rows = self.db.execute("select item from same where app = ? and job = ? and over is null and last < ?", (app, job, since)).fetchall()
+        self.db.execute("update same set over = ? where app = ? and job = ? and over is null and last < ?", (time.time(), app, job, since))
+        return [row[0] for row in rows]
+
+    def seen_times(self, item):
+        """How often the thing an item stands for was found, when it was last found and whether it is over; None for an item with no such record."""
+        return self.db.execute("select times, last, over from same where item = ?", (item,)).fetchone()
 
     def start(self, app, what):
         """Note that something costly was started, whatever becomes of it."""

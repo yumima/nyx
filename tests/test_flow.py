@@ -156,6 +156,29 @@ class Flow(Fixture):
         self.assertIn("open pull requests: 1 of 1", second["reason"])
         service.reject(self.home, first["id"], "the-owner"); run.cycle(self.home, {"plain": other, "coder": coder})
         self.assertIn("is on branch", service.item(self.home, second["id"])["reason"])
+    def test_a_later_proposal_never_stands_in_the_way_of_an_earlier_one(self):
+        self.settings("[jobs.finder]", "[limits]\nopen_pull_requests = 1\n[jobs.finder]")
+        self.flow(coder); (first,) = service.inbox(self.home)
+        other = lambda app, job, brief, inputs: [{"kind": "item", "content": {"summary": "a second failure"}}] if job == "finder" else []
+        (self.app / "note.txt").write_text("x"); self.commit("next"); self.git("checkout", "-q", "--detach", "origin/main")
+        for _ in range(3): run.cycle(self.home, {"plain": other, "coder": coder})
+        reasons = {item["id"] == first["id"]: item["reason"] for item in service.inbox(self.home)}
+        self.assertIn("is on branch", reasons[True]); self.assertIn("open pull requests: 1 of 1", reasons[False])
+    def test_a_rejected_proposal_takes_its_branch_with_it(self):
+        self.flow(coder); (item,) = service.inbox(self.home); self.assertEqual(self.branches(), [item["content"]["branch"]])
+        service.reject(self.home, item["id"], "the-owner"); self.assertEqual(self.branches(), [])
+    def test_a_proposal_whose_change_was_merged_is_done(self):
+        self.flow(coder); (item,) = service.inbox(self.home)
+        self.git("checkout", "-q", "-B", "landing", "origin/main")
+        self.git("merge", "-q", "--no-edit", item["content"]["branch"]); self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        run.cycle(self.home, {"plain": analyst, "coder": coder})
+        self.assertEqual(service.item(self.home, item["id"])["status"], "done"); self.assertIn("in the main branch", service.item(self.home, item["id"])["reason"])
+        self.assertEqual(self.branches(), []); self.assertEqual(service.inbox(self.home), [])
+    def test_a_yes_to_a_held_item_is_refused_and_not_recorded(self):
+        self.flow(coder); (item,) = service.inbox(self.home)
+        said = service.approve(self.home, item["id"], item["fingerprint"], "the-owner")
+        self.assertEqual(said["result"], "refused"); self.assertIn("a yes changes nothing", said["reason"])
+        self.assertNotIn("yes", [line["stage"] for line in service.timeline(self.home, item["id"])])
     def test_a_change_is_not_tested_against_an_application_that_runs_from_other_code(self):
         import socket, time
         with socket.socket() as probe: probe.bind(("127.0.0.1", 0)); port = probe.getsockname()[1]
@@ -183,6 +206,93 @@ class Flow(Fixture):
         engine = engines.coding({"command": ["python3", "-c", "import sys; print(len(sys.argv[1]))", "{task}"]})
         self.assertLess(int(engine("a", "j", "brief", [{"text": "x" * 500000}], self.root)), 40000)
         with self.assertRaises(engines.Failed): engines.coding({"command": ["bash", "-c", "echo not here >&2; exit 2"]})("a", "j", "b", [], self.root)
+    def worded(self):
+        """In a model's place, wording the same failure differently each time, as a model does."""
+        n = [0]
+        def engine(app, job, brief, inputs):
+            if job != "finder" or "result: failed" not in inputs[0]["text"]: return []
+            n[0] += 1
+            return [{"kind": "item", "content": {"summary": f"wording number {n[0]}", "command": " test -f   fixed.txt" if n[0] % 2 else "test -f fixed.txt"}}]
+        return engine
+    def again(self, engines, name="more"):
+        (self.app / f"{name}.txt").write_text("x"); self.commit(name); self.git("checkout", "-q", "--detach", "origin/main")
+        return self.happened(engines)
+    def items(self):
+        st = self.home.state(); found = [item for item in st.items() if item["kind"] == "item" and item["job"] == "finder"]; st.db.close()
+        return found
+    def test_a_failure_found_again_is_the_same_item_seen_once_more(self):
+        self.settings('reads = ["tests"]', 'reads = ["tests"]\nsame = ["command"]')
+        calls = []
+        engines = {"plain": self.worded(), "coder": lambda *a: calls.append(1) or coder(*a)}
+        self.assertEqual(self.happened(engines)["finder"], "done")
+        self.assertEqual(self.again(engines, "a")["finder"], "seen again"); self.assertEqual(self.again(engines, "b")["finder"], "seen again")
+        (item,) = self.items()
+        self.assertEqual(service.item(self.home, item["id"])["times"], 3); self.assertEqual(item["content"]["summary"], "wording number 1")
+        self.assertEqual(len(calls), 1); self.assertEqual(len(service.inbox(self.home)), 1)                       # one fix for one failure
+        self.assertIn("seen again", [line.get("result") for line in service.timeline(self.home, item["id"])])
+    def test_without_the_fields_that_tell_items_apart_each_wording_is_its_own_item(self):
+        engines = {"plain": self.worded()}
+        self.happened(engines); self.again(engines)
+        self.assertEqual(len(self.items()), 2)
+        self.settings('reads = ["tests"]', 'reads = ["tests"]\nsame = ["test_name"]')                           # a field the items don't have
+        self.again(engines, "c"); self.assertEqual(len(self.items()), 3)
+    def test_a_failure_that_went_away_and_came_back_is_a_new_item(self):
+        self.settings('reads = ["tests"]', 'reads = ["tests"]\nsame = ["command"]')
+        engines = {"plain": self.worded()}
+        self.happened(engines); (first,) = self.items()
+        (self.app / "fixed.txt").write_text("x"); self.commit("fixed"); self.git("checkout", "-q", "--detach", "origin/main"); self.happened(engines)
+        self.assertTrue(service.item(self.home, first["id"])["over"]); self.assertEqual(len(self.items()), 1)
+        (self.app / "fixed.txt").unlink(); self.assertEqual(self.again(engines, "broken-again")["finder"], "done")
+        self.assertEqual(len(self.items()), 2); self.assertEqual(service.item(self.home, self.items()[-1]["id"])["times"], 1)
+    def test_a_run_that_didnt_finish_says_nothing_about_what_stands(self):
+        self.settings('reads = ["tests"]', 'reads = ["tests"]\nsame = ["command"]')
+        engines = {"plain": self.worded()}
+        self.happened(engines); (first,) = self.items()
+        self.settings('prepare = []', 'prepare = ["exit 3"]'); self.git("checkout", "-q", "--detach", "origin/main"); self.happened(engines)   # nothing ran
+        self.assertFalse(service.item(self.home, first["id"])["over"])
+        self.settings('prepare = ["exit 3"]', 'prepare = []'); self.git("checkout", "-q", "--detach", "origin/main")
+        self.assertEqual(self.happened(engines)["finder"], "seen again"); self.assertEqual(len(self.items()), 1)
+    def test_a_run_on_another_commit_than_the_main_branchs_says_nothing_about_what_stands(self):
+        self.settings('reads = ["tests"]', 'reads = ["tests"]\nsame = ["command"]')
+        engines = {"plain": self.worded()}
+        self.happened(engines); (first,) = self.items()
+        self.git("checkout", "-q", "-b", "elsewhere"); (self.app / "fixed.txt").write_text("x"); self.git("add", "-A"); self.git("commit", "-qm", "fixed here only")
+        self.happened(engines); self.assertFalse(service.item(self.home, first["id"])["over"])
+    def test_a_failure_first_found_in_shadow_is_handed_on_once_the_job_may(self):
+        self.settings('reads = ["tests"]', 'reads = ["tests"]\nsame = ["command"]'); self.settings('makes = ["item", "report"]\nmode = "draft"', 'makes = ["item", "report"]\nmode = "shadow"')
+        engines = {"plain": self.worded()}
+        self.happened(engines); self.assertEqual(self.items()[0]["status"], "draft")
+        self.settings('makes = ["item", "report"]\nmode = "shadow"', 'makes = ["item", "report"]\nmode = "draft"'); self.git("checkout", "-q", "--detach", "origin/main")
+        self.happened(engines); (item,) = self.items(); self.assertEqual(item["status"], "done")
+    def test_names_that_differ_by_a_sign_or_a_capital_are_two_things(self):
+        job = {"same": ["test"]}
+        keys = {run.same(job, {"test": name}) for name in ("test_div[-1]", "test_div[1]", "TestParseURL", "TestParseUrl")}
+        self.assertEqual(len(keys), 4); self.assertEqual(run.same(job, {"test": " a  b "}), run.same(job, {"test": "a b"}))
+        for nothing in ("", "   ", None, True, ["a"]): self.assertIsNone(run.same(job, {"test": nothing}))
+    def test_a_merged_proposal_is_done_though_its_branch_is_gone_or_it_was_squashed(self):
+        for how in ("gone", "squashed"):
+            with self.subTest(how):
+                self.tearDown(); self.setUp()
+                self.flow(coder); (item,) = service.inbox(self.home); branch = item["content"]["branch"]
+                self.git("checkout", "-q", "-B", "landing", "origin/main")
+                if how == "gone": self.git("merge", "-q", "--no-edit", branch)
+                else: self.git("merge", "-q", "--squash", branch); self.git("commit", "-qm", "squashed")
+                self.git("update-ref", "refs/remotes/origin/main", "HEAD"); self.git("branch", "-q", "-D", branch)
+                run.cycle(self.home, {"plain": analyst, "coder": coder})
+                self.assertEqual(service.item(self.home, item["id"])["status"], "done")
+    def test_a_failure_still_there_after_its_fix_was_rejected_is_worked_on_again(self):
+        self.settings('reads = ["tests"]', 'reads = ["tests"]\nsame = ["command"]')
+        calls = []
+        engines = {"plain": self.worded(), "coder": lambda *a: calls.append(1) or coder(*a)}
+        self.happened(engines); (proposal,) = service.inbox(self.home)
+        self.again(engines, "a"); self.assertEqual(len(calls), 1)                                   # still open: not worked on twice
+        service.reject(self.home, proposal["id"], "the-owner")
+        self.again(engines, "b"); self.assertEqual(len(calls), 2); self.assertEqual(len(self.items()), 1); self.assertEqual(len(service.inbox(self.home)), 1)
+    def test_same_needs_a_field_and_a_job_that_makes_items(self):
+        files = lambda text: {"app.toml": text.encode(), **{f"{kind}/{job}.{ext}": b"x" if ext == "md" else b"" for job in ("notes", "post", "finder", "fix") for kind, ext in (("jobs", "md"), ("cases", "toml"))}}
+        self.assertEqual(nyx.load(files(APP.replace('reads = ["tests"]', 'reads = ["tests"]\nsame = ["command"]')))[1], [])
+        for wrong in ('reads = ["tests"]\nsame = []', 'reads = ["tests"]\nsame = "command"', 'reads = ["finder"]\nsame = ["command"]'):
+            self.assertTrue(nyx.load(files(APP.replace(wrong.split("\n")[0], wrong)))[1], wrong)
     def test_what_a_job_made_from_strangers_text_keeps_that_mark_when_another_job_reads_it(self):
         config = nyx.load(nyx.read_main(self.app, "origin/main"))[0]
         config["sources"] = {"feedback": {"connector": "folder", "location": "f"}}; config["jobs"]["finder"]["reads"] = ["feedback"]
