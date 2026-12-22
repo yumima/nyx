@@ -38,7 +38,7 @@ create table if not exists verdicts (id text primary key, verdict text not null 
 create table if not exists runs (app text not null, job text not null, at real not null, ok integer not null, took real);
 create table if not exists told (id text primary key, brief text not null);
 create table if not exists lessons (source text primary key, app text not null, job text not null, verdict text not null, text text not null,
-    who text not null, at real not null, written text not null, status text not null check (status in ('proposed', 'told', 'retired')), decided text not null);
+    who text not null, at real not null, written text not null, status text not null check (status in ('proposed', 'told', 'retired')), decided text not null, tested text not null);
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 """
 
@@ -302,18 +302,22 @@ class State:
         """Keep the reason of a verdict as a lesson that waits for the owner: one for each judged item, with the mark of
         the instructions the job had then. The same words again change nothing; other words wait for a yes of their own."""
         if not self.db.execute("select 1 from lessons where source = ? and verdict = ? and text = ?", (source, verdict, text)).fetchone():
-            self.db.execute("insert or replace into lessons values (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', '')", (source, app, job, verdict, text, who, time.time(), written))
+            self.db.execute("insert or replace into lessons values (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', '', '')", (source, app, job, verdict, text, who, time.time(), written))
 
     def lesson_dropped(self, source):
         """A verdict that has no reason any more leaves no lesson."""
         self.db.execute("delete from lessons where source = ?", (source,))
+
+    def lesson_tested(self, source, result):
+        """What came of holding the job with this lesson against the job without it, on its cases; in words."""
+        self.db.execute("update lessons set tested = ? where source = ?", (result, source))
 
     def lesson_decided(self, source, status, who):
         self.db.execute("update lessons set status = ?, decided = ? where source = ?", (status, who, source))
 
     def lessons(self, app=None):
         """Every lesson, newest first, or one application's."""
-        names = ("source", "app", "job", "verdict", "text", "who", "at", "written", "status", "decided")
+        names = ("source", "app", "job", "verdict", "text", "who", "at", "written", "status", "decided", "tested")
         return [dict(zip(names, row)) for row in self.db.execute(f"select {', '.join(names)} from lessons where ? is null or app = ? order by at desc", (app, app))]
 
     def judge(self, id, verdict, who, why):

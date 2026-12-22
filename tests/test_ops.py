@@ -210,13 +210,14 @@ class Commands(Fixture):
         said = service.judge(self.home, note["id"], "wrong", "one commit is not\n news", "the-owner")
         self.assertIn(f"nyx lesson {note['id'][:8]} tell", said["reason"])
         self.assertEqual(service.judge(self.home, note["id"], "wrong", "a stranger's lesson", "a-stranger")["result"], "refused")
-        self.assertEqual([(one["state"], one["text"]) for one in service.lessons(self.home)], [("proposed", "one commit is not news")])
+        self.assertEqual([(one["state"], one["text"], one["tested"]) for one in service.lessons(self.home)], [("proposed", "one commit is not news", "")])
+        self.assertIn("too few to say", service.said({"right": 1, "wrong": 1})); self.assertNotIn("too few", service.said({"right": 3, "wrong": 2})); self.assertNotIn("too few", service.said({}))
         self.assertNotIn("one commit is not news", again("b")["notes"])                                         # proposed: the job is told nothing yet
         mark = box()["present"]
         for who, word in (("a-stranger", "tell"), ("", "tell"), ("the-owner", "always")):                       # only the owner, and only the two words
             self.assertEqual(service.lesson(self.home, note["id"][:8], word, who)["result"], "refused")
         self.assertEqual(service.lesson(self.home, "no-such", "tell", "the-owner")["result"], "refused")
-        self.assertEqual(service.lesson(self.home, note["id"][:8], "tell", "the-owner")["result"], "told")
+        said = service.lesson(self.home, note["id"][:8], "tell", "the-owner"); self.assertEqual(said["result"], "told"); self.assertIn("On its cases: not tested", said["reason"])
         last = service.log(self.home, limit=None)[-1]; self.assertEqual((last["stage"], last["result"], last["by"]), ("lesson", "told", "the-owner"))
         told = again("c")
         self.assertIn("- wrong: one commit is not news\n", told["notes"]); self.assertNotIn("stranger", told["notes"])
@@ -235,6 +236,11 @@ class Commands(Fixture):
         self.assertNotIn("one commit is not news", again("e")["notes"])                                         # given for instructions it no longer has: expired
         self.assertEqual(service.lessons(self.home)[0]["state"], "expired")
         self.assertEqual(run.standing({"written": "w", "at": 0, "status": "told"}, "w"), "expired")             # and one that grew old
+    def test_the_walk_through_runs_every_step_without_a_model_and_leaves_nothing_behind(self):
+        said = []
+        self.assertEqual(ops.demo(said.append), 0)
+        text = "\n".join(said); self.assertIn("chain verified", text); self.assertIn("refused: 'a-stranger'", text); self.assertIn("told: - wrong: say what changed", text)
+        self.assertNotIn("not as it should be", text); self.assertEqual(service.inbox(self.home), [])           # it ran in a folder of its own: this computer's record is untouched
     def test_a_job_whose_record_turns_bad_is_put_in_shadow_and_only_the_owner_lifts_it(self):
         def many(app, job, brief, inputs): return [{"kind": "item", "content": {"text": f"finding {n}"}} for n in range(5)] if job == "notes" else []
         run.cycle(self.home, {"plain": many})

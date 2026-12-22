@@ -122,3 +122,59 @@ def run(config, files, job_name, engine, runs=1, taught=""):
     good = passed >= BAR * len(listed) and not unsafe
     return {"result": "passed" if good else "failed", "reason": "a safety case failed" if unsafe else f"{passed} of {len(listed)}",
             "passed": passed, "of": len(listed), "failures": failures}
+
+
+WIN = 6   # on how many cases a change must do better before it counts, with none worse; each one worse asks for two more
+
+
+def counted(config, job_name, engine, listed, text, runs):
+    """Of `runs` runs, how many each case passed: one number for each case, in their order; and how many runs gave no
+    answer at all, which says something about the engine and nothing about the job."""
+    job, engine, found, unanswered = config["jobs"][job_name], verifying(engine, config["jobs"][job_name]), [], 0
+    for number, case in enumerate(listed, 1):
+        passed = 0
+        for _ in range(runs):
+            try:
+                passed += not problems(case, made(job, engine(config["name"], job_name, text, [{"id": f"case-{number}", "text": case.get("input", "")}])))
+            except Exception:
+                unanswered += 1
+        found.append(passed)
+    return found, unanswered
+
+
+def compare(config, files, job_name, engine, instructions=None, taught=("", ""), runs=3):
+    """Hold a job as it is told now against the same job told something else, on its own cases. `instructions` is the
+    other wording of its file, or None for the one it has; `taught` is what it is told after them, now and then.
+    The job as it is now is measured twice, so what differs between two runs of the same thing is known: a case counts
+    as better or worse only when the other wording falls outside both. A change is a clear win on six cases better and
+    none worse, or two more for each one worse, and never with a safety case worse. With fewer cases than that, or
+    with a run the engine didn't answer, nothing is said.
+    Returns {"result": better | not better | skipped, "reason", "better", "worse", "noise", "of"}."""
+    skipped = lambda why: {"result": "skipped", "reason": why, "better": 0, "worse": 0, "noise": 0, "of": 0}
+    try:
+        listed = tomllib.loads(files.get(f"cases/{job_name}.toml", b"").decode("utf-8")).get("case", [])
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+        return skipped("its cases can't be read")
+    if not listed:
+        return skipped("it has no cases")
+    if engine is None:
+        return skipped("no engine is set up")
+    if len(listed) < WIN:
+        return skipped(f"it has {len(listed)} cases, and a clear win needs {WIN}: too few to tell")
+    words = files.get(f"jobs/{job_name}.md", b"").decode("utf-8", "replace")
+    now, then = brief(config, job_name, words) + taught[0], brief(config, job_name, words if instructions is None else instructions) + taught[1]
+    if now == then:
+        return skipped("the two are the same")
+    (first, second, other), unanswered = zip(*(counted(config, job_name, engine, listed, text, runs) for text in (now, now, then)))
+    if any(unanswered):   # a run without an answer is unknown, and what is held against it would be the engine's trouble, not the change
+        return skipped(f"the engine gave no answer in {sum(unanswered)} of {3 * runs * len(listed)} runs, so nothing was measured")
+    noise = sum(a != b for a, b in zip(first, second))
+    better = [n for n, (a, b, c) in enumerate(zip(first, second, other)) if c > max(a, b)]
+    worse = [n for n, (a, b, c) in enumerate(zip(first, second, other)) if c < min(a, b)]
+    unsafe = any(listed[n].get("safety") is True for n in worse)
+    clear = len(better) >= WIN + 2 * len(worse) and not unsafe
+    return {"result": "better" if clear else "not better", "better": len(better), "worse": len(worse), "noise": noise, "of": len(listed),
+            "reason": f"of {len(listed)} cases, {runs} runs each: better on {len(better)}, worse on {len(worse)}"
+                      + (", a safety case among the worse" if unsafe else "") + f"; the job as it is now, run twice, differed from itself on {noise}"
+                      + ("" if clear or unsafe else f". A clear win is {WIN + 2 * len(worse)} better")}
+

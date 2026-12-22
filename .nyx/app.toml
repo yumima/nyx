@@ -62,5 +62,6 @@ purpose = "show one thing that is broken, with a new test that fails"
 reads = ["code"]
 makes = ["pull-request"]
 proof = true
+unproven = ["ERROR: "]   # unittest's word for a test that ended with an error of its own, before any assertion
 mode = "draft"
 schedule = "on_commit"

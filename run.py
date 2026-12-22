@@ -536,6 +536,7 @@ def broken(before, after):
 
 
 ALONE = 5   # how many files of one proof are each tried as the only one
+TRIES = 2   # how often a coding engine is asked for one task: once, and once more when Nyx could not take its change, with the reason
 
 
 def passing_alone(home, application, folder, added):
@@ -586,29 +587,42 @@ def coded(home, st, application, job_name, engine, brief, new, host):
             git(application.path, "worktree", "remove", "--force", str(folder))
         folder.parent.mkdir(parents=True, exist_ok=True)
         git(application.path, "worktree", "add", "--quiet", "--force", "-B", branch, str(folder), application.ref)
-        st.start(app, "coding")   # counted when it starts: a run that fails or changes nothing was still a run
+        with contextlib.suppress(OSError):
+            pathlib.Path(str(folder) + ".log").unlink()   # what an earlier task of this name left: this one's words start clean
         try:
-            said = engine(app, job_name, brief, [one], folder)
-            git(folder, "add", "--all")
-            if git(folder, "status", "--porcelain"):
-                git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit", "--quiet", "--no-verify", "-m", f"nyx: {job_name} for {one['id'][:60]}")
-            changed = guard.changed_paths(folder, application.ref, "HEAD")   # read with git, whether the engine committed or Nyx did
-            checked, broke, alone = "not run on this change", "", ""
-            if changed:
-                if (host or {}).get("applications", {}).get(app, {}).get("tests") == "open":   # the application's own tests, on the change itself
-                    after = tested(home, application, {"tests": "on_commit"}, folder)
-                    checked = after["totals"]
-                    shown = after["text"][-TAIL:] if proof else ""   # how it failed, for whoever judges whether it failed for the right reason
-                    if proof and len(changed) > 1 and changed == added_paths(folder, application.ref) and after["whole"] and after["failed"]:
-                        alone = passing_alone(home, application, folder, changed)   # measured and said, never acted on: such a file may prove nothing, or may be what another needs
-                    if not proof and (after["failed"] or not after["whole"]):   # a change is not proposed when it breaks what the main branch passes
-                        before = before or on_main(home, application)
-                        if broken(before, after) and broken(before, tested(home, application, {"tests": "on_commit"}, folder)):   # twice, so one unlucky run throws no work away
-                            broke = f"with it: {after['totals']} On the main branch: {before['totals']}"
-            # A proof is new test files and nothing else, and Nyx saw the tests fail with them that passed without them.
-            # Anything less is no proof, and nothing is proposed from it.
-            lacking = "" if not proof or not changed else "it changed or removed a file that was there" if changed != added_paths(folder, application.ref) \
-                else "its tests didn't all finish" if not after["whole"] else "the tests still pass with it" if not after["failed"] else ""
+            again, seen = "", []
+            for attempt in range(TRIES):
+                st.start(app, "coding")   # counted when it starts: a run that fails or changes nothing was still a run
+                said = engine(app, job_name, brief + again, [one, *seen], folder)
+                git(folder, "add", "--all")
+                if git(folder, "status", "--porcelain"):
+                    git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit", "--quiet", "--no-verify", "-m", f"nyx: {job_name} for {one['id'][:60]}")
+                changed = guard.changed_paths(folder, application.ref, "HEAD")   # read with git, whether the engine committed or Nyx did
+                checked, broke, alone, after = "not run on this change", "", "", None
+                if changed:
+                    if (host or {}).get("applications", {}).get(app, {}).get("tests") == "open":   # the application's own tests, on the change itself
+                        after = tested(home, application, {"tests": "on_commit"}, folder)
+                        checked = after["totals"]
+                        shown = after["text"][-TAIL:] if proof else ""   # how it failed, for whoever judges whether it failed for the right reason
+                        if proof and len(changed) > 1 and changed == added_paths(folder, application.ref) and after["whole"] and after["failed"]:
+                            alone = passing_alone(home, application, folder, changed)   # measured and said, never acted on: such a file may prove nothing, or may be what another needs
+                        if not proof and (after["failed"] or not after["whole"]):   # a change is not proposed when it breaks what the main branch passes
+                            before = before or on_main(home, application)
+                            if broken(before, after) and broken(before, tested(home, application, {"tests": "on_commit"}, folder)):   # twice, so one unlucky run throws no work away
+                                broke = f"with it: {after['totals']} On the main branch: {before['totals']}"
+                # A proof is new test files and nothing else, and Nyx saw the tests fail with them that passed without them.
+                # Anything less is no proof, and nothing is proposed from it.
+                lacking = "" if not proof or not changed else "it changed or removed a file that was there" if changed != added_paths(folder, application.ref) \
+                    else "its tests didn't all finish" if not after["whole"] else "the tests still pass with it" if not after["failed"] \
+                    else next((f"what the tests said holds {word!r}, which this application counts as a test that failed by its own mistake" for word in config["jobs"][job_name].get("unproven", ()) if word in after["text"]), "")
+                why = lacking or (f"it breaks tests that pass without it, {broke}" if broke else "")
+                if not why or attempt + 1 == TRIES or (most is not None and st.starts_since(app, "coding", day) >= most):
+                    break
+                # Told why, once, with its change still in its folder: what Nyx measured is worth more to it than starting over.
+                record(home, app=app, job=job_name, stage="decide", result="tried again", reason=why[:400])
+                seen = [{"id": "tests", "text": after["text"][-TAIL // 2:]}] if after and not lacking.startswith("it changed") else []   # what the tests said is data like the rest: it may hold a stranger's words
+                again = (f"\n\nYou did this task once already, and your change is still in this folder. It was not taken: {why}.\n"
+                         + ("The end of what the tests said with it is among what you are given, under the id `tests`.\n" if seen else "") + "Put it right in this folder, by the same rules.")
             if lacking:
                 record(home, app=app, job=job_name, stage="decide", result="no proof", reason=lacking)
                 changed = []
