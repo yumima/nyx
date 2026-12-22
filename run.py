@@ -826,9 +826,15 @@ def propose(home, st, application, job_name, proposal, source=""):
         st.step(source, f"made/{id}", lambda: True)   # which run made it, from Nyx's own record
     if not st.add_item(id, app, job_name, kind, content, marks) and st.item(id)["status"] != "new":
         return "seen before"
+    st.tell(id, instructed(application, job_name))   # what its job was told then: a record is read by it, since a job with new instructions is not the job it was
     if key:
         st.found(app, job_name, key, id, source)
     return carry(home, st, application, st.item(id))[0]
+
+
+def instructed(application, job_name):
+    """A short mark of everything an engine is told about a job, on the main branch as it is now. It changes when a word of it does."""
+    return state.digest(cases.brief(application.config, job_name, application.files.get(f"jobs/{job_name}.md", b"").decode("utf-8", "replace")))[:10]
 
 
 def named(st, one):
