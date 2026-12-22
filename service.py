@@ -390,19 +390,9 @@ def tally(items, verdicts):
     found = {}
     for item in items:
         counts = found.setdefault((item["app"], item["job"]), dict.fromkeys(("right", "wrong", "refused", "open", "unjudged"), 0))
-        status, kind = item["status"], item["kind"]
-        if item["id"] in verdicts:
-            counts[verdicts[item["id"]][0]] += 1
-        elif status in (run.REJECTED, run.UNDONE):
-            counts["wrong"] += 1
-        elif status == run.REFUSED:
-            counts["refused"] += 1
-        elif status == run.DONE and kind not in nyx.INSIDE and kind != "issue":   # merged by the authority, or carried out after a person's yes
-            counts["right"] += 1
-        elif status in (*OPEN, run.DRAFT, run.UNKNOWN):
-            counts["open"] += 1
-        elif kind != "report":   # a report says what ran; there is nothing in it to be right about unless a person says so
-            counts["unjudged"] += 1
+        word = run.outcome(item, verdicts)
+        if word:
+            counts[word] += 1
     return found
 
 

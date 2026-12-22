@@ -448,6 +448,11 @@ def command(home, name, rest, run, service):
         return check(rest)
     if name == "cases" and rest:
         return grade(home, rest)
+    if name == "run":   # ended from outside, Nyx still stops what it started: an engine or a test is not left running on its own
+        import signal
+        def ended(number, frame): raise SystemExit(128 + number)
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(number, ended)
     if name == "run" and len(rest) == 2 and not rest[0].startswith("-"):   # one job, now
         import engines
         happened = run.cycle(home, engines.available(home.host()), only=(rest[0], rest[1]))

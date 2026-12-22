@@ -97,6 +97,17 @@ class Schedule(Fixture):
         files = nyx.read_folder(self.app); self.assertIn("[jobs.post]", APP)
         wrong = nyx.load({**files, "app.toml": APP.replace("[jobs.post]", "[jobs.post]\nverify = true").encode()})[1]
         self.assertTrue(any("verify" in problem for problem in wrong), wrong)                                # a job that makes no items has nothing to verify
+    def test_a_coding_engine_that_runs_past_its_time_is_stopped_with_everything_it_started(self):
+        import engines, unittest.mock
+        note = self.home.data / "child"; self.home.data.mkdir(parents=True, exist_ok=True)
+        engine = engines.coding({"command": ["sh", "-c", f"sleep 60 & echo $! > {note}; sleep 60"]})
+        with unittest.mock.patch.object(engines, "LONGEST_CODING", 1), self.assertRaises(engines.Failed) as raised: engine("a", "j", "b", [], self.app)
+        self.assertIn("stopped after its time", str(raised.exception))
+        time.sleep(0.2); self.assertFalse(pathlib.Path(f"/proc/{int(note.read_text())}/cmdline").exists() and b"sleep" in pathlib.Path(f"/proc/{int(note.read_text())}/cmdline").read_bytes())
+        self.assertEqual(engines.coding({"command": ["sh", "-c", "echo did it"]})("a", "j", "b", [], self.app).strip(), "did it")
+        took = self.home.data / "asked"; polite = engines.coding({"command": ["sh", "-c", f"trap 'echo asked > {took}; exit 0' TERM; sleep 60 & wait"]})
+        with unittest.mock.patch.object(engines, "LONGEST_CODING", 1), self.assertRaises(engines.Failed): polite("a", "j", "b", [], self.app)
+        self.assertEqual(took.read_text().strip(), "asked")                                                    # asked to end first, so it can finish what it is writing
     def test_a_model_that_refuses_is_recorded_by_its_code_and_not_its_words(self):
         import engines, http.server, threading
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -178,6 +189,21 @@ class Commands(Fixture):
         self.assertEqual(self.yes(item)["result"], "done"); self.assertEqual((record("post")["right"], record("post")["open"]), (1, 0))   # a person's yes was their word on it
         service.judge(self.home, item["id"], "wrong", "it went out, and was a mistake", "the-owner"); self.assertEqual((record("post")["right"], record("post")["wrong"]), (0, 1))
         self.assertTrue(any("post: 1 wrong" in line for line in service.report_lines(self.home)))
+    def test_a_job_whose_record_turns_bad_is_put_in_shadow_and_only_the_owner_lifts_it(self):
+        def many(app, job, brief, inputs): return [{"kind": "item", "content": {"text": f"finding {n}"}} for n in range(5)] if job == "notes" else []
+        run.cycle(self.home, {"plain": many})
+        notes = [one for one in service.recent(self.home, most=50) if one["job"] == "notes"]; self.assertEqual(len(notes), 5)
+        mode = lambda: {one["job"]: one["mode"] for one in service.jobs(self.home)}["notes"]
+        for one in notes[:4]: service.judge(self.home, one["id"], "wrong", "", "the-owner")
+        (self.app / "a.txt").write_text("a"); self.commit("a"); run.cycle(self.home, {"plain": many}); self.assertEqual(mode(), "draft")   # four judged: too few to say
+        service.judge(self.home, notes[4]["id"], "right", "", "the-owner")
+        run.cycle(self.home, {"plain": many}, now=time.time() + 5, due_only=True); self.assertEqual(mode(), "shadow")   # four wrong of five: at once, though the job is not due
+        line = [line for line in service.log(self.home, limit=None) if line.get("stage") == "demote"][-1]
+        self.assertEqual((line["result"], line["by"]), ("shadow", "nyx")); self.assertIn("4 of the last 5", line["reason"])
+        self.assertEqual(service.restore(self.home, "example", "notes", "a-stranger")["result"], "refused"); self.assertEqual(mode(), "shadow")
+        self.assertEqual(service.restore(self.home, "example", "notes", "the-owner")["result"], "restored")
+        st = self.home.state(); st.set_item(notes[0]["id"], "rejected", "touched again"); st.db.close()   # an old thing touched again is still an old thing
+        (self.app / "c.txt").write_text("c"); self.commit("c"); run.cycle(self.home, {"plain": many}); self.assertEqual(mode(), "draft")   # a fresh start: the old verdicts no longer count
     def test_what_a_person_rejected_counts_against_the_job(self):
         item = self.waiting()
         self.assertEqual(service.reject(self.home, item["id"], "the-owner")["result"], "rejected")

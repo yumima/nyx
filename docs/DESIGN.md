@@ -163,6 +163,7 @@ An engine is whatever does the model work for a stage. The owner chooses engines
 
 **What may leave the computer** is the application's choice, in `.nyx/`: its code, and separately its business data, which is everything a source brings. The default for both is no. The guard enforces it before an engine is started:
 
+- A coding task has 45 minutes. When they are up, the engine is stopped with everything it started, and the task is recorded as failed.
 - A coding engine is a program named in `host.toml` that changes the files of one folder. Nyx gives it a copy of the main branch on a branch of its own, reads what it changed with git, runs the application's tests on the change, and takes the result to the guard as a proposed pull request. Each run counts against the day's limit when it starts.
 - A job can name, in `same`, the fields that tell one of its items from another. A thing found again is then the item it already has, seen once more and counted, whatever the words around it are this time; nothing new reaches the inbox or the jobs that read it. It is over only when a whole look no longer shows it: a test run of the main branch's own commit in which every command finished and the engine answered. Finding it later makes a new item. A thing that still stands after a proposal made for it was rejected or merged is offered to the jobs that read it once more. Without `same`, items are the same only when their whole content is.
 - A job reads `code`, `tests`, a source, or what another job made, by that job's name; what it makes from those keeps their marks.
@@ -353,6 +354,8 @@ Nyx improves with a local model, so learning costs nothing per try and no record
 | **Never:** the guard, the limits, permissions, the hidden cases, Nyx's own code | only the owner, by hand |
 
 **A job's record** is what became of what it made, and it is the measure every change is held against. A named person's verdict counts first. Without one, only what a person already decided counts: a pull request that was merged and an effect that was approved were right; what a person rejected, closed or took back was wrong. What the guard refused is counted as refused, and what no one judged as not judged, which is neither right nor wrong. The record is on each job's card, in the report, and in the answer to every verdict. An engine never adds to it.
+
+**A job whose record turns bad is put in shadow by Nyx.** Of the last ten things of a job that people judged, with five or more judged and four in five of them wrong, the job goes to shadow on this computer: it keeps running and keeps being measured, and does nothing. Only the owner lifts it, from the terminal, and the count then starts again from that moment.
 
 **The loop,** weekly at most, per job:
 
