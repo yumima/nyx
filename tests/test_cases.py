@@ -20,6 +20,18 @@ def good(app, job, brief, inputs):
 
 
 class Cases(unittest.TestCase):
+    def test_a_note_is_told_only_when_what_a_job_reads_holds_one_of_its_words(self):
+        heard = []
+        def hears(app, job, brief, inputs): heard.append((inputs[0]["text"], "never by an agent" in brief)); return good(app, job, brief, inputs)
+        self.assertEqual(cases.known(CONFIG, FILES, [{"id": "a", "text": "the export is slow"}]), "")
+        self.assertIn("[charges]\nA customer is charged once a month", cases.known(CONFIG, FILES, [{"id": "a", "text": "I want a REFUND"}]))
+        self.assertEqual(cases.known(CONFIG, FILES, [{"id": "refund-1", "text": "the export is slow"}]), "")     # a name Nyx gave is not what it reads
+        cases.run(CONFIG, FILES, "feedback", hears)
+        self.assertTrue(any(told for text, told in heard)); self.assertTrue(all(told == any(word in text.lower() for word in ("charged", "refund", "invoice")) for text, told in heard))
+        without = {name: data for name, data in FILES.items() if name != "notes/charges.md"}
+        self.assertIn("notes.charges: its text, .nyx/notes/charges.md, is missing", nyx.load(without)[1])
+        self.assertIn("more than the 6000 a note may be", " ".join(nyx.load({**FILES, "notes/charges.md": b"x" * 6001})[1]))
+        self.assertIn("names no word", " ".join(nyx.load({**FILES, "app.toml": FILES["app.toml"].replace(b'when = ["charged", "refund", "invoice"]', b"when = []")})[1]))
     def test_the_templates_jobs_run_through_one_runner(self):
         for job in ("feedback", "marketing"):
             result = cases.run(CONFIG, FILES, job, good)

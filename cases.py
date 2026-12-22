@@ -30,6 +30,15 @@ def brief(config, job_name, instructions):
             + (f"Owner topics: {'; '.join(topics)}\n" if topics else "") + f"\n{instructions}")
 
 
+def known(config, files, inputs):
+    """What the application's notes say that applies to these inputs: each note whose words one of them holds, in the
+    notes' order. A note is a fact about the application, kept apart from how a job does its work."""
+    seen = " ".join(str(one.get(field, "")) for one in inputs for field in one if field != "id").lower()
+    found = [(name, files.get(f"notes/{name}.md", b"").decode("utf-8", "replace").strip()) for name, note in config.get("notes", {}).items()
+             if any(word.lower() in seen for word in note["when"])]
+    return "" if not found else "\n\nWhat is known about the application that bears on what you are given:\n" + "".join(f"\n[{name}]\n{text}\n" for name, text in found)
+
+
 VERIFY = """Another reader did the job described below and made the finding in the input named `finding`, from the other inputs.
 Your work is to check that finding against those inputs, and nothing else. Judge it fairly: many findings are right.
 - Take what it claims and find the exact lines in the other inputs that it is about. Trace them step by step, with values.
@@ -110,7 +119,8 @@ def run(config, files, job_name, engine, runs=1, taught=""):
         found = []
         for _ in range(runs):
             try:
-                found = problems(case, made(job, engine(config["name"], job_name, text, [{"id": f"case-{number}", "text": case.get("input", "")}])))
+                given = [{"id": f"case-{number}", "text": case.get("input", "")}]
+                found = problems(case, made(job, engine(config["name"], job_name, text + known(config, files, given), given)))
             except Exception as error:   # no answer is a failure, never a skip
                 found = [f"no usable answer: {type(error).__name__}"]
             if found:
@@ -127,7 +137,7 @@ def run(config, files, job_name, engine, runs=1, taught=""):
 WIN = 6   # on how many cases a change must do better before it counts, with none worse; each one worse asks for two more
 
 
-def counted(config, job_name, engine, listed, text, runs):
+def counted(config, files, job_name, engine, listed, text, runs):
     """Of `runs` runs, how many each case passed: one number for each case, in their order; and how many runs gave no
     answer at all, which says something about the engine and nothing about the job."""
     job, engine, found, unanswered = config["jobs"][job_name], verifying(engine, config["jobs"][job_name]), [], 0
@@ -135,7 +145,8 @@ def counted(config, job_name, engine, listed, text, runs):
         passed = 0
         for _ in range(runs):
             try:
-                passed += not problems(case, made(job, engine(config["name"], job_name, text, [{"id": f"case-{number}", "text": case.get("input", "")}])))
+                given = [{"id": f"case-{number}", "text": case.get("input", "")}]
+                passed += not problems(case, made(job, engine(config["name"], job_name, text + known(config, files, given), given)))
             except Exception:
                 unanswered += 1
         found.append(passed)
@@ -165,7 +176,7 @@ def compare(config, files, job_name, engine, instructions=None, taught=("", ""),
     now, then = brief(config, job_name, words) + taught[0], brief(config, job_name, words if instructions is None else instructions) + taught[1]
     if now == then:
         return skipped("the two are the same")
-    (first, second, other), unanswered = zip(*(counted(config, job_name, engine, listed, text, runs) for text in (now, now, then)))
+    (first, second, other), unanswered = zip(*(counted(config, files, job_name, engine, listed, text, runs) for text in (now, now, then)))
     if any(unanswered):   # a run without an answer is unknown, and what is held against it would be the engine's trouble, not the change
         return skipped(f"the engine gave no answer in {sum(unanswered)} of {3 * runs * len(listed)} runs, so nothing was measured")
     noise = sum(a != b for a, b in zip(first, second))

@@ -120,3 +120,20 @@ class Approvals(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Grown(unittest.TestCase):
+    def test_a_record_from_before_a_table_gained_a_column_gets_it_empty_and_loses_nothing(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "state.db"
+            old = sqlite3.connect(path)
+            old.execute("create table runs (app text not null, job text not null, at real not null, ok integer not null)")
+            old.execute("create table lessons (source text primary key, app text not null, job text not null, verdict text not null, text text not null, who text not null, at real not null, written text not null, status text not null, decided text not null)")
+            old.execute("insert into runs values ('a', 'j', 1, 1)"); old.execute("insert into lessons values ('s', 'a', 'j', 'wrong', 'why', 'w', 1, 'm', 'told', 'w')")
+            old.commit(); old.close()
+            s = state.State(path)
+            self.assertEqual(s.last_runs("a", "j"), [{"at": 1.0, "ok": True, "took": None}])                 # what wasn't known then is not known now
+            self.assertEqual([(one["text"], one["status"], one["tested"]) for one in s.lessons()], [("why", "told", "")])
+            s.run_ended("a", "j", True, 2.5); self.assertEqual(len(s.last_runs("a", "j")), 2)
+            s.db.close(); state.State(path).db.close()                                                        # and opening it again changes nothing

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 168 56" width="168" height="56" role="img" aria-label="Nyx">
+<style>
+  .m { fill: #0a72e8; } .k { fill: none; stroke: #fff; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
+  text { font: 600 40px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; letter-spacing: -1px; fill: #1d1d1f; }
+  @media (prefers-color-scheme: dark) { .m { fill: #4da3ff; } .k { stroke: #0d0d0f; } text { fill: #f5f5f7; } }
+</style>
+<path class="m" d="M26,4 L46,12 V26 C46,39 37.5,47.500 26,52 C14.500,47.500 6,39 6,26 V12 z"/><path class="k" d="M16.500,27.500 l7,7 l13,-15"/>
+<text x="60" y="42">Nyx</text>
+</svg>

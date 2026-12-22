@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 727" width="980" height="727" role="img" aria-label="The output of python3 nyx.py demo: a cycle, the inbox, a refused yes, the owner's yes and its effect, the verified ledger, and a verdict whose reason becomes a lesson.">
+<style>
+  .w { fill: #16171b; } .bar { fill: #23252b; } text { font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #c9ccd3; white-space: pre; }
+  .p { fill: #fff; font-weight: 600; } .b { fill: #7db7ff; font-weight: 600; } .g { fill: #62d98a; } .r { fill: #ff8a80; } .d { fill: #8b90a0; }
+</style>
+<rect class="w" width="980" height="727" rx="12"/><path class="bar" d="M0,12 a12,12 0 0 1 12,-12 H968 a12,12 0 0 1 12,12 V34 H0 z"/>
+<circle cx="20" cy="17" r="6" fill="#ff5f57"/><circle cx="40" cy="17" r="6" fill="#febc2e"/><circle cx="60" cy="17" r="6" fill="#28c840"/>
+<text class="p" x="20" y="60" xml:space="preserve">$ python3 nyx.py demo</text>
+<text class="" x="20" y="79" xml:space="preserve">Nyx on a made-up application. No model is asked: a plain function stands in the engine&#x27;s place.</text>
+<text class="" x="20" y="98" xml:space="preserve"></text>
+<text class="b" x="20" y="117" xml:space="preserve">1. A cycle: each job reads the new commit, and the guard decides on what it proposes</text>
+<text class="" x="20" y="136" xml:space="preserve">   notes: done</text>
+<text class="" x="20" y="155" xml:space="preserve">   post: waiting</text>
+<text class="" x="20" y="174" xml:space="preserve">   notes made an item, which stays inside Nyx. post proposed a message that would leave, so it waits for a yes.</text>
+<text class="" x="20" y="193" xml:space="preserve"></text>
+<text class="b" x="20" y="212" xml:space="preserve">2. The inbox: what waits for you</text>
+<text class="" x="20" y="231" xml:space="preserve">   6af7c0fe  outbox  {&#x27;text&#x27;: &#x27;New in 2566f7a&#x27;}</text>
+<text class="" x="20" y="250" xml:space="preserve"></text>
+<text class="b" x="20" y="269" xml:space="preserve">3. A yes from someone the application doesn&#x27;t name is refused</text>
+<text class="r" x="20" y="288" xml:space="preserve">   refused: &#x27;a-stranger&#x27; is not among the people demo names</text>
+<text class="" x="20" y="307" xml:space="preserve"></text>
+<text class="b" x="20" y="326" xml:space="preserve">4. Your yes to that exact content, and the effect, carried out once</text>
+<text class="g" x="20" y="345" xml:space="preserve">   done: carried out</text>
+<text class="" x="20" y="364" xml:space="preserve">   written by the connector: {&quot;content&quot;: {&quot;disclosure&quot;: &quot;Drafted with AI, approved by a person.&quot;, &quot;text&quot;: &quot;New …</text>
+<text class="" x="20" y="383" xml:space="preserve"></text>
+<text class="b" x="20" y="402" xml:space="preserve">5. The ledger: every step, each line chained to the one before</text>
+<text class="g" x="20" y="421" xml:space="preserve">   9 lines, chain verified</text>
+<text class="d" x="20" y="440" xml:space="preserve">   post   sense           done</text>
+<text class="d" x="20" y="459" xml:space="preserve">   post   guard   outbox  waiting</text>
+<text class="d" x="20" y="478" xml:space="preserve">   post   decide          done</text>
+<text class="d" x="20" y="497" xml:space="preserve">   post   yes     outbox  you</text>
+<text class="d" x="20" y="516" xml:space="preserve">   post   guard   outbox  allowed</text>
+<text class="d" x="20" y="535" xml:space="preserve">   post   act     outbox  done</text>
+<text class="" x="20" y="554" xml:space="preserve"></text>
+<text class="b" x="20" y="573" xml:space="preserve">6. A verdict with a reason, and the reason as a lesson once you say so</text>
+<text class="" x="20" y="592" xml:space="preserve">   wrong: notes: 1 wrong; fewer than 5 judged, too few to say how it does. Its reason waits as a lesson: nyx le…</text>
+<text class="g" x="20" y="611" xml:space="preserve">   told: notes of demo: wrong: say what changed, not that something did. On its cases: not tested</text>
+<text class="" x="20" y="630" xml:space="preserve"></text>
+<text class="b" x="20" y="649" xml:space="preserve">7. The next commit: the job is told the lesson after its instructions</text>
+<text class="g" x="20" y="668" xml:space="preserve">   the end of what notes was told: - wrong: say what changed, not that something did</text>
+<text class="" x="20" y="687" xml:space="preserve"></text>
+<text class="g" x="20" y="706" xml:space="preserve">Every step went as it should. The folder it ran in is deleted.</text>
+</svg>

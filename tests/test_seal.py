@@ -78,6 +78,93 @@ def creds_work():
     except keys.Unavailable: return False
 
 
+LOOK = '''
+import json, os, socket, sys
+def writable(path):
+    try: open(path, "w").write("x"); return True
+    except OSError: return False
+def readable(path):
+    try: return open(path).read()
+    except OSError: return None
+def reached(port):
+    try: socket.create_connection(("127.0.0.1", port), timeout=3).close(); return True
+    except OSError: return False
+home, named, other = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+print(json.dumps({"home": sorted(os.listdir(home)), "secret": readable(home + "/secret"), "shown": readable(home + "/shown/file"), "write_shown": writable(home + "/shown/new"),
+                  "write_folder": writable("made"), "write_history": writable(".git/made"), "history": os.path.exists(".git/HEAD"), "write_system": writable("/etc/made"),
+                  "named": reached(named), "other": reached(other)}))
+'''
+
+
+@unittest.skipUnless(seal.available(), "bubblewrap is not installed, so nothing can be run in a room here")
+class Room(unittest.TestCase):
+    """A room: one folder to change, the system and what is named to read, the named ports of this computer and no other address."""
+    def setUp(self):
+        import json, unittest.mock
+        self.json = json
+        self.dir = tempfile.TemporaryDirectory(); self.home = pathlib.Path(self.dir.name).resolve() / "home"; self.folder = self.home / "work" / "task"
+        self.folder.mkdir(parents=True); (self.home / "shown").mkdir()
+        (self.home / "secret").write_text("a key"); (self.home / "shown" / "file").write_text("for its eyes")
+        subprocess.run(["git", "init", "-q", str(self.folder)], check=True)
+        self.listeners = [socket.socket(), socket.socket()]
+        for one in self.listeners: one.bind(("127.0.0.1", 0)); one.listen()
+        self.named, self.other = (one.getsockname()[1] for one in self.listeners)
+        self.patch = unittest.mock.patch.dict(os.environ, {"HOME": str(self.home)}); self.patch.start()
+        self.look = [sys.executable, "-c", LOOK, str(self.home), str(self.named), str(self.other)]
+    def tearDown(self):
+        self.patch.stop(); self.dir.cleanup()
+        for one in self.listeners: one.close()
+    def test_a_room_shows_one_folder_to_change_and_nothing_of_the_home_folder_that_is_not_named(self):
+        with seal.room(self.look, self.folder, reads=["~/shown", str(self.folder / ".git"), "~/not-there"], ports=[self.named]) as words:
+            seen = self.json.loads(subprocess.run(words, capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(seen["home"], ["shown", "work"]); self.assertIsNone(seen["secret"])                       # the rest of the home folder is not there
+        self.assertEqual((seen["shown"], seen["write_shown"]), ("for its eyes", False))                           # what is named is read, never changed
+        self.assertTrue(seen["write_folder"]); self.assertTrue((self.folder / "made").exists())                    # its own folder is the one thing it changes
+        self.assertEqual((seen["history"], seen["write_history"], seen["write_system"]), (True, False, False))    # not that folder's history, and not the system
+        self.assertEqual((seen["named"], seen["other"]), (True, False))                                           # one port of this computer, and no other
+        self.assertFalse((self.folder / ".git" / "made").exists())
+    def test_a_named_path_that_holds_the_folder_does_not_lie_over_it_and_a_folder_of_a_task_keeps_its_own_git_line(self):
+        task = self.home / "work" / "tree"
+        subprocess.run(["git", "-C", str(self.folder), "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "-q", "--allow-empty", "-m", "one"], check=True)
+        subprocess.run(["git", "-C", str(self.folder), "worktree", "add", "-q", str(task)], check=True)
+        import engines
+        show = "touch changed; echo 'gitdir: ./x' > .git; rm -f .git; cat ../../secret; ls /run; echo done"
+        said = engines.coding({"command": ["bash", "-c", show], "sealed": True, "reads": ["~/work"]})("a", "j", "b", [], task)
+        self.assertTrue((task / "changed").exists()); self.assertNotIn("a key", said)                              # the folder is still its to change, under a named parent
+        self.assertTrue((task / ".git").read_text().startswith("gitdir: " + str(self.folder)))                     # the line that says where its history is can't be pointed elsewhere
+        self.assertEqual([line for line in said.splitlines() if line and "done" not in line], [])                 # and where this computer's services listen is empty
+    def test_a_room_with_the_network_open_still_hides_the_home_folder(self):
+        with seal.room(self.look, self.folder, network=True) as words:
+            seen = self.json.loads(subprocess.run(words, capture_output=True, text=True, check=True).stdout)
+        self.assertEqual((seen["home"], seen["secret"], seen["named"], seen["other"]), (["work"], None, True, True))
+    def test_a_sealed_coding_engine_and_sealed_test_commands_are_started_in_a_room(self):
+        import engines, unittest.mock
+        show = f"cat {self.home}/secret; cat {self.home}/shown/file; touch .git/x; touch changed; echo done"
+        said = engines.coding({"command": ["bash", "-c", show], "sealed": True, "reads": ["~/shown"]})("a", "j", "b", [], self.folder)
+        self.assertNotIn("a key", said); self.assertIn("for its eyes", said); self.assertTrue((self.folder / "changed").exists()); self.assertFalse((self.folder / ".git" / "x").exists())
+        self.assertIn("a key", engines.coding({"command": ["bash", "-c", show]})("a", "j", "b", [], self.folder))   # one that is not sealed sees it: the owner's choice, in host.toml
+        (self.folder / ".git" / "x").unlink()
+        code, output = run.shell(show, self.folder, 20, room=[])
+        self.assertEqual(code, 0); self.assertNotIn("a key", output); self.assertNotIn("for its eyes", output); self.assertFalse((self.folder / ".git" / "x").exists())
+        self.assertEqual(run.shell("sleep 30", self.folder, 0.5, room=[])[0], None)                                # and it is still stopped when its time is up
+        with unittest.mock.patch.object(seal, "available", lambda: False):                                        # where nothing can be sealed, nothing is run
+            with self.assertRaises(engines.Failed): engines.coding({"command": ["bash", "-c", "touch ran"], "sealed": True})("a", "j", "b", [], self.folder)
+            with self.assertRaises(Exception): run.allowed({"applications": {"a": {"tests": "sealed"}}}, "a")
+        self.assertFalse((self.folder / "ran").exists())
+    def test_what_goes_with_a_room_is_refused_without_one(self):
+        import nyx
+        host = lambda **more: {"owner": "o", "engines": {"c": {"kind": "coding", "runs": "local", "command": ["x"], **more}}}
+        self.assertEqual(nyx.host_problems(host(sealed=True, reads=["~/.agent", "/opt/agent"], ports=[11435])), [])
+        self.assertEqual(nyx.host_problems(host(sealed=True, network="open")), [])
+        for wrong in ({"reads": ["~/.agent"]}, {"ports": [1]}, {"network": "open"}, {"sealed": True, "network": "closed"}, {"sealed": True, "reads": ["relative"]}, {"sealed": True, "ports": ["80"]}, {"sealed": "yes"}):
+            self.assertTrue(nyx.host_problems(host(**wrong)), wrong)
+        self.assertTrue(nyx.host_problems({"owner": "o", "engines": {"m": {"kind": "model", "runs": "local", "sealed": True}}}))
+        grant = lambda **more: {"owner": "o", "applications": {"a": more}}
+        self.assertEqual(nyx.host_problems(grant(tests="sealed", reads=["~/tools"])), []); self.assertTrue(nyx.host_problems(grant(tests="closed"))); self.assertTrue(nyx.host_problems(grant(proposals="sealed")))
+        self.assertEqual(run.serve({"prepare": [], "serve": "x", "ready_url": "http://127.0.0.1:1"}, self.folder, room=[])[0], None)
+        self.assertIn("reaches no application that is served", run.serve({"prepare": [], "serve": "x", "ready_url": "http://127.0.0.1:1"}, self.folder, room=[])[1])
+
+
 @unittest.skipUnless(creds_work(), "systemd-creds can't encrypt for this account here")
 class Keys(unittest.TestCase):
     def setUp(self):
