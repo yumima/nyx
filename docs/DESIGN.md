@@ -51,28 +51,9 @@ A reviewing assistant can be part of an authority: reviewing and merging a pull 
 
 ## 3. The parts
 
-```
-       authority: reviews, merges, says yes               owner: limits, engines, stop
-              ▲                                                │
-              │ proposals                                      ▼  session · commands · admin page
- ┌────────────┴───────────────────────────────────────────────────────────────────────┐
- │ NYX, on the owner's always-on computer                                            │
- │                                                                                   │
- │  scheduler ─► job:  sense ─► read ─► decide ─► guard ─► act    service, inbox     │
- │                               │         │        every stage recorded             │
- │                               ▼         ▼                                         │
- │                      engines, sealed: local model · local coding agent ·          │
- │                      cloud coding agent                                           │
- │                                                                                   │
- │  state: SQLite, one lock    ledger: append-only, hash-chained                     │
- │  plug-ins: each application's .nyx/, read from its main branch                    │
- │  keys: encrypted here, one set per application, named in .nyx/                    │
- │  heartbeat ─► outside watcher ─► owner                                            │
- └──────┬────────────────────────────────────────────────────────────────┬───────────┘
-        │ connectors read                                                │ connectors write
-  code · tests · feedback · support · metrics · social          branches · pull requests ·
-                                                                 issues · replies · posts
-```
+![The parts of Nyx and what they connect to](architecture.svg)
+
+The owner and each application's chief decide. Nyx, on the owner's computer, schedules the agents an application declares and takes each through sense, decide, guard and act; engines do the work and are replaceable. What an agent proposes goes to the code host as an issue or a pull request, and what takes effect outside goes through a connector after a person's yes. The chief can be on another computer: it and Nyx meet at the code host, where it reviews, fixes and merges, and the merged change comes back through the main branch.
 
 | Part | Rule |
 |---|---|
@@ -163,6 +144,7 @@ An engine is whatever does the model work for a stage. The owner chooses engines
 | **Model** | a local model through [hearth](https://github.com/yumima/hearth) or any OpenAI-compatible address; a paid model through its API | one question, one answer in fixed fields, for the read stage and for drafts |
 | **Local coding agent** | hearth's own, Claude Code, Codex, OpenHands, Goose, pointed at a local or a paid model | runs sealed on the Nyx computer, and leaves a change in its folder |
 | **Cloud coding agent** | GitHub Copilot's | Nyx hands it a confirmed issue, and it opens its own pull request |
+| **Chief** | the strongest coding agent the owner has, one for each application: Claude Code or another, on this computer or elsewhere | stands for the application's authority. It is not started by Nyx and has no access to Nyx: the two meet at the code host, where the chief takes up the pull requests Nyx opens, reviews them, fixes what it finds and merges or closes. Nyx reads what became of each from the code host, never from what the chief says. Where the main branch requires a review, the chief needs a sign-in other than the one Nyx opens with: no code host lets an author approve their own pull request |
 
 **One adapter, four functions:** `probe` (is it installed and signed in), `start` (a task: prompt, folder, limits), `poll` (running, done, failed, timed out, refused, needs a person), `cancel`. A result carries the status, a transcript, the cost if known, and the engine's version. It never carries the change: Nyx reads that itself.
 

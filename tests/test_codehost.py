@@ -149,7 +149,8 @@ class CodeHost(Fixture):
         self.assertIn(f"open for the authority at {item['content']['branch']} at the checkout's remote", item["reason"]); self.assertEqual(sorted(self.there()), sorted(["main", item["content"]["branch"]]))
         self.assertEqual(self.host.asked, [])
         subprocess.run(["git", "-C", str(self.bare), "branch", "-q", "-D", item["content"]["branch"]], check=True)   # the authority declined it and removed it there
-        self.assertEqual(service.reject(self.home, item["id"], "the-owner")["result"], "rejected")
+        run.cycle(self.home, {"plain": analyst, "coder": coder})                                                # which is their no, read from the remote
+        found = service.item(self.home, item["id"]); self.assertEqual(found["status"], "rejected"); self.assertIn("without a merge", found["reason"]); self.assertEqual(self.branches(), [])
     def test_the_owner_can_accept_a_main_branch_with_no_review_rule_and_no_one_else_can(self):
         self.host.review = False; item = self.proposal(); self.assertEqual(self.there(), [])
         self.assertIn('review_rule = "waived"', item["reason"])

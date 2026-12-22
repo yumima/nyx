@@ -261,8 +261,11 @@ def standing(home, application, item):
     """Where an opened proposal stands at the code host: "open", "merged", "closed", or None when it can't be told."""
     config = application.config
     table = table_of(home, config) if "code_host" in config else None
-    if not table or table["connector"] != "github":
+    if not table:
         return None
+    if table["connector"] == "git":   # no code host to ask: a branch the authority removed from the remote, unmerged, is their no
+        there = run_git(application.path, "ls-remote", "--heads", "origin", item["content"]["branch"])
+        return None if there.returncode else "open" if there.stdout.strip() else "closed"
     found = pulls(table, token_of(home, config), config["repo"], item["content"]["branch"])
     if not found:
         return None
