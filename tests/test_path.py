@@ -168,6 +168,20 @@ class Path(unittest.TestCase):
         (self.home.config / "host.toml").write_text('owner = "the-owner"\n[engines.cloud]\nkind = "model"\nruns = "outside"\nmonthly_cap = 5\n')
         happened = run.cycle(self.home, {"cloud": outside, "unlisted": outside})
         self.assertTrue(all("its code leave" in what for app, job, what in happened), happened); self.assertEqual(called, [])
+    def test_an_engine_outside_this_computer_is_asked_no_more_often_in_a_month_than_the_owner_allows(self):
+        called = []
+        def outside(app, job, instructions, inputs): called.append(job); return []
+        (self.home.config / "host.toml").write_text('owner = "the-owner"\n[engines.cloud]\nkind = "model"\nruns = "outside"\nmonthly_cap = 2\n')
+        self.assertEqual(run.cycle(self.home, {"cloud": outside})[0][2], "made nothing"); self.assertEqual(len(called), 2)   # public code may be read by it: two jobs, two askings
+        st = self.home.state(); self.assertEqual(st.asked_since("cloud", run.month()), 2)
+        (self.app / "note.txt").write_text("more"); self.commit("more")
+        happened = run.cycle(self.home, {"cloud": outside})
+        self.assertTrue(all("2 of 2" in what for app, job, what in happened), happened); self.assertEqual(len(called), 2)   # at the cap it is not started
+        application = run.applications(self.home)["example"]
+        self.assertIsNone(run.choose({"cloud": outside}, "notes", application.config, self.home.host())[0])                # and where the count can't be known, it is refused
+        asking = run.counted(st, "example", "other", outside, 1); asking("a", "j", "b", [])
+        with self.assertRaises(Exception): asking("a", "j", "b", [])                                                         # the count is checked at every asking, not once a run
+        st.db.close()
     def test_nothing_is_read_and_no_engine_starts_while_a_stop_is_on(self):
         called = []
         service.stop(self.home, "the-owner")

@@ -310,16 +310,37 @@ def sense(application, home, job, st):
     return found
 
 
-def choose(engines, job_name, config, host):
+def month():
+    """When this month began."""
+    return datetime.datetime.combine(datetime.date.today().replace(day=1), datetime.time()).timestamp()
+
+
+def counted(st, app, name, engine, cap):
+    """An engine that runs outside this computer, with every asking counted in Nyx's own record and none made past the
+    owner's cap for the month. What it costs in money Nyx can't know, and doesn't take from the engine's word."""
+    def asked(*args, **more):
+        if st.asked_since(name, month()) >= cap:
+            raise connectors.NotReady(f"engine {name!r}: asked {cap} of {cap} times this month")
+        st.start(app, f"asked {name}")
+        return engine(*args, **more)
+    if hasattr(engine, "room"):
+        asked.room = engine.room
+    return asked
+
+
+def choose(engines, job_name, config, host, st=None, app=None):
     """The first engine of the right kind the owner listed that is here and that the guard allows for this job; or the reason there is none.
-    A job that makes pull requests needs a coding engine; every other job needs a model."""
+    A job that makes pull requests needs a coding engine; every other job needs a model. With the state given, an engine
+    that runs outside this computer is held to its monthly cap, which counts how often Nyx asked it; without, how often
+    is unknown, and such an engine is refused."""
     wanted = "coding" if "pull-request" in config["jobs"][job_name]["makes"] else "model"
     reason = f"no {wanted} engine is set up"
     for name, setting in (host or {}).get("engines", {}).items():
         if name in (engines or {}) and setting["kind"] == wanted:
-            decision = guard.engine(name, job_name, config, host, {"marks": [], "spent_this_month": {}})
+            outside = setting.get("runs") != "local"
+            decision = guard.engine(name, job_name, config, host, {"marks": [], "spent_this_month": {name: st.asked_since(name, month())} if st and outside else {}})
             if decision.allowed:
-                return engines[name], name
+                return (counted(st, app or config["name"], name, engines[name], setting.get("monthly_cap", 0)) if outside else engines[name]), name
             reason = decision.reason
     return None, reason
 
@@ -328,7 +349,7 @@ def work(home, st, application, job_name, engines, host, again=False):
     """One job, once: sense, decide, and take each proposal to the guard. Returns what happened, in a few words."""
     config, files = application.config, application.files
     app, job = config["name"], config["jobs"][job_name]
-    engine, chosen = choose(engines, job_name, config, host)
+    engine, chosen = choose(engines, job_name, config, host, st, app)
     if engine is None:
         if st.news(f"engine/{app}/{job_name}", chosen):
             record(home, app=app, job=job_name, stage="decide", result="skipped", reason=chosen)

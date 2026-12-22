@@ -328,21 +328,23 @@ def host_problems(host):
            for table in [*grants.values(), *(engine for engine in host.get("engines", {}).values() if isinstance(engine, dict))]):
         return ["keeps must be a list of variable names"]
     # A coding engine with sealed = true is started in a room too: the folder of its task to change, `reads` to read,
-    # the ports of this computer in `ports` to reach, or with network = "open" whatever this computer reaches.
+    # `writes` for the folders of its own that it keeps its sessions in, the ports of this computer in `ports` to reach,
+    # or with network = "open" whatever this computer reaches.
     for name, table in [*((f"applications.{name}", grant) for name, grant in grants.items()), *((f"engines.{name}", engine) for name, engine in host.get("engines", {}).items() if isinstance(engine, dict))]:
-        if "reads" in table and (not isinstance(table["reads"], list) or not all(isinstance(path, str) and path.startswith(("/", "~/")) for path in table["reads"])):
-            return [f"{name}.reads must be a list of paths, each from / or from ~/"]
+        for option in ("reads", "writes"):
+            if option in table and (not isinstance(table[option], list) or not all(isinstance(path, str) and path.startswith(("/", "~/")) for path in table[option])):
+                return [f"{name}.{option} must be a list of paths, each from / or from ~/"]
         if "ports" in table and (not isinstance(table["ports"], list) or not all(type(port) is int and 0 < port < 65536 for port in table["ports"])):
             return [f"{name}.ports must be a list of port numbers"]
-        if table.get("network", "open") != "open" or (name.startswith("engines.") and any(option in table for option in ("reads", "ports", "network")) and table.get("sealed") is not True):
-            return [f'{name}: reads, ports and network = "open" go with sealed = true']
+        if table.get("network", "open") != "open" or (name.startswith("engines.") and any(option in table for option in ("reads", "writes", "ports", "network")) and table.get("sealed") is not True):
+            return [f'{name}: reads, writes, ports and network = "open" go with sealed = true']
     import codehost   # here, not at the top: it reads this module's settings
     if any(codehost.addresses_problems(grant) for grant in grants.values()):
         return [f"applications.{name}.{problem}" for name, grant in grants.items() for problem in codehost.addresses_problems(grant)]
     # The owner's account. Their yes counts for an application only when its authority.people lists this account.
     found = [] if isinstance(host.get("owner"), str) and host["owner"] else ["owner must name the owner's account"]
     for name, engine in host.get("engines", {}).items():
-        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field != "ports"} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"monthly_cap": int, "url": str, "model": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "network": str})   # ports are numbers, and were looked at above
+        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field != "ports"} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"monthly_cap": int, "url": str, "model": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str})   # ports are numbers, and were looked at above
         if isinstance(engine, dict) and "sealed" in engine and engine.get("kind") != "coding":
             found.append(f"engines.{name}: only a coding engine is started in a room; a model is asked at its address")
         if isinstance(engine, dict) and engine.get("runs") == "local" and isinstance(engine.get("url"), str):
