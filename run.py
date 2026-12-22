@@ -350,6 +350,7 @@ def work(home, st, application, job_name, engines, host, again=False):
     room = getattr(engine, "room", engines_module.ROOM)
     began, whole = time.time(), not any(isinstance(one.get("text"), str) and len(one["text"]) > room for one in new)   # an input that was cut was not looked at whole
     brief, made = cases.brief(config, job_name, files[f"jobs/{job_name}.md"].decode("utf-8", "replace")), []
+    brief += told(st, application, job_name, host, chosen)
     if "pull-request" in job["makes"]:
         return coded(home, st, application, job_name, engine, brief, new, host)
     own = git(application.path, "rev-parse", "HEAD") == git(application.path, "rev-parse", application.ref) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
@@ -395,7 +396,7 @@ def tested(home, application, one, folder=None):
     commands, folder = application.config["tests"].get(one["tests"], []), folder or application.path
     at = git(folder, "rev-parse", "--short", "HEAD") + (" with changes not committed" if git(folder, "status", "--porcelain") else "")
     lines, counts, each = [f"Checkout at {at}. {len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0}, []
-    served, why = serve(application.config["build"], folder, reuse=folder == application.path) if commands else (None, "")
+    served, why = serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application)) if commands else (None, "")
     if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure
         counts["didn't finish"], each, commands = len(commands), ["didn't finish"] * len(commands), []
         lines.append(f"\nThe application could not be made ready, so no command ran: {why}")
@@ -435,10 +436,15 @@ def end(process):
             continue
 
 
-def shell(command, folder, limit):
+def kept(home, application):
+    """The variables the owner hands on to this application's commands though they look like keys: `keeps` in its table in host.toml."""
+    return tuple(((home.host() or {}).get("applications", {}).get(application.config["name"], {})).get("keeps", ()))
+
+
+def shell(command, folder, limit, keeps=()):
     """Run one command line. Returns (exit code, output), or (None, what it wrote so far) when it ran out of time.
     It runs in a group of its own, so whatever it started ends with it."""
-    process = subprocess.Popen(["bash", "-c", command], cwd=folder, env=engines_module.plain(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    process = subprocess.Popen(["bash", "-c", command], cwd=folder, env=engines_module.plain(keeps), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
     try:
         output = process.communicate(timeout=limit)[0]
         return process.returncode, output.decode("utf-8", "replace")
@@ -451,12 +457,12 @@ def shell(command, folder, limit):
         return None, (output or b"").decode("utf-8", "replace")
 
 
-def serve(build, folder, reuse=True):
+def serve(build, folder, reuse=True, keeps=()):
     """Get the application ready for its tests: run its prepare commands, and start it unless it already answers.
     Returns (the process Nyx started or None, why it isn't ready or ""). With reuse off, one that already runs is not
     used: it was started from other code, and its results would be that code's."""
     for command in build["prepare"]:
-        code, output = shell(command, folder, READY * 4)
+        code, output = shell(command, folder, READY * 4, keeps)
         if code is None:
             return None, f"`{command}` didn't finish"
         if code:
@@ -466,7 +472,7 @@ def serve(build, folder, reuse=True):
         return None, f"the application already runs at {url} from other code, so tests here would test that code"
     if "serve" not in build or answers(url):   # already running: it is used as it is, and left running afterwards
         return None, ""
-    started = subprocess.Popen(["bash", "-c", build["serve"]], cwd=folder, env=engines_module.plain(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
+    started = subprocess.Popen(["bash", "-c", build["serve"]], cwd=folder, env=engines_module.plain(keeps), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
     until = time.time() + READY
     while not answers(url):
         if started.poll() is not None or time.time() > until:
@@ -479,7 +485,7 @@ def serve(build, folder, reuse=True):
 def results(home, application, commands, folder, lines, counts, each):
     for command in commands:
         started = time.time()
-        code, output = shell(command, folder, LONGEST_TEST)
+        code, output = shell(command, folder, LONGEST_TEST, kept(home, application))
         result = "didn't finish (stopped after its time)" if code is None else "passed" if code == 0 else f"failed (exit {code})"
         counts[result.split(" (")[0]] += 1
         each.append(result.split(" (")[0])
@@ -680,6 +686,7 @@ def changed(application, st, job_name, one):
                 git(application.path, "show", "--no-color", "--no-ext-diff", "--patch", "--format=", one["commit"], "--", ".", ":(exclude).nyx"))
 
 
+LESSONS = 5   # how many lessons a job is told at most, the newest
 LAST, JUDGED, WRONG = 10, 5, 0.8   # of the last ten things of a job that people judged: with five or more judged and four in five of them wrong, it goes to shadow
 
 
@@ -826,15 +833,47 @@ def propose(home, st, application, job_name, proposal, source=""):
         st.step(source, f"made/{id}", lambda: True)   # which run made it, from Nyx's own record
     if not st.add_item(id, app, job_name, kind, content, marks) and st.item(id)["status"] != "new":
         return "seen before"
-    st.tell(id, instructed(application, job_name))   # what its job was told then: a record is read by it, since a job with new instructions is not the job it was
+    st.tell(id, marked(st, application, job_name))   # what its job was told then: a record is read by it, since a job with new instructions is not the job it was
     if key:
         st.found(app, job_name, key, id, source)
     return carry(home, st, application, st.item(id))[0]
 
 
+def standing(lesson, written, now=None):
+    """Where one lesson stands: proposed, told or retired as the owner left it, or expired: it was given for instructions
+    the job no longer has, or it is older than anything else Nyx keeps."""
+    old = lesson["written"] != written or lesson["at"] < (now or time.time()) - KEEP_DAYS * 86400
+    return "expired" if old and lesson["status"] != "retired" else lesson["status"]
+
+
+def lessons(st, application, job_name):
+    """What a job is told beyond its instructions, newest first: [(verdict, why)]. Each is the reason a named person gave
+    with a verdict, said yes to by the owner, for the instructions the job has now. Never an engine's words."""
+    written = instructed(application, job_name)
+    return [(one["verdict"], one["text"]) for one in st.lessons(application.config["name"]) if one["job"] == job_name and standing(one, written) == "told"][:LESSONS]
+
+
+def taught(found):
+    """Those lessons as the words a job is told after its instructions; nothing when there are none."""
+    return "" if not found else ("\n\nWhat the people who judge this job's work said of what it made before, newest first. Keep to what they called right, "
+                                 "and don't repeat what they called wrong:\n" + "".join(f"- {verdict}: {why}\n" for verdict, why in found))
+
+
+def told(st, application, job_name, host, engine):
+    """The lessons a job has, as the words this engine is told; nothing for an engine that runs outside this computer.
+    A lesson is a person's words about the work, and may quote what must not leave."""
+    local = (host or {}).get("engines", {}).get(engine, {}).get("runs") == "local"
+    return taught(lessons(st, application, job_name)) if local else ""
+
+
 def instructed(application, job_name):
-    """A short mark of everything an engine is told about a job, on the main branch as it is now. It changes when a word of it does."""
+    """A short mark of what the main branch tells a job, as it is now. It changes when a word of it does."""
     return state.digest(cases.brief(application.config, job_name, application.files.get(f"jobs/{job_name}.md", b"").decode("utf-8", "replace")))[:10]
+
+
+def marked(st, application, job_name):
+    """A short mark of everything a job is told: what the main branch says, and the lessons it has."""
+    return state.digest([instructed(application, job_name), lessons(st, application, job_name)])[:10]
 
 
 def named(st, one):

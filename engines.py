@@ -28,9 +28,10 @@ Make nothing when there is nothing to make: {"proposals": []}.
 LONGEST_TASK = 30000
 LONGEST_SAID = 1_000_000     # characters of a coding engine's own words that are read back; the file keeps all of it
 LONGEST_CODING = 45 * 60   # seconds one coding task may take
-KEYLIKE = re.compile(r"KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE", re.I)   # a name that says its value is one to keep
-SHOWN = {"XAUTHORITY"}   # says where the screen's own pass is kept, for tests that open a window; no key itself
-SIGNED = re.compile(r"://[^/@\s:]+:[^/@\s]+@")   # an address with a name and password in it
+# A name that says its value is one to keep. The long words count anywhere in it; the short ones only as a word of
+# their own or at its end, so GIT_AUTHOR_NAME, KEYBOARD and the shell's own PWD stay.
+KEYLIKE = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL|COOKIE|WEBHOOK|PRIVATE|SIGNATURE|KEYS?(_|$)|(^|_)(AUTH|PAT|DSN)(_|$)|_PWD(_|$)", re.I)
+SIGNED = re.compile(r"://[^/@\s]*@")   # an address that signs in: anything before an @ in the place of its host
 ROOM = 9000   # how many characters of input a model is handed at once, unless its [engines.<name>] says room = <more>
 
 
@@ -63,12 +64,12 @@ def model(setting):
     return engine
 
 
-def plain(environment=None):
+def plain(keeps=(), environment=None):
     """This computer's environment without what looks like a key: a name that says so, or an address that signs in.
-    It is what a coding engine and an application's commands are started with. What one of them needs beyond it,
-    its own command sets."""
+    It is what a coding engine and an application's commands are started with. `keeps` names the variables the owner
+    hands on all the same, in host.toml. This goes by names and shapes, so it is a help and not the seal."""
     return {name: value for name, value in (os.environ if environment is None else environment).items()
-            if (name in SHOWN or not KEYLIKE.search(name)) and not SIGNED.search(value)}
+            if name in keeps or not (KEYLIKE.search(name) or SIGNED.search(value))}
 
 
 def coding(setting):
@@ -82,7 +83,7 @@ def coding(setting):
             task = task[:LONGEST_TASK] + "\n(cut here: the rest was too long to pass on)"
         log, err = str(folder) + ".log", ""
         with open(log, "w", encoding="utf-8") as told:
-            done = subprocess.Popen([word.replace("{folder}", str(folder)).replace("{task}", task) for word in setting["command"]], cwd=folder, env=plain(),
+            done = subprocess.Popen([word.replace("{folder}", str(folder)).replace("{task}", task) for word in setting["command"]], cwd=folder, env=plain(setting.get("keeps", ())),
                                     stdout=told, stderr=subprocess.PIPE, text=True, errors="replace", stdin=subprocess.DEVNULL, start_new_session=True)
         try:   # in a group of its own, so that when its time is up everything it started ends with it
             err = done.communicate(timeout=LONGEST_CODING)[1]
