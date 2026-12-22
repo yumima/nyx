@@ -8,8 +8,10 @@ never lets its user type that name.
 A command answers {"result": done | waiting | held | refused | unknown, "reason": ...}.
 """
 import json
+import os
 import subprocess
 import time
+import urllib.parse
 
 import codehost
 import connectors
@@ -74,10 +76,11 @@ def status(home):
                              for name, (config, wrong) in ((name, (one.config, one.problems)) for name, one in apps.items())}}
 
 
-def jobs(home):
-    """Every enabled job: its mode and schedule, when it last ran, and the last thing the ledger says about it."""
-    st, apps, last = home.state(), run.applications(home), {}
-    for line in log(home, limit=None):
+def jobs(home, apps=None, lines=None):
+    """Every enabled job: its mode and schedule, when it last ran, and the last thing the ledger says about it.
+    `apps` and `lines` are the applications and the ledger when the caller has just read them."""
+    st, apps, last = home.state(), run.applications(home) if apps is None else apps, {}
+    for line in log(home, limit=None) if lines is None else lines:
         if line.get("job") and line.get("stage") in ("sense", "decide"):
             last[(line.get("app"), line["job"])] = line
     found = []
@@ -94,11 +97,11 @@ def jobs(home):
     return found
 
 
-def graph(home):
+def graph(home, apps=None, listed=None):
     """Every application as a picture's worth of facts: what its jobs read, the jobs with their state and engine, what
     they make and where that goes. One entry per application; an unusable one carries only its problem."""
-    st, apps, host, found = home.state(), run.applications(home), home.host() or {}, []
-    ready, listed = engines.available(host), {(one["app"], one["job"]): one for one in jobs(home)}
+    st, apps, host, found = home.state(), run.applications(home) if apps is None else apps, home.host() or {}, []
+    ready, listed = engines.available(host), {(one["app"], one["job"]): one for one in (jobs(home, apps) if listed is None else listed)}
     open_items, record = st.items(*OPEN), tally(st.items(), st.verdicts())
     for name, application in apps.items():
         config = application.config
@@ -186,6 +189,66 @@ def change(home, item):
         return None
     text = done.stdout.decode("utf-8", "replace")
     return text if len(text) <= LONGEST_CHANGE else text[:LONGEST_CHANGE] + "\n(cut here: the change is longer than this page shows)"
+
+
+def doing(home):
+    """What a cycle is working on right now: {"app", "job", "since"}; None when none is."""
+    try:
+        now = json.loads((home.data / "now.json").read_text())
+        if now["born"] is None or run.born(now["pid"]) != now["born"]:   # a note left by a cycle that died says nothing about now
+            return None
+        return {"app": str(now["app"]), "job": str(now["job"]), "since": float(now["since"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def agents(home, lines=None):
+    """Every enabled job as the agent it is: what it is for, who does its work, what it is doing now, how its last runs
+    went and what became of what it made. The applications and the ledger are read once, so all of it is of one moment."""
+    apps, lines = run.applications(home), log(home, limit=None) if lines is None else lines
+    listed, now, record, found = jobs(home, apps, lines), doing(home), records(home), []
+    pictures = {one["app"]: {node["name"]: node for node in one.get("nodes", []) if node["kind"] == "job"} for one in graph(home, apps, listed)}
+    st = home.state()
+    for one in listed:
+        node, values = pictures[one["app"]][one["job"]], apps[one["app"]].config["jobs"][one["job"]]
+        running = now is not None and (now["app"], now["job"]) == (one["app"], one["job"])
+        standing = "working" if running else "no engine" if node["problem"] else "failed" if one["ran"] and not one["ok"] else "idle" if one["ran"] else "not yet run"
+        found.append(one | {"purpose": values["purpose"], "reads": values["reads"], "makes": values["makes"], "engine": node["engine"], "problem": node["problem"],
+                            "state": standing, "since": now["since"] if running else None, "runs": st.last_runs(one["app"], one["job"]), "record": record.get((one["app"], one["job"]), {})})
+    st.db.close()
+    return found
+
+
+def topology(home, port=None):
+    """Everything involved, and where each thing is: this computer's Nyx, the applications it looks after, the engines
+    that do the work with their addresses, and the code hosts where proposals go."""
+    host, apps, st = home.host() or {}, run.applications(home), home.state()
+    ready, last = engines.available(host), max((st.last_ran(name, job)[0] or 0 for name, one in apps.items() if one.config for job in one.config["jobs"]), default=0)
+    st.db.close()
+    uses = {}
+    for name, application in apps.items():
+        for job, values in (application.config["jobs"] if application.config else {}).items():
+            if values["enabled"]:
+                engine, chosen = run.choose(ready, job, application.config, host)
+                if engine:
+                    uses.setdefault(chosen, []).append(f"{name} · {job}")
+    def where(setting):
+        if setting["kind"] == "model":
+            try:   # the host and the port and no more: an address can carry a name and a password
+                url = urllib.parse.urlsplit(setting.get("url", ""))
+                return f"{url.hostname}:{url.port}" if url.port else url.hostname or "no address"
+            except ValueError:
+                return "no address that can be read"
+        return " ".join(setting.get("command", [])[:2]) or "no command"
+    return {"nyx": {"page": f"127.0.0.1:{port}" if port else "", "owner": owner(home), "stop": guard.stop_reason(None, home.stop_file), "ledger": not ledger.verify(home.ledger),
+                    "last": last, "doing": doing(home), "data": str(home.data), "settings": str(home.config)},
+            "applications": [{"name": name, "usable": one.config is not None, "problem": (one.problems or [""])[0] if one.config is None else "", "where": str(one.path),
+                              "repo": one.config["repo"] if one.config else "", "jobs": sum(1 for values in one.config["jobs"].values() if values["enabled"]) if one.config else 0,
+                              "host": one.config["code_host"]["connector"] if one.config and "code_host" in one.config else "",
+                              "proposals": host.get("applications", {}).get(name, {}).get("proposals") == "open",
+                              "tests": host.get("applications", {}).get(name, {}).get("tests") == "open"} for name, one in apps.items()],
+            "engines": [{"name": name, "kind": setting["kind"], "runs": setting["runs"], "where": where(setting), "model": setting.get("model", ""), "ready": name in ready,
+                         "jobs": uses.get(name, [])} for name, setting in host.get("engines", {}).items()]}
 
 
 def engines_set(home):

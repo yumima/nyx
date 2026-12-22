@@ -8,6 +8,7 @@ An engine here is any function (app, job, instructions, inputs) -> a list of pro
 only under a name the owner listed in host.toml, and only where the guard allows that engine for the job.
 Everything it returns is only a proposal: the guard decides, and Nyx's own record says who approved.
 """
+import contextlib
 import dataclasses
 import hashlib
 import json
@@ -602,6 +603,28 @@ def changed(application, st, job_name, one):
                 git(application.path, "show", "--no-color", "--no-ext-diff", "--patch", "--format=", one["commit"], "--", ".", ":(exclude).nyx"))
 
 
+def born(pid):
+    """When a process started, as this computer counts it; None when there is no such process. A process number is used
+    again after a restart, the two together are not."""
+    try:
+        return pathlib.Path(f"/proc/{int(pid)}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, ValueError, TypeError, IndexError):
+        return None
+
+
+@contextlib.contextmanager
+def noted(home, app, job):
+    """While a job is worked on, a note says so for whoever looks. It is for show: a note that can't be written stops nothing."""
+    note = home.data / "now.json"
+    with contextlib.suppress(OSError):
+        note.write_text(json.dumps({"pid": os.getpid(), "born": born(os.getpid()), "app": app, "job": job, "since": time.time()}))
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            note.unlink(missing_ok=True)
+
+
 def cycle(home, engines=None, now=None, due_only=False, only=None):
     """Run every enabled job of every application once; with due_only, only the jobs whose schedule says so; with
     only = (application, job), that one job now, its tests run again even for a commit already tested.
@@ -631,10 +654,15 @@ def cycle(home, engines=None, now=None, due_only=False, only=None):
                     if not job["enabled"] or due_only and not due(job["schedule"], st.last_ran(name, job_name)[0], now, st.last_ran(name, job_name)[1]):
                         continue
                     try:
-                        happened.append((name, job_name, work(home, st, application, job_name, engines, host, again=bool(only))))
+                        with noted(home, name, job_name):
+                            did = work(home, st, application, job_name, engines, host, again=bool(only))
+                        happened.append((name, job_name, did))
                         st.ran(name, job_name, now)
+                        if did != "nothing new":
+                            st.run_ended(name, job_name, not did.startswith("skipped"))
                     except Exception as error:   # an engine that fails, a source that can't be read: this job only
                         reason = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
+                        st.run_ended(name, job_name, False)
                         st.ran(name, job_name, now, ok=False)   # it waits for its next time; it is not tried again each minute
                         record(home, app=name, job=job_name, stage="decide", result="skipped", reason=reason)
                         happened.append((name, job_name, f"skipped: {reason}"))

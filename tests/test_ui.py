@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-import http.client, pathlib, re, sys, threading, unittest, urllib.parse
+import http.client, json, os, pathlib, re, sys, threading, unittest, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import run, service, state, ui
 import test_path
@@ -46,6 +46,35 @@ class Page(Fixture):
         self.assertIn("<dt>made by</dt><dd>post</dd>", self.ask("GET", "/?app=example&box=out%2Foutbox")[1])
         for where in ("/?app=example&box=job%2Fnone", "/?app=nobody&box=job%2Fpost", "/?app=example&box=%3Cb%3E"):   # no such box: the page as it always is
             status, body, _, _ = self.ask("GET", where); self.assertEqual(status, 200); self.assertNotIn("Its instructions", body); self.assertNotIn("<b>", body.split("<article>")[1][:0] or "")
+    def test_the_system_and_the_agents_are_shown_as_they_are_now(self):
+        self.waiting()
+        system = self.ask("GET", "/?view=system")[1]
+        for text in ("what is involved, and where", f"127.0.0.1:{self.port}" if hasattr(self, "port") else "127.0.0.1:", "Owner: the-owner", "example", "ledger verified", 'http-equiv="refresh"'): self.assertIn(text, system)
+        self.assertNotIn("<script", system)
+        agents = self.ask("GET", "/?view=agents")[1]
+        for text in ('class="agent"', "What they last did", "1 open", "box=job%2Fpost"): self.assertIn(text, agents)
+        self.assertNotIn('http-equiv="refresh"', self.ask("GET", "/")[1])                                     # nothing reloads under a person who is typing
+        note = {"pid": os.getpid(), "born": run.born(os.getpid()), "app": "example", "job": "post", "since": 1.0}
+        (self.home.data / "now.json").write_text(json.dumps(note))
+        self.assertIn("working since", self.ask("GET", "/?view=agents")[1]); self.assertIn("working: example · post", self.ask("GET", "/?view=system")[1])
+        for left in ({"born": "1"}, {"pid": 2 ** 70}, {"pid": "x"}, {"born": None}):                          # a note left by a cycle that died says nothing about now, even when its number is in use again
+            (self.home.data / "now.json").write_text(json.dumps(note | left)); self.assertNotIn("working since", self.ask("GET", "/?view=agents")[1], left)
+    def test_a_job_is_noted_only_while_it_is_worked_on_and_a_note_that_cant_be_written_stops_nothing(self):
+        seen = []
+        run.cycle(self.home, {"plain": lambda app, job, *a: seen.append(service.doing(self.home)["job"] == job) or []}); self.assertTrue(seen and all(seen)); self.assertIsNone(service.doing(self.home))
+        (self.home.data / "now.json").mkdir()                                                                 # can't be written, can't be removed
+        (self.app / "more.txt").write_text("x"); self.commit("more"); happened = run.cycle(self.home, test_path.ENGINES)
+        self.assertFalse([what for _, _, what in happened if what.startswith("skipped")], happened)
+    def test_every_run_that_had_work_is_a_dot_and_an_engines_address_shows_no_password(self):
+        run.cycle(self.home, test_path.ENGINES); run.cycle(self.home, test_path.ENGINES)                       # the second had nothing new
+        (self.app / "more.txt").write_text("x"); self.commit("more")
+        def broken(*a): raise TimeoutError
+        run.cycle(self.home, {"plain": broken})
+        self.assertEqual({one["job"]: one["runs"] for one in service.agents(self.home)}["notes"], [True, False])
+        host = self.home.config / "host.toml"; kept = host.read_text()
+        for url, shown in (("http://me:hunter2@127.0.0.1:8080/v1", "127.0.0.1:8080"), ("http://[::1", "no address that can be read")):
+            host.write_text(kept + f'[engines.other]\nkind = "model"\nruns = "outside"\nmonthly_cap = 1\nurl = "{url}"\nmodel = "m"\n')
+            body = self.ask("GET", "/?view=system")[1]; self.assertIn(shown, body); self.assertNotIn("hunter2", body)
     def test_no_command_without_the_pages_own_token_or_under_another_name(self):
         item = self.waiting(); form = {"id": item["id"], "fingerprint": item["fingerprint"]}
         self.assertEqual(self.ask("POST", "/approve", form)[0], 403)
