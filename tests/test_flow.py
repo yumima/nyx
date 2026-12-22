@@ -71,6 +71,13 @@ class Flow(Fixture):
         (item,) = proposals(); self.assertEqual(item["content"]["paths"], ["tests/test_new.txt"]); self.assertIn("1 failed", item["content"]["tests"])
         self.assertIn("a test that fails on the main branch, tests/test_new.txt", item["content"]["title"]); self.assertIn("result: failed", item["content"]["failure"]); self.assertIn("reviewer's to judge", item["content"]["proof"])
         self.again({"plain": analyst, "coder": writes("src/new.txt", "BROKEN\n")}, "d"); self.assertEqual(len(proposals()), 1)   # not a test: the tests pass with it, and the guard would refuse it too
+        def two(app, job, brief, inputs, folder):
+            if job == "prove": (pathlib.Path(folder) / "tests/test_real.txt").write_text("BROKEN\n"); (pathlib.Path(folder) / "tests/test_idle.txt").write_text("fine, though it claims otherwise\n")
+            return "two files, both said to fail"
+        self.again({"plain": analyst, "coder": two}, "two")
+        newest = max(proposals(), key=lambda one: one["made"]); self.assertEqual(newest["content"]["paths"], ["tests/test_idle.txt", "tests/test_real.txt"])
+        self.assertIn("by itself it proves nothing: tests/test_idle.txt", newest["content"]["alone"]); self.assertNotIn("test_real", newest["content"]["alone"])   # said to whoever judges; Nyx takes nothing out
+        self.assertIn("more than 5 files", run.passing_alone(self.home, None, None, list("abcdef")))
         (self.app / "tests/test_red.txt").write_text("BROKEN\n"); self.commit("main is red")
         st = self.home.state(); started = st.starts_since("example", "coding", 0); st.db.close()
         (self.app / "e.txt").write_text("x"); self.commit("e"); self.git("checkout", "-q", "--detach", "origin/main")
@@ -141,6 +148,17 @@ class Flow(Fixture):
         self.assertFalse((self.app / "fixed.txt").exists())                                  # the checkout itself is untouched
         self.assertEqual(subprocess.run(["git", "-C", str(self.app), "show", f"{branch}:fixed.txt"], capture_output=True, text=True).stdout, "fixed\n")
         self.assertEqual(self.happened({"plain": analyst, "coder": lambda *a: self.fail("one task for one item")})["fix"], "nothing new")
+    def test_a_change_that_breaks_what_the_main_branch_passes_is_not_proposed(self):
+        self.settings('"echo all good"', '"test ! -f broken.txt"')
+        def breaks(app, job, brief, inputs, folder): (pathlib.Path(folder) / "broken.txt").write_text("x"); return "all fixed"
+        self.assertEqual(self.happened({"plain": analyst, "coder": breaks})["fix"], "made nothing")
+        self.assertEqual(self.branches(), []); self.assertEqual(service.inbox(self.home), [])
+        (line,) = [line for line in service.log(self.home, limit=None) if line.get("result") == "breaks tests"]
+        self.assertIn("2 failed", line["reason"]); self.assertIn("On the main branch: Totals: 1 passed, 1 failed", line["reason"])
+        each = lambda *how: {"each": list(how)}
+        self.assertTrue(run.broken(each("failed", "passed"), each("passed", "failed")))                       # as many fail as before, and still one that passed is broken
+        self.assertTrue(run.broken(each("didn't finish", "passed"), each("didn't finish", "didn't finish")))
+        self.assertFalse(run.broken(each("failed", "passed"), each("failed", "passed"))); self.assertFalse(run.broken(each("failed", "passed"), each("passed", "passed")))
     def flow(self, engine): return self.happened({"plain": analyst, "coder": engine})
     def test_a_change_to_a_guarded_path_is_refused_whatever_the_engine_says(self):
         def rogue(app, job, brief, inputs, folder):
