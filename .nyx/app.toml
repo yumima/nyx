@@ -7,6 +7,9 @@ about = "a control framework for AI agents that run a software application and t
 [authority]
 people = ["yumima"]
 
+[code_host]
+connector = "github"   # this computer's own sign-in; a failing test is opened as an issue, a fix as a pull request
+
 [build]
 prepare = []
 blocked_hosts = []
@@ -28,7 +31,7 @@ to_authority = ["seal.py", "keys.py", "codehost.py", "ledger.py", "state.py"]
 enabled = true
 purpose = "run the unit tests after each change, find what broke, and say why"
 reads = ["tests"]
-makes = ["item", "report"]
+makes = ["item", "issue", "report"]
 same = ["test"]
 mode = "draft"
 schedule = "on_commit"
@@ -39,6 +42,7 @@ purpose = "read each change and find what is wrong in it"
 reads = ["code"]
 makes = ["item"]
 same = ["where", "title"]
+verify = true
 mode = "draft"
 schedule = "on_commit"
 

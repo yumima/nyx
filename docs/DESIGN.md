@@ -238,6 +238,7 @@ Everything a person can see or do goes through one module, the service. The inte
 - **A command is safe to repeat:** sent twice with the same id, it happens once.
 - **No command takes more than one item.** There is no "approve all", in any interface.
 - **`edit` makes new content,** so the item waits again for a yes on the new text.
+- **A job can have its findings checked before they are kept:** `verify = true` hands each item it makes back to the same engine, with the same inputs, to be traced against them; what doesn't stand is dropped and counted. A second look only takes away. The job's cases grade it as it runs, second look included.
 - **`judge` is a named person's word on what a job made:** right or wrong, with a line of why. Nothing happens to the item, and their latest word stands.
 - **`timeline` is the item's ledger lines,** in order: what each stage saw, which engine ran, what the guard decided and why.
 - **`ask`** runs a local model sealed like the read stage, with no tools, over the item's fields and its ledger lines. Its answer is shown as plain text. With no local engine it says so and answers nothing.

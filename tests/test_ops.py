@@ -76,6 +76,27 @@ class Schedule(Fixture):
         st = self.home.state(); application = run.applications(self.home)["example"]
         one = {"id": f"code@{application and run.git(application.path, 'rev-parse', application.ref)}", "commit": run.git(application.path, "rev-parse", application.ref)}
         self.assertEqual(len(run.changes(application, st, "notes", one, by_file=False)), 1); self.assertGreaterEqual(len(run.changes(application, st, "notes", one)), 3); st.db.close()
+    def test_a_job_that_verifies_keeps_only_what_stands_a_second_look(self):
+        import cases
+        def engine(app, job, brief, inputs):
+            if inputs[-1]["id"] == "finding":   # the second look: asked to disprove one finding
+                self.assertIn("check that finding", brief); self.assertEqual(inputs[0]["id"], "a")
+                return [{"kind": "item", "content": {"trace": "read", "stands": "true" in inputs[-1]["text"]}}]
+            return [{"kind": "item", "content": {"title": "a true thing"}}, {"kind": "item", "content": {"title": "an invented thing"}}, {"kind": "report", "content": {"text": "said"}}]
+        self.assertIs(cases.verifying(engine, {"makes": ["item"]}), engine)                                   # only where the job says so
+        twice = cases.verifying(engine, {"makes": ["item"], "verify": True})
+        self.assertEqual([one["content"].get("title") or one["kind"] for one in twice("a", "j", "b", [{"id": "a", "text": "t"}])], ["a true thing", "report"]); self.assertEqual(twice.dropped, 1)
+        def unsure(app, job, brief, inputs):
+            if inputs[-1]["id"] == "finding":
+                if "raises" in inputs[-1]["text"]: raise TimeoutError
+                return [] if "silent" in inputs[-1]["text"] else [{"kind": "item", "content": {"stands": "true"}}]
+            return [{"kind": "item", "content": {"title": name}} for name in ("raises", "silent", "a word that is no yes or no")]
+        twice = cases.verifying(unsure, {"makes": ["item"], "verify": True})
+        self.assertEqual(len(twice("a", "j", "b", [{"id": "a", "text": "t"}])), 3); self.assertEqual((twice.dropped, twice.unchecked), (0, 3))   # no clear word is not a no
+        self.assertLess(twice.room, 9000)
+        files = nyx.read_folder(self.app); self.assertIn("[jobs.post]", APP)
+        wrong = nyx.load({**files, "app.toml": APP.replace("[jobs.post]", "[jobs.post]\nverify = true").encode()})[1]
+        self.assertTrue(any("verify" in problem for problem in wrong), wrong)                                # a job that makes no items has nothing to verify
     def test_a_model_that_refuses_is_recorded_by_its_code_and_not_its_words(self):
         import engines, http.server, threading
         class Handler(http.server.BaseHTTPRequestHandler):
