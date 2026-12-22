@@ -75,6 +75,22 @@ class Page(Fixture):
         for url, shown in (("http://me:hunter2@127.0.0.1:8080/v1", "127.0.0.1:8080"), ("http://[::1", "no address that can be read")):
             host.write_text(kept + f'[engines.other]\nkind = "model"\nruns = "outside"\nmonthly_cap = 1\nurl = "{url}"\nmodel = "m"\n')
             body = self.ask("GET", "/?view=system")[1]; self.assertIn(shown, body); self.assertNotIn("hunter2", body)
+    def test_a_skipped_job_reads_the_same_everywhere_and_a_listed_application_keeps_what_waits_for_it(self):
+        item = self.waiting()
+        (self.app / "more.txt").write_text("x"); self.commit("more")
+        def broken(*a): raise TimeoutError
+        run.cycle(self.home, {"plain": broken})
+        for where in ("/", "/?app=example&box=job%2Fnotes", "/?view=agents"):
+            self.assertNotIn("failed", self.ask("GET", where)[1].replace("failed or was skipped", ""), where)
+        skipped = {"ran": 1.0, "ok": False, "last": "skipped: TimeoutError"}
+        self.assertEqual(service.standing(skipped, ""), "skipped"); self.assertEqual(service.standing(skipped | {"last": "done"}, ""), "failed")
+        box = service.detail(self.home, "example", "job/notes") | {"problem": "", "state": "skipped", "last": "skipped: TimeoutError"}
+        self.assertIn("<dt>now</dt><dd>skipped: TimeoutError</dd>", ui.boxed(box))                              # opened, a card says what it said closed
+        self.assertEqual(service.standing({"ran": 1.0, "ok": True, "last": "skipped: an older line"}, ""), "idle")   # its last run is what counts
+        self.assertNotIn("<svg style", self.ask("GET", "/")[1]); self.assertNotIn(' style="', self.ask("GET", "/")[1])   # the page's own policy would drop an inline style
+        path = self.app / ".nyx/app.toml"; path.write_text(path.read_text() + "\nnonsense = 1\n"); self.commit("settings that can't be used")
+        body = self.ask("GET", "/")[1]
+        self.assertIn("1 for your yes", body); self.assertNotIn("no longer listed", body); self.assertNotIn("No application is set up yet", body); self.assertIn("Not running", body)
     def test_no_command_without_the_pages_own_token_or_under_another_name(self):
         item = self.waiting(); form = {"id": item["id"], "fingerprint": item["fingerprint"]}
         self.assertEqual(self.ask("POST", "/approve", form)[0], 403)

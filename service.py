@@ -97,6 +97,13 @@ def jobs(home, apps=None, lines=None):
     return found
 
 
+def standing(about, problem, running=False):
+    """One word for how a job stands, the same on every view: working, no engine, skipped, failed, idle or not yet run.
+    A run that was skipped is said to be skipped, never failed."""
+    return ("working" if running else "no engine" if problem else "not yet run" if not about["ran"] else "idle" if about["ok"]   # its last run is what counts, not an older line
+            else "skipped" if about["last"].startswith("skipped") else "failed")
+
+
 def graph(home, apps=None, listed=None):
     """Every application as a picture's worth of facts: what its jobs read, the jobs with their state and engine, what
     they make and where that goes. One entry per application; an unusable one carries only its problem."""
@@ -117,6 +124,7 @@ def graph(home, apps=None, listed=None):
             about = listed[(name, job)]
             nodes.append({"id": f"job/{job}", "kind": "job", "name": job, "column": depth(job), "mode": about["mode"], "schedule": about["schedule"], "ran": about["ran"],
                           "ok": about["ok"], "last": about["last"], "engine": chosen if engine else "", "problem": "" if engine else chosen,
+                          "state": standing(about, "" if engine else chosen),
                           "open": sum(1 for item in open_items if item["app"] == name and item["job"] == job),
                           "right": record.get((name, job), {}).get("right", 0), "wrong": record.get((name, job), {}).get("wrong", 0)})
             for read in values["reads"]:
@@ -128,19 +136,16 @@ def graph(home, apps=None, listed=None):
                     nodes.append({"id": f"in/{read}", "kind": "reading", "name": read, "note": note, "column": 0})
                     edges.append((f"in/{read}", f"job/{job}"))
             for made in values["makes"]:
-                if made in nyx.INSIDE:
-                    target = {"id": "out/record", "name": "Nyx's record", "note": "items, reports, drafts"}
+                if made in nyx.INSIDE:   # everything a job makes is in Nyx's record: drawn, it would be a line from every job and say nothing
+                    continue
                 elif made in nyx.PROPOSALS:
-                    target = {"id": "out/host", "name": "code host", "note": f"{host_table['connector']}: {config['repo']}" if host_table else "local branches only"}
+                    target = {"id": "out/host", "name": "code host and chief" if host_table else "local branches", "note": f"{host_table['connector']}: {config['repo']}" if host_table else "no code host is named"}
                 else:
                     target = {"id": f"out/{made}", "name": made, "note": f"{config['outputs'][made]['connector']} · needs a yes"}
                 nodes.append({**target, "kind": "target"})
                 edges.append((f"job/{job}", target["id"]))
         last = max((node["column"] for node in nodes if node["kind"] == "job"), default=0) + 1
         unique = {node["id"]: node | ({"column": last} if node["kind"] == "target" else {}) for node in nodes}
-        if "out/host" in unique and host_table:   # who reviews what is opened there
-            unique["out/chief"] = {"id": "out/chief", "kind": "target", "name": "chief", "column": last + 1, "note": "reviews, fixes, merges there"}
-            edges.append(("out/host", "out/chief"))
         found.append({"app": name, "nodes": list(unique.values()), "edges": sorted(set(edges))})
     st.db.close()
     return found
@@ -167,8 +172,8 @@ def detail(home, app, node):
                         "lines": [line for line in log(home, limit=None) if line.get("app") == app and line.get("job") == job][-15:],
                         "items": newest(item for item in items if item["job"] == job)}
     near = sorted({(a if b == node else b).removeprefix("job/") for a, b in one["edges"] if node in (a, b)})
-    kinds = () if found["kind"] == "reading" else nyx.INSIDE if node == "out/record" else nyx.PROPOSALS if node in ("out/host", "out/chief") else (found["name"],)
-    return found | {"app": app, "jobs": near if node != "out/chief" else [], "items": newest(item for item in items if item["kind"] in kinds)}
+    kinds = () if found["kind"] == "reading" else nyx.PROPOSALS if node == "out/host" else (found["name"],)
+    return found | {"app": app, "jobs": near, "items": newest(item for item in items if item["kind"] in kinds)}
 
 
 def recent(home, most=12):
@@ -212,10 +217,8 @@ def agents(home, lines=None):
     for one in listed:
         node, values = pictures[one["app"]][one["job"]], apps[one["app"]].config["jobs"][one["job"]]
         running = now is not None and (now["app"], now["job"]) == (one["app"], one["job"])
-        said = one["last"].split(":", 1)[0].strip()
-        standing = "working" if running else "no engine" if node["problem"] else "skipped" if said == "skipped" else "failed" if one["ran"] and not one["ok"] else "idle" if one["ran"] else "not yet run"
         found.append(one | {"purpose": values["purpose"], "reads": values["reads"], "makes": values["makes"], "engine": node["engine"], "problem": node["problem"],
-                            "state": standing, "since": now["since"] if running else None, "runs": st.last_runs(one["app"], one["job"]), "record": record.get((one["app"], one["job"]), {})})
+                            "state": standing(one, node["problem"], running), "since": now["since"] if running else None, "runs": st.last_runs(one["app"], one["job"]), "record": record.get((one["app"], one["job"]), {})})
     st.db.close()
     return found
 
@@ -262,7 +265,7 @@ def engines_set(home):
 def inbox(home):
     """Everything that waits, the most important first and the oldest first within one rank."""
     st, apps = home.state(), run.applications(home)
-    items = [shown(item) | {"rank": rank(item, settings(apps, item["app"]))} for item in st.items(*OPEN)]
+    items = [shown(item) | {"rank": rank(item, settings(apps, item["app"])), "listed": item["app"] in apps} for item in st.items(*OPEN)]
     st.db.close()
     return sorted(items, key=lambda item: (item["rank"], item["made"]))
 
