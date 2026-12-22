@@ -6,7 +6,7 @@ Nyx runs on the owner's own computer, and application and business data stay the
 
 ## Architecture
 
-![Nyx architecture: the owner and each application's chief decide. Nyx schedules the application's agents through sense, decide, guard and act. Engines do the work. Proposals go to the code host and effects to outside networks. A merged change returns to the application.](docs/architecture.svg)
+![Nyx architecture: the owner and each application's chief decide. Nyx, on the owner's computer, schedules the application's agents through sense, decide, guard and act. Engines do the work. Proposals go to the code host and effects to outside networks. A merged change returns to the application, and a verdict with its reason returns to the agent that made the work.](docs/architecture.svg)
 
 - The read and decide stages have no write access. Each returns a proposal as data.
 - The guard validates the proposal against state it reads itself, such as the changed paths from git. It denies by default.
