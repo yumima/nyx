@@ -257,14 +257,21 @@ class Flow(Fixture):
         with self.assertRaises(engines.Failed): engines.coding({"command": ["bash", "-c", "echo not here >&2; exit 2"]})("a", "j", "b", [], self.root)
     def test_a_coding_engine_and_an_applications_commands_are_started_without_this_computers_keys(self):
         import engines
-        kept = {"PATH": os.environ["PATH"], "HOME": "/h", "XAUTHORITY": "/h/.Xauthority", "EDITOR": "vi"}
-        gone = {"SERVICE_API_KEY": "k", "Some_Token": "t", "DB_PASSWORD": "p", "SSH_AUTH_SOCK": "/s", "STORE": "postgres://me:pw@localhost/x"}
-        self.assertEqual(engines.plain({**kept, **gone}), kept)
+        kept = {"PATH": os.environ["PATH"], "HOME": "/h", "PWD": "/w", "XAUTHORITY": "/h/.Xauthority", "GIT_AUTHOR_NAME": "a", "KEYBOARD": "us", "PATH_INFO": "/"}
+        gone = {"SERVICE_API_KEY": "k", "SERVICE_APIKEY": "k", "Some_Token": "t", "DB_PASSWORD": "p", "MYSQL_PWD": "p", "GPG_PASSPHRASE": "p", "HOST_PAT": "p", "ERRORS_DSN": "d",
+                "CHAT_WEBHOOK": "w", "SSH_AUTH_SOCK": "/s", "STORE": "postgres://me:pw@localhost/x", "CACHE": "redis://:pw@localhost/0", "REMOTE": "https://word@localhost/o/r"}
+        self.assertEqual(engines.plain(environment={**kept, **gone}), kept)
+        self.assertEqual(engines.plain(("DB_PASSWORD",), {**kept, **gone}), {**kept, "DB_PASSWORD": "p"})          # what the owner names is handed on
         with unittest.mock.patch.dict(os.environ, {"NYX_TEST_SECRET_KEY": "not-for-engines", "NYX_TEST_PLAIN": "seen"}):
             said = engines.coding({"command": ["bash", "-c", "env"]})("a", "j", "b", [], self.root)
             code, output = run.shell("env", self.root, 10)
+            self.assertIn("not-for-engines", engines.coding({"command": ["bash", "-c", "env"], "keeps": ["NYX_TEST_SECRET_KEY"]})("a", "j", "b", [], self.root))
+            self.assertIn("not-for-engines", run.shell("env", self.root, 10, ("NYX_TEST_SECRET_KEY",))[1])
         for told in (said, output):
             self.assertIn("NYX_TEST_PLAIN=seen", told); self.assertNotIn("not-for-engines", told)
+        host = {"owner": "o", "engines": {}, "applications": {"example": {"keeps": ["A_KEY"]}}}
+        self.assertEqual(nyx.host_problems(host), []); self.assertEqual(run.kept(type("H", (), {"host": lambda self: host})(), run.applications(self.home)["example"]), ("A_KEY",))
+        self.assertTrue(nyx.host_problems({**host, "applications": {"example": {"keeps": "A_KEY"}}}))
     def worded(self):
         """In a model's place, wording the same failure differently each time, as a model does."""
         n = [0]

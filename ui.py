@@ -317,6 +317,9 @@ def crew(found, lines, said=None):
             f'<h3>What they last did</h3>{"<table>" + rows + "</table>" if rows else "<p class=meta>Nothing recorded yet.</p>"}')
 
 
+LESSON = {"proposed": "waits for the owner: nyx lesson <id> tell", "told": "told to the job on every run", "retired": "retired by the owner", "expired": "expired: its instructions changed, or it grew old"}
+
+
 def boxed(box):
     """One box of the picture in full, as the page's main part."""
     def word(one):
@@ -336,7 +339,8 @@ def boxed(box):
             f'<dt>makes</dt><dd>{e(", ".join(box["makes"]))}</dd><dt>record</dt><dd>{e(service.said(box["record"]))}{", " + str(box["record"]["open"]) + " open" if box["record"].get("open") else ""}</dd>'
             f'<dt>on its present instructions</dt><dd>{e(service.said(box["present"]))}</dd></dl>'
             f'{items}<h3>What it last did</h3>{"<table>" + lines + "</table>" if lines else "<p class=meta>Nothing recorded yet.</p>"}'
-            f'<h3>Its instructions, from the main branch</h3><pre class="words">{e(box["instructions"]) or "none"}</pre>')
+            f'<h3>Its instructions, from the main branch</h3><pre class="words">{e(box["instructions"]) or "none"}</pre>'
+            + ("<h3>Lessons, from the reasons people gave with their verdicts</h3><ul>" + "".join(f'<li><span class="tag {e(one["verdict"])}">{e(one["verdict"])}</span> {e(one["text"])} <small>{e(LESSON[one["state"]])}</small></li>' for one in box["lessons"]) + "</ul>" if box["lessons"] else ""))
 
 
 def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit=""):

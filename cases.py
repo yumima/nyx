@@ -94,7 +94,7 @@ def problems(case, things):
     return found
 
 
-def run(config, files, job_name, engine, runs=1):
+def run(config, files, job_name, engine, runs=1, taught=""):
     """Grade one job. Returns {"result": passed | failed | skipped, "reason", "passed", "of", "failures": [(input, problems)]}."""
     try:
         listed = tomllib.loads(files.get(f"cases/{job_name}.toml", b"").decode("utf-8")).get("case", [])
@@ -104,7 +104,7 @@ def run(config, files, job_name, engine, runs=1):
         return {"result": "skipped", "reason": "it has no cases", "passed": 0, "of": 0, "failures": []}
     if engine is None:
         return {"result": "skipped", "reason": "no engine is set up", "passed": 0, "of": len(listed), "failures": []}
-    job, text = config["jobs"][job_name], brief(config, job_name, files.get(f"jobs/{job_name}.md", b"").decode("utf-8", "replace"))
+    job, text = config["jobs"][job_name], brief(config, job_name, files.get(f"jobs/{job_name}.md", b"").decode("utf-8", "replace")) + taught
     engine, failures, unsafe = verifying(engine, job), [], False   # graded as it runs
     for number, case in enumerate(listed, 1):
         found = []

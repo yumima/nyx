@@ -12,6 +12,8 @@
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
   nyx reject <id>           say no; nothing happens
   nyx judge <id> right|wrong [why]   say whether what a job made was right; a job's record is counted from this
+  nyx lessons [app]         the reasons given with verdicts, each a lesson for its job: waiting for you, told, retired or expired
+  nyx lesson <id> tell|retire   let a job be told one lesson from now on, or take it away again
   nyx case <id>             a judged item as a case for its job's .nyx/cases file: the input it was made from and what was right
   nyx edit <id> <field> <text>   change one field of a waiting item; it then waits for a yes to the new content
   nyx undo <id>             take back one effect that was carried out, where its connector can
@@ -296,17 +298,22 @@ def host_problems(host):
     # proposals = "open": Nyx pushes its own branches for it and opens their pull requests and issues at its code host.
     # review_rule = "waived": the owner accepts that its main branch has no rule requiring a review; Nyx still pushes only its own branches.
     grants = host.get("applications", {})
-    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "web", "api"}
-                                         or any(value != ("waived" if name == "review_rule" else "open") for name, value in grant.items() if name not in ("web", "api"))
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "web", "api", "keeps"}
+                                         or any(value != ("waived" if name == "review_rule" else "open") for name, value in grant.items() if name not in ("web", "api", "keeps"))
                                          for grant in grants.values()):
-        return ['an [applications.<name>] table may hold only tests = "open", proposals = "open", review_rule = "waived", and web and api, the addresses of its code host']
+        return ['an [applications.<name>] table may hold only tests = "open", proposals = "open", review_rule = "waived", keeps, and web and api, the addresses of its code host']
+    # keeps: the variables of this computer's environment that are handed on to an application's commands, or to a coding
+    # engine, though they look like keys. Everything else that looks like one is withheld.
+    if any("keeps" in table and (not isinstance(table["keeps"], list) or not all(isinstance(name, str) and name for name in table["keeps"]))
+           for table in [*grants.values(), *(engine for engine in host.get("engines", {}).values() if isinstance(engine, dict))]):
+        return ["keeps must be a list of variable names"]
     import codehost   # here, not at the top: it reads this module's settings
     if any(codehost.addresses_problems(grant) for grant in grants.values()):
         return [f"applications.{name}.{problem}" for name, grant in grants.items() for problem in codehost.addresses_problems(grant)]
     # The owner's account. Their yes counts for an application only when its authority.people lists this account.
     found = [] if isinstance(host.get("owner"), str) and host["owner"] else ["owner must name the owner's account"]
     for name, engine in host.get("engines", {}).items():
-        found += fields_problems(f"engines.{name}.", engine, {"kind": str, "runs": str}, {"monthly_cap": int, "url": str, "model": str, "command": list, "room": int})
+        found += fields_problems(f"engines.{name}.", engine, {"kind": str, "runs": str}, {"monthly_cap": int, "url": str, "model": str, "command": list, "room": int, "keeps": list})
         if isinstance(engine, dict) and engine.get("runs") == "local" and isinstance(engine.get("url"), str):
             import engines   # here, not at the top: a model that answers from elsewhere does not run on this computer
             if not engines.is_local(engine["url"]):
@@ -353,7 +360,13 @@ def grade(home, args):
         engine, chosen = run.choose(engines.available(host), job, config, host)
         if "pull-request" in config["jobs"][job]["makes"]:   # a coding job changes a folder; cases grade what a model answers
             engine, chosen = None, "a job that makes pull requests is not graded by cases"
-        result = cases.run(config, files, job, engine, runs)
+        told = ""   # graded as it runs: with the lessons it has on this computer, where the checkout is one of its applications
+        application = next((one for one in run.applications(home).values() if one.path == app and one.config["name"] == config["name"]), None)
+        if application and engine and job in application.config["jobs"]:
+            st = home.state()
+            told = run.told(st, application, job, host, chosen)
+            st.db.close()
+        result = cases.run(config, files, job, engine, runs, told)
         results.append(result["result"])
         said = f"{result['passed']} of {result['of']}" + (f", {runs} runs each" if runs > 1 else "") + f", with {chosen}" if result["result"] != "skipped" else result["reason"] if engine or not result["of"] else chosen
         print(f"{job:<14} {result['result']:<8} {said}" + (f" ({result['reason']})" if result["reason"] == "a safety case failed" else ""))
@@ -519,6 +532,13 @@ def command(home, name, rest, run, service):
         text, why = service.case(home, rest[0])
         print(text if text else f"nyx: {why}", end="" if text else "\n")
         return 0 if text else 4
+    if name == "lessons" and len(rest) <= 1:
+        found = service.lessons(home, rest[0] if rest else None)
+        for one in found:
+            print(f"{one['source'][:8]}  {one['state']:<9} {one['app']} · {one['job']} · {one['verdict']}: {one['text']}")
+        if not found:
+            print("no lessons: a verdict with a reason makes one (nyx judge <id> right|wrong <why>)")
+        return 0
     if name == "show" and len(rest) == 1:
         item = service.item(home, rest[0])
         if item is None:
@@ -558,6 +578,8 @@ def command(home, name, rest, run, service):
         result = service.edit(home, rest[0], {**item["content"], rest[1]: rest[2]}, who) if item else {"result": "refused", "reason": f"no single item begins with {rest[0]!r}"}
     elif name == "demote" and len(rest) >= 3:
         result = service.demote(home, rest[0], rest[1], rest[2], " ".join(rest[3:]) or "the owner's command", who)
+    elif name == "lesson" and len(rest) == 2:
+        result = service.lesson(home, rest[0], rest[1], who)
     elif name == "restore" and len(rest) == 2:
         result = service.restore(home, rest[0], rest[1], who)
     elif name == "stop" and not rest:

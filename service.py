@@ -162,6 +162,8 @@ def detail(home, app, node):
     application = run.applications(home)[app]
     config, st = application.config, home.state()
     items, verdicts, told = st.items(app=app), st.verdicts(), st.told()
+    taught = [one for one in lessons(home, app, st) if one["job"] == found["name"]] if found["kind"] == "job" else []
+    mark = run.marked(st, application, found["name"]) if found["kind"] == "job" else ""
     st.db.close()
     judged = lambda item: item | ({"verdict": dict(zip(("verdict", "who", "why"), verdicts[item["id"]]))} if item["id"] in verdicts else {})
     newest = lambda chosen: [shown(judged(item)) for item in sorted(chosen, key=lambda item: (item["id"] not in verdicts, -item["changed"]))[:25]]   # what a person judged comes first
@@ -170,8 +172,9 @@ def detail(home, app, node):
         words = application.files.get(f"jobs/{job}.md", b"").decode("utf-8", "replace")
         return found | {"app": app, "purpose": values["purpose"], "reads": values["reads"], "makes": values["makes"], "instructions": words,
                         "record": tally([item for item in items if item["job"] == job], verdicts).get((app, job), {}),
-                        "present": tally([item for item in items if item["job"] == job and told.get(item["id"]) == run.instructed(application, job)], verdicts).get((app, job), {}),   # what it made as it is told now; anything older, or made before this was noted, is left out
+                        "present": tally([item for item in items if item["job"] == job and told.get(item["id"]) == mark], verdicts).get((app, job), {}),   # what it made as it is told now; anything older, or made before this was noted, is left out
                         "lines": [line for line in log(home, limit=None) if line.get("app") == app and line.get("job") == job][-15:],
+                        "lessons": taught,
                         "items": newest(item for item in items if item["job"] == job)}
     near = sorted({(a if b == node else b).removeprefix("job/") for a, b in one["edges"] if node in (a, b)})
     kinds = () if found["kind"] == "reading" else nyx.PROPOSALS if node == "out/host" else (found["name"],)
@@ -486,9 +489,47 @@ def judge(home, id, verdict, why, who):
             config = settings(run.applications(home), found["app"])
             if config is None or not who or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
-            st.judge(found["id"], verdict, who, " ".join(why.split())[:300])   # the reason is a person's free words: kept with the verdict, out of the ledger
+            why = " ".join(why.split())[:300]
+            st.judge(found["id"], verdict, who, why)   # the reason is a person's free words: kept with the verdict, out of the ledger
+            if why:   # and it waits as a lesson for the job: nothing is told until the owner says so
+                st.lesson_proposed(found["id"], found["app"], found["job"], verdict, why, who, run.instructed(run.applications(home)[found["app"]], found["job"]))
+            else:
+                st.lesson_dropped(found["id"])
             run.record(home, app=found["app"], job=found["job"], stage="verdict", item=found["id"], kind=found["kind"], result=verdict, by=who)
-            return answer(verdict, said(tally(st.items(app=found["app"]), st.verdicts()).get((found["app"], found["job"]), {}), found["job"]))
+            return answer(verdict, said(tally(st.items(app=found["app"]), st.verdicts()).get((found["app"], found["job"]), {}), found["job"])
+                          + (f". Its reason waits as a lesson: nyx lesson {found['id'][:8]} tell" if why else ""))
+        finally:
+            st.db.close()
+
+
+def lessons(home, app=None, st=None):
+    """Every lesson with where it stands: proposed (waiting for the owner), told, retired, or expired."""
+    apps, own = run.applications(home), st or home.state()
+    found = [one | {"state": run.standing(one, run.instructed(apps[one["app"]], one["job"]) if one["app"] in apps and getattr(apps[one["app"]], "config", None) and one["job"] in apps[one["app"]].config["jobs"] else "")}
+             for one in own.lessons(app)]
+    if st is None:
+        own.db.close()
+    return found
+
+
+def lesson(home, id, word, who):
+    """The owner lets a job be told one lesson, or takes it away. From the terminal only. Nyx proposes a lesson, and never tells one by itself."""
+    if word not in ("tell", "retire"):
+        return answer(run.REFUSED, "a lesson is told or retired: nyx lesson <id> tell|retire")
+    with state.lock(home.data):
+        st = home.state()
+        try:
+            found = [one for one in st.lessons() if id and one["source"].startswith(id)]
+            if len(found) != 1:
+                return answer(run.REFUSED, f"no single lesson begins with {id!r}")
+            one = found[0]
+            config = settings(run.applications(home), one["app"])
+            if not who or who != owner(home) or config is None or who not in config["authority"]["people"]:
+                return answer(run.REFUSED, f"{who!r} is not the owner, named by {one['app']}")
+            status = "told" if word == "tell" else "retired"
+            st.lesson_decided(one["source"], status, who)
+            run.record(home, app=one["app"], job=one["job"], stage="lesson", item=one["source"], result=status, by=who)
+            return answer(status, f"{one['job']} of {one['app']}: {one['verdict']}: {one['text']}")
         finally:
             st.db.close()
 

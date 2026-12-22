@@ -123,8 +123,8 @@
 <rect class="chip store" x="756" y="436" width="88" height="30" rx="15"/>
 <text class="c" x="800.0" y="456" text-anchor="middle">inbox</text>
 <text class="s" x="456" y="496" text-anchor="start">Record · every step, hash-chained</text>
-<text class="t" x="456" y="516" text-anchor="start">Each job&#x27;s right and wrong is counted from people&#x27;s word, and</text>
-<text class="t" x="456" y="535" text-anchor="start">their reasons are told to the job on its next run.</text>
+<text class="t" x="456" y="516" text-anchor="start">Each job&#x27;s right and wrong is counted from people&#x27;s word. A reason</text>
+<text class="t" x="456" y="535" text-anchor="start">they gave is a lesson the job is told, once the owner says so.</text>
 <text class="t" x="456" y="558" text-anchor="start">Nyx never merges, approves or releases.</text>
 <rect class="box outside" x="972" y="174" width="260" height="180" rx="14"/>
 <use href="#branch" x="986" y="186" width="26" height="26" class="i outside"/>

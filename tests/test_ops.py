@@ -198,6 +198,43 @@ class Commands(Fixture):
         (self.app / ".nyx" / "jobs" / "notes.md").write_text("what to do, said better\n"); self.commit("new instructions")
         self.assertEqual((box()["record"]["wrong"], box()["present"]), (1, {}))                                 # the whole record stands; on the new instructions nothing is judged yet
         self.assertIn("nothing judged yet", service.said(box()["present"]))
+    def test_a_reason_given_with_a_verdict_is_a_lesson_only_once_the_owner_says_so(self):
+        heard = []
+        engines = {"plain": lambda app, job, brief, inputs: heard.append((job, brief)) or ENGINES["plain"](app, job, brief, inputs)}
+        again = lambda name: ((self.app / f"{name}.txt").write_text(name), self.commit(name), heard.clear(), run.cycle(self.home, engines), dict(heard))[-1]
+        box = lambda: service.detail(self.home, "example", "job/notes")
+        run.cycle(self.home, engines)
+        note = next(one for one in service.recent(self.home) if one["job"] == "notes")
+        service.judge(self.home, note["id"], "wrong", "", "the-owner")                                          # a verdict without a reason proposes nothing
+        self.assertEqual(service.lessons(self.home), [])
+        said = service.judge(self.home, note["id"], "wrong", "one commit is not\n news", "the-owner")
+        self.assertIn(f"nyx lesson {note['id'][:8]} tell", said["reason"])
+        self.assertEqual(service.judge(self.home, note["id"], "wrong", "a stranger's lesson", "a-stranger")["result"], "refused")
+        self.assertEqual([(one["state"], one["text"]) for one in service.lessons(self.home)], [("proposed", "one commit is not news")])
+        self.assertNotIn("one commit is not news", again("b")["notes"])                                         # proposed: the job is told nothing yet
+        mark = box()["present"]
+        for who, word in (("a-stranger", "tell"), ("", "tell"), ("the-owner", "always")):                       # only the owner, and only the two words
+            self.assertEqual(service.lesson(self.home, note["id"][:8], word, who)["result"], "refused")
+        self.assertEqual(service.lesson(self.home, "no-such", "tell", "the-owner")["result"], "refused")
+        self.assertEqual(service.lesson(self.home, note["id"][:8], "tell", "the-owner")["result"], "told")
+        last = service.log(self.home, limit=None)[-1]; self.assertEqual((last["stage"], last["result"], last["by"]), ("lesson", "told", "the-owner"))
+        told = again("c")
+        self.assertIn("- wrong: one commit is not news\n", told["notes"]); self.assertNotIn("stranger", told["notes"])
+        self.assertNotIn("one commit is not news", told["post"])                                                # another job's lesson is not this job's
+        self.assertEqual((box()["record"]["wrong"], box()["present"].get("wrong", 0)), (1, 0))                  # with a lesson it is told something new: the count on that starts again
+        st = self.home.state(); application = run.applications(self.home)["example"]
+        host = lambda runs: {"engines": {"plain": {"kind": "model", "runs": runs}}}
+        self.assertIn("one commit is not news", run.told(st, application, "notes", host("local"), "plain"))
+        for elsewhere in (host("outside"), {"engines": {}}, None):                                              # it goes to no engine outside this computer, nor to one Nyx can't place
+            self.assertEqual(run.told(st, application, "notes", elsewhere, "plain"), "")
+        st.db.close()
+        self.assertEqual(service.lesson(self.home, note["id"][:8], "retire", "the-owner")["result"], "retired")
+        self.assertNotIn("one commit is not news", again("d")["notes"])
+        service.lesson(self.home, note["id"][:8], "tell", "the-owner")
+        (self.app / ".nyx" / "jobs" / "notes.md").write_text("what to do, said better\n")
+        self.assertNotIn("one commit is not news", again("e")["notes"])                                         # given for instructions it no longer has: expired
+        self.assertEqual(service.lessons(self.home)[0]["state"], "expired")
+        self.assertEqual(run.standing({"written": "w", "at": 0, "status": "told"}, "w"), "expired")             # and one that grew old
     def test_a_job_whose_record_turns_bad_is_put_in_shadow_and_only_the_owner_lifts_it(self):
         def many(app, job, brief, inputs): return [{"kind": "item", "content": {"text": f"finding {n}"}} for n in range(5)] if job == "notes" else []
         run.cycle(self.home, {"plain": many})
