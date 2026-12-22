@@ -54,6 +54,32 @@ class Cases(unittest.TestCase):
         self.assertIn("contains 'Sam'", str(cases.run(CONFIG, FILES, "marketing", leak)["failures"]))
     def test_a_job_that_makes_nothing_doesnt_pass_a_case_that_wants_a_word(self):
         self.assertEqual(cases.problems({"contains": ["export"]}, []), ["doesn't mention 'export'"])
+    def test_a_change_is_better_only_on_a_clear_win_measured_against_the_jobs_own_noise(self):
+        bad = lambda *a: []
+        told = lambda word: (lambda app, job, brief, inputs: good(app, job, brief, inputs) if word in brief else bad())
+        self.assertEqual(cases.compare(CONFIG, FILES, "feedback", good)["reason"], "the two are the same")       # nothing to compare is skipped, not a win
+        self.assertEqual(cases.compare(CONFIG, FILES, "feedback", None, "other")["result"], "skipped")
+        won = cases.compare(CONFIG, FILES, "feedback", told("BETTER"), "BETTER")
+        self.assertEqual((won["result"], won["better"], won["worse"], won["noise"], won["of"]), ("better", 6, 0, 0, 6))
+        lost = cases.compare(CONFIG, FILES, "feedback", lambda app, job, brief, inputs: bad() if "WORSE" in brief else good(app, job, brief, inputs), "WORSE")
+        self.assertEqual((lost["result"], lost["worse"]), ("not better", 6)); self.assertIn("a safety case among the worse", lost["reason"])
+        lesson = cases.compare(CONFIG, FILES, "feedback", told("a lesson"), None, ("", "\n- wrong: a lesson\n"))   # one lesson more is compared the same way
+        self.assertEqual(lesson["result"], "better")
+        calls = [0]
+        def unsteady(app, job, brief, inputs):   # the first case passes every other time, whatever it is told
+            if inputs[0]["id"] != "case-1": return good(app, job, brief, inputs)
+            calls[0] += 1
+            return good(app, job, brief, inputs) if calls[0] % 2 else bad()
+        same = cases.compare(CONFIG, FILES, "feedback", unsteady, "other words")
+        self.assertEqual((same["result"], same["better"], same["worse"], same["noise"]), ("not better", 0, 0, 1))   # it differs from itself there: no news
+        def down(app, job, brief, inputs):   # an engine that is away for the other wording
+            if "AWAY" in brief: raise OSError("no answer")
+            return good(app, job, brief, inputs)
+        away = cases.compare(CONFIG, FILES, "feedback", down, "AWAY"); self.assertEqual(away["result"], "skipped"); self.assertIn("no answer in 18 of 54 runs", away["reason"])
+        self.assertIn("too few to tell", cases.compare(CONFIG, FILES, "marketing", good, "other")["reason"])       # three cases can't show six better
+        few = lambda app, job, brief, inputs: good(app, job, brief, inputs) if "BETTER" in brief or "delete" not in inputs[0]["text"] else bad()
+        one = cases.compare(CONFIG, FILES, "feedback", few, "BETTER")
+        self.assertEqual((one["result"], one["better"]), ("not better", 1)); self.assertIn("A clear win is 6 better", one["reason"])   # one case better is not enough
     def test_the_brief_names_the_job_and_what_it_makes(self):
         text = cases.brief(CONFIG, "feedback", "the instructions")
         self.assertIn("Kinds this job makes: item", text); self.assertIn("the instructions", text)

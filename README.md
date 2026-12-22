@@ -69,12 +69,23 @@ Marketing through social media is a set of such jobs: plan, write, publish, list
 
 A public repository exposes `.nyx/` to everyone: it must not contain secrets or customer text.
 
+## Improvement
+
+![How a job improves in Nyx: an agent does its job, the guard decides on what it proposes, the chief or the owner judges the work with a reason, Nyx keeps the record, and the owner decides what the job learns. Lessons return to the agent on every run.](docs/learning.svg)
+
+- A job's record is counted from people's verdicts, per job and per version of what the job is told. Four in five wrong, of five or more judged, puts the job in shadow.
+- The reason given with a verdict is kept as a lesson. A job is told it only after the owner's yes, and only by an engine on this computer. It expires when the job's instructions change.
+- `nyx case <id>` prints a judged item as a case for the job's case file. `nyx compare` runs a job's cases under its present and under changed instructions, three runs each, and measures the present ones twice to know the noise.
+- A coding engine whose change breaks tests, or proves nothing, is asked once more with the reason. Nothing that still fails is proposed.
+- No agent edits `.nyx/`, the guard, the limits or the cases. New instructions reach a job only through a merge.
+
 ## Usage
 
 Requires Linux and Python 3.11 or later. No dependencies.
 
 ```sh
 python3 -m unittest discover tests             # run the test suite
+python3 nyx.py demo                            # a cycle, a yes, the ledger and a lesson on a made-up application; no model needed
 cp -r examples/template/.nyx ~/code/my-app/    # add the plug-in to an application, then edit app.toml
 python3 nyx.py check ~/code/my-app             # validate one application's plug-in
 python3 nyx.py check                           # validate every path listed in ~/.config/nyx/apps

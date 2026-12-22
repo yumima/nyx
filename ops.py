@@ -133,3 +133,105 @@ def update(repo):
     if not passed:
         return f"{newest} fails its own tests; nothing was updated", False
     return (f"now at {newest}", True) if git("checkout", "--quiet", "--detach", newest).returncode == 0 else (f"{newest} passed, and switching to it failed", False)
+
+
+DEMO = '''name = "demo"
+repo = "you/demo"
+visibility = "public"
+about = "a made-up application, for this walk through Nyx"
+[authority]
+people = ["you"]
+[build]
+prepare = []
+blocked_hosts = []
+[tests]
+on_commit = []
+nightly = []
+weekly = []
+[monitor]
+urls = []
+[paths]
+refused = []
+to_authority = []
+[outputs.outbox]
+connector = "file"
+location = "outbox.jsonl"
+max_a_day = 2
+disclosure = "Drafted with AI, approved by a person."
+[jobs.notes]
+enabled = true
+purpose = "note what changed"
+reads = ["code"]
+makes = ["item"]
+mode = "draft"
+schedule = "on_commit"
+[jobs.post]
+enabled = true
+purpose = "announce what changed"
+reads = ["code"]
+makes = ["outbox"]
+mode = "approve"
+schedule = "on_commit"
+'''
+
+
+def demo(say=print):
+    """Walk through Nyx on a made-up application in a folder that is deleted afterwards: a cycle, the guard, a yes,
+    the effect, the ledger, a verdict and its lesson. No model is asked: a plain function stands in the engine's
+    place, and says so. Everything else is Nyx as it runs. Returns 0 when every step went as it should."""
+    import run, service
+    heard, went = {}, []
+    def engine(app, job, brief, inputs):   # in a model's place: the same answer for the same commit
+        heard[job] = brief
+        commit = next((one["commit"] for one in inputs if "commit" in one), "")
+        return [{"kind": "item", "content": {"summary": f"commit {commit[:7]} changed the notes"}}] if job == "notes" else [{"kind": "outbox", "content": {"text": f"New in {commit[:7]}"}}]
+    def step(title, ok, *lines):
+        went.append(bool(ok))
+        say(f"\n{len(went)}. {title}" + ("" if ok else "   <- not as it should be"))
+        for line in lines:
+            say(f"   {line}")
+    with tempfile.TemporaryDirectory() as folder:
+        root = pathlib.Path(folder)
+        app, home = root / "demo", run.Home(root / "config", root / "data")
+        git = lambda *args: subprocess.run(["git", "-C", str(app), "-c", "user.name=you", "-c", "user.email=you@localhost", *args], check=True, capture_output=True)
+        def commit(name, text):
+            (app / name).write_text(text); git("add", "-A"); git("commit", "-qm", f"add {name}"); git("update-ref", "refs/remotes/origin/main", "HEAD")
+        for sub in ("jobs", "cases"):
+            (app / ".nyx" / sub).mkdir(parents=True)
+        (app / ".nyx/app.toml").write_text(DEMO)
+        for job in ("notes", "post"):
+            (app / ".nyx/jobs" / f"{job}.md").write_text(f"Say in one line what the commit changed.\n"); (app / ".nyx/cases" / f"{job}.toml").write_text("")
+        subprocess.run(["git", "init", "-q", "-b", "main", str(app)], check=True, capture_output=True)
+        commit("notes.txt", "first\n")
+        home.config.mkdir(); (home.config / "apps").write_text(f"{app}\n")
+        (home.config / "host.toml").write_text('owner = "you"\n[engines.stand-in]\nkind = "model"\nruns = "local"\n')
+        say("Nyx on a made-up application. No model is asked: a plain function stands in the engine's place.")
+        happened = run.cycle(home, {"stand-in": engine})
+        step("A cycle: each job reads the new commit, and the guard decides on what it proposes", [what for app_, job, what in happened] == ["done", "waiting"],
+             *(f"{job}: {what}" for app_, job, what in happened), "notes made an item, which stays inside Nyx. post proposed a message that would leave, so it waits for a yes.")
+        waiting = service.inbox(home)
+        item = waiting[0] if waiting else None
+        step("The inbox: what waits for you", item, *(f"{one['id'][:8]}  {one['kind']}  {one['content']}" for one in waiting))
+        if item:
+            no = service.approve(home, item["id"], item["fingerprint"], "a-stranger")
+            step("A yes from someone the application doesn't name is refused", no["result"] == "refused", f"{no['result']}: {no['reason']}")
+            yes = service.approve(home, item["id"], item["fingerprint"], "you")
+            outbox = home.files("demo") / "outbox.jsonl"
+            sent = outbox.read_text().strip() if outbox.exists() else ""
+            step("Your yes to that exact content, and the effect, carried out once", yes["result"] == "done" and sent, f"{yes['result']}: {yes['reason']}", f"written by the connector: {sent or 'nothing'}")
+        wrong = ledger.verify(home.data / "ledger.jsonl")
+        lines = service.log(home, limit=None)
+        step("The ledger: every step, each line chained to the one before", not wrong and lines, f"{len(lines)} lines, {'chain verified' if not wrong else wrong}",
+             *(f"{line.get('job', ''):<6} {line.get('stage', ''):<7} {line.get('kind', ''):<7} {line.get('result', '') or line.get('by', '')}" for line in lines[-6:]))
+        note = next((one for one in service.recent(home) if one["job"] == "notes"), None)
+        if note:
+            judged = service.judge(home, note["id"], "wrong", "say what changed, not that something did", "you")
+            told = service.lesson(home, note["id"][:8], "tell", "you")
+            step("A verdict with a reason, and the reason as a lesson once you say so", judged["result"] == "wrong" and told["result"] == "told", f"{judged['result']}: {judged['reason']}", f"{told['result']}: {told['reason']}")
+            commit("more.txt", "second\n")
+            run.cycle(home, {"stand-in": engine})
+            last = heard.get("notes", "").strip().splitlines()[-1:] or [""]
+            step("The next commit: the job is told the lesson after its instructions", "say what changed" in heard.get("notes", ""), f"the end of what notes was told: {last[0]}")
+        say(f"\n{'Every step went as it should.' if all(went) else 'Not every step went as it should: see above.'} The folder it ran in is deleted.")
+    return 0 if all(went) else 1
+

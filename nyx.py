@@ -3,7 +3,10 @@
 """nyx: a control framework for agents that run an application and its business operations. See docs/DESIGN.md.
 
   nyx check [checkout]      is an application's .nyx usable? With no path: every application in ~/.config/nyx/apps
+  nyx demo                  walk through a cycle, a yes, the ledger and a lesson on a made-up application; needs no model
   nyx cases <checkout> [--runs n]   grade every job on its cases, with the engine a cycle would use
+  nyx compare <checkout> <job> <file>   the job as it is against the job with the instructions in <file>, on its cases
+  nyx compare <checkout> <job> --lesson <id>   the same, against the job told one lesson more
   nyx run --once            one cycle: every enabled job of every application, once
   nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
   nyx status                the stop, the ledger, the applications and their jobs
@@ -42,6 +45,7 @@ import sys
 import tomllib
 
 APPS = pathlib.Path("~/.config/nyx/apps").expanduser()   # one checkout per line, on this computer only
+INSTRUCTIONS = 6000   # bytes of instructions one job may have
 HOST = pathlib.Path("~/.config/nyx/host.toml").expanduser()   # the owner's own settings: which engines this computer has
 
 SECRETS = {
@@ -91,7 +95,7 @@ OPTIONAL = {
 TABLES = {   # sections that hold one table per name
     "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str}),
     "outputs": ({"connector": str, "location": str, "max_a_day": int}, {"secret": str, "approvals": int, "disclosure": str}),
-    "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list, "verify": bool, "refused": list, "proof": bool}),
+    "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list, "verify": bool, "refused": list, "proof": bool, "unproven": list}),
 }
 SECTIONS = set(REQUIRED) | set(OPTIONAL) | set(TABLES) | {"secrets"}
 
@@ -224,6 +228,8 @@ def shape(config):
             found.append(f"{where}verify has each item tried again before it is kept, so it needs a job that makes items and no pull requests")
         if "refused" in job and not all(isinstance(path, str) and path and not path.startswith(("/", "./")) and ".." not in path.split("/") for path in job["refused"]):
             found.append(f"{where}refused lists paths this job may not change, each a pattern for a path inside the repository")
+        if "unproven" in job and (not job.get("proof") or not job["unproven"] or not all(isinstance(word, str) and word.strip() for word in job["unproven"])):
+            found.append(f"{where}unproven lists words in the tests' output that show a test failed by its own mistake, so it needs proof = true and at least one word")
         if job.get("proof") and (job["makes"] != ["pull-request"] or not config["tests"]["on_commit"]):
             found.append(f"{where}proof has a job add tests that fail on the main branch, so it makes pull requests and nothing else, and the application lists on_commit tests")
         if "pull-request" in job["makes"] and not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", name):
@@ -273,6 +279,8 @@ def load(files):
     for name, job in config["jobs"].items():
         if f"jobs/{name}.md" not in files:
             found.append(f"jobs.{name}: its instructions, .nyx/jobs/{name}.md, are missing")
+        elif len(files[f"jobs/{name}.md"]) > INSTRUCTIONS:   # told on every run, so every word of it is paid for on every run: to add some, cut some
+            found.append(f"jobs.{name}: its instructions are {len(files[f'jobs/{name}.md'])} bytes, more than the {INSTRUCTIONS} a job may be told on every run")
         if job["mode"] != "shadow" and f"cases/{name}.toml" not in files:
             found.append(f"jobs.{name}: it has no cases, .nyx/cases/{name}.toml, so it can't leave shadow")
     return (None, found) if found else (config, [])
@@ -342,6 +350,60 @@ def check(args):
     return 1 if failed else 0
 
 
+def compare(home, args):
+    """nyx compare <checkout> <job> <file> | --lesson <id>: the job as it is now against the job with other instructions,
+    or with one more lesson, on its own cases, three runs each."""
+    import cases, engines, run, service
+    if len(args) not in (3, 4) or (len(args) == 4) != (args[2] == "--lesson"):
+        print(__doc__)
+        return 2
+    app, job = pathlib.Path(args[0]).expanduser().resolve(), args[1]
+    files = read_folder(app)
+    config, wrong = load(files)
+    if config is None or job not in config["jobs"]:
+        print(f"{app.name}: NOT USABLE: {wrong[0]}" if config is None else f"nyx: {config['name']} has no job {job!r}")
+        return 1
+    host = home.host()
+    engine, chosen = run.choose(engines.available(host), job, config, host)
+    if "pull-request" in config["jobs"][job]["makes"]:   # a coding job changes a folder; cases grade what a model answers
+        engine, chosen = None, "a job that makes pull requests is not graded by cases"
+    application = next((one for one in run.applications(home).values() if one.path == app and getattr(one, "config", None) and one.config["name"] == config["name"]), None)
+    instructions, taught, lesson = None, ("", ""), None
+    st = home.state()
+    try:
+        now = run.lessons(st, application, job) if application and job in application.config["jobs"] else []   # a job the main branch doesn't have yet has no lessons
+        local = (host or {}).get("engines", {}).get(chosen, {}).get("runs") == "local"   # a lesson goes to no engine outside this computer, in a comparison as in a run
+        if len(args) == 4:
+            if application is None:
+                print(f"nyx: {app} is not one of this computer's applications, so it has no lessons here")
+                return 4
+            found = [one for one in st.lessons(config["name"]) if one["job"] == job and one["source"].startswith(args[3])]
+            if len(found) != 1:
+                print(f"nyx: no single lesson of {job} begins with {args[3]!r}")
+                return 4
+            lesson = found[0]
+            others = [one for one in now if one != (lesson["verdict"], lesson["text"])]
+            taught = (run.taught(others), run.taught([(lesson["verdict"], lesson["text"]), *others][:run.LESSONS]))
+            if engine and not local:
+                engine, chosen = None, f"engine {chosen!r} runs outside this computer, and a lesson goes to no such engine"
+        else:
+            try:
+                instructions = pathlib.Path(args[2]).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError) as error:
+                print(f"nyx: {args[2]} can't be read: {type(error).__name__}")
+                return 4
+            taught = (run.taught(now),) * 2 if local else ("", "")
+        result = cases.compare(config, files, job, engine, instructions, taught)
+        if result["result"] == "skipped" and engine is None:
+            result["reason"] = chosen if result["reason"] == "no engine is set up" else result["reason"]
+        if lesson:   # kept with the lesson, for whoever decides on it; a comparison that didn't run is said as that
+            st.lesson_tested(lesson["source"], f"{result['result']}: {result['reason']}")
+    finally:
+        st.db.close()
+    print(f"{job:<14} {result['result']:<10} {result['reason']}" + (f", with {chosen}" if engine else ""))
+    return {"better": 0, "not better": 1, "skipped": 3}[result["result"]]
+
+
 def grade(home, args):
     """nyx cases <checkout> [--runs n]: every job's cases, through the engine a cycle would choose."""
     import cases, engines, run
@@ -378,6 +440,8 @@ def grade(home, args):
 def operate(home, name, rest):
     """The commands that look after Nyx itself."""
     import getpass, keys, ops
+    if name == "demo" and not rest:
+        return ops.demo()
     if name == "init" and len(rest) <= 1:
         wrote, wrong = ops.init(home, rest[0] if rest else "")
         for path in wrote:
@@ -463,6 +527,8 @@ def main(args):
 def command(home, name, rest, run, service):
     if name == "check" and len(rest) <= 1:
         return check(rest)
+    if name == "compare" and rest:
+        return compare(home, rest)
     if name == "cases" and rest:
         return grade(home, rest)
     if name == "run":   # ended from outside, Nyx still stops what it started: an engine or a test is not left running on its own
@@ -505,7 +571,7 @@ def command(home, name, rest, run, service):
             made.serve_forever()
         except KeyboardInterrupt:
             return 0
-    if name in ("init", "add", "backup", "recover", "update", "key"):
+    if name in ("demo", "init", "add", "backup", "recover", "update", "key"):
         return operate(home, name, rest)
     if name == "report" and (not rest or len(rest) == 1 and rest[0].isdigit() and int(rest[0]) > 0):
         print("\n".join(service.report_lines(home, int(rest[0]) if rest else 7)))
@@ -535,7 +601,7 @@ def command(home, name, rest, run, service):
     if name == "lessons" and len(rest) <= 1:
         found = service.lessons(home, rest[0] if rest else None)
         for one in found:
-            print(f"{one['source'][:8]}  {one['state']:<9} {one['app']} · {one['job']} · {one['verdict']}: {one['text']}")
+            print(f"{one['source'][:8]}  {one['state']:<9} {one['app']} · {one['job']} · {one['verdict']}: {one['text']}\n          on its cases: {one['tested'] or 'not tested'}")
         if not found:
             print("no lessons: a verdict with a reason makes one (nyx judge <id> right|wrong <why>)")
         return 0

@@ -529,7 +529,7 @@ def lesson(home, id, word, who):
             status = "told" if word == "tell" else "retired"
             st.lesson_decided(one["source"], status, who)
             run.record(home, app=one["app"], job=one["job"], stage="lesson", item=one["source"], result=status, by=who)
-            return answer(status, f"{one['job']} of {one['app']}: {one['verdict']}: {one['text']}")
+            return answer(status, f"{one['job']} of {one['app']}: {one['verdict']}: {one['text']}. On its cases: {one['tested'] or 'not tested'}")
         finally:
             st.db.close()
 
@@ -551,7 +551,9 @@ def tally(items, verdicts):
 def said(counts, job=""):
     """One job's record in words; nothing that wasn't judged is called right."""
     parts = [f"{counts[name]} {word}" for name, word in (("right", "right"), ("wrong", "wrong"), ("refused", "refused by the guard"), ("unjudged", "not judged")) if counts.get(name)]
-    return (f"{job}: " if job else "") + (", ".join(parts) or "nothing judged yet")
+    judged = counts.get("right", 0) + counts.get("wrong", 0)
+    few = f"; fewer than {run.JUDGED} judged, too few to say how it does" if 0 < judged < run.JUDGED else ""
+    return (f"{job}: " if job else "") + (", ".join(parts) or "nothing judged yet") + few
 
 
 def records(home):

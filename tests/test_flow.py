@@ -134,6 +134,19 @@ class Flow(Fixture):
         self.assertIn("the owner hasn't let this application's tests run", self.happened({"plain": analyst})["finder"]); self.assertFalse((self.app / "ran-anyway").exists())
         self.assertIn("may hold only tests", " ".join(nyx.host_problems({"owner": "o", "applications": {"example": {"tests": "open", "anything": True}}})))
 
+    def test_a_test_that_fails_by_its_own_mistake_is_no_proof_where_the_application_says_how_to_tell(self):
+        self.settings('on_commit = ["test -f fixed.txt", "echo all good"]', """on_commit = ["sh -c '! grep -rs BROKEN tests'"]""")
+        self.settings('[jobs.fix]', '[jobs.prove]\nenabled = true\npurpose = "show what is broken"\nreads = ["code"]\nmakes = ["pull-request"]\nproof = true\nunproven = ["OWN ERROR"]\nmode = "draft"\nschedule = "on_commit"\n[jobs.fix]')
+        for name in ("jobs/prove.md", "cases/prove.toml"): (self.app / ".nyx" / name).write_text("")
+        (self.app / "tests").mkdir(); (self.app / "tests/test_old.txt").write_text("fine\n"); self.commit("a test that passes")
+        asked = []
+        def engine(app, job, brief, inputs, folder):
+            if job == "prove": asked.append(brief); (pathlib.Path(folder) / "tests/test_new.txt").write_text("BROKEN by its OWN ERROR\n" if len(asked) == 1 else "BROKEN, and rightly\n")
+            return "wrote it"
+        self.happened({"plain": analyst, "coder": engine})
+        self.assertEqual(len(asked), 2); self.assertIn("'OWN ERROR'", asked[1]); self.assertIn("failed by its own mistake", asked[1])   # handed back once, with the reason
+        (item,) = [one for one in self.state_items() if one["job"] == "prove"]; self.assertIn("rightly", item["content"]["failure"])
+        self.assertIn("needs proof = true", " ".join(nyx.load(nyx.read_folder(self.app) | {"app.toml": (self.app / ".nyx/app.toml").read_text().replace("proof = true\n", "").encode()})[1]))
     def test_a_failure_becomes_an_item_and_a_coding_engine_proposes_the_fix_on_its_own_branch(self):
         seen = []
         def engine(app, job, brief, inputs, folder): seen.append((inputs, sorted(p.name for p in pathlib.Path(folder).iterdir()))); return coder(app, job, brief, inputs, folder)
@@ -159,6 +172,33 @@ class Flow(Fixture):
         self.assertTrue(run.broken(each("failed", "passed"), each("passed", "failed")))                       # as many fail as before, and still one that passed is broken
         self.assertTrue(run.broken(each("didn't finish", "passed"), each("didn't finish", "didn't finish")))
         self.assertFalse(run.broken(each("failed", "passed"), each("failed", "passed"))); self.assertFalse(run.broken(each("failed", "passed"), each("passed", "passed")))
+    def test_a_change_nyx_could_not_take_is_handed_back_once_with_the_reason(self):
+        self.settings('"echo all good"', '"test ! -f broken.txt"')
+        asked, given = [], []
+        def learns(app, job, brief, inputs, folder):
+            asked.append(brief); given.append(inputs)
+            if len(asked) == 1: (pathlib.Path(folder) / "broken.txt").write_text("x"); return "all fixed"
+            self.assertTrue((pathlib.Path(folder) / "broken.txt").exists())                                     # its first change is still there to put right
+            (pathlib.Path(folder) / "broken.txt").unlink(); (pathlib.Path(folder) / "fixed.txt").write_text("fixed\n"); return "put right"
+        self.assertEqual(self.happened({"plain": analyst, "coder": learns})["fix"], "held")
+        self.assertEqual(len(asked), 2); self.assertNotIn("was not taken", asked[0])
+        self.assertIn("It was not taken: it breaks tests that pass without it", asked[1]); self.assertNotIn("result: failed", asked[1])   # told why in Nyx's own words
+        self.assertEqual(len(given[0]), 1); self.assertEqual(given[1][1]["id"], "tests"); self.assertIn("result: failed", given[1][1]["text"])   # and what the tests said comes as data, like the rest
+        (pr,) = service.inbox(self.home); self.assertEqual(pr["content"]["paths"], ["fixed.txt"])
+        results = [line.get("result") for line in service.log(self.home, limit=None) if line.get("job") == "fix" and line.get("stage") == "decide"]
+        self.assertIn("tried again", results); self.assertNotIn("breaks tests", results)
+        st = self.home.state(); self.assertEqual(st.starts_since("example", "coding", 0), 2); st.db.close()   # each time it was asked counts against the day
+    def test_a_coding_engine_is_asked_twice_at_most_and_never_past_the_days_limit(self):
+        self.settings('"echo all good"', '"test ! -f broken.txt"')
+        asked = []
+        def breaks(app, job, brief, inputs, folder): asked.append(brief); (pathlib.Path(folder) / "broken.txt").write_text("x" * len(asked)); return "all fixed"
+        self.assertEqual(self.happened({"plain": analyst, "coder": breaks})["fix"], "made nothing"); self.assertEqual(len(asked), 2)
+    def test_a_second_try_is_never_made_past_the_days_limit(self):
+        self.settings('"echo all good"', '"test ! -f broken.txt"'); self.settings("[jobs.finder]", "[limits]\ncoding_tasks_a_day = 1\n[jobs.finder]")
+        asked = []
+        def breaks(app, job, brief, inputs, folder): asked.append(brief); (pathlib.Path(folder) / "broken.txt").write_text("x"); return "all fixed"
+        self.assertEqual(self.happened({"plain": analyst, "coder": breaks})["fix"], "made nothing"); self.assertEqual(len(asked), 1)
+        self.assertIn("breaks tests", [line.get("result") for line in service.log(self.home, limit=None)])
     def flow(self, engine): return self.happened({"plain": analyst, "coder": engine})
     def test_a_change_to_a_guarded_path_is_refused_whatever_the_engine_says(self):
         def rogue(app, job, brief, inputs, folder):
@@ -250,6 +290,7 @@ class Flow(Fixture):
         files = lambda text: {"app.toml": text.encode(), **{f"{kind}/{job}.{ext}": b"x" if ext == "md" else b"" for job in ("notes", "post", "finder", "fix", "Fix") for kind, ext in (("jobs", "md"), ("cases", "toml"))}}
         self.assertIn("lowercase", " ".join(nyx.load(files(APP.replace("[jobs.fix]", "[jobs.Fix]")))[1]))
         self.assertIn("needs build.ready_url", " ".join(nyx.load(files(APP.replace("prepare = []", 'prepare = []\nserve = "run"')))[1]))
+        self.assertIn("more than the 6000", " ".join(nyx.load(files(APP) | {"jobs/notes.md": b"x" * 6001})[1])); self.assertEqual(nyx.load(files(APP) | {"jobs/notes.md": b"x" * 6000})[1], [])
     def test_a_long_task_still_reaches_a_coding_engine(self):
         import engines
         engine = engines.coding({"command": ["python3", "-c", "import sys; print(len(sys.argv[1]))", "{task}"]})
