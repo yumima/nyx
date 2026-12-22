@@ -81,7 +81,7 @@ OPTIONAL = {
     "build": {"serve": str, "ready_url": str},
     "data": {"code_may_leave": bool, "business_data_may_leave": bool},   # absent means no: nothing leaves this computer
     "engines": {"model": list, "coding": list},                           # narrows the owner's choice, never widens it
-    "code_host": {"connector": str, "secret": str, "web": str, "api": str},   # where a proposed pull request is opened; absent, it stays a local branch
+    "code_host": {"connector": str, "secret": str},   # where a proposed pull request is opened; absent, it stays a local branch
 }
 TABLES = {   # sections that hold one table per name
     "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str}),
@@ -285,9 +285,13 @@ def host_problems(host):
     # proposals = "open": Nyx pushes its own branches for it and opens their pull requests and issues at its code host.
     # review_rule = "waived": the owner accepts that its main branch has no rule requiring a review; Nyx still pushes only its own branches.
     grants = host.get("applications", {})
-    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule"} or any(value != ("waived" if name == "review_rule" else "open") for name, value in grant.items())
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "web", "api"}
+                                         or any(value != ("waived" if name == "review_rule" else "open") for name, value in grant.items() if name not in ("web", "api"))
                                          for grant in grants.values()):
-        return ['an [applications.<name>] table may hold only tests = "open", proposals = "open" and review_rule = "waived"']
+        return ['an [applications.<name>] table may hold only tests = "open", proposals = "open", review_rule = "waived", and web and api, the addresses of its code host']
+    import codehost   # here, not at the top: it reads this module's settings
+    if any(codehost.addresses_problems(grant) for grant in grants.values()):
+        return [f"applications.{name}.{problem}" for name, grant in grants.items() for problem in codehost.addresses_problems(grant)]
     # The owner's account. Their yes counts for an application only when its authority.people lists this account.
     found = [] if isinstance(host.get("owner"), str) and host["owner"] else ["owner must name the owner's account"]
     for name, engine in host.get("engines", {}).items():

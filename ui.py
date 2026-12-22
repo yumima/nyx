@@ -126,7 +126,9 @@ def drawn(one, token):
             wide = WIDE if slot.startswith("lane/") or nodes[slot]["kind"] == "job" else PILL
             place[slot] = (left + (WIDE - PILL if slot in nodes and nodes[slot]["kind"] == "reading" else 0), y, wide, tall(slot))
             y += tall(slot) + DOWN
-    width = len(across) * (WIDE + ACROSS) - ACROSS + 2 * EDGE
+    first = across[0]   # a picture with nothing to read starts at its jobs
+    place = {slot: (x - first * (WIDE + ACROSS), y, w, h) for slot, (x, y, w, h) in place.items()}
+    width = (across[-1] - first + 1) * (WIDE + ACROSS) - ACROSS + 2 * EDGE
     def line(chain):
         x, y, w, h = place[chain[0]]
         at = (x + w, y + h / 2)
