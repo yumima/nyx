@@ -1,6 +1,6 @@
 # Nyx: design
 
-> One job runs end to end, with a plain function in an engine's place and files on this computer as its sources and outputs. No model, no sealing, no keys and no code host yet. [ROADMAP.md](ROADMAP.md) has the order, [RESEARCH.md](RESEARCH.md) the evidence and what is borrowed from whom.
+> What runs is listed in [ROADMAP.md](ROADMAP.md), with what waits and what is not built. [RESEARCH.md](RESEARCH.md) has the evidence and what is borrowed from whom.
 
 ## 1. Goal
 
@@ -181,6 +181,7 @@ An engine is whatever does the model work for a stage. The owner chooses engines
 
 **What may leave the computer** is the application's choice, in `.nyx/`: its code, and separately its business data, which is everything a source brings. The default for both is no. The guard enforces it before an engine is started:
 
+- A model engine is anything that answers the chat completions request: `host.toml` gives its address and its model. One that says it runs here must have an address on this computer.
 - The owner lists each engine in `host.toml` with where it runs. An engine that isn't listed can't be used, and one that doesn't say where it runs counts as outside.
 - Where an engine runs means where its model runs. A coding agent on this computer that sends the code to a paid model runs outside.
 - A local engine may read anything.
@@ -534,12 +535,12 @@ From its first day a job in shadow writes a daily report of what it would have d
 
 | | How | Rule |
 |---|---|---|
-| **Install** | `nyx init` writes `~/.config/nyx/`, asks for the owner's account and the engines, and installs a user service with its timers | nothing runs until `nyx check` passes for at least one application |
-| **Add an application** | `nyx add <checkout>`, then `nyx key set <application> <name>` for each key its `.nyx/` names | a key's value is typed into the terminal, never passed as an argument, and never shown again |
-| **Rotate or revoke a key** | `nyx key set` again, or `nyx key drop` | jobs that need a missing key are skipped and reported as skipped |
-| **Update** | `nyx update` fetches a tagged version, runs the test suite, and switches only if it passes | the state file carries its format's number, and a newer Nyx converts it once, after copying it |
-| **Back up** | nightly, the state, the ledger, the inbox and the lessons are copied to a place the owner names | keys are not copied. They are bound to this computer, and after a loss the owner enters them again |
-| **Restore** | `nyx restore <copy>` checks the ledger's chain against the last hash the outside watcher holds | a copy that doesn't match is refused |
+| **Install** | `nyx init <account>` writes `~/.config/nyx/` with the owner's account and a user service; the owner names the engines in `host.toml` | nothing an owner already wrote is changed, and nothing runs until `nyx add` accepts an application |
+| **Add an application** | `nyx add <checkout>`, then `nyx key set <application> <name>` for each key its `.nyx/` names | an unusable `.nyx/` is not added. A key's value is typed into the terminal, never passed as an argument, and never shown again |
+| **Rotate or revoke a key** | `nyx key set` again, or `nyx key drop` | what needs a missing key is held or skipped, and reported so |
+| **Update** | `nyx update` fetches the newest tagged version, runs that version's own tests, and switches only if they pass | a copy with changes of its own is never updated |
+| **Back up** | `nyx backup <file>` copies the state, the ledger and this computer's settings, and prints the ledger's last hash to keep somewhere else | keys are not copied. They are bound to this computer, and after a loss the owner enters them again |
+| **Bring a copy back** | `nyx recover <file> <hash>` checks the copy's ledger chain and that it still holds the hash kept elsewhere | only onto a computer with no record, and a copy that doesn't match is refused with nothing written |
 | **Ledger size** | a new file each month, whose first line carries the last hash of the month before | old months are never rewritten |
 
 **One computer, one model.** Engine calls wait in one line. Short work, such as sorting feedback, goes before long work, such as a coding task, and a coding task never holds the line for more than its 45 minutes.

@@ -79,8 +79,10 @@ python3 nyx.py check ~/code/my-app             # validate one application's plug
 python3 nyx.py check                           # validate every path listed in ~/.config/nyx/apps
 python3 nyx.py run --once                      # one cycle: every enabled job of every application
 python3 nyx.py inbox                           # what waits for a person; then show, approve, reject <id>
-python3 nyx.py status                          # stop, ledger, applications; also stop, resume, log
-python3 evals/triage.py examples/template      # evaluate feedback classification with a local model (requires hearth)
+python3 nyx.py status                          # stop, ledger, applications; also stop, resume, log, report
+python3 nyx.py ui                              # the admin page, on this computer only
+python3 nyx.py                                 # the terminal session; python3 nyx.py help lists every command
+python3 nyx.py cases examples/template         # grade every job on its cases, with an engine named in host.toml
 ```
 
 ## License

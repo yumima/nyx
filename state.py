@@ -29,6 +29,8 @@ create table if not exists approvals (id text, content text, who text, at real n
 create table if not exists items (id text primary key, app text not null, job text not null, kind text not null, content text not null,
     marks text not null, status text not null, reason text not null, ref text, made real not null, changed real not null);
 create table if not exists seen (app text, job text, input text, at real not null, primary key (app, job, input));
+create table if not exists ran (app text, job text, at real not null, ok integer not null, primary key (app, job));
+create table if not exists said (about text primary key, what text not null);
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 """
 
@@ -150,6 +152,41 @@ class State:
 
     def set_item(self, id, status, reason, ref=None):
         self.db.execute("update items set status = ?, reason = ?, ref = coalesce(?, ref), changed = ? where id = ?", (status, reason, ref, time.time(), id))
+
+    def result(self, id):
+        """What a finished action returned, or None."""
+        row = self.db.execute("select result from actions where id = ? and status = 'done'", (id,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def edit_item(self, id, content):
+        """Change what a waiting item says. An earlier yes was for other content, so it no longer counts."""
+        self.db.execute("update items set content = ?, changed = ? where id = ?", (json.dumps(content, sort_keys=True), time.time(), id))
+
+    def forget_items(self, before, open_states):
+        """Empty the content of closed items made from strangers' text or private data and last changed before a time. Returns how many."""
+        marks = ",".join("?" * len(open_states))
+        return self.db.execute(f"update items set content = '{{\"forgotten\": true}}' where marks != '' and changed < ? and status not in ({marks}) "
+                               "and content != '{\"forgotten\": true}'", (before, *open_states)).rowcount
+
+    def last_ran(self, app, job):
+        """When a job was last tried and whether that went through: (time or None, ok)."""
+        row = self.db.execute("select at, ok from ran where app = ? and job = ?", (app, job)).fetchone()
+        return (row[0], bool(row[1])) if row else (None, True)
+
+    def ran(self, app, job, at, ok=True):
+        self.db.execute("insert or replace into ran values (?, ?, ?, ?)", (app, job, at, int(ok)))
+
+    def news(self, about, what, unsaid=None):
+        """Is this different from what was last said about the same thing? A running Nyx records a standing condition once, not each minute."""
+        row = self.db.execute("select what from said where about = ?", (about,)).fetchone()
+        self.db.execute("insert or replace into said values (?, ?)", (about, what))
+        return (row[0] if row else unsaid) != what   # `unsaid` is what goes without saying before anything was said
+
+    def last_seen(self, app, job, start):
+        """The newest input a job was given whose id begins like this, or None."""
+        row = self.db.execute("select input from seen where app = ? and job = ? and input like ? escape '!' order by at desc, rowid desc limit 1",
+                              (app, job, start.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%")).fetchone()
+        return row[0] if row else None
 
     def unseen(self, app, job, inputs):
         """Of these input ids, the ones this job was not yet given."""

@@ -1,0 +1,253 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""The schedule, the owner's other commands, the session, and looking after Nyx itself."""
+import contextlib, datetime, io, json, os, pathlib, subprocess, sys, tarfile, tempfile, time, unittest
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+import ledger, nyx, ops, run, service, session, state
+import test_path
+from test_path import APP, ENGINES
+
+Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})
+at = lambda *when: datetime.datetime(*when).timestamp()
+
+
+class Schedule(Fixture):
+    def test_when_a_job_is_due(self):
+        monday_noon = at(2026, 6, 1, 12)
+        self.assertTrue(run.due("weekly", None, monday_noon))
+        self.assertFalse(run.due("hourly", monday_noon - 3599, monday_noon)); self.assertTrue(run.due("hourly", monday_noon - 3600, monday_noon))
+        self.assertFalse(run.due("every_5_minutes", monday_noon - 60, monday_noon))
+        self.assertFalse(run.due("nightly", at(2026, 6, 1, 3), monday_noon)); self.assertTrue(run.due("nightly", at(2026, 5, 31, 3), monday_noon))
+        self.assertFalse(run.due("nightly", at(2026, 5, 31, 3), at(2026, 6, 1, 1)))       # before the night's hour
+        self.assertFalse(run.due("weekly", at(2026, 6, 1, 3), at(2026, 6, 7, 23))); self.assertTrue(run.due("weekly", at(2026, 6, 1, 3), at(2026, 6, 8, 2)))
+        self.assertTrue(run.due("on_new", monday_noon, monday_noon))
+    def test_a_job_that_missed_many_runs_is_caught_up_once(self):
+        calls = []
+        engines = {"plain": lambda app, job, *a: calls.append(job) or []}
+        start = at(2026, 6, 1, 12)
+        run.cycle(self.home, engines, now=start, due_only=True); self.assertEqual(sorted(calls), ["notes", "post"])
+        self.assertEqual(run.cycle(self.home, engines, now=start + 60, due_only=True), [])                # not due: not even looked at
+        (self.app / "note.txt").write_text("new"); self.commit("new")
+        for minutes in (0, 1, 2):                                                                          # ten nights later: once, not ten times
+            run.cycle(self.home, engines, now=start + 10 * 86400 + minutes * 60, due_only=True)
+        self.assertEqual(calls.count("notes"), 2)
+    def test_a_job_that_failed_waits_for_its_next_time(self):
+        calls = []
+        def failing(app, job, *a): calls.append(job); raise TimeoutError
+        start = at(2026, 6, 1, 12)
+        for minutes in range(3): run.cycle(self.home, {"plain": failing}, now=start + minutes * 60, due_only=True)
+        self.assertEqual(sorted(calls), ["notes", "post"])
+        run.cycle(self.home, {"plain": failing}, now=start + 86400, due_only=True); self.assertEqual(calls.count("notes"), 2)
+        self.assertFalse(run.due("on_new", start, start + 60, ok=False)); self.assertTrue(run.due("on_new", start, start + run.AGAIN, ok=False))
+    def test_a_standing_condition_is_recorded_once_not_each_minute(self):
+        lines = lambda **want: [line for line in service.log(self.home, limit=None) if all(line.get(key) == value for key, value in want.items())]
+        item = self.waiting()
+        service.stop(self.home, "the-owner"); self.yes(item)
+        for _ in range(3): run.cycle(self.home, ENGINES)
+        self.assertEqual(len(lines(stage="load", result="skipped")), 1); self.assertEqual(len(lines(stage="guard", result="held")), 1)
+        service.resume(self.home, "the-owner")
+        for _ in range(3): run.cycle(self.home)
+        self.assertEqual(len(lines(stage="load", result="running")), 1); self.assertEqual(len(lines(stage="decide", result="skipped")), 2)   # once for each job
+        service.stop(self.home, "the-owner"); run.cycle(self.home)
+        self.assertEqual(len(lines(stage="load", result="skipped")), 2)                                                                  # it changed, so it is said again
+    def test_an_item_held_for_the_same_reason_is_recorded_once(self):
+        for n in range(3):
+            last = self.waiting(); self.yes(last)
+            (self.app / "note.txt").write_text(str(n)); self.commit(f"change {n}")
+        for _ in range(3): run.cycle(self.home)
+        held = [line for line in service.timeline(self.home, last["id"]) if line.get("result") == "held"]
+        self.assertEqual(len(held), 1); self.assertEqual(service.item(self.home, last["id"])["status"], "held")                                                                  # it changed, so it is said again
+    def test_a_job_that_reads_code_is_shown_what_changed(self):
+        given = []
+        engines = {"plain": lambda app, job, brief, inputs: given.append(inputs[0]["text"]) if job == "notes" else None}
+        (self.app / "README.md").write_text("what the application is\n"); self.git("add", "-A"); self.git("commit", "-q", "--amend", "-m", "first"); self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        run.cycle(self.home, engines)
+        self.assertIn("+what the application is", given[0]); self.assertNotIn("purpose", given[0])   # a first commit is shown too, without its .nyx
+        (self.app / "CHANGELOG.md").write_text("Export to CSV now works on phones\n"); (self.app / ".nyx/jobs/notes.md").write_text("new instructions\n"); self.commit("export on phones")
+        (self.app / "more.txt").write_text("second change\n"); self.commit("another")
+        run.cycle(self.home, engines)
+        self.assertIn("first", given[0]); self.assertEqual(len(given), 2)
+        for text in ("export on phones", "another", "+Export to CSV now works on phones", "+second change"): self.assertIn(text, given[1])
+        self.assertNotIn("new instructions", given[1])
+    def test_an_engine_is_handed_a_few_inputs_at_a_time_and_what_is_done_stays_done(self):
+        feedback = APP + '[sources.feedback]\nconnector = "folder"\nlocation = "feedback"\n[jobs.sort]\nenabled = true\npurpose = "sort"\nreads = ["feedback"]\nmakes = ["item"]\nmode = "draft"\nschedule = "on_new"\n'
+        (self.app / ".nyx/app.toml").write_text(feedback); (self.app / ".nyx/jobs/sort.md").write_text("x"); (self.app / ".nyx/cases/sort.toml").write_text(""); self.commit("feedback")
+        folder = self.home.files("example") / "feedback"; folder.mkdir(parents=True)
+        for n in range(25): (folder / f"{n:02}.txt").write_text(f"report {n}")
+        sizes = []
+        def engine(app, job, brief, inputs):
+            if job != "sort": return []
+            sizes.append(len(inputs))
+            if len(sizes) == 2: raise TimeoutError
+            return [{"kind": "item", "content": {"summary": one["text"]}} for one in inputs]
+        run.cycle(self.home, {"plain": engine}); self.assertEqual(sizes, [10, 10])
+        run.cycle(self.home, {"plain": engine}); self.assertEqual(sizes, [10, 10, 10, 5])
+        self.assertEqual(service.status(self.home)["items"]["done"], 25)
+    def test_a_customers_words_are_emptied_after_ninety_days_and_what_waits_is_kept(self):
+        feedback = APP + '[sources.feedback]\nconnector = "folder"\nlocation = "feedback"\n[jobs.sort]\nenabled = true\npurpose = "sort"\nreads = ["feedback"]\nmakes = ["item", "outbox"]\nmode = "approve"\nschedule = "on_new"\n'
+        (self.app / ".nyx/app.toml").write_text(feedback); (self.app / ".nyx/jobs/sort.md").write_text("x"); (self.app / ".nyx/cases/sort.toml").write_text(""); self.commit("feedback")
+        folder = self.home.files("example") / "feedback"; folder.mkdir(parents=True); (folder / "1.txt").write_text("my name is Sam")
+        made = lambda app, job, *a: [{"kind": "item", "content": {"summary": "Sam wrote"}}, {"kind": "outbox", "content": {"text": "to Sam"}}] if job == "sort" else []
+        run.cycle(self.home, {"plain": made})
+        run.cycle(self.home, {}, now=time.time() + 89 * 86400)
+        self.assertIn("Sam", json.dumps(service.item(self.home, state.action_id("example", "sort", "item", {"summary": "Sam wrote"}))["content"]))
+        run.cycle(self.home, {}, now=time.time() + 91 * 86400)
+        st = self.home.state(); kept = {item["status"]: item["content"] for item in st.items()}; steps = st.db.execute("select count(*) from steps").fetchone()[0]; st.db.close()
+        self.assertEqual(kept, {"done": {"forgotten": True}, "waiting": {"text": "to Sam"}}); self.assertEqual(steps, 0)
+
+
+class Commands(Fixture):
+    def test_an_edit_voids_the_yes_given_before(self):
+        item = self.waiting()
+        service.stop(self.home, "the-owner"); self.assertEqual(self.yes(item)["result"], "held"); service.resume(self.home, "the-owner")
+        st = self.home.state(); st.set_item(item["id"], "waiting", ""); st.db.close()
+        self.assertEqual(service.edit(self.home, item["id"], {"text": "better words"}, "the-owner")["result"], "waiting")
+        run.cycle(self.home, ENGINES); self.assertEqual(self.sent(), [])                # the old yes doesn't carry the new content
+        self.assertEqual(self.yes(item)["result"], "refused")                           # nor does the old fingerprint
+        self.assertEqual(self.yes(service.item(self.home, item["id"]))["result"], "done")
+        self.assertEqual(self.sent()[0]["content"]["text"], "better words")
+    def test_only_named_people_edit_and_only_what_waits(self):
+        item = self.waiting()
+        self.assertEqual(service.edit(self.home, item["id"], {"text": "x"}, "a-stranger")["result"], "refused")
+        self.assertEqual(service.edit(self.home, item["id"], "words", "the-owner")["result"], "refused")
+        self.yes(item); self.assertEqual(service.edit(self.home, item["id"], {"text": "x"}, "the-owner")["result"], "refused")
+    def test_an_effect_is_taken_back_once_and_only_by_named_people(self):
+        item = self.waiting(); self.yes(item)
+        self.assertEqual(service.undo(self.home, item["id"], "a-stranger")["result"], "refused"); self.assertEqual(len(self.sent()), 1)
+        self.assertEqual(service.undo(self.home, item["id"], "the-owner")["result"], "undone"); self.assertEqual(self.sent(), [])
+        self.assertEqual(service.undo(self.home, item["id"], "the-owner")["result"], "refused")
+        self.assertEqual(service.item(self.home, item["id"])["status"], "undone"); self.assertEqual(ledger.verify(self.home.ledger), [])
+    def test_a_demotion_tightens_at_once_and_only_restore_lifts_it(self):
+        item = self.waiting()
+        self.assertEqual(service.demote(self.home, "example", "post", "shadow", "it posted something wrong", "the-owner")["result"], "demoted")
+        self.assertEqual(self.yes(item)["result"], "draft"); self.assertEqual(self.sent(), [])   # shadow: it only shows what it would do
+        service.demote(self.home, "example", "post", "approve", "", "the-owner")           # a looser mode changes nothing
+        st = self.home.state(); self.assertEqual(st.demoted("example"), {"post": "shadow"}); st.db.close()
+        self.assertEqual(service.demote(self.home, "example", "nothing", "shadow", "", "the-owner")["result"], "refused")
+        self.assertEqual(service.demote(self.home, "example", "post", "auto", "", "the-owner")["result"], "refused")
+        service.restore(self.home, "example", "post", "the-owner")
+        st = self.home.state(); self.assertEqual(st.demoted("example"), {}); st.db.close()
+    def test_restore_is_for_named_people_and_real_jobs(self):
+        service.demote(self.home, "example", "post", "shadow", "", "the-owner")
+        for who, job in (("a-stranger", "post"), ("", "post"), (None, "post"), ("the-owner", "nothing")):
+            self.assertEqual(service.restore(self.home, "example", job, who)["result"], "refused")
+        self.assertEqual(service.restore(self.home, "nothing", "post", "the-owner")["result"], "refused")
+        st = self.home.state(); self.assertEqual(st.demoted("example"), {"post": "shadow"}); st.db.close()
+    @unittest.skipUnless(test_path.seal.available() and test_path.keys_work(), "needs bubblewrap and systemd-creds")
+    def test_an_undo_that_couldnt_start_leaves_the_effect_as_it_is(self):
+        test_path.Path.own_connector(self, 'import json, sys\nask = json.load(sys.stdin)\nprint(json.dumps({"done": True, "ref": "post/1", "undo": {"n": 1}}))')
+        test_path.keys.put(self.home, "example", "post_key", "v")
+        item = self.waiting(); self.assertEqual(self.yes(item)["result"], "done")
+        test_path.keys.drop(self.home, "example", "post_key")
+        self.assertEqual(service.undo(self.home, item["id"], "the-owner")["result"], "held"); self.assertEqual(service.item(self.home, item["id"])["status"], "done")
+        test_path.keys.put(self.home, "example", "post_key", "v")
+        self.assertEqual(service.undo(self.home, item["id"], "the-owner")["result"], "undone")
+    def test_a_location_that_is_not_an_address_holds_the_effect(self):
+        test_path.Path.own_connector(self, "", secret=False)
+        (self.app / ".nyx/app.toml").write_text((self.app / ".nyx/app.toml").read_text().replace('location = "outbox.jsonl"', 'location = "https://api.example.com:port/v1"')); self.commit("odd")
+        answer = self.yes(self.waiting())
+        self.assertEqual(answer["result"], "held"); self.assertIn("not an address", answer["reason"])
+    def test_the_report_counts_what_happened_and_never_calls_skipped_done(self):
+        self.yes(self.waiting()); run.cycle(self.home)
+        text = "\n".join(service.report_lines(self.home))
+        self.assertIn("Ledger: verified", text); self.assertIn("example · post: 1 act done", text); self.assertIn("decide skipped", text)
+        self.assertIn("Nothing was recorded", "\n".join(service.report_lines(run.Home(self.root / "c2", self.root / "d2"))))
+    def test_the_session_shows_content_before_a_yes_and_takes_one_item_at_a_time(self):
+        item = self.waiting()
+        def play(*lines):
+            lines, said = list(lines), []
+            def ask(prompt):
+                said.append(prompt)
+                if not lines: raise EOFError
+                return lines.pop(0)
+            session.run(self.home, ask, said.append)
+            return "\n".join(said)
+        self.assertIn("1 waiting", play())
+        with state.lock(self.home.data): self.assertIn("held: a cycle is running", play("a 1", "y"))
+        self.assertEqual(self.sent(), []); self.assertIn("no item that was carried out", play("u 12345678"))
+        self.assertIn("No item has that number", play("a 7")); self.assertIn("a <number>", play("a all")); self.assertEqual(self.sent(), [])
+        said = play("a 1", "n"); self.assertIn("Not approved", said); self.assertEqual(self.sent(), [])
+        said = play("a 1", "y")
+        self.assertLess(said.index(item["content"]["text"]), said.index("Approve this exact content?")); self.assertIn("done: carried out", said)
+        self.assertEqual(len(self.sent()), 1); self.assertIn("Nothing waits for you", play(""))
+    def test_the_new_plain_commands(self):
+        def command(*args, typed=""):
+            out, stdin = io.StringIO(), sys.stdin
+            sys.stdin = io.StringIO(typed)
+            try:
+                with contextlib.redirect_stdout(out): code = nyx.main(list(args))
+            finally: sys.stdin = stdin
+            return code, out.getvalue()
+        item = self.waiting()
+        os.environ["NYX_CONFIG"], os.environ["NYX_DATA"] = str(self.home.config), str(self.home.data)
+        try:
+            self.assertEqual(command("edit", item["id"][:8], "text", "new words")[0], 3)
+            changed = service.item(self.home, item["id"]); self.assertEqual(changed["content"]["text"], "new words")
+            self.assertEqual(command("approve", item["id"][:8], "--content", changed["fingerprint"])[0], 0)
+            self.assertEqual(command("undo", item["id"][:8])[0], 0); self.assertEqual(self.sent(), [])
+            self.assertEqual(command("demote", "example", "post", "draft", "too", "eager")[0], 0); self.assertEqual(command("restore", "example", "post")[0], 0)
+            self.assertIn("undo undone", command("report")[1]); self.assertEqual(command("report", "0")[0], 2)
+            self.assertEqual(command("key", "set", "example", "../x", typed="v\n")[0], 4); self.assertEqual(command("key", "set", "example", "social", typed="\n")[0], 4)
+            sleep = time.sleep; time.sleep = lambda seconds: (_ for _ in ()).throw(StopIteration)
+            try:
+                with state.lock(self.home.data), self.assertRaises(StopIteration): command("run")     # the loop outlives a busy lock; only the test ends it
+            finally: time.sleep = sleep
+            self.assertEqual(command("init")[0], 0); self.assertEqual(command("add", str(self.root / "nothing"))[0], 1)
+        finally:
+            del os.environ["NYX_CONFIG"], os.environ["NYX_DATA"]
+
+
+class Upkeep(Fixture):
+    def test_init_writes_settings_once_and_never_over_the_owners(self):
+        home = run.Home(self.root / "new/config", self.root / "new/data")
+        self.assertEqual(ops.init(home, "")[1], ["name the owner's account: nyx init <account>"]); self.assertFalse((home.config / "host.toml").exists())
+        wrote, wrong = ops.init(home, "the-owner")
+        self.assertEqual((len(wrote), wrong), (3, [])); self.assertEqual(home.host(), {"owner": "the-owner"}); self.assertEqual(home.config.stat().st_mode & 0o077, 0)
+        self.assertIn(" run\n", (home.config / "nyx.service").read_text())
+        self.assertEqual(ops.init(home, "someone-else"), ([], [])); self.assertEqual(home.host()["owner"], "the-owner")
+    def test_add_lists_only_a_usable_application_and_only_once(self):
+        home = run.Home(self.root / "new/config", self.root / "new/data")
+        self.assertIsNone(ops.add(home, self.root / "nothing")[0]); self.assertFalse((home.config / "apps").exists())
+        self.git("remote", "add", "origin", "https://example.com/owner/example.git")
+        for _ in range(2): self.assertEqual(ops.add(home, self.app)[0]["name"], "example")
+        self.assertEqual((home.config / "apps").read_text(), f"{self.app}\n")
+    def copy(self):
+        self.yes(self.waiting())
+        return self.root / "copy.tgz", ops.backup(self.home, self.root / "copy.tgz")
+    def test_a_copy_comes_back_onto_an_empty_computer_with_its_ledger_checked(self):
+        copy, head = self.copy()
+        self.assertEqual(copy.stat().st_mode & 0o077, 0)
+        self.assertEqual(sorted(tarfile.open(copy).getnames()), ["config/apps", "config/host.toml", "data/ledger.jsonl", "data/state.db"])   # no keys
+        self.assertIn("already holds a record", ops.recover(self.home, copy, head)[0])
+        new = run.Home(self.root / "new/config", self.root / "new/data")
+        self.assertEqual(ops.recover(new, copy, head), [])
+        self.assertEqual(ledger.verify(new.ledger, [head]), []); self.assertEqual(service.status(new)["items"]["done"], 2)
+    def test_a_copy_whose_ledger_doesnt_match_is_refused_and_nothing_is_written(self):
+        copy, head = self.copy()
+        new = run.Home(self.root / "new/config", self.root / "new/data")
+        self.assertIn("no longer in the ledger", ops.recover(new, copy, "f" * 64)[0])
+        lines = self.home.ledger.read_text().splitlines()
+        for name, text in (("cut", "\n".join(lines[:-1]) + "\n"), ("edited", "\n".join(lines).replace('"by": "the-owner"', '"by": "someone"') + "\n")):
+            self.home.ledger.write_text(text)
+            other = self.root / f"{name}.tgz"; ops.backup(self.home, other)
+            self.assertTrue(ops.recover(new, other, head), name)
+        with tarfile.open(self.root / "odd.tgz", "w:gz") as tar: tar.add(self.app / "CHANGELOG.md" if (self.app / "CHANGELOG.md").exists() else self.home.config / "apps", "../../escape")
+        self.assertIn("never does", ops.recover(new, self.root / "odd.tgz")[0]); self.assertIn("can't be read", ops.recover(new, self.root / "none.tgz")[0])
+        self.assertFalse(new.data.exists()); self.assertFalse(new.config.exists())
+    def test_an_update_switches_only_to_a_version_whose_own_tests_pass(self):
+        repo = self.root / "nyx-copy"; (repo / "tests").mkdir(parents=True)
+        def git(*args): subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True)
+        def version(tag, body):
+            (repo / "tests/test_x.py").write_text(f"import unittest\nclass T(unittest.TestCase):\n    def test_x(self): {body}\n"); git("add", "-A"); git("commit", "-qm", tag); git("tag", tag)
+        git("init", "-q", "-b", "main"); version("v1", "pass")
+        self.assertEqual(ops.update(repo), ("already at v1", True))
+        version("v2", "self.fail()"); git("checkout", "-q", "--detach", "v1")
+        self.assertEqual(ops.update(repo), ("v2 fails its own tests; nothing was updated", False))
+        self.assertIn("self): pass", (repo / "tests/test_x.py").read_text())
+        git("checkout", "-q", "main"); version("v3", "pass"); git("checkout", "-q", "--detach", "v1")
+        self.assertEqual(ops.update(repo), ("now at v3", True))
+        (repo / "local.txt").write_text("mine")
+        self.assertFalse(ops.update(repo)[1])
+
+
+if __name__ == "__main__":
+    unittest.main()

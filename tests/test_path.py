@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """One job, end to end: a cycle, the guard, the inbox, a person's yes, the effect, the ledger."""
 import contextlib, io, json, os, pathlib, subprocess, sys, tempfile, unittest
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-import connectors, ledger, nyx, run, service, state
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+import hashlib
+import connectors, keys, ledger, nyx, run, seal, service, state
+from test_seal import creds_work as keys_work
 
 APP = '''name = "example"
 repo = "owner/example"
@@ -110,8 +112,8 @@ class Path(unittest.TestCase):
         self.assertEqual(len(self.sent()), 1)
     def test_a_crash_while_acting_leaves_it_unknown_and_it_is_never_repeated(self):
         item, act, find = self.waiting(), connectors.act, connectors.find
-        def crash(base, output, id, content): raise OSError("the disk is full")
-        connectors.act, connectors.find = crash, lambda base, output, id: None   # and looking afterwards can't tell
+        def crash(where, output, id, content): raise OSError("the disk is full")
+        connectors.act, connectors.find = crash, lambda where, output, id: None   # and looking afterwards can't tell
         try:
             self.assertEqual(self.yes(item)["result"], "unknown")
             connectors.act = act
@@ -194,12 +196,40 @@ class Path(unittest.TestCase):
             found = nyx.load({"app.toml": APP.replace('location = "outbox.jsonl"', f'location = "{location}"').encode(), "jobs/notes.md": b"x", "jobs/post.md": b"x", "cases/notes.toml": b"", "cases/post.toml": b""})[1]
             self.assertIn("location must be a plain path", " ".join(found), location)
         (self.root / "elsewhere").mkdir(); self.home.files("example").mkdir(parents=True); (self.home.files("example") / "link").symlink_to(self.root / "elsewhere")
-        with self.assertRaises(ValueError): connectors.act(self.home.files("example"), {"connector": "file", "location": "link/x.jsonl"}, "a1", {})
-    def test_an_output_whose_connector_is_not_built_is_held_not_unknown(self):
-        (self.app / ".nyx/connectors").mkdir(); (self.app / ".nyx/connectors/post.py").write_text("")
-        (self.app / ".nyx/app.toml").write_text(APP.replace('connector = "file"', 'connector = "./connectors/post.py"')); self.commit("own connector")
-        answer = self.yes(self.waiting())
-        self.assertEqual(answer["result"], "held"); self.assertIn("not built", answer["reason"])
+        with self.assertRaises(ValueError): connectors.act(connectors.Where(self.home, "example", {}), {"connector": "file", "location": "link/x.jsonl"}, "a1", {})
+    def own_connector(self, program, secret=True):
+        (self.app / ".nyx/connectors").mkdir(exist_ok=True); (self.app / ".nyx/connectors/post.py").write_text(program)
+        (self.app / ".nyx/app.toml").write_text(APP.replace('connector = "file"', 'connector = "./connectors/post.py"' + ('\nsecret = "post_key"' if secret else ""))
+                                                .replace("[authority]", '[secrets]\npost_key = "the key for posting"\n[authority]'))
+        self.commit("own connector")
+    @unittest.skipUnless(seal.available() and keys_work(), "needs bubblewrap and systemd-creds")
+    def test_an_applications_own_connector_runs_sealed_with_its_one_key(self):
+        self.own_connector('import hashlib, json, os, sys\nask = json.load(sys.stdin)\n'
+                           'print(json.dumps({"done": True, "ref": "post/" + hashlib.sha256(os.environ["NYX_SECRET"].encode()).hexdigest()[:8] + "/" + str(os.path.exists("/home"))}))')
+        item = self.waiting()
+        held = self.yes(item)
+        self.assertEqual(held["result"], "held"); self.assertIn("nyx key set example post_key", held["reason"])   # no key: nothing was started
+        keys.put(self.home, "example", "post_key", "v4lue"); run.cycle(self.home, ENGINES)
+        done = service.item(self.home, item["id"])
+        self.assertEqual((done["status"], done["ref"]), ("done", "post/" + hashlib.sha256(b"v4lue").hexdigest()[:8] + "/False"))
+        self.assertNotIn("v4lue", self.home.ledger.read_text())
+    @unittest.skipUnless(seal.available(), "needs bubblewrap")
+    def test_an_own_connector_that_answers_anything_else_leaves_it_unknown(self):
+        for program in ("print('{\"done\": \"yes\"}')", "raise SystemExit(1)"):   # two: the third would meet the daily limit
+            self.own_connector(program, secret=False)
+            self.assertEqual(self.yes(self.waiting())["result"], "unknown", program)
+            (self.app / "note.txt").write_text(program); self.commit("next")
+    def test_without_a_way_to_seal_an_own_connector_is_held_and_never_run_open(self):
+        self.own_connector("open('/tmp/nyx-ran-open', 'w')", secret=False)
+        which = seal.shutil.which; seal.shutil.which = lambda name: None
+        try: answer = self.yes(self.waiting())
+        finally: seal.shutil.which = which
+        self.assertEqual(answer["result"], "held"); self.assertIn("bubblewrap", answer["reason"])
+    def test_a_connector_nyx_names_but_has_not_built_is_held(self):
+        (self.app / ".nyx/app.toml").write_text(APP + '[sources.tickets]\nconnector = "github-issues"\nlocation = "owner/example"\n'
+                                                '[jobs.sort]\nenabled = true\npurpose = "sort"\nreads = ["tickets"]\nmakes = ["item"]\nmode = "draft"\nschedule = "on_new"\n')
+        (self.app / ".nyx/jobs/sort.md").write_text("x"); (self.app / ".nyx/cases/sort.toml").write_text(""); self.commit("tickets")
+        self.assertIn(("example", "sort", "skipped: connector 'github-issues' is not built"), run.cycle(self.home, ENGINES))
     def test_a_pull_request_is_held_until_a_code_host_can_carry_it(self):
         (self.app / ".nyx/app.toml").write_text(APP.replace('makes = ["item"]', 'makes = ["item", "pull-request"]')); self.commit("prs")
         run.cycle(self.home, {"plain": lambda app, job, *a: [{"kind": "pull-request", "content": {"title": "fix"}}] if job == "notes" else []})
@@ -221,8 +251,8 @@ class Path(unittest.TestCase):
         self.assertEqual(len(service.inbox(self.home)), 1)
     def test_an_effect_that_may_have_happened_counts_against_the_limit(self):
         act, find = connectors.act, connectors.find
-        def crash(base, output, id, content): raise OSError
-        connectors.act, connectors.find = crash, lambda base, output, id: None
+        def crash(where, output, id, content): raise OSError
+        connectors.act, connectors.find = crash, lambda where, output, id: None
         try:
             for n in range(2):
                 self.assertEqual(self.yes(self.waiting())["result"], "unknown")
@@ -247,6 +277,8 @@ class Path(unittest.TestCase):
         self.assertEqual(service.status(self.home)["applications"]["example"]["jobs"], {"notes": "draft", "post": "approve"})
         (self.app / ".nyx/app.toml").write_text(APP.replace('mode = "approve"', 'mode = "shadow"')); self.git("add", "-A"); self.git("commit", "-qm", "tighter")
         self.git("push", "-q", "origin", "HEAD:main"); self.git("update-ref", "refs/remotes/origin/main", "HEAD~1")   # merged there, not yet fetched here
+        self.assertEqual(service.status(self.home)["applications"]["example"]["jobs"]["post"], "approve")   # a query doesn't fetch; a cycle does
+        run.cycle(self.home, ENGINES)
         self.assertEqual(service.status(self.home)["applications"]["example"]["jobs"]["post"], "shadow")
 
     def test_the_plain_commands(self):

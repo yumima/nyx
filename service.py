@@ -8,7 +8,9 @@ never lets its user type that name.
 A command answers {"result": done | waiting | held | refused | unknown, "reason": ...}.
 """
 import json
+import time
 
+import connectors
 import guard
 import ledger
 import nyx
@@ -32,6 +34,13 @@ def rank(item, config):
     return 5 if item["kind"] in nyx.PROPOSALS else 6
 
 
+def title(item):
+    """A few words to list an item by: its text, title or summary, else its first words of any kind."""
+    content = item["content"]
+    return next((content[name] for name in ("text", "title", "summary") if isinstance(content.get(name), str)),
+                next((value for value in content.values() if isinstance(value, str)), ""))
+
+
 def shown(item):
     """An item as the interfaces show it, with the fingerprint a yes must carry."""
     return {**item, "fingerprint": state.digest(item["content"])}
@@ -41,12 +50,12 @@ def shown(item):
 
 def status(home):
     st, apps = home.state(), run.applications(home)
-    counts = {name: len(st.items(name)) for name in (run.WAITING, run.HELD, run.DRAFT, run.DONE, run.REFUSED, run.REJECTED, run.UNKNOWN)}
+    counts = {name: len(st.items(name)) for name in (run.WAITING, run.HELD, run.DRAFT, run.DONE, run.UNDONE, run.REFUSED, run.REJECTED, run.UNKNOWN)}
     st.db.close()
     return {"stop": guard.stop_reason(None, home.stop_file), "ledger": ledger.verify(home.ledger), "owner": owner(home), "items": counts,
             "applications": {name: {"usable": config is not None, "problems": wrong,
                                     "jobs": {job: values["mode"] for job, values in config["jobs"].items() if values["enabled"]} if config else {}}
-                             for name, (path, ref, config, wrong) in apps.items()}}
+                             for name, (config, wrong) in ((name, (one.config, one.problems)) for name, one in apps.items())}}
 
 
 def inbox(home):
@@ -66,7 +75,7 @@ def drafts(home):
 
 
 def settings(apps, name):
-    return apps[name][2] if name in apps else None
+    return apps[name].config if name in apps else None
 
 
 def item(home, id):
@@ -107,14 +116,15 @@ def approve(home, id, fingerprint, who):
                 return answer(run.REFUSED, f"the item is {found['status']}, and no longer waits")
             if fingerprint != state.digest(found["content"]):
                 return answer(run.REFUSED, "the content is not the one you were shown; look at the item again")
-            config = settings(run.applications(home), found["app"])
+            apps = run.applications(home)
+            config = settings(apps, found["app"])
             if config is None:
                 return answer(run.REFUSED, f"the settings of {found['app']} are not usable")
             if not who or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
             st.approve(found["id"], found["content"], who)
             run.record(home, app=found["app"], job=found["job"], stage="yes", item=found["id"], kind=found["kind"], by=who, content=fingerprint)
-            return answer(*run.carry(home, st, config, found))
+            return answer(*run.carry(home, st, apps[found["app"]], found))
         finally:
             st.db.close()
 
@@ -134,6 +144,108 @@ def reject(home, id, who):
             return answer(run.REJECTED, "nothing happens")
         finally:
             st.db.close()
+
+
+def edit(home, id, content, who):
+    """Change what a waiting item says. It then waits for a yes to the new content; a yes given before was for the old."""
+    with state.lock(home.data):
+        st = home.state()
+        try:
+            found = st.find_item(id)
+            if found is None or found["status"] != run.WAITING:
+                return answer(run.REFUSED, f"no waiting item begins with {id!r}")
+            config = settings(run.applications(home), found["app"])
+            if config is None or not who or who not in config["authority"]["people"]:
+                return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
+            if not isinstance(content, dict) or not content:
+                return answer(run.REFUSED, "an item's content is a set of named fields")
+            st.edit_item(found["id"], content)
+            run.record(home, app=found["app"], job=found["job"], stage="edit", item=found["id"], kind=found["kind"], by=who, content=state.digest(content))
+            return answer(run.WAITING, "changed; it waits for a yes to the new content")
+        finally:
+            st.db.close()
+
+
+def undo(home, id, who):
+    """Take back one effect that was carried out, where its connector can."""
+    with state.lock(home.data):
+        st = home.state()
+        try:
+            found = st.find_item(id)
+            if found is None or found["status"] != run.DONE:
+                return answer(run.REFUSED, f"no item that was carried out begins with {id!r}")
+            apps = run.applications(home)
+            config = settings(apps, found["app"])
+            if config is None or not who or who not in config["authority"]["people"]:
+                return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
+            output, result = config.get("outputs", {}).get(found["kind"]), st.result(found["id"])
+            if output is None or result is None or result.get("undo") is None:
+                return answer(run.REFUSED, "this can't be taken back: nothing recorded says how")
+            try:
+                gone = connectors.undo(apps[found["app"]].where(home), output, result["undo"])
+            except connectors.NotReady as error:   # nothing was started: it is still carried out, and can be taken back later
+                return answer(run.HELD, f"it can't be taken back now: {error}")
+            except Exception as error:
+                gone, error = False, type(error).__name__
+            else:
+                error = "the connector didn't say it is gone"
+            run.record(home, app=found["app"], job=found["job"], stage="undo", item=found["id"], kind=found["kind"], by=who, result=run.UNDONE if gone else run.UNKNOWN)
+            if not gone:
+                st.set_item(found["id"], run.UNKNOWN, f"it can't be told whether it was taken back: {error}")
+                return answer(run.UNKNOWN, f"it can't be told whether it was taken back: {error}")
+            st.set_item(found["id"], run.UNDONE, f"taken back by {who}")
+            return answer(run.UNDONE, "taken back")
+        finally:
+            st.db.close()
+
+
+def demote(home, app, job, mode, reason, who):
+    """Take freedom away from one job on this computer, at once. It only tightens."""
+    config = settings(run.applications(home), app)
+    if config is None or job not in config["jobs"] or mode not in nyx.MODES:
+        return answer(run.REFUSED, f"no job {job!r} of {app!r} can be put in mode {mode!r}")
+    with state.lock(home.data):
+        st = home.state()
+        st.demote(app, job, mode, str(reason)[:200])
+        now = st.demoted(app).get(job)
+        st.db.close()
+    run.record(home, app=app, job=job, stage="demote", result=now, by=who or "")
+    return answer("demoted", f"{job} of {app} is in {now} on this computer until you restore it")
+
+
+def restore(home, app, job, who):
+    """Lift a demotion, back to the mode the application's settings give. Accepted from the terminal only, from a person the application names."""
+    config = settings(run.applications(home), app)
+    if config is None or job not in config["jobs"]:
+        return answer(run.REFUSED, f"no job {job!r} of {app!r}")
+    if not who or who not in config["authority"]["people"]:
+        return answer(run.REFUSED, f"{who!r} is not among the people {app} names")
+    with state.lock(home.data):
+        st = home.state()
+        st.restore(app, job)
+        st.db.close()
+    run.record(home, app=app, job=job, stage="demote", result="restored", by=who or "")
+    return answer("restored", f"{job} of {app} is back in the mode its settings give")
+
+
+def report(home, days=7):
+    """What happened in the last days, counted from the ledger: {(app, job): {result: count}}, and what still waits."""
+    since, counted = time.time() - days * 86400, {}
+    for line in log(home, limit=None):
+        if line.get("ts", 0) >= since and line.get("stage") in ("guard", "act", "decide", "load", "undo") and "result" in line:
+            key = (line.get("app", ""), line.get("job", ""))
+            name = f"{line['stage']} {line['result']}" if line["stage"] != "guard" else str(line["result"])
+            counted.setdefault(key, {})[name] = counted.setdefault(key, {}).get(name, 0) + 1
+    return {"days": days, "ledger": ledger.verify(home.ledger), "counted": counted, "waiting": len(inbox(home))}
+
+
+def report_lines(home, days=7):
+    """The written report: what Nyx did, what it held back and what waits, in plain lines."""
+    told = report(home, days)
+    lines = [f"Nyx, the last {days} days. Ledger: {'verified' if not told['ledger'] else 'BROKEN: ' + told['ledger'][0]}. Waiting for you: {told['waiting']}."]
+    for (app, job), counts in sorted(told["counted"].items()):
+        lines.append(f"{app or 'this computer'}{' · ' + job if job else ''}: " + ", ".join(f"{count} {name}" for name, count in sorted(counts.items())))
+    return lines if told["counted"] else [*lines, "Nothing was recorded in that time."]
 
 
 def stop(home, who):

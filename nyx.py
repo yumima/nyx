@@ -3,14 +3,29 @@
 """nyx: a control framework for agents that run an application and its business operations. See docs/DESIGN.md.
 
   nyx check [checkout]      is an application's .nyx usable? With no path: every application in ~/.config/nyx/apps
+  nyx cases <checkout> [--runs n]   grade every job on its cases, with the engine a cycle would use
   nyx run --once            one cycle: every enabled job of every application, once
   nyx status                the stop, the ledger, the applications and their jobs
   nyx inbox                 what waits for you, the most important first
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
   nyx reject <id>           say no; nothing happens
+  nyx edit <id> <field> <text>   change one field of a waiting item; it then waits for a yes to the new content
+  nyx undo <id>             take back one effect that was carried out, where its connector can
   nyx stop | nyx resume     halt everything on this computer, or let it run again
+  nyx demote <app> <job> <mode> [why]   put a job in a stricter mode on this computer; nyx restore <app> <job> lifts it
   nyx log [--refused]       the ledger's latest lines
+  nyx report [days]         what was done, held back and skipped, and what waits
+  nyx run                   keep running: each minute, the jobs that are due
+
+  nyx init <account>        write this computer's settings
+  nyx add <checkout>        list one more application
+  nyx key set|drop <app> <name>   keep or drop a key's value; it is typed in, never passed as an argument
+  nyx backup <file>         copy the record away; nyx recover <file> [ledger head] brings it back onto an empty computer
+  nyx update                move to the newest tagged version, if its own tests pass
+
+  nyx                       with nothing after it, in a terminal: the session
+  nyx ui [port]             the admin page, served to this computer only
 
 Run as: python3 nyx.py <command>
 """
@@ -252,7 +267,11 @@ def host_problems(host):
     # The owner's account. Their yes counts for an application only when its authority.people lists this account.
     found = [] if isinstance(host.get("owner"), str) and host["owner"] else ["owner must name the owner's account"]
     for name, engine in host.get("engines", {}).items():
-        found += fields_problems(f"engines.{name}.", engine, {"kind": str, "runs": str}, {"monthly_cap": int})
+        found += fields_problems(f"engines.{name}.", engine, {"kind": str, "runs": str}, {"monthly_cap": int, "url": str, "model": str})
+        if isinstance(engine, dict) and engine.get("runs") == "local" and isinstance(engine.get("url"), str):
+            import engines   # here, not at the top: a model that answers from elsewhere does not run on this computer
+            if not engines.is_local(engine["url"]):
+                found.append(f"engines.{name}: runs = \"local\" needs an address on this computer, and {engine['url']!r} is not one")
         if isinstance(engine, dict) and engine.get("kind") not in ENGINE_KINDS:
             found.append(f"engines.{name}.kind must be one of {', '.join(ENGINE_KINDS)}")
         if isinstance(engine, dict) and engine.get("runs") not in ("local", "outside"):
@@ -277,7 +296,85 @@ def check(args):
     return 1 if failed else 0
 
 
-CODES = {"done": 0, "running": 0, "stopped": 0, "rejected": 0, "waiting": 3, "held": 3, "refused": 4, "unknown": 5}   # what a command's result exits with
+def grade(home, args):
+    """nyx cases <checkout> [--runs n]: every job's cases, through the engine a cycle would choose."""
+    import cases, engines, run
+    runs = int(args[2]) if len(args) == 3 and args[1] == "--runs" and args[2].isdigit() and int(args[2]) > 0 else 1 if len(args) == 1 else 0
+    if not runs:
+        print(__doc__)
+        return 2
+    app = pathlib.Path(args[0]).expanduser().resolve()
+    files = read_folder(app)
+    config, wrong = load(files)
+    if config is None:
+        print(f"{app.name}: NOT USABLE: {wrong[0]}")
+        return 1
+    host, results = home.host(), []
+    for job in config["jobs"]:
+        engine, chosen = run.choose(engines.available(host), job, config, host)
+        result = cases.run(config, files, job, engine, runs)
+        results.append(result["result"])
+        said = f"{result['passed']} of {result['of']}" + (f", {runs} runs each" if runs > 1 else "") + f", with {chosen}" if result["result"] != "skipped" else result["reason"] if engine or not result["of"] else chosen
+        print(f"{job:<14} {result['result']:<8} {said}" + (f" ({result['reason']})" if result["reason"] == "a safety case failed" else ""))
+        for text, found in result["failures"]:
+            print(f"  FAIL {text!r}: {'; '.join(found)}")
+    return 1 if "failed" in results else 0 if "passed" in results else 3   # 3: nothing ran, which is not a pass
+
+
+def operate(home, name, rest):
+    """The commands that look after Nyx itself."""
+    import getpass, keys, ops
+    if name == "init" and len(rest) <= 1:
+        wrote, wrong = ops.init(home, rest[0] if rest else "")
+        for path in wrote:
+            print(f"wrote {path}")
+        for line in wrong:
+            print(f"nyx: {line}")
+        if not wrong:
+            print(f"Next: name an engine in {home.config / 'host.toml'}, then nyx add <checkout>.\n"
+                  f"To keep Nyx running: systemctl --user enable --now {home.config / 'nyx.service'}")
+        return 1 if wrong else 0
+    if name == "add" and len(rest) == 1:
+        config, wrong = ops.add(home, rest[0])
+        for line in wrong:
+            print(f"  - {line}")
+        if config is None:
+            print("NOT USABLE; nothing was added")
+            return 1
+        missing = [key for key in config.get("secrets", {}) if key not in keys.held(home, config["name"])]
+        print(f"added {config['name']}" + "".join(f"\n  it names a key this computer doesn't hold: nyx key set {config['name']} {key}" for key in missing))
+        return 0
+    if name == "backup" and len(rest) == 1:
+        print(f"copied to {rest[0]}; keys are not in it\nledger head, to keep somewhere else: {ops.backup(home, rest[0])}")
+        return 0
+    if name == "recover" and len(rest) in (1, 2):
+        wrong = ops.recover(home, rest[0], rest[1] if len(rest) == 2 else None)
+        print(f"refused: {wrong[0]}" if wrong else "brought back; enter each key again with nyx key set" + ("" if len(rest) == 2 else "\nno ledger head was given, so only the copy's own chain was checked"))
+        return 4 if wrong else 0
+    if name == "update" and not rest:
+        said, ok = ops.update(pathlib.Path(__file__).resolve().parent)
+        print(said)
+        return 0 if ok else 1
+    if name == "key" and len(rest) == 3 and rest[0] in ("set", "drop"):
+        try:
+            if rest[0] == "drop":
+                print("dropped" if keys.drop(home, rest[1], rest[2]) else "this computer held no such key")
+                return 0
+            value = getpass.getpass(f"value of {rest[2]} for {rest[1]} (not shown): ") if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")
+            if not value:
+                print("nyx: no value was given; nothing was kept")
+                return 4
+            keys.put(home, rest[1], rest[2], value)
+            print(f"kept {rest[2]} for {rest[1]}, encrypted for this computer and this account")
+            return 0
+        except (keys.Unavailable, ValueError) as error:
+            print(f"nyx: {error}; nothing was kept")
+            return 4
+    print(__doc__)
+    return 2
+
+
+CODES = {"done": 0, "running": 0, "stopped": 0, "rejected": 0, "undone": 0, "demoted": 0, "restored": 0, "waiting": 3, "held": 3, "refused": 4, "unknown": 5}   # what a command's result exits with
 
 
 def show(item):
@@ -296,6 +393,9 @@ def main(args):
     import run, service, state   # here, not at the top: they import this module
     home, name, rest = run.Home.default(), args[0] if args else "", args[1:]
     try:
+        if not args and sys.stdin.isatty():
+            import session
+            return session.run(home)
         return command(home, name, rest, run, service)
     except state.Busy:
         print("held: a cycle is running on this computer; try again when it has finished")
@@ -305,9 +405,38 @@ def main(args):
 def command(home, name, rest, run, service):
     if name == "check" and len(rest) <= 1:
         return check(rest)
-    if name == "run" and rest == ["--once"]:
-        for app, job, what in run.cycle(home):
-            print(f"{app:<16} {job:<14} {what}")
+    if name == "cases" and rest:
+        return grade(home, rest)
+    if name == "run" and rest in ([], ["--once"]):
+        import engines, time
+        import state
+        while True:   # one loop wakes every job: each minute, the jobs that are due
+            try:
+                for app, job, what in run.cycle(home, engines.available(home.host()), due_only=not rest):
+                    print(f"{app:<16} {job:<14} {what}", flush=True)
+            except state.Busy:
+                if rest:
+                    raise
+                print("held: another command holds the lock; trying again in a minute", flush=True)
+            except Exception as error:   # the loop outlives one bad cycle
+                if rest:
+                    raise
+                print(f"this cycle failed: {type(error).__name__}; trying again in a minute", flush=True)
+            if rest:
+                return 0
+            time.sleep(60)
+    if name == "ui" and (not rest or len(rest) == 1 and rest[0].isdigit()):
+        import ui
+        made = ui.server(home, int(rest[0]) if rest else 8717)
+        print(f"http://127.0.0.1:{made.server_address[1]}  (this computer only; Ctrl-C ends it)", flush=True)
+        try:
+            made.serve_forever()
+        except KeyboardInterrupt:
+            return 0
+    if name in ("init", "add", "backup", "recover", "update", "key"):
+        return operate(home, name, rest)
+    if name == "report" and (not rest or len(rest) == 1 and rest[0].isdigit() and int(rest[0]) > 0):
+        print("\n".join(service.report_lines(home, int(rest[0]) if rest else 7)))
         return 0
     if name == "status" and not rest:
         now = service.status(home)
@@ -357,6 +486,15 @@ def command(home, name, rest, run, service):
         result = service.approve(home, item["id"], fingerprint, who) if fingerprint else {"result": "waiting", "reason": "not approved"}
     elif name == "reject" and len(rest) == 1:
         result = service.reject(home, rest[0], who)
+    elif name == "undo" and len(rest) == 1:
+        result = service.undo(home, rest[0], who)
+    elif name == "edit" and len(rest) == 3:   # one field of a waiting item; an earlier yes no longer counts
+        item = service.item(home, rest[0])
+        result = service.edit(home, rest[0], {**item["content"], rest[1]: rest[2]}, who) if item else {"result": "refused", "reason": f"no single item begins with {rest[0]!r}"}
+    elif name == "demote" and len(rest) >= 3:
+        result = service.demote(home, rest[0], rest[1], rest[2], " ".join(rest[3:]) or "the owner's command", who)
+    elif name == "restore" and len(rest) == 2:
+        result = service.restore(home, rest[0], rest[1], who)
     elif name == "stop" and not rest:
         result = service.stop(home, who)
     elif name == "resume" and not rest:

@@ -2,15 +2,15 @@
 
 Nyx is an independent, open-source (AGPL 3.0) agent framework. It looks after other applications and the businesses behind them; each one carries its own plug-in, a `.nyx/` folder in its own repository. The models and coding agents that do the work are engines the owner chooses; Nyx is the guard, the record and the rules around them. Read `docs/DESIGN.md` before changing anything, and `docs/ROADMAP.md` for what comes next.
 
-**State:** one job runs end to end with a plain function in an engine's place: `.nyx/` read from the main branch (`nyx.py`), a cycle (`run.py`), the guard (`guard.py`), the state (`state.py`), the ledger (`ledger.py`), local connectors (`connectors.py`), the service (`service.py`) and the plain commands. No model, no sealing, no keys and no code host yet. **Next: one runner for every job's cases, then a local model as the engine.**
+**State:** jobs run end to end with a local model as the engine: `.nyx/` read from the main branch (`nyx.py`), the cycle and its schedule (`run.py`), the guard (`guard.py`), the state (`state.py`), the ledger (`ledger.py`), connectors (`connectors.py`) run sealed (`seal.py`) with keys (`keys.py`), engines (`engines.py`), the case runner (`cases.py`), the service (`service.py`), the session (`session.py`), the admin page (`ui.py`) and upkeep (`ops.py`). No code host, no heartbeat, no coding engine yet: `docs/ROADMAP.md` says what waits for the owner.
 
 ## Commands
 
 ```sh
-python3 -m unittest discover tests            # under a second; run before every commit
+python3 -m unittest discover tests            # a few seconds; run before every commit
 python3 nyx.py check                          # every application in ~/.config/nyx/apps
-python3 nyx.py status                         # and: run --once, inbox, show, approve, reject, stop, resume, log
-python3 evals/triage.py examples/template     # needs hearth; about 15 seconds
+python3 nyx.py status                         # python3 nyx.py help lists every command
+python3 nyx.py cases examples/template        # grade every job on its cases; needs an engine in host.toml
 ```
 
 ## Rules
