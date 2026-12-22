@@ -212,7 +212,8 @@ def agents(home, lines=None):
     for one in listed:
         node, values = pictures[one["app"]][one["job"]], apps[one["app"]].config["jobs"][one["job"]]
         running = now is not None and (now["app"], now["job"]) == (one["app"], one["job"])
-        standing = "working" if running else "no engine" if node["problem"] else "failed" if one["ran"] and not one["ok"] else "idle" if one["ran"] else "not yet run"
+        said = one["last"].split(":", 1)[0].strip()
+        standing = "working" if running else "no engine" if node["problem"] else "skipped" if said == "skipped" else "failed" if one["ran"] and not one["ok"] else "idle" if one["ran"] else "not yet run"
         found.append(one | {"purpose": values["purpose"], "reads": values["reads"], "makes": values["makes"], "engine": node["engine"], "problem": node["problem"],
                             "state": standing, "since": now["since"] if running else None, "runs": st.last_runs(one["app"], one["job"]), "record": record.get((one["app"], one["job"]), {})})
     st.db.close()
