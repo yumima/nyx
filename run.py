@@ -16,9 +16,11 @@ import datetime
 import os
 import pathlib
 import re
+import shutil
 import signal
 import ssl
 import subprocess
+import tempfile
 import urllib.error
 import urllib.request
 import time
@@ -390,19 +392,19 @@ def tested(home, application, one, folder=None):
     A command that was stopped or timed out didn't finish: it is never reported as passed or as failed."""
     commands, folder = application.config["tests"].get(one["tests"], []), folder or application.path
     at = git(folder, "rev-parse", "--short", "HEAD") + (" with changes not committed" if git(folder, "status", "--porcelain") else "")
-    lines, counts = [f"Checkout at {at}. {len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0}
+    lines, counts, each = [f"Checkout at {at}. {len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0}, []
     served, why = serve(application.config["build"], folder, reuse=folder == application.path) if commands else (None, "")
     if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure
-        counts["didn't finish"], commands = len(commands), []
+        counts["didn't finish"], each, commands = len(commands), ["didn't finish"] * len(commands), []
         lines.append(f"\nThe application could not be made ready, so no command ran: {why}")
     try:
-        results(home, application, commands, folder, lines, counts)
+        results(home, application, commands, folder, lines, counts, each)
     finally:
         if served:   # only what Nyx started is stopped, and it is gone before anything else starts
             end(served)
     lines.insert(1, "Totals: " + ", ".join(f"{count} {name}" for name, count in counts.items()) + ". Nothing was skipped." if sum(counts.values()) else "No command is listed, so nothing ran.")
     whole = bool(commands) and not counts["didn't finish"] and not why
-    return {**one, "text": "\n".join(lines), "totals": lines[1], "whole": whole, "failed": counts["failed"]}
+    return {**one, "text": "\n".join(lines), "totals": lines[1], "whole": whole, "failed": counts["failed"], "each": each}   # each: how every command ended, in their order
 
 
 def answers(url):
@@ -472,12 +474,13 @@ def serve(build, folder, reuse=True):
     return started, ""
 
 
-def results(home, application, commands, folder, lines, counts):
+def results(home, application, commands, folder, lines, counts, each):
     for command in commands:
         started = time.time()
         code, output = shell(command, folder, LONGEST_TEST)
         result = "didn't finish (stopped after its time)" if code is None else "passed" if code == 0 else f"failed (exit {code})"
         counts[result.split(" (")[0]] += 1
+        each.append(result.split(" (")[0])
         record(home, app=application.config["name"], stage="test", result=result.split(" (")[0], seconds=round(time.time() - started))
         lines.append(f"\n$ {command}\nresult: {result}, {round(time.time() - started)}s\noutput (the end of it):\n{output[-TAIL:].strip()}")
 
@@ -491,6 +494,52 @@ def said_kept(home, app, folder):
         os.replace(str(folder) + ".log", kept / (folder.name + ".log"))
 
 
+def on_main(home, application):
+    """The application's on_commit tests run on the main branch itself, in a copy made for it and removed after."""
+    base = home.data / "work" / application.config["name"] / "main-base"
+    git(application.path, "worktree", "prune")
+    if base.exists():
+        git(application.path, "worktree", "remove", "--force", str(base))
+    base.parent.mkdir(parents=True, exist_ok=True)
+    git(application.path, "worktree", "add", "--quiet", "--force", "--detach", str(base), application.ref)
+    try:
+        return tested(home, application, {"tests": "on_commit"}, base)
+    finally:
+        git(application.path, "worktree", "remove", "--force", str(base))
+
+
+def broken(before, after):
+    """Does a change break what the main branch passes? Command by command: one that passed there and doesn't here."""
+    return any(was == "passed" and now != "passed" for was, now in zip(before["each"], after["each"])) or len(before["each"]) != len(after["each"])
+
+
+ALONE = 5   # how many files of one proof are each tried as the only one
+
+
+def passing_alone(home, application, folder, added):
+    """What to say of the files a proof added when each is the only one there: which of them the tests pass with.
+    The folder is left as it was found; a file that can't be put back ends the task."""
+    if len(added) > ALONE:
+        return f"not tried one by one: more than {ALONE} files"
+    idle = []
+    for path in added:
+        aside = pathlib.Path(tempfile.mkdtemp(dir=folder.parent))
+        others = [other for other in added if other != path]
+        try:
+            for at, other in enumerate(others):
+                os.replace(folder / other, aside / str(at))
+            alone = tested(home, application, {"tests": "on_commit"}, folder)
+        finally:
+            for at, other in enumerate(others):
+                if (aside / str(at)).exists():
+                    (folder / other).parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(aside / str(at), folder / other)
+            shutil.rmtree(aside, ignore_errors=True)
+        if alone["whole"] and not alone["failed"]:
+            idle.append(path)
+    return ("The tests pass with each of these when it is the only new file, so by itself it proves nothing: " + ", ".join(idle))[:600] if idle else ""
+
+
 def coded(home, st, application, job_name, engine, brief, new, host):
     """One coding task for each input: the engine changes a copy of the main branch, and what it changed becomes a proposed pull request."""
     config, made = application.config, []
@@ -499,17 +548,9 @@ def coded(home, st, application, job_name, engine, brief, new, host):
     proof = config["jobs"][job_name].get("proof")
     if proof and (host or {}).get("applications", {}).get(app, {}).get("tests") != "open":   # a proof is a test Nyx itself saw fail
         raise connectors.NotReady(f"a proof needs the application's tests run on this computer: [applications.{app}] tests = \"open\" in host.toml")
+    before = None   # the main branch's own tests, run once when something is to be measured against them
     if proof and new:   # against tests that don't pass, a failing one proves nothing: looked at first, in a copy of its own, before any task is started
-        base = home.data / "work" / app / "proof-base"
-        git(application.path, "worktree", "prune")
-        if base.exists():
-            git(application.path, "worktree", "remove", "--force", str(base))
-        base.parent.mkdir(parents=True, exist_ok=True)
-        git(application.path, "worktree", "add", "--quiet", "--force", "--detach", str(base), application.ref)
-        try:
-            before = tested(home, application, {"tests": "on_commit"}, base)
-        finally:
-            git(application.path, "worktree", "remove", "--force", str(base))
+        before = on_main(home, application)
         if not before["whole"] or before["failed"]:
             raise connectors.NotReady(f"the main branch's own tests don't all pass, so nothing can be proved against them: {before['totals']}")
     for one in new:
@@ -530,18 +571,27 @@ def coded(home, st, application, job_name, engine, brief, new, host):
             if git(folder, "status", "--porcelain"):
                 git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit", "--quiet", "--no-verify", "-m", f"nyx: {job_name} for {one['id'][:60]}")
             changed = guard.changed_paths(folder, application.ref, "HEAD")   # read with git, whether the engine committed or Nyx did
-            checked = "not run on this change"
+            checked, broke, alone = "not run on this change", "", ""
             if changed:
                 if (host or {}).get("applications", {}).get(app, {}).get("tests") == "open":   # the application's own tests, on the change itself
                     after = tested(home, application, {"tests": "on_commit"}, folder)
                     checked = after["totals"]
                     shown = after["text"][-TAIL:] if proof else ""   # how it failed, for whoever judges whether it failed for the right reason
+                    if proof and len(changed) > 1 and changed == added_paths(folder, application.ref) and after["whole"] and after["failed"]:
+                        alone = passing_alone(home, application, folder, changed)   # measured and said, never acted on: such a file may prove nothing, or may be what another needs
+                    if not proof and (after["failed"] or not after["whole"]):   # a change is not proposed when it breaks what the main branch passes
+                        before = before or on_main(home, application)
+                        if broken(before, after) and broken(before, tested(home, application, {"tests": "on_commit"}, folder)):   # twice, so one unlucky run throws no work away
+                            broke = f"with it: {after['totals']} On the main branch: {before['totals']}"
             # A proof is new test files and nothing else, and Nyx saw the tests fail with them that passed without them.
             # Anything less is no proof, and nothing is proposed from it.
             lacking = "" if not proof or not changed else "it changed or removed a file that was there" if changed != added_paths(folder, application.ref) \
                 else "its tests didn't all finish" if not after["whole"] else "the tests still pass with it" if not after["failed"] else ""
             if lacking:
                 record(home, app=app, job=job_name, stage="decide", result="no proof", reason=lacking)
+                changed = []
+            elif broke:
+                record(home, app=app, job=job_name, stage="decide", result="breaks tests", reason=broke[:400])
                 changed = []
         except BaseException:   # nothing was proposed, so nothing of the attempt stays but what the engine said
             said_kept(home, app, folder)
@@ -557,7 +607,7 @@ def coded(home, st, application, job_name, engine, brief, new, host):
         else:
             content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": str(said)[:2000], "tests": checked,
                        "commit": git(application.path, "rev-parse", branch), **({"for": one["item"]} if "item" in one else {}),
-                       **({"proof": "Nyx saw the tests pass without these files and fail with them. Whether they fail for the right reason is the reviewer's to judge.", "failure": shown} if proof else {}),
+                       **({"proof": "Nyx saw the tests pass without these files and fail with them. Whether they fail for the right reason is the reviewer's to judge.", "failure": shown, **({"alone": alone} if alone else {})} if proof else {}),
                        "paths": guard.changed_paths(application.path, application.ref, branch)}
             made.append(propose(home, st, application, job_name, {"kind": "pull-request", "content": content, **({"from": one["item"]} if "item" in one else {})}))
         st.saw(app, job_name, [one["id"]])
