@@ -78,6 +78,17 @@ class Flow(Fixture):
         newest = max(proposals(), key=lambda one: one["made"]); self.assertEqual(newest["content"]["paths"], ["tests/test_idle.txt", "tests/test_real.txt"])
         self.assertIn("by itself it proves nothing: tests/test_idle.txt", newest["content"]["alone"]); self.assertNotIn("test_real", newest["content"]["alone"])   # said to whoever judges; Nyx takes nothing out
         self.assertIn("more than 5 files", run.passing_alone(self.home, None, None, list("abcdef")))
+        import engines
+        def unfinished(text):   # an engine that ends with an error, after writing this or nothing
+            def engine(app, job, brief, inputs, folder):
+                if job == "prove" and text: (pathlib.Path(folder) / "tests/test_late.txt").write_text(text)
+                if job == "prove": raise engines.Failed("the coding engine ended with 1: out of steps")
+                return "wrote it"
+            return engine
+        count = len(proposals()); self.again({"plain": analyst, "coder": unfinished("")}, "nothing left"); self.assertEqual(len(proposals()), count)
+        self.again({"plain": analyst, "coder": unfinished("fine\n")}, "left no proof"); self.assertEqual(len(proposals()), count)   # what it left is measured, and this proves nothing
+        self.again({"plain": analyst, "coder": unfinished("BROKEN\n")}, "left a proof")
+        newest = max(proposals(), key=lambda one: one["made"]); self.assertEqual(newest["content"]["paths"], ["tests/test_late.txt"]); self.assertIn("did not finish", newest["content"]["summary"])
         (self.app / "tests/test_red.txt").write_text("BROKEN\n"); self.commit("main is red")
         st = self.home.state(); started = st.starts_since("example", "coding", 0); st.db.close()
         (self.app / "e.txt").write_text("x"); self.commit("e"); self.git("checkout", "-q", "--detach", "origin/main")
@@ -213,6 +224,11 @@ class Flow(Fixture):
         def broken(*a): raise RuntimeError
         self.assertEqual(self.flow(broken)["fix"], "skipped: RuntimeError"); self.assertEqual(self.branches(), [])
         self.assertEqual(len(subprocess.run(["git", "-C", str(self.app), "worktree", "list"], capture_output=True, text=True).stdout.splitlines()), 1)
+    def test_a_fix_is_taken_only_from_an_engine_that_finished(self):
+        import engines
+        def half(app, job, brief, inputs, folder):
+            coder(app, job, brief, inputs, folder); raise engines.Failed("the coding engine ended with 1")
+        self.assertIn("skipped", self.flow(half)["fix"]); self.assertEqual(self.branches(), []); self.assertEqual(service.inbox(self.home), [])
     def test_an_engine_that_commits_its_own_work_still_gets_a_pull_request(self):
         def committing(app, job, brief, inputs, folder):
             coder(app, job, brief, inputs, folder)

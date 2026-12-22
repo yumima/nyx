@@ -641,7 +641,13 @@ def coded(home, st, application, job_name, engine, brief, new, host):
             again, seen = "", []
             for attempt in range(TRIES):
                 st.start(app, "coding")   # counted when it starts: a run that fails or changes nothing was still a run
-                said = engine(app, job_name, brief + again, [one, *seen], folder)
+                try:
+                    said = engine(app, job_name, brief + again, [one, *seen], folder)
+                except engines_failed as error:   # how an engine ended is its own word. A proof is measured by Nyx, so what it left is measured all the same; any other change is taken only from an engine that finished
+                    git(folder, "add", "--all")
+                    if not proof or not (git(folder, "status", "--porcelain") or guard.changed_paths(folder, application.ref, "HEAD")):
+                        raise
+                    said = f"The engine did not finish: {error}. What it left was measured all the same."
                 git(folder, "add", "--all")
                 if git(folder, "status", "--porcelain"):
                     git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit", "--quiet", "--no-verify", "-m", f"nyx: {job_name} for {one['id'][:60]}")
