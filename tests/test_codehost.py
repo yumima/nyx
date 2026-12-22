@@ -47,10 +47,10 @@ class CodeHost(Fixture):
         Fixture.setUp(self)
         self.host = Host(); self.addCleanup(self.host.server.shutdown); self.addCleanup(self.host.server.server_close)
         self.bare = self.root / "host/owner/example.git"; subprocess.run(["git", "init", "-q", "--bare", str(self.bare)], check=True)
-        self.settings("[jobs.finder]", f'[secrets]\nhost_token = "the code host\'s token"\n[code_host]\nconnector = "github"\nsecret = "host_token"\nweb = "file://{self.root}/host"\napi = "{self.host.url}"\n[jobs.finder]')
+        self.settings("[jobs.finder]", f'[secrets]\nhost_token = "the code host\'s token"\n[code_host]\nconnector = "github"\nsecret = "host_token"\n[jobs.finder]')
         self.grant(); self.token = "t0ken"
         kept = codehost.keys.get; codehost.keys.get = lambda home, app, name: self.token; self.addCleanup(setattr, codehost.keys, "get", kept)
-    def grant(self, text='proposals = "open"\n'): (self.home.config / "host.toml").write_text(test_flow.HOST + text)
+    def grant(self, text='proposals = "open"\n', api=None): (self.home.config / "host.toml").write_text(test_flow.HOST + text + f'web = "file://{self.root}/host"\napi = "{api or self.host.url}"\n')
     def there(self): return subprocess.run(["git", "-C", str(self.bare), "branch", "--format=%(refname:short)"], capture_output=True, text=True).stdout.split()
     def proposal(self):
         self.flow(coder); (item,) = service.inbox(self.home)
@@ -111,22 +111,45 @@ class CodeHost(Fixture):
         application = type("A", (), {"path": self.app, "ref": "origin/HEAD"})
         self.assertEqual(codehost.main_branch(application), "main"); application.ref = "main"; self.assertEqual(codehost.main_branch(application), "main")
     def test_a_no_that_the_code_host_didnt_hear_is_not_over(self):
-        item = self.proposal(); self.settings(f'api = "{self.host.url}"', 'api = "http://127.0.0.1:9"')
+        item = self.proposal(); self.grant(api="http://127.0.0.1:9")
         said = service.reject(self.home, item["id"], "the-owner")
         self.assertEqual(said["result"], "held"); self.assertEqual(service.item(self.home, item["id"])["status"], "held"); self.assertEqual(self.branches(), [item["content"]["branch"]])
-        self.settings('api = "http://127.0.0.1:9"', f'api = "{self.host.url}"')
+        self.grant()
         self.assertEqual(service.reject(self.home, item["id"], "the-owner")["result"], "rejected"); self.assertEqual(self.host.pulls[0]["state"], "closed")
+    def test_what_is_pushed_is_the_change_the_item_describes_or_nothing(self):
+        self.grant(""); item = self.proposal()
+        self.git("checkout", "-q", item["content"]["branch"]); (self.app / "more.txt").write_text("x"); self.git("add", "-A"); self.git("commit", "-qm", "moved on"); self.git("checkout", "-q", "--detach", "origin/main")
+        self.grant(); run.cycle(self.home, {"plain": analyst, "coder": coder})
+        self.assertIn("no longer holds the change", service.item(self.home, item["id"])["reason"]); self.assertEqual(self.there(), [])
+    def test_a_no_to_a_proposal_that_may_be_open_closes_it_there(self):
+        item = self.proposal(); st = self.home.state(); st.set_item(item["id"], "unknown", "it can't be told whether it was opened", None); st.db.close()
+        self.assertEqual(service.reject(self.home, item["id"], "the-owner")["result"], "rejected"); self.assertEqual(self.host.pulls[0]["state"], "closed")
+    def test_a_proposal_that_may_be_open_is_looked_for_before_anything_else_and_counted(self):
+        item = self.proposal(); st = self.home.state(); st.set_item(item["id"], "unknown", "it can't be told whether it was opened", None); st.db.close()
+        self.grant(api="http://127.0.0.1:9"); before = len(service.timeline(self.home, item["id"]))
+        for _ in range(2): run.cycle(self.home, {"plain": analyst, "coder": coder})
+        self.assertEqual(service.item(self.home, item["id"])["status"], "unknown"); self.assertEqual(len(service.timeline(self.home, item["id"])), before)   # nothing new to say, nothing written
+        self.grant(); run.cycle(self.home, {"plain": analyst, "coder": coder})
+        found = service.item(self.home, item["id"]); self.assertEqual(found["status"], "held"); self.assertIn("pull/1", found["ref"]); self.assertEqual(len(self.host.made("POST")), 1)
+    def test_a_classic_rule_someone_may_step_around_is_not_taken_as_binding(self):
+        kept = codehost.ask; self.addCleanup(setattr, codehost, "ask", kept)
+        def classic(allowances):
+            codehost.ask = lambda table, token, method, path, body=None: (200, []) if "/rules/" in path else (200, {"required_pull_request_reviews": {"required_approving_review_count": 1, "bypass_pull_request_allowances": allowances}, "enforce_admins": {"enabled": True}})
+            return codehost.reviewed({}, "t", "owner/example", "main")
+        self.assertIs(classic({"users": [], "teams": [], "apps": []}), True); self.assertIsNone(classic({"users": [{"login": "someone"}], "teams": [], "apps": []}))
     def test_the_page_draws_an_application_with_no_enabled_job(self):
         import ui
         path = self.app / ".nyx/app.toml"; path.write_text(path.read_text().replace("enabled = true", "enabled = false")); self.commit("all off")
         self.assertIn("No job is enabled", ui.page(self.home, "t"))
     def test_a_plain_remote_gets_the_branch_and_nothing_else(self):
-        self.settings(f'connector = "github"\nsecret = "host_token"\nweb = "file://{self.root}/host"\napi = "{self.host.url}"', 'connector = "git"')
+        self.settings('connector = "github"\nsecret = "host_token"', 'connector = "git"')
         self.git("remote", "add", "origin", str(self.bare)); self.git("push", "-q", "origin", "HEAD:refs/heads/main")
         item = self.proposal(); self.assertIn('review_rule = "waived"', item["reason"]); self.assertEqual(self.there(), ["main"])   # a plain remote can't be asked: the owner's word is needed
         self.grant('proposals = "open"\nreview_rule = "waived"\n'); run.cycle(self.home, {"plain": analyst, "coder": coder}); item = service.item(self.home, item["id"])
         self.assertIn(f"open for the authority at {item['content']['branch']} at the checkout's remote", item["reason"]); self.assertEqual(sorted(self.there()), sorted(["main", item["content"]["branch"]]))
         self.assertEqual(self.host.asked, [])
+        subprocess.run(["git", "-C", str(self.bare), "branch", "-q", "-D", item["content"]["branch"]], check=True)   # the authority declined it and removed it there
+        self.assertEqual(service.reject(self.home, item["id"], "the-owner")["result"], "rejected")
     def test_the_owner_can_accept_a_main_branch_with_no_review_rule_and_no_one_else_can(self):
         self.host.review = False; item = self.proposal(); self.assertEqual(self.there(), [])
         self.assertIn('review_rule = "waived"', item["reason"])
@@ -173,10 +196,13 @@ class CodeHost(Fixture):
         good = {"connector": "github", "secret": "host_token"}
         self.assertEqual(codehost.problems(config | {"code_host": good}), []); self.assertEqual(codehost.problems(config), [])
         self.assertEqual(codehost.problems(config | {"code_host": {"connector": "github"}}), [])   # no key named: this computer's own sign-in
-        for wrong in ({"connector": "elsewhere"}, {"connector": "github", "secret": "unlisted"}, good | {"api": "http://code.example"}, {"connector": "git", "secret": "host_token"}):
+        for wrong in ({"connector": "elsewhere"}, {"connector": "github", "secret": "unlisted"}, {"connector": "git", "secret": "host_token"}):
             self.assertTrue(codehost.problems(config | {"code_host": wrong}), wrong)
         self.assertTrue(codehost.problems({"repo": "not a repository", "secrets": {"host_token": "x"}, "code_host": good}))
         self.assertTrue(nyx.host_problems({"owner": "o", "applications": {"example": {"proposals": "shut"}}})); self.assertTrue(nyx.host_problems({"owner": "o", "applications": {"example": {"merge": "open"}}}))
+        self.assertTrue(nyx.host_problems({"owner": "o", "applications": {"example": {"api": "http://code.example"}}})); self.assertEqual(nyx.host_problems({"owner": "o", "applications": {"example": {"api": "https://code.example"}}}), [])
+        files = lambda text: {"app.toml": text.encode(), **{f"{kind}/{job}.{ext}": b"x" if ext == "md" else b"" for job in ("notes", "post", "finder", "fix") for kind, ext in (("jobs", "md"), ("cases", "toml"))}}
+        self.assertIn("unknown setting: code_host.api", nyx.load(files(test_flow.APP + '[code_host]\nconnector = "github"\napi = "https://elsewhere.example"\n'))[1])   # where the code host is, is not the application's to say
         for wrong in (["open"], {"a": 1}, True): self.assertTrue(nyx.host_problems({"owner": "o", "applications": {"example": {"tests": wrong}}}))
 
 

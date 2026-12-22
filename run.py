@@ -171,6 +171,16 @@ def carry(home, st, application, item):
     """Ask the guard about one item and do what it allows. Returns the item's new state and the reason."""
     config, where = application.config, application.where(home)
     app, job, kind, id = item["app"], item["job"], item["kind"], item["id"]
+    if item["status"] == UNKNOWN and kind in nyx.PROPOSALS:   # it may be there: the code host is asked before anything else is decided
+        there = codehost.find(home, application, item) if "code_host" in config and not codehost.not_ready(home, application, home.host()) else None
+        if there is None:
+            return UNKNOWN, item["reason"]
+        st.not_started(id)
+        if there is not state.ABSENT:
+            status, reason = (HELD, f"open for the authority at {there['ref']}: review and merge are theirs") if kind == "pull-request" else (DONE, f"opened for the authority at {there['ref']}")
+            st.set_item(id, status, reason, there["ref"])
+            record(home, app=app, job=job, stage="act", item=id, kind=kind, result="opened", ref=there["ref"], reason="found at the code host")
+            return status, reason
     action, now = {"job": job, "kind": kind, "id": id}, situation(home, st, config, item)
     if kind == "pull-request":   # what it changes is read with git, never taken from what an engine said
         branch = item["content"].get("branch")
@@ -195,7 +205,7 @@ def carry(home, st, application, item):
         day = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
         # Open means proposed before this one and not yet closed: what was rejected or refused is not open, and a later
         # proposal never stands in the way of an earlier one.
-        waiting = [one for one in st.items(WAITING, HELD, app=app) if one["kind"] == "pull-request" and (one["made"], one["id"]) < (item["made"], id)]
+        waiting = [one for one in st.items(WAITING, HELD, UNKNOWN, app=app) if one["kind"] == "pull-request" and (one["made"], one["id"]) < (item["made"], id)]   # one that may be open counts
         action |= {"branch": branch, "paths": paths}
         now |= {"open_pull_requests": len(waiting), "coding_tasks_a_day": max(st.starts_since(app, "coding", day) - 1, 0)}
     decision = guard.decide(action, config, now)
@@ -219,7 +229,7 @@ def carry(home, st, application, item):
                 status, reason = UNKNOWN, f"it can't be told whether it was opened: {type(error).__name__}"
         if why:
             reason = f"the change is on branch {item['content']['branch']} of the checkout{note}; {why}"
-        if status == UNKNOWN or why and st.news(f"act/{id}", why):   # what stood in the way is said once, and again when it changes
+        if (status == UNKNOWN or why) and st.news(f"act/{id}", reason):   # what stood in the way is said once, and again when it changes
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason)
     elif decision.allowed and kind in nyx.PROPOSALS:   # an issue: opened for the authority, and then it is theirs
         status, reason = HELD, codehost.not_ready(home, application, home.host())
@@ -233,7 +243,7 @@ def carry(home, st, application, item):
                 reason = str(error)
             except Exception as error:
                 status, reason = UNKNOWN, f"it can't be told whether it was opened: {type(error).__name__}"
-        if status == UNKNOWN or status == HELD and st.news(f"act/{id}", reason):
+        if status in (UNKNOWN, HELD) and st.news(f"act/{id}", reason):
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason)
     elif decision.allowed and output and connectors.not_ready(where, output):   # certain: nothing was started
         status, reason = HELD, f"nothing can carry this out yet: {connectors.not_ready(where, output)}"

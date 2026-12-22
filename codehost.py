@@ -46,12 +46,22 @@ def problems(config):
             found.append("code_host.secret must name a key listed in [secrets]: the one that holds the code host's token")
         if not REPO.fullmatch(config["repo"]):
             found.append("with code_host.connector github, repo is written owner/name")
-        for name in ("web", "api"):   # a token is never sent in the clear, except to this computer itself
-            if name in table and not (table[name].startswith("https://") or table[name].startswith("file://") or engines.is_local(table[name])):
-                found.append(f"code_host.{name} must be an https address")
     elif set(table) - {"connector"}:
         found.append("with code_host.connector git, no other setting applies: the branch is pushed to the checkout's own remote")
     return found
+
+
+def addresses_problems(grant):
+    """What is wrong with the addresses the owner gives for one application's code host, in host.toml."""
+    return [f"{name} must be an https address" for name in ("web", "api")   # a sign-in is never sent in the clear, except to this computer itself
+            if name in grant and not (isinstance(grant[name], str) and (grant[name].startswith(("https://", "file://")) or engines.is_local(grant[name])))]
+
+
+def table_of(home, config):
+    """An application's code host, with the addresses to use. The application says which kind; where it is, is the owner's
+    to say, so that no application can point the question about the review rule, or the sign-in, somewhere else."""
+    grant = (home.host() or {}).get("applications", {}).get(config["name"], {})
+    return config["code_host"] | {name: grant[name] for name in ("web", "api") if name in grant}
 
 
 def not_ready(home, application, host):
@@ -75,6 +85,11 @@ def token_of(home, config):
     """The key the application names for its code host; None when it names none, and this computer's own sign-in is used."""
     table = config["code_host"]
     return keys.get(home, config["name"], table["secret"]) or "" if "secret" in table else None
+
+
+def tip(application, branch):
+    found = run_git(application.path, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
+    return found.stdout.strip() if found.returncode == 0 else ""
 
 
 def run_git(path, *args, env=None):
@@ -131,8 +146,10 @@ def reviewed(table, token, repo, branch):
             return True
     second, protection = ask(table, token, "GET", f"/repos/{repo}/branches/{where}/protection")
     if second == 200 and isinstance(protection, dict):
-        return ((protection.get("required_pull_request_reviews") or {}).get("required_approving_review_count", 0) >= 1
-                and bool((protection.get("enforce_admins") or {}).get("enabled")))
+        reviews = protection.get("required_pull_request_reviews") or {}
+        if reviews.get("required_approving_review_count", 0) < 1 or not (protection.get("enforce_admins") or {}).get("enabled"):
+            return False
+        return True if not any((reviews.get("bypass_pull_request_allowances") or {}).values()) else None   # someone may step around it, and Nyx can't tell who signs it in
     unprotected = second == 404 and isinstance(protection, dict) and "not protected" in str(protection.get("message", "")).lower()
     return False if status == 200 and not asked and unprotected else None   # anything else was not a clear answer
 
@@ -147,17 +164,22 @@ def pulls(table, token, repo, branch):
 def find(home, application, item):
     """Was this proposal opened before? Its result, state.ABSENT when it certainly was not, None when it can't be told."""
     config, branch = application.config, item["content"].get("branch", "")
-    table = config["code_host"]
+    table = table_of(home, config)
     if table["connector"] == "git":
         there = run_git(application.path, "ls-remote", "--heads", "origin", branch)
         return None if there.returncode else {"ref": f"{branch} at the checkout's remote"} if there.stdout.strip() else state.ABSENT
     if item["kind"] == "issue":   # looked for by the mark Nyx leaves in everything it opens
         since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(item["made"] - 60))
-        status, found = ask(table, token_of(home, config), "GET", f"/repos/{config['repo']}/issues?state=all&per_page=100&since={since}")
-        if status != 200 or not isinstance(found, list) or len(found) >= 100:
-            return None
-        mine = [one for one in found if f"<!-- nyx:{item['id']} -->" in str(one.get("body"))]
-        return {"ref": mine[0]["html_url"]} if mine else state.ABSENT
+        for page in range(1, 51):
+            status, found = ask(table, token_of(home, config), "GET", f"/repos/{config['repo']}/issues?state=all&per_page=100&since={since}&page={page}")
+            if status != 200 or not isinstance(found, list):
+                return None
+            mine = [one for one in found if isinstance(one, dict) and f"<!-- nyx:{item['id']} -->" in str(one.get("body"))]
+            if mine:
+                return {"ref": mine[0]["html_url"]}
+            if len(found) < 100:
+                return state.ABSENT
+        return None
     found = pulls(table, token_of(home, config), config["repo"], branch)
     return None if found is None else {"ref": found[0]["html_url"]} if found else state.ABSENT
 
@@ -170,7 +192,7 @@ def words(content):
 def open_issue(home, application, item):
     """Open one issue for the authority. Returns {"ref": where it is}; raises NotReady when it is certain that nothing was opened."""
     config, content = application.config, item["content"]
-    table = config["code_host"]
+    table = table_of(home, config)
     if table["connector"] != "github":
         raise NotReady("a plain git remote has no issues")
     title = next((content[name] for name in ("title", "summary", "text") if isinstance(content.get(name), str) and content[name].strip()), "an item from Nyx").splitlines()[0]
@@ -188,8 +210,8 @@ def push(application, table, token, *what):
     if table["connector"] == "git":
         return run_git(application.path, "push", "--quiet", "--no-verify", "origin", *what)
     there = f"{table.get('web', WEB).rstrip('/')}/{application.config['repo']}.git"   # the repository that was asked about, whatever the checkout's remote is
-    if token is None:   # this computer's own sign-in, as git keeps it
-        return run_git(application.path, "push", "--quiet", "--no-verify", there, *what)
+    if token is None:   # this computer's own sign-in, handed to git by the code host's own program
+        return run_git(application.path, "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", "push", "--quiet", "--no-verify", there, *what)
     header = "Authorization: Basic " + base64.b64encode(f"x-access-token:{token}".encode()).decode()   # in the environment, never an argument
     return run_git(application.path, "-c", "credential.helper=", "push", "--quiet", "--no-verify", there, *what,
                    env={"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.extraheader", "GIT_CONFIG_VALUE_0": header})
@@ -199,7 +221,7 @@ def open(home, application, item, host=None):
     """Push the proposal's branch and open its pull request. Returns {"ref": where it is}. Raises NotReady when it is
     certain that nothing is left opened; any other error means it can't be told."""
     config, content = application.config, item["content"]
-    app, table, branch = config["name"], config["code_host"], content["branch"]
+    app, table, branch = config["name"], table_of(home, config), content["branch"]
     if not guard.BRANCH.fullmatch(branch):
         raise NotReady("the branch is not one of Nyx's own")
     token, repo = token_of(home, config), config["repo"]
@@ -213,7 +235,10 @@ def open(home, application, item, host=None):
         if not required:
             raise NotReady(f"the code host {'does not require' if required is False else 'did not say whether it requires'} a review, binding this sign-in too, before a change reaches "
                            f"{main_branch(application)}; the owner can accept that with [applications.{app}] review_rule = \"waived\" in host.toml")
-    pushed = push(application, table, token, f"refs/heads/{branch}:refs/heads/{branch}")
+    commit = content.get("commit")
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40,64}", commit) or tip(application, branch) != commit:
+        raise NotReady("the branch no longer holds the change this item describes")   # what is pushed is what was shown, or nothing
+    pushed = push(application, table, token, f"{commit}:refs/heads/{branch}")
     if pushed.returncode:
         raise NotReady(f"the branch could not be pushed: {pushed.stderr.replace(token or 'no key in use', '…').strip()[-200:]}")
     if table["connector"] == "git":
@@ -235,7 +260,7 @@ def open(home, application, item, host=None):
 def standing(home, application, item):
     """Where an opened proposal stands at the code host: "open", "merged", "closed", or None when it can't be told."""
     config = application.config
-    table = config.get("code_host")
+    table = table_of(home, config) if "code_host" in config else None
     if not table or table["connector"] != "github":
         return None
     found = pulls(table, token_of(home, config), config["repo"], item["content"]["branch"])
@@ -247,12 +272,15 @@ def standing(home, application, item):
 def withdraw(home, application, item):
     """Close a proposal Nyx opened, after a person rejected it, and remove its branch there. Returns what could not be done, or ""."""
     config, branch = application.config, item["content"].get("branch", "")
-    table = config.get("code_host")
+    table = table_of(home, config) if "code_host" in config else None
     if not table or not guard.BRANCH.fullmatch(branch):
         return ""
     if table["connector"] == "git":
-        gone = push(application, table, None, "--delete", f"refs/heads/{branch}")
-        return "" if gone.returncode == 0 else "its branch could not be removed from the remote"
+        there = run_git(application.path, "ls-remote", "--heads", "origin", branch)
+        if there.returncode:
+            return "the remote could not be reached, so its branch is still there"
+        gone = push(application, table, None, "--delete", f"refs/heads/{branch}") if there.stdout.strip() else None   # already gone is gone
+        return "" if gone is None or gone.returncode == 0 else "its branch could not be removed from the remote"
     token, repo = token_of(home, config), config["repo"]
     found = pulls(table, token, repo, branch) if token != "" else None
     if found is None:
