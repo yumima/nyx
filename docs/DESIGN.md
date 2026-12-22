@@ -166,7 +166,7 @@ An engine is whatever does the model work for a stage. The owner chooses engines
 - A coding engine is a program named in `host.toml` that changes the files of one folder. Nyx gives it a copy of the main branch on a branch of its own, reads what it changed with git, runs the application's tests on the change, and takes the result to the guard as a proposed pull request. Each run counts against the day's limit when it starts.
 - A job can name, in `same`, the fields that tell one of its items from another. A thing found again is then the item it already has, seen once more and counted, whatever the words around it are this time; nothing new reaches the inbox or the jobs that read it. It is over only when a whole look no longer shows it: a test run of the main branch's own commit in which every command finished and the engine answered. Finding it later makes a new item. A thing that still stands after a proposal made for it was rejected or merged is offered to the jobs that read it once more. Without `same`, items are the same only when their whole content is.
 - A job reads `code`, `tests`, a source, or what another job made, by that job's name; what it makes from those keeps their marks.
-- A model engine is anything that answers the chat completions request: `host.toml` gives its address and its model. One that says it runs here must have an address on this computer.
+- A model engine is anything that answers the chat completions request: `host.toml` gives its address and its model. One that says it runs here must have an address on this computer. Nyx hands it no more text at once than it has room for: 9,000 characters, or the `room` its table gives. A job that reads `code` is handed what was committed, then each file's change as an input of its own, so a long change is read whole; one input longer than the room is cut and says so. When a model refuses a request, its own words are recorded as the reason.
 - The owner lists each engine in `host.toml` with where it runs. An engine that isn't listed can't be used, and one that doesn't say where it runs counts as outside.
 - Where an engine runs means where its model runs. A coding agent on this computer that sends the code to a paid model runs outside.
 - A local engine may read anything.
@@ -229,7 +229,7 @@ Everything a person can see or do goes through one module, the service. The inte
 | | Functions | Rule |
 |---|---|---|
 | **Queries** | `status`, `apps`, `inbox`, `item`, `timeline`, `runs`, `log`, `report` | read only. They never start an engine and never change the state |
-| **Commands** | `approve`, `reject`, `edit`, `undo`, `stop`, `resume`, `demote`, `restore` | each checks the stop, passes the guard, and writes the ledger before it answers |
+| **Commands** | `approve`, `reject`, `edit`, `undo`, `judge`, `stop`, `resume`, `demote`, `restore` | each checks the stop, passes the guard, and writes the ledger before it answers |
 | **Ask** | `ask` | read only. It answers a question about an item or a refusal, and can't call a command |
 
 - **Who is calling** comes from the interface: the account logged in at the terminal, or the page's session. It is never an argument a caller fills in. `host.toml` names the owner's account, and the owner's yes counts for an application only when that application lists the account among its people. Running the Nyx computer doesn't make someone an application's authority.
@@ -238,6 +238,7 @@ Everything a person can see or do goes through one module, the service. The inte
 - **A command is safe to repeat:** sent twice with the same id, it happens once.
 - **No command takes more than one item.** There is no "approve all", in any interface.
 - **`edit` makes new content,** so the item waits again for a yes on the new text.
+- **`judge` is a named person's word on what a job made:** right or wrong, with a line of why. Nothing happens to the item, and their latest word stands.
 - **`timeline` is the item's ledger lines,** in order: what each stage saw, which engine ran, what the guard decided and why.
 - **`ask`** runs a local model sealed like the read stage, with no tools, over the item's fields and its ledger lines. Its answer is shown as plain text. With no local engine it says so and answers nothing.
 - **`resume` and `restore` are accepted from the terminal only.** The page can stop and demote, never the reverse.
@@ -347,6 +348,8 @@ Nyx improves with a local model, so learning costs nothing per try and no record
 | **Prompts and examples** | the same |
 | **An application's settings:** schedules, thresholds, new jobs | Nyx proposes in the inbox. The owner edits `.nyx/` by hand |
 | **Never:** the guard, the limits, permissions, the hidden cases, Nyx's own code | only the owner, by hand |
+
+**A job's record** is what became of what it made, and it is the measure every change is held against. A named person's verdict counts first. Without one, only what a person already decided counts: a pull request that was merged and an effect that was approved were right; what a person rejected, closed or took back was wrong. What the guard refused is counted as refused, and what no one judged as not judged, which is neither right nor wrong. The record is on each job's card, in the report, and in the answer to every verdict. An engine never adds to it.
 
 **The loop,** weekly at most, per job:
 

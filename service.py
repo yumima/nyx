@@ -50,6 +50,12 @@ def shown(item):
     return {**item, "fingerprint": state.digest(item["content"])}
 
 
+def with_verdict(st, item):
+    """An item with what a person said of it, when one did."""
+    verdict = st.verdicts().get(item["id"])
+    return item | ({"verdict": {"verdict": verdict[0], "who": verdict[1], "why": verdict[2]}} if verdict else {})
+
+
 def with_times(st, item):
     """An item with how often the thing it stands for was found, where its job tells things apart."""
     seen = st.seen_times(item["id"])
@@ -93,7 +99,7 @@ def graph(home):
     they make and where that goes. One entry per application; an unusable one carries only its problem."""
     st, apps, host, found = home.state(), run.applications(home), home.host() or {}, []
     ready, listed = engines.available(host), {(one["app"], one["job"]): one for one in jobs(home)}
-    open_items = st.items(*OPEN)
+    open_items, record = st.items(*OPEN), tally(st.items(), st.verdicts())
     for name, application in apps.items():
         config = application.config
         if not config:
@@ -108,7 +114,8 @@ def graph(home):
             about = listed[(name, job)]
             nodes.append({"id": f"job/{job}", "kind": "job", "name": job, "column": depth(job), "mode": about["mode"], "schedule": about["schedule"], "ran": about["ran"],
                           "ok": about["ok"], "last": about["last"], "engine": chosen if engine else "", "problem": "" if engine else chosen,
-                          "open": sum(1 for item in open_items if item["app"] == name and item["job"] == job)})
+                          "open": sum(1 for item in open_items if item["app"] == name and item["job"] == job),
+                          "right": record.get((name, job), {}).get("right", 0), "wrong": record.get((name, job), {}).get("wrong", 0)})
             for read in values["reads"]:
                 if read in enabled and read not in config.get("sources", {}):
                     edges.append((f"job/{read}", f"job/{job}"))
@@ -134,6 +141,31 @@ def graph(home):
         found.append({"app": name, "nodes": list(unique.values()), "edges": sorted(set(edges))})
     st.db.close()
     return found
+
+
+def detail(home, app, node):
+    """One box of an application's picture in full: a job with its settings, instructions, record, latest lines and
+    items; or something read or made, with the jobs at its other end and what last went there. None when there is no such box."""
+    one = next((one for one in graph(home) if one["app"] == app and "nodes" in one), None)
+    found = next((each for each in one["nodes"] if each["id"] == node), None) if one else None
+    if found is None:
+        return None
+    application = run.applications(home)[app]
+    config, st = application.config, home.state()
+    items, verdicts = st.items(app=app), st.verdicts()
+    st.db.close()
+    judged = lambda item: item | ({"verdict": dict(zip(("verdict", "who", "why"), verdicts[item["id"]]))} if item["id"] in verdicts else {})
+    newest = lambda chosen: [shown(judged(item)) for item in sorted(chosen, key=lambda item: (item["id"] not in verdicts, -item["changed"]))[:25]]   # what a person judged comes first
+    if found["kind"] == "job":
+        job, values = found["name"], config["jobs"][found["name"]]
+        words = application.files.get(f"jobs/{job}.md", b"").decode("utf-8", "replace")
+        return found | {"app": app, "purpose": values["purpose"], "reads": values["reads"], "makes": values["makes"], "instructions": words,
+                        "record": tally([item for item in items if item["job"] == job], verdicts).get((app, job), {}),
+                        "lines": [line for line in log(home, limit=None) if line.get("app") == app and line.get("job") == job][-15:],
+                        "items": newest(item for item in items if item["job"] == job)}
+    near = sorted({(a if b == node else b).removeprefix("job/") for a, b in one["edges"] if node in (a, b)})
+    kinds = () if found["kind"] == "reading" else nyx.INSIDE if node == "out/record" else nyx.PROPOSALS if node in ("out/host", "out/chief") else (found["name"],)
+    return found | {"app": app, "jobs": near if node != "out/chief" else [], "items": newest(item for item in items if item["kind"] in kinds)}
 
 
 def recent(home, most=12):
@@ -186,7 +218,7 @@ def settings(apps, name):
 def item(home, id):
     st = home.state()
     found = st.find_item(id)
-    found = with_times(st, found) if found else None
+    found = with_verdict(st, with_times(st, found)) if found else None
     st.db.close()
     return shown(found) if found else None
 
@@ -261,6 +293,68 @@ def reject(home, id, who):
             return answer(run.REJECTED, "nothing happens")
         finally:
             st.db.close()
+
+
+VERDICTS = ("right", "wrong")
+
+
+def judge(home, id, verdict, why, who):
+    """A person the application names says whether what a job made was right. Nothing happens to the item: this is how
+    a job's work is measured, and the measure is a person's word, never an engine's."""
+    with state.lock(home.data):
+        st = home.state()
+        try:
+            found = st.find_item(id)
+            if found is None:
+                return answer(run.REFUSED, f"no single item begins with {id!r}")
+            if verdict not in VERDICTS:
+                return answer(run.REFUSED, f"a verdict is one of: {', '.join(VERDICTS)}")
+            config = settings(run.applications(home), found["app"])
+            if config is None or not who or who not in config["authority"]["people"]:
+                return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
+            st.judge(found["id"], verdict, who, " ".join(why.split())[:300])   # the reason is a person's free words: kept with the verdict, out of the ledger
+            run.record(home, app=found["app"], job=found["job"], stage="verdict", item=found["id"], kind=found["kind"], result=verdict, by=who)
+            return answer(verdict, said(tally(st.items(app=found["app"]), st.verdicts()).get((found["app"], found["job"]), {}), found["job"]))
+        finally:
+            st.db.close()
+
+
+def tally(items, verdicts):
+    """What became of each job's work: {(app, job): {"right": n, "wrong": n, "refused": n, "open": n, "unjudged": n}}.
+    A person's verdict counts first. Without one, only what a person already decided counts: a pull request that was
+    merged and an effect a person approved were right; what a person rejected or took back was wrong. What the guard
+    refused is counted as refused, what still waits as open, and everything else is not judged, which is neither."""
+    found = {}
+    for item in items:
+        counts = found.setdefault((item["app"], item["job"]), dict.fromkeys(("right", "wrong", "refused", "open", "unjudged"), 0))
+        status, kind = item["status"], item["kind"]
+        if item["id"] in verdicts:
+            counts[verdicts[item["id"]][0]] += 1
+        elif status in (run.REJECTED, run.UNDONE):
+            counts["wrong"] += 1
+        elif status == run.REFUSED:
+            counts["refused"] += 1
+        elif status == run.DONE and kind not in nyx.INSIDE and kind != "issue":   # merged by the authority, or carried out after a person's yes
+            counts["right"] += 1
+        elif status in (*OPEN, run.DRAFT, run.UNKNOWN):
+            counts["open"] += 1
+        elif kind != "report":   # a report says what ran; there is nothing in it to be right about unless a person says so
+            counts["unjudged"] += 1
+    return found
+
+
+def said(counts, job=""):
+    """One job's record in words; nothing that wasn't judged is called right."""
+    parts = [f"{counts[name]} {word}" for name, word in (("right", "right"), ("wrong", "wrong"), ("refused", "refused by the guard"), ("unjudged", "not judged")) if counts.get(name)]
+    return (f"{job}: " if job else "") + (", ".join(parts) or "nothing judged yet")
+
+
+def records(home):
+    """Every job's record: what became of what it made."""
+    st = home.state()
+    found = tally(st.items(), st.verdicts())
+    st.db.close()
+    return found
 
 
 def edit(home, id, content, who):
@@ -362,7 +456,9 @@ def report_lines(home, days=7):
     lines = [f"Nyx, the last {days} days. Ledger: {'verified' if not told['ledger'] else 'BROKEN: ' + told['ledger'][0]}. Waiting for you: {told['waiting']}."]
     for (app, job), counts in sorted(told["counted"].items()):
         lines.append(f"{app or 'this computer'}{' · ' + job if job else ''}: " + ", ".join(f"{count} {name}" for name, count in sorted(counts.items())))
-    return lines if told["counted"] else [*lines, "Nothing was recorded in that time."]
+    lines = lines if told["counted"] else [*lines, "Nothing was recorded in that time."]
+    judged = [f"{app} · {said(counts, job)}" for (app, job), counts in sorted(records(home).items()) if any(counts[name] for name in ("right", "wrong", "refused", "unjudged"))]
+    return lines + (["What became of each job's work, over all its time:", *judged] if judged else [])
 
 
 def stop(home, who):

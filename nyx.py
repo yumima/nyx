@@ -11,6 +11,7 @@
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
   nyx reject <id>           say no; nothing happens
+  nyx judge <id> right|wrong [why]   say whether what a job made was right; a job's record is counted from this
   nyx edit <id> <field> <text>   change one field of a waiting item; it then waits for a yes to the new content
   nyx undo <id>             take back one effect that was carried out, where its connector can
   nyx stop | nyx resume     halt everything on this computer, or let it run again
@@ -295,7 +296,7 @@ def host_problems(host):
     # The owner's account. Their yes counts for an application only when its authority.people lists this account.
     found = [] if isinstance(host.get("owner"), str) and host["owner"] else ["owner must name the owner's account"]
     for name, engine in host.get("engines", {}).items():
-        found += fields_problems(f"engines.{name}.", engine, {"kind": str, "runs": str}, {"monthly_cap": int, "url": str, "model": str, "command": list})
+        found += fields_problems(f"engines.{name}.", engine, {"kind": str, "runs": str}, {"monthly_cap": int, "url": str, "model": str, "command": list, "room": int})
         if isinstance(engine, dict) and engine.get("runs") == "local" and isinstance(engine.get("url"), str):
             import engines   # here, not at the top: a model that answers from elsewhere does not run on this computer
             if not engines.is_local(engine["url"]):
@@ -404,7 +405,7 @@ def operate(home, name, rest):
     return 2
 
 
-CODES = {"done": 0, "running": 0, "stopped": 0, "rejected": 0, "undone": 0, "demoted": 0, "restored": 0, "waiting": 3, "held": 3, "refused": 4, "unknown": 5}   # what a command's result exits with
+CODES = {"right": 0, "wrong": 0, "done": 0, "running": 0, "stopped": 0, "rejected": 0, "undone": 0, "demoted": 0, "restored": 0, "waiting": 3, "held": 3, "refused": 4, "unknown": 5}   # what a command's result exits with
 
 
 def show(item):
@@ -414,6 +415,8 @@ def show(item):
         print(f"  {item['reason']}")
     if "times" in item:
         print(f"  found {item['times']} time(s){', and no longer' if item['over'] else ''}")
+    if "verdict" in item:
+        print(f"  judged {item['verdict']['verdict']} by {item['verdict']['who']}{': ' + item['verdict']['why'] if item['verdict']['why'] else ''}")
     print("  content")
     for line in json.dumps(item["content"], indent=2, ensure_ascii=False, sort_keys=True).splitlines():
         print(f"  │ {line}")
@@ -527,6 +530,8 @@ def command(home, name, rest, run, service):
         result = service.approve(home, item["id"], fingerprint, who) if fingerprint else {"result": "waiting", "reason": "not approved"}
     elif name == "reject" and len(rest) == 1:
         result = service.reject(home, rest[0], who)
+    elif name == "judge" and len(rest) >= 2:   # a person's word on what a job made: how its work is measured
+        result = service.judge(home, rest[0], rest[1], " ".join(rest[2:]), who)
     elif name == "undo" and len(rest) == 1:
         result = service.undo(home, rest[0], who)
     elif name == "edit" and len(rest) == 3:   # one field of a waiting item; an earlier yes no longer counts

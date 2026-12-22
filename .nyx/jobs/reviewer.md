@@ -13,9 +13,18 @@ or a limit that changed is where most mistakes are.
 
 For each thing that is wrong, make one `item` whose content has these fields and nothing else:
 
+- `title`: one sentence naming the mistake;
 - `where`: the file, and the function or line;
-- `what`: one sentence naming the mistake;
 - `scenario`: the input or state that shows it, and what happens;
 - `severity`: low, medium or high.
 
-Make nothing for style, naming or taste, and nothing you can't point to in the change. When nothing is wrong, make nothing.
+Before you make an item, hold it against the lines themselves:
+
+- Find the exact line that does what you say, and trace your scenario through it step by step, with the values. If the
+  line doesn't do it, or your own scenario ends with the code doing the right thing, make nothing.
+- You are shown one file's change at a time, not the whole program. When a finding rests on code you can't see, on what
+  "might" be elsewhere or on what someone "could" do later, make nothing.
+- One mistake is one item. Never make a second item for the same lines.
+
+A wrong finding costs more than a missed one: a person reads every item. Make nothing for style, naming or taste, and
+nothing you can't point to in the change. When nothing is wrong, make nothing.

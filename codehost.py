@@ -264,8 +264,11 @@ def standing(home, application, item):
     if not table:
         return None
     if table["connector"] == "git":   # no code host to ask: a branch the authority removed from the remote, unmerged, is their no
-        there = run_git(application.path, "ls-remote", "--heads", "origin", item["content"]["branch"])
-        return None if there.returncode else "open" if there.stdout.strip() else "closed"
+        try:
+            there = run_git(application.path, "ls-remote", "--heads", "origin", f"refs/heads/{item['content']['branch']}")
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return None if there.returncode else "open" if there.stdout.strip() else "closed"   # a remote that didn't answer says nothing
     found = pulls(table, token_of(home, config), config["repo"], item["content"]["branch"])
     if not found:
         return None

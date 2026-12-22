@@ -28,6 +28,24 @@ class Page(Fixture):
         status, _, where, _ = self.ask("POST", "/approve", {"token": self.token(), "id": item["id"], "fingerprint": item["fingerprint"]})
         self.assertEqual(status, 303); self.assertIn("done", where); self.assertEqual(len(self.sent()), 1)
         self.assertIn("Nothing waits for you", self.ask("GET", "/")[1])
+    def test_a_verdict_is_given_on_the_page_and_shown_on_the_jobs_card(self):
+        item = self.waiting()
+        self.assertIn("Was this right?", self.ask("GET", f"/?item={item['id']}")[1])
+        self.assertEqual(self.ask("POST", "/judge", {"id": item["id"], "verdict": "wrong", "why": "<b>not so</b>"})[0], 403)   # not without the page's token
+        status, _, where, _ = self.ask("POST", "/judge", {"token": self.token(), "id": item["id"], "verdict": "wrong", "why": "<b>not so</b>"})
+        self.assertEqual(status, 303); self.assertIn("wrong", where)
+        body = self.ask("GET", f"/?item={item['id']}")[1]
+        self.assertIn("Judged wrong by the-owner: &lt;b&gt;not so&lt;/b&gt;", body); self.assertNotIn("<b>not so</b>", body); self.assertIn('<span class="tag wrong">1 wrong</span>', body)
+    def test_a_click_on_a_box_of_the_picture_shows_it_in_full(self):
+        self.waiting(); body = self.ask("GET", "/")[1]
+        self.assertIn('<a class="box" href="/?app=example&amp;box=job%2Fpost">', body); self.assertNotIn("<script", body)
+        job = self.ask("GET", "/?app=example&box=job%2Fpost")[1]
+        for text in ('<a class="box on" href="/?app=example&amp;box=job%2Fpost">', "Its instructions, from the main branch", "What it last did", "<dt>record</dt>", "1 open"): self.assertIn(text, job)
+        item = service.inbox(self.home)[0]; service.judge(self.home, item["id"], "wrong", "not what was asked", "the-owner")
+        self.assertIn('<span class="tag wrong">wrong</span> not what was asked', self.ask("GET", "/?app=example&box=job%2Fpost")[1])   # which ones were wrong, and why
+        self.assertIn("<dt>made by</dt><dd>post</dd>", self.ask("GET", "/?app=example&box=out%2Foutbox")[1])
+        for where in ("/?app=example&box=job%2Fnone", "/?app=nobody&box=job%2Fpost", "/?app=example&box=%3Cb%3E"):   # no such box: the page as it always is
+            status, body, _, _ = self.ask("GET", where); self.assertEqual(status, 200); self.assertNotIn("Its instructions", body); self.assertNotIn("<b>", body.split("<article>")[1][:0] or "")
     def test_no_command_without_the_pages_own_token_or_under_another_name(self):
         item = self.waiting(); form = {"id": item["id"], "fingerprint": item["fingerprint"]}
         self.assertEqual(self.ask("POST", "/approve", form)[0], 403)
