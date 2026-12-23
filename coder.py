@@ -84,18 +84,24 @@ def numbered(lines, start, end):
 def shown(folder, asked, room):
     """What a model asked to read, as text and never more than its room."""
     said = []
+    seen = set()   # the same file asked for more than once is shown once: its lines are not spent six times over
     for one in asked[:ASKED]:
         path = one.get("path") if isinstance(one, dict) else None
         lines, why = lines_of(folder, path)
         if lines is None:
             said.append(why)
+        elif path in seen:
+            said.append(f"{path}: already shown above, and not shown twice over")
         elif one.get("outline") is True:
+            seen.add(path)
             found = [number for number, line in enumerate(lines) if DEFINES.match(line)]
             said.append(f"{path}, {len(lines)} lines, where its definitions begin:\n" + ("\n".join(f"{number + 1}: {lines[number][:LINE // 4]}" for number in found) or "(none found)"))
         elif isinstance(one.get("find"), str) and one["find"].strip():
+            seen.add(path)
             found = [number for number, line in enumerate(lines) if one["find"].strip() in line]
             said.append(f"{path}, {one['find'].strip()!r}: " + (f"found {len(found)} times; the first {min(len(found), 2)} shown\n" + "\n...\n".join(numbered(lines, *block(lines, number)) for number in found[:2]) if found else "not found"))
         elif type(one.get("from")) is int and type(one.get("to", one["from"])) is int:
+            seen.add(path)
             start = max(one["from"] - 1, 0)
             end = min(max(one.get("to", one["from"]), start + 1), start + BLOCK, len(lines))
             said.append(f"{path}, lines {start + 1} to {end} of {len(lines)}:\n" + numbered(lines, start, end))
