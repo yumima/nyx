@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>nyx — AI software factory for a small software business</title>
-<meta name="description" content="Nyx builds a software application and operates the business around it with AI agents, on the owner's Linux computer: engineering, marketing and business operations. The agents run unattended, on a schedule, inside guardrails the owner sets and code enforces; the owner decides what is published or sent. Open source.">
+<meta name="description" content="Nyx is an AI operator for a small or personal software business. Its agents build the application and operate the business around it, unattended, on the owner's Linux computer, inside guardrails the owner sets. Open source.">
 <!-- ?v=: the stylesheet's own hash, put in at the build: a browser holding an earlier one fetches the new one. -->
 <link rel="stylesheet" href="style.css?v=@CSS@">
 </head>
@@ -23,7 +23,7 @@
 </header>
 <main>
   <h1>AI software factory for a small software business</h1>
-  <p class="lead">Nyx builds a software application and operates the business around it with AI agents, on the owner's Linux computer. The agents do engineering, marketing and business operations. The agents run unattended, on a schedule, inside guardrails the owner sets and code enforces: a guard checks every action, limits cap what a day may cost or send, and one stop halts everything. A local model executes specified tasks; a frontier model plans, reviews and merges. The owner sets direction and decides what is published or sent in the business's name. Open source, AGPL-3.0.</p>
+  <p class="lead">Nyx is an AI operator for a small or personal software business. Its agents build the application and operate the business around it (engineering, marketing, operations), unattended, on the owner's Linux computer, inside guardrails the owner sets. Open source, AGPL-3.0.</p>
 
   <p class="dim">Status: in development. Nyx is built with Nyx; no other application yet. <a href="https://github.com/yumima/nyx/blob/main/docs/ROADMAP.md">Roadmap</a>: what is built, what is tested, what is missing.</p>
 
@@ -74,7 +74,7 @@
     <ul>
       <li>Each agent runs one pipeline: sense, decide, guard, act. Sense and decide have no write access. The guard is code and denies by default.</li>
       <li>Proposals (issues, pull requests) go to the code host, where the chief reviews and merges. Nyx never merges, approves or releases.</li>
-      <li>Effects (a post, a reply, a letter) go through a sealed connector, under daily limits. Each is released by the owner's decision on its exact content, given one at a time or for a week ahead with a time on each.</li>
+      <li>Effects (a post, a reply, a letter) go through a sealed connector, under daily limits. Each is released by the owner's decision on its exact content, given one at a time or for a week ahead with a time on each. A job whose effects were approved unchanged 20 times in a row can be let to act alone, within tighter limits.</li>
       <li>Every step is recorded in a hash-chained ledger. One stop halts everything.</li>
       <li>An application is configured by a <code>.nyx/</code> directory in its own repository, read from the main branch only. No agent can change it.</li>
     </ul>

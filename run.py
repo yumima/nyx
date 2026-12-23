@@ -8,6 +8,7 @@ An engine here is any function (app, job, instructions, inputs) -> a list of pro
 only under a name the owner listed in host.toml, and only where the guard allows that engine for the job.
 Everything it returns is only a proposal: the guard decides, and Nyx's own record says who approved.
 """
+import concurrent.futures
 import contextlib
 import dataclasses
 import hashlib
@@ -24,6 +25,7 @@ import seal
 import tempfile
 import urllib.error
 import urllib.request
+import threading
 import time
 import tomllib
 
@@ -162,10 +164,25 @@ def due(schedule, last, now, ok=True):
     return last < start.timestamp()
 
 
+def earned(st, config, job):
+    """How many of a job's latest effects in a row a person said yes to exactly as the job made them. One that was
+    rejected, changed before its yes, taken back, judged wrong, or of which it can't be told whether it happened ends
+    the row; what waits, and what the job carried out alone, is neither counted nor held against it."""
+    edited, approved, verdicts, count = st.edited(), st.approved(), st.verdicts(), 0
+    mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {})]
+    for item in sorted(mine, key=lambda one: (one["changed"], one["id"]), reverse=True):
+        if item["status"] in (REJECTED, UNDONE, UNKNOWN) or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited):
+            break
+        count += item["status"] == DONE and item["id"] in approved
+    return count
+
+
 def situation(home, st, config, item):
     """What only this computer knows, for the guard."""
     app, day = config["name"], datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
     return {
+        "earned": earned(st, config, item["job"]) if item["kind"] in config.get("outputs", {}) else None,
+        "alone": (home.host() or {}).get("applications", {}).get(app, {}).get("alone") == "open",
         "stop": guard.stop_reason(app, home.stop_file, lambda app: []),   # no code host connector yet: only the stop file
         "demoted": st.demoted(app),
         "approved_by": st.approved_by(item["id"], item["content"]),
@@ -262,13 +279,13 @@ def carry(home, st, application, item):
         content = {**item["content"], "disclosure": output["disclosure"]} if "disclosure" in output else item["content"]
         try:
             ref = st.once(id, app, job, kind, lambda: connectors.act(where, output, id, content), lambda id: connectors.find(where, output, id, content, st.started(id)))["ref"]
-            reason = "carried out"
+            reason = "carried out alone, with no yes asked: the owner can take it back" if decision.reason.startswith("alone: ") else "carried out"
         except connectors.NotSent as error:   # certain: nothing was sent, and as it is nothing can be
             st.not_started(id)
             status, reason = REFUSED, f"its connector can't send it as it is, and sent nothing: {error}"
         except Exception as error:   # started, and it can't be told whether it happened: never repeated without a person
             status, reason = UNKNOWN, f"it can't be told whether it happened: {type(error).__name__}"
-        record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, ref=ref or "")
+        record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, ref=ref or "", **({"by": "nyx, alone"} if decision.reason.startswith("alone: ") else {}))
     st.set_item(id, status, reason, ref)
     return status, reason
 
@@ -347,9 +364,10 @@ def counted(st, app, name, engine, cap):
     in money Nyx can't know, and doesn't take from the engine's word."""
     def within(call):
         def asked(*args, **more):
-            if st.asked_since(name, month()) >= cap:
-                raise connectors.NotReady(f"engine {name!r}: asked {cap} of {cap} times this month")
-            st.start(app, f"asked {name}")
+            with state.keeping(st) as record:   # asked in the middle of long work, when the one lock is let go
+                if record.asked_since(name, month()) >= cap:
+                    raise connectors.NotReady(f"engine {name!r}: asked {cap} of {cap} times this month")
+                record.start(app, f"asked {name}")
             return call(*args, **more)
         return asked
     if hasattr(engine, "once"):   # a busy model is asked once more, and that request is counted like the first
@@ -678,23 +696,40 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         before = on_main(home, application)
         if not before["whole"] or before["failed"]:
             raise connectors.NotReady(f"the main branch's own tests don't all pass, so nothing can be proved against them: {before['totals']}")
-    for one in new:
-        if most is not None and st.starts_since(app, "coding", day) >= most:
-            made.append(f"held: coding tasks a day: {most} of {most}")
-            break
+    width = min(max((host or {}).get("engines", {}).get(chosen, {}).get("at_once", 1), 1), nyx.TASKS_AT_ONCE)   # how many tasks the engine is given at the same time: more than one only where the owner says so
+    checkout, testing, known = threading.Lock(), threading.Lock(), {"before": before}
+
+    def keep(do):
+        """Record-keeping from within a task, which may be one beside others."""
+        with state.keeping(st) as record:
+            return do(record)
+
+    def measure(folder):
+        with testing:   # tests run one at a time, whatever else goes on beside them: they may start the application, and two of it would share its ports
+            return tested(home, application, {"tests": "on_commit"}, folder)
+
+    def main_branch():
+        with testing:
+            known["before"] = known["before"] or on_main(home, application)
+        return known["before"]
+
+    def task(one):
+        """One task: the engine's work in a copy of the main branch on a branch of its own, measured. Returns what came of it; nothing is proposed here."""
+        before = known["before"]
         short = hashlib.sha256(one["id"].encode()).hexdigest()[:10]
         branch, folder = f"nyx/{job_name}-{short}", home.data / "work" / app / f"{job_name}-{short}"
-        git(application.path, "worktree", "prune")
-        if folder.exists():
-            git(application.path, "worktree", "remove", "--force", str(folder))
-        folder.parent.mkdir(parents=True, exist_ok=True)
-        git(application.path, "worktree", "add", "--quiet", "--force", "-B", branch, str(folder), application.ref)
+        with checkout:
+            git(application.path, "worktree", "prune")
+            if folder.exists():
+                git(application.path, "worktree", "remove", "--force", str(folder))
+            folder.parent.mkdir(parents=True, exist_ok=True)
+            git(application.path, "worktree", "add", "--quiet", "--force", "-B", branch, str(folder), application.ref)
         with contextlib.suppress(OSError):
             pathlib.Path(str(folder) + ".log").unlink()   # what an earlier task of this name left: this one's words start clean
         try:
             again, seen = "", []
             for attempt in range(TRIES):
-                st.start(app, "coding")   # counted when it starts: a run that fails or changes nothing was still a run
+                keep(lambda st: st.start(app, "coding"))   # counted when it starts: a run that fails or changes nothing was still a run
                 try:
                     with outside(home, host, chosen):
                         said = engine(app, job_name, brief + wish(one) + again, [given(one), *seen], folder)
@@ -710,14 +745,14 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 checked, broke, unsure, alone, after = "not run on this change", "", "", "", None
                 if changed:
                     if tests:   # the application's own tests, on the change itself
-                        after = tested(home, application, {"tests": "on_commit"}, folder)
+                        after = measure(folder)
                         checked = after["totals"]
                         shown = after["text"][-TAIL:] if proof else ""   # how it failed, for whoever judges whether it failed for the right reason
                         if proof and len(changed) > 1 and changed == added_paths(folder, application.ref) and after["whole"] and after["failed"]:
                             alone = passing_alone(home, application, folder, changed)   # measured and said, never acted on: such a file may prove nothing, or may be what another needs
                         if not proof and (after["failed"] or not after["whole"]):   # a change is not proposed when it breaks what the main branch passes
-                            before = before or on_main(home, application)
-                            if broken(before, after) and broken(before, tested(home, application, {"tests": "on_commit"}, folder)):   # twice, so one unlucky run throws no work away
+                            before = main_branch()
+                            if broken(before, after) and broken(before, measure(folder)):   # twice, so one unlucky run throws no work away
                                 broke = f"with it: {after['totals']} On the main branch: {before['totals']}"
                             elif still(before, after):   # unknown is unknown: it is handed back once, and then proposed with that said
                                 unsure, checked = UNSURE, f"{after['totals']} Nyx could not tell: {UNSURE}."
@@ -727,7 +762,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                     else "its tests didn't all finish" if not after["whole"] else "the tests still pass with it" if not after["failed"] \
                     else next((f"what the tests said holds {word!r}, which this application counts as a test that failed by its own mistake" for word in config["jobs"][job_name].get("unproven", ()) if word in after["text"]), "")
                 why = lacking or (f"it breaks tests that pass without it, {broke}" if broke else unsure)
-                if not why or attempt + 1 == TRIES or (most is not None and st.starts_since(app, "coding", day) >= most):
+                if not why or attempt + 1 == TRIES or (most is not None and keep(lambda st: st.starts_since(app, "coding", day)) >= most):
                     break
                 # Told why, once, with its change still in its folder: what Nyx measured is worth more to it than starting over.
                 record(home, app=app, job=job_name, stage="decide", result="tried again", reason=why[:400])
@@ -742,22 +777,54 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 changed = []
         except BaseException:   # nothing was proposed, so nothing of the attempt stays but what the engine said
             said_kept(home, app, folder)
-            git(application.path, "worktree", "remove", "--force", str(folder))
-            git(application.path, "branch", "--quiet", "-D", branch)
+            with checkout:
+                git(application.path, "worktree", "remove", "--force", str(folder))
+                git(application.path, "branch", "--quiet", "-D", branch)
             raise
         said_kept(home, app, folder)
-        git(application.path, "worktree", "remove", "--force", str(folder))
-        if not changed:
-            git(application.path, "branch", "--quiet", "-D", branch)
-            record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""))
-            made.append("made nothing")
-        else:
-            content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": ended_with(str(said)) or "The engine said nothing about its change.", "tests": checked,
-                       "commit": git(application.path, "rev-parse", branch), **({"for": one["item"]} if "item" in one else {}),
-                       **({"proof": "Nyx saw the tests pass without these files and fail with them. Whether they fail for the right reason is the reviewer's to judge.", "failure": shown, **({"alone": alone} if alone else {})} if proof else {}),
-                       "paths": guard.changed_paths(application.path, application.ref, branch)}
-            made.append(propose(home, st, application, job_name, {"kind": "pull-request", "content": content, **({"from": one["item"]} if "item" in one else {})}))
-        st.saw(app, job_name, [one["id"]])
+        with checkout:
+            git(application.path, "worktree", "remove", "--force", str(folder))
+        return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone}
+
+    def beside(one):
+        try:
+            return task(one)
+        except BaseException as error:   # kept for the cycle, which says it as a task alone would have
+            return error
+
+    left = list(new)
+    while left:
+        started = st.starts_since(app, "coding", day)
+        if most is not None and started >= most:
+            made.append(f"held: coding tasks a day: {most} of {most}")
+            break
+        wave = left[:width if most is None else min(width, most - started)]
+        left = left[len(wave):]
+        if len(wave) == 1:
+            outcomes = [task(wave[0])]
+        else:   # each in a copy and on a branch of its own; the record is free meanwhile
+            with state.away(home.data), concurrent.futures.ThreadPoolExecutor(len(wave)) as pool:
+                outcomes = list(pool.map(beside, wave))
+        failed = next((outcome for outcome in outcomes if isinstance(outcome, BaseException)), None)
+        for one, outcome in zip(wave, outcomes):
+            if failed is not None:   # one task of the wave failed: as with a task alone, the job ends there, and what the others made is not kept
+                if not isinstance(outcome, BaseException) and outcome["changed"]:
+                    git(application.path, "branch", "--quiet", "-D", outcome["branch"])
+                continue
+            branch, changed, said, checked, shown, alone = (outcome[name] for name in ("branch", "changed", "said", "checked", "shown", "alone"))
+            if not changed:
+                git(application.path, "branch", "--quiet", "-D", branch)
+                record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""))
+                made.append("made nothing")
+            else:
+                content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": ended_with(str(said)) or "The engine said nothing about its change.", "tests": checked,
+                           "commit": git(application.path, "rev-parse", branch), **({"for": one["item"]} if "item" in one else {}),
+                           **({"proof": "Nyx saw the tests pass without these files and fail with them. Whether they fail for the right reason is the reviewer's to judge.", "failure": shown, **({"alone": alone} if alone else {})} if proof else {}),
+                           "paths": guard.changed_paths(application.path, application.ref, branch)}
+                made.append(propose(home, st, application, job_name, {"kind": "pull-request", "content": content, **({"from": one["item"]} if "item" in one else {})}))
+            st.saw(app, job_name, [one["id"]])
+        if failed is not None:
+            raise failed
     return ", ".join(made) or "made nothing"
 
 

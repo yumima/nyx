@@ -107,6 +107,8 @@ class Situation:
     counts: dict                  # limit -> count or None
     effects_today: dict           # output -> count; a missing output is unknown
     spent: dict                   # engine -> amount this month, in the engine's own unit; missing is unknown
+    earned: int | None            # how many of the job's latest effects in a row a person approved exactly as it made them; None is unknown
+    alone: bool                   # the owner of this computer lets this application's jobs act alone where they have earned it
 
     @classmethod
     def read(cls, raw):
@@ -122,6 +124,8 @@ class Situation:
             {limit: whole(raw.get(limit)) for limit in (*nyx.LIMITS, *nyx.OWN_LIMITS)},
             {name: count for name, count in today.items() if whole(count) is not None} if isinstance(today, dict) else {},
             {name: cost for name, cost in spent.items() if isinstance(cost, (int, float)) and not isinstance(cost, bool) and math.isfinite(cost) and cost >= 0} if isinstance(spent, dict) else {},
+            whole(raw.get("earned")),
+            raw.get("alone") is True,
         )
 
 
@@ -200,14 +204,22 @@ def decide(action, config, situation):
     if kind in outputs:
         if mode == "draft":
             return refuse(f"job {name!r} drafts: {kind!r} goes to the authority as a draft", waits="draft")
-        need = outputs[kind].get("approvals", 1)
-        if len(yeses) < need:   # nothing that takes effect outside is done without a person
-            return refuse(f"{kind!r} takes effect outside Nyx: it waits for a yes from {'a person' if need == 1 else 'two people'} in the authority", waits="yes")
-        done, most = now.effects_today.get(kind), min(outputs[kind]["max_a_day"], nyx.EFFECTS_A_DAY)
+        need, done, most = outputs[kind].get("approvals", 1), now.effects_today.get(kind), min(outputs[kind]["max_a_day"], nyx.EFFECTS_A_DAY)
+        by_itself = ""
+        if len(yeses) < need:   # nothing that takes effect outside is done without a person, but what a job has earned
+            waits = f"{kind!r} takes effect outside Nyx: it waits for a yes from {'a person' if need == 1 else 'two people'} in the authority"
+            if mode != "alone":
+                return refuse(waits, waits="yes")
+            why = not_alone(job, outputs[kind], config, now, done)
+            if why:
+                return refuse(f"{waits}; not alone, because {why}", waits="yes")
+            by_itself = f"alone: {now.earned} in a row were approved as the job made them"
         if done is None:
             return refuse(f"how often {kind!r} was used today is unknown", waits="later")
         if done >= most:
             return refuse(f"{kind!r}: {done} of {most} today", waits="later")
+        if by_itself:
+            return Decision(True, by_itself)
     elif kind in nyx.PROPOSALS and not yeses and "U" in nyx.risks(job, config) | now.marks:
         return refuse("strangers' text never causes a visible change until the authority has confirmed the item", waits="yes")
     if kind == "issue":
@@ -215,6 +227,29 @@ def decide(action, config, situation):
     if kind == "pull-request":
         return pull_request(action, config, now, job)
     return Decision(True, "allowed")
+
+
+def not_alone(job, output, config, now, done):
+    """Why this effect may not be carried out without a person's yes; "" when it may. Every answer but the last leaves
+    it waiting for a yes, as in mode approve: acting alone is earned, asked for by the application, let by the owner
+    of this computer, and bounded, and what began as a stranger's text never has it."""
+    if output.get("alone") is not True:
+        return "the application doesn't say alone = true for this output"
+    if not now.alone:
+        return "the owner of this computer hasn't let this application's jobs act alone"
+    if output.get("approvals", 1) != 1:
+        return "this output needs two people"
+    if output["connector"] not in nyx.ALONE_CONNECTORS:
+        return "what its connector carries out can't be taken back"
+    if "U" in nyx.risks(job, config) | now.marks:
+        return "it began as a stranger's text"
+    if now.earned is None:
+        return "the job's record is unknown"
+    if now.earned < nyx.ALONE_AFTER:
+        return f"{now.earned} of the job's latest effects in a row were approved as it made them, and it takes {nyx.ALONE_AFTER}"
+    if done is None or done >= nyx.ALONE_A_DAY:
+        return f"this output was used {'an unknown number of' if done is None else done} times today, and alone it is used {nyx.ALONE_A_DAY} times a day at most"
+    return ""
 
 
 def summary(config, situation):

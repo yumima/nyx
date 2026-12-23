@@ -82,6 +82,8 @@ owner_topics = ""                      # besides money, accounts, security and c
 # location = "https://instance.example/@account"
 # max_a_day = 3                        # the most Nyx allows is 20
 # approvals = 2                        # two different people must say yes; needs two in [authority]
+# alone = true                         # a job in mode alone may use this output with no yes asked, once it has earned it
+                                       # and the owner of the Nyx computer lets it: see docs/DESIGN.md, section 7
 # disclosure = "Drafted with AI, approved by a person."   # added to everything sent through this output
 # secret = "social_post"              # the account's own token, which can write posts; listed in [secrets]
 

@@ -15,6 +15,7 @@ import contextlib
 import fcntl
 import hashlib
 import json
+import pathlib
 import sqlite3
 import threading
 import time
@@ -43,6 +44,7 @@ create table if not exists lessons (source text primary key, app text not null, 
     who text not null, at real not null, written text not null, status text not null check (status in ('proposed', 'told', 'retired')), decided text not null, tested text not null, without text not null);
 create table if not exists asks (id text primary key, app text not null, job text not null, text text not null, who text not null, at real not null);
 create table if not exists brought (id text primary key, counts text not null, at real not null);   -- what an effect brought, in numbers, as its connector last told
+create table if not exists edited (id text primary key);   -- the items a person changed before saying yes
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 """
 
@@ -53,6 +55,8 @@ class Busy(Exception):
 
 WAIT = 10    # seconds a command waits for the one lock before it says that it is held; a cycle waits six times as long
 HELD = {}    # the one lock as this program holds it now: (folder, thread) -> its open file
+AWAY = set() # and whoever of them has let it go for some long work
+TURN = threading.Lock()   # the tasks of one program take their turns among themselves, and only then ask for the one lock
 
 
 ABSENT = object()   # what `find` returns when it looked and the action certainly did not happen
@@ -109,11 +113,35 @@ def away(folder):
     if handle is None:
         yield
         return
+    mine = (str(folder), threading.get_ident())
     fcntl.flock(handle, fcntl.LOCK_UN)
+    AWAY.add(mine)
     try:
         yield
     finally:
         fcntl.flock(handle, fcntl.LOCK_EX)
+        AWAY.discard(mine)
+
+
+@contextlib.contextmanager
+def keeping(st):
+    """The record, to write to from wherever the caller is: in the middle of long work, away from the one lock, or in a
+    task beside others. Whoever holds the lock now writes as they are; anyone else takes it for that moment, and a
+    task that is not the cycle itself writes through a connection of its own."""
+    if not isinstance(st, State):   # a record that is no file of this computer has no lock to take
+        yield st
+        return
+    folder, mine = st.path.parent, (str(st.path.parent), threading.get_ident())
+    with contextlib.ExitStack() as held:
+        if mine not in HELD or mine in AWAY:
+            held.enter_context(TURN)
+            held.enter_context(lock(folder, patient=True))
+        if st.thread == threading.get_ident():
+            yield st
+        else:
+            own = State(st.path)
+            held.callback(own.db.close)
+            yield own
 
 
 @contextlib.contextmanager
@@ -148,6 +176,7 @@ def line(folder):
 class State:
     def __init__(self, path):
         path.parent.mkdir(parents=True, exist_ok=True)
+        self.path, self.thread = pathlib.Path(path), threading.get_ident()   # a connection is its thread's alone
         self.db = sqlite3.connect(path, isolation_level=None)   # every write below is its own transaction
         self.db.executescript(SCHEMA)
         self.grown()
@@ -262,6 +291,15 @@ class State:
     def edit_item(self, id, content):
         """Change what a waiting item says. An earlier yes was for other content, so it no longer counts."""
         self.db.execute("update items set content = ?, changed = ? where id = ?", (json.dumps(content, sort_keys=True), time.time(), id))
+        self.db.execute("insert or ignore into edited values (?)", (id,))
+
+    def edited(self):
+        """The ids of the items a person changed."""
+        return {row[0] for row in self.db.execute("select id from edited")}
+
+    def approved(self):
+        """The ids of the items a person said yes to."""
+        return {row[0] for row in self.db.execute("select distinct id from approvals")}
 
     def forget_items(self, before, open_states):
         """Empty the content of closed items made from strangers' text or private data and last changed before a time. Returns how many."""

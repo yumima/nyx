@@ -42,6 +42,7 @@ Set per job. Each mode includes the permissions of the one before it.
 | `shadow` | run and store the result locally |
 | `draft` | create items, drafts and proposals: issues, pull requests |
 | `approve` | carry out effects (a reply, a post, any declared output), each after approval by a person |
+| `alone` | carry out without approval the effects the job has earned: 20 in a row approved unchanged, an output the application and the owner both opened for it, never from untrusted input, at most 3 a day, and only where the effect can be undone |
 
 ### Roles
 

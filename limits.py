@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""The numbers and the words Nyx fixes for every application, in one file no agent may change. An application's settings
+can lower a number here and never raise it. See docs/DESIGN.md, sections 7 and 8."""
+
+NEVER = ("merge", "approve", "release")      # no job may do these, so no output may be called this
+MODES = ("shadow", "draft", "approve", "alone")   # keep the result here · propose · carry out effects, each after a yes · carry out alone what the job has earned
+EFFECTS_A_DAY = 20                           # the most any one output may be used in a day; an application can only lower it
+LIMITS = {"open_pull_requests": 2, "issues_a_day": 10}   # per repository; per application. What reaches other people is bounded by Nyx itself
+OWN_LIMITS = ("coding_tasks_a_day",)         # work on this computer is bounded only when the application says so: no number is Nyx's
+TASKS_AT_ONCE = 8                            # the most coding tasks of one job an engine outside this computer is given at the same time
+
+# An effect without a person's yes, for a job in mode alone:
+ALONE_AFTER = 20                             # only after this many of the job's effects in a row were approved exactly as it made them
+ALONE_A_DAY = 3                              # on a day when one output was used this often, the next effect waits for a yes
+ALONE_CONNECTORS = ("file", "mastodon", "bluesky")   # and only through a connector of Nyx's own that can take the effect back

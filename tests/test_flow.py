@@ -152,6 +152,31 @@ class Flow(Fixture):
         self.happened({"plain": analyst, "coder": codes})
         self.assertEqual(seen[-1], (False, True))                                   # a coding engine's work as well
         self.assertFalse(taken("lock")); self.assertFalse(taken("line"))
+    def test_an_engine_outside_this_computer_is_given_several_tasks_at_once_where_the_owner_says_so(self):
+        import engines, threading
+        self.settings('on_commit = ["test -f fixed.txt", "echo all good"]', 'on_commit = ["test -f one.txt", "test -f two.txt", "test -f three.txt"]')
+        self.settings("[build]", "[data]\ncode_may_leave = true\nbusiness_data_may_leave = true\n[build]")
+        many = lambda app, job, brief, inputs: [{"kind": "item", "content": {"summary": f"{name}.txt is missing", "command": f"test -f {name}.txt"}} for name in ("one", "two", "three")] if job == "finder" else []
+        host = lambda more: (self.home.config / "host.toml").write_text(HOST.replace('runs = "local"\ncommand', f'runs = "outside"\nmonthly_cap = 50\n{more}command'))
+        for wrong in ("at_once = 9\n", "at_once = 0\n"): host(wrong); self.assertIn("at_once", nyx.host_problems(__import__("tomllib").loads((self.home.config / "host.toml").read_text()))[0])
+        (self.home.config / "host.toml").write_text(HOST.replace("command", "at_once = 2\ncommand")); self.assertIn("one piece of work at a time", nyx.host_problems(__import__("tomllib").loads((self.home.config / "host.toml").read_text()))[0])   # one model on this computer
+        host("at_once = 3\n"); self.assertEqual(nyx.host_problems(__import__("tomllib").loads((self.home.config / "host.toml").read_text())), [])
+        together, folders = threading.Barrier(3, timeout=20), []
+        def beside(app, job, brief, inputs, folder):
+            if folder not in folders: folders.append(folder); together.wait()                # all three are at work before any goes on: a line of one would end here
+            name = next(name for name in ("one", "two", "three") if name in inputs[0]["text"]); (pathlib.Path(folder) / f"{name}.txt").write_text("x\n")
+            if name == "two" and fails: raise engines.Failed("it gave up")
+            return f"added {name}.txt"
+        fails = True
+        happened = self.happened({"plain": many, "coder": beside})
+        self.assertIn("skipped: it gave up", happened["fix"]); self.assertEqual(self.branches(), [])   # one of them failed: as with a task alone the job ends, and nothing of the others stays
+        self.assertEqual(len(set(folders)), 3); self.assertEqual(len(subprocess.run(["git", "-C", str(self.app), "worktree", "list"], capture_output=True, text=True).stdout.splitlines()), 1)
+        fails, together = False, threading.Barrier(3, timeout=20); folders.clear(); (self.app / "more.txt").write_text("x"); self.commit("more")
+        st = self.home.state(); st.db.execute("delete from ran"); st.db.close()
+        happened = self.happened({"plain": many, "coder": beside})
+        self.assertEqual(len(self.branches()), 3, happened)                                 # each on a branch of its own
+        self.assertEqual(sorted(item["content"]["paths"][0] for item in self.state_items() if item["kind"] == "pull-request"), ["one.txt", "three.txt", "two.txt"])
+        self.assertEqual(state.HELD, {})
     def test_nyx_runs_the_tests_and_says_exactly_what_happened(self):
         given = []
         self.happened({"plain": lambda app, job, brief, inputs: given.append(inputs[0]["text"]) if job == "finder" else None})

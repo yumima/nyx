@@ -127,6 +127,38 @@ class Guard(unittest.TestCase):
         self.assertIn("waits for a yes", self.refused(pr(kind="social"), cfg))
         self.assertIn("waits for a yes", self.refused(pr(kind="social", approved_by="someone-else"), cfg))
         self.assertTrue(self.allowed(pr(kind="social", approved_by="the-owner"), cfg))
+    def test_a_job_acts_alone_only_where_it_earned_it_was_asked_to_and_was_let_and_never_on_a_strangers_text(self):
+        def cfg(mode="alone", reads=("code",), **output):
+            made = config(mode, reads=reads, people=("the-owner", "a-second"))
+            made["outputs"]["social"] = {"connector": "mastodon", "location": "https://social.example/@us", "max_a_day": 10, "alone": True} | output
+            return made
+        effect, earned = {"job": "fix", "kind": "social", "id": "a1"}, {"earned": guard.nyx.ALONE_AFTER, "alone": True}
+        decision = self.decide(effect, cfg(), **earned)
+        self.assertTrue(decision.allowed); self.assertIn("alone: 20 in a row", decision.reason)
+        self.assertIn("waits for a yes", self.refused(effect, cfg("approve"), **earned))                       # the mode before it asks every time
+        self.assertIn("doesn't say alone = true", self.refused(effect, cfg(alone=False), **earned))
+        self.assertIn("hasn't let", self.refused(effect, cfg(), earned=20)); self.assertIn("hasn't let", self.refused(effect, cfg(), earned=20, alone="open"))
+        self.assertIn("needs two people", self.refused(effect, cfg(approvals=2), **earned))
+        for other in ({"connector": "mail", "location": "smtps://mail.example"}, {"connector": "./connectors/social.py"}): self.assertIn("can't be taken back", self.refused(effect, cfg(**other), **earned))
+        self.assertIn("stranger's text", self.refused(effect, cfg(reads=("feedback",)), **earned)); self.assertIn("stranger's text", self.refused(effect, cfg(), marks=["U"], **earned))
+        self.assertIn("19 of the job's latest", self.refused(effect, cfg(), earned=19, alone=True))
+        for unknown in (None, "20", True, -1): self.assertIn("record is unknown", self.refused(effect, cfg(), earned=unknown, alone=True))
+        self.assertIn("3 times a day at most", self.refused(effect, cfg(), effects_today={"social": 3}, **earned))
+        self.assertIn("unknown number", self.refused(effect, cfg(), effects_today={}, **earned))
+        for reason in (self.refused(effect, cfg(alone=False), **earned), self.refused(effect, cfg(), earned=0, alone=True)):
+            self.assertEqual(guard.decide(effect, cfg(alone=False), {**CALM, **earned}).waits, "yes"); self.assertIn("waits for a yes", reason)   # it waits for a person, as before
+        self.assertIn("stopped", self.refused(effect, cfg(), stop="the owner said so", **earned))               # the stop comes first
+        self.assertIn("in shadow", self.refused(effect, cfg(), demoted={"fix": "shadow"}, **earned))
+        self.assertNotIn("alone", self.refused(effect, cfg("approve"), demoted={"fix": "alone"}, **earned))       # this computer's record tightens, never loosens
+        self.assertTrue(self.decide(effect | {"approved_by": "the-owner"}, cfg(), earned=0).allowed)             # and a yes still carries it out
+    def test_no_agent_of_nyx_changes_its_guard_its_limits_or_what_grades_it(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        own = guard.nyx.load(guard.nyx.read_folder(root))[0]
+        for path in ("guard.py", "limits.py", "cases.py", ".nyx/app.toml", ".nyx/cases/builder.toml"):
+            decision = guard.decide({"job": "builder", "kind": "pull-request", "id": "a1", "branch": "nyx/builder-1", "paths": ["run.py", path]}, own, CALM | {"effects_today": {}})
+            self.assertFalse(decision.allowed, path); self.assertIn(path, decision.reason)
+        self.assertEqual({name for name in ("NEVER", "MODES", "EFFECTS_A_DAY", "LIMITS", "ALONE_AFTER", "ALONE_A_DAY", "ALONE_CONNECTORS") if name not in (root / "limits.py").read_text()}, set())   # they are kept where no agent reaches
+        self.assertTrue(guard.decide({"job": "builder", "kind": "pull-request", "id": "a1", "branch": "nyx/builder-1", "paths": ["run.py"]}, own, CALM | {"effects_today": {}}).allowed)
     def test_an_effect_has_a_daily_limit(self):
         send, cfg = pr(kind="social", approved_by="the-owner"), config(mode="approve")
         self.assertIn("3 of 3 today", self.refused(send, cfg, effects_today={"social": 3}))
