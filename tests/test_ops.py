@@ -147,7 +147,7 @@ class Schedule(Fixture):
             def do_POST(self):
                 self.rfile.read(int(self.headers["Content-Length"])); body = b'{"error": {"message": "the input is longer than the context"}}'
                 self.send_response(400); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
-        server = http.server.HTTPServer(("127.0.0.1", 0), Handler); threading.Thread(target=server.serve_forever, daemon=True).start()
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler); threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
         with self.assertRaises(engines.Failed) as raised: engines.model({"url": f"http://127.0.0.1:{server.server_address[1]}", "model": "m"})("a", "j", "b", [])
         self.assertIn("400", str(raised.exception)); self.assertIn("room", str(raised.exception)); self.assertNotIn("context", str(raised.exception))   # its words stay out of the record

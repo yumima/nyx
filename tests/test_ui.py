@@ -11,7 +11,7 @@ class Page(Fixture):
     def setUp(self):
         Fixture.setUp(self)
         self.server = ui.server(self.home, 0); self.port = self.server.server_address[1]
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     def tearDown(self):
         self.server.shutdown(); self.server.server_close(); Fixture.tearDown(self)
     def ask(self, method, path, form=None, host=None):

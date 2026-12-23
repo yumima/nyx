@@ -12,7 +12,7 @@ class Api(Fixture):
     def setUp(self):
         Fixture.setUp(self)
         self.server = api.server(self.home, 0); self.port = self.server.server_address[1]
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown)
         self.key = api.token(self.home)
     def ask(self, path, method="GET", key=None, host=None, body=None):

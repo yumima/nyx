@@ -124,7 +124,7 @@ class Asked(unittest.TestCase):
             def do_GET(self): test.got.append((self.path, self.headers, None)); self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
             def log_message(self, *args): pass
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
         wait, engines.WAIT = engines.WAIT, 0; self.addCleanup(setattr, engines, "WAIT", wait)

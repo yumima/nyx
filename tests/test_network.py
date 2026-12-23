@@ -28,7 +28,7 @@ class Network(unittest.TestCase):
                 self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
             do_GET = do_POST = do_DELETE = serve
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown)
         self.root = f"http://127.0.0.1:{self.server.server_address[1]}"
     def ask(self, name, request, key="the-key", fails=False):
@@ -280,7 +280,7 @@ class Mcp(unittest.TestCase):
                 if message["method"] == "initialize": self.send_header("Mcp-Session-Id", "session-1")
                 self.end_headers(); self.wfile.write(data)
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown)
         self.where = f"http://127.0.0.1:{self.server.server_address[1]}/mcp"
     def read(self, fails=False, **more):
