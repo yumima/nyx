@@ -146,17 +146,26 @@ LONGEST_ASKING = 120_000   # bytes of one asking handed to a program: one word o
 def spoken(setting, where=None):
     """A model that is a program on this computer, such as a coding agent asked a question: its `command` is started
     with the whole asking in the place of {task}, in an empty folder, sealed where its table says so, and what it
-    writes is its answer. It is given no file of any application: what a job reads reaches it as the asking's text."""
+    writes is its answer. It is given no file of any application: what a job reads reaches it as the asking's text.
+    For a job that reads the main branch's files, Nyx names a `folder` that holds a copy of them, and the program is
+    started there: it reads them and runs what it wants, and Nyx takes nothing from that folder but removes it."""
     program = coding(setting, LONGEST_ANSWER)
-    def once(system, turns):
+    def once(system, turns, folder=None):
         task = system + "".join(f"\n\n--- {'you were asked' if turn.get('role') == 'user' else 'you answered'} ---\n{turn.get('content', '')}" for turn in turns)
         if len(task.encode()) > LONGEST_ASKING:
             raise Failed("the asking is longer than a command takes; set a smaller room in its [engines] table")
+        if folder is not None:
+            try:
+                return program.say(task, folder)
+            finally:
+                with contextlib.suppress(OSError):
+                    pathlib.Path(str(folder) + ".log").unlink()
         with tempfile.TemporaryDirectory(dir=where, prefix="answer.") as top:
             folder = pathlib.Path(top) / "asked"
             folder.mkdir()
             return program.say(task, folder)
     engine = asking(once, min(setting.get("room", ROOM), LONGEST_ASKING // 8))   # a conversation is held to a few times the room, and must stay one word
+    once.looks = True   # it can be started where the files are
     engine.once = once
     return engine
 
@@ -169,7 +178,7 @@ def patient(once):
         except Busy:
             time.sleep(WAIT)
             return once(system, turns, **more)
-    ask.meters = getattr(once, "meters", False)
+    ask.meters, ask.looks = getattr(once, "meters", False), getattr(once, "looks", False)
     return ask
 
 

@@ -40,9 +40,9 @@ KNOWN = {
                     "sealed": True, "network": "open", "reads": ["~/.local/share/claude"], "writes": ["~/.claude", "~/.claude.json"]},
     "grok-build": {"kind": "coding", "runs": "outside", "monthly_cap": 200, "command": ["grok", "-p", "{task}", "--permission-mode", "acceptEdits"],
                    "sealed": True, "network": "open", "writes": ["~/.grok"]},
-    # The same programs asked as a model, with their own sign-in and no key: each answers a question in an empty folder
+    # The same programs asked as a model, with their own sign-in and no key: each answers a question in an empty folder, or for a job that reads the files in a copy of the main branch
     # and changes nothing. Called strong, so the jobs that plan, design or decide have an engine without a key.
-    "claude-code-strong": {"kind": "model", "runs": "outside", "monthly_cap": 200, "strong": True, "command": ["claude", "-p", "{task}"],
+    "claude-code-strong": {"kind": "model", "runs": "outside", "monthly_cap": 200, "strong": True, "command": ["claude", "-p", "{task}", "--allowedTools", "Bash,Read,Glob,Grep"],   # in its room it may read and run, whatever the account's own settings say
                            "sealed": True, "network": "open", "reads": ["~/.local/share/claude"], "writes": ["~/.claude", "~/.claude.json"]},
     "grok-build-strong": {"kind": "model", "runs": "outside", "monthly_cap": 200, "strong": True, "command": ["grok", "-p", "{task}"],
                           "sealed": True, "network": "open", "writes": ["~/.grok"]},

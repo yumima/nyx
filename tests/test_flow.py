@@ -381,6 +381,31 @@ class Flow(Fixture):
         self.happened({"plain": plans, "coder": coder})
         made = {one["text"]: [item["content"]["title"] for item in one["items"]] for one in service.asks(self.home)}
         self.assertEqual(made, {"plan a": ["the plan for plan a"], "plan b": ["the plan for plan b"]})
+    def test_a_program_asked_as_a_model_looks_and_runs_in_a_copy_of_the_main_branch_that_is_then_removed(self):
+        import engines, json
+        self.asking(); self.settings('purpose = "plan what the owner asks"\nreads = ["owner"]', 'purpose = "plan what the owner asks"\nreads = ["owner", "files"]')
+        (self.app / "kept.txt").write_text("on main\n"); self.commit("a file of the main branch"); (self.app / "kept.txt").write_text("in the checkout, not committed\n")
+        script = 'printf %s "$0" > "$1"; pwd > "$2"; echo spoiled > kept.txt; echo more > new.txt; printf \'{"proposals": [{"kind": "item", "content": {"title": "%s"}}]}\' "$(git show HEAD:kept.txt | tr -d "\\n"), run: $(sh -c "echo it ran")"'
+        task, where = self.root / "task", self.root / "where"
+        program = engines.spoken({"kind": "model", "runs": "local", "command": ["sh", "-c", script, "{task}", str(task), str(where)]}, self.home.data)
+        listed = 'command = ["sh"]\nsealed = true\n[engines.coder]'   # what the owner's settings say of the engine: a program, started in a room
+        for host, why in ((HOST, "a program that is not sealed"), (HOST.replace("[engines.coder]", listed).replace('tests = "open"\n', ""), "tests the owner hasn't let run here")):
+            with self.subTest(why):   # then it is shown the files as text like any model, and started in no copy
+                (self.home.config / "host.toml").write_text(host); task.unlink(missing_ok=True)
+                service.ask(self.home, "example", "plan", f"look: {why}", "the-owner"); self.happened({"plain": program, "coder": coder})
+                self.assertNotIn("run what you need", task.read_text()); self.assertFalse((self.home.data / "work/example/look-plan").exists())
+        (self.home.config / "host.toml").write_text(HOST.replace("[engines.coder]", listed))
+        service.ask(self.home, "example", "plan", "measure it", "the-owner"); self.happened({"plain": program, "coder": coder})
+        asked = [one for one in service.asks(self.home) if one["text"] == "measure it"][0]; self.assertEqual([item["content"]["title"] for item in asked["items"]], ["on main, run: it ran"])   # the main branch's file, and a command run beside it
+        self.assertIn("run what you need", task.read_text()); folder = pathlib.Path(where.read_text().strip())
+        self.assertEqual(folder, (self.home.data / "work/example/look-plan").resolve()); self.assertFalse(folder.exists()); self.assertFalse(pathlib.Path(str(folder) + ".log").exists())   # the copy is gone, with what was done to it
+        self.assertEqual((self.app / "kept.txt").read_text(), "in the checkout, not committed\n"); self.assertFalse((self.app / "new.txt").exists())
+        self.assertEqual(subprocess.run(["git", "-C", str(self.app), "worktree", "list"], capture_output=True, text=True).stdout.count("\n"), 1)
+        self.assertEqual(subprocess.run(["git", "-C", str(self.app), "show", "main:kept.txt"], capture_output=True, text=True).stdout, "on main\n")   # and nothing of it reached the main branch
+        spoils = engines.spoken({"kind": "model", "runs": "local", "command": ["sh", "-c", 'mkdir -p deep/er && touch deep/er/f && chmod 0 deep/er deep && rm .git; echo \'{"proposals": [{"kind": "item", "content": {"title": "kept all the same"}}]}\'', "{task}"]}, self.home.data)
+        for words in ("a copy that can't be removed", "and the next one after it"):   # a copy left unreadable and unknown to git: the answer is kept, the copy removed, and the next asking is not in its way
+            service.ask(self.home, "example", "plan", words, "the-owner"); self.happened({"plain": spoils, "coder": coder})
+            self.assertEqual([item["content"]["title"] for one in service.asks(self.home) if one["text"] == words for item in one["items"]], ["kept all the same"]); self.assertFalse(folder.exists())
     def test_a_coding_engine_is_asked_twice_at_most_and_never_past_the_days_limit(self):
         self.settings('"echo all good"', '"test ! -f broken.txt"')
         asked = []

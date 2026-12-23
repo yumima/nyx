@@ -375,6 +375,7 @@ def counted(st, app, name, engine, cap):
                     raise connectors.NotReady(f"engine {name!r}: asked {cap} of {cap} times this month")
                 record.start(app, f"asked {name}")
             return call(*args, **more, **({"used": used} if getattr(call, "meters", False) else {}))
+        asked.looks = getattr(call, "looks", False)
         return asked
     if hasattr(engine, "once"):   # a busy model is asked once more, and that request is counted like the first
         return engines_module.asking(engines_module.patient(within(engine.once)), getattr(engine, "room", engines_module.ROOM))
@@ -384,6 +385,43 @@ def counted(st, app, name, engine, cap):
     if hasattr(engine, "room"):
         asked.room = engine.room
     return asked
+
+
+LOOK = """
+You are started in a folder that holds a copy of the main branch. Read the files there, and run what you need to
+know before you answer, the tests included: measure, don't guess, and where you could not run something, say so. Whatever you change in that folder is thrown
+away, and nothing is taken from it: your answer is the proposals alone."""
+
+
+def cleared(repository, folder):
+    """Remove a copy of the main branch, whatever was done to it, and never fail: an answer is not lost over a folder.
+    Where git refuses, because the copy was made unreadable or is no longer one git knows, the folder is removed by hand."""
+    subprocess.run(["git", "-C", str(repository), "worktree", "remove", "--force", str(folder)], capture_output=True)
+    if os.path.lexists(folder):
+        for top, folders, _ in os.walk(folder):   # a folder left without the right to change it can't be emptied
+            for name in (top, *(os.path.join(top, one) for one in folders)):
+                with contextlib.suppress(OSError):
+                    os.chmod(name, 0o700)
+        shutil.rmtree(folder, ignore_errors=True)
+    subprocess.run(["git", "-C", str(repository), "worktree", "prune"], capture_output=True)
+
+
+def looking(home, application, job_name, engine):
+    """A model that is a program, for a job that reads the main branch's files and changes nothing: it is started in a
+    copy of the main branch, where it reads and runs what it wants. The copy is removed afterwards, whatever was done
+    to it; what the job makes is its answer, taken to the guard like any other."""
+    def looked(app, job, brief, inputs):
+        folder = home.data / "work" / app / f"look-{job_name}"
+        cleared(application.path, folder)
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        git(application.path, "worktree", "add", "--quiet", "--force", "--detach", str(folder), application.ref)
+        try:
+            answer = engines_module.parsed(engine.ask(engines_module.FRAME + brief + LOOK, [{"role": "user", "content": json.dumps({"inputs": inputs}, ensure_ascii=False)}], folder=folder))
+            return answer["proposals"] if answer and isinstance(answer.get("proposals"), list) else []
+        finally:
+            cleared(application.path, folder)
+    looked.room = getattr(engine, "room", engines_module.ROOM)
+    return looked
 
 
 def choose(engines, job_name, config, host, st=None, app=None):
@@ -419,7 +457,10 @@ def work(home, st, application, job_name, engines, host, again=False):
         return f"skipped: {chosen}"
     st.news(f"engine/{app}/{job_name}", "")
     if "files" in job["reads"] and "pull-request" not in job["makes"] and hasattr(engine, "ask"):   # it looks before it answers, and changes nothing
-        engine = coder.reader(engine, *coder.at(application.path, application.ref))
+        # A program is started where the files are only in a room, where it can change nothing of the repository, and only
+        # where the owner lets this application's tests run on this computer: there it will run them. Else it is shown the files as text.
+        roomed_in = (host or {}).get("engines", {}).get(chosen, {}).get("sealed") is True and allowed(host, app)
+        engine = looking(home, application, job_name, engine) if roomed_in and getattr(engine.ask, "looks", False) else coder.reader(engine, *coder.at(application.path, application.ref))
     engine = cases.verifying(engine, job)
     inputs = sense(application, home, job_name, st)
     if again:   # asked for by a person: the tests run once more, under a name of their own
