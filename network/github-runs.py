@@ -26,10 +26,13 @@ def failed(run):
     except Exception:
         return "its jobs could not be read"
     unread = count - len(jobs) if type(count) is int and count > len(jobs) else 0   # a run with more jobs than one answer holds: the rest are not known
+    if not isinstance(jobs, list) or not all(isinstance(job, dict) for job in jobs):   # an answer of another shape says nothing of its jobs
+        return "its jobs could not be read"
     lines = []
     for job in jobs:
         if job.get("conclusion") not in FINE:
-            steps = ", ".join(str(step.get("name", "")) for step in job.get("steps", []) if isinstance(step, dict) and step.get("conclusion") not in FINE and step.get("conclusion"))
+            listed = job.get("steps") if isinstance(job.get("steps"), list) else []   # a job with no list of steps is named without them
+            steps = ", ".join(str(step.get("name", "")) for step in listed if isinstance(step, dict) and step.get("conclusion") not in FINE and step.get("conclusion"))
             lines.append(f"job {job.get('name', '')}: {job.get('conclusion') or 'not finished'}" + (f", at the step(s): {steps}" if steps else ""))
     if unread:
         return "\n".join([*lines, f"{unread} more job(s) of it were not read"]) if lines else "its jobs could not be read"
