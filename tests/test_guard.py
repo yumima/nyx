@@ -241,9 +241,9 @@ class Engine(unittest.TestCase):
         self.assertIn("not usable", self.refused("local", host={}))
         self.assertIn("not set up", self.refused("local", host={"owner": "the-owner"}))
     def test_an_application_can_narrow_the_engines(self):
-        self.assertIn("doesn't allow", self.refused("local", allow={"model": ["another"]}))
-        self.assertIn("doesn't allow", self.refused("local", allow={"coding": ["local"]}))
-        self.assertTrue(self.decide("local", allow={"model": ["local"]}).allowed)
+        self.assertIn("doesn't allow", self.refused("local", allow={"coding": ["another"]}))
+        self.assertIn("doesn't allow", self.refused("local", allow={"model": ["local"]}))   # the job changes files, so the list that counts is the one for coding, for a model too
+        self.assertTrue(self.decide("local", allow={"coding": ["local"]}).allowed)
     def test_an_application_cannot_add_an_engine(self): self.assertIn("not set up", self.refused("other", allow={"coding": ["other"]}))
     def test_nothing_leaves_this_computer_unless_the_application_says_so(self):
         self.assertIn("its code leave", self.refused("cloud"))

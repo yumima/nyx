@@ -3,10 +3,12 @@
 
 An engine is (app, job, brief, inputs) -> a list of proposals. Nyx tells it what the job is and hands it the
 inputs as data; whatever comes back is only a proposal. A model engine is anything that answers the chat
-completions request, which hearth and most local servers do. A coding engine is a program that changes files in a folder.
+completions request, which hearth and most servers do, or Claude's messages request, on this computer or outside it.
+A coding engine is a program that changes files in a folder; a model becomes one through coder.py.
 """
 import contextlib
 import json
+import keys
 import os
 import pathlib
 import re
@@ -15,6 +17,7 @@ import shutil
 import subprocess
 import urllib.parse
 import sys
+import time
 import seal
 import urllib.error
 import urllib.request
@@ -34,7 +37,11 @@ LONGEST_CODING = 45 * 60   # seconds one coding task may take
 # their own or at its end, so GIT_AUTHOR_NAME, KEYBOARD and the shell's own PWD stay.
 KEYLIKE = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL|COOKIE|WEBHOOK|PRIVATE|SIGNATURE|KEYS?(_|$)|(^|_)(AUTH|PAT|DSN)(_|$)|_PWD(_|$)", re.I)
 SIGNED = re.compile(r"://[^/@\s]*@")   # an address that signs in: anything before an @ in the place of its host
+WAIT = 5      # seconds before an outside model that was busy is asked once more
 ROOM = 9000   # how many characters of input a model is handed at once, unless its [engines.<name>] says room = <more>
+
+
+OWNERS = "engines"   # the name the owner's own keys are kept under: `nyx key set engines <name>`. No application may have it
 
 
 class Failed(Exception):
@@ -46,23 +53,78 @@ def is_local(url):
     return urllib.parse.urlsplit(url).hostname in ("127.0.0.1", "localhost", "::1")
 
 
-def model(setting):
-    """An engine from one [engines.<name>] table of kind model."""
-    def engine(app, job, brief, inputs):
-        body = {"model": setting["model"], "temperature": 0, "max_tokens": 4000, "response_format": {"type": "json_object"},
-                "messages": [{"role": "system", "content": FRAME + brief},
-                             {"role": "user", "content": json.dumps({"inputs": inputs}, ensure_ascii=False)}]}
-        request = urllib.request.Request(setting["url"].rstrip("/") + "/v1/chat/completions", json.dumps(body).encode(), {"Content-Type": "application/json"})
+SPEAKS = {"chat": "/v1/chat/completions", "messages": "/v1/messages"}   # the two requests a model is asked with; the second is Claude's own
+MOST_SAID = 16000   # tokens of one answer at most
+AGAIN = (429, 500, 503, 529)   # an outside model that is busy is asked once more
+
+
+def parsed(text):
+    """The one JSON object in a model's answer, or None. A model that was told to answer with nothing else still puts
+    words or a fence around it now and then."""
+    if not isinstance(text, str):
+        return None
+    for piece in (text, text[text.find("{"):text.rfind("}") + 1]):
         try:
-            with urllib.request.urlopen(request, timeout=300) as response:
-                answer = json.loads(json.load(response)["choices"][0]["message"]["content"])
-        except urllib.error.HTTPError as error:   # the model's own words say why, and are worth more than the error's name
-            with error:
-                said = error.read(2000).decode("utf-8", "replace")
-            print(f"nyx: the model {setting['model']} answered {error.code}: {' '.join(said.split())[:300]}", file=sys.stderr)   # its words may repeat what it was sent: for the terminal, not the record
-            raise Failed(f"the model answered {error.code}" + (": the input may be longer than it has room for; set room in its [engines] table" if error.code in (400, 413, 502) else "")) from None
-        return answer["proposals"] if isinstance(answer, dict) and isinstance(answer.get("proposals"), list) else []
-    engine.room = setting.get("room", ROOM)
+            found = json.loads(piece)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(found, dict):
+            return found
+    return None
+
+
+def model(setting, key=None):
+    """An engine from one [engines.<name>] table of kind model. `key`, for a model that wants one, gives its value
+    when it is asked and not before. `engine.ask(system, turns)` is the asking itself: the model's words for a
+    conversation, which is what Nyx's own coding hand works with."""
+    speaks, local = setting.get("speaks", "chat"), setting.get("runs") == "local"
+    url = setting["url"].rstrip("/")
+    url = url if url.endswith(("/chat/completions", "/messages")) else url + SPEAKS[speaks]
+
+    def ask(system, turns):
+        value = key() if key else None
+        if key and not value:
+            raise Failed("this computer doesn't hold the engine's key")
+        if speaks == "messages":
+            body = {"model": setting["model"], "max_tokens": MOST_SAID, "system": system, "messages": turns}
+            headers = {"x-api-key": value or "", "anthropic-version": "2023-06-01"}
+        else:
+            body = {"model": setting["model"], "temperature": 0, "max_tokens": 4000 if local else MOST_SAID, "response_format": {"type": "json_object"},
+                    "messages": [{"role": "system", "content": system}, *turns]}
+            headers = {"Authorization": f"Bearer {value}"} if value else {}
+        request = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json", **headers})
+        for last in (local, True):
+            try:
+                with urllib.request.urlopen(request, timeout=300 if local else 600) as response:
+                    answer = json.load(response)
+                break
+            except urllib.error.HTTPError as error:   # the model's own words say why, and are worth more than the error's name
+                with error:
+                    said = error.read(2000).decode("utf-8", "replace")
+                if error.code in AGAIN and not last:
+                    time.sleep(WAIT)
+                    continue
+                print(f"nyx: the model {setting['model']} answered {error.code}: {' '.join(said.split())[:300]}", file=sys.stderr)   # its words may repeat what it was sent: for the terminal, not the record
+                raise Failed(f"the model answered {error.code}" + (": the input may be longer than it has room for; set room in its [engines] table" if error.code in (400, 413, 502) else
+                                                                  ": its key was not taken" if error.code in (401, 403) else "")) from None
+        try:
+            if speaks == "messages":
+                if answer.get("stop_reason") in ("refusal", "max_tokens"):   # nothing of such an answer is used
+                    raise Failed("the model declined" if answer["stop_reason"] == "refusal" else "the model's answer was cut off at its longest")
+                return "".join(block.get("text", "") for block in answer["content"] if block.get("type") == "text")
+            return answer["choices"][0]["message"]["content"] or ""
+        except (KeyError, IndexError, TypeError, AttributeError):
+            raise Failed("the model's answer was not in the form its request has") from None
+
+    return asking(ask, setting.get("room", ROOM))
+
+
+def asking(ask, room):
+    """The engine a job is done with, from the asking itself: (app, job, brief, inputs) -> a list of proposals."""
+    def engine(app, job, brief, inputs):
+        answer = parsed(ask(FRAME + brief, [{"role": "user", "content": json.dumps({"inputs": inputs}, ensure_ascii=False)}]))
+        return answer["proposals"] if answer and isinstance(answer.get("proposals"), list) else []
+    engine.room, engine.ask = room, ask
     return engine
 
 
@@ -154,12 +216,16 @@ def ended(done):
                 continue
 
 
-def available(host):
-    """name -> function, for every engine in host.toml that can be started. One that can't is left out, and its jobs are skipped."""
+def available(host, home=None):
+    """name -> function, for every engine in host.toml that can be started. One that can't is left out, and its jobs are
+    skipped: a model with a key is one of them where Nyx's own folders are not given."""
     found = {}
     for name, setting in (host or {}).get("engines", {}).items():
         if setting["kind"] == "model" and "url" in setting and "model" in setting:
-            found[name] = model(setting)
+            if "key" not in setting:
+                found[name] = model(setting)
+            elif home is not None:   # its key is read when it is asked: kept for the owner under `engines`, where no application's keys are
+                found[name] = model(setting, lambda name=name, setting=setting: keys.get(home, OWNERS, setting["key"]))
         elif setting["kind"] == "coding" and setting.get("command") and shutil.which(setting["command"][0]):
             found[name] = coding(setting)
     return found

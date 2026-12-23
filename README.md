@@ -2,7 +2,7 @@
 
 Nyx is a control framework for AI agents that run a software application and the business operations around it. A software factory turns issues into code; Nyx runs that factory and the business beside it, under one guard and one record: testing, maintenance, customer feedback and support, social media and marketing, content, and reporting. Nyx defines no fixed set of jobs: an application declares the jobs it needs, the sources they read and the outputs they produce. Nyx schedules the work, checks every write against a guard implemented in code, records every action in an append-only ledger, and delivers results as proposals: pull requests, issues, replies and drafts. It never merges, approves or releases. The application's own authority does: its people, and its chief, the agent that reviews, fixes and merges what the others propose.
 
-Nyx runs on the owner's own computer, and application and business data stay there. Nyx itself depends only on Python's standard library, git and the operating system. The services a job works with, such as an AI engine, a coding agent or a code host, are the owner's choice, each behind a connector. The agents are pluggable engines, selected per job: a local model, a local coding agent, or, by the owner's explicit choice, a cloud coding agent. Every engine runs under the same guard and the same ledger.
+Nyx runs on the owner's own computer, and application and business data stay there. Nyx itself depends only on Python's standard library, git and the operating system. The services a job works with, such as an AI engine, a coding agent or a code host, are the owner's choice, each behind a connector. The agents are pluggable engines, selected per job: a local model, a local coding agent, or, by the owner's explicit choice, a model outside this computer such as Grok, Gemini or Claude, or a cloud coding agent. Each application has a chief, a high-end model in its own agent, which reviews and merges at the code host. Every engine runs under the same guard and the same ledger.
 
 ## Architecture
 
@@ -28,10 +28,10 @@ Nyx runs on the owner's own computer, and application and business data stay the
 
 | Kind | Examples | Integration |
 |---|---|---|
-| Model | [hearth](https://github.com/yumima/hearth) or any OpenAI-compatible endpoint; a paid API | one request, response validated against a JSON schema |
-| Local coding agent | hearth's agent, Claude Code, Grok Build, Codex, OpenHands | started without this computer's keys and, with `sealed = true`, in a room: its task's folder to change, the paths and local ports the owner names, nothing else of the home folder. Nyx computes the diff with git. One that sends the code to an outside model, such as Grok Build, is listed as `runs = "outside"`: it works only where the application lets its code leave, and no more often in a month than the owner's cap |
+| Model | [hearth](https://github.com/yumima/hearth) or any local server that answers chat completions; outside, Grok, Gemini, Claude or any other, with a key kept encrypted on this computer and a monthly cap | asked with the chat completions request, or with Claude's own messages request; the answer is validated. For a job that changes files, the model works through Nyx's own coding hand: it asks to be shown parts of files and answers with edits, and Nyx reads and writes for it in the task's folder, runs the tests on the change and computes the diff with git |
+| Local coding agent | hearth's agent, Claude Code, Codex, OpenHands | a program of its own, preferred to a model for a job that changes files. Started without this computer's keys and, with `sealed = true`, in a room: its task's folder to change, the paths and local ports the owner names, nothing else of the home folder. Nyx computes the diff with git |
 | Cloud coding agent | GitHub Copilot | receives an approved issue; opens its own pull request |
-| Chief | Claude Code or another authoritative agent, on this computer or another | reviews, fixes and merges the pull requests Nyx opens. It meets Nyx only at the code host, where Nyx reads the outcome |
+| Chief | a high-end model in its own coding agent, such as Claude Code or Gemini's, on this computer or another | reviews, fixes and merges the pull requests Nyx opens. It meets Nyx only at the code host, where Nyx reads the outcome |
 
 ### Autonomy modes
 

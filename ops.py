@@ -39,11 +39,14 @@ def init(home, owner):
             return [], ["name the owner's account: nyx init <account>"]
         host.write_text(f"owner = {json.dumps(owner)}\n\n# An engine a job may use. A model is anything that answers chat completions on this computer.\n"
                         '# [engines.local]\n# kind = "model"\n# runs = "local"\n# url = "http://127.0.0.1:11435"\n# model = "the model\'s name"\n'
-                        '\n# A coding agent changes the files of one folder. One that sends the code to an outside model runs outside:\n'
-                        '# it needs a monthly cap, counted in askings, and works only where the application lets its code leave.\n'
-                        '# [engines.grok-build]\n# kind = "coding"\n# runs = "outside"\n# monthly_cap = 20\n'
-                        '# command = ["grok", "--cwd", "{folder}", "--permission-mode", "acceptEdits", "--disable-web-search", "-p", "{task}"]\n'
-                        '# sealed = true\n# network = "open"\n# reads = ["~/.local/bin/grok"]\n# writes = ["~/.grok"]\n', encoding="utf-8")
+                        '\n# A model outside this computer: an https address, the name of its key and a monthly cap, counted in askings.\n'
+                        '# Keep the key with: nyx key set engines <name>. It works only where the application lets its data leave.\n'
+                        '# [engines.grok]\n# kind = "model"\n# runs = "outside"\n# monthly_cap = 200\n# url = "https://api.x.ai"\n# model = "the model\'s name"\n# key = "grok"\n'
+                        '# [engines.gemini]\n# kind = "model"\n# runs = "outside"\n# monthly_cap = 200\n'
+                        '# url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"\n# model = "the model\'s name"\n# key = "gemini"\n'
+                        '# [engines.claude]\n# kind = "model"\n# runs = "outside"\n# monthly_cap = 200\n# speaks = "messages"\n# url = "https://api.anthropic.com"\n# model = "claude-opus-5-6"\n# key = "claude"\n'
+                        '\n# A job that changes files is given a coding agent when one is listed, and otherwise the first model, by Nyx\'s own hand.\n'
+                        '# [engines.agent]\n# kind = "coding"\n# runs = "local"\n# command = ["the-agent", "{folder}", "-p", "{task}"]\n# sealed = true\n', encoding="utf-8")
         wrote.append(host)
     for path, text in ((home.config / "apps", ""), (home.config / "nyx.service", UNIT.format(python=sys.executable, nyx=pathlib.Path(nyx.__file__).resolve()))):
         if not path.exists():

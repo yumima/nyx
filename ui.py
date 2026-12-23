@@ -492,7 +492,7 @@ def handler(home, token, port):
                         pass
                     def later():
                         try:
-                            run.cycle(home, engines.available(home.host()), only=only)
+                            run.cycle(home, engines.available(home.host(), home), only=only)
                         except Exception as error:   # said where the owner looks, not lost with the thread
                             run.record(home, app=only[0], job=only[1], stage="decide", result="skipped", reason=f"asked for from the page: {type(error).__name__}")
                     threading.Thread(target=later, daemon=True).start()

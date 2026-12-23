@@ -110,7 +110,7 @@ def graph(home, apps=None, listed=None):
     """Every application as a picture's worth of facts: what its jobs read, the jobs with their state and engine, what
     they make and where that goes. One entry per application; an unusable one carries only its problem."""
     st, apps, host, found = home.state(), run.applications(home) if apps is None else apps, home.host() or {}, []
-    ready, listed = engines.available(host), {(one["app"], one["job"]): one for one in (jobs(home, apps) if listed is None else listed)}
+    ready, listed = engines.available(host, home), {(one["app"], one["job"]): one for one in (jobs(home, apps) if listed is None else listed)}
     open_items, record = st.items(*OPEN), tally(st.items(), st.verdicts())
     for name, application in apps.items():
         config = application.config
@@ -304,7 +304,7 @@ def topology(home, port=None):
     """Everything involved, and where each thing is: this computer's Nyx, the applications it looks after, the engines
     that do the work with their addresses, and the code hosts where proposals go."""
     host, apps, st = home.host() or {}, run.applications(home), home.state()
-    ready, last = engines.available(host), max((st.last_ran(name, job)[0] or 0 for name, one in apps.items() if one.config for job in one.config["jobs"]), default=0)
+    ready, last = engines.available(host, home), max((st.last_ran(name, job)[0] or 0 for name, one in apps.items() if one.config for job in one.config["jobs"]), default=0)
     st.db.close()
     uses = {}
     for name, application in apps.items():
@@ -335,7 +335,7 @@ def topology(home, port=None):
 def engines_set(home):
     """The engines this computer names, and whether each can be started."""
     host = home.host() or {}
-    ready = engines.available(host)
+    ready = engines.available(host, home)
     return [{"name": name, "kind": setting["kind"], "runs": setting["runs"], "ready": name in ready} for name, setting in host.get("engines", {}).items()]
 
 
@@ -568,7 +568,7 @@ def studied(home, name, job, asked, unasked):
     if stop or not config["jobs"][job]["enabled"]:   # no engine is started while a stop is on, nor for a job that is switched off
         return [f"skipped: {stop or 'the job is not enabled'}"]
     host = home.host()
-    engine, chosen = run.choose(engines.available(host) if asked is None else asked, job, config, host)
+    engine, chosen = run.choose(engines.available(host, home) if asked is None else asked, job, config, host)
     if engine is None:
         return [f"skipped: {chosen}"]
     if (host or {}).get("engines", {}).get(chosen, {}).get("runs") != "local":   # what people said of the work may quote what must not leave

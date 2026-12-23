@@ -30,6 +30,7 @@
   nyx init <account>        write this computer's settings
   nyx add <checkout>        list one more application
   nyx key set|drop <app> <name>   keep or drop a key's value; it is typed in, never passed as an argument
+  nyx key set|drop engines <name> the same for an engine's key, the one its [engines] table names as key
   nyx backup <file>         copy the record away; nyx recover <file> [ledger head] brings it back onto an empty computer
   nyx update                move to the newest tagged version, if its own tests pass
 
@@ -155,6 +156,8 @@ def shape(config):
         return ["the settings must be a table"]
     top = {key: value for key, value in config.items() if key not in SECTIONS - {""}}
     found = fields_problems("", top, REQUIRED[""], OPTIONAL[""])
+    if config.get("name") == "engines":   # the owner's keys for engines are kept under that name, and an application reads the keys kept under its own
+        found.append("name can't be engines: that name is the owner's")
     for section in sorted(SECTIONS - {""}):
         if section not in config and section not in REQUIRED:
             continue
@@ -344,13 +347,22 @@ def host_problems(host):
     # The owner's account. Their yes counts for an application only when its authority.people lists this account.
     found = [] if isinstance(host.get("owner"), str) and host["owner"] else ["owner must name the owner's account"]
     for name, engine in host.get("engines", {}).items():
-        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field != "ports"} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"monthly_cap": int, "url": str, "model": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str})   # ports are numbers, and were looked at above
+        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field != "ports"} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"monthly_cap": int, "url": str, "model": str, "speaks": str, "key": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str})   # ports are numbers, and were looked at above
         if isinstance(engine, dict) and "sealed" in engine and engine.get("kind") != "coding":
             found.append(f"engines.{name}: only a coding engine is started in a room; a model is asked at its address")
         if isinstance(engine, dict) and engine.get("runs") == "local" and isinstance(engine.get("url"), str):
             import engines   # here, not at the top: a model that answers from elsewhere does not run on this computer
             if not engines.is_local(engine["url"]):
                 found.append(f"engines.{name}: runs = \"local\" needs an address on this computer, and {engine['url']!r} is not one")
+        if isinstance(engine, dict) and isinstance(engine.get("url"), str) and engine.get("runs") != "local" and not engine["url"].startswith("https://"):
+            found.append(f"engines.{name}: a model outside this computer is asked over https only")   # what it is sent, and its key, cross the network
+        if isinstance(engine, dict) and ("speaks" in engine or "key" in engine):
+            if engine.get("kind") != "model":
+                found.append(f"engines.{name}: speaks and key are a model's; a coding engine is a program with its own sign-in")
+            if engine.get("speaks", "chat") not in ("chat", "messages"):
+                found.append(f"engines.{name}.speaks must be chat, the chat completions request, or messages, Claude's own")
+            if isinstance(engine.get("key"), str) and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", engine["key"]):
+                found.append(f"engines.{name}.key names a key kept with `nyx key set engines <name>`: a plain word, never the value")
         if isinstance(engine, dict) and engine.get("kind") not in ENGINE_KINDS:
             found.append(f"engines.{name}.kind must be one of {', '.join(ENGINE_KINDS)}")
         if isinstance(engine, dict) and engine.get("runs") not in ("local", "outside"):
@@ -389,7 +401,7 @@ def compare(home, args):
         print(f"{app.name}: NOT USABLE: {wrong[0]}" if config is None else f"nyx: {config['name']} has no job {job!r}")
         return 1
     host = home.host()
-    engine, chosen = run.choose(engines.available(host), job, config, host)
+    engine, chosen = run.choose(engines.available(host, home), job, config, host)
     if "pull-request" in config["jobs"][job]["makes"]:   # a coding job changes a folder; cases grade what a model answers
         engine, chosen = None, "a job that makes pull requests is not graded by cases"
     application = next((one for one in run.applications(home).values() if one.path == app and getattr(one, "config", None) and one.config["name"] == config["name"]), None)
@@ -444,7 +456,7 @@ def grade(home, args):
         return 1
     host, results = home.host(), []
     for job in config["jobs"]:
-        engine, chosen = run.choose(engines.available(host), job, config, host)
+        engine, chosen = run.choose(engines.available(host, home), job, config, host)
         if "pull-request" in config["jobs"][job]["makes"]:   # a coding job changes a folder; cases grade what a model answers
             engine, chosen = None, "a job that makes pull requests is not graded by cases"
         told = ""   # graded as it runs: with the lessons it has on this computer, where the checkout is one of its applications
@@ -568,7 +580,7 @@ def command(home, name, rest, run, service):
             signal.signal(number, ended)
     if name == "run" and len(rest) == 2 and not rest[0].startswith("-"):   # one job, now
         import engines
-        happened = run.cycle(home, engines.available(home.host()), only=(rest[0], rest[1]))
+        happened = run.cycle(home, engines.available(home.host(), home), only=(rest[0], rest[1]))
         for app, job, what in happened:
             print(f"{app:<16} {job:<14} {what}")
         if not any(job == rest[1] for app, job, what in happened):
@@ -581,7 +593,7 @@ def command(home, name, rest, run, service):
         looked = 0
         while True:   # one loop wakes every job: each minute, the jobs that are due
             try:
-                for app, job, what in run.cycle(home, engines.available(home.host()), due_only=not rest):
+                for app, job, what in run.cycle(home, engines.available(home.host(), home), due_only=not rest):
                     print(f"{app:<16} {job:<14} {what}", flush=True)
                 if not rest and time.time() - looked >= 3600:   # weekly at most, a job whose work people called wrong since is studied; looked for each hour, and a cycle waits for it
                     import service
