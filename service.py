@@ -337,7 +337,7 @@ def engines_set(home):
     """The engines this computer names, and whether each can be started."""
     host = home.host() or {}
     ready = engines.available(host, home)
-    return [{"name": name, "kind": setting["kind"], "runs": setting["runs"], "ready": name in ready} for name, setting in host.get("engines", {}).items()]
+    return [{"name": name, "kind": setting["kind"], "runs": setting["runs"], "strong": setting.get("strong", False) is True, "ready": name in ready} for name, setting in host.get("engines", {}).items()]
 
 
 ASKED = 4000   # characters of one asking

@@ -1,18 +1,75 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The terminal session: `nyx` alone. See docs/DESIGN.md, section 6.
 
-It shows what waits and takes one short line at a time. Everything it does goes through the service, one item
-per command, and a yes is asked for only with the item's exact content on the screen.
+Words typed here are a task for the chosen agent; a line that begins with / is a command, and / alone lists them all.
+Everything goes through the service, one item per command, and a yes is asked for only with the item's exact content
+on the screen.
 """
 import json
 
 import service
 import state
 
-HELP = """  <number>            show that item in full        a <number>   approve it (asks, with its content shown)
-  r <number>          reject it                     u <id>       take back an effect that was carried out
-  stop | resume       halt everything, or let it run             log | report | status
-  Enter               look again                    q            leave"""
+# Every command: (group, name, other names, what follows it, what it does). The list is the menu, the search and the help.
+COMMANDS = (
+    ("Work", "new", ("ask",), "<words>", "New task for the chosen agent"),
+    ("Work", "plan", (), "<words>", "Ask for a plan: tasks spelled out, no file changed"),
+    ("Work", "agent", ("to",), "[app/job]", "Choose the agent your words go to"),
+    ("Work", "asks", ("tasks", "sessions"), "", "What you asked, and what became of each"),
+    ("Work", "view", (), "<number>", "One asking: what was made of it and what its engine said"),
+    ("Work", "diff", (), "<number>", "The change made for one asking"),
+    ("Agents", "dashboard", ("agents",), "", "Every agent: its engine, what it is doing, its record"),
+    ("Agents", "run", (), "<app> <job>", "Run one job now"),
+    ("Agents", "engines", ("model", "models"), "", "The engines this computer names, and which is strong"),
+    ("Agents", "lessons", ("memory",), "", "What each agent was told, and what waits for your word"),
+    ("Decide", "inbox", ("home",), "", "What waits for you"),
+    ("Decide", "show", (), "<number>", "One waiting item in full"),
+    ("Decide", "approve", ("a",), "<number>", "Say yes to one item's exact content"),
+    ("Decide", "reject", ("r",), "<number>", "Say no; nothing happens"),
+    ("Decide", "judge", (), "<n|id> right|wrong [why]", "Was what an agent made right?"),
+    ("Decide", "undo", ("u",), "<id>", "Take back an effect that was carried out"),
+    ("Control", "stop", (), "", "Halt everything on this computer"),
+    ("Control", "resume", (), "", "Let it run again"),
+    ("Control", "status", ("info",), "", "The applications and their jobs"),
+    ("Control", "log", (), "", "The ledger's latest lines"),
+    ("Control", "report", (), "", "What was done, held back and skipped"),
+    ("Other", "help", ("commands", "?"), "", "This list"),
+    ("Other", "docs", (), "", "Where the design and the guide are"),
+    ("Other", "quit", ("exit", "q"), "", "Leave"),
+)
+NAMES = {name: one[1] for one in COMMANDS for name in (one[1], *one[2])}
+SHORT = {"a": "approve", "r": "reject", "u": "undo", "q": "quit", "stop": "stop", "resume": "resume", "status": "status", "log": "log", "report": "report", "help": "help"}   # typed without the /
+HINT = "  Type what you want done, or / for the commands. A number shows that item; a <number> approves it; q leaves."
+SPOT = {"working": "●", "waiting": "○", "done": "◆", "idle": "◇"}
+WIDE = 78
+
+
+def menu(say, found=COMMANDS, title="Commands"):
+    """The commands, grouped, each with what it does and how it is typed."""
+    say(f"  {title} " + "─" * (WIDE - len(title) - 3))
+    group = None
+    for one in found:
+        if one[0] != group:
+            group = one[0]
+            say(f"  {group}")
+        typed = f"/{one[1]}" + (f" {one[3]}" if one[3] else "")
+        say(f"  ◆ {one[4]:<{WIDE - len(typed) - 6}} {typed}")
+    say("  " + "─" * (WIDE - 2))
+    say("  /<a few letters> finds a command; one that is found alone is run.")
+
+
+def like(text):
+    """The commands a few typed letters could mean, the nearest kind of match only: a name that begins with them, else
+    one that holds them, else one that holds the letters in that order, else what a command does."""
+    def spread(name):
+        at = 0
+        for letter in text:
+            at = name.find(letter, at) + 1
+            if not at:
+                return False
+        return True
+    names = lambda fits: [one for one in COMMANDS if any(fits(name) for name in (one[1], *one[2]))]
+    return names(lambda name: name.startswith(text)) or names(lambda name: text in name) or names(spread) or [one for one in COMMANDS if text in one[4].lower()]
 
 
 def card(item, say):
@@ -36,65 +93,230 @@ def overview(home, say):
     return waiting
 
 
-def run(home, ask=input, say=print):
-    who, waiting = service.owner(home), overview(home, say)
-    while True:
+def cycled(home):
+    """One job run now, as `nyx run <app> <job>` does: (app, job) -> the lines of what happened."""
+    def work(app, job):
+        import engines, run   # here, not at the top: a session that only looks starts no engine
+        return [f"{name:<16} {one:<14} {what}" for name, one, what in run.cycle(home, engines.available(home.host(), home), only=(app, job))]
+    return work
+
+
+def completing(ask):
+    """Tab fills in a command's name, where the terminal's own line editing is there."""
+    if ask is not input:
+        return
+    try:
+        import readline
+    except ImportError:
+        return
+    def complete(text, number):
+        found = sorted(f"/{name} " for name in NAMES if text.startswith("/") and name.startswith(text[1:]))
+        return found[number] if number < len(found) else None
+    readline.set_completer_delims(" ")
+    readline.set_completer(complete)
+    readline.parse_and_bind("tab: complete")
+
+
+class Session:
+    """What one sitting keeps between lines: the list last shown, the askings last listed and the agent chosen."""
+    def __init__(self, home, ask, say, work):
+        self.home, self.ask, self.say, self.work = home, ask, say, work or cycled(home)
+        self.who, self.waiting, self.asked = service.owner(home), [], []
+        takes = service.askable(home)
+        self.agent = next((one for one in takes if "pull-request" in one["makes"]), takes[0] if takes else None)
+
+    def prompt(self):
+        return f"{self.agent['app']}/{self.agent['job']} ❯ " if self.agent else "nyx ❯ "
+
+    def answer(self, result):
+        self.say(f"  {result['result']}: {result['reason']}")
+
+    def numbered(self, word):
+        """The waiting item with this number, in full; None, and a word about it, when there is none."""
+        chosen = service.item(self.home, self.waiting[int(word) - 1]["id"]) if word.isdigit() and 0 < int(word) <= len(self.waiting) else None
+        if chosen is None:
+            self.say("  No item has that number; press Enter to look again.")
+        return chosen
+
+    def asking(self, word):
+        """The asking with this number in the list as last shown; None, and a word about it, when there is none."""
+        self.asked = self.asked or service.asks(self.home)
+        if word.isdigit() and 0 < int(word) <= len(self.asked):
+            return next((one for one in service.asks(self.home) if one["id"] == self.asked[int(word) - 1]["id"]), None)
+        self.say("  No asking has that number; /asks lists them.")
+
+    def task(self, agent, text):
+        """Keep what was asked and have its job done now; what it made waits like any proposal."""
+        if agent is None:
+            self.say("  No agent here takes what you ask: a job does once it lists owner in what it reads.")
+            return
+        result = service.ask(self.home, agent["app"], agent["job"], text, self.who)
+        if result["result"] != "asked":
+            return self.answer(result)
+        self.say(f"  ● {agent['app']} · {agent['job']} takes it up. Its work shows at /asks, and what it makes waits for a decision.")
         try:
-            words = ask("nyx> ").split()
-        except (EOFError, KeyboardInterrupt):
-            return 0
-        verb, rest = (words[0], words[1:]) if words else ("", [])
-        chosen = None
-        number = verb if verb.isdigit() else rest[0] if verb in ("a", "r") and len(rest) == 1 and rest[0].isdigit() else ""
-        if number:
-            chosen = service.item(home, waiting[int(number) - 1]["id"]) if 0 < int(number) <= len(waiting) else None
-            if chosen is None:
-                say("  No item has that number; press Enter to look again.")
-                continue
-        try:
-            if step(home, who, verb, rest, chosen, ask, say) == "leave":
-                return 0
-            if verb == "":
-                waiting = overview(home, say)
+            for line in self.work(agent["app"], agent["job"]):
+                self.say(f"  {line}")
         except state.Busy:
-            say("  held: a cycle is running on this computer; try again when it has finished")
+            self.say("  kept: a cycle is running on this computer, and your asking is taken up next")
+            return
+        self.asked = service.asks(self.home)
+        self.view(next((one for one in self.asked if one["id"] == result["reason"]), None))
 
+    def view(self, one, change=False):
+        if one is None:
+            return
+        self.say(f"  {SPOT.get(one['state'], '·')} {one['app']} · {one['job']} · {one['state']}")
+        for line in one["text"].splitlines()[:12]:
+            self.say(f"  ❯ {line}")
+        for item in one["items"]:
+            self.say(f"  {item['id'][:8]}  {item['kind']} · {item['status']} · {service.title(item)[:70]}")
+            if item.get("reason"):
+                self.say(f"            {item['reason'][:200]}")
+            if change and item["kind"] == "pull-request":
+                for line in (service.change(self.home, item) or "the change can't be read").splitlines():
+                    self.say(f"  │ {line}")
+            elif not change and item["kind"] != "pull-request":
+                for name, value in item["content"].items():
+                    if name != "title":
+                        self.say(f"    {name}: " + str(value).replace("\n", "\n      "))
+        if not one["items"]:
+            self.say("  Nothing was made of it yet." if one["state"] != "done" else "  Nothing was made of it.")
+        said = service.output(self.home, one["app"], one["log"]) if one.get("log") and not change else None
+        if said:
+            self.say("  what its engine said, the end of it:")
+            for line in said["text"].splitlines()[-12:]:
+                self.say(f"  │ {line[:WIDE * 2]}")
 
-def step(home, who, verb, rest, chosen, ask, say):
-    """One line of the session."""
-    if True:
-        if verb == "q":
+    def command(self, name, rest):
+        """One command by its own name. Returns "leave" to end the sitting."""
+        home, say = self.home, self.say
+        if name == "quit":
             return "leave"
-        elif verb == "":
-            pass
-        elif verb.isdigit():
-            card(chosen, say)
-            for line in service.timeline(home, chosen["id"]):
-                say(f"  {line['stage']:<7} {line.get('result', '')} {line.get('reason', '')}")
-        elif verb == "a" and chosen:
-            card(chosen, say)
-            if ask("  Approve this exact content? [y/N] ").strip().lower() == "y":
-                result = service.approve(home, chosen["id"], chosen["fingerprint"], who)
-                say(f"  {result['result']}: {result['reason']}")
-            else:
-                say("  Not approved.")
-        elif verb == "r" and chosen:
-            result = service.reject(home, chosen["id"], who)
-            say(f"  {result['result']}: {result['reason']}")
-        elif verb == "u" and len(rest) == 1:
-            result = service.undo(home, rest[0], who)
-            say(f"  {result['result']}: {result['reason']}")
-        elif verb in ("stop", "resume") and not rest:
-            result = getattr(service, verb)(home, who)
-            say(f"  {result['result']}: {result['reason']}")
-        elif verb == "status":
+        elif name == "help":
+            menu(say)
+        elif name == "docs":
+            say("  docs/DESIGN.md is the design, README.md the guide, docs/ROADMAP.md what comes next; `nyx help` lists the plain commands.")
+        elif name == "inbox":
+            self.waiting = overview(home, say)
+        elif name == "new" and rest:
+            self.task(self.agent, " ".join(rest))
+        elif name == "plan" and rest:
+            takes = service.askable(home)
+            near = [one for one in takes if "pull-request" not in one["makes"]]
+            self.task(next((one for one in near if self.agent and one["app"] == self.agent["app"]), near[0] if near else None), " ".join(rest))
+        elif name == "agent" and len(rest) <= 1:
+            takes = service.askable(home)
+            chosen = next((one for one in takes if rest and rest[0] in (f"{one['app']}/{one['job']}", one["job"])), None)
+            if chosen:
+                self.agent = chosen
+            elif rest:
+                say(f"  No agent {rest[0]!r} takes what you ask.")
+            for one in takes:
+                say(f"  {'▌' if one == self.agent else ' '} {one['app'] + '/' + one['job']:<26} {'changes files' if 'pull-request' in one['makes'] else 'changes nothing':<16} {one['purpose'][:60]}")
+            if not takes:
+                say("  No agent here takes what you ask: a job does once it lists owner in what it reads.")
+        elif name == "asks" and not rest:
+            self.asked = service.asks(home)
+            for number, one in enumerate(self.asked, 1):
+                made = ", ".join(f"{item['kind']} {item['status']}" for item in one["items"]) or "nothing made"
+                say(f"  {number:>2}  {SPOT.get(one['state'], '·')} {one['state']:<8} {one['app']} · {one['job']:<10} {one['text'].splitlines()[0][:40]:<40}  {made}")
+            if not self.asked:
+                say("  Nothing was asked yet. Type what you want done.")
+        elif name in ("view", "diff") and len(rest) == 1:
+            self.view(self.asking(rest[0]), change=name == "diff")
+        elif name == "dashboard" and not rest:
+            for one in service.agents(home):
+                record = one["record"]
+                judged = f"{record.get('right', 0)} right, {record.get('wrong', 0)} wrong" if record.get("right", 0) + record.get("wrong", 0) else "not judged yet"
+                say(f"  {SPOT.get(one['state'], '◇')} {one['app'] + ' · ' + one['job']:<24} {one['engine'] or 'no engine':<12} {judged:<22} {(one['problem'] or one['state'])[:90]}")
+        elif name == "run" and len(rest) == 2:
+            for line in self.work(rest[0], rest[1]):
+                say(f"  {line}")
+        elif name == "engines" and not rest:
+            for one in service.engines_set(home):
+                say(f"  {'◆' if one['ready'] else '◇'} {one['name']:<16} {one['kind']:<7} {one['runs']:<8} {'strong: plans, designs and decides' if one['strong'] else 'the spelled-out work':<36} {'' if one['ready'] else 'not ready'}")
+            say("  The owner names them in ~/.config/nyx/host.toml; a key is kept with: nyx key set engines <name>")
+        elif name == "lessons" and not rest:
+            found = service.lessons(home)
+            for one in found:
+                say(f"  {one['source'][:8]}  {one['state']:<9} {one['app']} · {one['job']:<10} {one['text'].splitlines()[0][:70]}")
+            say("  A lesson is told or taken away with: nyx lesson <id> tell|retire" if found else "  No lesson yet: one is the reason given with a verdict.")
+        elif name == "show" and len(rest) == 1:
+            chosen = self.numbered(rest[0])
+            if chosen:
+                card(chosen, say)
+                for line in service.timeline(home, chosen["id"]):
+                    say(f"  {line['stage']:<7} {line.get('result', '')} {line.get('reason', '')}")
+        elif name == "approve" and len(rest) == 1 and rest[0].isdigit():
+            chosen = self.numbered(rest[0])
+            if chosen:
+                card(chosen, say)
+                if self.ask("  Approve this exact content? [y/N] ").strip().lower() == "y":
+                    self.answer(service.approve(home, chosen["id"], chosen["fingerprint"], self.who))
+                else:
+                    say("  Not approved.")
+        elif name == "reject" and len(rest) == 1 and rest[0].isdigit():
+            chosen = self.numbered(rest[0])
+            if chosen:
+                self.answer(service.reject(home, chosen["id"], self.who))
+        elif name == "judge" and len(rest) >= 2 and rest[1] in ("right", "wrong"):
+            chosen = self.numbered(rest[0]) if rest[0].isdigit() else {"id": rest[0]}
+            if chosen:
+                self.answer(service.judge(home, chosen["id"], rest[1], " ".join(rest[2:]), self.who))
+        elif name == "undo" and len(rest) == 1:
+            self.answer(service.undo(home, rest[0], self.who))
+        elif name in ("stop", "resume") and not rest:
+            self.answer(getattr(service, name)(home, self.who))
+        elif name == "status" and not rest:
             for app, about in service.status(home)["applications"].items():
                 say(f"  {app:<16} " + (" · ".join(f"{job} {mode}" for job, mode in about["jobs"].items()) if about["usable"] else f"NOT USABLE: {about['problems'][0]}"))
-        elif verb == "log":
+        elif name == "log" and not rest:
             for line in service.log(home, limit=15):
                 say("  " + "  ".join(str(line.get(key, ""))[:60] for key in ("app", "job", "stage", "kind", "result", "reason")))
-        elif verb == "report":
+        elif name == "report" and not rest:
             for line in service.report_lines(home):
                 say("  " + line)
         else:
-            say(HELP)
+            one = next(one for one in COMMANDS if one[1] == name)
+            say(f"  /{name} {one[3]}".rstrip() + f"    {one[4]}")
+
+    def line(self, text):
+        """One line as it was typed."""
+        words = text.split()
+        if not words:
+            self.waiting = overview(self.home, self.say)
+        elif words[0].startswith("/"):
+            typed = words[0][1:].lower()
+            found = [one for one in COMMANDS if NAMES.get(typed) == one[1]] or (like(typed) if typed else list(COMMANDS))
+            if len(found) == 1:
+                return self.command(found[0][1], words[1:])
+            if not found:
+                self.say(f"  No command is like /{typed}. / lists them all.")
+            else:
+                menu(self.say, found, "Commands" if not typed else f"Commands like /{typed}")
+        elif words[0].isdigit() and len(words) == 1:
+            return self.command("show", words)
+        elif words[0] in SHORT and (len(words) == 1 or words[0] in ("a", "r", "u")):
+            return self.command(SHORT[words[0]], words[1:])
+        elif len(words) == 1:
+            self.say("  One word is not a task. Say what you want done in a few words, or type / for the commands.")
+        else:
+            self.task(self.agent, text.strip())
+
+
+def run(home, ask=input, say=print, work=None):
+    sitting = Session(home, ask, say, work)
+    completing(ask)
+    sitting.waiting = overview(home, say)
+    say(HINT)
+    while True:
+        try:
+            text = ask(sitting.prompt())
+        except (EOFError, KeyboardInterrupt):
+            return 0
+        try:
+            if sitting.line(text) == "leave":
+                return 0
+        except state.Busy:
+            say("  held: a cycle is running on this computer; try again when it has finished")

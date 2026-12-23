@@ -100,7 +100,7 @@ nyx status                                     # stop, ledger, applications; als
 nyx ui                                         # the admin page, on this computer only
 nyx desktop                                    # the same page in a window of its own, with the loop behind it (Linux)
 nyx ask <app> <job> <words>                    # ask a job that reads owner for work, in your own words
-nyx                                            # the terminal session; nyx help lists every command
+nyx                                            # the session: type what you want done, or / for its commands; nyx help lists every plain command
 nyx cases examples/template                    # grade every job on its cases, with an engine named in host.toml
 ```
 
