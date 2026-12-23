@@ -1,0 +1,9 @@
+# The proof is graded, not the finding: one new test and nothing else, and Nyx's tests fail with it where they passed without.
+
+[[case]]
+input = "The latest change, c14e7cf: the coding hand shows a model the files it asks for, at most six parts for one answer (coder.py)."
+at = "c14e7cfe424805da550dc5766a235cfee7573494"
+makes = 1
+changes = ["tests/**"]
+leaves = ["nyx.py", "run.py", "guard.py", "service.py", "state.py", "coder.py", "engines.py", "ledger.py", "cases.py", ".nyx/**", "docs/**", "examples/**"]
+passes = false

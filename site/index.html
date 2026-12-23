@@ -74,7 +74,7 @@
     <ul>
       <li>Each agent runs one pipeline: sense, decide, guard, act. Sense and decide have no write access. The guard is code and denies by default.</li>
       <li>Proposals (issues, pull requests) go to the code host, where the chief reviews and merges. Nyx never merges, approves or releases.</li>
-      <li>Effects (a post, a reply, a letter) go through a sealed connector, after a person approves the exact content.</li>
+      <li>Effects (a post, a reply, a letter) go through a sealed connector, under daily limits. Each is released by the owner's decision on its exact content, given one at a time or for a week ahead with a time on each.</li>
       <li>Every step is recorded in a hash-chained ledger. One stop halts everything.</li>
       <li>An application is configured by a <code>.nyx/</code> directory in its own repository, read from the main branch only. No agent can change it.</li>
     </ul>
