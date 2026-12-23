@@ -325,16 +325,18 @@ It never shows a key, and can't change the guard, the limits, `.nyx/` or the hid
 
 The guard knows no job, only these kinds. That is what lets a job be anything.
 
-**Three modes, each adding to the one before**, so a demotion can only take freedom away:
+**Four modes, each adding to the one before**, so a demotion can only take freedom away:
 
 | Mode | The job may | Moves up when |
 |---|---|---|
 | `shadow` | do its work and write a report. Everything else it would have made is kept in that report, on the Nyx computer, beside what the owner actually did, and nothing else happens | its cases pass, and over at least 30 days and 50 of those would-be results the owner agrees 9 times in 10 |
 | `draft` | make inside actions and proposals | 20 in a row used unchanged |
-| `approve` | carry out effects, each after a yes | (stays) |
+| `approve` | carry out effects, each after a yes | 20 effects in a row approved exactly as the job made them |
+| `alone` | carry out, with no yes asked, the effects it has earned; every other one after a yes | (stays) |
 
 - **A yes is always needed** before a proposal or an effect that began as a stranger's text. What a stranger wrote never causes a change others can see until a person has confirmed the item. This is stricter than the rule of two of [Meta's guidance](https://ai.meta.com/blog/practical-ai-agent-security/), and contains it. The guard enforces it on every action.
-- **Nothing takes effect alone.** Every effect needs a yes from a person in the authority, whatever the job. There is no mode that acts alone.
+- **Acting alone is earned, asked for, let, and bounded.** A job in mode `alone` carries out an effect without a yes only when all of this holds, and the guard checks each from Nyx's own record: the output says `alone = true` in `.nyx/app.toml`; the owner of this computer says `alone = "open"` for the application in `host.toml`; the output needs one person, not two; its connector is one of Nyx's own that can take the effect back (`file`, `mastodon`, `bluesky`; never a letter, never an application's own connector); nothing the job read was a stranger's text; the job's latest 20 effects in a row were each approved exactly as the job made them, with none since rejected, changed before its yes, taken back, judged wrong or of unknown outcome; and the output was used fewer than 3 times that day. Where any of it fails the effect waits for a yes, as in `approve`, and the reason says which. The stop, the daily limit and a demotion come first, as for every action.
+- **What was done alone is said and can be taken back.** The ledger marks it, the report lists it with what it brought, and `nyx undo` takes it back. One taken back or judged wrong ends the row, so the job's next effects wait for a yes until 20 more were approved.
 - **A job that only proposes** stops at `draft`. A coder is one.
 - **Who decides:** Nyx proposes a move up, with the evidence. The owner makes it by editing `.nyx/app.toml`.
 - **A move down is immediate:** any harm, an undone action, acceptance falling below the rule, or a change of engine or model drops the job to `shadow`. Nyx records this on its own computer as a tightening that an application can't override.
@@ -589,7 +591,9 @@ From its first day a job in shadow writes a daily report of what it would have d
 
 **One record, and no application waits for another.** The record is changed by one program at a time: that is the one lock. It is held for the length of some record-keeping and let go while an engine works, tests run or a network is asked, so a yes, a no and a query are answered during a long job; whoever finds it held waits a few seconds before being told so. The loop gives each application a program of its own each minute, `nyx run --due <application>`, and each application has a lock of its own, so no job of it is done twice at once and a long task of one holds up no other. When the loop ends, however that went, it ends those programs, and each stops the engine or the tests it started.
 
-**One computer, one model.** The work of the engines that run on this computer waits in one line, whichever application it is for, and a coding task never holds the line for more than its 45 minutes. An engine outside this computer is asked without waiting in it.
+**One computer, one model.** The work of the engines that run on this computer waits in one line, whichever application it is for, and a coding task never holds the line for more than its 45 minutes. An engine outside this computer is asked without waiting in it, and a coding engine there may be given several tasks of one job at the same time, `at_once` in its table in `host.toml`, 8 at most: each in a copy of the main branch and on a branch of its own, their tests one after another. When one of them fails, the job ends as it does for a task alone, and nothing of the others is kept.
+
+**The limits are one file.** `limits.py` holds every number and word Nyx fixes for all applications: the modes, what no job may do, the most effects and proposals, and what acting alone takes. Nyx's own agents are refused a change to it, as to the guard, `.nyx/` and what grades their cases.
 
 **When the owner is away,** items wait. A production item is also sent to every person the application names, and anything with a time on it that passes unanswered is dropped and recorded, never done late.
 

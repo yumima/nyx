@@ -54,6 +54,8 @@ import subprocess
 import sys
 import tomllib
 
+from limits import ALONE_AFTER, ALONE_A_DAY, ALONE_CONNECTORS, EFFECTS_A_DAY, LIMITS, MODES, NEVER, OWN_LIMITS, TASKS_AT_ONCE   # what Nyx fixes for every application, kept where no agent may change it
+
 APPS = pathlib.Path("~/.config/nyx/apps").expanduser()   # one checkout per line, on this computer only
 INSTRUCTIONS = 6000   # bytes of instructions one job may have
 HOST = pathlib.Path("~/.config/nyx/host.toml").expanduser()   # the owner's own settings: which engines this computer has
@@ -78,14 +80,9 @@ OWN_READINGS = ("code", "tests", "owner", "files")   # code: the main branch's c
 INSIDE = ("item", "report", "draft")         # stays with Nyx and the people it answers to
 PROPOSALS = ("issue", "pull-request")        # waits for the authority, outside Nyx
 # ... and an effect: any [outputs.<name>] the application declares. It takes effect when done, so each one needs a person's yes.
-NEVER = ("merge", "approve", "release")      # no job may do these, so no output may be called this
-MODES = ("shadow", "draft", "approve")       # keep the result here · propose · carry out effects, each after a yes
 OFTEN = ("every_5_minutes", "on_new")   # the schedules that look at a source more than once an hour
 SCHEDULES = ("every_5_minutes", "hourly", "nightly", "weekly", "on_commit", "on_new")   # on_new: when a source the job reads has something new
-EFFECTS_A_DAY = 20                          # the most any one output may be used in a day; an application can only lower it
 ENGINE_KINDS = ("model", "coding")
-LIMITS = {"open_pull_requests": 2, "issues_a_day": 10}   # per repository; per application. What reaches other people is bounded by Nyx itself
-OWN_LIMITS = ("coding_tasks_a_day",)                    # work on this computer is bounded only when the application says so: no number is Nyx's
 
 REQUIRED = {
     "": {"name": str, "repo": str, "visibility": str, "about": str},   # repo: the repository that holds this .nyx folder
@@ -106,7 +103,7 @@ OPTIONAL = {
 }
 TABLES = {   # sections that hold one table per name
     "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str, "tool": str, "arguments": dict}),   # tool and arguments: what an mcp source calls
-    "outputs": ({"connector": str, "location": str, "max_a_day": int}, {"secret": str, "approvals": int, "disclosure": str}),
+    "outputs": ({"connector": str, "location": str, "max_a_day": int}, {"secret": str, "approvals": int, "disclosure": str, "alone": bool}),
     "notes": ({"when": list}, {}),   # what is known about the application, in .nyx/notes/<name>.md: told to a job only when what it reads holds one of these words
     "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list, "verify": bool, "refused": list, "proof": bool, "unproven": list, "strong": bool}),
 }
@@ -266,8 +263,8 @@ def shape(config):
             found.append(f"{where}a job that makes pull requests names their branches, so its name is lowercase letters, digits, dots and dashes")
         if job["mode"] not in MODES:
             found.append(f"{where}mode must be one of {', '.join(MODES)}")
-        elif job["mode"] == "approve" and not effects:
-            found.append(f"{where}mode is approve, but the job only proposes: draft is as far as it goes")
+        elif job["mode"] in ("approve", "alone") and not effects:
+            found.append(f"{where}mode is {job['mode']}, but the job only proposes: draft is as far as it goes")
         if job["schedule"] not in SCHEDULES:
             found.append(f"{where}schedule must be one of {', '.join(SCHEDULES)}")
     return found
@@ -348,10 +345,10 @@ def host_problems(host):
     # proposals = "open": Nyx pushes its own branches for it and opens their pull requests and issues at its code host.
     # review_rule = "waived": the owner accepts that its main branch has no rule requiring a review; Nyx still pushes only its own branches.
     grants = host.get("applications", {})
-    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "web", "api", "keeps", "reads"}
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "web", "api", "keeps", "reads"}
                                          or any(value not in (("waived",) if name == "review_rule" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads"))
                                          for grant in grants.values()):
-        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", review_rule = "waived", keeps, reads, and web and api, the addresses of its code host']
+        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", review_rule = "waived", keeps, reads, and web and api, the addresses of its code host']
     # keeps: the variables of this computer's environment that are handed on to an application's commands, or to a coding
     # engine, though they look like keys. Everything else that looks like one is withheld.
     if any("keeps" in table and (not isinstance(table["keeps"], list) or not all(isinstance(name, str) and name for name in table["keeps"]))
@@ -374,7 +371,7 @@ def host_problems(host):
     # The owner's account. Their yes counts for an application only when its authority.people lists this account.
     found = [] if isinstance(host.get("owner"), str) and host["owner"] else ["owner must name the owner's account"]
     for name, engine in host.get("engines", {}).items():
-        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field != "ports"} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"monthly_cap": int, "url": str, "model": str, "speaks": str, "key": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str, "strong": bool})   # ports are numbers, and were looked at above
+        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field != "ports"} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"at_once": int, "monthly_cap": int, "url": str, "model": str, "speaks": str, "key": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str, "strong": bool})   # ports are numbers, and were looked at above
         if isinstance(engine, dict) and "sealed" in engine and engine.get("kind") != "coding":
             found.append(f"engines.{name}: only a coding engine is started in a room; a model is asked at its address")
         if isinstance(engine, dict) and engine.get("runs") == "local" and isinstance(engine.get("url"), str):
@@ -394,6 +391,8 @@ def host_problems(host):
             found.append(f"engines.{name}.kind must be one of {', '.join(ENGINE_KINDS)}")
         if isinstance(engine, dict) and engine.get("runs") not in ("local", "outside"):
             found.append(f"engines.{name}.runs must be local or outside")
+        if isinstance(engine, dict) and type(engine.get("at_once", 1)) is int and (not 1 <= engine.get("at_once", 1) <= TASKS_AT_ONCE or (engine.get("at_once", 1) > 1 and (engine.get("runs"), engine.get("kind")) != ("outside", "coding"))):
+            found.append(f"engines.{name}.at_once is how many coding tasks of one job the engine is given at the same time: 1 to {TASKS_AT_ONCE}, and more than 1 only for a coding engine that runs outside, since one model on this computer does one piece of work at a time")
         if isinstance(engine, dict) and type(engine.get("monthly_cap", 0)) is int and engine.get("monthly_cap", 0) < 0:
             found.append(f"engines.{name}.monthly_cap can't be below 0")
     return found

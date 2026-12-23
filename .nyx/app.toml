@@ -9,6 +9,7 @@ people = ["yumima"]
 
 [code_host]
 connector = "github"   # this computer's own sign-in; a failing test is opened as an issue, a fix as a pull request
+summary = true         # one issue there says what Nyx is doing for itself, kept current
 
 [build]
 prepare = []
@@ -23,9 +24,9 @@ weekly = []
 urls = []
 
 [paths]
-# No agent changes what judges it: its own settings, the guard and the cases. A test that is there is changed by no
-# agent either: the fixer may touch none, and the prover may only add new ones.
-refused = [".nyx/**", "guard.py", "examples/**", "LICENSE", "THIRD_PARTY.md", "CLAUDE.md"]
+# No agent changes what judges it: its own settings, the guard, the limits and the cases with what grades them. A test
+# that is there is changed by no agent either: the fixer may touch none, and the prover may only add new ones.
+refused = [".nyx/**", "guard.py", "limits.py", "cases.py", "examples/**", "LICENSE", "THIRD_PARTY.md", "CLAUDE.md"]
 to_authority = ["seal.py", "keys.py", "codehost.py", "ledger.py", "state.py"]
 
 [jobs.tester]

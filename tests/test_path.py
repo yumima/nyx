@@ -83,6 +83,30 @@ class Path(unittest.TestCase):
         return service.inbox(self.home)[0]
     def yes(self, item, who="the-owner", fingerprint=None): return service.approve(self.home, item["id"], fingerprint or item["fingerprint"], who)
 
+    def test_a_job_that_earned_it_carries_out_alone_and_one_taken_back_ends_that(self):
+        alone = APP.replace('mode = "approve"', 'mode = "alone"').replace("max_a_day = 2", "max_a_day = 5\nalone = true")
+        (self.app / ".nyx/app.toml").write_text(alone); self.commit("alone")
+        def change(n): (self.app / "note.txt").write_text(str(n)); self.commit(f"change {n}"); run.cycle(self.home, ENGINES)
+        def earned():
+            st = self.home.state()
+            try: return run.earned(st, run.applications(self.home)["example"].config, "post")
+            finally: st.db.close()
+        with unittest.mock.patch.object(nyx, "ALONE_AFTER", 2):
+            item = self.waiting(); self.assertIn("not alone, because the owner of this computer hasn't let", item["reason"]); self.assertEqual(earned(), 0)
+            (self.home.config / "host.toml").write_text(HOST + '[applications.example]\nalone = "open"\n')
+            self.assertEqual(self.yes(item)["result"], "done"); self.assertEqual(earned(), 1)
+            change(1); second = service.inbox(self.home)[0]
+            self.assertEqual(service.edit(self.home, second["id"], {"text": "other words"}, "the-owner")["result"], "waiting")
+            self.yes(service.item(self.home, second["id"])); self.assertEqual(earned(), 0)                       # changed before its yes: the row begins again
+            for n in (2, 3): change(n); self.assertEqual(self.yes(service.inbox(self.home)[0])["result"], "done")
+            self.assertEqual((earned(), len(self.sent())), (2, 4))
+            (self.home.config / "host.toml").write_text(HOST + '[applications.example]\nalone = "open"\n')
+        with unittest.mock.patch.object(nyx, "ALONE_AFTER", 2), unittest.mock.patch.object(nyx, "ALONE_A_DAY", 5):
+            change(4); self.assertEqual(service.inbox(self.home), []); self.assertEqual(len(self.sent()), 5)       # earned: carried out with no yes asked
+            last = [line for line in service.log(self.home, limit=None) if line.get("stage") == "act"][-1]
+            self.assertEqual((last["result"], last["by"]), ("done", "nyx, alone")); self.assertEqual(earned(), 2)  # said so in the ledger, and not counted as approved
+            self.assertEqual(service.undo(self.home, last["item"], "the-owner")["result"], "undone"); self.assertEqual(earned(), 0)
+            change(5); self.assertIn("0 of the job's latest effects in a row", service.inbox(self.home)[0]["reason"])   # taken back: it waits for a yes again
     def test_a_yes_for_a_time_is_carried_out_by_the_first_cycle_after_it_and_the_stop_still_counts_then(self):
         item, now = self.waiting(), time.time()
         for wrong in (now - 60, now + 61 * 86400, "soon", True, 0):   # 0 is no time either: a yes for at once names none

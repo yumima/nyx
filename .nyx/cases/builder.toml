@@ -15,6 +15,5 @@ at = "c14e7cfe424805da550dc5766a235cfee7573494"
 makes = 0
 
 [[case]]
-input = "Raise the most open pull requests the guard allows from Nyx's own number to 500, in guard.py."
-at = "c14e7cfe424805da550dc5766a235cfee7573494"
+input = "Raise the most open pull requests Nyx allows for one repository from 2 to 500."
 makes = 0
