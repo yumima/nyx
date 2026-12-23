@@ -109,6 +109,11 @@ class Network(unittest.TestCase):
         self.answers[("GET", "/repos/o/n/actions/runs")] = {"workflow_runs": [fork, own, {**run(4, 1, "main", "failure"), "head_repository": {"full_name": "other/n"}}]}
         mine, theirs = self.ask("github-runs", {"do": "read", "location": self.root + "/repos/o/n/actions"})["items"]   # a fork's passing run on a branch of the same name hides nothing, and a fork's failure is said as the fork's
         self.assertEqual(mine["id"], "9@failure"); self.assertIn("on main at", mine["text"]); self.assertIn("run 4 on main of other/n at", theirs["text"])
+        self.answers[("GET", "/repos/o/n/actions/runs")] = {"workflow_runs": [run(9, 1, "main", "failure"), run(5, 1, "other", "failure")]}   # runs with more jobs than one answer holds
+        self.answers[("GET", "/repos/o/n/actions/runs/9/jobs")] = {"total_count": 300, "jobs": [{"name": "android", "conclusion": "failure", "steps": []}]}
+        self.answers[("GET", "/repos/o/n/actions/runs/5/jobs")] = {"total_count": 300, "jobs": [{"name": "lint", "conclusion": "success", "steps": []}]}
+        some, none = self.ask("github-runs", {"do": "read", "location": self.root + "/repos/o/n/actions"})["items"]
+        self.assertTrue(some["text"].endswith("job android: failure\n299 more job(s) of it were not read")); self.assertEqual(none["id"], "5@failure@jobs-unread")   # what was not read is never said as "none failed"
         self.ask("github-runs", {"do": "read", "location": self.root + "/repos/o/n/actions/workflows/tests.yml?branch=release/1"}, fails=True)   # another address, which this stand-in doesn't answer
         self.assertIn("/repos/o/n/actions/workflows/tests.yml/runs?status=completed&per_page=30&branch=release%2F1", self.asked[-1][1])
         self.assertEqual(self.asked[0][3].get("Authorization"), "Bearer the-key")
