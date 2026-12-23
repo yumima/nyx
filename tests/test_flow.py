@@ -199,6 +199,16 @@ class Flow(Fixture):
         results = [line.get("result") for line in service.log(self.home, limit=None) if line.get("job") == "fix" and line.get("stage") == "decide"]
         self.assertIn("tried again", results); self.assertNotIn("breaks tests", results)
         st = self.home.state(); self.assertEqual(st.starts_since("example", "coding", 0), 2); st.db.close()   # each time it was asked counts against the day
+    def test_a_change_under_a_command_that_fails_on_the_main_branch_too_is_handed_back_once_and_proposed_as_unknown(self):
+        asked = []
+        def beside(app, job, brief, inputs, folder): asked.append(brief); (pathlib.Path(folder) / "other.txt").write_text("x"); return ""
+        self.assertEqual(self.happened({"plain": analyst, "coder": beside})["fix"], "held"); self.assertEqual(len(asked), 2)
+        self.assertIn("It was not taken: a command that doesn't pass on the main branch doesn't pass with it either", asked[1])
+        (pr,) = service.inbox(self.home)
+        self.assertIn("1 passed, 1 failed", pr["content"]["tests"]); self.assertIn("Nyx could not tell", pr["content"]["tests"])   # never said to break nothing, never said to break something
+        self.assertEqual(pr["content"]["summary"], "The engine said nothing about its change.")                                    # an engine's silence is said, not left blank
+        each = lambda *how: {"each": list(how)}
+        self.assertTrue(run.still(each("failed", "passed"), each("failed", "passed"))); self.assertFalse(run.still(each("failed", "passed"), each("passed", "passed")))
     def test_a_coding_engine_is_asked_twice_at_most_and_never_past_the_days_limit(self):
         self.settings('"echo all good"', '"test ! -f broken.txt"')
         asked = []

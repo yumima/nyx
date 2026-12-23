@@ -65,6 +65,23 @@ class Hand(unittest.TestCase):
         last = engine.asked[-1][1]
         self.assertLessEqual(sum(len(turn["content"]) for turn in last), 3000 * coder.HELD); self.assertIn("the limit is one too many", last[0]["content"])
         self.assertEqual(last[2]["content"], coder.DROPPED); self.assertIn("line 250", last[-1]["content"]); self.assertIn("cut here", last[-1]["content"])
+    def changed(self): return [name for name, text in (("limits.py", self.before), ("new.py", None)) if ((self.folder / name).read_text() if (self.folder / name).exists() else None) != text]
+    def test_a_change_with_one_part_that_cant_be_made_changes_nothing(self):
+        self.before = (self.folder / "limits.py").read_text()
+        for bad in ({"path": "tests", "content": "x"}, {"path": "limits.py/under", "content": "x"}, {"path": "half.py", "content": "x\ud800"}):   # a folder, a file as a folder, half a character
+            engine, said = self.do({"write": [{"path": "limits.py", "content": "gone\n"}, {"path": "new.py", "content": "x\n"}, bad]}, {"nothing": "gave up"})
+            self.assertIn("Nothing was changed", engine.asked[1][1][-1]["content"]); self.assertEqual(self.changed(), [], bad)   # what it is told is true: the files before the bad one are as they were
+    def test_an_answer_of_the_wrong_kind_is_refused_and_never_ends_the_task(self):
+        engine, said = self.do({"edit": [{"path": {}, "old": "a", "new": "b"}]}, {"edit": [{"path": ["limits.py"], "old": "a", "new": "b"}]}, {"read": [{"path": "limits.py", "find": "\ud800"}]},
+                               {"write": [{"path": "new.py", "content": "x\n"}], "summary": "done \ud800"})
+        self.assertIn("a path inside this folder is needed", engine.asked[1][1][-1]["content"]); self.assertEqual(said, "done ?"); self.assertEqual((self.folder / "new.py").read_text(), "x\n")
+    def test_an_edit_keeps_the_line_ends_a_file_has(self):
+        (self.folder / "dos.txt").write_bytes(b"one\r\ntwo\r\nthree\r\n")
+        self.do({"edit": [{"path": "dos.txt", "old": "one\ntwo", "new": "ONE\ntwo"}], "summary": "s"})
+        self.assertEqual((self.folder / "dos.txt").read_bytes(), b"ONE\r\ntwo\r\nthree\r\n")
+    def test_two_spellings_of_one_file_are_one_file(self):
+        self.do({"write": [{"path": "limits.py", "content": "y = 2\nz = 3\n"}], "edit": [{"path": "./limits.py", "old": "y = 2", "new": "y = 9"}], "summary": "s"})
+        self.assertEqual((self.folder / "limits.py").read_text(), "y = 9\nz = 3\n")
     def test_an_answer_with_words_around_it_is_still_read(self):
         self.assertEqual(engines.parsed('Here it is:\n```json\n{"nothing": "x"}\n```'), {"nothing": "x"}); self.assertIsNone(engines.parsed("no")); self.assertIsNone(engines.parsed("[1]")); self.assertIsNone(engines.parsed(None))
 
@@ -78,7 +95,10 @@ class Asked(unittest.TestCase):
             def do_POST(self):
                 test.got.append((self.path, self.headers, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
                 code, body = test.answers.pop(0)
-                self.send_response(code); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(json.dumps(body).encode())
+                self.send_response(code); self.send_header("Content-Type", "application/json")
+                if "to" in body: self.send_header("Location", body["to"])
+                self.end_headers(); self.wfile.write(json.dumps(body).encode())
+            def do_GET(self): test.got.append((self.path, self.headers, None)); self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
             def log_message(self, *args): pass
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -119,6 +139,26 @@ class Asked(unittest.TestCase):
         self.assertIn("its key was not taken", str(failed.exception)); self.assertNotIn("bad key", str(failed.exception))
         self.answers.append((200, {"unexpected": True}))
         with self.assertRaises(engines.Failed): engine.ask("s", [])
+
+
+    def test_a_key_is_never_sent_on_to_an_address_the_answer_points_to(self):
+        engine = engines.model({"kind": "model", "runs": "outside", "url": self.url, "model": "m"}, lambda: "the-value")
+        self.answers.append((302, {"to": self.url + "/elsewhere"}))
+        with self.assertRaises(engines.Failed) as failed: engine.ask("s", [])
+        self.assertIn("another address", str(failed.exception)); self.assertEqual([path for path, *rest in self.got], ["/v1/chat/completions"])
+    def test_asking_a_busy_model_once_more_counts_as_a_request_of_its_own(self):
+        import connectors
+        class Record:
+            asked = []
+            def asked_since(self, name, since): return len(self.asked)
+            def start(self, app, what): self.asked.append(what)
+        outside = engines.model({"kind": "model", "runs": "outside", "url": self.url, "model": "m"}, lambda: "k")
+        engine = run.counted(Record(), "example", "far", outside, 2)
+        self.answers += [(529, {}), (200, {"choices": [{"message": {"content": "{}"}}]})]
+        self.assertEqual(engine.ask("s", []), "{}"); self.assertEqual(len(Record.asked), 2)
+        self.answers.append((529, {}))
+        with self.assertRaises(connectors.NotReady): engine.ask("s", [])   # the cap is reached: nothing more is sent
+        self.assertEqual(len(self.got), 2)
 
 
 class Settings(unittest.TestCase):

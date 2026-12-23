@@ -327,6 +327,8 @@ def counted(st, app, name, engine, cap):
             st.start(app, f"asked {name}")
             return call(*args, **more)
         return asked
+    if hasattr(engine, "once"):   # a busy model is asked once more, and that request is counted like the first
+        return engines_module.asking(engines_module.patient(within(engine.once)), getattr(engine, "room", engines_module.ROOM))
     if hasattr(engine, "ask"):
         return engines_module.asking(within(engine.ask), getattr(engine, "room", engines_module.ROOM))
     asked = within(engine)
@@ -591,6 +593,12 @@ def broken(before, after):
     return any(was == "passed" and now != "passed" for was, now in zip(before["each"], after["each"])) or len(before["each"]) != len(after["each"])
 
 
+def still(before, after):
+    """Does a command that doesn't pass on the main branch not pass with the change either? What the change did within it can't then be told."""
+    return any(was != "passed" and now != "passed" for was, now in zip(before["each"], after["each"]))
+
+
+UNSURE = "a command that doesn't pass on the main branch doesn't pass with it either, so whether it breaks anything within that command can't be told"
 ALONE = 5   # how many files of one proof are each tried as the only one
 TRIES = 2   # how often a coding engine is asked for one task: once, and once more when Nyx could not take its change, with the reason
 
@@ -661,7 +669,7 @@ def coded(home, st, application, job_name, engine, brief, new, host):
                 if git(folder, "status", "--porcelain"):
                     git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit", "--quiet", "--no-verify", "-m", f"nyx: {job_name} for {one['id'][:60]}")
                 changed = guard.changed_paths(folder, application.ref, "HEAD")   # read with git, whether the engine committed or Nyx did
-                checked, broke, alone, after = "not run on this change", "", "", None
+                checked, broke, unsure, alone, after = "not run on this change", "", "", "", None
                 if changed:
                     if tests:   # the application's own tests, on the change itself
                         after = tested(home, application, {"tests": "on_commit"}, folder)
@@ -673,12 +681,14 @@ def coded(home, st, application, job_name, engine, brief, new, host):
                             before = before or on_main(home, application)
                             if broken(before, after) and broken(before, tested(home, application, {"tests": "on_commit"}, folder)):   # twice, so one unlucky run throws no work away
                                 broke = f"with it: {after['totals']} On the main branch: {before['totals']}"
+                            elif still(before, after):   # unknown is unknown: it is handed back once, and then proposed with that said
+                                unsure, checked = UNSURE, f"{after['totals']} Nyx could not tell: {UNSURE}."
                 # A proof is new test files and nothing else, and Nyx saw the tests fail with them that passed without them.
                 # Anything less is no proof, and nothing is proposed from it.
                 lacking = "" if not proof or not changed else "it changed or removed a file that was there" if changed != added_paths(folder, application.ref) \
                     else "its tests didn't all finish" if not after["whole"] else "the tests still pass with it" if not after["failed"] \
                     else next((f"what the tests said holds {word!r}, which this application counts as a test that failed by its own mistake" for word in config["jobs"][job_name].get("unproven", ()) if word in after["text"]), "")
-                why = lacking or (f"it breaks tests that pass without it, {broke}" if broke else "")
+                why = lacking or (f"it breaks tests that pass without it, {broke}" if broke else unsure)
                 if not why or attempt + 1 == TRIES or (most is not None and st.starts_since(app, "coding", day) >= most):
                     break
                 # Told why, once, with its change still in its folder: what Nyx measured is worth more to it than starting over.
@@ -704,7 +714,7 @@ def coded(home, st, application, job_name, engine, brief, new, host):
             record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""))
             made.append("made nothing")
         else:
-            content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": ended_with(str(said)), "tests": checked,
+            content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": ended_with(str(said)) or "The engine said nothing about its change.", "tests": checked,
                        "commit": git(application.path, "rev-parse", branch), **({"for": one["item"]} if "item" in one else {}),
                        **({"proof": "Nyx saw the tests pass without these files and fail with them. Whether they fail for the right reason is the reviewer's to judge.", "failure": shown, **({"alone": alone} if alone else {})} if proof else {}),
                        "paths": guard.changed_paths(application.path, application.ref, branch)}
