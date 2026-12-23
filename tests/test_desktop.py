@@ -31,7 +31,9 @@ class Desktop(Fixture):
         def gone():
             try: os.kill(child, 0)
             except ProcessLookupError: return True
-            return open(f"/proc/{child}/stat").read().split(")")[-1].split()[0] == "Z"
+            try: stat = open(f"/proc/{child}/stat").read()
+            except OSError: return True
+            return stat.split(")")[-1].split()[0] == "Z"
         for _ in range(50):
             if gone(): break
             time.sleep(0.1)
