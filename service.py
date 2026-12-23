@@ -7,6 +7,7 @@ never lets its user type that name.
 
 A command answers {"result": done | waiting | held | refused | unknown, "reason": ...}.
 """
+import hashlib
 import json
 import os
 import re
@@ -337,6 +338,57 @@ def engines_set(home):
     host = home.host() or {}
     ready = engines.available(host, home)
     return [{"name": name, "kind": setting["kind"], "runs": setting["runs"], "ready": name in ready} for name, setting in host.get("engines", {}).items()]
+
+
+ASKED = 4000   # characters of one asking
+
+
+def askable(home, apps=None):
+    """The enabled jobs that take what the owner asks: [{"app", "job", "purpose", "makes"}]."""
+    apps = run.applications(home) if apps is None else apps
+    return [{"app": name, "job": job, "purpose": values["purpose"], "makes": values["makes"]} for name, one in apps.items()
+            for job, values in (one.config["jobs"] if one.config else {}).items() if values["enabled"] and "owner" in values["reads"]]
+
+
+def ask(home, app, job, text, who):
+    """Keep what the owner asks of a job, in their own words. The job takes it up on its next run, like anything else it reads:
+    what it makes of it goes to the guard and waits where every proposal waits. Only the owner of this computer asks."""
+    text = text.strip()
+    if not who or who != owner(home):
+        return answer(run.REFUSED, "only the owner of this computer asks a job for work")
+    if not any((one["app"], one["job"]) == (app, job) for one in askable(home)):
+        return answer(run.REFUSED, f"{app} has no enabled job {job!r} that reads owner")
+    if not text or len(text) > ASKED:
+        return answer(run.REFUSED, f"an asking is some words, {ASKED} characters at most")
+    id = state.digest([app, job, text, time.time()])[:16]
+    st = home.state()
+    try:
+        st.ask(id, app, job, text, who)   # one row and nothing else: it can be kept while a cycle runs
+    finally:
+        st.db.close()
+    return answer("asked", id)
+
+
+def asks(home, most=30):
+    """What the owner asked and what became of each, the newest first: {"id", "app", "job", "text", "who", "at", "state", "items", "log"}.
+    State is waiting, working or done; items are what the job made of it, from Nyx's own record; log names what its coding engine said."""
+    st, now, apps, found = home.state(), doing(home), run.applications(home), []
+    try:
+        everything = st.items()
+        for one in st.asks()[:most]:
+            input = f"owner/{one['id']}"
+            taken = not st.unseen(one["app"], one["job"], [input])
+            short = hashlib.sha256(input.encode()).hexdigest()[:10]   # the name of its task's branch, folder and log
+            branch = f"nyx/{one['job']}-{short}"
+            made = set(st.made_by(state.action_id(one["app"], one["job"], "run", [input])))
+            items = [item for item in everything if item["app"] == one["app"] and item["job"] == one["job"] and (item["id"] in made or item["content"].get("branch") == branch)]
+            working = not taken and now is not None and (now["app"], now["job"]) == (one["app"], one["job"])
+            listed = one["app"] in apps and bool(apps[one["app"]].config) and one["job"] in apps[one["app"]].config["jobs"]
+            found.append(one | {"state": "done" if taken else "working" if working else "waiting" if listed else "not taken: its job is not there", "items": [shown(item) for item in items],
+                                "log": f"{one['job']}-{short}" if output(home, one["app"], f"{one['job']}-{short}") else ""})
+    finally:
+        st.db.close()
+    return found
 
 
 def inbox(home):

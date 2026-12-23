@@ -10,6 +10,7 @@
   nyx study <application> <job>         a local model proposes one lesson from what people called wrong; it and every lesson told are tested on the job's cases
   nyx run --once            one cycle: every enabled job of every application, once
   nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
+  nyx ask <app> <job> <words>   ask a job that reads owner for work, in your own words; it is done now and what it makes waits like any proposal
   nyx status                the stop, the ledger, the applications and their jobs
   nyx inbox                 what waits for you, the most important first
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
@@ -36,6 +37,7 @@
 
   nyx                       with nothing after it, in a terminal: the session
   nyx ui [port]             the admin page, served to this computer only
+  nyx desktop               the page in a window of its own with the loop behind it, on a Linux desktop; --install lists it among your applications
 
 Run as: python3 nyx.py <command>
 """
@@ -64,7 +66,7 @@ SOURCE_CONNECTORS = {"folder": "U", "github-issues": "U", "s3-json": "U", "web":
 OUTPUT_CONNECTORS = ("file",)                # Nyx's own connectors for effects. file: one line per effect, in a file on this computer
 LOCAL = ("folder", "file")                   # connectors that touch this computer's own files
 OWN = "./connectors/"
-OWN_READINGS = ("code", "tests")            # code: the main branch's commits. tests: the results of the commands in [tests], run by Nyx                        # an application's own connector, inside its .nyx folder
+OWN_READINGS = ("code", "tests", "owner")   # code: the main branch's commits. tests: the results of the commands in [tests], run by Nyx. owner: what the owner asked this job to do, in their own words                        # an application's own connector, inside its .nyx folder
 # What a job makes is one of three kinds, and the guard treats each kind the same whatever the job is:
 INSIDE = ("item", "report", "draft")         # stays with Nyx and the people it answers to
 PROPOSALS = ("issue", "pull-request")        # waits for the authority, outside Nyx
@@ -220,7 +222,7 @@ def shape(config):
         where = f"jobs.{name}: "
         for source in job["reads"]:
             if source not in OWN_READINGS and source not in sources and (source not in config["jobs"] or source == name):
-                found.append(f"{where}reads {source!r}, which is neither code, tests, another job nor a [sources.{source}]")
+                found.append(f"{where}reads {source!r}, which is neither code, tests, owner, another job nor a [sources.{source}]")
         effects = [made for made in job["makes"] if made in outputs]
         for made in job["makes"]:
             if made not in INSIDE and made not in PROPOSALS and made not in effects:
@@ -622,6 +624,21 @@ def command(home, name, rest, run, service):
             made.serve_forever()
         except KeyboardInterrupt:
             return 0
+    if name == "desktop" and rest in ([], ["--install"], ["--no-loop"]):
+        import desktop
+        if rest == ["--install"]:
+            print(f"listed among this account's applications: {desktop.install()}")
+            return 0
+        return desktop.run(home, loop=not rest)
+    if name == "ask" and len(rest) >= 3:   # kept, and its job run now, as `nyx run <app> <job>` would
+        import engines
+        result = service.ask(home, rest[0], rest[1], " ".join(rest[2:]), service.owner(home))
+        if result["result"] != "asked":
+            print(f"{result['result']}: {result['reason']}")
+            return CODES.get(result["result"], 4)
+        for app, job, what in run.cycle(home, engines.available(home.host(), home), only=(rest[0], rest[1])):
+            print(f"{app:<16} {job:<14} {what}")
+        return 0
     if name in ("demo", "init", "add", "backup", "recover", "update", "key"):
         return operate(home, name, rest)
     if name == "report" and (not rest or len(rest) == 1 and rest[0].isdigit() and int(rest[0]) > 0):

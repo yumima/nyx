@@ -292,9 +292,10 @@ def drop_branch(application, branch):
         subprocess.run(["git", "-C", str(application.path), "branch", "--quiet", "-D", branch], capture_output=True)
 
 
-def sense(application, home, job, st):
+def sense(application, home, job_name, st):
     """What a job could work on: a list of {id, ...}. Reading code means the main branch's current commit."""
     found, config = [], application.config
+    job = config["jobs"][job_name]
     for name in job["reads"]:
         if name == "code":
             commit = git(application.path, "rev-parse", application.ref)
@@ -303,6 +304,8 @@ def sense(application, home, job, st):
             # The commands run in the checkout as it stands, so the run is named by the commit checked out there, not by the main branch's.
             commit, slot = git(application.path, "rev-parse", "HEAD"), {"nightly": "%Y-%m-%d", "weekly": "%G-w%V"}.get(job["schedule"])
             found.append({"id": f"tests@{commit}" + (f"@{datetime.date.today().strftime(slot)}" if slot else ""), "tests": job["schedule"]})
+        elif name == "owner":   # what the owner asked this job to do: each asking once
+            found += [{"id": f"owner/{one['id']}", "asked": one["text"], "by": one["who"]} for one in reversed(st.asks(config["name"], job_name))]
         elif name in config["jobs"] and name not in config.get("sources", {}):   # what another job made and Nyx kept
             found += [{"id": f"{name}/{one['id']}" + again(st, config["name"], one), "item": one["id"], "text": json.dumps(one["content"], ensure_ascii=False, sort_keys=True)}
                       for one in st.items(DONE, app=config["name"]) if one["job"] == name and one["kind"] == "item"]
@@ -367,7 +370,7 @@ def work(home, st, application, job_name, engines, host, again=False):
         return f"skipped: {chosen}"
     st.news(f"engine/{app}/{job_name}", "")
     engine = cases.verifying(engine, job)
-    inputs = sense(application, home, job, st)
+    inputs = sense(application, home, job_name, st)
     if again:   # asked for by a person: the tests run once more, under a name of their own
         inputs = [{**one, "id": f"{one['id']}@asked-{int(time.time())}"} if "tests" in one else one for one in inputs]
     unseen = set(st.unseen(app, job_name, [one["id"] for one in inputs]))
@@ -380,6 +383,9 @@ def work(home, st, application, job_name, engines, host, again=False):
     by_file = "pull-request" not in job["makes"]   # a coding engine takes a change as one task; a model reads it file by file
     new = [part for one in new for part in (changes(application, st, job_name, one, by_file) if "commit" in one else [tested(home, application, one)] if "tests" in one else [one])]
     record(home, app=app, job=job_name, stage="sense", result="done", count=len(new), engine=chosen)
+    for one in new:
+        if "asked" in one:   # who asked is Nyx's own record, written where the ledger is written: under the lock
+            record(home, app=app, job=job_name, stage="ask", result="taken up", by=one["by"], reason=one["asked"].splitlines()[0][:200])
     room = getattr(engine, "room", engines_module.ROOM)
     began, whole = time.time(), not any(isinstance(one.get("text"), str) and len(one["text"]) > room for one in new)   # an input that was cut was not looked at whole
     brief, made = cases.brief(config, job_name, files[f"jobs/{job_name}.md"].decode("utf-8", "replace")), []
@@ -387,13 +393,13 @@ def work(home, st, application, job_name, engines, host, again=False):
     if "pull-request" in job["makes"]:
         return coded(home, st, application, job_name, engine, brief, new, host)
     own = git(application.path, "rev-parse", "HEAD") == git(application.path, "rev-parse", application.ref) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
-    for batch in batches(new, room):   # a few at a time and never more than the engine can hold, so what is done stays done
+    for batch in [*([one] for one in new if "asked" in one), *batches([one for one in new if "asked" not in one], room)]:   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
         ids = [one["id"] for one in batch]
         # The engine's answer is saved before anything is made from it. After a crash the same inputs give the same run,
         # the saved answer is used again, and every proposal is taken up where it was left.
         # What it is shown is kept first, and as long as its answer: a wrong answer and its input make a case.
         st.step(state.action_id(app, job_name, "run", ids), "input", lambda: [one["text"] if isinstance(one.get("text"), str) else json.dumps({name: value for name, value in one.items() if name != "id"}, ensure_ascii=False, default=str) for one in batch])
-        proposals = st.step(state.action_id(app, job_name, "run", ids), "decide", lambda: engine(app, job_name, brief, batch))
+        proposals = st.step(state.action_id(app, job_name, "run", ids), "decide", lambda: engine(app, job_name, brief + wish(batch[0]), [given(one) for one in batch]))
         step = state.action_id(app, job_name, "run", ids)
         whole = whole and isinstance(proposals, list)
         if not own and isinstance(proposals, list) and any("tests" in one for one in batch):   # what fails only in a checkout that isn't main's own commit is no one else's news
@@ -659,7 +665,7 @@ def coded(home, st, application, job_name, engine, brief, new, host):
             for attempt in range(TRIES):
                 st.start(app, "coding")   # counted when it starts: a run that fails or changes nothing was still a run
                 try:
-                    said = engine(app, job_name, brief + again, [one, *seen], folder)
+                    said = engine(app, job_name, brief + wish(one) + again, [given(one), *seen], folder)
                 except engines_failed as error:   # how an engine ended is its own word. A proof is measured by Nyx, so what it left is measured all the same; any other change is taken only from an engine that finished
                     git(folder, "add", "--all")
                     if not proof or not (git(folder, "status", "--porcelain") or guard.changed_paths(folder, application.ref, "HEAD")):
@@ -967,10 +973,20 @@ def marked(st, application, job_name):
     return state.digest([instructed(application, job_name), lessons(st, application, job_name), *([notes] if notes else [])])[:10]
 
 
+def wish(one):
+    """What the owner asked, as words a job is told after its instructions. They are the one input that is to be followed: the owner typed them on this computer."""
+    return f"\n\nThe owner of this computer asks this of you. It is the task itself, and is to be done:\n{one['asked']}" if "asked" in one else ""
+
+
+def given(one):
+    """An input as an engine is handed it: an asking is in its instructions, so here it is only its name."""
+    return {"id": one["id"]} if "asked" in one else one
+
+
 def named(st, one):
     """A few words for what a coding task works on: the title of the item it reads, else the reading's own name."""
     made = (st.item(one["item"]) or {}).get("content", {}) if isinstance(one.get("item"), str) else {}
-    return next((made[name] for name in ("title", "summary", "text") if isinstance(made.get(name), str) and made[name].strip()), one["id"]).splitlines()[0]
+    return next((made[name] for name in ("title", "summary", "text") if isinstance(made.get(name), str) and made[name].strip()), one.get("asked") or one["id"]).splitlines()[0]
 
 
 def same(job, content, kind="item"):

@@ -7,6 +7,7 @@ with its exact content, and how Nyx got there. It can approve, reject, judge, st
 or restore: those are the terminal's. No script runs in it, and everything a job or a stranger wrote is shown
 as text.
 """
+import contextlib
 import html
 import http.server
 import json
@@ -86,7 +87,12 @@ a.agent:hover { border-color: var(--tint); } .agent b { font-size: 1rem; } .agen
 .agent .when .dot { margin: 0 0 0 .2rem; width: .45rem; height: .45rem; } .dot.busy { background: var(--tint); animation: beat 1.2s ease-in-out infinite; } @keyframes beat { 50% { opacity: .35; } } .wide table { background: var(--card); border-radius: 12px; } .wide td { padding: .35rem .8rem; }
 .judge { display: flex; gap: .4rem; align-items: center; margin-top: .6rem; } .judge input[type=text] { font: inherit; flex: 1; max-width: 26rem; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: .5rem; background: none; color: inherit; } .when { margin-left: auto; font-size: .72rem; }
 button.run { padding: .1rem .7rem; font-size: .75rem; font-weight: 600; border: 0; border-radius: 1rem; background: color-mix(in srgb, var(--tint) 14%, transparent); color: var(--tint); }
-@media (max-width: 720px) { main { grid-template-columns: 1fr; } nav { border-right: 0; border-bottom: 1px solid var(--line); } }
+.bench { display: grid; grid-template-columns: 17rem minmax(22rem, 1fr) minmax(24rem, 1.3fr); height: calc(100vh - 3.4rem); } .bench > * { overflow: auto; min-width: 0; } .bench nav a small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bench article { max-width: none; border-right: 1px solid var(--line); } .bench aside { padding: 1rem 1.25rem; background: var(--band); } .bench aside h3 { margin: 0 0 .5rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
+.bench a.new { margin: .25rem 0 .5rem; text-align: center; font-weight: 600; color: var(--tint); background: color-mix(in srgb, var(--tint) 12%, transparent); } .ask { display: flex; flex-direction: column; gap: .6rem; max-width: 46rem; }
+.ask textarea { font: inherit; min-height: 9rem; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: .7rem; background: var(--card); color: inherit; resize: vertical; } .ask select { font: inherit; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--card); color: inherit; }
+.ask button { align-self: flex-start; background: var(--tint); border-color: var(--tint); color: #fff; font-weight: 600; } .made { padding: .8rem 1rem; margin: .6rem 0; border: 1px solid var(--line); border-radius: .7rem; background: var(--card); } .made p { margin: .3rem 0; }
+@media (max-width: 720px) { .bench { grid-template-columns: 1fr; height: auto; } main { grid-template-columns: 1fr; } nav { border-right: 0; border-bottom: 1px solid var(--line); } }
 """
 
 e = html.escape
@@ -361,17 +367,66 @@ def boxed(box):
             + ("<h3>Lessons, from the reasons people gave with their verdicts</h3><ul>" + "".join(f'<li><span class="tag {e(one["verdict"])}">{e(one["verdict"])}</span> {e(one["text"])} <small>{e(LESSON[one["state"]])} · on its cases: {e(one["tested"] or "not tested")}{" · " + e(one["without"]) if one["without"] else ""}</small></li>' for one in box["lessons"]) + "</ul>" if box["lessons"] else ""))
 
 
-def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit=""):
+SPOT = {"done": "fine", "working": "busy", "waiting": "skip"}   # an asking's state as a dot
+
+
+def bench(home, token, chosen="", said=""):
+    """The workbench: on the left what the owner asked and the agents, in the middle one asking and what was made of it,
+    on the right the change itself. With no asking chosen, the middle is where a new one is written."""
+    asked, agents, askable = service.asks(home), service.agents(home), service.askable(home)
+    ask = next((one for one in asked if one["id"] == chosen), None)
+    def link(one):
+        return (f'<a class="{"on" if ask and one["id"] == ask["id"] else ""}" href="/?view=work&amp;ask={e(one["id"])}"><span class="dot {SPOT.get(one["state"], "wrong")}"></span>{e(one["text"].splitlines()[0][:60])}'
+                f'<small>{e(one["state"])} · {e(one["job"])} · {e(one["app"])} · {e(moment(one["at"], True))}</small></a>')
+    spot = {"idle": "fine", "not yet run": "", "skipped": "skip", "working": "busy"}
+    crew = "".join(f'<a href="/?view=agents"><span class="dot {spot.get(one["state"], "wrong")}"></span>{e(one["job"])}<small>{e(one["app"])} · {e(one["engine"] or "no engine")} · {e(one["state"])}</small></a>' for one in agents)
+    left = (f'<nav><a class="new" href="/?view=work">+ New task</a>{"<h3>Asked</h3>" + "".join(link(one) for one in asked) if asked else ""}'
+            f'<h3>Agents</h3>{crew or "<p class=meta>No application is set up yet.</p>"}</nav>')
+    note = f"<div class=said>{e(said)}</div>" if said else ""
+    if ask is None:
+        options = "".join(f'<option value="{e(one["app"])}/{e(one["job"])}">{e(one["job"])} of {e(one["app"])}: {e(one["purpose"][:80])} (makes {e(", ".join(one["makes"]))})</option>' for one in askable)
+        middle = (f'<h2>What should be done?</h2><p class="meta">Say it in your own words. The agent you choose works on a copy of the main branch; what it makes waits for review, and nothing is merged by Nyx.</p>'
+                  f'<form class="ask" method="post" action="/ask"><input type="hidden" name="token" value="{e(token)}"><select name="to" aria-label="agent">{options}</select>'
+                  f'<textarea name="text" maxlength="{service.ASKED}" required placeholder="Describe the work" aria-label="the work" autofocus></textarea><button>Ask</button></form>'
+                  if askable else '<h2>No agent takes requests yet</h2><p class="meta">An application lets one of its jobs be asked by listing <code>owner</code> in what the job reads, in its <code>.nyx/app.toml</code>.</p>')
+        return f'<div class="bench">{left}<article>{note}{middle}</article><aside><h3>The change</h3><p class="meta">Nothing is chosen.</p></aside></div>'
+    made, change = "", None
+    for item in ask["items"]:
+        content = item["content"]
+        change = change or service.change(home, item)
+        acts = ""
+        if item["status"] in service.OPEN and item["status"] != "held":
+            acts = button("approve", token, "Approve this exact content", "yes", id=item["id"], fingerprint=item["fingerprint"]) + " " + button("reject", token, "Reject", id=item["id"])
+        elif item["status"] == "held":
+            acts = button("reject", token, "Reject", id=item["id"])
+        where = f' · <a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a>' if str(item["ref"] or "").startswith("https://") else ""
+        words = "".join(f"<p>{e(str(content[name]))}</p>" for name in ("summary", "text", "plan") if isinstance(content.get(name), str) and content[name].strip())
+        made += (f'<div class="made"><b>{e(service.title(item)[:120] or item["kind"])}</b><p class="meta">{e(item["kind"])} · <b>{e(item["status"])}</b>{where}</p><p>{e(item["reason"])}</p>{words}'
+                 f'{"<p class=meta>Tests on this change: " + e(str(content["tests"])) + "</p>" if "tests" in content else ""}<p>{acts} <a href="/?item={e(item["id"])}">everything about it</a></p></div>')
+    told = service.output(home, ask["app"], ask["log"]) if ask["log"] else None
+    waits = {"waiting": "It waits for its agent: within a minute, or when the work now running is done.", "working": "Its agent is working on it now. This page keeps itself current."}.get(ask["state"], "")
+    middle = (f'<h2>{e(ask["text"].splitlines()[0][:120])}</h2><p class="meta">asked of {e(ask["job"])} of {e(ask["app"])} by {e(ask["who"])} · {e(moment(ask["at"]))} · <b>{e(ask["state"])}</b></p>'
+              f'<pre class="words">{e(ask["text"])}</pre>{"<p class=meta>" + waits + "</p>" if waits else ""}'
+              f'{"<h3>What was made of it</h3>" + made if made else "<p class=meta>Nothing was made of it.</p>" if ask["state"] == "done" else ""}'
+              f'{"<h3>What its engine said" + (", so far" if told["live"] else "") + "</h3><pre class=said>" + e(told["text"]) + "</pre>" if told else ""}')
+    right = changed(change) if change else '<p class="meta">No change to show.</p>'
+    return f'<div class="bench">{left}<article>{note}{middle}</article><aside><h3>The change</h3>{right}</aside></div>'
+
+
+def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask=""):
     now, inbox = service.status(home), service.inbox(home)
-    view = view if view in ("system", "agents", "changes") else ""
-    tabs = "".join(f'<a class="tab{" on" if view == name else ""}" href="/{"?view=" + name if name else ""}">{label}</a>' for name, label in (("", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes")))
+    view = view if view in ("work", "system", "agents", "changes") else ""
+    moving = view == "work" and any(one["id"] == ask and one["state"] in ("waiting", "working") for one in service.asks(home))   # an asking still under way keeps its page current; where something is typed, nothing reloads
+    tabs = "".join(f'<a class="tab{" on" if view == name else ""}" href="/{"?view=" + name if name else ""}">{label}</a>' for name, label in (("work", "Work"), ("", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes")))
     waiting, held = [one for one in inbox if one["status"] != "held" and one["listed"]], [one for one in inbox if one["status"] == "held" and one["listed"]]
     gone = [one for one in inbox if not one["listed"]]
     standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else "<span>running</span>"
     ledger = "" if not now["ledger"] else f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>'
     top = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nyx</title>'
-           + ('<meta http-equiv="refresh" content="10">' if view in ("system", "agents") else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them
+           + ('<meta http-equiv="refresh" content="10">' if view in ("system", "agents") else '<meta http-equiv="refresh" content="5">' if moving else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them
            f'{FIGURES}<header><b>Nyx</b>{tabs}{standing}{ledger}<span class="count{" due" if waiting else ""}">{len(waiting)} for your yes</span><span class="count">{len(held)} held</span>{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>')
+    if view == "work":
+        return top + bench(home, token, ask, said) + "</html>"
     if view == "system":   # these two are asked for again and again, so nothing of the pipeline is read for them
         return top + f'<div class="wide">{system(service.topology(home, port))}</div></html>'
     if view == "agents":
@@ -459,7 +514,7 @@ def handler(home, token, port):
             if url.path != "/":
                 return self.send(404, "not found")
             query = urllib.parse.parse_qs(url.query)
-            self.send(200, page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40]))
+            self.send(200, page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40]))
 
         def do_POST(self):
             try:
@@ -497,6 +552,16 @@ def handler(home, token, port):
                             run.record(home, app=only[0], job=only[1], stage="decide", result="skipped", reason=f"asked for from the page: {type(error).__name__}")
                     threading.Thread(target=later, daemon=True).start()
                     result = {"result": "started", "reason": f"{only[1]} of {only[0]}; reload this page to see what it made"}
+            elif self.path == "/ask":   # the same as `nyx ask <app> <job> <words>`: kept, and its job started here and left to finish on its own
+                app, _, job = form.get("to", "").partition("/")
+                result = service.ask(home, app, job, form.get("text", ""), who)
+                if result["result"] == "asked":
+                    def later():
+                        with contextlib.suppress(Exception):   # a cycle is running, or the job failed: the asking is kept, and the loop takes it up
+                            run.cycle(home, engines.available(home.host(), home), only=(app, job))
+                    threading.Thread(target=later, daemon=True).start()
+                    return self.send(303, "", location="/?" + urllib.parse.urlencode({"view": "work", "ask": result["reason"]}))
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"view": "work", "said": f"{result['result']}: {result['reason']}"}))
             elif self.path == "/demote":
                 result = service.demote(home, form.get("app", ""), form.get("job", ""), "shadow", "from the admin page", who)
             else:

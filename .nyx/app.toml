@@ -65,3 +65,21 @@ proof = true
 unproven = ["ERROR: "]   # unittest's word for a test that ended with an error of its own, before any assertion
 mode = "draft"
 schedule = "on_commit"
+
+# What the owner asks for in their own words, at the page's workbench or with `nyx ask`: a change, proposed like any other.
+[jobs.builder]
+enabled = true
+purpose = "make the change the owner asks for, and propose it"
+reads = ["owner"]
+makes = ["pull-request"]
+mode = "draft"
+schedule = "on_new"
+
+# The same asked of a job that changes nothing: it answers with a plan the owner reads before asking the builder.
+[jobs.planner]
+enabled = true
+purpose = "plan the work the owner asks about, without changing anything"
+reads = ["owner"]
+makes = ["item"]
+mode = "draft"
+schedule = "on_new"
