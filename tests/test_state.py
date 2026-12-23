@@ -83,10 +83,10 @@ class Lock(Base):
         try:
             def held(seconds):
                 with state.lock(self.folder): ready.set(); time.sleep(seconds)
-            ready = threading.Event(); first = threading.Thread(target=held, args=(0.3,)); first.start(); ready.wait()
+            ready = threading.Event(); first = threading.Thread(target=held, args=(0.1,)); first.start(); ready.wait()
             with state.lock(self.folder): pass                                   # let go within the wait: taken
-            first.join(); state.WAIT = 0.2
-            ready = threading.Event(); first = threading.Thread(target=held, args=(1,)); first.start(); ready.wait()
+            first.join(); state.WAIT = 0.1
+            ready = threading.Event(); first = threading.Thread(target=held, args=(0.4,)); first.start(); ready.wait()
             with self.assertRaises(state.Busy):
                 with state.lock(self.folder): self.fail("two held it at once")
             first.join()
