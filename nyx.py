@@ -44,6 +44,7 @@
   nyx key set|drop engines <name> the same for an engine's key, the one its [engines] table names as key
   nyx backup <file>         copy the record away; nyx recover <file> [ledger head] brings it back onto an empty computer
   nyx update                move to the newest tagged version, if its own tests pass
+  nyx --version             the newest tag of this checkout, or `untagged`
 
   nyx                       with nothing after it, in a terminal: the session
   nyx ui [port]             the admin page, served to this computer only
@@ -668,6 +669,16 @@ def operate(home, name, rest):
 CODES = {"right": 0, "wrong": 0, "done": 0, "running": 0, "stopped": 0, "rejected": 0, "undone": 0, "demoted": 0, "restored": 0, "waiting": 3, "held": 3, "refused": 4, "unknown": 5}   # what a command's result exits with
 
 
+def get_git_tag():
+    """The newest tag of this checkout, or `untagged` when there is none: what `nyx --version` says."""
+    try:
+        here = subprocess.run(["git", "-C", str(pathlib.Path(__file__).resolve().parent), "describe", "--tags", "--abbrev=0"],
+                              check=True, capture_output=True, text=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "untagged"
+    return here or "untagged"
+
+
 def show(item):
     print(f"{item['id'][:8]}  {item['app']} · {item['job']} · {item['kind']} · {item['status']}")
     if item["reason"]:
@@ -685,6 +696,9 @@ def show(item):
 def main(args):
     """The plain commands. Each calls one function of the service, prints once and exits with a code that says what happened."""
     import run, service, state   # here, not at the top: they import this module
+    if args and args[0] in ("--version", "-V"):
+        print(get_git_tag())
+        return 0
     home, name, rest = run.Home.default(), args[0] if args else "", args[1:]
     try:
         if not args and sys.stdin.isatty():
