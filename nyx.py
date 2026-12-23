@@ -552,6 +552,13 @@ def show(item):
 def main(args):
     """The plain commands. Each calls one function of the service, prints once and exits with a code that says what happened."""
     import run, service, state   # here, not at the top: they import this module
+    if args and args[0] == "--version":
+        try:
+            tag = subprocess.run(["git", "-C", str(pathlib.Path(__file__).resolve().parent), "describe", "--tags", "--abbrev=0"], check=True, capture_output=True).stdout.decode().strip()
+        except Exception:
+            tag = "untagged"
+        print(tag)
+        return 0
     home, name, rest = run.Home.default(), args[0] if args else "", args[1:]
     try:
         if not args and sys.stdin.isatty():
