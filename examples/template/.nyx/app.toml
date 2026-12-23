@@ -29,6 +29,8 @@ reviewers = []                         # accounts that review and merge pull req
 # connector = "github"                   # or "git": a plain remote, where the proposal is a branch the authority pulls
 # secret = "code_host"                   # a key listed in [secrets]: it can push branches and open issues and pull requests,
                                          # nothing more. Without it, Nyx signs in as the Nyx computer's own account
+# app = 123456                           # a GitHub App installed on the repository: secret then holds its private key, and Nyx
+                                         # signs in with a token the App makes for this repository alone, for an hour
 # summary = true                         # one issue there, kept current: each job's mode, last run and record, and what is open
 
 [build]
@@ -58,6 +60,7 @@ to_authority = ["**/migrations/**"]    # allowed, but marked for the authority; 
 # connector: folder (files in a folder Nyx keeps for this application; location is a plain path inside it), or one that
 # reaches the one host of its location, an https address:
 #   github-issues  a repository's open issues: https://api.github.com/repos/<owner>/<name>
+#   github-runs    what its CI found, each failed run with the jobs and steps that failed: https://api.github.com/repos/<owner>/<name>/actions
 #   web            one page, new each time its words change        feed  an RSS or Atom feed, each entry an item
 #   mastodon       what mentions an account, https://<instance>/@<account>, or a hashtag's posts, https://<instance>/tags/<tag>
 #   bluesky        what mentions or answers an account: https://<server>/@<handle>

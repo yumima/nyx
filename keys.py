@@ -8,8 +8,10 @@ It is never written unencrypted, never passed as an argument and never recorded.
 import re
 import shutil
 import subprocess
+import time
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+AGAIN = 0.5   # seconds before systemd-creds is asked once more
 
 
 class Unavailable(Exception):
@@ -25,10 +27,14 @@ def place(home, app, name):
 def creds(*args, value=None):
     if shutil.which("systemd-creds") is None:
         raise Unavailable("systemd-creds is not installed")
-    try:
-        return subprocess.run(["systemd-creds", "--user", *args], input=value, capture_output=True, check=True, timeout=30).stdout
-    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-        raise Unavailable(f"systemd-creds failed: {type(error).__name__}") from None   # never its output: it may hold the value
+    for again in (True, False):   # a busy computer makes it fail now and then: asked once more before a key counts as not there
+        try:
+            return subprocess.run(["systemd-creds", "--user", *args], input=value, capture_output=True, check=True, timeout=30).stdout
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            if again:
+                time.sleep(AGAIN)
+                continue
+            raise Unavailable(f"systemd-creds failed: {type(error).__name__}") from None   # never its output: it may hold the value
 
 
 def put(home, app, name, value):

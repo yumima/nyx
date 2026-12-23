@@ -196,6 +196,14 @@ def through(listener, port):
         threading.Thread(target=pipe, args=(inner, outer), daemon=True).start()
 
 
+KEPT_OUT = []   # folders no room holds, whoever starts it and whatever it is let read: the hidden cases
+
+
+def keep_out(paths):
+    """Name the folders that are there in no room of this program, each also where a link to it leads."""
+    KEPT_OUT[:] = sorted({str(place) for path in paths for place in (os.path.abspath(pathlib.Path(path).expanduser()), pathlib.Path(path).expanduser().resolve())})
+
+
 @contextlib.contextmanager
 def room(command, folder, reads=(), ports=(), network=False, hidden=(), writes=()):
     """The words that start `command` in a room, for as long as the block lasts. The program may change `folder` and
@@ -235,6 +243,9 @@ def room(command, folder, reads=(), ports=(), network=False, hidden=(), writes=(
             for path in (pathlib.Path(os.path.abspath(pathlib.Path(path).expanduser())) for path in writes):
                 if path.is_dir():
                     words += ["--bind", str(path), str(path)]
+            for gone in KEPT_OUT:   # after what it may read and change, so that naming a folder above them brings none of them back
+                if os.path.isdir(gone) and not os.path.islink(gone):
+                    words += ["--tmpfs", gone]
             words += ["--ro-bind", str(scratch), "/tmp/.nyx", "--bind", str(folder), str(folder)]
             for path in named:   # and again what lies in the folder: it can be read there and not changed
                 if folder in path.resolve().parents:

@@ -10,7 +10,7 @@ Nyx runs on the owner's own computer, and application and business data stay the
 
 - The read and decide stages have no write access. Each returns a proposal as data.
 - The guard validates the proposal against state it reads itself, such as the changed paths from git. It denies by default.
-- The act stage executes an allowed proposal with the one key its connector names, or at the code host with this computer's sign-in or a key the owner keeps.
+- The act stage executes an allowed proposal with the one key its connector names, or at the code host with this computer's sign-in, a key the owner keeps, or a GitHub App's token for that one repository and one hour.
 - An action derived from untrusted input requires approval by a person before it leaves the host.
 - The owner works through a terminal session, plain commands or a local web page. All three call one service layer: queries, commands, and a task put to an agent in the owner's own words. Each command handles one item and passes the guard.
 

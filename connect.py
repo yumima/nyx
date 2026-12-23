@@ -74,6 +74,7 @@ def settings(home):
     wrong = nyx.host_problems(host)
     if wrong:
         raise Refused(f"{path} is not usable: {wrong[0]}")
+    engines.seal.keep_out([host["hidden"]] if "hidden" in host else [])   # the hidden cases: in no room a trial is started in
     return path, text, host
 
 
@@ -266,8 +267,12 @@ def application(home, name, say=print, secret=None):
     if found.config is None:
         raise Refused(f"its .nyx is not usable: {found.problems[0]}" + (f" (and {len(found.problems) - 1} more: nyx check {found.path})" if len(found.problems) > 1 else ""))
     config, where, open_ = found.config, found.where(home), 0
+    app_key = config.get("code_host", {}).get("secret") if "app" in config.get("code_host", {}) else None
     for key, what in config.get("secrets", {}).items():
         if key in keys.held(home, name):
+            continue
+        if key == app_key:   # a private key has many lines, and a prompt takes one
+            say(f"  key {key}: not kept. It is the App's private key, kept from its file: nyx key set {name} {key} < the key's file")
             continue
         value = secret(f"{key}, {what} (not shown; nothing typed leaves it out): ") if secret else ""
         if not value:
@@ -301,8 +306,8 @@ def application(home, name, say=print, secret=None):
         if not wrong and config["code_host"]["connector"] == "github":
             status, repo = codehost.ask(codehost.table_of(home, config), codehost.token_of(home, config), "GET", f"/repos/{config['repo']}")
             may = (repo or {}).get("permissions", {}) if isinstance(repo, dict) else {}
-            wrong = "" if status == 200 and may.get("push") else f"the sign-in can't push to {config['repo']}" if status == 200 else f"{config['repo']} can't be read with the sign-in (the code host answered {status}): gh auth login, or its key"
-        say(f"  code host: {'not connected: ' + wrong if wrong else 'the sign-in reads and pushes to ' + config['repo'] if config['code_host']['connector'] == 'github' else 'ready'}")
+            wrong = "" if status == 200 and (may.get("push") or "app" in config["code_host"]) else f"the sign-in can't push to {config['repo']}" if status == 200 else f"{config['repo']} can't be read with the sign-in (the code host answered {status}): gh auth login, or its key"
+        say(f"  code host: {'not connected: ' + wrong if wrong else 'the token its App made reads ' + config['repo'] + '; whether it may push shows at the first proposal' if 'app' in config['code_host'] else 'the sign-in reads and pushes to ' + config['repo'] if config['code_host']['connector'] == 'github' else 'ready'}")
         open_ += bool(wrong)
     else:
         say("  code host: none named, so a proposal stays a branch of the checkout")
