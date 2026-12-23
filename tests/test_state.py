@@ -176,3 +176,17 @@ class Grown(unittest.TestCase):
             self.assertEqual([(one["text"], one["status"], one["tested"]) for one in s.lessons()], [("why", "told", "")])
             s.run_ended("a", "j", True, 2.5); self.assertEqual(len(s.last_runs("a", "j")), 2)
             s.db.close(); state.State(path).db.close()                                                        # and opening it again changes nothing
+
+
+class Shape(unittest.TestCase):
+    def test_a_record_already_in_shape_is_opened_without_being_made_again(self):
+        import unittest.mock
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "state.db"
+            state.State(path).db.close()
+            with unittest.mock.patch.object(state.State, "grown") as grown:
+                state.State(path).db.close()
+                self.assertEqual(grown.call_count, 0)
+                with unittest.mock.patch.object(state, "SHAPE", state.SHAPE + 1):   # a record marked for other tables is gone through again
+                    state.State(path).db.close()
+                    self.assertEqual(grown.call_count, 1)

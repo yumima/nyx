@@ -54,6 +54,7 @@ class Busy(Exception):
     """Another holds the lock."""
 
 
+SHAPE = int(hashlib.sha256(SCHEMA.encode()).hexdigest()[:7], 16)   # a number for the tables as they are written here, kept in the record as its user_version: a record that carries it needs nothing made or added
 WAIT = 10    # seconds a command waits for the one lock before it says that it is held; a cycle waits six times as long
 HELD = {}    # the one lock as this program holds it now: (folder, thread) -> its open file
 AWAY = set() # and whoever of them has let it go for some long work
@@ -179,8 +180,11 @@ class State:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path, self.thread = pathlib.Path(path), threading.get_ident()   # a connection is its thread's alone
         self.db = sqlite3.connect(path, isolation_level=None)   # every write below is its own transaction
-        self.db.executescript(SCHEMA)
-        self.grown()
+        if self.db.execute("pragma user_version").fetchone()[0] != SHAPE:
+            self.db.executescript(SCHEMA)
+            self.grown()
+            with contextlib.suppress(sqlite3.OperationalError):   # in use just now: it is marked at the next opening
+                self.db.execute(f"pragma user_version = {SHAPE}")
 
     def grown(self):
         """A record written before a table gained a column gets that column, empty: nothing kept is lost or changed.
