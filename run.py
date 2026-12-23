@@ -571,6 +571,11 @@ def end(process):
         os.killpg(process.pid, signal.SIGKILL)
     with contextlib.suppress(subprocess.TimeoutExpired):
         process.wait(timeout=20)
+    until = time.time() + 5   # what it started is no child of Nyx's to wait for: looked for until its group is empty
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        while time.time() < until:
+            os.killpg(process.pid, 0)
+            time.sleep(0.01)
 
 
 def allowed(host, app):
