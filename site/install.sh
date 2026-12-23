@@ -7,9 +7,65 @@ say() { printf '%s\n' "$*"; }
 fail() { printf 'nyx: %s\n' "$*" >&2; exit 1; }
 
 [ "$(uname -s)" = Linux ] || fail "Nyx runs on Linux only, for now"
-command -v git > /dev/null || fail "git is needed, and is not installed"
-command -v python3 > /dev/null || fail "Python 3.11 or later is needed, and python3 is not installed"
-python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || fail "Python 3.11 or later is needed; this is $(python3 -V 2>&1)"
+
+# What is missing is named with the command that installs it, and installed on a yes.
+# Nothing is installed unasked: without a terminal to ask on, the command is only shown.
+manager=""
+for m in apt-get dnf pacman zypper apk; do
+    if command -v "$m" > /dev/null; then manager="$m"; break; fi
+done
+# The command that installs the packages named, for this distribution; nothing where it is not known.
+installs() {
+    case "$manager" in
+        apt-get) cmd="apt-get install -y $*" ;;
+        dnf) cmd="dnf install -y $*" ;;
+        pacman) cmd="pacman -S --needed --noconfirm $*" ;;
+        zypper) cmd="zypper install -y $*" ;;
+        apk) cmd="apk add $*" ;;
+        *) return 1 ;;
+    esac
+    if [ "$(id -u)" -ne 0 ]; then
+        command -v sudo > /dev/null || return 1
+        cmd="sudo $cmd"
+    fi
+    printf '%s' "$cmd"
+}
+# (Run as curl ... | sh, the script itself is on the standard input: the answer is read from the terminal.)
+asks() { (exec < /dev/tty) 2> /dev/null; }
+yes() {
+    printf '%s [y/N] ' "$1" > /dev/tty
+    read -r answer < /dev/tty || answer=""
+    case "$answer" in y | Y | yes | Yes) return 0 ;; *) return 1 ;; esac
+}
+# The first Python 3.11 or later here, under any of its names.
+python() {
+    for p in python3 python3.14 python3.13 python3.12 python3.11; do
+        if command -v "$p" > /dev/null && "$p" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2> /dev/null; then
+            printf '%s' "$p"
+            return 0
+        fi
+    done
+    return 1
+}
+
+missing="" packages=""
+command -v git > /dev/null || { missing="git"; packages="git"; }
+py="$(python)" || {
+    if command -v python3 > /dev/null; then
+        fail "Python 3.11 or later is needed; this is $(python3 -V 2>&1). Install a newer one beside it (python3.11 or later, where the distribution has it), then run this again"
+    fi
+    missing="${missing:+$missing and }Python 3.11 or later"
+    [ "$manager" = pacman ] && packages="${packages:+$packages }python" || packages="${packages:+$packages }python3"
+}
+if [ -n "$missing" ]; then
+    cmd="$(installs $packages)" || fail "$missing is needed, and is not installed: install it, then run this again"
+    say "Nyx needs $missing, not installed here."
+    asks || fail "install it with:  $cmd   then run this again"
+    yes "Install it now with:  $cmd  ?" || fail "not installed. When you are ready:  $cmd   then run this again"
+    $cmd || fail "that did not work; see above"
+    command -v git > /dev/null || fail "git is still not found"
+    py="$(python)" || fail "Python 3.11 or later is still not found; this is $(python3 -V 2>&1)"
+fi
 
 dir="${NYX_HOME:-$HOME/.local/share/nyx}"
 if [ -d "$dir/.git" ]; then
@@ -30,9 +86,21 @@ else
     git -C "$dir" merge -q --ff-only origin/main
 fi
 
-python3 "$dir/nyx.py" install
+"$py" "$dir/nyx.py" install
 say ""
 say "Next:  nyx demo             a cycle, a yes and the record, on a made-up application"
 say "       nyx init <account>   this computer's settings, then name a model in ~/.config/nyx/host.toml"
 say "       nyx help             every command"
-command -v bwrap > /dev/null || say "Without bubblewrap (bwrap), connectors and sealed engines are skipped: install it from your distribution."
+if ! command -v bwrap > /dev/null; then
+    say ""
+    say "Without bubblewrap (bwrap), connectors and sealed engines are skipped."
+    if cmd="$(installs bubblewrap)"; then
+        if asks && yes "Install it now with:  $cmd  ?"; then
+            $cmd || say "That did not work; Nyx is installed without it."
+        else
+            say "To install it later:  $cmd"
+        fi
+    else
+        say "Install it from your distribution."
+    fi
+fi
