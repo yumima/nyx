@@ -35,7 +35,8 @@
   nyx add <checkout>        list one more application
   nyx connect               everything outside Nyx this computer names or could name, what each still needs, and the one command that finishes it
   nyx connect engine <name> [model] [--cap n]   connect an engine: claude, grok, gemini, openai (a model, with its key), claude-code, grok-build (the installed
-                            coding agent, with its own sign-in), or one already listed. It is tried with one small piece of work; only then is its key kept and its table written
+                            coding agent, with its own sign-in), claude-code-strong, grok-build-strong (the same program asked as a model, for the jobs
+                            that plan or decide; no key), or one already listed. It is tried with one small piece of work; only then is its key kept and its table written
   nyx connect app <application>   each key its .nyx names is asked for and kept; then every source, output and its code host is asked once, with nothing sent
   nyx connect watcher <https address>   name your watcher for the heartbeat, once it took one
   nyx key set|drop <app> <name>   keep or drop a key's value; it is typed in, never passed as an argument
@@ -379,9 +380,15 @@ def host_problems(host):
     # The owner's account. Their yes counts for an application only when its authority.people lists this account.
     found = [] if isinstance(host.get("owner"), str) and host["owner"] else ["owner must name the owner's account"]
     for name, engine in host.get("engines", {}).items():
-        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field != "ports"} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"at_once": int, "monthly_cap": int, "url": str, "model": str, "speaks": str, "key": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str, "strong": bool})   # ports are numbers, and were looked at above
-        if isinstance(engine, dict) and "sealed" in engine and engine.get("kind") != "coding":
-            found.append(f"engines.{name}: only a coding engine is started in a room; a model is asked at its address")
+        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field not in ("ports", "price")} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"at_once": int, "monthly_cap": int, "url": str, "model": str, "speaks": str, "key": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str, "strong": bool})   # ports are numbers, and were looked at above
+        if isinstance(engine, dict) and "sealed" in engine and engine.get("kind") != "coding" and not engine.get("command"):
+            found.append(f"engines.{name}: only a program is started in a room; a model is asked at its address")
+        if isinstance(engine, dict) and engine.get("kind") == "model" and engine.get("command") and any(field in engine for field in ("url", "model", "key", "speaks", "price")):
+            found.append(f"engines.{name}: a model is asked at an address (url, model, key, speaks, price) or is a program (command), not both")
+        # price: what a million tokens cost at the model's address, in and out, in the owner's own money. Nyx counts with it what a month cost; it is no limit.
+        if isinstance(engine, dict) and "price" in engine and not (engine.get("kind") == "model" and type(engine["price"]) is list and len(engine["price"]) == 2
+                                                                    and all(type(one) in (int, float) and 0 <= one < 1e6 for one in engine["price"])):
+            found.append(f"engines.{name}.price is a model's: what a million tokens cost, [in, out], two numbers")
         if isinstance(engine, dict) and engine.get("runs") == "local" and isinstance(engine.get("url"), str):
             import engines   # here, not at the top: a model that answers from elsewhere does not run on this computer
             if not engines.is_local(engine["url"]):

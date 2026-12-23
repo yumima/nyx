@@ -40,11 +40,18 @@ KNOWN = {
                     "sealed": True, "network": "open", "reads": ["~/.local/share/claude"], "writes": ["~/.claude", "~/.claude.json"]},
     "grok-build": {"kind": "coding", "runs": "outside", "monthly_cap": 200, "command": ["grok", "-p", "{task}", "--permission-mode", "acceptEdits"],
                    "sealed": True, "network": "open", "writes": ["~/.grok"]},
+    # The same programs asked as a model, with their own sign-in and no key: each answers a question in an empty folder
+    # and changes nothing. Called strong, so the jobs that plan, design or decide have an engine without a key.
+    "claude-code-strong": {"kind": "model", "runs": "outside", "monthly_cap": 200, "strong": True, "command": ["claude", "-p", "{task}"],
+                           "sealed": True, "network": "open", "reads": ["~/.local/share/claude"], "writes": ["~/.claude", "~/.claude.json"]},
+    "grok-build-strong": {"kind": "model", "runs": "outside", "monthly_cap": 200, "strong": True, "command": ["grok", "-p", "{task}"],
+                          "sealed": True, "network": "open", "writes": ["~/.grok"]},
 }
 # Where each one's key is made, or how its program signs in: said when it is asked for.
 HOW = {"claude": "an API key from console.anthropic.com, Settings, API keys", "grok": "an API key from console.x.ai", "gemini": "an API key from aistudio.google.com/apikey",
        "openai": "an API key from platform.openai.com/api-keys", "claude-code": "install Claude Code and sign in once: run `claude`", "grok-build": "install Grok Build and sign in once: run `grok`"}
-ORDER = ("kind", "runs", "monthly_cap", "at_once", "speaks", "url", "model", "key", "strong", "command", "room", "sealed", "network", "ports", "reads", "writes", "keeps")
+HOW |= {"claude-code-strong": HOW["claude-code"], "grok-build-strong": HOW["grok-build"]}
+ORDER = ("kind", "runs", "monthly_cap", "at_once", "speaks", "url", "model", "key", "price", "strong", "command", "room", "sealed", "network", "ports", "reads", "writes", "keeps")
 TRIAL = 300      # seconds a coding agent has for the trial task
 SHOWN = 30       # models listed to choose from, at most
 TASK = "Create a file named ok.txt in this folder that holds the one word ok. Change nothing else."
@@ -114,7 +121,8 @@ def tried(home, setting, value=None):
     """Ask an engine for one small piece of work, as a job would be done with it; "" when it did it, else why not."""
     try:
         if setting["kind"] == "model":
-            answer = engines.model(setting, (lambda: value) if "key" in setting else None).once('Answer with one JSON object and nothing else: {"ok": true}', [{"role": "user", "content": "{}"}])
+            asked = engines.spoken(setting, home.data) if setting.get("command") else engines.model(setting, (lambda: value) if "key" in setting else None)
+            answer = asked.once('Answer with one JSON object and nothing else: {"ok": true}', [{"role": "user", "content": "{}"}])
             return "" if engines.parsed(answer) is not None else "it answered, but not with the JSON object it was asked for"
         home.data.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=home.data, prefix="trial.") as top:   # under Nyx's own folder: a room has no /tmp but its own
@@ -156,7 +164,7 @@ def engine(home, name, model=None, cap=None, say=print, ask=None, secret=None, t
     elif cap is not None:
         raise Refused(f"{name} is listed already: its monthly_cap is changed in {path}")
     value, kept = None, True   # kept: no key is to be kept anew
-    if setting["kind"] == "coding":
+    if setting["kind"] == "coding" or setting.get("command"):   # a program, with its own sign-in
         if not setting.get("command") or shutil.which(setting["command"][0]) is None:
             raise Refused(f"its program, {(setting.get('command') or ['none named'])[0]}, is not installed" + (f": {HOW[name]}" if name in HOW else ""))
         setting = reads_of(setting) if listed is None else setting
@@ -336,13 +344,13 @@ def state_of(home):
     for name, setting in host.get("engines", {}).items():
         about = f"{setting['kind']} · {setting['runs']}" + (" · strong" if setting.get("strong") else "")
         if name in ready and ("key" not in setting or setting["key"] in keys.held(home, engines.OWNERS)):
-            lines.append(f"engine     {name:<14} {about} · listed. To try it: nyx connect engine {name}")
+            lines.append(f"engine     {name:<18} {about} · listed. To try it: nyx connect engine {name}")
         else:
-            why = ("its program is not installed" if setting["kind"] != "model" else "its table names no address or no model: they are written in host.toml" if name not in ready else "its key is not kept")
-            lines.append(f"engine     {name:<14} {about} · NOT CONNECTED: {why}. nyx connect engine {name}")
-    installed = [name for name, setting in KNOWN.items() if name not in host.get("engines", {}) and setting["kind"] == "coding" and shutil.which(setting["command"][0])]
+            why = ("its program is not installed" if setting["kind"] != "model" or setting.get("command") else "its table names no address or no model: they are written in host.toml" if name not in ready else "its key is not kept")
+            lines.append(f"engine     {name:<18} {about} · NOT CONNECTED: {why}. nyx connect engine {name}")
+    installed = [name for name, setting in KNOWN.items() if name not in host.get("engines", {}) and setting.get("command") and shutil.which(setting["command"][0])]
     for name in installed:
-        lines.append(f"engine     {name:<14} not listed; its program is installed. nyx connect engine {name}")
+        lines.append(f"engine     {name:<18} not listed; its program is installed. nyx connect engine {name}")
     others = [name for name, setting in KNOWN.items() if name not in host.get("engines", {}) and name not in installed]
     if others:
         lines.append(f"engine     not listed: {', '.join(others)}. nyx connect engine <name>")
@@ -357,5 +365,7 @@ def state_of(home):
         needs = ([f"{len(missing)} key(s) not kept ({', '.join(missing)})"] if missing else []) + ([f"code host: {wrong}"] if wrong else [])
         has = ([f"{len(reaches)} source(s) and output(s) at a network"] if reaches else []) + ([] if wrong else ["code host ready" if "code_host" in config else "no code host named"])
         lines.append(f"app        {name:<14} " + ("NOT CONNECTED: " + "; ".join(needs) + ". " if needs else "") + ("; ".join(has) + ". " if has else "") + f"To try each: nyx connect app {name}")
+    import service   # here, not at the top: it reads this module's neighbours
+    lines += [f"month      {line}" for line in service.cost_lines(home)]
     lines.append("watcher    " + (f"named: {urllib.parse.urlsplit(host['heartbeat']).hostname}" if "heartbeat" in host else "none named, so a silent Nyx is noticed by nobody. nyx connect watcher <https address>"))
     return lines

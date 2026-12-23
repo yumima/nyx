@@ -44,6 +44,7 @@ create table if not exists lessons (source text primary key, app text not null, 
     who text not null, at real not null, written text not null, status text not null check (status in ('proposed', 'told', 'retired')), decided text not null, tested text not null, without text not null);
 create table if not exists asks (id text primary key, app text not null, job text not null, text text not null, who text not null, at real not null);
 create table if not exists brought (id text primary key, counts text not null, at real not null);   -- what an effect brought, in numbers, as its connector last told
+create table if not exists used (engine text not null, at real not null, tokens_in integer not null, tokens_out integer not null);   -- what an outside model's address counted for one answer
 create table if not exists edited (id text primary key);   -- the items a person changed before saying yes
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 """
@@ -408,6 +409,14 @@ class State:
     def asked_since(self, engine, since):
         """How many times an engine that runs outside this computer was asked since a time, for any application."""
         return self.db.execute("select count(*) from started where what = ? and at >= ?", (f"asked {engine}", since)).fetchone()[0]
+
+    def used(self, engine, tokens_in, tokens_out):
+        """Keep what a model's address counted for one answer."""
+        self.db.execute("insert into used values (?, ?, ?, ?)", (engine, time.time(), tokens_in, tokens_out))
+
+    def used_since(self, engine, since):
+        """Of an engine's askings since a time: for how many its address said what it counted, and the tokens of those, in and out."""
+        return tuple(self.db.execute("select count(*), coalesce(sum(tokens_in), 0), coalesce(sum(tokens_out), 0) from used where engine = ? and at >= ?", (engine, since)).fetchone())
 
     def starts_since(self, app, what, since):
         return self.db.execute("select count(*) from started where app = ? and what = ? and at >= ?", (app, what, since)).fetchone()[0]
