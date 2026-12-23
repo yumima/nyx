@@ -28,6 +28,22 @@ class Page(Fixture):
         status, _, where, _ = self.ask("POST", "/approve", {"token": self.token(), "id": item["id"], "fingerprint": item["fingerprint"]})
         self.assertEqual(status, 303); self.assertIn("done", where); self.assertEqual(len(self.sent()), 1)
         self.assertIn("Nothing waits for you", self.ask("GET", "/")[1])
+    def test_the_workbench_takes_an_asking_and_shows_what_became_of_it(self):
+        path = self.app / ".nyx/app.toml"
+        path.write_text(path.read_text() + '[jobs.plan]\nenabled = true\npurpose = "plan what the owner asks"\nreads = ["owner"]\nmakes = ["item"]\nmode = "draft"\nschedule = "on_new"\n')
+        (self.app / ".nyx/jobs/plan.md").write_text("plan it\n"); (self.app / ".nyx/cases/plan.toml").write_text(""); self.commit("a job that is asked")
+        body = self.ask("GET", "/?view=work")[1]
+        for text in ("What should be done?", '<option value="example/plan">', "+ New task", "<h3>Agents</h3>"): self.assertIn(text, body)
+        self.assertNotIn("<script", body); self.assertNotIn('http-equiv="refresh"', body)   # nothing reloads under what is being typed
+        self.assertEqual(self.ask("POST", "/ask", {"to": "example/plan", "text": "x"})[0], 403)   # not without the page's token
+        status, _, where, _ = self.ask("POST", "/ask", {"token": self.token(), "to": "example/nothing", "text": "x"}); self.assertIn("refused", where)
+        status, _, where, _ = self.ask("POST", "/ask", {"token": self.token(), "to": "example/plan", "text": "<b>Plan</b> the move"})
+        self.assertEqual(status, 303); (one,) = service.asks(self.home); self.assertEqual(where, f"/?view=work&ask={one['id']}")
+        for _ in range(100):   # its job was started from the page; with no engine that can answer, it ends by itself
+            if not any(thread.name.startswith("Thread") and thread.is_alive() and thread is not threading.current_thread() and not thread.daemon for thread in threading.enumerate()): break
+            time.sleep(0.05)
+        body = self.ask("GET", where)[1]
+        self.assertIn("&lt;b&gt;Plan&lt;/b&gt; the move", body); self.assertNotIn("<b>Plan</b>", body); self.assertIn("asked of plan of example by the-owner", body)
     def test_a_verdict_is_given_on_the_page_and_shown_on_the_jobs_card(self):
         item = self.waiting()
         self.assertIn("Was this right?", self.ask("GET", f"/?item={item['id']}")[1])

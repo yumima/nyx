@@ -209,6 +209,34 @@ class Flow(Fixture):
         self.assertEqual(pr["content"]["summary"], "The engine said nothing about its change.")                                    # an engine's silence is said, not left blank
         each = lambda *how: {"each": list(how)}
         self.assertTrue(run.still(each("failed", "passed"), each("failed", "passed"))); self.assertFalse(run.still(each("failed", "passed"), each("passed", "passed")))
+    def asking(self):
+        self.settings('[jobs.fix]', '[jobs.build]\nenabled = true\npurpose = "do what the owner asks"\nreads = ["owner"]\nmakes = ["pull-request"]\nmode = "draft"\nschedule = "on_new"\n'
+                                    '[jobs.plan]\nenabled = true\npurpose = "plan what the owner asks"\nreads = ["owner"]\nmakes = ["item"]\nmode = "draft"\nschedule = "on_new"\n[jobs.fix]')
+        for job in ("build", "plan"): (self.app / ".nyx/jobs" / f"{job}.md").write_text("what to do\n"); (self.app / ".nyx/cases" / f"{job}.toml").write_text("")
+        self.commit("jobs that are asked")
+    def test_what_the_owner_asks_is_done_once_by_the_job_asked_and_waits_like_any_proposal(self):
+        self.asking()
+        for app, job, text, who, why in (("example", "build", "add it", "a-stranger", "only the owner"), ("example", "fix", "add it", "the-owner", "reads owner"), ("example", "build", "  ", "the-owner", "some words"), ("example", "build", "x" * 4001, "the-owner", "4000")):
+            said = service.ask(self.home, app, job, text, who); self.assertEqual(said["result"], "refused"); self.assertIn(why, said["reason"])
+        asked = service.ask(self.home, "example", "build", "Add fixed.txt\nwith one line in it", "the-owner"); self.assertEqual(asked["result"], "asked")
+        self.assertEqual(service.asks(self.home)[0]["state"], "waiting")
+        seen = []
+        def builds(app, job, brief, inputs, folder): seen.append((job, brief, inputs)); return coder(app, job, brief, inputs, folder)
+        self.assertEqual(self.happened({"plain": lambda *a: [], "coder": builds})["build"], "held")
+        (job, brief, inputs), = seen
+        self.assertIn("The owner of this computer asks this of you", brief); self.assertIn("Add fixed.txt\nwith one line in it", brief); self.assertEqual(inputs, [{"id": f"owner/{asked['reason']}"}])   # the task is in its instructions, never among the data
+        (one,) = service.asks(self.home); (pr,) = one["items"]
+        self.assertEqual((one["state"], pr["kind"], pr["status"], pr["content"]["title"], pr["content"]["paths"]), ("done", "pull-request", "held", "build: Add fixed.txt", ["fixed.txt"]))
+        self.assertIn("+fixed", service.change(self.home, pr))
+        (line,) = [line for line in service.log(self.home, limit=None) if line.get("stage") == "ask"]; self.assertEqual((line["by"], line["reason"]), ("the-owner", "Add fixed.txt"))
+        self.assertEqual(self.happened({"plain": lambda *a: [], "coder": lambda *a: self.fail("an asking is done once")})["build"], "nothing new")
+    def test_a_job_that_changes_no_files_can_be_asked_too_and_its_items_are_told_apart_from_another_askings(self):
+        self.asking()
+        first, second = (service.ask(self.home, "example", "plan", text, "the-owner")["reason"] for text in ("plan a", "plan b"))
+        def plans(app, job, brief, inputs): return [{"kind": "item", "content": {"title": "the plan for " + brief.rsplit("\n", 1)[-1]}}] if job == "plan" else []
+        self.happened({"plain": plans, "coder": coder})
+        made = {one["text"]: [item["content"]["title"] for item in one["items"]] for one in service.asks(self.home)}
+        self.assertEqual(made, {"plan a": ["the plan for plan a"], "plan b": ["the plan for plan b"]})
     def test_a_coding_engine_is_asked_twice_at_most_and_never_past_the_days_limit(self):
         self.settings('"echo all good"', '"test ! -f broken.txt"')
         asked = []

@@ -40,6 +40,7 @@ create table if not exists versions (app text, job text, mark text, main text no
 create table if not exists told (id text primary key, brief text not null);
 create table if not exists lessons (source text primary key, app text not null, job text not null, verdict text not null, text text not null,
     who text not null, at real not null, written text not null, status text not null check (status in ('proposed', 'told', 'retired')), decided text not null, tested text not null, without text not null);
+create table if not exists asks (id text primary key, app text not null, job text not null, text text not null, who text not null, at real not null);
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 """
 
@@ -113,6 +114,10 @@ class State:
         result = work()
         self.db.execute("insert into steps values (?, ?, ?, ?)", (run, name, json.dumps(result), time.time()))
         return result
+
+    def made_by(self, run):
+        """The ids of the items one run made, from Nyx's own record."""
+        return [name[5:] for (name,) in self.db.execute("select name from steps where run = ? and name like 'made/%'", (run,))]
 
     def made_from(self, id):
         """What Nyx kept of the run that made an item: (the texts the engine was shown, the ids of everything made from them);
@@ -260,6 +265,15 @@ class State:
     def seen_times(self, item):
         """How often the thing an item stands for was found, when it was last found and whether it is over; None for an item with no such record."""
         return self.db.execute("select times, last, over from same where item = ?", (item,)).fetchone()
+
+    def ask(self, id, app, job, text, who):
+        """Keep what the owner asked a job to do. The same words asked again are a new asking."""
+        self.db.execute("insert into asks values (?, ?, ?, ?, ?, ?)", (id, app, job, text, who, time.time()))
+
+    def asks(self, app=None, job=None):
+        """What the owner asked, the newest first: [{"id", "app", "job", "text", "who", "at"}]."""
+        rows = self.db.execute("select id, app, job, text, who, at from asks where (? is null or app = ?) and (? is null or job = ?) order by at desc, rowid desc", (app, app, job, job))
+        return [dict(zip(("id", "app", "job", "text", "who", "at"), row)) for row in rows]
 
     def start(self, app, what):
         """Note that something costly was started, whatever becomes of it."""
