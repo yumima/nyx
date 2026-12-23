@@ -133,12 +133,12 @@ class Schedule(Fixture):
         import engines, unittest.mock
         note = self.home.data / "child"; self.home.data.mkdir(parents=True, exist_ok=True)
         engine = engines.coding({"command": ["sh", "-c", f"sleep 60 & echo $! > {note}; sleep 60"]})
-        with unittest.mock.patch.object(engines, "LONGEST_CODING", 1), self.assertRaises(engines.Failed) as raised: engine("a", "j", "b", [], self.app)
+        with unittest.mock.patch.object(engines, "LONGEST_CODING", 0.3), self.assertRaises(engines.Failed) as raised: engine("a", "j", "b", [], self.app)
         self.assertIn("stopped after its time", str(raised.exception))
         time.sleep(0.2); self.assertFalse(pathlib.Path(f"/proc/{int(note.read_text())}/cmdline").exists() and b"sleep" in pathlib.Path(f"/proc/{int(note.read_text())}/cmdline").read_bytes())
         self.assertEqual(engines.coding({"command": ["sh", "-c", "echo did it"]})("a", "j", "b", [], self.app).strip(), "did it")
         took = self.home.data / "asked"; polite = engines.coding({"command": ["sh", "-c", f"trap 'echo asked > {took}; exit 0' TERM; sleep 60 & wait"]})
-        with unittest.mock.patch.object(engines, "LONGEST_CODING", 1), self.assertRaises(engines.Failed): polite("a", "j", "b", [], self.app)
+        with unittest.mock.patch.object(engines, "LONGEST_CODING", 0.3), self.assertRaises(engines.Failed): polite("a", "j", "b", [], self.app)
         self.assertEqual(took.read_text().strip(), "asked")                                                    # asked to end first, so it can finish what it is writing
     def test_a_model_that_refuses_is_recorded_by_its_code_and_not_its_words(self):
         import engines, http.server, threading
