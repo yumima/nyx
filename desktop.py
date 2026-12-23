@@ -79,6 +79,12 @@ def show(url, folder, views=(web_view, browser_window)):
     return "browser"
 
 
+def ends_with_this():
+    """Run in the loop's own process before it starts: Linux ends it when the window's program is gone, however that went."""
+    import ctypes, signal
+    ctypes.CDLL(None).prctl(1, signal.SIGTERM)   # 1 is PR_SET_PDEATHSIG
+
+
 def run(home, port=8717, loop=True, show=show):
     """The page, the loop and the window, until the window is closed. The loop is `nyx run`, a program of its own: ended
     from here, it stops what it started, as it does when ended from a terminal."""
@@ -87,8 +93,8 @@ def run(home, port=8717, loop=True, show=show):
         made = ui.server(home, port)
     except OSError:   # the port is taken, by another Nyx or by anything else: this one serves its own
         made = ui.server(home, 0)
+    cycles = subprocess.Popen([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run"], stdout=subprocess.DEVNULL, preexec_fn=ends_with_this) if loop else None
     threading.Thread(target=made.serve_forever, daemon=True).start()
-    cycles = subprocess.Popen([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run"], stdout=subprocess.DEVNULL) if loop else None
     try:
         show(f"http://127.0.0.1:{made.server_address[1]}/?view=work", home.data / "desktop")
     finally:
