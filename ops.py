@@ -172,6 +172,32 @@ def repository(text):
     return f"https://{host or 'github.com'}/{owner}/{name}", f"{owner}-{name}", ""
 
 
+def clone(home, text):
+    """A repository's checkout in Nyx's own folder, <data>/checkouts/<owner>-<name>: cloned with this computer's own git sign-in
+    and no key of Nyx's, or fetched when it is already there. Returns (the folder or None, problems). A clone that fails leaves nothing."""
+    address, folder, wrong = repository(text)
+    if wrong:
+        return None, [wrong]
+    where = home.data / "checkouts" / folder
+    def git(*args):
+        try:
+            done = subprocess.run(["git", *args], capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return "", type(error).__name__
+        return done.stdout.strip(), "" if done.returncode == 0 else next((line for line in done.stderr.splitlines() if line.startswith("fatal:")), "git failed")[:200]
+    if os.path.lexists(where):
+        if git("-C", str(where), "config", "--get", "remote.origin.url") != (address, ""):
+            return None, [f"{where} is there and is not a clone of {address}; nothing was changed"]
+        wrong = git("-C", str(where), "fetch", "--quiet", "origin")[1] or git("-C", str(where), "checkout", "--quiet", "--force", "--detach", "origin/HEAD")[1]
+        return (None, [f"{address} was not fetched: {wrong}"]) if wrong else (where, [])
+    where.parent.mkdir(parents=True, exist_ok=True)
+    wrong = git("clone", "--quiet", "--", address, str(where))[1]
+    if wrong:
+        shutil.rmtree(where, ignore_errors=True)
+        return None, [f"{address} was not cloned: {wrong}"]
+    return where, []
+
+
 def backup(home, copy):
     """Copy the record (state, ledger, this computer's settings) into one file. Keys are not copied: they are bound to this computer.
     Returns the ledger's head, to keep somewhere else: bringing the copy back checks against it."""
