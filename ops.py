@@ -37,7 +37,7 @@ def init(home, owner):
     if not host.exists():
         if nyx.host_problems({"owner": owner}):
             return [], ["name the owner's account: nyx init <account>"]
-        host.write_text(f"owner = {json.dumps(owner)}\n\n# An engine a job may use. A model is anything that answers chat completions on this computer.\n"
+        host.write_text(f"owner = {json.dumps(owner)}\n# heartbeat = \"https://…\"   # your watcher: each minute the loop tells it the time and the ledger's newest hash\n\n# An engine a job may use. A model is anything that answers chat completions on this computer.\n"
                         '# [engines.local]\n# kind = "model"\n# runs = "local"\n# url = "http://127.0.0.1:11435"\n# model = "the model\'s name"\n'
                         '\n# A model outside this computer: an https address, the name of its key and a monthly cap, counted in askings.\n'
                         '# Keep the key with: nyx key set engines <name>. It works only where the application lets its data leave.\n'
@@ -55,6 +55,42 @@ def init(home, owner):
             path.write_text(text, encoding="utf-8")
             wrote.append(path)
     return wrote, []
+
+
+def beat(home, send=None):
+    """Tell the owner's watcher that Nyx is running: the time and the ledger's newest hash, and nothing of any
+    application. Returns "" when it was told or the owner named no watcher, else why it wasn't. A watcher that hears
+    nothing for a few minutes knows Nyx is silent; one that keeps the hashes can show a ledger that was rewritten."""
+    import time
+    host = home.host() or {}   # settings that are not usable name no watcher
+    if "heartbeat" not in host:
+        return ""
+    def post(url, body):
+        import engines, urllib.request
+        with engines.DIRECT.open(urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}), timeout=15):
+            pass
+    try:
+        (send or post)(host["heartbeat"], {"at": int(time.time()), "head": ledger.head(home.ledger)})
+        return ""
+    except Exception as error:
+        return f"the watcher was not told: {str(error)[:120]}"
+
+
+def beating(home, say, every=60, beat=beat):
+    """Tell the watcher each minute for as long as this program runs, beside the loop and not within it: a job that
+    takes half an hour is not a silent Nyx. What stands in the way is said when it changes, not each minute."""
+    import threading, time
+    def keep():
+        was = ""
+        while True:
+            missed = beat(home)
+            if missed != was:
+                say(f"heartbeat: {missed or 'the watcher is told again'}")
+            was = missed
+            time.sleep(every)
+    made = threading.Thread(target=keep, daemon=True)
+    made.start()
+    return made
 
 
 COMMAND = "# Nyx's own command: written by `nyx install`, and written over by it."

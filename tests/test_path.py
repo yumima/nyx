@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """One job, end to end: a cycle, the guard, the inbox, a person's yes, the effect, the ledger."""
-import contextlib, io, json, os, pathlib, subprocess, sys, tempfile, unittest
+import contextlib, io, json, os, pathlib, subprocess, sys, tempfile, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import hashlib
 import connectors, keys, ledger, nyx, run, seal, service, state
@@ -81,6 +81,21 @@ class Path(unittest.TestCase):
         return service.inbox(self.home)[0]
     def yes(self, item, who="the-owner", fingerprint=None): return service.approve(self.home, item["id"], fingerprint or item["fingerprint"], who)
 
+    def test_a_yes_for_a_time_is_carried_out_by_the_first_cycle_after_it_and_the_stop_still_counts_then(self):
+        item, now = self.waiting(), time.time()
+        for wrong in (now - 60, now + 61 * 86400, "soon", True):
+            self.assertIn("ahead of now", service.approve(self.home, item["id"], item["fingerprint"], "the-owner", wrong)["reason"])
+        answer = service.approve(self.home, item["id"], item["fingerprint"], "the-owner", now + 3600)
+        self.assertEqual(answer["result"], "held"); self.assertIn("approved for ", answer["reason"]); self.assertEqual(self.sent(), [])
+        run.cycle(self.home, ENGINES); self.assertEqual(self.sent(), [])                                   # not yet
+        self.assertIn("a yes changes nothing", self.yes(item)["reason"]); self.assertEqual(self.sent(), [])   # and no second yes brings it forward
+        st = self.home.state(); st.approve("other", {"a": 1}, "the-owner"); self.assertEqual(st.not_before("other", {"a": 1}), 0)
+        st.approve("other", {"a": 1}, "the-owner", now + 99); self.assertEqual(st.not_before("other", {"a": 1}), now + 99); st.db.close()   # a yes said again with a time takes that time
+        with unittest.mock.patch("time.time", return_value=now + 3601):
+            service.stop(self.home, "the-owner"); run.cycle(self.home, ENGINES); self.assertEqual(self.sent(), [])   # its time has come, and the stop is on
+            service.resume(self.home, "the-owner"); run.cycle(self.home, ENGINES)
+        self.assertEqual(len(self.sent()), 1); self.assertEqual(service.item(self.home, item["id"])["status"], "done")
+        (yes,) = [line for line in service.log(self.home, limit=None) if line.get("stage") == "yes"]; self.assertTrue(yes["reason"].startswith("for 2"))
     def test_a_cycle_makes_an_item_and_a_yes_carries_out_the_effect_once(self):
         self.assertEqual(run.cycle(self.home, ENGINES), [("example", "notes", "done"), ("example", "post", "waiting")])
         (item,) = service.inbox(self.home)
@@ -234,6 +249,12 @@ class Path(unittest.TestCase):
         self.assertEqual((done["status"], done["ref"]), ("done", "post/" + hashlib.sha256(b"v4lue").hexdigest()[:8] + "/False"))
         self.assertNotIn("v4lue", self.home.ledger.read_text())
     @unittest.skipUnless(seal.available(), "needs bubblewrap")
+    def test_an_effect_its_connector_finds_unfit_before_sending_is_refused_with_the_reason_and_not_left_unknown(self):
+        self.own_connector('import json, sys\nprint(json.dumps({"done": False, "why": "a post there is at most 300 characters"}))', secret=False)
+        item = self.waiting(); answer = self.yes(item)
+        self.assertEqual(answer["result"], "refused"); self.assertIn("sent nothing: a post there is at most 300 characters", answer["reason"])
+        st = self.home.state(); self.assertEqual((st.unknown(), st.started(item["id"])), ([], None)); st.db.close()   # nothing is noted as started
+    @unittest.skipUnless(seal.available(), "needs bubblewrap")
     def test_an_own_connector_that_answers_anything_else_leaves_it_unknown(self):
         for program in ("print('{\"done\": \"yes\"}')", "raise SystemExit(1)"):   # two: the third would meet the daily limit
             self.own_connector(program, secret=False)
@@ -245,11 +266,6 @@ class Path(unittest.TestCase):
         try: answer = self.yes(self.waiting())
         finally: seal.shutil.which = which
         self.assertEqual(answer["result"], "held"); self.assertIn("bubblewrap", answer["reason"])
-    def test_a_connector_nyx_names_but_has_not_built_is_held(self):
-        (self.app / ".nyx/app.toml").write_text(APP + '[sources.tickets]\nconnector = "github-issues"\nlocation = "owner/example"\n'
-                                                '[jobs.sort]\nenabled = true\npurpose = "sort"\nreads = ["tickets"]\nmakes = ["item"]\nmode = "draft"\nschedule = "on_new"\n')
-        (self.app / ".nyx/jobs/sort.md").write_text("x"); (self.app / ".nyx/cases/sort.toml").write_text(""); self.commit("tickets")
-        self.assertIn(("example", "sort", "skipped: connector 'github-issues' is not built"), run.cycle(self.home, ENGINES))
     def test_a_job_that_makes_pull_requests_is_given_no_model_that_cant_be_asked_in_turns(self):
         (self.app / ".nyx/app.toml").write_text(APP.replace('makes = ["item"]', 'makes = ["item", "pull-request"]')); self.commit("prs")
         self.assertIn(("example", "notes", "skipped: no coding engine or model is set up"), run.cycle(self.home, ENGINES))

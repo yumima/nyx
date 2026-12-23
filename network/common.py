@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""What Nyx's own network connectors share: one request to the one host, and the four requests of a connector.
+
+A connector here is one program, run sealed with this file beside it. It reads one JSON object from standard input and
+writes one to standard output. Its key, when its source or output names one, is in NYX_SECRET. See docs/DESIGN.md, section 4.
+"""
+import datetime
+import hashlib
+import html
+import json
+import os
+import re
+import sys
+import urllib.parse
+import urllib.request
+
+MOST = 2_000_000   # bytes read of one answer
+
+
+def ask(url, method="GET", body=None, headers=None):
+    """One request; the answer's bytes. A refusal or a failure raises, and the program ends with it: unknown, to Nyx."""
+    sent = {"User-Agent": "nyx-connector", "Accept": "application/json", **({"Content-Type": "application/json"} if body is not None else {}), **(headers or {})}
+    request = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None, method=method, headers=sent)
+    with urllib.request.urlopen(request, timeout=60) as answer:
+        return answer.read(MOST)
+
+
+def told(url, method="GET", body=None, headers=None):
+    return json.loads(ask(url, method, body, headers))
+
+
+def key():
+    return os.environ.get("NYX_SECRET", "")
+
+
+def bearer():
+    return {"Authorization": f"Bearer {key()}"} if key() else {}
+
+
+def root(location):
+    """The address a location begins with, and its path."""
+    parts = urllib.parse.urlsplit(location)
+    return f"{parts.scheme}://{parts.netloc}", parts.path
+
+
+def digest(data):
+    return hashlib.sha256(data if isinstance(data, bytes) else data.encode()).hexdigest()[:12]
+
+
+def plain(markup):
+    """A page's or a post's words, without its markup."""
+    text = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", markup)
+    text = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</li>|</h[1-6]>", "\n", text)
+    return re.sub(r"[ \t]+", " ", html.unescape(re.sub(r"<[^>]+>", "", text))).strip()
+
+
+class Unfit(Exception):
+    """An effect that can't be sent as it is, found before anything was sent: it is certain that nothing happened."""
+
+
+def words(content):
+    """The text of an effect as it is sent: what was approved, and the output's disclosure line after it."""
+    text = content.get("text") if isinstance(content, dict) else None
+    if not isinstance(text, str) or not text.strip():
+        raise Unfit("an effect sent through this connector has a text")
+    return text.strip() + (f"\n\n{content['disclosure']}" if isinstance(content.get("disclosure"), str) and content["disclosure"].strip() else "")
+
+
+def close(one, other):
+    """Whether two texts are the same but for their spacing: a network lays a post out its own way."""
+    return "".join(one.split()) == "".join(other.split())
+
+
+def when(text):
+    """A time a network wrote, in seconds; None when it can't be read."""
+    try:
+        return datetime.datetime.fromisoformat(str(text)).timestamp()
+    except ValueError:
+        return None
+
+
+def sought(request, posts, fits, most):
+    """find's answer from an account's latest posts, the newest first, each {"at", ...}: the one that fits and was made
+    since the action was started; "not there" only when every post since then was looked at; else that it can't be told."""
+    since = request.get("since")
+    if not isinstance(since, (int, float)):
+        return {}   # without the time the action was started, an older post with the same words can't be told from it
+    for one in posts:
+        if one["at"] is not None and one["at"] >= since - 120 and fits(one):
+            return one
+    whole = len(posts) < most or any(one["at"] is not None and one["at"] < since - 120 for one in posts)
+    return {"found": False} if whole and all(one["at"] is not None for one in posts) else {}
+
+
+def serve(**does):
+    """Answer the one request on standard input with the function of its name; a request this connector has no function for ends it.
+    An effect found unfit before anything was sent is answered as certainly not done, with the reason."""
+    request = json.load(sys.stdin)
+    if request.get("do") not in does:
+        raise SystemExit(f"this connector doesn't {request.get('do')}")
+    try:
+        answer = does[request["do"]](request)
+    except Unfit as error:
+        answer = {"done": False, "why": str(error)}
+    json.dump(answer, sys.stdout)

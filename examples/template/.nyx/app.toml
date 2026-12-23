@@ -54,23 +54,32 @@ refused = []                           # besides .nyx/ and CI, which no pull req
 to_authority = ["**/migrations/**"]    # allowed, but marked for the authority; tests and dependencies always are
 
 # Where jobs read. "code" needs no source: it is this repository.
-# connector: folder (files in a folder Nyx keeps for this application; location is a plain path inside it) | github-issues | s3-json | web, or your own file as ./connectors/<file>
+# connector: folder (files in a folder Nyx keeps for this application; location is a plain path inside it), or one that
+# reaches the one host of its location, an https address:
+#   github-issues  a repository's open issues: https://api.github.com/repos/<owner>/<name>
+#   web            one page, new each time its words change        feed  an RSS or Atom feed, each entry an item
+#   mastodon       what mentions an account, https://<instance>/@<account>, or a hashtag's posts, https://<instance>/tags/<tag>
+#   bluesky        what mentions or answers an account: https://<server>/@<handle>
+#   mail           a mailbox's letters: imaps://<server>/<mailbox>; its key is <account>:<password>
+# or your own file as ./connectors/<file>
 [sources.feedback]
 connector = "github-issues"
-location = "owner/name"
+location = "https://api.github.com/repos/owner/name"
 personal_data = true                   # when unsure, true
 owner_topics = ""                      # besides money, accounts, security and children
 
 # Where effects go: anything that takes effect outside Nyx, such as a reply or a post.
 # Each one is carried out only after a person in the authority says yes.
-# Nyx's own output connector is file: one line per effect, in a file inside the folder Nyx keeps for this application.
+# Nyx's own output connectors: file, one line per effect in a file inside the folder Nyx keeps for this application;
+# mastodon and bluesky, a post or a reply from one account, which undoing deletes; mail, one letter to one address,
+# location smtps://<server>. Another network needs your own file.
 # [outputs.social]
-# connector = "./connectors/social.py"   # one output per account; the account's official API only
-# location = "the account's name"
+# connector = "mastodon"               # one output per account; the account's official API only
+# location = "https://instance.example/@account"
 # max_a_day = 3                        # the most Nyx allows is 20
 # approvals = 2                        # two different people must say yes; needs two in [authority]
 # disclosure = "Drafted with AI, approved by a person."   # added to everything sent through this output
-# secret = "social_post"
+# secret = "social_post"              # the account's own token, which can write posts; listed in [secrets]
 
 # One block per job. A job is whatever the application and its business need: Nyx has no list of them.
 # Each job has its instructions in jobs/<name>.md, and needs cases/<name>.toml before it may leave shadow.

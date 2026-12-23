@@ -6,8 +6,12 @@ Nyx's own, which need nothing but this computer:
   folder   a source: each file in a folder is one item
   file     an output: each effect is one line added to a file
 
-An application's own, named ./connectors/<file> in its .nyx: one program, taken from the main branch and run
-sealed, with the one key its table names and the network limited to the host of its location.
+Nyx's own that reach a network, each one program in network/: web, feed and github-issues, which are sources, and
+mastodon, bluesky and mail, an account that is read and written from.
+
+An application's own, named ./connectors/<file> in its .nyx: one program, taken from the main branch.
+
+A program of either kind is run sealed, with the one key its table names and the network limited to the host of its location.
 
 Every connector answers the same four requests: read, act, find, undo. Whatever a source returns counts
 as a stranger's text. `act` leaves the action's id where `find` can see it, so an action sent twice
@@ -26,10 +30,15 @@ import seal
 import state
 
 LOCAL = nyx.LOCAL
+NETWORK = pathlib.Path(__file__).resolve().with_name("network")   # Nyx's own connectors that reach a network, and what they share
 
 
 class NotReady(Exception):
     """A connector can't be used now, and nothing was started."""
+
+
+class NotSent(Exception):
+    """A connector says an effect can't be sent as it is, and that nothing was sent."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -50,7 +59,7 @@ def not_ready(where, table):
     """Why this connector can't be used now, or "" when it can. Asked before anything is started."""
     if table["connector"] in LOCAL:
         return ""
-    if not own(table):
+    if not own(table) and not (NETWORK / f"{table['connector']}.py").is_file():
         return f"connector {table['connector']!r} is not built"
     if not seal.available():
         return "this computer can't seal a program: bubblewrap is not installed"
@@ -72,15 +81,17 @@ def place(base, table):
 
 
 def call(where, table, request):
-    """One request to an application's own connector, sealed. Returns its answer, which must be a JSON object."""
+    """One request to a connector that is a program, an application's own or one of Nyx's, sealed. Returns its answer, which must be a JSON object."""
     reason = not_ready(where, table)
     if reason:
         raise NotReady(reason)
-    name = table["connector"][len(nyx.OWN):]
+    name = table["connector"][len(nyx.OWN):] if own(table) else table["connector"] + ".py"
     location = urllib.parse.urlsplit(table["location"])
-    host = (location.hostname, location.port or 443) if location.scheme == "https" and location.hostname else None   # no address, no network
+    host = (location.hostname, location.port or nyx.REACHES[location.scheme]) if location.scheme in nyx.REACHES and location.hostname else None   # no address, no network
     with tempfile.TemporaryDirectory() as folder:
-        (pathlib.Path(folder) / "connector").write_bytes(where.files[f"connectors/{name}"])
+        (pathlib.Path(folder) / "connector").write_bytes(where.files[f"connectors/{name}"] if own(table) else (NETWORK / name).read_bytes())
+        if not own(table):
+            (pathlib.Path(folder) / "common.py").write_bytes((NETWORK / "common.py").read_bytes())
         (pathlib.Path(folder) / "connector").chmod(0o755)
         env = {"NYX_SECRET": keys.get(where.home, where.app, table["secret"])} if "secret" in table else {}
         command = ["python3", "connector"] if name.endswith(".py") else ["./connector"]
@@ -114,19 +125,23 @@ def act(where, output, id, content):
             handle.write(json.dumps({"id": id, "content": content}, sort_keys=True, ensure_ascii=False) + "\n")
         return {"ref": f"{path}#{id}", "undo": {"id": id}}
     answer = call(where, output, {"do": "act", "id": id, "content": content})
+    if answer.get("done") is False and isinstance(answer.get("why"), str):   # found unfit before anything was sent
+        raise NotSent(answer["why"][:300])
     if answer.get("done") is not True or not isinstance(answer.get("ref"), str):
         raise ValueError("the connector didn't say it was done")
     return {"ref": answer["ref"], "undo": answer.get("undo")}
 
 
-def find(where, output, id):
-    """After a crash: the earlier result, state.ABSENT when it certainly didn't happen, None when that can't be told."""
+def find(where, output, id, content=None, since=None):
+    """After a crash: the earlier result, state.ABSENT when it certainly didn't happen, None when that can't be told.
+    A connector is told the content and when the action was started: where a network keeps no id of ours, the effect
+    is known by its words, among what was sent since then."""
     try:
         if output["connector"] == "file":
             path = place(where.base, output)
             lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
             return {"ref": f"{path}#{id}", "undo": {"id": id}} if any(json.loads(line).get("id") == id for line in lines) else state.ABSENT
-        answer = call(where, output, {"do": "find", "id": id})
+        answer = call(where, output, {"do": "find", "id": id, "content": content, "since": since})
         if answer.get("found") is True and isinstance(answer.get("ref"), str):
             return {"ref": answer["ref"], "undo": answer.get("undo")}
         return state.ABSENT if answer.get("found") is False else None

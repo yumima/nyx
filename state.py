@@ -25,7 +25,7 @@ SCHEMA = """
 create table if not exists steps (run text, name text, result text not null, at real not null, primary key (run, name));
 create table if not exists actions (id text primary key, app text not null, job text not null, kind text not null,
     status text not null check (status in ('intended', 'done')), result text, at real not null);
-create table if not exists approvals (id text, content text, who text, at real not null, primary key (id, content, who));
+create table if not exists approvals (id text, content text, who text, at real not null, later real not null default 0, primary key (id, content, who));   -- later: the time a yes says the effect is carried out at, not before; 0 for at once
 create table if not exists items (id text primary key, app text not null, job text not null, kind text not null, content text not null,
     marks text not null, status text not null, reason text not null, ref text, made real not null, changed real not null);
 create table if not exists seen (app text, job text, input text, at real not null, primary key (app, job, input));
@@ -226,6 +226,11 @@ class State:
                               (app, job, start.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%")).fetchone()
         return row[0] if row else None
 
+    def started(self, id):
+        """When an action that is not finished was started; None for any other."""
+        row = self.db.execute("select at from actions where id = ? and status = 'intended'", (id,)).fetchone()
+        return row[0] if row else None
+
     def not_started(self, id):
         """Take back the note that an action was started, when it is certain that nothing happened."""
         self.db.execute("delete from actions where id = ? and status = 'intended'", (id,))
@@ -316,9 +321,13 @@ class State:
         """Remember that a job has worked through these inputs, so it is never handed them again."""
         self.db.executemany("insert or ignore into seen values (?, ?, ?, ?)", [(app, job, one, time.time()) for one in inputs])
 
-    def approve(self, id, content, who):
-        """Record a yes. It belongs to one action and to the exact content the person saw."""
-        self.db.execute("insert or replace into approvals values (?, ?, ?, ?)", (id, digest(content), who, time.time()))
+    def approve(self, id, content, who, later=0):
+        """Record a yes. It belongs to one action and to the exact content the person saw, and may name a time the effect is carried out at."""
+        self.db.execute("insert or replace into approvals values (?, ?, ?, ?, ?)", (id, digest(content), who, time.time(), later))
+
+    def not_before(self, id, content):
+        """The time before which this content is not carried out: the latest any yes to it names; 0 when none names one."""
+        return self.db.execute("select coalesce(max(later), 0) from approvals where id = ? and content = ?", (id, digest(content))).fetchone()[0]
 
     def approved_by(self, id, content):
         """Everyone who said yes to this action with this content; nobody when the content changed since."""

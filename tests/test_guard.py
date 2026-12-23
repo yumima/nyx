@@ -12,7 +12,7 @@ def config(mode="draft", reads=("code",), makes=EVERYTHING, visibility="public",
     return {
         "name": "example", "about": "an example", "repo": "owner/name", "visibility": visibility, "authority": {"people": list(people)},
         "build": {"prepare": [], "blocked_hosts": []}, "tests": {"on_commit": [], "nightly": [], "weekly": []}, "monitor": {"urls": []},
-        "sources": {"feedback": {"connector": "github-issues", "location": "owner/name"}},
+        "sources": {"feedback": {"connector": "github-issues", "location": "https://api.github.com/repos/owner/name"}},
         "outputs": {"social": {"connector": "./connectors/social.py", "location": "the account", "max_a_day": 3}},
         "paths": {"refused": ["infra/**"], "to_authority": ["**/migrations/**"]},
         "jobs": {"fix": {"enabled": True, "reads": list(reads), "makes": list(makes), "mode": mode, "purpose": "x", "schedule": "nightly"}},

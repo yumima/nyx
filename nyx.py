@@ -15,6 +15,7 @@
   nyx inbox                 what waits for you, the most important first
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
+  nyx approve <id> --at "<date> <hour>"   the same yes for a time: the effect is carried out then, if the stop and the limits allow it then
   nyx reject <id>           say no; nothing happens
   nyx judge <id> right|wrong [why]   say whether what a job made was right; a job's record is counted from this
   nyx lessons [app]         the reasons given with verdicts, each a lesson for its job: waiting for you, told, retired or expired
@@ -63,8 +64,9 @@ SECRETS = {
 #
 # A source carries U (text written by strangers) and P (private data). Nyx's own connectors are listed
 # here; a connector an application brings (./connectors/...) counts as both.
-SOURCE_CONNECTORS = {"folder": "U", "github-issues": "U", "s3-json": "U", "web": "U"}   # folder: files in a folder on this computer
-OUTPUT_CONNECTORS = ("file",)                # Nyx's own connectors for effects. file: one line per effect, in a file on this computer
+SOURCE_CONNECTORS = {"folder": "U", "web": "U", "feed": "U", "github-issues": "U", "mastodon": "U", "bluesky": "U", "mail": "U"}   # folder: files in a folder on this computer; the others: network/<name>.py
+OUTPUT_CONNECTORS = ("file", "mastodon", "bluesky", "mail")   # Nyx's own connectors for effects. file: one line per effect, in a file on this computer; the others: network/<name>.py
+REACHES = {"https": 443, "imaps": 993, "smtps": 465}   # how a connector's location may begin, and the port it reaches when the location names none
 LOCAL = ("folder", "file")                   # connectors that touch this computer's own files
 OWN = "./connectors/"
 OWN_READINGS = ("code", "tests", "owner", "files")   # code: the main branch's commits. tests: the results of the commands in [tests], run by Nyx. owner: what the owner asked this job to do, in their own words. files: the main branch's files, shown to a model as it asks for them                        # an application's own connector, inside its .nyx folder
@@ -74,6 +76,7 @@ PROPOSALS = ("issue", "pull-request")        # waits for the authority, outside 
 # ... and an effect: any [outputs.<name>] the application declares. It takes effect when done, so each one needs a person's yes.
 NEVER = ("merge", "approve", "release")      # no job may do these, so no output may be called this
 MODES = ("shadow", "draft", "approve")       # keep the result here · propose · carry out effects, each after a yes
+OFTEN = ("every_5_minutes", "on_new")   # the schedules that look at a source more than once an hour
 SCHEDULES = ("every_5_minutes", "hourly", "nightly", "weekly", "on_commit", "on_new")   # on_new: when a source the job reads has something new
 EFFECTS_A_DAY = 20                          # the most any one output may be used in a day; an application can only lower it
 ENGINE_KINDS = ("model", "coding")
@@ -190,12 +193,20 @@ def shape(config):
                 found.append(f"{section}.{name}.connector: Nyx has no connector {table['connector']!r}; put your own in .nyx/connectors/ and name it {OWN}<file>")
             if "secret" in table and table["secret"] not in secrets:
                 found.append(f"{section}.{name}.secret: {table['secret']!r} is not named in [secrets]")
+            begins = ("imaps://" if section == "sources" else "smtps://") if table["connector"] == "mail" else "https://"
+            if table["connector"] in known and table["connector"] not in LOCAL and not table["location"].startswith(begins):   # it reaches that one host and no other
+                found.append(f"{section}.{name}.location must be an address that begins with {begins}: connector {table['connector']!r} reaches that one host")
             # A local connector works only inside the folder Nyx keeps for this application, so no plug-in can point it elsewhere.
             if table["connector"] in LOCAL and (not re.fullmatch(r"[\w.-]+(/[\w.-]+)*", table["location"]) or ".." in table["location"].split("/")):
                 found.append(f"{section}.{name}.location must be a plain path inside the application's folder on the Nyx computer, such as inbox or out/posts.jsonl")
     for name in sources:
         if name in OWN_READINGS:
             found.append(f"sources.{name}: this name is Nyx's own; a job reads it without a source")
+    for name, job in config["jobs"].items():   # a network counts how often it is asked: an account's sign-ins in a day, an address's looks without a key in an hour
+        for source in job["reads"] if job["schedule"] in OFTEN else ():
+            table = sources.get(source, {})
+            if table.get("connector") == "bluesky" or table.get("connector") == "github-issues" and "secret" not in table:
+                found.append(f"jobs.{name}: {source} is read hourly at most" + (", or with a key" if table["connector"] == "github-issues" else "") + f": its network allows no more, and schedule {job['schedule']!r} looks more often")
     import codehost   # here, not at the top: it reads this module's settings
     found += codehost.problems(config)
     if "serve" in config["build"] and "ready_url" not in config["build"]:
@@ -316,8 +327,10 @@ def problems(app, need_checkout=True):
 
 def host_problems(host):
     """What is wrong with the owner's settings on this computer. An engine that isn't listed here can't be used."""
-    if not isinstance(host, dict) or set(host) - {"owner", "engines", "applications"} or not isinstance(host.get("engines", {}), dict):
-        return ["host.toml may hold only owner, [engines.<name>] and [applications.<name>] tables"]
+    if not isinstance(host, dict) or set(host) - {"owner", "heartbeat", "engines", "applications"} or not isinstance(host.get("engines", {}), dict):
+        return ["host.toml may hold only owner, heartbeat, and [engines.<name>] and [applications.<name>] tables"]
+    if "heartbeat" in host and not (isinstance(host["heartbeat"], str) and host["heartbeat"].startswith("https://")):   # where the loop says each minute that it is alive
+        return ["heartbeat must be the https address of the owner's watcher"]
     # What the owner lets one application do on this computer. tests = "open": its test commands run here as they are.
     # tests = "sealed": they run in a room: its checkout to change, the system's files and what `reads` names to read,
     # nothing else of the home folder, and no network.
@@ -594,6 +607,9 @@ def command(home, name, rest, run, service):
         import engines, time
         import state
         looked = 0
+        if not rest:
+            import ops
+            ops.beating(home, lambda line: print(line, flush=True))
         while True:   # one loop wakes every job: each minute, the jobs that are due
             try:
                 for app, job, what in run.cycle(home, engines.available(home.host(), home), due_only=not rest):
@@ -698,6 +714,16 @@ def command(home, name, rest, run, service):
             print("  ".join(f"{str(line.get(key, ''))[:width]:<{width}}" for key, width in (("item", 8), ("app", 14), ("job", 12), ("stage", 6), ("kind", 12), ("result", 8), ("reason", 200))).rstrip())
         return 0
     who = service.owner(home)
+    later = None
+    if name == "approve" and "--at" in rest[1:-1]:   # a yes that names a time: the effect is carried out by the first cycle after it
+        import datetime
+        at = rest.index("--at")
+        try:
+            later = datetime.datetime.fromisoformat(rest[at + 1]).timestamp()
+        except ValueError:
+            print(f"nyx: {rest[at + 1]!r} is not a time; write it as \"2031-05-17 09:30\", by this computer's clock")
+            return 4
+        rest = rest[:at] + rest[at + 2:]
     if name == "approve" and len(rest) in (1, 3) and rest[1:2] in ([], ["--content"]):
         item = service.item(home, rest[0])
         if item is None:
@@ -711,7 +737,7 @@ def command(home, name, rest, run, service):
         else:
             print("nyx: say which content you approve: --content <fingerprint from nyx show>")
             return 4
-        result = service.approve(home, item["id"], fingerprint, who) if fingerprint else {"result": "waiting", "reason": "not approved"}
+        result = service.approve(home, item["id"], fingerprint, who, later) if fingerprint else {"result": "waiting", "reason": "not approved"}
     elif name == "reject" and len(rest) == 1:
         result = service.reject(home, rest[0], who)
     elif name == "judge" and len(rest) >= 2:   # a person's word on what a job made: how its work is measured
