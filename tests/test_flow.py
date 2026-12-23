@@ -234,6 +234,19 @@ class Flow(Fixture):
         text = self.results()
         self.assertIn("Totals: 0 passed, 0 failed, 2 didn't finish", text); self.assertIn("could not be made ready", text); self.assertIn("no database", text)
         self.assertFalse((self.app / "ran-anyway").exists())
+    def test_a_started_application_is_looked_for_several_times_a_second(self):
+        import socket, time
+        with socket.socket() as probe: probe.bind(("127.0.0.1", 0)); port = probe.getsockname()[1]
+        waits, real = [], time.sleep
+        with unittest.mock.patch.object(run.time, "sleep", lambda seconds: (waits.append(seconds), real(seconds))):
+            started, why = run.serve({"prepare": [], "serve": f"exec python3 -m http.server {port} --bind 127.0.0.1", "ready_url": f"http://127.0.0.1:{port}/"}, self.root)
+        try:
+            self.assertEqual(why, ""); self.assertTrue(run.answers(f"http://127.0.0.1:{port}/"))
+            self.assertTrue(waits); self.assertLessEqual(max(waits), 0.2)
+        finally:
+            run.end(started)
+        self.assertFalse(run.answers(f"http://127.0.0.1:{port}/"))
+
     def test_nyx_starts_the_application_for_its_tests_and_stops_only_what_it_started(self):
         import socket
         with socket.socket() as probe: probe.bind(("127.0.0.1", 0)); port = probe.getsockname()[1]
