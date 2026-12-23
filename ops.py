@@ -159,6 +159,19 @@ def add(home, checkout):
     return nyx.load(nyx.read_folder(checkout))[0], []
 
 
+REPOSITORY = re.compile(r"(?:https://([A-Za-z0-9][A-Za-z0-9.-]*)/)?([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9_][A-Za-z0-9_.-]*?)(?:\.git)?/?")
+
+
+def repository(text):
+    """A repository at a code host, written owner/name or as an https address: (its https address, the name of its folder, \"\"),
+    or (None, None, why). Nothing else is taken: no option, no file path, no other kind of address, no sign-in in the address."""
+    found = REPOSITORY.fullmatch(text) if isinstance(text, str) else None
+    if not found:
+        return None, None, f"{str(text)[:80]!r} is not a repository: write owner/name, or https://host/owner/name"
+    host, owner, name = found.groups()
+    return f"https://{host or 'github.com'}/{owner}/{name}", f"{owner}-{name}", ""
+
+
 def backup(home, copy):
     """Copy the record (state, ledger, this computer's settings) into one file. Keys are not copied: they are bound to this computer.
     Returns the ledger's head, to keep somewhere else: bringing the copy back checks against it."""
