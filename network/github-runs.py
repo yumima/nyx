@@ -15,19 +15,24 @@ import common
 SEEN, DETAILED = 30, 5   # runs looked at, and failed runs whose jobs are asked after
 FINE = ("success", "skipped", "neutral")
 HEADERS = {"Accept": "application/vnd.github+json"}
+JOBS = 100   # jobs of one run asked for at once, the most the code host gives
 
 
 def failed(run):
     """The jobs of a run that did not succeed, each with the steps it failed at; said as unknown where they can't be read."""
     try:
-        jobs = common.told(f"{run['jobs_url']}?per_page=50", headers={**HEADERS, **common.bearer()}).get("jobs", [])
+        answer = common.told(f"{run['jobs_url']}?per_page={JOBS}", headers={**HEADERS, **common.bearer()})
+        jobs, count = answer.get("jobs", []), answer.get("total_count")
     except Exception:
         return "its jobs could not be read"
+    unread = count - len(jobs) if type(count) is int and count > len(jobs) else 0   # a run with more jobs than one answer holds: the rest are not known
     lines = []
     for job in jobs:
         if job.get("conclusion") not in FINE:
             steps = ", ".join(str(step.get("name", "")) for step in job.get("steps", []) if isinstance(step, dict) and step.get("conclusion") not in FINE and step.get("conclusion"))
             lines.append(f"job {job.get('name', '')}: {job.get('conclusion') or 'not finished'}" + (f", at the step(s): {steps}" if steps else ""))
+    if unread:
+        return "\n".join([*lines, f"{unread} more job(s) of it were not read"]) if lines else "its jobs could not be read"
     return "\n".join(lines) or "no job of it is said to have failed"
 
 
