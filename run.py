@@ -522,6 +522,7 @@ def work(home, st, application, job_name, engines, host, again=False):
 TAIL = 6000             # how many characters of a test command's output are kept
 LONGEST_TEST = 3 * 3600
 READY = 300             # how long an application gets to answer after it is started
+LOOK = 0.1              # seconds between two looks whether a started application answers yet
 
 
 def tested(home, application, one, folder=None):
@@ -638,7 +639,7 @@ def serve(build, folder, reuse=True, keeps=(), room=None):
         if started.poll() is not None or time.time() > until:
             end(started)
             return None, f"it was started and didn't answer at {url}"
-        time.sleep(2)
+        time.sleep(LOOK)
     return started, ""
 
 
