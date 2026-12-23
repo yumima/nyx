@@ -7,6 +7,7 @@ never lets its user type that name.
 
 A command answers {"result": done | waiting | held | refused | unknown, "reason": ...}.
 """
+import datetime
 import hashlib
 import json
 import os
@@ -438,8 +439,14 @@ def log(home, refused=False, limit=50):
 def answer(result, reason): return {"result": result, "reason": reason}
 
 
-def approve(home, id, fingerprint, who):
-    """Record one person's yes to one item's exact content, then let the guard decide what happens."""
+LATEST = 60   # days ahead a yes may name
+
+
+def approve(home, id, fingerprint, who, later=None):
+    """Record one person's yes to one item's exact content, then let the guard decide what happens. With `later`, a time
+    in seconds, an effect is carried out by the first cycle after it, which asks the guard again."""
+    if later is not None and not (isinstance(later, (int, float)) and not isinstance(later, bool) and time.time() < later <= time.time() + LATEST * 86400):
+        return answer(run.REFUSED, f"the time of a yes is ahead of now, by {LATEST} days at most")
     with state.lock(home.data):
         st = home.state()
         try:
@@ -458,9 +465,11 @@ def approve(home, id, fingerprint, who):
                 return answer(run.REFUSED, f"the settings of {found['app']} are not usable")
             if not who or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
-            if who not in st.approved_by(found["id"], found["content"]):   # one person's yes to one content is recorded once; the guard is asked each time
-                st.approve(found["id"], found["content"], who)
-                run.record(home, app=found["app"], job=found["job"], stage="yes", item=found["id"], kind=found["kind"], by=who, content=fingerprint)
+            if who not in st.approved_by(found["id"], found["content"]) or later:   # one person's yes to one content is recorded once, and said again with a time it takes that time; the guard is asked each time
+                if later and found["kind"] not in config.get("outputs", {}):
+                    return answer(run.REFUSED, "a yes names a time only for an effect: this item takes effect nowhere outside")
+                st.approve(found["id"], found["content"], who, later or 0)
+                run.record(home, app=found["app"], job=found["job"], stage="yes", item=found["id"], kind=found["kind"], by=who, content=fingerprint, **({"reason": f"for {datetime.datetime.fromtimestamp(later):%Y-%m-%d %H:%M}"} if later else {}))
             return answer(*run.carry(home, st, apps[found["app"]], found))
         finally:
             st.db.close()

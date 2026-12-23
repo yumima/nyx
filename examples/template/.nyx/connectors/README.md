@@ -14,9 +14,10 @@ It reads one JSON object from standard input and writes one to standard output:
 |---|---|
 | `{"do": "read", "location": "...", "since": "<cursor or null>"}` | `{"items": [{"id": "...", "text": "...", "at": "..."}], "cursor": "..."}` |
 | `{"do": "act", "location": "...", "id": "<action id>", "content": {...}}` | `{"done": true, "ref": "<where it is>", "undo": {...}}` |
-| `{"do": "find", "location": "...", "id": "<action id>"}` | `{"found": true, "ref": "..."}` or `{"found": false}` |
+| `{"do": "find", "location": "...", "id": "<action id>", "content": {...}, "since": <when it was started>}` | `{"found": true, "ref": "..."}` or `{"found": false}` |
 | `{"do": "undo", "location": "...", "undo": {...}}` | `{"done": true}` |
 
 - `act` must put the action id where `find` can see it later, so an action sent twice happens once.
+- `act` may answer `{"done": false, "why": "..."}` when it sent nothing and is certain of it; the item is then refused with that reason.
 - Any other answer, a non-zero exit or a timeout counts as unknown. Nyx never repeats an unknown action.
 - Everything a connector returns counts as a stranger's text and as private data, whatever it says.

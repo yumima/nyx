@@ -1,0 +1,197 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Nyx's own connectors that reach a network, each asked as Nyx asks it, against a stand-in for the network it speaks to."""
+import http.server, json, pathlib, subprocess, sys, tempfile, threading, unittest, unittest.mock
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+import connectors, nyx, seal
+
+FEED = """<?xml version="1.0"?><rss><channel><title>t</title>
+<item><title>A release</title><link>https://example.com/1</link><guid>1</guid><description>&lt;p&gt;It is &lt;b&gt;out&lt;/b&gt;.&lt;/p&gt;</description></item>
+<item><title>Another</title><link>https://example.com/2</link><guid>2</guid></item></channel></rss>"""
+ATOM = """<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>An entry</title><link href="https://example.com/a"/><id>a</id><summary>short</summary><updated>2026-01-01T00:00:00Z</updated></entry></feed>"""
+
+
+class Network(unittest.TestCase):
+    """One stand-in server: `answers` says what each path answers, `asked` keeps what was asked of it."""
+    def setUp(self):
+        self.answers, self.asked = {}, []
+        test = self
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args): pass
+            def serve(self):
+                body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                test.asked.append((self.command, self.path, json.loads(body) if body else None, dict(self.headers)))
+                answer = test.answers.get((self.command, self.path.split("?")[0]))
+                if answer is None:
+                    self.send_response(404); self.end_headers(); return
+                data = answer(json.loads(body) if body else None) if callable(answer) else answer
+                data = data.encode() if isinstance(data, str) else json.dumps(data).encode()
+                self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+            do_GET = do_POST = do_DELETE = serve
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown)
+        self.root = f"http://127.0.0.1:{self.server.server_address[1]}"
+    def ask(self, name, request, key="the-key", fails=False):
+        out = subprocess.run([sys.executable, str(connectors.NETWORK / f"{name}.py")], input=json.dumps(request), capture_output=True, text=True,
+                             env={"PATH": "/usr/bin", "NYX_SECRET": key} if key else {"PATH": "/usr/bin"})
+        if fails:
+            self.assertNotEqual(out.returncode, 0); return out.stderr
+        self.assertEqual(out.returncode, 0, out.stderr); return json.loads(out.stdout)
+
+    def test_a_page_is_one_item_that_is_new_when_its_words_change(self):
+        self.answers[("GET", "/page")] = "<html><script>ignore()</script><h1>Prices</h1><p>From 3 a month.</p></html>"
+        (one,) = self.ask("web", {"do": "read", "location": self.root + "/page"}, key=None)["items"]
+        self.assertEqual(one["text"], "Prices\nFrom 3 a month.")
+        self.answers[("GET", "/page")] = "<h1>Prices</h1><p>From 4 a month.</p>"
+        self.assertNotEqual(self.ask("web", {"do": "read", "location": self.root + "/page"})["items"][0]["id"], one["id"])
+        self.answers[("GET", "/page")] = "<html><script>token('a1')</script><h1>Prices</h1><p>From 3 a month.</p><!-- served at 10:01 --></html>"
+        self.assertEqual(self.ask("web", {"do": "read", "location": self.root + "/page"})["items"][0]["id"], one["id"])   # the same words in other markup are nothing new
+        self.assertIn("doesn't act", self.ask("web", {"do": "act", "location": self.root + "/page", "id": "a", "content": {"text": "x"}}, fails=True))   # a source is only read
+    def test_each_entry_of_a_feed_is_one_item(self):
+        self.answers[("GET", "/rss")], self.answers[("GET", "/atom")] = FEED, ATOM
+        first, second = self.ask("feed", {"do": "read", "location": self.root + "/rss"})["items"]
+        self.assertEqual(first["text"], "A release\nhttps://example.com/1\n\nIt is out."); self.assertNotEqual(first["id"], second["id"])
+        (entry,) = self.ask("feed", {"do": "read", "location": self.root + "/atom"})["items"]
+        self.assertEqual((entry["text"], entry["at"]), ("An entry\nhttps://example.com/a\n\nshort", "2026-01-01T00:00:00Z"))
+    def test_a_repositorys_issues_are_read_without_its_pull_requests(self):
+        self.answers[("GET", "/repos/o/n/issues")] = [{"number": 7, "title": "It crashes", "body": "on start", "updated_at": "t1", "user": {"login": "someone"}, "labels": [{"name": "bug"}], "html_url": "u"},
+                                                      {"number": 8, "title": "a change", "pull_request": {}, "updated_at": "t2"}]
+        (one,) = self.ask("github-issues", {"do": "read", "location": self.root + "/repos/o/n"})["items"]
+        self.assertEqual((one["id"], one["text"]), ("7@t1", "#7 It crashes\nby someone, labelled bug\nu\n\non start"))
+        self.assertEqual(self.asked[-1][3]["Authorization"], "Bearer the-key")
+        self.ask("github-issues", {"do": "read", "location": self.root + "/repos/o/n"}, key=None); self.assertNotIn("Authorization", self.asked[-1][3])   # a public repository is read without a key
+    def test_a_mastodon_account_is_read_posted_to_found_again_and_undone(self):
+        status = lambda id, words, at="2030-01-02T10:00:00.000Z", to=None: {"id": id, "url": f"https://social.example/@me/{id}", "content": f"<p>{words}</p>", "created_at": at, "account": {"acct": "someone"}, "in_reply_to_id": to}
+        started = 1893578400   # 2030-01-02 10:00, by the world's clock
+        self.answers[("GET", "/api/v1/notifications")] = [{"type": "mention", "status": status("11", "does it run <b>offline</b>?")}]
+        self.answers[("GET", "/api/v1/timelines/tag/selfhosted")] = [status("12", "looking for a tool")]
+        (mention,) = self.ask("mastodon", {"do": "read", "location": self.root + "/@me"})["items"]
+        self.assertEqual((mention["id"], mention["text"]), ("11", "status 11 by someone, https://social.example/@me/11\n\ndoes it run offline?"))
+        self.assertEqual(self.ask("mastodon", {"do": "read", "location": self.root + "/tags/selfhosted"})["items"][0]["id"], "12")
+        posted = []
+        self.answers[("POST", "/api/v1/statuses")] = lambda body: posted.append(body) or status("20", body["status"])
+        content = {"text": "Yes, it runs offline.", "reply_to": "11", "disclosure": "Drafted with AI, approved by a person."}
+        made = self.ask("mastodon", {"do": "act", "location": self.root + "/@me", "id": "action-1", "content": content})
+        self.assertEqual(made, {"done": True, "ref": "https://social.example/@me/20", "undo": {"status": "20"}})
+        self.assertEqual(posted, [{"status": "Yes, it runs offline.\n\nDrafted with AI, approved by a person.", "in_reply_to_id": "11"}])   # the disclosure line is in what is sent
+        self.assertEqual((self.asked[-1][3]["Idempotency-Key"], self.asked[-1][3]["Authorization"]), ("action-1", "Bearer the-key"))
+        self.answers[("GET", "/api/v1/accounts/verify_credentials")] = {"id": "5"}
+        sent = "Yes, it runs offline.</p><p>Drafted with AI, approved by a person."
+        find = lambda content, since=started: self.ask("mastodon", {"do": "find", "location": self.root + "/@me", "id": "a", "content": content, "since": since})
+        self.answers[("GET", "/api/v1/accounts/5/statuses")] = [status("20", sent, to="11")]
+        self.assertEqual(find(content), {"found": True, "ref": "https://social.example/@me/20", "undo": {"status": "20"}})
+        self.assertEqual(find({"text": "another"}), {"found": False})
+        self.assertEqual(find(content, None), {})                                # without the time it was started, nothing is said
+        self.assertEqual(find({**content, "reply_to": "12"}), {"found": False})   # the same words under another post are another effect
+        self.answers[("GET", "/api/v1/accounts/5/statuses")] = [status("19", sent, at="2030-01-01T10:00:00.000Z", to="11")]
+        self.assertEqual(find(content), {"found": False})                        # and so are the same words from the day before
+        self.assertEqual(find({"text": "Thanks @someone@example.com"}), {})    # a post that names someone is not known by its words
+        self.answers[("GET", "/api/v1/accounts/5/statuses")] = [status(str(n), "other") for n in range(40)]
+        self.assertEqual(find({"text": "another"}), {})   # forty posts, all since it was started: past what was looked at it is unknown, never "not there"
+        self.answers[("DELETE", "/api/v1/statuses/20")] = {}
+        self.assertEqual(self.ask("mastodon", {"do": "undo", "location": self.root + "/@me", "undo": {"status": "20"}}), {"done": True})
+        self.assertEqual(self.ask("mastodon", {"do": "act", "location": self.root + "/@me", "id": "a", "content": {"text": " "}}), {"done": False, "why": "an effect sent through this connector has a text"}); self.assertEqual(len(posted), 1)
+        del self.answers[("POST", "/api/v1/statuses")]
+        self.ask("mastodon", {"do": "act", "location": self.root + "/@me", "id": "a", "content": {"text": "x"}}, fails=True)   # a refusal by the network is no "done"
+    def test_a_bluesky_account_is_read_posted_to_found_again_and_undone(self):
+        self.answers[("POST", "/xrpc/com.atproto.server.createSession")] = lambda body: {"did": "did:plc:me", "handle": body["identifier"], "accessJwt": "jwt-for-" + body["password"]}
+        self.answers[("GET", "/xrpc/app.bsky.notification.listNotifications")] = {"notifications": [
+            {"reason": "mention", "uri": "at://did:plc:x/app.bsky.feed.post/1", "author": {"handle": "someone.example.com"}, "record": {"text": "is it free?"}, "indexedAt": "t"},
+            {"reason": "like", "uri": "at://did:plc:x/app.bsky.feed.like/2"}]}
+        where = self.root + "/@me.example.com"
+        (mention,) = self.ask("bluesky", {"do": "read", "location": where})["items"]
+        self.assertEqual(mention["text"], "post at://did:plc:x/app.bsky.feed.post/1 by someone.example.com\n\nis it free?")
+        self.assertEqual((self.asked[0][2], self.asked[1][3]["Authorization"]), ({"identifier": "me.example.com", "password": "the-key"}, "Bearer jwt-for-the-key"))
+        made = []
+        self.answers[("POST", "/xrpc/com.atproto.repo.createRecord")] = lambda body: made.append(body) or {"uri": "at://did:plc:me/app.bsky.feed.post/3k", "cid": "c"}
+        self.answers[("GET", "/xrpc/app.bsky.feed.getPosts")] = {"posts": [{"uri": "at://did:plc:x/app.bsky.feed.post/1", "cid": "c1", "record": {"reply": {"root": {"uri": "at://root", "cid": "c0"}}}}]}
+        content = {"text": "Yes: é https://example.com/pricing", "reply_to": "at://did:plc:x/app.bsky.feed.post/1"}
+        done = self.ask("bluesky", {"do": "act", "location": where, "id": "a1", "content": content})
+        self.assertEqual(done, {"done": True, "ref": "https://bsky.app/profile/me.example.com/post/3k", "undo": {"rkey": "3k"}})
+        (sent,) = made; record = sent["record"]
+        self.assertEqual((sent["repo"], sent["collection"], record["text"]), ("did:plc:me", "app.bsky.feed.post", content["text"]))
+        self.assertEqual(record["reply"], {"root": {"uri": "at://root", "cid": "c0"}, "parent": {"uri": "at://did:plc:x/app.bsky.feed.post/1", "cid": "c1"}})
+        (link,) = record["facets"]; self.assertEqual(content["text"].encode()[link["index"]["byteStart"]:link["index"]["byteEnd"]].decode(), "https://example.com/pricing")   # counted in bytes, past the é
+        asked = len(self.asked)
+        long = self.ask("bluesky", {"do": "act", "location": where, "id": "a2", "content": {"text": "x" * 290, "disclosure": "Drafted with AI."}})
+        self.assertEqual(long["done"], False); self.assertIn("at most 300", long["why"]); self.assertEqual((len(made), len(self.asked)), (1, asked))   # said before anything was asked of the network
+        record = lambda words, at, to: {"uri": "at://did:plc:me/app.bsky.feed.post/3k", "value": {"text": words, "createdAt": at, "reply": {"parent": {"uri": to}}}}
+        find = lambda content, since=1893578400: self.ask("bluesky", {"do": "find", "location": where, "id": "a1", "content": content, "since": since})
+        self.answers[("GET", "/xrpc/com.atproto.repo.listRecords")] = {"records": [record(content["text"], "2030-01-02T10:00:05Z", content["reply_to"])]}
+        self.assertEqual(find(content), {"found": True, "ref": "https://bsky.app/profile/me.example.com/post/3k", "undo": {"rkey": "3k"}})
+        self.assertEqual(find({"text": "never sent"}), {"found": False})
+        self.assertEqual(find({**content, "reply_to": "at://another"}), {"found": False})   # the same words under another post are another effect
+        self.answers[("GET", "/xrpc/com.atproto.repo.listRecords")] = {"records": [record(content["text"], "2030-01-01T10:00:05Z", content["reply_to"])]}
+        self.assertEqual(find(content), {"found": False}); self.assertEqual(find(content, None), {})   # nor the same words from the day before
+        gone = []
+        self.answers[("POST", "/xrpc/com.atproto.repo.deleteRecord")] = lambda body: gone.append(body) or {}
+        self.assertEqual(self.ask("bluesky", {"do": "undo", "location": where, "undo": {"rkey": "3k"}}), {"done": True})
+        self.assertEqual(gone, [{"repo": "did:plc:me", "collection": "app.bsky.feed.post", "rkey": "3k"}])
+
+
+class Mail(unittest.TestCase):
+    """The mail connector's own part, with stand-ins for the two servers; the connection itself is the mail library's."""
+    def setUp(self):
+        import importlib.util, os
+        sys.path.insert(0, str(connectors.NETWORK)); self.addCleanup(sys.path.remove, str(connectors.NETWORK))
+        spec = importlib.util.spec_from_file_location("nyx_mail", connectors.NETWORK / "mail.py"); self.mail = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.mail)
+        patch = unittest.mock.patch.dict(os.environ, {"NYX_SECRET": "support@example.com:the-password"}); patch.start(); self.addCleanup(patch.stop)
+    def test_each_letter_is_one_item_and_the_mailbox_is_left_as_it_is(self):
+        letter = b"From: A Customer <customer@example.com>\r\nSubject: It will not start\r\nMessage-ID: <m1@example.com>\r\nDate: Tue, 1 Jan 2030 10:00:00 +0000\r\nContent-Type: text/html\r\n\r\n<p>It <b>crashes</b>.</p>"
+        broken = b"From: someone@example.com\r\nSubject: odd\r\nMessage-ID: <m2@example.com>\r\nContent-Type: text/plain; charset=x-nobody-knows\r\nContent-Transfer-Encoding: base64\r\n\r\n!!not base64!!"
+        did, large = [], False
+        class Box:
+            def __init__(self, host, port): did.append(("connect", host, port))
+            def login(self, account, password): did.append(("login", account, password))
+            def select(self, mailbox, readonly): did.append(("select", mailbox, readonly))
+            def search(self, charset, *criteria): did.append(("search", criteria[0])); return "OK", [b"4 9"]
+            def fetch(self, number, what):
+                did.append(("fetch", number, what))
+                if what == "(RFC822.SIZE)": return "OK", [number + (b" (RFC822.SIZE 20000000)" if number == b"9" and large else b" (RFC822.SIZE 300)")]
+                return "OK", [(b"", letter if what == "(BODY.PEEK[])" or number == b"9" else broken)]
+            def logout(self): did.append(("logout",))
+        first, second = self.mail.read({"location": "imaps://imap.example.com/Support"}, Box)["items"]
+        self.assertEqual(first["text"], "letter <m1@example.com> from A Customer <customer@example.com>\nsubject: It will not start\n\nIt crashes."); self.assertEqual(first["id"], second["id"])
+        self.assertEqual(did[:4], [("connect", "imap.example.com", 993), ("login", "support@example.com", "the-password"), ("select", "Support", True), ("search", "SINCE")])
+        self.assertEqual((did[4:6], did[-1]), ([("fetch", b"4", "(RFC822.SIZE)"), ("fetch", b"4", "(BODY.PEEK[])")], ("logout",)))   # read without marking anything as read
+        large = True; del did[:]
+        _, big = self.mail.read({"location": "imaps://imap.example.com/Support"}, Box)["items"]
+        self.assertIn(("fetch", b"9", "(BODY.PEEK[HEADER])"), did); self.assertNotIn(("fetch", b"9", "(BODY.PEEK[])"), did); self.assertIn("a letter of 20000000 bytes; only its head was read", big["text"])
+        odd = self.mail.letter(broken); self.assertIn("letter <m2@example.com> from someone@example.com\nsubject: odd", odd["text"])   # a letter nobody can decode is still one item, and the others are read
+    def test_a_reply_is_one_letter_to_one_address_from_the_account(self):
+        sent = []
+        class Post:
+            def __init__(self, host, port): sent.append((host, port))
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def login(self, account, password): sent.append((account, password))
+            def send_message(self, one): sent.append(one)
+        content = {"to": "customer@example.com", "subject": "Re: It will\nnot start", "text": "Thank you. A fix is out.", "reply_to": "<m1@example.com>", "disclosure": "Drafted with AI, approved by a person."}
+        done = self.mail.act({"location": "smtps://smtp.example.com", "id": "action-1", "content": content}, Post)
+        self.assertEqual(done, {"done": True, "ref": "mail:<action-1@example.com> to customer@example.com", "undo": None})
+        where, signed, one = sent
+        self.assertEqual((where, signed), (("smtp.example.com", 465), ("support@example.com", "the-password")))
+        self.assertEqual((one["From"], one["To"], one["Subject"], one["In-Reply-To"]), ("support@example.com", "customer@example.com", "Re: It will not start", "<m1@example.com>"))
+        self.assertEqual(one.get_content().strip(), "Thank you. A fix is out.\n\nDrafted with AI, approved by a person.")
+        for to in ("customer@example.com, another@example.com", "customer@example.com\nBcc: another@example.com", "nobody"):
+            with self.assertRaises(self.mail.common.Unfit): self.mail.act({"location": "smtps://smtp.example.com", "id": "a", "content": {**content, "to": to}}, Post)
+        self.assertEqual(len(sent), 3)   # nothing more was sent
+        self.assertEqual((self.mail.find({}), self.mail.undo({})), ({}, {"done": False}))   # a letter is not asked after, and stays out
+
+
+class Shipped(unittest.TestCase):
+    def test_every_connector_nyx_names_is_a_program_it_has(self):
+        for name in (*nyx.SOURCE_CONNECTORS, *nyx.OUTPUT_CONNECTORS):
+            self.assertTrue(name in nyx.LOCAL or (connectors.NETWORK / f"{name}.py").is_file(), name)
+    @unittest.skipUnless(seal.available(), "this computer can't seal a program")
+    def test_it_is_run_sealed_with_what_it_shares_and_reaches_no_host_but_its_own(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            where = type("Where", (), {"home": None, "app": "example", "files": {}})()
+            with self.assertRaises(subprocess.CalledProcessError) as failed: connectors.call(where, {"connector": "feed", "location": "https://feed.example.com/rss"}, {"do": "act"})
+            self.assertIn("this connector doesn't act", failed.exception.stderr.decode())   # the program and what it shares were both there, sealed
+            self.assertEqual(connectors.not_ready(where, {"connector": "feed", "location": "https://feed.example.com/rss"}), "")
+            self.assertIn("not built", connectors.not_ready(where, {"connector": "elsewhere", "location": "https://example.com"}))
+
+
+if __name__ == "__main__":
+    unittest.main()

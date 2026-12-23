@@ -128,12 +128,26 @@ Every job runs the same five stages. Each stage is its own process with only wha
 
 **A connector** is one program with one small contract. Nyx's own connectors and an application's follow the same one:
 
-- It reads one JSON request on standard input and writes one answer: `read` (new items since a cursor), `act` (carry out one approved action), `find` (does an action with this id already exist), `undo`.
+- It reads one JSON request on standard input and writes one answer: `read` (new items since a cursor), `act` (carry out one approved action), `find` (does an action with this id already exist; it is told the content and when the action was started, for a network that keeps no id of ours), `undo`.
 - It runs sealed like an engine: no home folder, an empty environment, one folder to write in, and the network limited to the host of its location.
 - It gets the one key its source or output names, and nothing else.
 - `act` leaves the action's id where `find` can see it, so an action sent twice happens once.
-- Any other answer, a failure or a timeout is unknown, and an unknown action is never repeated.
+- `act` may answer `{"done": false, "why": "…"}` when it sent nothing and is certain of it. Any other answer, a failure or a timeout is unknown, and an unknown action is never repeated.
 - An application's connector is read from the main branch like the rest of `.nyx/`, and whatever it returns counts as a stranger's text and as private data.
+
+Nyx's own connectors:
+
+| Connector | Reads | Carries out |
+|---|---|---|
+| `folder`, `file` | each file of a folder Nyx keeps for the application | one line per effect, in a file there |
+| `web` | one page's words, new each time they change | |
+| `feed` | each entry of an RSS or Atom feed | |
+| `github-issues` | a repository's open issues, without its pull requests | |
+| `mastodon` | what mentions an account, or a hashtag's public posts | a post or a reply from the account; undoing deletes it |
+| `bluesky` | what mentions or answers an account | a post or a reply from the account; undoing deletes it |
+| `mail` | a mailbox's letters of the last two weeks, changing and marking nothing | one letter to one address, from the account; a letter is not asked after and not taken back |
+
+All but the first two are programs in `network/`, run sealed like an application's own, each given an `https` location, or for mail the server's own `imaps` and `smtps`, and reaching that one host. A network that keeps no id of ours is asked for the account's latest posts, and the effect is the one with the same words, under the same post, made since the action was started; "not there" is said only when every post since then was looked at, and a post that names someone is never known by its words. An effect a connector finds unfit before sending anything, a text too long for its network or a letter to more than one address, is answered as certainly not done: the item is refused with the reason, and is not left unknown. A source whose network counts how often it is asked is read hourly at most: a Bluesky account, which signs in on each look, and GitHub's issues without a key. They are tested against stand-ins for each network, written from its published interface; the mail connector's connection through the seal's door is not tested at all.
 
 ## 5. Engines
 
@@ -438,7 +452,7 @@ For an application and a small business this is core work, so the design carries
 Rules, all in code:
 
 - **Every post and every reply waits for a person's yes,** and the yes belongs to the exact text. An edited draft needs a new one.
-- **A yes may carry a time.** The act stage publishes then, and checks the stop and the limits again at that moment.
+- **A yes may carry a time,** up to 60 days ahead: `nyx approve <id> --at "<date> <hour>"`. The item is held until then, and the first cycle after that time asks the guard again, with the stop and the limits as they are at that moment, and carries it out. A no before then ends it.
 - **Each account is one output, with its daily limit.** A post can be undone: its connector deletes it.
 - **Claims come from the application's own files.** A draft lists the source of each claim, and its cases include releases that must produce no post, and text that tries to give the job instructions.
 - **Comments are strangers' text.** They are read by the sealed read stage, and nothing built from them is sent alone.
@@ -449,7 +463,7 @@ Rules, all in code:
 - **Text first.** A post is words and a link. Pictures and video are added by the person who approves, until a job for them has its own cases.
 - **Official interfaces only.** A connector uses the account's own API and key. Nyx never drives a browser as if it were a person, never follows, likes or messages to raise numbers, and never runs an account that hides what it is.
 
-Nyx ships connectors for networks with an open API. The others need the application's own connector and that network's approval of the owner's developer account.
+Nyx has connectors for two networks with an open interface, Mastodon and Bluesky, and for feeds and pages, which is where threads worth joining are found. The others need the application's own connector and that network's approval of the owner's developer account.
 
 ### A web and mobile application
 
@@ -558,7 +572,7 @@ From its first day a job in shadow writes a daily report of what it would have d
 
 | | How | Rule |
 |---|---|---|
-| **Install** | `python3 nyx.py install`, once, makes `nyx` a command of the account: a small file in `~/.local/bin` that starts this Nyx, and never written over a file of that name that isn't Nyx's own. `nyx init <account>` writes `~/.config/nyx/` with the owner's account and a user service; the owner names the engines in `host.toml` | nothing an owner already wrote is changed, and nothing runs until `nyx add` accepts an application |
+| **Install** | `python3 nyx.py install`, once, makes `nyx` a command of the account: a small file in `~/.local/bin` that starts this Nyx, and never written over a file of that name that isn't Nyx's own. `heartbeat = "https://…"` in `host.toml` names the owner's watcher: each minute for as long as the loop's program runs, during a long job too, it is sent the time and the ledger's newest hash, nothing of any application, and the loop says once when it can't. `nyx init <account>` writes `~/.config/nyx/` with the owner's account and a user service; the owner names the engines in `host.toml` | nothing an owner already wrote is changed, and nothing runs until `nyx add` accepts an application |
 | **Add an application** | `nyx add <checkout>`, then `nyx key set <application> <name>` for each key its `.nyx/` names | an unusable `.nyx/` is not added. A key's value is typed into the terminal, never passed as an argument, and never shown again |
 | **Rotate or revoke a key** | `nyx key set` again, or `nyx key drop` | what needs a missing key is held or skipped, and reported so |
 | **Update** | `nyx update` fetches the newest tagged version, runs that version's own tests, and switches only if they pass | a copy with changes of its own is never updated |

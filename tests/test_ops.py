@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The schedule, the owner's other commands, the session, and looking after Nyx itself."""
-import contextlib, datetime, io, json, os, pathlib, subprocess, sys, tarfile, tempfile, time, unittest
+import contextlib, datetime, io, json, os, pathlib, subprocess, sys, tarfile, tempfile, threading, time, tomllib, unittest
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import ledger, nyx, ops, run, service, session, state
 import test_path
@@ -18,6 +18,28 @@ class Command(unittest.TestCase):
             self.assertEqual(ops.command(pathlib.Path(tmp) / "bin")[1], [])   # its own file is written again
             where.write_text("#!/bin/sh\necho another program\n")
             self.assertIn("not Nyx's own", ops.command(pathlib.Path(tmp) / "bin")[1][0]); self.assertIn("another program", where.read_text())
+
+
+class Heartbeat(Fixture):
+    def test_the_watcher_is_told_the_time_and_the_ledgers_head_and_nothing_else(self):
+        sent = []
+        self.assertEqual(ops.beat(self.home, lambda *args: sent.append(args)), ""); self.assertEqual(sent, [])   # no watcher named: nothing leaves
+        host = self.home.config / "host.toml"; text = host.read_text()
+        host.write_text('heartbeat = "https://watch.example.com/nyx"\n' + text)
+        self.assertEqual(ops.beat(self.home, lambda *args: sent.append(args)), "")
+        (url, body), = sent; self.assertEqual((url, sorted(body), body["head"]), ("https://watch.example.com/nyx", ["at", "head"], ledger.head(self.home.ledger)))
+        def down(url, body): raise OSError("no route")
+        self.assertIn("was not told: no route", ops.beat(self.home, down))
+        told, lines = threading.Event(), []
+        answers = iter(["", "the watcher was not told: no route", "the watcher was not told: no route", ""])
+        def beat(home):
+            try: return next(answers)
+            except StopIteration: told.set(); return ""
+        ops.beating(self.home, lines.append, every=0.01, beat=beat); self.assertTrue(told.wait(5))
+        self.assertEqual(lines, ["heartbeat: the watcher was not told: no route", "heartbeat: the watcher is told again"])   # beside the loop, and said when it changes
+        for wrong in ('"http://watch.example.com"', "7"):
+            host.write_text(f"heartbeat = {wrong}\n" + text); self.assertIn("https address of the owner's watcher", nyx.host_problems(tomllib.loads(host.read_text()))[0]); self.assertIsNone(self.home.host())
+            self.assertEqual(ops.beat(self.home, lambda *args: sent.append(args)), ""); self.assertEqual(len(sent), 1)
 
 
 class Schedule(Fixture):

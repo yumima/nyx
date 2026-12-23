@@ -76,13 +76,28 @@ class Check(unittest.TestCase):
     def test_a_job_without_cases_stays_in_shadow(self):
         self.assertIn("so it can't leave shadow", self.found(TEMPLATE + job(mode="draft"), cases=()))
         self.assertEqual(self.found(TEMPLATE + job(mode="shadow"), cases=()), "")
-    def test_a_job_may_wait_for_something_new(self): self.assertEqual(self.found(TEMPLATE + job(reads='["feedback"]', schedule="on_new")), "")
+    def test_a_job_may_wait_for_something_new(self): self.assertEqual(self.found(TEMPLATE.replace('# feedback_read = "a key that can only read the feedback"', 'feedback_read = "reads the issues"').replace('location = "https://api.github.com/repos/owner/name"', 'location = "https://api.github.com/repos/owner/name"\nsecret = "feedback_read"') + job(reads='["feedback"]', schedule="on_new")), "")
+    def test_a_source_whose_network_counts_how_often_it_is_asked_is_read_hourly_at_most(self):
+        for schedule in ("on_new", "every_5_minutes"):
+            self.assertIn("jobs.x: feedback is read hourly at most, or with a key", self.found(TEMPLATE + job(reads='["feedback"]', schedule=schedule)))
+        self.assertEqual(self.found(TEMPLATE + job(reads='["feedback"]', schedule="hourly")), "")
+        sky = TEMPLATE.replace('# feedback_read = "a key that can only read the feedback"', 'feedback_read = "reads the issues"').replace('location = "https://api.github.com/repos/owner/name"', 'location = "https://api.github.com/repos/owner/name"\nsecret = "feedback_read"').replace('connector = "github-issues"\nlocation = "https://api.github.com/repos/owner/name"', 'connector = "bluesky"\nlocation = "https://bsky.social/@name.example.com"')
+        self.assertIn("jobs.x: feedback is read hourly at most: its network", self.found(sky + job(reads='["feedback"]', schedule="on_new")))   # a key changes nothing there: each look signs in
+        self.assertEqual(self.found(sky + job(reads='["feedback"]', schedule="hourly")), "")
     def test_an_output_has_a_daily_limit_no_higher_than_nyxs(self):
         self.assertIn("outputs.social.max_a_day must be a int", self.found(TEMPLATE + SOCIAL.replace("max_a_day = 3\n", "")))
         for most in (0, nyx.EFFECTS_A_DAY + 1):
             self.assertIn("max_a_day must be from 1 to", self.found(TEMPLATE + SOCIAL.replace("max_a_day = 3", f"max_a_day = {most}")))
     def test_an_unknown_schedule_is_refused(self): self.assertIn("schedule must be one of", self.found(TEMPLATE + job(schedule="always")))
 
+    def test_a_connector_that_reaches_a_network_is_given_an_https_address(self):
+        for location in ("owner/name", "http://api.github.com/repos/owner/name", "api.github.com/repos/owner/name"):
+            self.assertIn("sources.feedback.location must be an address that begins with https://", self.change('location = "https://api.github.com/repos/owner/name"', f'location = "{location}"'), location)
+        self.assertEqual(self.found(TEMPLATE.replace('connector = "github-issues"\nlocation = "https://api.github.com/repos/owner/name"', 'connector = "mastodon"\nlocation = "https://social.example.com/tags/selfhosted"')), "")
+    def test_a_mailbox_is_read_and_written_from_over_the_mail_servers_own_protocols(self):
+        mail = lambda location: TEMPLATE.replace('connector = "github-issues"\nlocation = "https://api.github.com/repos/owner/name"', f'connector = "mail"\nlocation = "{location}"')
+        self.assertEqual(self.found(mail("imaps://imap.example.com/INBOX")), "")
+        self.assertIn("begins with imaps://", self.found(mail("https://imap.example.com/INBOX")))
     def test_an_unknown_connector_is_refused(self): self.assertIn("Nyx has no connector 'zendesk'", self.change('connector = "github-issues"', 'connector = "zendesk"'))
     def test_an_apps_own_connector_must_be_in_its_folder(self):
         self.assertIn("not a file in .nyx/connectors", self.found(TEMPLATE + SOCIAL, files=()))

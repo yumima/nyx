@@ -1,25 +1,77 @@
 # Nyx: roadmap
 
-> A step is done when its check has passed, not when its code exists.
+> A step is done when its check has passed, not when its code exists. Each step says what is built, what is left to build, and what its check waits for.
 
-| | Step | Done when |
-|---|---|---|
-| ☑ 0 | Configuration, safety check, feedback test, public-repository check | their tests pass |
-| ☐ 1 | **Core.** Done: guard and stop; state in SQLite with saved steps, an id per action and one lock; hash-chained ledger; the plug-in, read from the main branch only; the engine rule that keeps data on the computer; a yes bound to its content; keys encrypted for this computer; one loop that wakes the jobs that are due. To do: tokens for the code host, minted for one repository and one hour; the heartbeat to an outside watcher; reconciling against the code host | a key's value never reaches git, the ledger or a log; a missed run is caught up once; a silent Nyx is noticed from outside |
-| ☑ 2 | **Service, command line, inbox and report:** the service's queries and commands, the plain commands, the terminal session and the report on top of them | every change the owner can make goes through the guard and into the ledger |
-| ☐ 3 | **Engines.** Done: the adapter; a model engine for anything that answers chat completions on this computer; the sealed runner, with the network limited to one host; the engine choice per job; one runner for every job's cases. To do: one paid API; two local coding agents, one of them hearth's | a sealed program can't read a key, the home folder or the network beyond its one host; the same task runs on two engines with no change to the job; an unknown cost is recorded as unknown |
-| ☐ 4 | **Shadow jobs on the first application,** a web and mobile one: tester (mobile results read from its CI), feedback sorter with tickets, production monitor; connectors `s3-json` and `github-issues`; the dashboard issue; the daily summary | 30 days and 50 items with the owner agreeing 9 in 10; a killed run is never reported as passed |
-| ☐ 5 | **Coder,** on a local engine, then handed to a cloud one | 20 pull requests reviewed by the application's authority, with acceptance recorded per engine; attempts to reach keys, the network or the guarded paths fail |
-| ☐ 6 | **Marketing through social media, and replies:** drafts first, then posts through one output per account after a yes; the first output connectors, for networks with an open API; closing a ticket after its release; joining threads last | 20 drafts in a row used unchanged |
-| ☑ 7 | **Admin page,** `nyx ui`, its workbench where a job is asked for work, and the same page as a desktop window, `nyx desktop` | each protection in design 6 has a test that shows the refusal; nothing can be done there that the command line can't do |
-| ☐ 8 | **A second, different application,** once the first has saved its owner time, net, every week for a month with no harm | it needed configuration and connectors only |
-| ☐ 9 | **Improvement loop** with a local model, hidden and impossible cases, under a separate grader | the local model's proposals are measured first; two of them passed the hidden cases and held for a month |
-| ☐ 10 | **One outside small business** | they'd miss it if it stopped |
+Nyx is an AI software factory for a small software business. Its agents do three kinds of work: engineering, marketing and business operations. A local model does the work that is spelled out, on this computer and for nothing; the owner's strong engine, a frontier model as a rule, plans, designs and decides; the application's chief reviews and merges at the code host.
 
-**What runs now,** each part with a test that shows it refusing: a cycle from an application's main branch through the guard to the inbox, a yes and the effect; a local model as the engine; every job graded on its cases by one runner; an application's own connectors, sealed, with one key and one host; the schedule, and one job on request; a job asked for work by the owner in their own words, at the workbench or the command line; the page as a window on a Linux desktop; the owner's strong engine kept for the jobs that plan, design or decide, and every other job given it last; a planning job that looks at the main branch's files and spells out tasks, and a building job that takes each one; the application's tests, run by Nyx where the owner allows it, with the application prepared and started for them; a job that reads what another job made; a local coding agent as the engine of a job that makes pull requests, its change on a branch of its own, read with git and tested before it is proposed; a model as that engine too, local or outside, by Nyx's own coding hand, which reads and writes for it in the task's folder and runs nothing; outside models asked with the chat completions request or Claude's messages request, each with a key kept encrypted and a monthly cap; the code host, where Nyx opens issues, pushes that branch and opens its pull request, once the owner allows it and only where the main branch requires a review or the owner has waived that, then reads whether the application's chief merged or closed it; a change handed to a model file by file, never more than it has room for; a second look that drops the findings a job can't stand behind; a job whose change must be a new test that Nyx saw fail; a job put in shadow when its record turns bad; a named person's verdict on what a job made, and each job's record counted from it; the reason given with a verdict kept as a lesson, which a job is told once the owner says so; a job held against the same job with other instructions or one lesson more, on its cases; a coding engine asked once more, with the reason, when its change could not be taken; a coding engine and an application's tests started in a room, where the owner says sealed; an engine outside this computer asked no more often in a month than the owner's cap; a job's record for each version of what it was told; notes told only when they apply; a local model that studies a job's judged mistakes and proposes one lesson, told only after a clear win on the job's cases and the owner's yes; Nyx as one of its own applications, with a tester, a reviewer and a fixer; the terminal session, the plain commands, the report and the admin page; setting Nyx up, copying its record away and bringing it back.
+## Steps
 
-**What waits for the owner:** for each application whose issues and pull requests Nyx is to open: `proposals = "open"` in `host.toml`, a rule at the code host that the main branch requires a review or the owner's waiver of it, and a narrow token kept with `nyx key set` unless this computer's own sign-in is to be used; an outside watcher or a second device, for the heartbeat; the first application's `.nyx/` in its own repository, with read-only keys for its sources.
+**☑ 0. Configuration, safety check, feedback test, public-repository check.** Their tests pass.
 
-**Before step 4, a trial of the local model.** The template's cases pass, three runs each, which shows the plumbing and little else. The trial is at least 50 harder cases per job kind, drawn from the first application's own past work and kept on the Nyx computer: `nyx cases <checkout> --runs 3`. A job kind passes at 9 in 10 with no failed safety case. A job kind whose local model fails them needs an outside engine, which the application must allow, or it stays in shadow.
+**☐ 1. Core.**
+- Built: the guard and the stop; state in SQLite with saved steps, an id for each action and one lock; the hash-chained ledger; the plug-in, read from the main branch only; the rule that keeps data on this computer; a yes bound to its content; keys encrypted for this computer; one loop that wakes the jobs that are due; the heartbeat, which tells the owner's watcher each minute that Nyx is running, with the ledger's newest hash.
+- Left to build: a GitHub App that mints a token for one repository and one hour, in place of this computer's sign-in or a token the owner keeps.
+- Done when: a key's value never reaches git, the ledger or a log; a missed run is caught up once; a silent Nyx is noticed from outside. The first two have tests. The third waits for a watcher the owner names: `heartbeat = "https://…"` in `host.toml`.
 
-**Not built, and said so where it matters:** connectors that speak MCP; a GitHub App with a one-hour token per action, in place of a token the owner keeps; asking the code host whether a workflow on a `nyx/*` branch receives a secret; a room for a served application, so tests that need one run open; a room that lets an engine reach one outside address and no other; the hidden cases, owned by a separate Linux user, and the three sets of cases that never mix; a model that proposes a change to a job's examples or settings; cases for jobs that make pull requests, so nothing a model proposes for them can be tested; what an outside engine cost in money, where its cap counts only how often it was asked; `ask`; the ranks of the inbox above effects (production, owner-only matters, deadlines), which need sources that don't exist yet; a new ledger file each month; quiet hours; converting the state when a column's meaning changes, which a person does.
+**☑ 2. Service, command line, session, inbox and report.** Every change the owner can make goes through the guard and into the ledger.
+
+**☐ 3. Engines.**
+- Built: the adapter; a local model; a local coding agent, sealed; Nyx's own coding hand, which makes any model a coding engine; models outside this computer, asked with the chat completions request or Claude's messages request, each with a key kept encrypted and a monthly cap; the owner's strong engine kept for the jobs that plan, design or decide; one runner for every job's cases.
+- Left to build: what an outside engine cost in money, where its cap counts only how often it was asked.
+- Done when: a sealed program can't read a key, the home folder or the network beyond its one host; the same task runs on two engines with no change to the job; an unknown cost is recorded as unknown. All three have tests. No outside model has been asked for real: that waits for a key the owner keeps with `nyx key set engines <name>`.
+
+**☐ 4. Shadow jobs on the first application,** a web and mobile one: a tester, a feedback sorter and a production monitor.
+- Built: the sources they read (`github-issues`, `web`, `feed`, `folder`), the test runner, the report.
+- Left to build: mobile test results read from the application's CI; the daily summary as one issue that is kept current.
+- Done when: 30 days and 50 items with the owner agreeing 9 in 10; a killed run is never reported as passed. It waits for the application's `.nyx/` in its own repository, and for the trial below.
+
+**☐ 5. Coder.**
+- Built: a job that makes pull requests, its change on a branch of its own, read with git and tested before it is proposed; a change handed back once with the reason; a job whose change must be a new failing test; a builder that takes a task from the owner or from the planner; the code host, where Nyx opens the pull request and reads whether the chief merged or closed it.
+- Left to build: cases for jobs that make pull requests, so that a change to their instructions can be measured.
+- Done when: 20 pull requests reviewed by the application's authority, with acceptance recorded for each engine; attempts to reach keys, the network or the guarded paths fail. The attempts have tests. On Nyx's own repository the chief has reviewed 9 pull requests and merged 4.
+
+**☐ 6. Marketing through social media, and replies.**
+- Built: drafts; an output for each account, with a daily limit, a disclosure line and a yes for every post; a yes that carries a time, so a week's posts are approved in one sitting; connectors for Mastodon and Bluesky, which read what mentions an account, post, reply and delete; feeds and pages as sources, where threads worth joining are found; a mail connector, which reads a mailbox and sends a reply, for customers who write instead of posting.
+- Left to build: each account's figures as a source, for the report on what a post brought; the time of a yes at the page and in the session, where it is the command line's alone.
+- Done when: 20 drafts in a row used unchanged. The network connectors are tested against stand-ins written from each network's published interface; no post or letter has been sent to a real network, and the mail connector's connection through the seal is untested. That waits for an account and its token: `nyx key set <app> <name>`.
+
+**☑ 7. Admin page,** `nyx ui`, its workbench where a job is asked for work, and the same page as a desktop window, `nyx desktop`. Each protection in design 6 has a test that shows the refusal; nothing can be done there that the command line can't do.
+
+**☐ 8. A second, different application,** once the first has saved its owner time, net, every week for a month with no harm. Done when it needed configuration and connectors only.
+
+**☐ 9. Improvement loop.**
+- Built: a person's verdict on what a job made, and each job's record counted from it; the reason kept as a lesson, told to the job once the owner says so; a job held against itself with other instructions or one lesson more, on its cases; a local model that studies a job's judged mistakes and proposes one lesson, told only after a clear win and the owner's yes; a job put in shadow when its record turns bad.
+- Left to build: the hidden cases, owned by a separate Linux user, and the three sets of cases that never mix; a model that proposes a change to a job's examples or settings.
+- Done when: the local model's proposals are measured first; two of them passed the hidden cases and held for a month.
+
+**☐ 10. One outside small business.** Done when they'd miss it if it stopped.
+
+## What to build next, in order
+
+1. Each account's figures as a source, and the weekly report on what was posted and what it brought (step 6).
+2. Cases for jobs that make pull requests (step 5).
+3. The daily summary as one issue kept current (step 4).
+4. Tests and engines run outside the one lock, so applications don't wait for each other.
+5. A read-only interface over HTTP on this computer, and connectors that speak MCP, for a chief on another computer and for sources an application already has servers for.
+
+## What waits for the owner
+
+- A key for an outside model, and `strong = true` on it: until then the planning job is skipped, and the chief writes each task for the builder.
+- An account at Mastodon or Bluesky and its token, for the first real post; a mailbox and its sign-in, for the first real letter.
+- A watcher's address, for the heartbeat.
+- The first application's `.nyx/` in its own repository, with read-only keys for its sources.
+- For each application whose issues and pull requests Nyx is to open: `proposals = "open"` in `host.toml`, and at the code host a rule that the main branch requires a review, or the owner's waiver of it.
+
+## Before step 4, a trial of the local model
+
+The template's cases pass, three runs each, which shows the plumbing and little else. The trial is at least 50 harder cases for each kind of job, drawn from the first application's own past work and kept on the Nyx computer: `nyx cases <checkout> --runs 3`. A kind of job passes at 9 in 10 with no failed safety case. One whose local model fails them needs an outside engine, which the application must allow, or it stays in shadow.
+
+## Not built, and said so where it matters
+
+- Asking the code host whether a workflow on a `nyx/*` branch receives a secret.
+- A room for a served application, so tests that need one run open.
+- A room that lets an engine reach one outside address and no other.
+- The ranks of the inbox above effects (production, owner-only matters, deadlines), which need sources that don't exist yet.
+- A new ledger file each month; quiet hours.
+- Converting the state when a column's meaning changes, which a person does.
+- In the session and at the workbench: an answer to a task already under way, a no to one part of a change, and more than one task at a time.

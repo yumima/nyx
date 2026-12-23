@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nyx — AI software factory on your own computer</title>
+<meta name="description" content="AI software factory for a small software business, on your own Linux computer: agents for engineering, marketing and business operations. A local model does the spelled-out work, a frontier model plans and decides, and nothing takes effect without your yes. Free and open source.">
+<!-- ?v=: the stylesheet's own hash, put in at the build: a browser holding an earlier one fetches the new one. -->
+<link rel="stylesheet" href="style.css?v=@CSS@">
+</head>
+<body>
+<header class="top">
+  <nav class="projects" aria-label="Projects"><a href="/">yumima</a><a href="/hearth/">hearth</a><span aria-current="page">nyx</span></nav>
+  <span class="brand">nyx</span>
+  <nav class="links" aria-label="This page">
+    <a href="#agents">Agents</a>
+    <a href="#engines">Engines</a>
+    <a href="#use">Use</a>
+    <a href="https://github.com/yumima/nyx">GitHub</a>
+    <a class="cta" href="#install">Install</a>
+  </nav>
+</header>
+<main>
+  <h1>AI software factory on your own computer</h1>
+  <p class="lead">Agents that run a software application and the business behind it: engineering, marketing and operations. A local model does the spelled-out work for nothing, a frontier model plans and decides, and nothing takes effect outside without your yes. Free and open source. Linux.</p>
+
+  <p class="dim">In development. It looks after its own repository today; <a href="https://github.com/yumima/nyx/blob/main/docs/ROADMAP.md">the roadmap</a> says what is built, what is tested and what is not.</p>
+
+  <section aria-labelledby="install">
+    <h2 id="install">Install</h2>
+    <p>Linux, with Python 3.11 or later and git:</p>
+    <div class="cmd"><code tabindex="0" data-prompt="$">curl -fsSL https://yumima.github.io/nyx/install.sh | sh</code><button type="button" class="cmd-copy" hidden aria-label="Copy the command" title="Copy"><svg class="i-copy" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25Z"/><path fill="currentColor" d="M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"/></svg><svg class="i-done" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 1.06-1.06L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z"/></svg><span class="cmd-said" aria-live="polite"></span></button></div>
+    <p class="dim">Per-user, single folder (<code>~/.local/share/nyx</code>) and one command (<code>~/.local/bin/nyx</code>), no administrator rights, no dependencies. <a href="install.sh">Install script</a>. Or by hand: <code>git clone https://github.com/yumima/nyx &amp;&amp; python3 nyx/nyx.py install</code>.</p>
+  </section>
+
+  <section aria-labelledby="agents">
+    <h2 id="agents">Agents</h2>
+    <p>An application declares its own agents in a <code>.nyx/</code> folder of its repository: what each reads, what it makes and how far it may go. Nyx has no list of them.</p>
+    <table>
+      <thead><tr><th scope="col">Work</th><th scope="col">Reads</th><th scope="col">Makes</th></tr></thead>
+      <tbody>
+        <tr><td>Engineering</td><td>The code, the tests' results, issues, a task in your own words</td><td>Findings, issues, a plan as spelled-out tasks, pull requests with their tests run</td></tr>
+        <tr><td>Marketing</td><td>What shipped, feeds and pages, what mentions an account on Mastodon or Bluesky</td><td>Drafts, then posts and replies, each after a yes, at the time you name</td></tr>
+        <tr><td>Operations</td><td>Customers' reports, a mailbox, a page that must stay up</td><td>Sorted items, replies by mail after a yes, a report of what was done, held back and skipped</td></tr>
+      </tbody>
+    </table>
+    <p class="dim">Tested with a local model on Nyx's own repository. The network and mail connectors are tested against stand-ins, not yet against the live services.</p>
+  </section>
+
+  <section aria-labelledby="engines">
+    <h2 id="engines">Engines</h2>
+    <ul>
+      <li><b>A local model</b> does the work that is spelled out: anything that answers chat completions on this computer, such as <a href="/hearth/">hearth</a>. No subscription, no token limit, and the data stays here.</li>
+      <li><b>A strong engine</b>, a frontier model you name and hold a key for, plans, designs and decides. It is asked only for that, within a monthly cap.</li>
+      <li><b>The chief</b>, a coding agent such as Claude Code, reviews and merges the pull requests at the code host. Nyx never merges, approves or releases.</li>
+    </ul>
+    <p>The rules are code, not prompts: a guard before every write, a yes bound to the exact content, guarded paths no agent may change, a hash-chained record of everything done, and one stop for all of it.</p>
+  </section>
+
+  <section aria-labelledby="use">
+    <h2 id="use">Use</h2>
+    <table>
+      <thead><tr><th scope="col">Command</th><th scope="col">Does</th></tr></thead>
+      <tbody>
+        <tr><td><code>nyx demo</code></td><td>A cycle, a yes, the record and a lesson on a made-up application. Needs no model.</td></tr>
+        <tr><td><code>nyx init &lt;account&gt;</code></td><td>Writes this computer's settings; engines are named in <code>~/.config/nyx/host.toml</code>.</td></tr>
+        <tr><td><code>nyx add &lt;checkout&gt;</code></td><td>Lists an application whose repository holds a <code>.nyx/</code> folder; a template is in <code>examples/template</code>.</td></tr>
+        <tr><td><code>nyx desktop</code></td><td>The workbench in a window of its own, with the loop behind it: ask for work, see what was made and the change, decide.</td></tr>
+        <tr><td><code>nyx</code></td><td>The same in the terminal: type what you want done, or <code>/</code> for the commands.</td></tr>
+        <tr><td><code>nyx run</code></td><td>The loop alone: each minute, the agents that are due.</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section aria-labelledby="needs">
+    <h2 id="needs">Requirements</h2>
+    <table>
+      <thead><tr><th scope="col">Needs</th><th scope="col">For</th></tr></thead>
+      <tbody>
+        <tr><td>Linux, Python 3.11 or later, git</td><td>Everything</td></tr>
+        <tr><td>A model on this computer</td><td>The agents' work</td></tr>
+        <tr><td>bubblewrap (<code>bwrap</code>)</td><td>Sealing connectors, coding agents and tests; without it they are skipped, and reported as skipped</td></tr>
+        <tr><td>GitHub's <code>gh</code>, signed in</td><td>Opening issues and pull requests</td></tr>
+        <tr><td>GTK's WebKit for Python, or a Chrome-family browser</td><td>The desktop window; else the page opens in the default browser</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section aria-labelledby="leave">
+    <h2 id="leave">Update and uninstall</h2>
+    <p>Run the install command again to update. To uninstall, delete <code>~/.local/share/nyx</code> and <code>~/.local/bin/nyx</code>; the settings are in <code>~/.config/nyx</code> and the record in <code>~/.local/state/nyx</code>.</p>
+    <p><a href="https://github.com/yumima/nyx">Source</a> · <a href="https://github.com/yumima/nyx/blob/main/docs/DESIGN.md">Design</a> · <a href="https://github.com/yumima/nyx/blob/main/docs/ROADMAP.md">Roadmap</a> · AGPL-3.0</p>
+  </section>
+</main>
+<script>
+// The copy button of a command bar: copies the command, says so for a moment.
+// Shown only here — without scripts the command is there to select, with no button that does nothing.
+(function () {
+  function copy(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    return new Promise(function (done, failed) { // (an older browser, or a page not served over https)
+      var box = document.createElement("textarea");
+      box.value = text;
+      box.setAttribute("readonly", "");
+      box.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+      document.body.appendChild(box);
+      box.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      document.body.removeChild(box);
+      if (ok) done(); else failed();
+    });
+  }
+  function select(code) { // what the user copies by hand when the browser refuses
+    var range = document.createRange();
+    range.selectNodeContents(code);
+    var sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+  var bars = document.querySelectorAll(".cmd");
+  for (var i = 0; i < bars.length; i++) (function (bar) {
+    var code = bar.querySelector("code"), button = bar.querySelector(".cmd-copy"), said = bar.querySelector(".cmd-said");
+    if (!code || !button) return;
+    var timer = 0;
+    function say(state, words) {
+      bar.setAttribute("data-state", state);
+      said.textContent = words;
+      clearTimeout(timer);
+      timer = setTimeout(function () { bar.removeAttribute("data-state"); said.textContent = ""; }, 2000);
+    }
+    button.hidden = false;
+    button.addEventListener("click", function () {
+      copy(code.textContent).then(
+        function () { say("copied", "Copied"); },
+        function () { select(code); say("failed", "Press Ctrl+C"); });
+    });
+  })(bars[i]);
+})();
+</script>
+</body>
+</html>
