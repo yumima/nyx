@@ -3,71 +3,120 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>nyx — AI software factory on your own computer</title>
-<meta name="description" content="AI software factory for a small software business, on your own Linux computer: agents for engineering, marketing and business operations. A local model does the spelled-out work, a frontier model plans and decides, and nothing takes effect without your yes. Free and open source.">
+<title>nyx — AI software factory for a small software business</title>
+<meta name="description" content="Nyx builds a software application and operates the business around it with AI agents, on the owner's Linux computer: engineering, marketing and business operations. A local model executes specified tasks, a frontier model plans and decides, a person approves every outside action. Open source.">
 <!-- ?v=: the stylesheet's own hash, put in at the build: a browser holding an earlier one fetches the new one. -->
 <link rel="stylesheet" href="style.css?v=@CSS@">
 </head>
 <body>
 <header class="top">
-  <nav class="projects" aria-label="Projects"><a href="/">yumima</a><a href="/hearth/">hearth</a><span aria-current="page">nyx</span></nav>
+  <!-- the projects' links are the landing page's own, put in at the build -->
+  <nav class="projects" aria-label="Projects">@PROJECTS@</nav>
   <span class="brand">nyx</span>
   <nav class="links" aria-label="This page">
+    <a href="#architecture">Architecture</a>
     <a href="#agents">Agents</a>
     <a href="#engines">Engines</a>
-    <a href="#use">Use</a>
     <a href="https://github.com/yumima/nyx">GitHub</a>
     <a class="cta" href="#install">Install</a>
   </nav>
 </header>
 <main>
-  <h1>AI software factory on your own computer</h1>
-  <p class="lead">Agents that run a software application and the business behind it: engineering, marketing and operations. A local model does the spelled-out work for nothing, a frontier model plans and decides, and nothing takes effect outside without your yes. Free and open source. Linux.</p>
+  <h1>AI software factory for a small software business</h1>
+  <p class="lead">Nyx builds a software application and operates the business around it with AI agents, on the owner's Linux computer. The agents do engineering, marketing and business operations. A local model executes specified tasks, a frontier model plans and decides, and a person approves every action that takes effect outside. Open source, AGPL-3.0.</p>
 
-  <p class="dim">In development. It looks after its own repository today; <a href="https://github.com/yumima/nyx/blob/main/docs/ROADMAP.md">the roadmap</a> says what is built, what is tested and what is not.</p>
+  <p class="dim">Status: in development. Nyx is built with Nyx; no other application yet. <a href="https://github.com/yumima/nyx/blob/main/docs/ROADMAP.md">Roadmap</a>: what is built, what is tested, what is missing.</p>
+
+  <p class="dim">Clones (total: <span id="clones">@CLONES@</span>, unique: <span id="clones-unique">@UNIQUE@</span>), Downloads (total: <span id="count" data-clones="@CLONES@" data-unique="@UNIQUE@" data-built="@DOWNLOADS@">@DOWNLOADS@</span>)</p>
+  <script>
+  (function () {
+    // Clones (GitHub's count, kept by the landing page's source, as of the build; the install command is a clone) and downloads of release files, apart. Counts only rise: the page's own, the last shown in the past day, GitHub's current.
+    var el = document.getElementById("count"), key = "nyx-downloads", shown = +el.dataset.built, clones = +el.dataset.clones, unique = +el.dataset.unique;
+    function render() {
+      el.textContent = shown.toLocaleString("en");
+      document.getElementById("clones").textContent = clones.toLocaleString("en");
+      document.getElementById("clones-unique").textContent = unique.toLocaleString("en");
+    }
+    function refresh() {
+      fetch("https://api.github.com/repos/yumima/nyx/releases?per_page=100")
+        .then(function (x) { if (!x.ok) throw x.status; return x.json(); })
+        .then(function (releases) {
+          var n = 0;
+          releases.forEach(function (rel) {
+            rel.assets.forEach(function (a) { if (/^nyx-/.test(a.name)) n += a.download_count; });
+          });
+          if (n <= shown) return;
+          shown = n;
+          try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), n: n })); } catch (e) {}
+          render();
+        }).catch(function () {});
+    }
+    try {
+      var m = JSON.parse(localStorage.getItem(key));
+      if (m && Date.now() - m.at < 864e5 && m.n > shown) shown = m.n;
+    } catch (e) {}
+    render();
+    refresh();
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) refresh(); });
+  })();
+  </script>
 
   <section aria-labelledby="install">
     <h2 id="install">Install</h2>
-    <p>Linux, with Python 3.11 or later and git:</p>
+    <p>Linux, Python 3.11 or later, git:</p>
     <div class="cmd"><code tabindex="0" data-prompt="$">curl -fsSL https://yumima.github.io/nyx/install.sh | sh</code><button type="button" class="cmd-copy" hidden aria-label="Copy the command" title="Copy"><svg class="i-copy" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25Z"/><path fill="currentColor" d="M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"/></svg><svg class="i-done" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 1.06-1.06L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z"/></svg><span class="cmd-said" aria-live="polite"></span></button></div>
-    <p class="dim">Per-user, single folder (<code>~/.local/share/nyx</code>) and one command (<code>~/.local/bin/nyx</code>), no administrator rights, no dependencies. <a href="install.sh">Install script</a>. Or by hand: <code>git clone https://github.com/yumima/nyx &amp;&amp; python3 nyx/nyx.py install</code>.</p>
+    <p class="dim">Per-user: one folder (<code>~/.local/share/nyx</code>), one command (<code>~/.local/bin/nyx</code>). No administrator rights, no dependencies. <a href="install.sh">Install script</a>. Manual: <code>git clone https://github.com/yumima/nyx &amp;&amp; python3 nyx/nyx.py install</code>.</p>
+  </section>
+
+  <section aria-labelledby="architecture">
+    <h2 id="architecture">Architecture</h2>
+    <a href="architecture.svg"><img class="figure" src="architecture.svg" width="1280" height="872" alt="Nyx architecture. The owner and each application's chief decide. Nyx, on the owner's computer, schedules the agents an application declares, for engineering, marketing and operations, through sense, decide, guard and act. Engines do the work. Proposals go to the code host and effects to outside networks. A merged change returns to the application's main branch."></a>
+    <ul>
+      <li>Each agent runs one pipeline: sense, decide, guard, act. Sense and decide have no write access. The guard is code and denies by default.</li>
+      <li>Proposals (issues, pull requests) go to the code host, where the chief reviews and merges. Nyx never merges, approves or releases.</li>
+      <li>Effects (a post, a reply, a letter) go through a sealed connector, after a person approves the exact content.</li>
+      <li>Every step is recorded in a hash-chained ledger. One stop halts everything.</li>
+      <li>An application is configured by a <code>.nyx/</code> directory in its own repository, read from the main branch only. No agent can change it.</li>
+    </ul>
   </section>
 
   <section aria-labelledby="agents">
     <h2 id="agents">Agents</h2>
-    <p>An application declares its own agents in a <code>.nyx/</code> folder of its repository: what each reads, what it makes and how far it may go. Nyx has no list of them.</p>
+    <p>Declared by the application: what each reads, what it produces, how far it may go. Nyx has no fixed set.</p>
     <table>
-      <thead><tr><th scope="col">Work</th><th scope="col">Reads</th><th scope="col">Makes</th></tr></thead>
+      <thead><tr><th scope="col">Work</th><th scope="col">Input</th><th scope="col">Output</th></tr></thead>
       <tbody>
-        <tr><td>Engineering</td><td>The code, the tests' results, issues, a task in your own words</td><td>Findings, issues, a plan as spelled-out tasks, pull requests with their tests run</td></tr>
-        <tr><td>Marketing</td><td>What shipped, feeds and pages, what mentions an account on Mastodon or Bluesky</td><td>Drafts, then posts and replies, each after a yes, at the time you name</td></tr>
-        <tr><td>Operations</td><td>Customers' reports, a mailbox, a page that must stay up</td><td>Sorted items, replies by mail after a yes, a report of what was done, held back and skipped</td></tr>
+        <tr><td>Engineering</td><td>Code, test results, issues, a task in the owner's words</td><td>Findings, issues, a plan as specified tasks, tested pull requests</td></tr>
+        <tr><td>Marketing</td><td>Releases, feeds, pages, mentions on Mastodon and Bluesky</td><td>Drafts; posts and replies, each approved, optionally scheduled</td></tr>
+        <tr><td>Operations</td><td>Customer reports, a mailbox, a monitored page</td><td>Sorted items, mail replies after approval, a report of work done, held and skipped</td></tr>
       </tbody>
     </table>
-    <p class="dim">Tested with a local model on Nyx's own repository. The network and mail connectors are tested against stand-ins, not yet against the live services.</p>
+    <p class="dim">Tested with a local model on Nyx's own repository. The Mastodon, Bluesky and mail connectors are tested against stand-in servers, not against the live services.</p>
   </section>
 
   <section aria-labelledby="engines">
     <h2 id="engines">Engines</h2>
-    <ul>
-      <li><b>A local model</b> does the work that is spelled out: anything that answers chat completions on this computer, such as <a href="/hearth/">hearth</a>. No subscription, no token limit, and the data stays here.</li>
-      <li><b>A strong engine</b>, a frontier model you name and hold a key for, plans, designs and decides. It is asked only for that, within a monthly cap.</li>
-      <li><b>The chief</b>, a coding agent such as Claude Code, reviews and merges the pull requests at the code host. Nyx never merges, approves or releases.</li>
-    </ul>
-    <p>The rules are code, not prompts: a guard before every write, a yes bound to the exact content, guarded paths no agent may change, a hash-chained record of everything done, and one stop for all of it.</p>
+    <table>
+      <thead><tr><th scope="col">Engine</th><th scope="col">Role</th><th scope="col">Example</th></tr></thead>
+      <tbody>
+        <tr><td>Local model</td><td>Executes specified tasks. No subscription, no token limit; data stays on the computer.</td><td><a href="/hearth/">hearth</a>, or any server that answers chat completions</td></tr>
+        <tr><td>Strong engine</td><td>Plans, designs, decides. Used last for any other work, within a monthly cap.</td><td>A frontier model, with the owner's key</td></tr>
+        <tr><td>Chief</td><td>Reviews, fixes and merges pull requests at the code host.</td><td>A coding agent such as Claude Code</td></tr>
+      </tbody>
+    </table>
   </section>
 
   <section aria-labelledby="use">
     <h2 id="use">Use</h2>
     <table>
-      <thead><tr><th scope="col">Command</th><th scope="col">Does</th></tr></thead>
+      <thead><tr><th scope="col">Command</th><th scope="col">Effect</th></tr></thead>
       <tbody>
-        <tr><td><code>nyx demo</code></td><td>A cycle, a yes, the record and a lesson on a made-up application. Needs no model.</td></tr>
-        <tr><td><code>nyx init &lt;account&gt;</code></td><td>Writes this computer's settings; engines are named in <code>~/.config/nyx/host.toml</code>.</td></tr>
-        <tr><td><code>nyx add &lt;checkout&gt;</code></td><td>Lists an application whose repository holds a <code>.nyx/</code> folder; a template is in <code>examples/template</code>.</td></tr>
-        <tr><td><code>nyx desktop</code></td><td>The workbench in a window of its own, with the loop behind it: ask for work, see what was made and the change, decide.</td></tr>
-        <tr><td><code>nyx</code></td><td>The same in the terminal: type what you want done, or <code>/</code> for the commands.</td></tr>
-        <tr><td><code>nyx run</code></td><td>The loop alone: each minute, the agents that are due.</td></tr>
+        <tr><td><code>nyx demo</code></td><td>One cycle, an approval, the ledger and a lesson, on a generated application. No model needed.</td></tr>
+        <tr><td><code>nyx init &lt;account&gt;</code></td><td>Writes the host settings. Engines are listed in <code>~/.config/nyx/host.toml</code>.</td></tr>
+        <tr><td><code>nyx add &lt;checkout&gt;</code></td><td>Registers an application that has a <code>.nyx/</code> directory. Template: <code>examples/template</code>.</td></tr>
+        <tr><td><code>nyx desktop</code></td><td>Workbench window with the scheduler running: assign a task, inspect the result and its diff, approve or reject.</td></tr>
+        <tr><td><code>nyx</code></td><td>Terminal session: type a task, or <code>/</code> for the command list.</td></tr>
+        <tr><td><code>nyx run</code></td><td>Scheduler only: each minute, the agents that are due.</td></tr>
       </tbody>
     </table>
   </section>
@@ -75,20 +124,20 @@
   <section aria-labelledby="needs">
     <h2 id="needs">Requirements</h2>
     <table>
-      <thead><tr><th scope="col">Needs</th><th scope="col">For</th></tr></thead>
+      <thead><tr><th scope="col">Component</th><th scope="col">Needed for</th></tr></thead>
       <tbody>
         <tr><td>Linux, Python 3.11 or later, git</td><td>Everything</td></tr>
-        <tr><td>A model on this computer</td><td>The agents' work</td></tr>
-        <tr><td>bubblewrap (<code>bwrap</code>)</td><td>Sealing connectors, coding agents and tests; without it they are skipped, and reported as skipped</td></tr>
-        <tr><td>GitHub's <code>gh</code>, signed in</td><td>Opening issues and pull requests</td></tr>
-        <tr><td>GTK's WebKit for Python, or a Chrome-family browser</td><td>The desktop window; else the page opens in the default browser</td></tr>
+        <tr><td>A local model server</td><td>The agents' work</td></tr>
+        <tr><td>bubblewrap (<code>bwrap</code>)</td><td>Sealing connectors, coding agents and tests. Without it they are skipped and reported as skipped.</td></tr>
+        <tr><td>GitHub CLI (<code>gh</code>), signed in</td><td>Opening issues and pull requests</td></tr>
+        <tr><td>WebKitGTK for Python, or a Chrome-family browser</td><td>The desktop window. Otherwise the page opens in the default browser.</td></tr>
       </tbody>
     </table>
   </section>
 
   <section aria-labelledby="leave">
     <h2 id="leave">Update and uninstall</h2>
-    <p>Run the install command again to update. To uninstall, delete <code>~/.local/share/nyx</code> and <code>~/.local/bin/nyx</code>; the settings are in <code>~/.config/nyx</code> and the record in <code>~/.local/state/nyx</code>.</p>
+    <p>Update: run the install command again. Uninstall: delete <code>~/.local/share/nyx</code> and <code>~/.local/bin/nyx</code>. Settings are in <code>~/.config/nyx</code>, the record in <code>~/.local/state/nyx</code>.</p>
     <p><a href="https://github.com/yumima/nyx">Source</a> · <a href="https://github.com/yumima/nyx/blob/main/docs/DESIGN.md">Design</a> · <a href="https://github.com/yumima/nyx/blob/main/docs/ROADMAP.md">Roadmap</a> · AGPL-3.0</p>
   </section>
 </main>

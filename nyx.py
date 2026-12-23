@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
-"""nyx: a control framework for agents that run an application and its business operations. See docs/DESIGN.md.
+"""nyx: a control framework for agents that build a software application and operate the business around it. See docs/DESIGN.md.
 
   nyx check [checkout]      is an application's .nyx usable? With no path: every application in ~/.config/nyx/apps
   nyx demo                  walk through a cycle, a yes, the ledger and a lesson on a made-up application; needs no model

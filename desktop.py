@@ -21,7 +21,7 @@ ICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect wid
 ENTRY = """[Desktop Entry]
 Type=Application
 Name=Nyx
-Comment=Agents that run an application and its business, on this computer
+Comment=Agents that build a software application and operate its business, on this computer
 Exec={python} {script} desktop
 Icon={icon}
 Terminal=false
