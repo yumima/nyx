@@ -10,7 +10,7 @@ Nyx runs on the owner's own computer, and application and business data stay the
 
 - The read and decide stages have no write access. Each returns a proposal as data.
 - The guard validates the proposal against state it reads itself, such as the changed paths from git. It denies by default.
-- The act stage executes an allowed proposal with the one key its connector names, or at the code host with this computer's sign-in or a key the owner keeps.
+- The act stage executes an allowed proposal with the one key its connector names, or at the code host with this computer's sign-in, a key the owner keeps, or a GitHub App's token for that one repository and one hour.
 - An action derived from untrusted input requires approval by a person before it leaves the host.
 - The owner works through a terminal session, plain commands or a local web page. All three call one service layer: queries, commands, and a task put to an agent in the owner's own words. Each command handles one item and passes the guard.
 
@@ -95,6 +95,7 @@ nyx demo                                       # a cycle, a yes, the ledger and 
 nyx init <account>                             # write this computer's settings
 nyx connect                                    # every engine, key, code host and watcher this computer names or could name, and what each still needs
 nyx connect engine claude-code                 # an installed coding agent, or a model with its key (claude, grok, gemini, openai): tried once, then listed
+nyx connect engine claude-code-strong          # the same program asked as a strong model, for the jobs that plan or decide: no key
 cp -r examples/template/.nyx ~/code/my-app/    # add the plug-in to an application, then edit app.toml
 nyx check ~/code/my-app                        # validate one application's plug-in
 nyx add ~/code/my-app                          # list it on this computer

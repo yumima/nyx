@@ -60,6 +60,27 @@ class Connect(Fixture):
         self.assertEqual((table["kind"], table["runs"], table["sealed"], table["network"], table["monthly_cap"]), ("coding", "outside", True, "open", 200))
         self.assertIn("~/bin/claude", table["reads"]); self.assertEqual(self.kept, {})                       # a room shows its program, and nothing else of the home folder but what is named
         self.assertNotIn("strong", table); self.assertEqual(given, "  example: it is given no job: engine 'claude-code' is a coding engine, and this job changes no files")
+    def test_an_installed_agent_is_connected_as_a_strong_model_with_no_key(self):
+        with unittest.mock.patch.object(connect.shutil, "which", lambda name: "/usr/bin/" + name):
+            (first, given), _ = self.engine("claude-code-strong", secret=None, ask=None)
+        table = self.home.host()["engines"]["claude-code-strong"]
+        self.assertEqual((table["kind"], table["strong"], table["command"], table["sealed"]), ("model", True, ["claude", "-p", "{task}"], True)); self.assertEqual(self.kept, {})
+        self.assertNotIn("acceptEdits", " ".join(table["command"])); self.assertIn("it is given no job: another engine listed before it takes them", given)   # it answers and changes nothing; spelled-out work stays with the others
+        with unittest.mock.patch.object(connect.shutil, "which", lambda name: None):
+            self.assertIn("NOT CONNECTED: its program is not installed", "\n".join(connect.state_of(self.home)))
+    def test_what_a_month_cost_is_said_where_it_can_be_told_and_never_as_nothing(self):
+        import service
+        self.host.write_text(self.first + connect.table("far", {**connect.KNOWN["grok"], "model": "m", "price": [2, 10]}) + connect.table("agent", {**connect.KNOWN["claude-code"]}) + connect.table("unpriced", {**connect.KNOWN["gemini"], "model": "m"}))
+        self.assertEqual(service.cost_lines(self.home), ["far: asked 0 of 200 times this month", "agent: asked 0 of 200 times this month", "unpriced: asked 0 of 200 times this month"])   # the local one is not counted
+        st = self.home.state()
+        for name, count in (("far", 3), ("agent", 2), ("unpriced", 1)):
+            for _ in range(count): st.start("example", f"asked {name}")
+        st.used("far", 1_000_000, 100_000); st.used("far", 500_000, 0); st.used("unpriced", 10, 1); st.db.close()
+        far, agent, unpriced = service.cost_lines(self.home)
+        self.assertEqual(far, "far: asked 3 of 200 times this month; 1,500,000 tokens in and 100,000 out for 2 of them, 4.00 at its price; what the other 1 cost is not known")
+        self.assertEqual(agent, "agent: asked 2 of 200 times this month; what that cost is not known: it is a program with its own sign-in, which tells Nyx no count")
+        self.assertEqual(unpriced, "unpriced: asked 1 of 200 times this month; what that cost is not known: its table names no price (10 tokens in and 1 out)")
+        self.assertIn(far, service.report_lines(self.home)); self.assertIn("month      " + far, connect.state_of(self.home))
     def test_a_listed_engine_is_tried_and_nothing_is_written(self):
         before = self.host.read_text()
         (first, *_), _ = self.engine("plain"); self.assertIn("nothing needed changing", first); self.assertEqual(self.host.read_text(), before)
@@ -81,7 +102,7 @@ class Connect(Fixture):
         with self.assertRaises(connect.Refused) as raised: self.engine("grok")
         self.assertIn("is not usable", str(raised.exception)); self.assertEqual(self.host.read_text(), HOST + "odd = 1\n")
         self.assertIn("is not usable", connect.state_of(self.home)[0])
-        self.host.write_text(HOST); self.assertIn("plain          model · local · NOT CONNECTED: its table names no address or no model", connect.state_of(self.home)[0])
+        self.host.write_text(HOST); self.assertIn("plain              model · local · NOT CONNECTED: its table names no address or no model", connect.state_of(self.home)[0])
 
     def test_the_models_a_key_may_ask_are_read_from_the_address_and_a_key_not_taken_is_said(self):
         asked = []
@@ -113,7 +134,7 @@ class Connect(Fixture):
         (self.app / ".nyx/app.toml").write_text(settings); self.commit("an account")
         lines = "\n".join(connect.state_of(self.home))
         self.assertIn("NOT CONNECTED: 1 key(s) not kept (post_key)", lines); self.assertIn("nyx connect app example", lines); self.assertIn("nyx connect watcher <https address>", lines)
-        self.assertIn("not listed: claude, grok, gemini, openai", lines); self.assertIn("plain          model · local · listed", lines)
+        self.assertIn("not listed: claude, grok, gemini, openai", lines); self.assertIn("plain              model · local · listed", lines)
         said, calls = [], []
         def check(where, table): calls.append(table["connector"]); return "the-account"
         with unittest.mock.patch.object(connectors, "check", check):
@@ -123,6 +144,13 @@ class Connect(Fixture):
         self.assertEqual(self.kept, {("example", "post_key"): "tok"}); self.assertNotIn("tok", "".join(said).replace("token", ""))
         self.assertIn("  output social: signs in as the-account", said); self.assertIn("  output outbox: on this computer", said); self.assertIn("  jobs: notes, post → plain", said)
         self.assertNotIn("NOT CONNECTED: 1 key", "\n".join(connect.state_of(self.home)))
+        (self.app / ".nyx/app.toml").write_text(settings.replace("[secrets]", '[secrets]\napp_key = "the private key of the App"').replace("[outputs.social]", '[code_host]\nconnector = "github"\nsecret = "app_key"\napp = 7\n[outputs.social]')); self.commit("an App")
+        asked = []
+        with unittest.mock.patch.object(connectors, "check", check), unittest.mock.patch.object(connect.codehost, "token_of", lambda home, config: ""):
+            said.clear(); connect.application(self.home, "example", said.append, secret=lambda question: asked.append(question) or "one line")
+        self.assertEqual(asked, []); self.assertNotIn(("example", "app_key"), self.kept)                       # a key of many lines is never taken from a prompt, which takes one
+        self.assertIn("  key app_key: not kept. It is the App's private key, kept from its file: nyx key set example app_key < the key's file", said)
+        (self.app / ".nyx/app.toml").write_text(settings); self.commit("no App")
         def down(where, table): raise connectors.NotReady("the key 'post_key' is not on this computer")
         with unittest.mock.patch.object(connectors, "check", down):
             said.clear(); self.assertEqual(connect.application(self.home, "example", said.append), 1); self.assertIn("  output social: not connected: the key 'post_key' is not on this computer", said)

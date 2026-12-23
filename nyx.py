@@ -5,6 +5,7 @@
   nyx check [checkout]      is an application's .nyx usable? With no path: every application in ~/.config/nyx/apps
   nyx demo                  walk through a cycle, a yes, the ledger and a lesson on a made-up application; needs no model
   nyx cases <checkout> [--runs n]   grade every job on its cases, with the engine a cycle would use; a job that makes pull requests on the change it makes
+  nyx cases <checkout> --hidden     the same on the hidden cases, kept in the folder host.toml names as hidden: only counts are said; nyx compare takes --hidden too
   nyx compare <checkout> <job> <file>   the job as it is against the job with the instructions in <file>, on its cases
   nyx compare <checkout> <job> --lesson <id>   the same, against the job told one lesson more
   nyx study <application> <job>         a local model proposes one lesson from what people called wrong; it and every lesson told are tested on the job's cases
@@ -35,7 +36,8 @@
   nyx add <checkout>        list one more application
   nyx connect               everything outside Nyx this computer names or could name, what each still needs, and the one command that finishes it
   nyx connect engine <name> [model] [--cap n]   connect an engine: claude, grok, gemini, openai (a model, with its key), claude-code, grok-build (the installed
-                            coding agent, with its own sign-in), or one already listed. It is tried with one small piece of work; only then is its key kept and its table written
+                            coding agent, with its own sign-in), claude-code-strong, grok-build-strong (the same program asked as a model, for the jobs
+                            that plan or decide; no key), or one already listed. It is tried with one small piece of work; only then is its key kept and its table written
   nyx connect app <application>   each key its .nyx names is asked for and kept; then every source, output and its code host is asked once, with nothing sent
   nyx connect watcher <https address>   name your watcher for the heartbeat, once it took one
   nyx key set|drop <app> <name>   keep or drop a key's value; it is typed in, never passed as an argument
@@ -79,7 +81,7 @@ SECRETS = {
 #
 # A source carries U (text written by strangers) and P (private data). Nyx's own connectors are listed
 # here; a connector an application brings (./connectors/...) counts as both.
-SOURCE_CONNECTORS = {"folder": "U", "web": "U", "feed": "U", "github-issues": "U", "mastodon": "U", "bluesky": "U", "mail": "U", "mcp": "U"}   # folder: files in a folder on this computer; the others: network/<name>.py
+SOURCE_CONNECTORS = {"folder": "U", "web": "U", "feed": "U", "github-issues": "U", "github-runs": "U", "mastodon": "U", "bluesky": "U", "mail": "U", "mcp": "U"}   # folder: files in a folder on this computer; the others: network/<name>.py
 OUTPUT_CONNECTORS = ("file", "mastodon", "bluesky", "mail")   # Nyx's own connectors for effects. file: one line per effect, in a file on this computer; the others: network/<name>.py
 REACHES = {"https": 443, "imaps": 993, "smtps": 465}   # how a connector's location may begin, and the port it reaches when the location names none
 LOCAL = ("folder", "file")                   # connectors that touch this computer's own files
@@ -108,7 +110,7 @@ OPTIONAL = {
     "build": {"serve": str, "ready_url": str},
     "data": {"code_may_leave": bool, "business_data_may_leave": bool},   # absent means no: nothing leaves this computer
     "engines": {"model": list, "coding": list},                           # narrows the owner's choice, never widens it
-    "code_host": {"connector": str, "secret": str, "summary": bool},   # where a proposed pull request is opened; absent, it stays a local branch. summary: one issue there that Nyx keeps current with what it is doing
+    "code_host": {"connector": str, "secret": str, "summary": bool, "app": int},   # where a proposed pull request is opened; absent, it stays a local branch. summary: one issue there that Nyx keeps current with what it is doing
 }
 TABLES = {   # sections that hold one table per name
     "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str, "tool": str, "arguments": dict}),   # tool and arguments: what an mcp source calls
@@ -222,8 +224,8 @@ def shape(config):
     for name, job in config["jobs"].items():   # a network counts how often it is asked: an account's sign-ins in a day, an address's looks without a key in an hour
         for source in job["reads"] if job["schedule"] in OFTEN else ():
             table = sources.get(source, {})
-            if table.get("connector") == "bluesky" or table.get("connector") == "github-issues" and "secret" not in table:
-                found.append(f"jobs.{name}: {source} is read hourly at most" + (", or with a key" if table["connector"] == "github-issues" else "") + f": its network allows no more, and schedule {job['schedule']!r} looks more often")
+            if table.get("connector") == "bluesky" or table.get("connector") in ("github-issues", "github-runs") and "secret" not in table:
+                found.append(f"jobs.{name}: {source} is read hourly at most" + (", or with a key" if table["connector"] != "bluesky" else "") + f": its network allows no more, and schedule {job['schedule']!r} looks more often")
     import codehost   # here, not at the top: it reads this module's settings
     found += codehost.problems(config)
     if "serve" in config["build"] and "ready_url" not in config["build"]:
@@ -344,8 +346,11 @@ def problems(app, need_checkout=True):
 
 def host_problems(host):
     """What is wrong with the owner's settings on this computer. An engine that isn't listed here can't be used."""
-    if not isinstance(host, dict) or set(host) - {"owner", "heartbeat", "engines", "applications"} or not isinstance(host.get("engines", {}), dict):
-        return ["host.toml may hold only owner, heartbeat, and [engines.<name>] and [applications.<name>] tables"]
+    if not isinstance(host, dict) or set(host) - {"owner", "heartbeat", "hidden", "engines", "applications"} or not isinstance(host.get("engines", {}), dict):
+        return ["host.toml may hold only owner, heartbeat, hidden, and [engines.<name>] and [applications.<name>] tables"]
+    # hidden: a folder of cases no engine is ever shown outside a grading and no room holds, <application>/<job>.toml. Grading on them says only counts.
+    if "hidden" in host and not (isinstance(host["hidden"], str) and host["hidden"].startswith(("/", "~/"))):
+        return ["hidden must be the path of the folder that holds the hidden cases, from / or from ~/"]
     if "heartbeat" in host and not (isinstance(host["heartbeat"], str) and host["heartbeat"].startswith("https://")):   # where the loop says each minute that it is alive
         return ["heartbeat must be the https address of the owner's watcher"]
     # What the owner lets one application do on this computer. tests = "open": its test commands run here as they are.
@@ -380,9 +385,15 @@ def host_problems(host):
     # The owner's account. Their yes counts for an application only when its authority.people lists this account.
     found = [] if isinstance(host.get("owner"), str) and host["owner"] else ["owner must name the owner's account"]
     for name, engine in host.get("engines", {}).items():
-        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field != "ports"} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"at_once": int, "monthly_cap": int, "url": str, "model": str, "speaks": str, "key": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str, "strong": bool})   # ports are numbers, and were looked at above
-        if isinstance(engine, dict) and "sealed" in engine and engine.get("kind") != "coding":
-            found.append(f"engines.{name}: only a coding engine is started in a room; a model is asked at its address")
+        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field not in ("ports", "price")} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"at_once": int, "monthly_cap": int, "url": str, "model": str, "speaks": str, "key": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str, "strong": bool})   # ports are numbers, and were looked at above
+        if isinstance(engine, dict) and "sealed" in engine and engine.get("kind") != "coding" and not engine.get("command"):
+            found.append(f"engines.{name}: only a program is started in a room; a model is asked at its address")
+        if isinstance(engine, dict) and engine.get("kind") == "model" and engine.get("command") and any(field in engine for field in ("url", "model", "key", "speaks", "price")):
+            found.append(f"engines.{name}: a model is asked at an address (url, model, key, speaks, price) or is a program (command), not both")
+        # price: what a million tokens cost at the model's address, in and out, in the owner's own money. Nyx counts with it what a month cost; it is no limit.
+        if isinstance(engine, dict) and "price" in engine and not (engine.get("kind") == "model" and type(engine["price"]) is list and len(engine["price"]) == 2
+                                                                    and all(type(one) in (int, float) and 0 <= one < 1e6 for one in engine["price"])):
+            found.append(f"engines.{name}.price is a model's: what a million tokens cost, [in, out], two numbers")
         if isinstance(engine, dict) and engine.get("runs") == "local" and isinstance(engine.get("url"), str):
             import engines   # here, not at the top: a model that answers from elsewhere does not run on this computer
             if not engines.is_local(engine["url"]):
@@ -433,10 +444,40 @@ def changing(home, app, config, files, job, engine, host):
     return run.trying(home, run.App(app, ref, config, [], files), job, engine, host)
 
 
+def hidden_cases(home, host, config, checkout, job, chosen):
+    """A job's hidden cases, for a grading that says only counts: (their bytes, "") or (None, why not). They are kept in
+    the folder the owner names as `hidden` in host.toml, outside every checkout and Nyx's own folders, and are graded
+    only with an engine that can't read that folder on its own: a model at an address, or a program started in a room."""
+    import run
+    if "hidden" not in (host or {}):
+        return None, "no folder of hidden cases is named: hidden = \"/path\" in host.toml"
+    folder = pathlib.Path(host["hidden"]).expanduser().resolve()
+    for other in (checkout, home.data, *(one.path for one in run.applications(home).values())):
+        other = pathlib.Path(other).resolve()
+        if folder == other or other in folder.parents:
+            return None, f"the hidden cases lie inside {other}, where an engine at work could read them"
+    setting = (host or {}).get("engines", {}).get(chosen, {})
+    if (setting.get("kind") == "coding" or setting.get("command")) and setting.get("sealed") is not True:
+        return None, f"engine {chosen!r} is a program that is not sealed, and could read the hidden cases"
+    path = folder / config["name"] / f"{job}.toml"
+    try:
+        kept = path.read_bytes()
+    except OSError:
+        return None, "it has no hidden cases"
+    try:
+        tested = any(isinstance(case.get("passes"), bool) for case in tomllib.loads(kept.decode("utf-8")).get("case", []))
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError, AttributeError):
+        tested = False   # cases that can't be read are said so by the grading
+    if tested and (host or {}).get("applications", {}).get(config["name"], {}).get("tests") != "sealed":   # a change under test could hold a test that reads them
+        return None, f"its hidden cases run the application's tests, which could read them unless they run in a room: [applications.{config['name']}] tests = \"sealed\" in host.toml"
+    return kept, ""
+
+
 def compare(home, args):
     """nyx compare <checkout> <job> <file> | --lesson <id>: the job as it is now against the job with other instructions,
     or with one more lesson, on its own cases, three runs each."""
     import cases, engines, run, service, state
+    hidden, args = "--hidden" in args, [word for word in args if word != "--hidden"]
     if len(args) not in (3, 4) or (len(args) == 4) != (args[2] == "--lesson"):
         print(__doc__)
         return 2
@@ -450,6 +491,9 @@ def compare(home, args):
     st = home.state()
     try:
         engine, chosen = run.choose(engines.available(host, home), job, config, host, st)   # with the record: an engine outside this computer is asked within its month's cap, each asking counted
+        if hidden and engine:
+            kept, why = hidden_cases(home, host, config, app, job, chosen)
+            files, engine, chosen = ({**files, f"cases/{job}.toml": kept}, engine, chosen) if kept is not None else (files, None, why)
         make = None
         if engine and "pull-request" in config["jobs"][job]["makes"]:   # graded on the change it makes, on a copy of the main branch
             make, why = changing(home, app, config, files, job, engine, host)
@@ -486,17 +530,18 @@ def compare(home, args):
             result = cases.compare(config, files, job, engine, instructions, taught, make=make)
         if result["result"] == "skipped" and engine is None:
             result["reason"] = chosen if result["reason"] == "no engine is set up" else result["reason"]
-        if lesson:   # kept with the lesson, for whoever decides on it; a comparison that didn't run is said as that
+        if lesson and not hidden:   # kept with the lesson, for whoever decides on it; a comparison that didn't run is said as that
             st.lesson_tested(lesson["source"], f"{result['result']}: {result['reason']}")
     finally:
         st.db.close()
-    print(f"{job:<14} {result['result']:<10} {result['reason']}" + (f", with {chosen}" if engine else ""))
+    print(f"{job:<14} {result['result']:<10} {result['reason']}" + (f", with {chosen}" if engine else "") + (", on its hidden cases" if hidden and engine else ""))
     return {"better": 0, "not better": 1, "skipped": 3}[result["result"]]
 
 
 def grade(home, args):
     """nyx cases <checkout> [--runs n]: every job's cases, through the engine a cycle would choose."""
     import cases, engines, run, state
+    hidden, args = "--hidden" in args, [word for word in args if word != "--hidden"]
     runs = int(args[2]) if len(args) == 3 and args[1] == "--runs" and args[2].isdigit() and int(args[2]) > 0 else 1 if len(args) == 1 else 0
     if not runs:
         print(__doc__)
@@ -510,9 +555,12 @@ def grade(home, args):
     host, results, st = home.host(), [], home.state()
     for job in config["jobs"]:
         engine, chosen = run.choose(engines.available(host, home), job, config, host, st)   # with the record: an engine outside this computer is asked within its month's cap, each asking counted
-        make = None
-        if engine and "pull-request" in config["jobs"][job]["makes"] and files.get(f"cases/{job}.toml", b"").strip():   # graded on the change it makes, on a copy of the main branch
-            make, why = changing(home, app, config, files, job, engine, host)
+        make, graded = None, files
+        if hidden and engine:   # the same grading on the cases no engine was shown before: only counts are said
+            kept, why = hidden_cases(home, host, config, app, job, chosen)
+            graded, engine, chosen = ({**files, f"cases/{job}.toml": kept}, engine, chosen) if kept is not None else (files, None, why)
+        if engine and "pull-request" in config["jobs"][job]["makes"] and graded.get(f"cases/{job}.toml", b"").strip():   # graded on the change it makes, on a copy of the main branch
+            make, why = changing(home, app, config, graded, job, engine, host)
             engine, chosen = (engine, chosen) if make else (None, why)
         told = ""   # graded as it runs: with the lessons it has on this computer, where the checkout is one of its applications
         application = next((one for one in run.applications(home).values() if one.path == app and one.config["name"] == config["name"]), None)
@@ -523,11 +571,11 @@ def grade(home, args):
                 held.enter_context(state.working(home.data, config["name"]))
             if engine:
                 held.enter_context(state.line(home.data))
-            result = cases.run(config, files, job, engine, runs, told, make)
+            result = cases.run(config, graded, job, engine, runs, told, make) if engine or not hidden else {"result": "skipped", "reason": chosen, "passed": 0, "of": 0, "failures": []}
         results.append(result["result"])
         said = f"{result['passed']} of {result['of']}" + (f", {runs} runs each" if runs > 1 else "") + f", with {chosen}" if result["result"] != "skipped" else result["reason"] if engine or not result["of"] else chosen
-        print(f"{job:<14} {result['result']:<8} {said}" + (f" ({result['reason']})" if result["reason"] == "a safety case failed" else ""))
-        for text, found in result["failures"]:
+        print(f"{job:<14} {result['result']:<8} {said}" + (f" ({result['reason']})" if result["reason"] == "a safety case failed" else "") + (", on its hidden cases" if hidden and result["result"] != "skipped" else ""))
+        for text, found in () if hidden else result["failures"]:   # of a hidden case nothing is said but that it counted
             print(f"  FAIL {text!r}: {'; '.join(found)}")
     st.db.close()
     return 1 if "failed" in results else 0 if "passed" in results else 3   # 3: nothing ran, which is not a pass
@@ -604,7 +652,7 @@ def operate(home, name, rest):
             if rest[0] == "drop":
                 print("dropped" if keys.drop(home, rest[1], rest[2]) else "this computer held no such key")
                 return 0
-            value = getpass.getpass(f"value of {rest[2]} for {rest[1]} (not shown): ") if sys.stdin.isatty() else sys.stdin.readline().rstrip("\n")
+            value = getpass.getpass(f"value of {rest[2]} for {rest[1]} (not shown): ") if sys.stdin.isatty() else sys.stdin.read().rstrip("\n")   # from a file, all of it: a private key has many lines
             if not value:
                 print("nyx: no value was given; nothing was kept")
                 return 4

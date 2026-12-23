@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Tests run by Nyx, a job that reads what another made, and a coding engine whose change becomes a proposed pull request."""
-import os, pathlib, subprocess, sys, unittest, unittest.mock
+import os, pathlib, shutil, subprocess, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import nyx, run, service, state
 import test_path
@@ -98,6 +98,37 @@ class Flow(Fixture):
         self.assertTrue(any("proof" in problem for problem in bad("""on_commit = ["sh -c '! grep -rqs BROKEN tests'"]""", "on_commit = []")))
         self.assertTrue(any("inside the repository" in problem for problem in bad("proof = true", 'proof = true\nrefused = ["/tests/**"]')))
         self.assertTrue(any("proof" in problem for problem in nyx.load({**nyx.read_folder(self.app), "app.toml": (self.app / ".nyx/app.toml").read_text().replace('makes = ["pull-request"]\nproof', 'makes = ["pull-request", "item"]\nproof').encode()})[1]))
+    def test_hidden_cases_are_graded_to_counts_only_and_never_where_an_engine_could_read_them(self):
+        import contextlib, engines, io, tomllib
+        kept = self.root / "kept"; (kept / "example").mkdir(parents=True)
+        (kept / "example" / "fix.toml").write_text('[[case]]\ninput = "a secret case nobody was shown"\nmakes = 1\nchanges = ["fixed.txt"]\n\n[[case]]\ninput = "another secret case"\nmakes = 0\n')
+        (kept / "example" / "finder.toml").write_text('[[case]]\ninput = "the secret run\\nresult: failed"\nmakes = 2\n')
+        def grade(host, coding=coder, command=nyx.grade, more=("--hidden",)):
+            (self.home.config / "host.toml").write_text(host); out = io.StringIO()
+            with unittest.mock.patch.object(engines, "available", lambda host, home=None: {"plain": analyst, "coder": coding}), contextlib.redirect_stdout(out): code = command(self.home, [str(self.app), *more])
+            return code, out.getvalue()
+        sealed = HOST.replace('command = ["true"]', 'command = ["true"]\nsealed = true')
+        code, said = grade(f'hidden = "{kept}"\n' + sealed)
+        self.assertEqual(code, 1); self.assertIn("fix            failed   1 of 2, with coder, on its hidden cases", said); self.assertIn("finder         passed   1 of 1, with plain, on its hidden cases", said)
+        self.assertNotIn("secret", said); self.assertNotIn("FAIL", said)                                       # only counts: nothing of a hidden case is said
+        self.assertIn("notes          skipped  it has no hidden cases", said)
+        self.assertIn("is a program that is not sealed, and could read the hidden cases", grade(f'hidden = "{kept}"\n' + HOST)[1])
+        self.assertIn("no folder of hidden cases is named", grade(sealed)[1]); self.assertEqual(grade(sealed)[0], 3)   # skipped is skipped
+        inside = self.app / "kept"; inside.mkdir(); self.assertIn(f"the hidden cases lie inside {self.app.resolve()}", grade(f'hidden = "{inside}"\n' + sealed)[1])
+        self.assertIn("lie inside", grade(f'hidden = "{self.home.data / "kept"}"\n' + sealed)[1])
+        code, said = grade(f'hidden = "{kept}"\n' + sealed, command=nyx.compare, more=("finder", str(self.app / ".nyx/jobs/finder.md"), "--hidden")); self.assertNotIn("secret", said); self.assertIn("finder", said)
+        self.assertIn("hidden must be the path", nyx.host_problems(tomllib.loads('hidden = "kept"\n' + sealed))[0])
+        (kept / "example" / "fix.toml").write_text('[[case]]\ninput = "a secret case"\nmakes = 1\npasses = true\n')   # cases that run the tests: only where those run in a room
+        self.assertIn("its hidden cases run the application's tests, which could read them unless they run in a room", grade(f'hidden = "{kept}"\n' + sealed)[1])
+        self.assertNotIn("unless they run in a room", grade(f'hidden = "{kept}"\n' + sealed.replace('tests = "open"', 'tests = "sealed"'))[1])
+        self.addCleanup(engines.seal.keep_out, [])
+        link = self.root / "link"; link.symlink_to(kept)
+        (self.home.config / "host.toml").write_text(f'hidden = "{link}"\n' + sealed); self.home.host()
+        self.assertEqual(sorted(engines.seal.KEPT_OUT), sorted({str(link), str(kept.resolve())}))               # named to the seal by whatever reads the settings: the link, and where it leads
+        if shutil.which("bwrap"):   # and gone from a real room, though the room is let read the folder above them
+            with engines.seal.room(["cat", str(kept / "example" / "finder.toml"), str(link / "example" / "finder.toml")], self.app, reads=[str(self.root)]) as words:
+                done = subprocess.run(words, capture_output=True, text=True)
+            self.assertNotEqual(done.returncode, 0); self.assertNotIn("secret", done.stdout)
     def test_a_job_that_makes_pull_requests_is_graded_on_the_change_it_makes_and_nothing_is_proposed(self):
         import contextlib, engines, io
         first = subprocess.run(["git", "-C", str(self.app), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()

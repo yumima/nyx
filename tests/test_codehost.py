@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The code host: Nyx pushes its own branch and opens one pull request, only where a review is required, and never merges."""
-import http.server, json, pathlib, subprocess, sys, threading, unittest
+import http.server, json, pathlib, shutil, subprocess, sys, threading, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import codehost, nyx, run, service
 import test_flow
@@ -56,6 +56,36 @@ class CodeHost(Fixture):
         self.flow(coder); (item,) = service.inbox(self.home)
         return item
 
+    @unittest.skipUnless(shutil.which("openssl"), "openssl is not installed")
+    def test_an_app_makes_a_token_for_the_one_repository_and_its_private_key_goes_nowhere(self):
+        import base64, tempfile
+        pem = subprocess.run(["openssl", "genrsa", "2048"], capture_output=True, text=True, check=True).stdout
+        head, body, mark = codehost.signed(4242, pem).split(".")
+        unpacked = lambda part: base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))
+        self.assertEqual((json.loads(unpacked(head)), json.loads(unpacked(body))["iss"]), ({"alg": "RS256", "typ": "JWT"}, "4242"))
+        with tempfile.TemporaryDirectory() as tmp:   # the statement was really signed with that key
+            (pathlib.Path(tmp) / "key").write_text(pem); (pathlib.Path(tmp) / "mark").write_bytes(unpacked(mark))
+            subprocess.run(["openssl", "rsa", "-in", "key", "-pubout", "-out", "pub"], cwd=tmp, capture_output=True, check=True)
+            self.assertEqual(subprocess.run(["openssl", "dgst", "-sha256", "-verify", "pub", "-signature", "mark"], cwd=tmp, input=f"{head}.{body}".encode(), capture_output=True).returncode, 0)
+        self.assertEqual(codehost.signed(4242, "not a key"), "")
+        asked, answers = [], [(200, {"id": 77}), (201, {"token": "made-for-an-hour"})]
+        def ask(table, token, method, path, body=None): asked.append((token, method, path, body)); return answers.pop(0) if answers else (404, None)
+        config = {"name": "example", "repo": "owner/example", "code_host": {"connector": "github", "secret": "host_token", "app": 4242}}
+        self.token = pem; codehost.MINTED.clear(); self.addCleanup(codehost.MINTED.clear)
+        with unittest.mock.patch.object(codehost, "ask", ask):
+            self.assertEqual(codehost.token_of(self.home, config), "made-for-an-hour"); self.assertEqual(codehost.token_of(self.home, config), "made-for-an-hour")
+            self.assertEqual([(method, path) for _, method, path, _ in asked], [("GET", "/repos/owner/example/installation"), ("POST", "/app/installations/77/access_tokens")])   # made once, used again
+            self.assertEqual(asked[1][3], {"repositories": ["example"], "permissions": {"contents": "write", "pull_requests": "write", "issues": "write", "metadata": "read"}})
+            self.assertNotIn(pem[:60], json.dumps(asked)); self.assertEqual(asked[0][0].count("."), 2)        # the code host is shown the signed statement, never the key
+            codehost.MINTED.clear(); self.assertEqual(codehost.token_of(self.home, config), "")                 # a code host that makes none: nothing to sign in with, and nothing is opened
+            self.assertIn("the App is not installed on owner/example", codehost.UNMADE[("owner/example", 4242)])
+        self.assertEqual(codehost.signed(4242, "k" * 200_000), "")                                              # no key is that long: refused before a pipe could fill and wait
+        self.settings('connector = "github"\nsecret = "host_token"', 'connector = "github"\nsecret = "host_token"\napp = 4242'); self.token = "not a key"
+        item = self.proposal(); self.assertIn("the App's token could not be made: the key kept for it is no private key openssl can sign with", item["reason"]); self.assertEqual(self.there(), [])
+        self.token = ""; run.cycle(self.home, {"plain": analyst, "coder": coder}); self.assertIn("is not kept on this computer", service.item(self.home, item["id"])["reason"])
+        problems = lambda table: " ".join(codehost.problems({"repo": "owner/example", "secrets": {"host_token": "x"}, "code_host": {"connector": "github", **table}}))
+        self.assertEqual(problems({"secret": "host_token", "app": 4242}), "")
+        for wrong in ({"app": 4242}, {"secret": "host_token", "app": "4242"}, {"secret": "host_token", "app": 0}): self.assertIn("code_host.app is the number of a GitHub App", problems(wrong))
     def test_an_allowed_proposal_is_pushed_and_opened_once_for_the_authority(self):
         item = self.proposal()
         self.assertEqual(item["status"], "held"); self.assertIn("open for the authority at https://code.example/owner/example/pull/1", item["reason"])

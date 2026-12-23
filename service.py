@@ -340,6 +340,41 @@ def topology(home, port=None):
                          "jobs": uses.get(name, [])} for name, setting in host.get("engines", {}).items()]}
 
 
+def costs(home):
+    """What each engine outside this computer was asked this month, and what that cost where it can be told: for each,
+    {"name", "asked", "cap", "metered", "tokens_in", "tokens_out", "cost", "why"}. `metered` is for how many of the
+    askings its address said what it counted; `cost` is those at the owner's price, or None, with `why`, when no part
+    of it can be told. An asking that was not metered is never counted as costing nothing."""
+    host, found = home.host() or {}, []
+    st = home.state()
+    try:
+        for name, setting in host.get("engines", {}).items():
+            if setting["runs"] == "local":
+                continue
+            asked, (metered, tokens_in, tokens_out) = st.asked_since(name, run.month()), st.used_since(name, run.month())
+            price = setting.get("price")
+            why = ("" if price and metered else "it is a program with its own sign-in, which tells Nyx no count" if setting.get("command") else
+                   "its address gave no count" if price and asked else "its table names no price" if asked else "")
+            found.append({"name": name, "asked": asked, "cap": setting.get("monthly_cap", 0), "metered": metered, "tokens_in": tokens_in, "tokens_out": tokens_out,
+                          "cost": (tokens_in * price[0] + tokens_out * price[1]) / 1e6 if price and metered else None, "why": why})
+    finally:
+        st.db.close()
+    return found
+
+
+def cost_lines(home):
+    """The same, in lines."""
+    lines = []
+    for one in costs(home):
+        said = f"{one['name']}: asked {one['asked']} of {one['cap']} times this month"
+        if one["asked"]:
+            counted = f"{one['tokens_in']:,} tokens in and {one['tokens_out']:,} out" + ("" if one["metered"] >= one["asked"] else f" for {one['metered']} of them")
+            said += (f"; {counted}, {one['cost']:.2f} at its price" + ("" if one["metered"] >= one["asked"] else f"; what the other {one['asked'] - one['metered']} cost is not known") if one["cost"] is not None
+                     else f"; what that cost is not known: {one['why']}" + (f" ({counted})" if one["metered"] else ""))
+        lines.append(said)
+    return lines
+
+
 def engines_set(home):
     """The engines this computer names, and whether each can be started."""
     host = home.host() or {}
@@ -890,7 +925,8 @@ def report_lines(home, days=7):
                                                                                   if one["brought"] else "what it brought is not known") for one in told["sent"]]
     lines += ["What was sent in that time, and what it brought:", *posted] if posted else []
     judged = [f"{app} · {said(counts, job)}" for (app, job), counts in sorted(records(home).items()) if any(counts[name] for name in ("right", "wrong", "refused", "unjudged"))]
-    return lines + (["What became of each job's work, over all its time:", *judged] if judged else [])
+    asked = cost_lines(home)
+    return lines + (["What became of each job's work, over all its time:", *judged] if judged else []) + (["The engines outside this computer:", *asked] if asked else [])
 
 
 def stop(home, who):

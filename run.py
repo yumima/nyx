@@ -67,7 +67,10 @@ class Home:
             host = tomllib.loads((self.config / "host.toml").read_text(encoding="utf-8"))
         except (OSError, tomllib.TOMLDecodeError):
             return None
-        return None if nyx.host_problems(host) else host
+        if nyx.host_problems(host):
+            return None
+        seal.keep_out([host["hidden"]] if "hidden" in host else [])   # the hidden cases: there in no room this program starts
+        return host
 
 
 @dataclasses.dataclass(frozen=True)
@@ -362,13 +365,16 @@ def counted(st, app, name, engine, cap):
     """An engine that runs outside this computer, with every asking counted in Nyx's own record and none made past the
     owner's cap for the month. For a model each request is an asking, a job's or one of a coding task's. What it costs
     in money Nyx can't know, and doesn't take from the engine's word."""
+    def used(tokens_in, tokens_out):   # what the address counted for one answer, kept for what the month cost
+        with state.keeping(st) as record:
+            record.used(name, tokens_in, tokens_out)
     def within(call):
         def asked(*args, **more):
             with state.keeping(st) as record:   # asked in the middle of long work, when the one lock is let go
                 if record.asked_since(name, month()) >= cap:
                     raise connectors.NotReady(f"engine {name!r}: asked {cap} of {cap} times this month")
                 record.start(app, f"asked {name}")
-            return call(*args, **more)
+            return call(*args, **more, **({"used": used} if getattr(call, "meters", False) else {}))
         return asked
     if hasattr(engine, "once"):   # a busy model is asked once more, and that request is counted like the first
         return engines_module.asking(engines_module.patient(within(engine.once)), getattr(engine, "room", engines_module.ROOM))

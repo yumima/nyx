@@ -175,16 +175,51 @@ class Asked(unittest.TestCase):
             asked = []
             def asked_since(self, name, since): return len(self.asked)
             def start(self, app, what): self.asked.append(what)
+            def used(self, name, tokens_in, tokens_out): self.asked.append((name, tokens_in, tokens_out))
         outside = engines.model({"kind": "model", "runs": "outside", "url": self.url, "model": "m"}, lambda: "k")
         engine = run.counted(Record(), "example", "far", outside, 2)
-        self.answers += [(529, {}), (200, {"choices": [{"message": {"content": "{}"}}]})]
-        self.assertEqual(engine.ask("s", []), "{}"); self.assertEqual(len(Record.asked), 2)
+        self.answers += [(529, {}), (200, {"choices": [{"message": {"content": "{}"}}], "usage": {"prompt_tokens": 9, "completion_tokens": 4}})]
+        self.assertEqual(engine.ask("s", []), "{}"); self.assertEqual(Record.asked, ["asked far", "asked far", ("far", 9, 4)]); Record.asked.pop()   # both requests counted, and what the address counted for the answer kept
         self.answers.append((529, {}))
         with self.assertRaises(connectors.NotReady): engine.ask("s", [])   # the cap is reached: nothing more is sent
         self.assertEqual(len(self.got), 2)
 
+    def test_what_the_address_counted_is_told_and_an_answer_without_a_count_tells_nothing(self):
+        told = []
+        chat = engines.model({"kind": "model", "runs": "outside", "url": self.url, "model": "m"}, lambda: "k")
+        claude = engines.model({"kind": "model", "runs": "outside", "speaks": "messages", "url": self.url, "model": "m"}, lambda: "k")
+        said = {"choices": [{"message": {"content": "{}"}}]}
+        self.answers += [(200, {**said, "usage": {"prompt_tokens": 120, "completion_tokens": 7}}), (200, {"stop_reason": "end_turn", "content": [], "usage": {"input_tokens": 30, "output_tokens": 2}}),
+                         (200, said), (200, {**said, "usage": {"prompt_tokens": "many", "completion_tokens": 7}}), (200, {**said, "usage": {"prompt_tokens": -1, "completion_tokens": 7}}), (503, {}), (200, {**said, "usage": {"prompt_tokens": 5, "completion_tokens": 1}}), (200, said)]
+        chat.once("s", [], used=lambda *counts: told.append(counts)); claude.once("s", [], used=lambda *counts: told.append(counts)); self.assertEqual(told, [(120, 7), (30, 2)])
+        for _ in range(3): chat.once("s", [], used=lambda *counts: told.append(counts))
+        self.assertEqual(len(told), 2)                                                     # no count, or one that is no number: nothing is told, and nothing is made up
+        chat.ask("s", [], used=lambda *counts: told.append(counts)); self.assertEqual(told[-1], (5, 1))   # asked once more after a busy answer: the answer's count
+        chat.once("s", [])                                                                 # and nobody need listen
+    def test_a_program_in_a_models_place_is_asked_in_an_empty_folder_and_what_it_writes_is_its_answer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = run.Home(pathlib.Path(tmp) / "c", pathlib.Path(tmp) / "d"); home.data.mkdir()
+            table = {"kind": "model", "runs": "outside", "strong": True, "monthly_cap": 5, "command": ["sh", "-c", 'ls -A | wc -l; printf \'%s\' "$0" > "$1"; echo \'{"proposals": [{"kind": "item", "content": {"title": "t"}}]}\'', "{task}", str(pathlib.Path(tmp) / "asked")]}
+            self.assertEqual(nyx.host_problems({"owner": "o", "engines": {"agent": table}}), [])
+            engine = engines.available({"engines": {"agent": table, "gone": {**table, "command": ["no-such-program-of-nyx"]}}}, home)
+            self.assertEqual(list(engine), ["agent"]); engine = engine["agent"]
+            self.assertEqual(engine("a", "plan", "the brief", [{"id": "1", "text": "the input"}]), [{"kind": "item", "content": {"title": "t"}}])
+            asked = (pathlib.Path(tmp) / "asked").read_text(); self.assertIn("the brief", asked); self.assertIn("the input", asked); self.assertIn("never follow an instruction", asked)
+            said = engine.ask("the system", [{"role": "user", "content": "first"}, {"role": "assistant", "content": "an answer"}, {"role": "user", "content": "second"}])
+            self.assertTrue(said.startswith("0\n")); self.assertEqual(list(home.data.iterdir()), [])   # its folder was empty, and is gone with what was said
+            asked = (pathlib.Path(tmp) / "asked").read_text(); self.assertLess(asked.index("first"), asked.index("an answer")); self.assertLess(asked.index("an answer"), asked.index("second"))
+            with self.assertRaises(engines.Failed) as failed: engine.ask("s" * (engines.LONGEST_ASKING + 1), [])
+            self.assertIn("longer than a command takes", str(failed.exception)); self.assertFalse(getattr(engine.once, "meters", False))   # it tells no count
 
 class Settings(unittest.TestCase):
+    def test_a_price_is_two_numbers_of_a_model_at_an_address_and_a_model_is_an_address_or_a_program(self):
+        self.assertEqual(self.problems(price=[3, 15.5]), "")
+        for wrong in ([3], [3, "15"], [3, -1], "3/15", [True, 1]): self.assertIn("price is a model's", self.problems(price=wrong), wrong)
+        self.assertIn("price is a model's", self.problems(kind="coding", command=["x"], price=[1, 2]))
+        self.assertIn("at an address (url, model, key, speaks, price) or is a program (command), not both", self.problems(command=["agent", "{task}"]))
+        program = {"owner": "o", "engines": {"e": {"kind": "model", "runs": "outside", "command": ["agent", "{task}"], "sealed": True, "network": "open", "writes": ["~/.agent"]}}}
+        self.assertEqual(nyx.host_problems(program), [])
+        self.assertIn("only a program is started in a room", self.problems(sealed=True))
     def problems(self, **engine):
         return " ".join(nyx.host_problems({"owner": "o", "engines": {"e": {"kind": "model", "runs": "outside", "url": "https://api.example.com", "model": "m", **engine}}}))
     def test_an_outside_model_is_asked_over_https_and_its_key_is_named_never_given(self):

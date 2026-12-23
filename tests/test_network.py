@@ -93,6 +93,33 @@ class Network(unittest.TestCase):
         self.assertEqual(self.ask("mastodon", {"do": "act", "location": self.root + "/@me", "id": "a", "content": {"text": " "}}), {"done": False, "why": "an effect sent through this connector has a text"}); self.assertEqual(len(posted), 1)
         del self.answers[("POST", "/api/v1/statuses")]
         self.ask("mastodon", {"do": "act", "location": self.root + "/@me", "id": "a", "content": {"text": "x"}}, fails=True)   # a refusal by the network is no "done"
+    def test_of_an_applications_ci_only_the_newest_run_of_each_workflow_and_branch_is_news_and_only_when_it_failed(self):
+        run = lambda id, workflow, branch, conclusion: {"id": id, "workflow_id": workflow, "name": f"w{workflow}", "run_number": id, "head_branch": branch, "head_sha": "abcdef1234", "event": "push", "conclusion": conclusion,
+                                                         "html_url": f"https://example.com/runs/{id}", "updated_at": "t", "jobs_url": f"{self.root}/repos/o/n/actions/runs/{id}/jobs"}
+        self.answers[("GET", "/repos/o/n/actions/runs")] = {"workflow_runs": [run(9, 1, "main", "failure"), run(8, 1, "main", "success"), run(7, 2, "main", "success"), run(6, 2, "main", "failure"), run(5, 1, "other", "cancelled")]}
+        self.answers[("GET", "/repos/o/n/actions/runs/9/jobs")] = {"jobs": [{"name": "android", "conclusion": "failure", "steps": [{"name": "build", "conclusion": "success"}, {"name": "unit tests", "conclusion": "failure"}]},
+                                                                            {"name": "ios", "conclusion": "success", "steps": []}]}
+        first, second = self.ask("github-runs", {"do": "read", "location": self.root + "/repos/o/n/actions"})["items"]
+        self.assertEqual(first["id"], "9@failure"); self.assertEqual(first["text"], "CI: workflow w1, run 9 on main at abcdef1, by push: failure\nhttps://example.com/runs/9\n\njob android: failure, at the step(s): unit tests")
+        self.assertIn("its jobs could not be read", second["text"])   # the second workflow's newest run succeeded: an older failure of it is no news; what can't be read is said so
+        self.answers[("GET", "/repos/o/n/actions/runs/5/jobs")] = {"jobs": [{"name": "lint", "conclusion": "cancelled", "steps": []}]}
+        self.assertEqual([one["id"] for one in self.ask("github-runs", {"do": "read", "location": self.root + "/repos/o/n/actions"})["items"]], ["9@failure", "5@cancelled"])   # its jobs can be read now: a new item, with them
+        self.assertEqual(second["id"], "5@cancelled@jobs-unread")
+        fork = {**run(10, 1, "main", "success"), "head_repository": {"full_name": "stranger/n"}}; own = {**run(9, 1, "main", "failure"), "head_repository": {"full_name": "o/n"}}
+        self.answers[("GET", "/repos/o/n/actions/runs")] = {"workflow_runs": [fork, own, {**run(4, 1, "main", "failure"), "head_repository": {"full_name": "other/n"}}]}
+        mine, theirs = self.ask("github-runs", {"do": "read", "location": self.root + "/repos/o/n/actions"})["items"]   # a fork's passing run on a branch of the same name hides nothing, and a fork's failure is said as the fork's
+        self.assertEqual(mine["id"], "9@failure"); self.assertIn("on main at", mine["text"]); self.assertIn("run 4 on main of other/n at", theirs["text"])
+        self.answers[("GET", "/repos/o/n/actions/runs")] = {"workflow_runs": [run(9, 1, "main", "failure"), run(5, 1, "other", "failure")]}   # runs with more jobs than one answer holds
+        self.answers[("GET", "/repos/o/n/actions/runs/9/jobs")] = {"total_count": 300, "jobs": [{"name": "android", "conclusion": "failure", "steps": []}]}
+        self.answers[("GET", "/repos/o/n/actions/runs/5/jobs")] = {"total_count": 300, "jobs": [{"name": "lint", "conclusion": "success", "steps": []}]}
+        some, none = self.ask("github-runs", {"do": "read", "location": self.root + "/repos/o/n/actions"})["items"]
+        self.assertTrue(some["text"].endswith("job android: failure\n299 more job(s) of it were not read")); self.assertEqual(none["id"], "5@failure@jobs-unread")   # what was not read is never said as "none failed"
+        self.ask("github-runs", {"do": "read", "location": self.root + "/repos/o/n/actions/workflows/tests.yml?branch=release/1"}, fails=True)   # another address, which this stand-in doesn't answer
+        self.assertIn("/repos/o/n/actions/workflows/tests.yml/runs?status=completed&per_page=30&branch=release%2F1", self.asked[-1][1])
+        self.assertEqual(self.asked[0][3].get("Authorization"), "Bearer the-key")
+        self.assertIn("doesn't act", self.ask("github-runs", {"do": "act", "location": self.root + "/repos/o/n/actions", "id": "a", "content": {}}, fails=True))
+        problems = lambda schedule, secret="": " ".join(nyx.shape(__import__("tomllib").loads((pathlib.Path(__file__).resolve().parents[1] / "examples/template/.nyx/app.toml").read_text().replace('connector = "github-issues"', 'connector = "github-runs"' + secret).replace('schedule = "hourly"', f'schedule = "{schedule}"'))))
+        self.assertIn("is read hourly at most, or with a key", problems("every_5_minutes")); self.assertEqual(problems("hourly"), "")
     def test_an_account_says_who_its_key_signs_in_as_and_sends_nothing(self):
         self.answers[("GET", "/api/v1/accounts/verify_credentials")] = {"id": "1", "acct": "me"}
         self.assertEqual(self.ask("mastodon", {"do": "check", "location": self.root + "/@me"}), {"as": "me"})

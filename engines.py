@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import urllib.parse
 import sys
+import tempfile
 import time
 import seal
 import urllib.error
@@ -94,7 +95,7 @@ def model(setting, key=None):
     url = setting["url"].rstrip("/")
     url = url if url.endswith(("/chat/completions", "/messages")) else url + SPEAKS[speaks]
 
-    def once(system, turns):
+    def once(system, turns, used=None):
         value = key() if key else None
         if key and not value:
             raise Failed("this computer doesn't hold the engine's key")
@@ -118,6 +119,11 @@ def model(setting, key=None):
             raise Failed(f"the model answered {error.code}" + (": the input may be longer than it has room for; set room in its [engines] table" if error.code in (400, 413, 502) else
                                                               ": its key was not taken" if error.code in (401, 403) else
                                                               ": it points to another address, and Nyx asks only the one the owner wrote" if 300 <= error.code < 400 else "")) from None
+        if used:   # what the address itself counted for this answer: its meter, not the model's words
+            counts = answer.get("usage") if isinstance(answer, dict) else None
+            taken = [counts.get(name) for name in (("input_tokens", "output_tokens") if speaks == "messages" else ("prompt_tokens", "completion_tokens"))] if isinstance(counts, dict) else []
+            if len(taken) == 2 and all(type(count) is int and count >= 0 for count in taken):
+                used(*taken)
         try:
             if speaks == "messages":
                 if answer.get("stop_reason") in ("refusal", "max_tokens"):   # nothing of such an answer is used
@@ -127,19 +133,43 @@ def model(setting, key=None):
         except (KeyError, IndexError, TypeError, AttributeError):
             raise Failed("the model's answer was not in the form its request has") from None
 
+    once.meters = True   # it tells `used` how many tokens the address counted, where the address says
     engine = asking(once if local else patient(once), setting.get("room", ROOM))
     engine.once = once   # one request and no more: what is counted where each request counts
     return engine
 
 
+LONGEST_ANSWER = 15 * 60   # seconds a program has for one answer
+LONGEST_ASKING = 120_000   # bytes of one asking handed to a program: one word of a command, which the system cuts off a little above that
+
+
+def spoken(setting, where=None):
+    """A model that is a program on this computer, such as a coding agent asked a question: its `command` is started
+    with the whole asking in the place of {task}, in an empty folder, sealed where its table says so, and what it
+    writes is its answer. It is given no file of any application: what a job reads reaches it as the asking's text."""
+    program = coding(setting, LONGEST_ANSWER)
+    def once(system, turns):
+        task = system + "".join(f"\n\n--- {'you were asked' if turn.get('role') == 'user' else 'you answered'} ---\n{turn.get('content', '')}" for turn in turns)
+        if len(task.encode()) > LONGEST_ASKING:
+            raise Failed("the asking is longer than a command takes; set a smaller room in its [engines] table")
+        with tempfile.TemporaryDirectory(dir=where, prefix="answer.") as top:
+            folder = pathlib.Path(top) / "asked"
+            folder.mkdir()
+            return program.say(task, folder)
+    engine = asking(once, min(setting.get("room", ROOM), LONGEST_ASKING // 8))   # a conversation is held to a few times the room, and must stay one word
+    engine.once = once
+    return engine
+
+
 def patient(once):
     """An asking that asks a busy model once more, after a wait. The second request is one like the first: whoever counts requests counts `once`."""
-    def ask(system, turns):
+    def ask(system, turns, **more):
         try:
-            return once(system, turns)
+            return once(system, turns, **more)
         except Busy:
             time.sleep(WAIT)
-            return once(system, turns)
+            return once(system, turns, **more)
+    ask.meters = getattr(once, "meters", False)
     return ask
 
 
@@ -173,6 +203,9 @@ def coding(setting, longest=None):
         most = min(setting.get("room", LONGEST_TASK), LONGEST_TASK)   # one word of a command can't be longer than the system allows
         if len(task) > most:   # it reads the files itself: what is cut it can still find in its folder
             task = task[:most] + "\n(cut here: the rest was too long to pass on; read the files for it)"
+        return say(task, folder)
+    def say(task, folder):
+        """Start the program with these words as its task, in this folder; what it wrote."""
         log = str(folder) + ".log"
         if setting.get("sealed"):   # in a room a folder is where it really is: a link on the way to it is not there
             folder = pathlib.Path(folder).resolve()
@@ -211,6 +244,7 @@ def coding(setting, longest=None):
             said = (err.strip() or out.strip()).splitlines()
             raise Failed(f"the coding engine ended with {done.returncode}" + (f": {said[-1][:300]}" if said else ""))
         return out
+    engine.say = say
     return engine
 
 
@@ -244,8 +278,12 @@ def available(host, home=None):
     """name -> function, for every engine in host.toml that can be started. One that can't is left out, and its jobs are
     skipped: a model with a key is one of them where Nyx's own folders are not given."""
     found = {}
+    seal.keep_out([host["hidden"]] if isinstance((host or {}).get("hidden"), str) else [])   # the hidden cases: there in no room
     for name, setting in (host or {}).get("engines", {}).items():
-        if setting["kind"] == "model" and "url" in setting and "model" in setting:
+        if setting["kind"] == "model" and setting.get("command"):   # a program in a model's place
+            if shutil.which(setting["command"][0]):
+                found[name] = spoken(setting, home.data if home is not None else None)
+        elif setting["kind"] == "model" and "url" in setting and "model" in setting:
             if "key" not in setting:
                 found[name] = model(setting)
             elif home is not None:   # its key is read when it is asked: kept for the owner under `engines`, where no application's keys are
