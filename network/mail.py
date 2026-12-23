@@ -7,6 +7,7 @@ weeks is one item, and its text names who wrote it and the letter it is, for a r
 As an output: location smtps://<server>. Letters are sent from the account, which is an address. An effect is
 {"to": ..., "subject": ..., "text": ..., "reply_to": "<the letter's Message-ID>"}; reply_to may be left out.
 A letter that was sent can't be asked after or taken back: find answers that it can't be told, and undo that it isn't done.
+`check` signs in to the server of the location, says which account that is, and reads or sends nothing.
 """
 import datetime
 import email
@@ -133,5 +134,20 @@ def undo(request):
     return {"done": False}   # and a letter that went out stays out
 
 
+def check(request, mailbox=Mailbox, post=Post):
+    sends = urllib.parse.urlsplit(request["location"]).scheme == "smtps"
+    host, port, _, account, password = place(request["location"], 465 if sends else 993)
+    if sends:
+        with post(host, port) as server:
+            server.login(account, password)
+    else:
+        box = mailbox(host, port)
+        try:
+            box.login(account, password)
+        finally:
+            box.logout()
+    return {"as": account}
+
+
 if __name__ == "__main__":
-    common.serve(read=read, act=act, find=find, undo=undo)
+    common.serve(read=read, act=act, find=find, undo=undo, check=check)

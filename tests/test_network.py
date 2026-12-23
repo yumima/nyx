@@ -93,6 +93,24 @@ class Network(unittest.TestCase):
         self.assertEqual(self.ask("mastodon", {"do": "act", "location": self.root + "/@me", "id": "a", "content": {"text": " "}}), {"done": False, "why": "an effect sent through this connector has a text"}); self.assertEqual(len(posted), 1)
         del self.answers[("POST", "/api/v1/statuses")]
         self.ask("mastodon", {"do": "act", "location": self.root + "/@me", "id": "a", "content": {"text": "x"}}, fails=True)   # a refusal by the network is no "done"
+    def test_an_account_says_who_its_key_signs_in_as_and_sends_nothing(self):
+        self.answers[("GET", "/api/v1/accounts/verify_credentials")] = {"id": "1", "acct": "me"}
+        self.assertEqual(self.ask("mastodon", {"do": "check", "location": self.root + "/@me"}), {"as": "me"})
+        self.answers[("POST", "/xrpc/com.atproto.server.createSession")] = {"did": "did:plc:1", "handle": "me.example.com", "accessJwt": "j"}
+        self.assertEqual(self.ask("bluesky", {"do": "check", "location": self.root + "/@me.example.com"}), {"as": "me.example.com"})
+        self.assertEqual([(method, path) for method, path, *_ in self.asked], [("GET", "/api/v1/accounts/verify_credentials"), ("POST", "/xrpc/com.atproto.server.createSession")])   # the sign-in, and no more
+        del self.answers[("GET", "/api/v1/accounts/verify_credentials")]
+        self.ask("mastodon", {"do": "check", "location": self.root + "/@me"}, fails=True)   # a key the network refuses is no answer
+        where = type("Where", (), {"home": None, "app": "example", "files": {}})()
+        asks = lambda answer: unittest.mock.patch.object(connectors, "call", lambda *args: answer if not isinstance(answer, Exception) else (_ for _ in ()).throw(answer))
+        with asks({"as": " me \n"}): self.assertEqual(connectors.check(where, {"connector": "mastodon", "location": "https://social.example/@me"}), "me")
+        for answer in ({"as": 7}, {}, ValueError("no answer")):
+            with asks(answer), self.assertRaises(connectors.NotReady):   # a key the network refused is not connected, never "not tried"
+                connectors.check(where, {"connector": "mastodon", "location": "https://social.example/@me"})
+            with asks(answer): self.assertIsNone(connectors.check(where, {"connector": "./connectors/own.py", "location": "https://social.example/@me"}))   # an application's own may not know the request
+        self.assertIsNone(connectors.check(where, {"connector": "file", "location": "out.jsonl"}))
+        with unittest.mock.patch.object(connectors, "call", lambda *args: (_ for _ in ()).throw(connectors.NotReady("the key is not on this computer"))), self.assertRaises(connectors.NotReady):
+            connectors.check(where, {"connector": "mastodon", "location": "https://social.example/@me"})
     def test_a_mastodon_accounts_figures_are_one_item_a_day_and_each_effects_figures_are_numbers(self):
         post = lambda id, **counts: {"id": id, "url": f"https://social.example/@me/{id}", "content": "<p>Version 2 is out</p>", "created_at": "2030-01-02T10:00:00.000Z", **counts}
         self.answers[("GET", "/api/v1/accounts/verify_credentials")] = {"id": "5", "followers_count": 120, "following_count": 4, "statuses_count": 31}
@@ -199,6 +217,20 @@ class Mail(unittest.TestCase):
             with self.assertRaises(self.mail.common.Unfit): self.mail.act({"location": "smtps://smtp.example.com", "id": "a", "content": {**content, "to": to}}, Post)
         self.assertEqual(len(sent), 3)   # nothing more was sent
         self.assertEqual((self.mail.find({}), self.mail.undo({})), ({}, {"done": False}))   # a letter is not asked after, and stays out
+    def test_a_mailbox_says_who_signs_in_at_either_server_and_reads_or_sends_nothing(self):
+        did = []
+        class Box:
+            def __init__(self, host, port): did.append(("imap", host, port))
+            def login(self, account, password): did.append(("login", account, password))
+            def logout(self): did.append("logout")
+        class Post:
+            def __init__(self, host, port): did.append(("smtp", host, port))
+            def __enter__(self): return self
+            def __exit__(self, *args): pass
+            def login(self, account, password): did.append(("login", account, password))
+        self.assertEqual(self.mail.check({"location": "imaps://imap.example.com/Support"}, Box, Post), {"as": "support@example.com"})
+        self.assertEqual(self.mail.check({"location": "smtps://smtp.example.com"}, Box, Post), {"as": "support@example.com"})
+        self.assertEqual(did, [("imap", "imap.example.com", 993), ("login", "support@example.com", "the-password"), "logout", ("smtp", "smtp.example.com", 465), ("login", "support@example.com", "the-password")])
 
 
 class Mcp(unittest.TestCase):

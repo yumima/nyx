@@ -126,6 +126,11 @@ class Flow(Fixture):
         (self.home.config / "host.toml").write_text(HOST.replace('tests = "open"\n', ""))
         code, said = grade("passes = true"); self.assertEqual(code, 3); self.assertIn("skipped", said); self.assertIn("the owner hasn't let them run", said)   # skipped is skipped
         self.assertEqual(grade("makes = 1")[0], 0)                                                               # a case that runs no test needs no leave for them
+        (self.home.config / "host.toml").write_text(HOST.replace('runs = "local"\ncommand', 'runs = "outside"\nmonthly_cap = 2\ncommand'))
+        def asked(): st = self.home.state(); count = st.asked_since("coder", 0); st.db.close(); return count
+        self.assertEqual(grade("makes = 1")[0], 0); self.assertEqual(asked(), 1)                                 # an engine outside this computer is graded too, each task counted against its month
+        self.assertEqual(grade("makes = 1")[0], 0); code, said = grade("makes = 1")
+        self.assertEqual((code, asked()), (3, 2)); self.assertIn("2 of 2 spent this month", said)                # and at its cap it is not asked: skipped, and said so
         self.assertEqual(self.branches(), []); self.assertEqual(self.state_items(), [])
         self.assertEqual(len(subprocess.run(["git", "-C", str(self.app), "worktree", "list"], capture_output=True, text=True).stdout.splitlines()), 1)   # every copy is gone
         self.assertFalse(list((self.home.data / "work").rglob("*.log")))

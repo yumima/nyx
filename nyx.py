@@ -33,6 +33,11 @@
   nyx install               make nyx a command of this account, in ~/.local/bin; the first time, run it as: python3 nyx.py install
   nyx init <account>        write this computer's settings
   nyx add <checkout>        list one more application
+  nyx connect               everything outside Nyx this computer names or could name, what each still needs, and the one command that finishes it
+  nyx connect engine <name> [model] [--cap n]   connect an engine: claude, grok, gemini, openai (a model, with its key), claude-code, grok-build (the installed
+                            coding agent, with its own sign-in), or one already listed. It is tried with one small piece of work; only then is its key kept and its table written
+  nyx connect app <application>   each key its .nyx names is asked for and kept; then every source, output and its code host is asked once, with nothing sent
+  nyx connect watcher <https address>   name your watcher for the heartbeat, once it took one
   nyx key set|drop <app> <name>   keep or drop a key's value; it is typed in, never passed as an argument
   nyx key set|drop engines <name> the same for an engine's key, the one its [engines] table names as key
   nyx backup <file>         copy the record away; nyx recover <file> [ledger head] brings it back onto an empty computer
@@ -56,7 +61,10 @@ import tomllib
 
 from limits import ALONE_AFTER, ALONE_A_DAY, ALONE_CONNECTORS, EFFECTS_A_DAY, LIMITS, MODES, NEVER, OWN_LIMITS, TASKS_AT_ONCE   # what Nyx fixes for every application, kept where no agent may change it
 
-APPS = pathlib.Path("~/.config/nyx/apps").expanduser()   # one checkout per line, on this computer only
+def apps_file():
+    """Where this computer lists its applications, one checkout per line: with the owner's settings, wherever those are kept."""
+    import os
+    return pathlib.Path(os.environ.get("NYX_CONFIG", "~/.config/nyx")).expanduser() / "apps"
 INSTRUCTIONS = 6000   # bytes of instructions one job may have
 HOST = pathlib.Path("~/.config/nyx/host.toml").expanduser()   # the owner's own settings: which engines this computer has
 
@@ -149,7 +157,7 @@ def fields_problems(where, values, required, optional):
 
 def app_paths(apps=None):
     """The applications this computer manages."""
-    apps = apps or APPS
+    apps = apps or apps_file()
     lines = apps.read_text(encoding="utf-8").splitlines() if apps.is_file() else []
     return [pathlib.Path(line.strip()).expanduser() for line in lines if line.strip() and not line.startswith("#")]
 
@@ -401,7 +409,7 @@ def host_problems(host):
 def check(args):
     apps = [pathlib.Path(args[0]).expanduser().resolve()] if args else app_paths()
     if not apps:
-        print(f"No applications listed in {APPS}. Copy examples/template/.nyx into your repository to start.")
+        print(f"No applications listed in {apps_file()}. Copy examples/template/.nyx into your repository to start.")
         return 1
     failed = False
     for app in apps:
@@ -438,15 +446,15 @@ def compare(home, args):
         print(f"{app.name}: NOT USABLE: {wrong[0]}" if config is None else f"nyx: {config['name']} has no job {job!r}")
         return 1
     host = home.host()
-    engine, chosen = run.choose(engines.available(host, home), job, config, host)
-    make = None
-    if engine and "pull-request" in config["jobs"][job]["makes"]:   # graded on the change it makes, on a copy of the main branch
-        make, why = changing(home, app, config, files, job, engine, host)
-        engine, chosen = (engine, chosen) if make else (None, why)
-    application = next((one for one in run.applications(home).values() if one.path == app and getattr(one, "config", None) and one.config["name"] == config["name"]), None)
-    instructions, taught, lesson = None, ("", ""), None
     st = home.state()
     try:
+        engine, chosen = run.choose(engines.available(host, home), job, config, host, st)   # with the record: an engine outside this computer is asked within its month's cap, each asking counted
+        make = None
+        if engine and "pull-request" in config["jobs"][job]["makes"]:   # graded on the change it makes, on a copy of the main branch
+            make, why = changing(home, app, config, files, job, engine, host)
+            engine, chosen = (engine, chosen) if make else (None, why)
+        application = next((one for one in run.applications(home).values() if one.path == app and getattr(one, "config", None) and one.config["name"] == config["name"]), None)
+        instructions, taught, lesson = None, ("", ""), None
         now = run.lessons(st, application, job) if application and job in application.config["jobs"] else []   # a job the main branch doesn't have yet has no lessons
         local = (host or {}).get("engines", {}).get(chosen, {}).get("runs") == "local"   # a lesson goes to no engine outside this computer, in a comparison as in a run
         if len(args) == 4:
@@ -498,9 +506,9 @@ def grade(home, args):
     if config is None:
         print(f"{app.name}: NOT USABLE: {wrong[0]}")
         return 1
-    host, results = home.host(), []
+    host, results, st = home.host(), [], home.state()
     for job in config["jobs"]:
-        engine, chosen = run.choose(engines.available(host, home), job, config, host)
+        engine, chosen = run.choose(engines.available(host, home), job, config, host, st)   # with the record: an engine outside this computer is asked within its month's cap, each asking counted
         make = None
         if engine and "pull-request" in config["jobs"][job]["makes"] and files.get(f"cases/{job}.toml", b"").strip():   # graded on the change it makes, on a copy of the main branch
             make, why = changing(home, app, config, files, job, engine, host)
@@ -508,9 +516,7 @@ def grade(home, args):
         told = ""   # graded as it runs: with the lessons it has on this computer, where the checkout is one of its applications
         application = next((one for one in run.applications(home).values() if one.path == app and one.config["name"] == config["name"]), None)
         if application and engine and job in application.config["jobs"]:
-            st = home.state()
             told = run.told(st, application, job, host, chosen)
-            st.db.close()
         with contextlib.ExitStack() as held:   # like a cycle: no other works on this application meanwhile, and the engine is waited for in its line
             if make:
                 held.enter_context(state.working(home.data, config["name"]))
@@ -522,6 +528,7 @@ def grade(home, args):
         print(f"{job:<14} {result['result']:<8} {said}" + (f" ({result['reason']})" if result["reason"] == "a safety case failed" else ""))
         for text, found in result["failures"]:
             print(f"  FAIL {text!r}: {'; '.join(found)}")
+    st.db.close()
     return 1 if "failed" in results else 0 if "passed" in results else 3   # 3: nothing ran, which is not a pass
 
 
@@ -537,7 +544,7 @@ def operate(home, name, rest):
         for line in wrong:
             print(f"nyx: {line}")
         if not wrong:
-            print(f"Next: name an engine in {home.config / 'host.toml'}, then nyx add <checkout>.\n"
+            print(f"Next: nyx connect, which lists the engines to connect, then nyx add <checkout>.\n"
                   f"To keep Nyx running: systemctl --user enable --now {home.config / 'nyx.service'}")
         return 1 if wrong else 0
     if name == "add" and len(rest) == 1:
@@ -548,7 +555,7 @@ def operate(home, name, rest):
             print("NOT USABLE; nothing was added")
             return 1
         missing = [key for key in config.get("secrets", {}) if key not in keys.held(home, config["name"])]
-        print(f"added {config['name']}" + "".join(f"\n  it names a key this computer doesn't hold: nyx key set {config['name']} {key}" for key in missing))
+        print(f"added {config['name']}" + (f"\n  it names {len(missing)} key(s) this computer doesn't hold ({', '.join(missing)}): nyx connect app {config['name']}" if missing else ""))
         return 0
     if name == "backup" and len(rest) == 1:
         print(f"copied to {rest[0]}; keys are not in it\nledger head, to keep somewhere else: {ops.backup(home, rest[0])}")
@@ -561,6 +568,36 @@ def operate(home, name, rest):
         said, ok = ops.update(pathlib.Path(__file__).resolve().parent)
         print(said)
         return 0 if ok else 1
+    if name == "connect":
+        import connect
+        asks = sys.stdin.isatty()
+        cap = None
+        if "--cap" in rest[:-1] and rest[rest.index("--cap") + 1].isdigit():
+            at = rest.index("--cap")
+            cap, rest = int(rest[at + 1]), rest[:at] + rest[at + 2:]
+        try:
+            if not rest:
+                print("\n".join(connect.state_of(home)))
+                return 0
+            if rest[0] == "engine" and len(rest) in (2, 3):
+                print("\n".join(connect.engine(home, rest[1], rest[2] if len(rest) == 3 else None, cap, ask=input if asks else None, secret=getpass.getpass if asks else None)))
+                return 0
+            if rest[0] == "app" and len(rest) == 2:
+                print(f"{rest[1]}:")
+                missing = connect.application(home, rest[1], secret=getpass.getpass if asks else None)
+                print(f"{missing} of them not connected" if missing else "all that was tried is connected")
+                return 3 if missing else 0
+            if rest[0] == "watcher" and len(rest) == 2:
+                print(connect.watcher(home, rest[1]))
+                return 0
+        except connect.Refused as error:
+            print(f"not connected: {error}\nNothing was changed.")
+            return 4
+        except (KeyboardInterrupt, EOFError):
+            print("\nleft as it was; nothing was changed")
+            return 4
+        print(__doc__)
+        return 2
     if name == "key" and len(rest) == 3 and rest[0] in ("set", "drop"):
         try:
             if rest[0] == "drop":
@@ -707,7 +744,7 @@ def command(home, name, rest, run, service):
             print("kept: a cycle is working on this application, and your asking is taken up next")
             return CODES["held"]
         return 0
-    if name in ("demo", "init", "add", "backup", "recover", "update", "key"):
+    if name in ("demo", "init", "add", "backup", "recover", "update", "key", "connect"):
         return operate(home, name, rest)
     if name == "report" and (not rest or len(rest) == 1 and rest[0].isdigit() and int(rest[0]) > 0):
         print("\n".join(service.report_lines(home, int(rest[0]) if rest else 7)))

@@ -160,7 +160,7 @@ def plain(keeps=(), environment=None):
             if name in keeps or not (KEYLIKE.search(name) or SIGNED.search(value))}
 
 
-def coding(setting):
+def coding(setting, longest=None):
     """An engine from one [engines.<name>] table of kind coding: a program that changes the files of one folder.
     `command` is its words; {folder} and {task} are filled in. It is given a copy of the main branch and nothing else of Nyx's:
     what it changed is read with git afterwards, never taken from what it says. What it says goes, as it says it, into
@@ -185,18 +185,18 @@ def coding(setting):
                     raise Failed(f"the coding engine is to be sealed, and {error}") from None
             return asked(words, folder, log)
     def asked(words, folder, log):
-        err = ""
+        err, most = "", longest or LONGEST_CODING   # a trial is given less
         with open(log, "a", encoding="utf-8") as told:   # added to: a task asked for twice keeps what was said both times
             start = told.tell()
             done = subprocess.Popen(words, cwd=folder, env=plain(setting.get("keeps", ())),
                                     stdout=told, stderr=subprocess.PIPE, text=True, errors="replace", stdin=subprocess.DEVNULL, start_new_session=True)
         try:   # in a group of its own, so that when its time is up everything it started ends with it
-            err = done.communicate(timeout=LONGEST_CODING)[1]
+            err = done.communicate(timeout=most)[1]
         except subprocess.TimeoutExpired:
             ended(done)
             with contextlib.suppress(OSError), open(log, "a", encoding="utf-8") as told:   # its own trail says how it ended
-                told.write(f"\n--- stopped by Nyx after its time, {LONGEST_CODING // 60} minutes ---\n")
-            raise Failed(f"the coding engine was stopped after its time, {LONGEST_CODING // 60} minutes") from None
+                told.write(f"\n--- stopped by Nyx after its time, {most // 60} minutes ---\n")
+            raise Failed(f"the coding engine was stopped after its time, {most // 60} minutes") from None
         finally:
             ended(done)
         with open(log, encoding="utf-8", errors="replace") as told:

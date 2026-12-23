@@ -1,0 +1,361 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Connecting what is outside Nyx, one command each: an engine, an application's keys and code host, the owner's
+watcher. See docs/DESIGN.md, section 15.
+
+Each is tried for real before anything is written. What fails changes nothing: no key is kept and no line of
+host.toml is written. Nothing here loosens a rule: an engine that is connected is still asked only for the jobs the
+guard allows it, and an application's grants in host.toml stay the owner's to write.
+"""
+import contextlib
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import tomllib
+import urllib.error
+import urllib.parse
+import urllib.request
+
+import codehost
+import connectors
+import engines
+import guard
+import keys
+import nyx
+import run
+import state
+
+# The engines the owner can connect by name. A model is asked at its maker's address with a key; a coding agent is the
+# maker's own program on this computer, with its own sign-in, started in a room that reaches the network.
+# A model is called strong: it is asked for the jobs that plan, design or decide, and for the others only where no
+# other engine can take them. A coding agent takes the jobs that change files, wherever the code may leave.
+KNOWN = {
+    "claude": {"kind": "model", "runs": "outside", "monthly_cap": 200, "speaks": "messages", "url": "https://api.anthropic.com", "model": "claude-opus-5-6", "key": "claude", "strong": True},
+    "grok": {"kind": "model", "runs": "outside", "monthly_cap": 200, "url": "https://api.x.ai", "key": "grok", "strong": True},
+    "gemini": {"kind": "model", "runs": "outside", "monthly_cap": 200, "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "key": "gemini", "strong": True},
+    "openai": {"kind": "model", "runs": "outside", "monthly_cap": 200, "url": "https://api.openai.com", "key": "openai", "strong": True},
+    "claude-code": {"kind": "coding", "runs": "outside", "monthly_cap": 200, "command": ["claude", "-p", "{task}", "--permission-mode", "acceptEdits"],
+                    "sealed": True, "network": "open", "reads": ["~/.local/share/claude"], "writes": ["~/.claude", "~/.claude.json"]},
+    "grok-build": {"kind": "coding", "runs": "outside", "monthly_cap": 200, "command": ["grok", "-p", "{task}", "--permission-mode", "acceptEdits"],
+                   "sealed": True, "network": "open", "writes": ["~/.grok"]},
+}
+# Where each one's key is made, or how its program signs in: said when it is asked for.
+HOW = {"claude": "an API key from console.anthropic.com, Settings, API keys", "grok": "an API key from console.x.ai", "gemini": "an API key from aistudio.google.com/apikey",
+       "openai": "an API key from platform.openai.com/api-keys", "claude-code": "install Claude Code and sign in once: run `claude`", "grok-build": "install Grok Build and sign in once: run `grok`"}
+ORDER = ("kind", "runs", "monthly_cap", "at_once", "speaks", "url", "model", "key", "strong", "command", "room", "sealed", "network", "ports", "reads", "writes", "keeps")
+TRIAL = 300      # seconds a coding agent has for the trial task
+SHOWN = 30       # models listed to choose from, at most
+TASK = "Create a file named ok.txt in this folder that holds the one word ok. Change nothing else."
+
+
+class Refused(Exception):
+    """Something could not be connected; nothing was changed. Its words say why, and what to do."""
+
+
+def settings(home):
+    """host.toml as it is written and as it reads. Refused when it is missing or not usable: nothing is added to such a file."""
+    path = home.config / "host.toml"
+    try:
+        text = path.read_text(encoding="utf-8")
+        host = tomllib.loads(text)
+    except OSError:
+        raise Refused(f"{path} is not there: nyx init <your account> writes it") from None
+    except tomllib.TOMLDecodeError as error:
+        raise Refused(f"{path} can't be read: {error}") from None
+    wrong = nyx.host_problems(host)
+    if wrong:
+        raise Refused(f"{path} is not usable: {wrong[0]}")
+    return path, text, host
+
+
+def written(path, text):
+    """Write host.toml anew, whole or not at all, and only when it is usable as it would then read."""
+    try:
+        wrong = nyx.host_problems(tomllib.loads(text))
+    except tomllib.TOMLDecodeError as error:
+        wrong = [str(error)]
+    if wrong:
+        raise Refused(f"host.toml would not be usable with it: {wrong[0]}")
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, prefix=".host.", delete=False) as made:
+        made.write(text)
+    os.chmod(made.name, 0o600)
+    os.replace(made.name, path)
+
+
+def table(name, setting):
+    """One [engines.<name>] table as it is written in host.toml."""
+    lines = [f"{field} = {json.dumps(setting[field])}" for field in ORDER if field in setting]   # a string, a number, yes or no, or a list of them reads the same in both
+    return f"\n[engines.{name}]\n" + "\n".join(lines) + "\n"
+
+
+def models_at(setting, value, open=None):
+    """The models a key may ask at a model's address, by the address's own list; Refused when the key is not taken, [] when the address keeps no list."""
+    url = setting["url"].rstrip("/")
+    for ending in ("/chat/completions", "/messages"):
+        url = url[:-len(ending)] if url.endswith(ending) else url
+    url = (url if url != setting["url"].rstrip("/") else url + "/v1") + "/models"
+    headers = {"x-api-key": value, "anthropic-version": "2023-06-01"} if setting.get("speaks") == "messages" else {"Authorization": f"Bearer {value}"}
+    try:
+        with (open or engines.DIRECT.open)(urllib.request.Request(url, headers=headers), timeout=30) as answer:
+            found = json.load(answer).get("data")
+    except urllib.error.HTTPError as error:
+        error.close()
+        if error.code in (401, 403):
+            raise Refused("the key was not taken at that address") from None
+        return []
+    except (OSError, ValueError, AttributeError):
+        return []
+    return sorted({one["id"] for one in found if isinstance(one, dict) and isinstance(one.get("id"), str) and one["id"]}) if isinstance(found, list) else []
+
+
+def tried(home, setting, value=None):
+    """Ask an engine for one small piece of work, as a job would be done with it; "" when it did it, else why not."""
+    try:
+        if setting["kind"] == "model":
+            answer = engines.model(setting, (lambda: value) if "key" in setting else None).once('Answer with one JSON object and nothing else: {"ok": true}', [{"role": "user", "content": "{}"}])
+            return "" if engines.parsed(answer) is not None else "it answered, but not with the JSON object it was asked for"
+        home.data.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=home.data, prefix="trial.") as top:   # under Nyx's own folder: a room has no /tmp but its own
+            folder = pathlib.Path(top) / "task"
+            folder.mkdir()
+            subprocess.run(["git", "init", "--quiet", str(folder)], check=True, capture_output=True, timeout=30)
+            engines.coding(setting, TRIAL)("trial", "trial", TASK, [], folder)
+            return "" if (folder / "ok.txt").is_file() else "it ran and ended well, but left no change in its folder: it may be waiting for a permission nobody is there to give"
+    except engines.Failed as error:
+        return str(error)
+    except (OSError, subprocess.SubprocessError) as error:
+        return f"it could not be started: {type(error).__name__}"
+
+
+def reads_of(setting):
+    """A coding agent's table with where its program is, when that is under the home folder: a room shows nothing else of it."""
+    home, found = pathlib.Path.home(), list(setting.get("reads", ()))
+    program = shutil.which(setting["command"][0])
+    for path in (pathlib.Path(program), pathlib.Path(program).resolve()) if program else ():
+        named = "~/" + str(path.relative_to(home)) if home in path.parents else None
+        if named and not any(named == one or named.startswith(one.rstrip("/") + "/") for one in [*found, *setting.get("writes", ())]):
+            found.append(named)
+    return {**setting, **({"reads": found} if found else {})}
+
+
+def engine(home, name, model=None, cap=None, say=print, ask=None, secret=None, tried=tried, models_at=models_at):
+    """Connect one engine: a known one that is not listed yet, or a listed one whose key is missing or that is to be
+    tried again. `ask` and `secret` put a question to the owner and return the answer, the second without showing it;
+    without them nothing is asked. Returns what was done, in words; raises Refused when nothing was."""
+    path, text, host = settings(home)
+    listed = host.get("engines", {}).get(name)
+    if listed is None and name not in KNOWN:
+        raise Refused(f"{name!r} is neither listed in host.toml nor one Nyx knows how to connect: {', '.join(KNOWN)}. Any other is listed by hand, as the examples in host.toml show")
+    if not keys.NAME.fullmatch(name):
+        raise Refused("an engine's name is a plain word")
+    setting = dict(listed if listed is not None else KNOWN[name])
+    if listed is None and cap is not None:
+        setting["monthly_cap"] = cap
+    elif cap is not None:
+        raise Refused(f"{name} is listed already: its monthly_cap is changed in {path}")
+    value, kept = None, True   # kept: no key is to be kept anew
+    if setting["kind"] == "coding":
+        if not setting.get("command") or shutil.which(setting["command"][0]) is None:
+            raise Refused(f"its program, {(setting.get('command') or ['none named'])[0]}, is not installed" + (f": {HOW[name]}" if name in HOW else ""))
+        setting = reads_of(setting) if listed is None else setting
+    else:
+        if listed is not None and ("url" not in setting or "model" not in setting):   # a table the owner began: what it lacks is theirs to write
+            raise Refused(f"its table in {path} names no {'address (url)' if 'url' not in setting else 'model'}: write it there, then try again")
+        if "key" in setting:
+            value = keys.get(home, engines.OWNERS, setting["key"]) if listed is not None else None
+            if value is None:
+                if secret is None:
+                    raise Refused(f"its key is asked for in a terminal: nyx connect engine {name}")
+                value = secret(f"{name}'s key" + (f", {HOW[name]}" if name in HOW else "") + " (not shown): ")
+                if not value:
+                    raise Refused("no key was given")
+                kept = False
+        if listed is None and model:
+            setting["model"] = model
+        if "model" not in setting:
+            found = models_at(setting, value)
+            if not found or ask is None:
+                raise Refused(f"name the model: nyx connect engine {name} <model>" + (f". This key may ask: {', '.join(found[:SHOWN])}" if found else ""))
+            say("This key may ask:")
+            for number, one in enumerate(found[:SHOWN], 1):
+                say(f"  {number:>2}  {one}")
+            chosen = ask("Which model, by number or name? ").strip()
+            setting["model"] = found[int(chosen) - 1] if chosen.isdigit() and 0 < int(chosen) <= len(found[:SHOWN]) else chosen
+            if not setting["model"]:
+                raise Refused("no model was named")
+    if setting.get("runs") != "local":   # the trial is one asking of the month's: held to the cap and counted before it is made, whatever becomes of it
+        with state.lock(home.data):
+            st = home.state()
+            try:
+                cap = setting.get("monthly_cap", 0)
+                if st.asked_since(name, run.month()) >= cap:
+                    raise Refused(f"{name} was asked {cap} of {cap} times this month" if cap else f"{name} has no monthly_cap in {path}, and without one it is never asked")
+                st.start("engines", f"asked {name}")
+            finally:
+                st.db.close()
+    say(f"Trying {name}: one small piece of work, as a job would ask for it ...")
+    wrong = tried(home, setting, value)
+    if wrong:
+        raise Refused(f"{name} did not do it: {wrong}")
+    done = []
+    if not kept:
+        earlier = keys.get(home, engines.OWNERS, setting["key"])   # one the owner kept by hand before
+        try:
+            keys.put(home, engines.OWNERS, setting["key"], value)
+        except keys.Unavailable as error:
+            raise Refused(f"the key can't be kept on this computer: {error}") from None
+        done.append("its key is kept, encrypted for this computer and this account")
+    if listed is None:
+        try:
+            written(path, text.rstrip("\n") + "\n" + table(name, setting))
+        except Refused:
+            if done and earlier is None:
+                keys.drop(home, engines.OWNERS, setting["key"])
+            elif done:
+                keys.put(home, engines.OWNERS, setting["key"], earlier)
+            raise
+        done.append(f"it is listed in {path}")
+    return [f"{name} did it" + ("; " + "; ".join(done) if done else "; nothing needed changing"), *given(home, name)]
+
+
+def given(home, name=None):
+    """Which engine each enabled job of each application is given now, as lines; with a name, only that engine's jobs,
+    and what stands in its way for the applications it gets none of."""
+    host = home.host() or {}
+    ready, lines = engines.available(host, home), []
+    with contextlib.suppress(state.Busy), state.lock(home.data):
+        st = home.state()
+        try:
+            for app, application in run.applications(home).items():
+                if application.config is None:
+                    continue
+                took, missed = {}, {}
+                for job, values in application.config["jobs"].items():
+                    if values["enabled"]:
+                        chosen = run.choose(ready, job, application.config, host, st, app)[1]
+                        (took if chosen in ready else missed).setdefault(chosen, []).append(job)
+                if name is None:
+                    lines += [f"  {app}: {', '.join(jobs)} → {chosen}" for chosen, jobs in took.items()] + [f"  {app}: skipped: {', '.join(jobs)}, because {why}" for why, jobs in missed.items()]
+                elif name in took:
+                    lines.append(f"  {app}: it is given {', '.join(took[name])}")
+                else:
+                    why = next((decision.reason for job, values in application.config["jobs"].items() if values["enabled"]
+                                for decision in [guard.engine(name, job, application.config, host, {"marks": [], "spent_this_month": {name: st.asked_since(name, run.month())}})] if not decision.allowed), None)
+                    lines.append(f"  {app}: it is given no job" + (f": {why}" if why else ": another engine listed before it takes them"))
+        finally:
+            st.db.close()
+    return lines
+
+
+def application(home, name, say=print, secret=None):
+    """Connect one application: each key its .nyx names that this computer doesn't hold is asked for and kept, then
+    every source, output and its code host is asked once, with nothing sent. Returns how many of them are not connected."""
+    found = run.applications(home).get(name)
+    if found is None:
+        raise Refused(f"no application named {name!r} is listed: nyx add <checkout>")
+    if found.config is None:
+        raise Refused(f"its .nyx is not usable: {found.problems[0]}" + (f" (and {len(found.problems) - 1} more: nyx check {found.path})" if len(found.problems) > 1 else ""))
+    config, where, open_ = found.config, found.where(home), 0
+    for key, what in config.get("secrets", {}).items():
+        if key in keys.held(home, name):
+            continue
+        value = secret(f"{key}, {what} (not shown; nothing typed leaves it out): ") if secret else ""
+        if not value:
+            say(f"  key {key}: not kept. {what}: nyx connect app {name}")
+            continue
+        try:
+            keys.put(home, name, key, value)
+            say(f"  key {key}: kept, encrypted for this computer and this account")
+        except keys.Unavailable as error:
+            say(f"  key {key}: can't be kept on this computer: {error}")
+    for kind, tables in (("source", config.get("sources", {})), ("output", config.get("outputs", {}))):
+        for one, settings_ in tables.items():
+            if settings_["connector"] in connectors.LOCAL:
+                say(f"  {kind} {one}: on this computer")
+                continue
+            try:
+                who = connectors.check(where, settings_)
+                if who:
+                    said = f"signs in as {who}"
+                elif kind == "source":
+                    said = f"read: {len(connectors.read(where, settings_))} item(s)"
+                else:
+                    said = "not tried: its connector can't say who it signs in as without sending something, so the first effect will show"   # unknown, and said so
+            except connectors.NotReady as error:
+                said, open_ = f"not connected: {error}", open_ + 1
+            except Exception as error:
+                said, open_ = f"not connected: it could not be read ({type(error).__name__}); the address, or the key, is not taken", open_ + 1
+            say(f"  {kind} {one}: {said}")
+    if "code_host" in config:
+        wrong = codehost.not_ready(home, found, home.host())
+        if not wrong and config["code_host"]["connector"] == "github":
+            status, repo = codehost.ask(codehost.table_of(home, config), codehost.token_of(home, config), "GET", f"/repos/{config['repo']}")
+            may = (repo or {}).get("permissions", {}) if isinstance(repo, dict) else {}
+            wrong = "" if status == 200 and may.get("push") else f"the sign-in can't push to {config['repo']}" if status == 200 else f"{config['repo']} can't be read with the sign-in (the code host answered {status}): gh auth login, or its key"
+        say(f"  code host: {'not connected: ' + wrong if wrong else 'the sign-in reads and pushes to ' + config['repo'] if config['code_host']['connector'] == 'github' else 'ready'}")
+        open_ += bool(wrong)
+    else:
+        say("  code host: none named, so a proposal stays a branch of the checkout")
+    for line in given(home):
+        if line.startswith(f"  {name}: "):
+            say("  jobs: " + line[len(f"  {name}: "):])
+    return open_
+
+
+def watcher(home, address, beat=None):
+    """Name the owner's watcher: it is told once, and written to host.toml only when it took that."""
+    import ops
+    path, text, host = settings(home)
+    if not address.startswith("https://"):
+        raise Refused("a watcher's address begins with https://")
+    wrong = (beat or ops.beat)(type("Tried", (), {"host": lambda self: {**host, "heartbeat": address}, "ledger": home.ledger})())
+    if wrong:
+        raise Refused(wrong)
+    line, lines = f"heartbeat = {json.dumps(address)}", text.split("\n")
+    first = next((number for number, one in enumerate(lines) if one.lstrip().startswith("[")), len(lines))   # a setting of the file itself stands before its first table
+    old = next((number for number in range(first) if lines[number].split("=")[0].strip() == "heartbeat"), None)
+    if old is None:
+        after = next((number + 1 for number in range(first) if lines[number].split("=")[0].strip() == "owner"), 0)
+        lines.insert(after, line)
+    else:
+        lines[old] = line
+    written(path, "\n".join(lines))
+    return f"the watcher took it, and is named in {path}: the loop tells it each minute from its next start"
+
+
+def state_of(home):
+    """Everything outside Nyx that this computer's settings name or could name, and what each still needs: lines to
+    read, each with the one command that finishes it. Nothing is asked of any network for it."""
+    try:
+        _, _, host = settings(home)
+    except Refused as error:
+        return [f"settings   {error}"]
+    ready, lines = engines.available(host, home), []
+    for name, setting in host.get("engines", {}).items():
+        about = f"{setting['kind']} · {setting['runs']}" + (" · strong" if setting.get("strong") else "")
+        if name in ready and ("key" not in setting or setting["key"] in keys.held(home, engines.OWNERS)):
+            lines.append(f"engine     {name:<14} {about} · listed. To try it: nyx connect engine {name}")
+        else:
+            why = ("its program is not installed" if setting["kind"] != "model" else "its table names no address or no model: they are written in host.toml" if name not in ready else "its key is not kept")
+            lines.append(f"engine     {name:<14} {about} · NOT CONNECTED: {why}. nyx connect engine {name}")
+    installed = [name for name, setting in KNOWN.items() if name not in host.get("engines", {}) and setting["kind"] == "coding" and shutil.which(setting["command"][0])]
+    for name in installed:
+        lines.append(f"engine     {name:<14} not listed; its program is installed. nyx connect engine {name}")
+    others = [name for name, setting in KNOWN.items() if name not in host.get("engines", {}) and name not in installed]
+    if others:
+        lines.append(f"engine     not listed: {', '.join(others)}. nyx connect engine <name>")
+    for name, found in run.applications(home).items():
+        if found.config is None:
+            lines.append(f"app        {name:<14} NOT USABLE: {found.problems[0]}" + (f" (and {len(found.problems) - 1} more)" if len(found.problems) > 1 else "") + f". nyx check {found.path}")
+            continue
+        config, held = found.config, keys.held(home, name)
+        missing = [key for key in config.get("secrets", {}) if key not in held]
+        reaches = [one for tables in (config.get("sources", {}), config.get("outputs", {})) for one, table_ in tables.items() if table_["connector"] not in connectors.LOCAL]
+        wrong = codehost.not_ready(home, found, host) if "code_host" in config else ""
+        needs = ([f"{len(missing)} key(s) not kept ({', '.join(missing)})"] if missing else []) + ([f"code host: {wrong}"] if wrong else [])
+        has = ([f"{len(reaches)} source(s) and output(s) at a network"] if reaches else []) + ([] if wrong else ["code host ready" if "code_host" in config else "no code host named"])
+        lines.append(f"app        {name:<14} " + ("NOT CONNECTED: " + "; ".join(needs) + ". " if needs else "") + ("; ".join(has) + ". " if has else "") + f"To try each: nyx connect app {name}")
+    lines.append("watcher    " + (f"named: {urllib.parse.urlsplit(host['heartbeat']).hostname}" if "heartbeat" in host else "none named, so a silent Nyx is noticed by nobody. nyx connect watcher <https address>"))
+    return lines

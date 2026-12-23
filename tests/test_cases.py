@@ -39,6 +39,10 @@ class Cases(unittest.TestCase):
     def test_no_cases_and_no_engine_are_skipped_never_passed(self):
         self.assertEqual(cases.run(CONFIG, FILES, "tests", good)["result"], "skipped")
         self.assertEqual(cases.run(CONFIG, FILES, "feedback", None)["result"], "skipped")
+        import connectors
+        def capped(*told): raise connectors.NotReady("engine 'far': asked 2 of 2 times this month")
+        result = cases.run(CONFIG, FILES, "feedback", capped)
+        self.assertEqual((result["result"], result["reason"], result["failures"]), ("skipped", "engine 'far': asked 2 of 2 times this month", []))   # an engine that could not be asked says nothing of the job
     def test_an_engine_that_fails_or_answers_nonsense_fails_the_case(self):
         def broken(*args): raise TimeoutError
         self.assertEqual(cases.run(CONFIG, FILES, "feedback", broken)["passed"], 0)

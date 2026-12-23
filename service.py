@@ -313,14 +313,14 @@ def topology(home, port=None):
     that do the work with their addresses, and the code hosts where proposals go."""
     host, apps, st = home.host() or {}, run.applications(home), home.state()
     ready, last = engines.available(host, home), max((st.last_ran(name, job)[0] or 0 for name, one in apps.items() if one.config for job in one.config["jobs"]), default=0)
-    st.db.close()
     uses = {}
     for name, application in apps.items():
         for job, values in (application.config["jobs"] if application.config else {}).items():
             if values["enabled"]:
-                engine, chosen = run.choose(ready, job, application.config, host)
+                engine, chosen = run.choose(ready, job, application.config, host, st, name)   # with the record: an engine outside this computer is chosen only within its month's cap
                 if engine:
                     uses.setdefault(chosen, []).append(f"{name} · {job}")
+    st.db.close()
     def where(setting):
         if setting["kind"] == "model":
             try:   # the host and the port and no more: an address can carry a name and a password

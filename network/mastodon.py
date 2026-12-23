@@ -7,6 +7,7 @@ https://<instance>/@<account>/figures reads the account's figures, one item a da
 its latest posts how many answered, boosted and favourited it.
 As an output: location https://<instance>/@<account>. An effect is {"text": ..., "reply_to": "<status>"}; reply_to may
 be left out. Undoing a post deletes it.
+`check` says which account the token signs in as, and changes nothing.
 """
 import urllib.parse
 
@@ -76,4 +77,9 @@ def undo(request):
     return {"done": True}
 
 
-common.serve(read=read, act=act, find=find, undo=undo, figures=figures)
+def check(request):
+    root, _ = common.root(common.figures_of(request["location"])[1])
+    return {"as": str(common.told(f"{root}/api/v1/accounts/verify_credentials", headers=common.bearer())["acct"])}
+
+
+common.serve(read=read, act=act, find=find, undo=undo, figures=figures, check=check)

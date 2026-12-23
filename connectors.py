@@ -14,7 +14,7 @@ An application's own, named ./connectors/<file> in its .nyx: one program, taken 
 A program of either kind is run sealed, with the one key its table names and the network limited to the host of its location.
 
 Every connector answers the same four requests: read, act, find, undo. One that can also answers `figures`: what
-became of effects it carried out, in numbers. Whatever a source returns counts
+became of effects it carried out, in numbers, and `check`: which account its key signs in as, with nothing read or sent. Whatever a source returns counts
 as a stranger's text. `act` leaves the action's id where `find` can see it, so an action sent twice
 happens once. Any answer that doesn't fit counts as unknown.
 """
@@ -33,6 +33,7 @@ import state
 
 LOCAL = nyx.LOCAL
 NETWORK = pathlib.Path(__file__).resolve().with_name("network")   # Nyx's own connectors that reach a network, and what they share
+CHECKS = ("mastodon", "bluesky", "mail")   # those of them that say who a key signs in as
 
 
 class NotReady(Exception):
@@ -168,6 +169,27 @@ def figures(where, output, hows):
     fits = lambda one: isinstance(one, dict) and 0 < len(one) <= FIGURES and all(
         isinstance(name, str) and re.fullmatch(r"[a-z_]{1,20}", name) and isinstance(count, int) and not isinstance(count, bool) and 0 <= count < 10 ** 12 for name, count in one.items())
     return [one if fits(one) else None for one in found] if isinstance(found, list) and len(found) == len(hows) else unknown
+
+
+def check(where, table):
+    """Which account a source's or an output's key signs in as, asked of its connector, with nothing read or sent: a
+    name, or None when the connector has no answer to this request. Raises NotReady when the connector can't be
+    asked at all, and when one of Nyx's own that does answer it gave no name: the key was not taken, or the network
+    was not reached."""
+    if table["connector"] in LOCAL:
+        return None
+    knows = table["connector"] in CHECKS
+    try:
+        name = call(where, table, {"do": "check"}).get("as")
+    except NotReady:
+        raise
+    except Exception:
+        name = None
+    if isinstance(name, str) and name.strip():
+        return " ".join(name.split())[:100]
+    if knows:
+        raise NotReady("the sign-in failed: its key was not taken, or the network was not reached")
+    return None   # an application's own connector, or a source that signs in nowhere: it can't say
 
 
 def undo(where, output, how):
