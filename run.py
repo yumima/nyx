@@ -402,8 +402,9 @@ def cleared(repository, folder):
             os.chmod(folder, 0o700)
         for top, folders, _ in os.walk(folder):   # a folder left without the right to change it can't be emptied
             for name in (top, *(os.path.join(top, one) for one in folders)):
-                with contextlib.suppress(OSError):
-                    os.chmod(name, 0o700)
+                if not os.path.islink(name):   # a link left there names a folder outside the copy: its rights are not Nyx's to change
+                    with contextlib.suppress(OSError):
+                        os.chmod(name, 0o700)
         shutil.rmtree(folder, ignore_errors=True)
     subprocess.run(["git", "-C", str(repository), "worktree", "prune"], capture_output=True)
 
