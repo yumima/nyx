@@ -5,6 +5,53 @@ sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Pa
 import nyx, ops, run
 import test_path
 
+Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})
+
+
+class Hosted(Fixture):
+    def setUp(self):
+        Fixture.setUp(self)
+        self.bare = self.root / "host/owner/example.git"
+        subprocess.run(["git", "clone", "--quiet", "--bare", str(self.app), str(self.bare)], check=True, capture_output=True)
+        rewrite = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.{self.root}/host/.insteadOf", "GIT_CONFIG_VALUE_0": "https://github.com/"}
+        patch = unittest.mock.patch.dict(os.environ, rewrite); patch.start(); self.addCleanup(patch.stop)
+        self.new = run.Home(self.root / "new/config", self.root / "new/data")
+        self.where = self.new.data / "checkouts" / "owner-example"
+    def push(self, message):
+        self.commit(message); self.git("push", "--quiet", str(self.bare), "HEAD:main")
+
+
+class Clone(Hosted):
+    def test_clone_fetches_and_checks_out_a_repository(self):
+        # First clone succeeds and produces the expected checkout folder with .nyx/app.toml.
+        self.assertEqual(ops.clone(self.new, 'owner/example'), (self.where, []))
+        self.assertTrue((self.where / '.nyx/app.toml').is_file())
+
+        # After pushing a new commit and creating an untracked file in the checkout,
+        # fetching via full https URL succeeds and both files are present.
+        (self.app / 'later.txt').write_text('later')
+        self.push('later')
+        (self.where / 'left.txt').write_text('left')
+        self.assertEqual(ops.clone(self.new, 'https://github.com/owner/example.git'), (self.where, []))
+        self.assertTrue((self.where / 'later.txt').is_file())
+        self.assertTrue((self.where / 'left.txt').is_file())
+
+        # Cloning a missing repository fails with 'was not cloned' and leaves no folder.
+        result = ops.clone(self.new, 'owner/missing')
+        self.assertIsNone(result[0])
+        self.assertIn('was not cloned', result[1][0])
+        self.assertFalse((self.new.data / 'checkouts' / 'owner-missing').exists())
+
+        # Cloning a different host into the same folder name fails with 'is not a clone of'.
+        result = ops.clone(self.new, 'https://example.com/owner/example')
+        self.assertIn('is not a clone of', result[1][0])
+        self.assertTrue(self.where.exists())
+
+        # When subprocess.run raises AssertionError (e.g. for invalid addresses), clone returns None.
+        with unittest.mock.patch('subprocess.run', side_effect=AssertionError):
+            self.assertIsNone(ops.clone(self.new, '--upload-pack=x/y')[0])
+            self.assertIsNone(ops.clone(self.new, 'file:///tmp/owner/example')[0])
+
 
 class Address(unittest.TestCase):
     def test_only_owner_name_and_https_addresses_are_repositories(self):
