@@ -28,6 +28,7 @@
   nyx report [days]         what was done, held back and skipped, and what waits
   nyx run                   keep running: each minute, the jobs that are due
 
+  nyx install               make nyx a command of this account, in ~/.local/bin; the first time, run it as: python3 nyx.py install
   nyx init <account>        write this computer's settings
   nyx add <checkout>        list one more application
   nyx key set|drop <app> <name>   keep or drop a key's value; it is typed in, never passed as an argument
@@ -39,7 +40,7 @@
   nyx ui [port]             the admin page, served to this computer only
   nyx desktop               the page in a window of its own with the loop behind it, on a Linux desktop; --install lists it among your applications
 
-Run as: python3 nyx.py <command>
+Once, from Nyx's folder: python3 nyx.py install. It makes nyx a command of this account.
 """
 import pathlib
 import posixpath
@@ -66,7 +67,7 @@ SOURCE_CONNECTORS = {"folder": "U", "github-issues": "U", "s3-json": "U", "web":
 OUTPUT_CONNECTORS = ("file",)                # Nyx's own connectors for effects. file: one line per effect, in a file on this computer
 LOCAL = ("folder", "file")                   # connectors that touch this computer's own files
 OWN = "./connectors/"
-OWN_READINGS = ("code", "tests", "owner")   # code: the main branch's commits. tests: the results of the commands in [tests], run by Nyx. owner: what the owner asked this job to do, in their own words                        # an application's own connector, inside its .nyx folder
+OWN_READINGS = ("code", "tests", "owner", "files")   # code: the main branch's commits. tests: the results of the commands in [tests], run by Nyx. owner: what the owner asked this job to do, in their own words. files: the main branch's files, shown to a model as it asks for them                        # an application's own connector, inside its .nyx folder
 # What a job makes is one of three kinds, and the guard treats each kind the same whatever the job is:
 INSIDE = ("item", "report", "draft")         # stays with Nyx and the people it answers to
 PROPOSALS = ("issue", "pull-request")        # waits for the authority, outside Nyx
@@ -100,7 +101,7 @@ TABLES = {   # sections that hold one table per name
     "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str}),
     "outputs": ({"connector": str, "location": str, "max_a_day": int}, {"secret": str, "approvals": int, "disclosure": str}),
     "notes": ({"when": list}, {}),   # what is known about the application, in .nyx/notes/<name>.md: told to a job only when what it reads holds one of these words
-    "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list, "verify": bool, "refused": list, "proof": bool, "unproven": list}),
+    "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list, "verify": bool, "refused": list, "proof": bool, "unproven": list, "strong": bool}),
 }
 SECTIONS = set(REQUIRED) | set(OPTIONAL) | set(TABLES) | {"secrets"}
 
@@ -349,7 +350,7 @@ def host_problems(host):
     # The owner's account. Their yes counts for an application only when its authority.people lists this account.
     found = [] if isinstance(host.get("owner"), str) and host["owner"] else ["owner must name the owner's account"]
     for name, engine in host.get("engines", {}).items():
-        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field != "ports"} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"monthly_cap": int, "url": str, "model": str, "speaks": str, "key": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str})   # ports are numbers, and were looked at above
+        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field != "ports"} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"monthly_cap": int, "url": str, "model": str, "speaks": str, "key": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str, "strong": bool})   # ports are numbers, and were looked at above
         if isinstance(engine, dict) and "sealed" in engine and engine.get("kind") != "coding":
             found.append(f"engines.{name}: only a coding engine is started in a room; a model is asked at its address")
         if isinstance(engine, dict) and engine.get("runs") == "local" and isinstance(engine.get("url"), str):
@@ -624,6 +625,16 @@ def command(home, name, rest, run, service):
             made.serve_forever()
         except KeyboardInterrupt:
             return 0
+    if name == "install" and not rest:
+        import ops
+        where, wrong = ops.command()
+        if wrong:
+            print(f"nyx: {wrong[0]}", file=sys.stderr)
+            return 1
+        import os
+        on_path = str(where.parent) in os.environ.get("PATH", "").split(os.pathsep)
+        print(f"nyx is now a command of this account: {where}" + ("" if on_path else f"\n{where.parent} is not on your PATH: add it, then open a new terminal"))
+        return 0
     if name == "desktop" and rest in ([], ["--install"], ["--no-loop"]):
         import desktop
         if rest == ["--install"]:

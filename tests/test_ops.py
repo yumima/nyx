@@ -10,6 +10,16 @@ Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in 
 at = lambda *when: datetime.datetime(*when).timestamp()
 
 
+class Command(unittest.TestCase):
+    def test_nyx_becomes_a_command_that_starts_this_nyx_and_no_file_of_another_is_written_over(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            where, wrong = ops.command(pathlib.Path(tmp) / "bin"); self.assertEqual(wrong, [])
+            out = subprocess.run([str(where), "help"], capture_output=True, text=True); self.assertIn("nyx status", out.stdout + out.stderr)
+            self.assertEqual(ops.command(pathlib.Path(tmp) / "bin")[1], [])   # its own file is written again
+            where.write_text("#!/bin/sh\necho another program\n")
+            self.assertIn("not Nyx's own", ops.command(pathlib.Path(tmp) / "bin")[1][0]); self.assertIn("another program", where.read_text())
+
+
 class Schedule(Fixture):
     def test_when_a_job_is_due(self):
         monday_noon = at(2026, 6, 1, 12)

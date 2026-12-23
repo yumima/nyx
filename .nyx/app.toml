@@ -66,20 +66,24 @@ unproven = ["ERROR: "]   # unittest's word for a test that ended with an error o
 mode = "draft"
 schedule = "on_commit"
 
-# What the owner asks for in their own words, at the page's workbench or with `nyx ask`: a change, proposed like any other.
+# The spelled-out work: one change for each task, proposed like any other. A task is what the owner asks for in their
+# own words, at the page's workbench or with `nyx ask`, or one the planner spelled out.
 [jobs.builder]
 enabled = true
-purpose = "make the change the owner asks for, and propose it"
-reads = ["owner"]
+purpose = "make the change a task spells out, and propose it"
+reads = ["owner", "planner"]
 makes = ["pull-request"]
 mode = "draft"
 schedule = "on_new"
 
-# The same asked of a job that changes nothing: it answers with a plan the owner reads before asking the builder.
+# The planning: what the owner asks about becomes tasks, each spelled out so far that the builder can do it without
+# deciding anything. It is done only by an engine the owner called strong.
 [jobs.planner]
 enabled = true
-purpose = "plan the work the owner asks about, without changing anything"
-reads = ["owner"]
+purpose = "turn the work the owner asks about into spelled-out tasks, without changing anything"
+reads = ["owner", "files"]
 makes = ["item"]
+same = ["title"]
+strong = true
 mode = "draft"
 schedule = "on_new"

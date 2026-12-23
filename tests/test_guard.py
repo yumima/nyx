@@ -244,6 +244,13 @@ class Engine(unittest.TestCase):
         self.assertIn("doesn't allow", self.refused("local", allow={"coding": ["another"]}))
         self.assertIn("doesn't allow", self.refused("local", allow={"model": ["local"]}))   # the job changes files, so the list that counts is the one for coding, for a model too
         self.assertTrue(self.decide("local", allow={"coding": ["local"]}).allowed)
+    def test_a_job_for_a_strong_engine_is_done_by_no_other(self):
+        cfg, host = config(), {"owner": "the-owner", "engines": {"local": {"kind": "model", "runs": "local"}, "chief": {"kind": "model", "runs": "local", "strong": True}}}
+        cfg["jobs"]["fix"]["strong"] = True
+        self.assertIn("has not called engine 'local' strong", guard.engine("local", "fix", cfg, host, CALM).reason)
+        self.assertTrue(guard.engine("chief", "fix", cfg, host, CALM).allowed)
+        cfg["jobs"]["fix"]["strong"] = "yes"   # a mark of the wrong kind is no mark: the settings are refused whole
+        self.assertIn("not usable", guard.engine("chief", "fix", cfg, host, CALM).reason)
     def test_an_application_cannot_add_an_engine(self): self.assertIn("not set up", self.refused("other", allow={"coding": ["other"]}))
     def test_nothing_leaves_this_computer_unless_the_application_says_so(self):
         self.assertIn("its code leave", self.refused("cloud"))

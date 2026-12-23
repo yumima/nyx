@@ -259,6 +259,8 @@ def engine(name, job, config, host, situation):
         return refuse(f"engine {name!r} is a coding engine, and this job changes no files")
     if "engines" in config and name not in config["engines"].get("coding" if coding else "model", []):   # the application narrows the owner's choice, by the work: coding for a job that changes files
         return refuse(f"the application doesn't allow engine {name!r}")
+    if job.get("strong", False) and not chosen.get("strong", False):   # planning, design and decisions are for the owner's strongest
+        return refuse(f"this job is for a strong engine, and the owner has not called engine {name!r} strong")
     if chosen["runs"] == "local":
         return Decision(True, "allowed")
     data = config.get("data", {})

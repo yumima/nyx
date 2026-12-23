@@ -89,23 +89,24 @@ Requires Linux and Python 3.11 or later. No dependencies.
 
 ```sh
 python3 -m unittest discover tests             # run the test suite
-python3 nyx.py demo                            # a cycle, a yes, the ledger and a lesson on a made-up application; no model needed
+python3 nyx.py install                         # once: make nyx a command of this account, in ~/.local/bin
+nyx demo                                       # a cycle, a yes, the ledger and a lesson on a made-up application; no model needed
 cp -r examples/template/.nyx ~/code/my-app/    # add the plug-in to an application, then edit app.toml
-python3 nyx.py check ~/code/my-app             # validate one application's plug-in
-python3 nyx.py check                           # validate every path listed in ~/.config/nyx/apps
-python3 nyx.py run --once                      # one cycle: every enabled job of every application
-python3 nyx.py inbox                           # what waits for a person; then show, approve, reject <id>
-python3 nyx.py status                          # stop, ledger, applications; also stop, resume, log, report
-python3 nyx.py ui                              # the admin page, on this computer only
-python3 nyx.py desktop                         # the same page in a window of its own, with the loop behind it (Linux)
-python3 nyx.py ask <app> <job> <words>         # ask a job that reads owner for work, in your own words
-python3 nyx.py                                 # the terminal session; python3 nyx.py help lists every command
-python3 nyx.py cases examples/template         # grade every job on its cases, with an engine named in host.toml
+nyx check ~/code/my-app                        # validate one application's plug-in
+nyx check                                      # validate every path listed in ~/.config/nyx/apps
+nyx run --once                                 # one cycle: every enabled job of every application
+nyx inbox                                      # what waits for a person; then show, approve, reject <id>
+nyx status                                     # stop, ledger, applications; also stop, resume, log, report
+nyx ui                                         # the admin page, on this computer only
+nyx desktop                                    # the same page in a window of its own, with the loop behind it (Linux)
+nyx ask <app> <job> <words>                    # ask a job that reads owner for work, in your own words
+nyx                                            # the terminal session; nyx help lists every command
+nyx cases examples/template                    # grade every job on its cases, with an engine named in host.toml
 ```
 
-`python3 nyx.py demo` prints:
+`nyx demo` prints:
 
-![The output of python3 nyx.py demo: a cycle, the inbox, a refused yes, the owner's yes and its effect, the verified ledger, and a verdict whose reason becomes a lesson.](docs/demo.svg)
+![The output of nyx demo: a cycle, the inbox, a refused yes, the owner's yes and its effect, the verified ledger, and a verdict whose reason becomes a lesson.](docs/demo.svg)
 
 ## License
 

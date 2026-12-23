@@ -297,6 +297,8 @@ def sense(application, home, job_name, st):
     found, config = [], application.config
     job = config["jobs"][job_name]
     for name in job["reads"]:
+        if name == "files":   # nothing to work on by itself: the main branch's files, shown to the job's engine as it asks for them
+            continue
         if name == "code":
             commit = git(application.path, "rev-parse", application.ref)
             found.append({"id": f"code@{commit}", "commit": commit})   # what changed is added in `work`, for a commit not yet seen
@@ -342,13 +344,16 @@ def counted(st, app, name, engine, cap):
 
 def choose(engines, job_name, config, host, st=None, app=None):
     """The first engine of the right kind the owner listed that is here and that the guard allows for this job; or the reason there is none.
+    A job marked strong takes only an engine the owner called strong; every other job takes such an engine last.
     A job that makes pull requests takes a coding engine, or where none is there a model, which changes files by Nyx's own hand; every other job needs a model. With the state given, an engine
     that runs outside this computer is held to its monthly cap, which counts how often Nyx asked it; without, how often
     is unknown, and such an engine is refused."""
     coding = "pull-request" in config["jobs"][job_name]["makes"]
     reason = f"no {'coding engine or model' if coding else 'model engine'} is set up"
     listed = list((host or {}).get("engines", {}).items())
-    for name, setting in sorted(listed, key=lambda one: one[1]["kind"] != "coding") if coding else listed:   # a program made for coding before a model, each in the owner's order
+    spared = not config["jobs"][job_name].get("strong", False)   # work that is spelled out goes to a strong engine only where no other can take it
+    order = lambda one: (spared and one[1].get("strong", False) is True, coding and one[1]["kind"] != "coding")   # then a program made for coding before a model, each in the owner's order
+    for name, setting in sorted(listed, key=order):
         if name in (engines or {}) and (setting["kind"] == "coding" if coding and not hasattr(engines[name], "ask") else setting["kind"] == "model" or coding):
             outside = setting.get("runs") != "local"
             decision = guard.engine(name, job_name, config, host, {"marks": [], "spent_this_month": {name: st.asked_since(name, month())} if st and outside else {}})
@@ -369,6 +374,8 @@ def work(home, st, application, job_name, engines, host, again=False):
             record(home, app=app, job=job_name, stage="decide", result="skipped", reason=chosen)
         return f"skipped: {chosen}"
     st.news(f"engine/{app}/{job_name}", "")
+    if "files" in job["reads"] and "pull-request" not in job["makes"] and hasattr(engine, "ask"):   # it looks before it answers, and changes nothing
+        engine = coder.reader(engine, *coder.at(application.path, application.ref))
     engine = cases.verifying(engine, job)
     inputs = sense(application, home, job_name, st)
     if again:   # asked for by a person: the tests run once more, under a name of their own
