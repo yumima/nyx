@@ -40,7 +40,8 @@ def init(home, owner):
         host.write_text(f"owner = {json.dumps(owner)}\n# heartbeat = \"https://…\"   # your watcher: each minute the loop tells it the time and the ledger's newest hash\n\n# An engine a job may use. A model is anything that answers chat completions on this computer.\n"
                         '# [engines.local]\n# kind = "model"\n# runs = "local"\n# url = "http://127.0.0.1:11435"\n# model = "the model\'s name"\n'
                         '\n# A model outside this computer: an https address, the name of its key and a monthly cap, counted in askings.\n'
-                        '# Keep the key with: nyx key set engines <name>. It works only where the application lets its data leave.\n'
+                        '# nyx connect engine <name> does all of it for these three: asks for the key, tries the model, then writes its table here.\n'
+                        '# By hand: keep the key with nyx key set engines <name>. It works only where the application lets its data leave.\n'
                         '# strong = true marks your strongest: the jobs that plan, design or decide are done only by such an engine,\n'
                         '# and the spelled-out work goes to the others first.\n'
                         '# [engines.grok]\n# kind = "model"\n# runs = "outside"\n# monthly_cap = 200\n# url = "https://api.x.ai"\n# model = "the model\'s name"\n# key = "grok"\n'

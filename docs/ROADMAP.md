@@ -2,7 +2,7 @@
 
 > A step is done when its check has passed, not when its code exists. Each step says what is built, what is left to build, and what its check waits for.
 
-Nyx is an AI software factory for a small software business. Its agents do three kinds of work: engineering, marketing and business operations. A local model does the work that is spelled out, on this computer and for nothing; the owner's strong engine, a frontier model as a rule, plans, designs and decides; the application's chief reviews and merges at the code host.
+Nyx is an AI operator for a small or personal software business. Its agents do three kinds of work: engineering, marketing and business operations. A local model does the work that is spelled out, on this computer and for nothing; the owner's strong engine, a frontier model as a rule, plans, designs and decides; the application's chief reviews and merges at the code host.
 
 ## Steps
 
@@ -18,7 +18,7 @@ Nyx is an AI software factory for a small software business. Its agents do three
 **☐ 3. Engines.**
 - Built: the adapter; a local model; a local coding agent, sealed; Nyx's own coding hand, which makes any model a coding engine; models outside this computer, asked with the chat completions request or Claude's messages request, each with a key kept encrypted and a monthly cap; the owner's strong engine kept for the jobs that plan, design or decide; one runner for every job's cases.
 - Left to build: what an outside engine cost in money, where its cap counts only how often it was asked.
-- Done when: a sealed program can't read a key, the home folder or the network beyond its one host; the same task runs on two engines with no change to the job; an unknown cost is recorded as unknown. All three have tests. No outside model has been asked for real: that waits for a key the owner keeps with `nyx key set engines <name>`.
+- Done when: a sealed program can't read a key, the home folder or the network beyond its one host; the same task runs on two engines with no change to the job; an unknown cost is recorded as unknown. All three have tests. An outside coding agent, sealed, has done Nyx's own seven coding cases for real and passed each, where the local model passes five; no outside model has been asked through its API: that waits for a key, `nyx connect engine <name>`.
 
 **☐ 4. Shadow jobs on the first application,** a web and mobile one: a tester, a feedback sorter and a production monitor.
 - Built: the sources they read (`github-issues`, `web`, `feed`, `folder`, and `mcp` for a server the application already has), the test runner, the report, and the summary as one issue at the code host that is kept current.
@@ -33,7 +33,7 @@ Nyx is an AI software factory for a small software business. Its agents do three
 **☐ 6. Marketing through social media, and replies.**
 - Built: drafts; an output for each account, with a daily limit, a disclosure line and a yes for every post; a yes that carries a time, so a week's posts are approved in one sitting; connectors for Mastodon and Bluesky, which read what mentions an account, post, reply and delete; feeds and pages as sources, where threads worth joining are found; a mail connector, which reads a mailbox and sends a reply, for customers who write instead of posting; each account's figures as a source, and in the report what was sent and what each post brought; the time of a yes at the page and in the session.
 - Left to build: nothing. A job whose effects were approved unchanged 20 times in a row may carry out the next ones alone, where the application asks for it and the owner lets it (design 7).
-- Done when: 20 drafts in a row used unchanged. The network connectors are tested against stand-ins written from each network's published interface; no post or letter has been sent to a real network, and the mail connector's connection through the seal is untested. That waits for an account and its token: `nyx key set <app> <name>`.
+- Done when: 20 drafts in a row used unchanged. The network connectors are tested against stand-ins written from each network's published interface; no post or letter has been sent to a real network, and the mail connector's connection through the seal is untested. That waits for an account and its token: `nyx connect app <application>`.
 
 **☑ 7. Admin page,** `nyx ui`, its workbench where a job is asked for work, and the same page as a desktop window, `nyx desktop`. Each protection in design 6 has a test that shows the refusal; nothing can be done there that the command line can't do.
 
@@ -48,16 +48,17 @@ Nyx is an AI software factory for a small software business. Its agents do three
 
 ## What to build next, in order
 
-1. Cases for Nyx's own coding jobs, drawn from the pull requests its chief has judged (step 5).
-2. Mobile test results read from the application's CI (step 4).
-3. What an outside engine cost in money (step 3).
-4. The hidden cases, owned by a separate Linux user (step 9).
+1. Mobile test results read from the application's CI (step 4).
+2. What an outside engine cost in money (step 3).
+3. The hidden cases, owned by a separate Linux user (step 9).
 
 ## What waits for the owner
 
-- A key for an outside model, and `strong = true` on it: until then the planning job is skipped, and the chief writes each task for the builder.
-- An account at Mastodon or Bluesky and its token, for the first real post; a mailbox and its sign-in, for the first real letter.
-- A watcher's address, for the heartbeat.
+Each is one command, which tries the thing for real and changes nothing when the trial fails. `nyx connect` lists them with their state.
+
+- An engine stronger than the local model: `nyx connect engine claude-code` for the installed coding agent, which then takes the jobs that change files, or `nyx connect engine claude` (or `grok`, `gemini`, `openai`) for a model with its key, which is called strong and takes the planning job. Until then the planning job is skipped, and the chief writes each task for the builder.
+- An account at Mastodon or Bluesky and its token, for the first real post; a mailbox and its sign-in, for the first real letter: named in the application's `.nyx/`, then `nyx connect app <application>`.
+- A watcher's address, for the heartbeat: `nyx connect watcher <https address>`.
 - The first application's `.nyx/` in its own repository, with read-only keys for its sources.
 - For each application whose issues and pull requests Nyx is to open: `proposals = "open"` in `host.toml`, and at the code host a rule that the main branch requires a review, or the owner's waiver of it.
 

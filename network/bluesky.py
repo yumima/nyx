@@ -9,6 +9,7 @@ As an output an effect is {"text": ..., "reply_to": "<the post's at:// name>"}; 
 at most 300 characters. Undoing a post deletes it.
 Each request signs in, and a server allows an account a few hundred sign-ins a day: Nyx refuses a job that reads
 this source more often than hourly.
+`check` signs in, says which account that is, and changes nothing.
 """
 import datetime
 import re
@@ -102,4 +103,9 @@ def undo(request):
     return {"done": True}
 
 
-common.serve(read=read, act=act, find=find, undo=undo, figures=figures)
+def check(request):
+    _, did, handle, _ = signed(request)
+    return {"as": handle or did}
+
+
+common.serve(read=read, act=act, find=find, undo=undo, figures=figures, check=check)

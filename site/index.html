@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>nyx — AI software factory for a small software business</title>
-<meta name="description" content="Nyx is an AI operator for a small or personal software business. Its agents build the application and operate the business around it, unattended, on the owner's Linux computer, inside guardrails the owner sets. Open source.">
+<title>nyx — AI operator for a small or personal software business</title>
+<meta name="description" content="Nyx is an AI operator for a small or personal software business. Its agents build the application and operate the business around it, unattended, inside guardrails the owner sets. Open source.">
 <!-- ?v=: the stylesheet's own hash, put in at the build: a browser holding an earlier one fetches the new one. -->
 <link rel="stylesheet" href="style.css?v=@CSS@">
 </head>
@@ -22,8 +22,8 @@
   </nav>
 </header>
 <main>
-  <h1>AI software factory for a small software business</h1>
-  <p class="lead">Nyx is an AI operator for a small or personal software business. Its agents build the application and operate the business around it (engineering, marketing, operations), unattended, on the owner's Linux computer, inside guardrails the owner sets. Open source, AGPL-3.0.</p>
+  <h1>AI operator for a small or personal software business</h1>
+  <p class="lead">Nyx's agents build the application and operate the business around it (engineering, marketing, operations), unattended, inside guardrails the owner sets. Open source, AGPL-3.0.</p>
 
   <p class="dim">Status: in development. Nyx is built with Nyx; no other application yet. <a href="https://github.com/yumima/nyx/blob/main/docs/ROADMAP.md">Roadmap</a>: what is built, what is tested, what is missing.</p>
 
@@ -112,8 +112,9 @@
       <thead><tr><th scope="col">Command</th><th scope="col">Effect</th></tr></thead>
       <tbody>
         <tr><td><code>nyx demo</code></td><td>One cycle, an approval, the ledger and a lesson, on a generated application. No model needed.</td></tr>
-        <tr><td><code>nyx init &lt;account&gt;</code></td><td>Writes the host settings. Engines are listed in <code>~/.config/nyx/host.toml</code>.</td></tr>
-        <tr><td><code>nyx add &lt;checkout&gt;</code></td><td>Registers an application that has a <code>.nyx/</code> directory. Template: <code>examples/template</code>.</td></tr>
+        <tr><td><code>nyx init &lt;account&gt;</code></td><td>Writes the host settings, <code>~/.config/nyx/host.toml</code>.</td></tr>
+        <tr><td><code>nyx connect</code></td><td>Lists every engine, key, code host and watcher with its state. <code>nyx connect engine claude-code</code> connects an installed coding agent, <code>nyx connect engine claude</code> a model with its key (also <code>grok</code>, <code>gemini</code>, <code>openai</code>). Each is tested with one task before anything is written.</td></tr>
+        <tr><td><code>nyx add &lt;checkout&gt;</code></td><td>Registers an application that has a <code>.nyx/</code> directory. Template: <code>examples/template</code>. <code>nyx connect app &lt;name&gt;</code> then asks for its keys and tests each source, output and the code host without sending anything.</td></tr>
         <tr><td><code>nyx desktop</code></td><td>Workbench window with the scheduler running: assign a task, inspect the result and its diff, approve or reject.</td></tr>
         <tr><td><code>nyx</code></td><td>Terminal session: type a task, or <code>/</code> for the command list.</td></tr>
         <tr><td><code>nyx run</code></td><td>Scheduler only: each minute, the agents that are due.</td></tr>

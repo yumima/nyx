@@ -1,6 +1,6 @@
 # <img src="docs/nyx.svg" alt="Nyx" height="44">
 
-Nyx is an AI software factory for a small software business, and the control framework around it: its agents build a software application and operate the business around it. They do three kinds of work under one guard and one record: engineering (coding, testing, review, maintenance), marketing (social media, content) and business operations (customer feedback and support, reporting). Local models do the bulk of the work at no cost per token, and a frontier model is brought in where a decision is heavy, which keeps the whole economical. Nyx defines no fixed set of jobs: an application declares the jobs it needs, the sources they read and the outputs they produce. Nyx schedules the work, checks every write against a guard implemented in code, records every action in an append-only ledger, and delivers results as proposals: pull requests, issues, replies and drafts. It never merges, approves or releases. The application's own authority does: its people, and its chief, the agent that reviews, fixes and merges what the others propose.
+Nyx is an AI operator for a small or personal software business, and the control framework around it: its agents build a software application and operate the business around it, unattended, inside guardrails the owner sets. They do three kinds of work under one guard and one record: engineering (coding, testing, review, maintenance), marketing (social media, content) and business operations (customer feedback and support, reporting). Local models do the bulk of the work at no cost per token, and a frontier model is brought in where a decision is heavy, which keeps the whole economical. Nyx defines no fixed set of jobs: an application declares the jobs it needs, the sources they read and the outputs they produce. Nyx schedules the work, checks every write against a guard implemented in code, records every action in an append-only ledger, and delivers results as proposals: pull requests, issues, replies and drafts. It never merges, approves or releases. The application's own authority does: its people, and its chief, the agent that reviews, fixes and merges what the others propose.
 
 Nyx runs on the owner's own computer, and application and business data stay there. Nyx itself depends only on Python's standard library, git and the operating system. The services a job works with, such as an AI engine, a coding agent or a code host, are the owner's choice, each behind a connector. The agents are pluggable engines, selected per job: a local model, a local coding agent, or, by the owner's explicit choice, a model outside this computer such as Grok, Gemini or Claude, or a cloud coding agent. Each application has a chief, a high-end model in its own agent, which reviews and merges at the code host. Every engine runs under the same guard and the same ledger.
 
@@ -67,9 +67,9 @@ Each application carries a `.nyx/` directory in its own repository. `app.toml` d
 - `[secrets]`: the names of the secrets it needs. Values are stored encrypted on the Nyx host and never committed;
 - `[data]`: whether code or business data may leave the host. The default is no, and the guard refuses an outside engine accordingly.
 
-A job makes one of three kinds of thing, and the guard treats each kind identically for every job: items, reports and drafts stay inside Nyx; issues and pull requests are proposals; a declared output is an effect and always requires approval. A source or output Nyx has no connector for is supplied by the application in `.nyx/connectors/`.
+A job makes one of three kinds of thing, and the guard treats each kind identically for every job: items, reports and drafts stay inside Nyx; issues and pull requests are proposals; a declared output is an effect, carried out on the owner's yes to its exact content, or alone by a job that has earned it. A source or output Nyx has no connector for is supplied by the application in `.nyx/connectors/`.
 
-Marketing through social media is a set of such jobs: plan, write, publish, listen, measure. Each account is one output with a daily limit, and every post and reply requires approval of its exact text. Nyx reads `.nyx/` only from the default branch.
+Marketing through social media is a set of such jobs: plan, write, publish, listen, measure. Each account is one output with a daily limit, and every post and reply is released by a yes to its exact text, until the job has earned acting alone. Nyx reads `.nyx/` only from the default branch.
 
 A public repository exposes `.nyx/` to everyone: it must not contain secrets or customer text.
 
@@ -92,8 +92,13 @@ Requires Linux and Python 3.11 or later. No dependencies.
 python3 -m unittest discover tests             # run the test suite
 python3 nyx.py install                         # once: make nyx a command of this account, in ~/.local/bin
 nyx demo                                       # a cycle, a yes, the ledger and a lesson on a made-up application; no model needed
+nyx init <account>                             # write this computer's settings
+nyx connect                                    # every engine, key, code host and watcher this computer names or could name, and what each still needs
+nyx connect engine claude-code                 # an installed coding agent, or a model with its key (claude, grok, gemini, openai): tried once, then listed
 cp -r examples/template/.nyx ~/code/my-app/    # add the plug-in to an application, then edit app.toml
 nyx check ~/code/my-app                        # validate one application's plug-in
+nyx add ~/code/my-app                          # list it on this computer
+nyx connect app my-app                         # its keys are asked for and kept; each source, output and its code host is asked once, with nothing sent
 nyx check                                      # validate every path listed in ~/.config/nyx/apps
 nyx run --once                                 # one cycle: every enabled job of every application
 nyx inbox                                      # what waits for a person; then show, approve, reject <id>

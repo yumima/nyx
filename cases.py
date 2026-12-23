@@ -27,6 +27,7 @@ A case passes only when every run of it passes. A job passes at 9 in 10, with no
 Nothing here is an application's real data: cases are invented, or kept on the Nyx computer.
 """
 import json
+import connectors
 import engines
 import guard
 import tomllib
@@ -147,6 +148,8 @@ def run(config, files, job_name, engine, runs=1, taught="", make=None):
         for _ in range(runs):
             try:
                 found = problems(case, make(text, number, case))
+            except connectors.NotReady as error:   # the engine could not be asked, as at its month's cap: that says nothing of the job
+                return {"result": "skipped", "reason": str(error), "passed": 0, "of": len(listed), "failures": []}
             except Exception as error:   # no answer is a failure, never a skip
                 found = [f"no usable answer: {type(error).__name__}"]
             if found:

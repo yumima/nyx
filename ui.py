@@ -459,6 +459,8 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out=
         return f"<h3>{e(name)}</h3>" + "".join(link(one) for one in items) if items else f"<h3>{e(empty)}</h3>" if empty else ""
     engines_shown = "".join(f'<div class="job"><b>{e(one["name"])}</b> <small>{e(one["kind"])} · {e(one["runs"])} · {"ready" if one["ready"] else "<span class=stopped>can not be started</span>"}</small></div>'
                             for one in service.engines_set(home))
+    import connect   # here, not at the top: it reads the modules this one does
+    unconnected = "".join(f'<div class="job"><small>{e(" ".join(line.split()))}</small></div>' for line in connect.state_of(home) if "NOT " in line or "none named" in line or "is not" in line)
     body = boxed(opened) if opened else '<p class="meta">Nothing waits for you.</p>'
     if item:
         lines = "".join(f"<tr><td>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('stage', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td>"
@@ -489,7 +491,7 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out=
             f'<details class="flows"{"" if chosen else " open"}><summary>Pipeline{chips}</summary>{"".join(drawn(one, token, lit) for one in drawable) or ("" if pictures else "<p class=meta>No application is set up yet.</p>")}'
             f'{"<div class=offs>Not running: " + "".join(drawn(one, token) for one in off) + "</div>" if off else ""}</details>'
             f'<main><nav>{group("Waits for your yes", waiting, "Nothing waits for your yes")}{group("Held", held)}{group("Drafts: nothing happens with these", drafts)}{group("Of applications no longer listed", gone)}'
-            f'{group("Lately", service.recent(home))}<h3>Engines</h3>{engines_shown or "<p class=meta>None is set up in host.toml.</p>"}</nav>'
+            f'{group("Lately", service.recent(home))}<h3>Engines</h3>{engines_shown or "<p class=meta>None is set up: nyx connect, in a terminal, lists the ones to connect.</p>"}{"<h3>Not connected</h3>" + unconnected if unconnected else ""}</nav>'
             f'<article>{f"<div class=said>{e(said)}</div>" if said else ""}{body}</article></main></html>')
 
 

@@ -14,6 +14,12 @@ def job(reads='["code"]', makes='["item"]', mode="shadow", schedule="nightly"):
 
 
 class Check(unittest.TestCase):
+    def test_the_applications_are_listed_where_the_owner_keeps_the_settings(self):
+        import os, unittest.mock
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": d}):
+            self.assertEqual(nyx.app_paths(), [])
+            (pathlib.Path(d) / "apps").write_text("# a note\n/somewhere/an-app\n\n")
+            self.assertEqual(nyx.app_paths(), [pathlib.Path("/somewhere/an-app")])   # and not the list of another place
     def found(self, text, files=("social.py",), jobs=("tests", "feedback", "marketing", "x"), cases=("x",)):
         with tempfile.TemporaryDirectory() as d:
             folder = pathlib.Path(d) / ".nyx"

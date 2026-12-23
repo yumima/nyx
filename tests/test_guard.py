@@ -298,6 +298,18 @@ class Engine(unittest.TestCase):
         self.assertTrue(self.decide("cloud", data={"code_may_leave": True}).allowed)
         self.assertTrue(self.decide("cloud", reads=STRANGERS, data={"code_may_leave": True, "business_data_may_leave": True}).allowed)
     def test_public_code_may_leave(self): self.assertTrue(self.decide("cloud", visibility="public").allowed)
+    def test_what_another_job_made_leaves_under_the_rule_for_what_that_job_read(self):
+        def decide(reads_of_the_other, visibility="private", data=None, ring=False):
+            cfg = config(reads=("other",), visibility=visibility) | ({"data": data} if data is not None else {})
+            cfg["jobs"]["other"] = {**cfg["jobs"]["fix"], "reads": ["fix"] if ring else list(reads_of_the_other), "makes": ["item"]}
+            return guard.engine("cloud", "fix", cfg, HOST, CALM)
+        self.assertTrue(decide(("tests",), visibility="public").allowed)                      # made from public code alone
+        self.assertTrue(decide(("tests",), data={"code_may_leave": True}).allowed)
+        self.assertIn("its code leave", decide(("tests",)).reason)
+        self.assertIn("its business data leave", decide(("feedback",), visibility="public").reason)   # made from what strangers wrote: it stays, though the code is public
+        self.assertIn("its business data leave", decide(("tests", "feedback"), data={"code_may_leave": True}).reason)
+        self.assertTrue(decide(("feedback",), data={"code_may_leave": True, "business_data_may_leave": True}).allowed)
+        self.assertIn("in a ring", decide((), visibility="public", ring=True).reason)        # a reading that can't be told is not sent
     def test_an_engine_that_doesnt_say_where_it_runs_counts_as_outside(self):
         host = {"owner": "the-owner", "engines": {"odd": {"kind": "model"}}}
         self.assertIn("not usable", self.refused("odd", host=host))

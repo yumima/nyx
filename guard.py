@@ -287,13 +287,30 @@ def changed_paths(repo, base, head):
     return [path.decode("utf-8", "surrogateescape") for path in out.split(b"\0") if path]
 
 
+def readings(job, config, depth=0):
+    """What a job reads, down to the application's own readings and its sources: what another job made is what that
+    job read. None for jobs that read each other in a ring, whose reading can't be told."""
+    found = []
+    for source in job["reads"]:
+        if source in nyx.OWN_READINGS or source in config.get("sources", {}) or source not in config["jobs"]:
+            found.append(source)
+            continue
+        below = readings(config["jobs"][source], config, depth + 1) if depth <= len(config["jobs"]) else None
+        if below is None:
+            return None
+        found += below
+    return found
+
+
 def engine(name, job, config, host, situation):
     """May this engine do the work of this job (by name)? Asked before the engine is started.
 
     `runs` says where the model runs, not where the program runs: a coding agent on this computer that
     sends the code to a paid model runs outside. A local engine may read anything. An engine that runs
     outside this computer gets a job's reading only when the application said that data may leave, and
-    only within the owner's monthly cap for it.
+    only within the owner's monthly cap for it. What another job made is judged as what that job read: a
+    finding made from the code leaves under the rule for the code, one made from a source under the rule
+    for business data.
     """
     now = Situation.read(situation)
     wrong = nyx.shape(config) or nyx.host_problems(host)
@@ -316,7 +333,10 @@ def engine(name, job, config, host, situation):
     data = config.get("data", {})
     if now.marks and not data.get("business_data_may_leave", False):   # what the item being worked on was made from
         return refuse(f"engine {name!r} runs outside this computer, and the item it would work on carries business data")
-    for source in [*job["reads"], *(["code"] if coding else [])]:
+    read = readings(job, config)
+    if read is None:
+        return refuse(f"engine {name!r} runs outside this computer, and what this job reads can't be told: its jobs read each other in a ring")
+    for source in [*read, *(["code"] if coding else [])]:
         if source in nyx.OWN_READINGS and config["visibility"] == "public":
             continue
         if not data.get("code_may_leave" if source in nyx.OWN_READINGS else "business_data_may_leave", False):

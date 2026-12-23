@@ -236,7 +236,7 @@ class Session:
         elif name == "engines" and not rest:
             for one in service.engines_set(home):
                 say(f"  {'◆' if one['ready'] else '◇'} {one['name']:<16} {one['kind']:<7} {one['runs']:<8} {'strong: plans, designs and decides' if one['strong'] else 'the spelled-out work':<36} {'' if one['ready'] else 'not ready'}")
-            say("  The owner names them in ~/.config/nyx/host.toml; a key is kept with: nyx key set engines <name>")
+            say("  They are listed in ~/.config/nyx/host.toml. To connect one more, with its key and a trial: nyx connect engine <name>")
         elif name == "lessons" and not rest:
             found = service.lessons(home)
             for one in found:
