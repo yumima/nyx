@@ -208,6 +208,46 @@ class CodeHost(Fixture):
         with self.assertRaises(codehost.NotReady): codehost.open_issue(self.home, application, leaky)                # an issue is public: no address or key goes out in one
         codehost.open_issue(self.home, application, leaky | {"content": {"title": "t", "evidence": f"File {pathlib.Path.home()}/x.py"}})
         self.assertIn("File ~/x.py", opened[-1]["body"]); self.assertNotIn(str(pathlib.Path.home()), opened[-1]["body"])
+    def test_the_summary_is_one_issue_opened_once_and_written_again_when_what_it_says_changed(self):
+        issues = []
+        handler = self.host.server.RequestHandlerClass; plain = handler.handle_one
+        def with_issues(request, method):
+            if "/issues" not in request.path: return plain(request, method)
+            body = json.loads(request.rfile.read(int(request.headers.get("Content-Length", 0))) or b"null")
+            self.host.asked.append((method, request.path, body, request.headers.get("Authorization")))
+            if method == "POST": issues.append({"html_url": f"https://code.example/owner/example/issues/{len(issues) + 1}", **body}); return request.answer(201, issues[-1])
+            if method == "PATCH" and self.gone: return request.answer(404, {"message": "Not Found"})
+            if method == "PATCH": issues[0].update(body); return request.answer(200, issues[0])
+            return request.answer(200, issues)
+        handler.handle_one, self.gone = with_issues, False
+        now = 1_900_000_000
+        run.cycle(self.home, {"plain": analyst}, now=now); self.assertEqual(issues, [])                 # the application did not ask for one
+        self.settings('connector = "github"', 'connector = "github"\nsummary = true')
+        run.cycle(self.home, {"plain": analyst}, now=now); (issue,) = issues
+        self.assertEqual(issue["title"], "Nyx: what it is doing for example"); self.assertIn("| finder | draft |", issue["body"]); self.assertIn("<!-- nyx:", issue["body"])
+        self.assertIn("It is read-only", issue["body"]); self.assertNotIn("fixed.txt", issue["body"])   # names and numbers: nothing a job read or wrote
+        written = lambda: [line for line in service.log(self.home, limit=None) if line.get("stage") == "summary"]
+        self.assertEqual([(line["result"], line["ref"]) for line in written()], [("written", "https://code.example/owner/example/issues/1")])
+        run.cycle(self.home, {"plain": analyst}, now=now + 7200); self.assertEqual(len(self.host.made("PATCH")), 0)   # it says the same: nothing is written
+        st = self.home.state(); item = next(one for one in st.items() if one["kind"] == "item"); st.judge(item["id"], "right", "the-owner", ""); st.db.close()
+        run.cycle(self.home, {"plain": analyst}, now=now + 7300)
+        (again,) = self.host.made("PATCH"); self.assertEqual(again[1], "/repos/owner/example/issues/1"); self.assertEqual(set(again[2]), {"body"})   # its text and nothing else
+        self.assertEqual(len(issues), 1); self.assertRegex(issues[0]["body"], r"\| finder \| draft \| \S+ \| 1 \| 0 \|")
+        st = self.home.state(); st.judge(item["id"], "wrong", "the-owner", ""); st.db.close()
+        run.cycle(self.home, {"plain": analyst}, now=now + 7400); self.assertEqual(len(self.host.made("PATCH")), 1)   # changed again within the hour: not yet
+        run.cycle(self.home, {"plain": analyst}, now=now + 7300 + 3700); self.assertEqual(len(self.host.made("PATCH")), 2)
+        (self.home.config / "STOP").touch(); st = self.home.state(); st.judge(item["id"], "right", "the-owner", ""); st.db.close()
+        run.cycle(self.home, {"plain": analyst}, now=now + 30000); self.assertEqual(len(self.host.made("PATCH")), 2)   # a stop holds it like everything else
+        (self.home.config / "STOP").unlink(); self.grant("")
+        run.cycle(self.home, {"plain": analyst}, now=now + 40000); self.assertEqual(len(self.host.made("PATCH")), 2)   # and so does an owner who doesn't let Nyx open things there
+        self.assertIn("proposals = \"open\"", written()[-1]["reason"]); self.assertEqual(written()[-1]["result"], "skipped")
+        self.grant(); self.gone = True
+        run.cycle(self.home, {"plain": analyst}, now=now + 50000); self.assertIn("no longer at the code host", written()[-1]["reason"])
+        self.gone = False
+        run.cycle(self.home, {"plain": analyst}, now=now + 60000); self.assertEqual(len(issues), 2)   # removed there: the next one is a new issue
+        application = run.applications(self.home)["example"]
+        with self.assertRaises(codehost.NotReady): codehost.summary(self.home, application, "x", "write to someone" + "@" + "customer.example")
+        self.assertEqual(len(issues), 2)
     def test_settings_that_cant_work_are_refused(self):
         config = {"repo": "owner/example", "secrets": {"host_token": "x"}}
         good = {"connector": "github", "secret": "host_token"}

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Nyx's working memory: runs, their saved steps, actions that happen once, and demotions. See docs/DESIGN.md, sections 3, 7 and 8.
 
-    with state.lock(folder):                       # one cycle at a time on this computer
+    with state.lock(folder):                       # one at a time changes the record
         s = state.State(folder / "state.db")
         s.step(run, "sorted", sort)                # after a crash, a saved step is not run again
         s.once(action, app, job, "reply", send, find)   # the same action sent twice happens once
@@ -16,6 +16,7 @@ import fcntl
 import hashlib
 import json
 import sqlite3
+import threading
 import time
 
 import nyx
@@ -41,12 +42,17 @@ create table if not exists told (id text primary key, brief text not null);
 create table if not exists lessons (source text primary key, app text not null, job text not null, verdict text not null, text text not null,
     who text not null, at real not null, written text not null, status text not null check (status in ('proposed', 'told', 'retired')), decided text not null, tested text not null, without text not null);
 create table if not exists asks (id text primary key, app text not null, job text not null, text text not null, who text not null, at real not null);
+create table if not exists brought (id text primary key, counts text not null, at real not null);   -- what an effect brought, in numbers, as its connector last told
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 """
 
 
 class Busy(Exception):
-    """Another cycle holds the lock."""
+    """Another holds the lock."""
+
+
+WAIT = 10    # seconds a command waits for the one lock before it says that it is held; a cycle waits six times as long
+HELD = {}    # the one lock as this program holds it now: (folder, thread) -> its open file
 
 
 ABSENT = object()   # what `find` returns when it looked and the action certainly did not happen
@@ -68,14 +74,71 @@ def action_id(app, job, kind, *inputs):
 
 
 @contextlib.contextmanager
-def lock(folder):
-    """The one lock. A second holder is refused at once; it never waits and never shares."""
+def lock(folder, patient=False):
+    """The one lock, on Nyx's record: whoever reads the record and changes it holds this, one at a time. It is held for
+    the length of some record-keeping, and let go while an engine works or tests run: see `away`. A second holder waits
+    a few seconds, then is refused; it never shares."""
     folder.mkdir(parents=True, exist_ok=True)
     with open(folder / "lock", "w") as handle:
+        until = time.monotonic() + WAIT * (6 if patient else 1)
+        while True:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() >= until:
+                    raise Busy(f"another holds {folder / 'lock'}") from None
+                time.sleep(0.05)
+        mine = (str(folder), threading.get_ident())
+        before = HELD.get(mine)   # the same thread, away from the lock it holds, may take it for a moment
+        HELD[mine] = handle
+        try:
+            yield
+        finally:
+            HELD.pop(mine, None)
+            if before is not None:
+                HELD[mine] = before
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+@contextlib.contextmanager
+def away(folder):
+    """Let the one lock go for the length of some long work, and take it again afterwards, however long that takes.
+    Whoever doesn't hold it does the work as they are."""
+    handle = HELD.get((str(folder), threading.get_ident()))
+    if handle is None:
+        yield
+        return
+    fcntl.flock(handle, fcntl.LOCK_UN)
+    try:
+        yield
+    finally:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+
+
+@contextlib.contextmanager
+def working(folder, name):
+    """The right to work on one application. One holder at a time for each, so no job is done twice at once while the
+    one lock is let go; a second is refused at once. Applications don't wait for each other: each has its own."""
+    (folder / "working").mkdir(parents=True, exist_ok=True)
+    with open(folder / "working" / hashlib.sha256(name.encode()).hexdigest()[:16], "w") as handle:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
-            raise Busy(f"another cycle holds {folder / 'lock'}") from None
+            raise Busy(f"another cycle is working on {name}") from None
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+@contextlib.contextmanager
+def line(folder):
+    """The one line the engines of this computer wait in: one model, one piece of work at a time. It is waited for as
+    long as it takes, by someone who holds neither the one lock nor anything another in the line needs."""
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / "line", "w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
         try:
             yield
         finally:
@@ -220,6 +283,14 @@ class State:
         self.db.execute("insert or replace into said values (?, ?)", (about, what))
         return (row[0] if row else unsaid) != what   # `unsaid` is what goes without saying before anything was said
 
+    def said_of(self, about):
+        """What was last said about a thing; None when nothing was."""
+        row = self.db.execute("select what from said where about = ?", (about,)).fetchone()
+        return row[0] if row else None
+
+    def say(self, about, what):
+        self.db.execute("insert or replace into said values (?, ?)", (about, what))
+
     def last_seen(self, app, job, start):
         """The newest input a job was given whose id begins like this, or None."""
         row = self.db.execute("select input from seen where app = ? and job = ? and input like ? escape '!' order by at desc, rowid desc limit 1",
@@ -234,6 +305,18 @@ class State:
     def not_started(self, id):
         """Take back the note that an action was started, when it is certain that nothing happened."""
         self.db.execute("delete from actions where id = ? and status = 'intended'", (id,))
+
+    def bring(self, id, counts, at):
+        """Keep what an effect brought, as its connector told it now: {name: count}."""
+        self.db.execute("insert or replace into brought values (?, ?, ?)", (id, json.dumps(counts, sort_keys=True), at))
+
+    def brought(self):
+        """id -> (what the effect brought, when that was told), for every effect whose figures are known."""
+        return {id: (json.loads(counts), at) for id, counts, at in self.db.execute("select id, counts, at from brought")}
+
+    def never_done(self, id):
+        """Forget an action whose result is gone from where it was, so that it is done anew."""
+        self.db.execute("delete from actions where id = ?", (id,))
 
     def standing(self, app, job, key):
         """The item that stands for this thing now, if it was found before and is not over: (item id, times seen)."""

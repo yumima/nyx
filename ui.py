@@ -103,6 +103,14 @@ def button(action, token, label, css="", **fields):
     return f'<form method="post" action="/{action}">{hidden}<button class="{css}">{e(label)}</button></form>'
 
 
+def yes(home, token, item):
+    """The button that says yes to one item's exact content. For an effect it stands beside a time the yes may name:
+    left empty, the effect is carried out at once."""
+    when = '<label class="meta">at, if not now <input type="datetime-local" name="at"></label> ' if service.effect(home, item) else ""
+    hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("id", item["id"]), ("fingerprint", item["fingerprint"])))
+    return f'<form method="post" action="/approve">{hidden}{when}<button class="yes">Approve this exact content</button></form>'
+
+
 def moment(at, short=False):
     """A time as the page shows it; in short, only the hour when it was today."""
     today = short and at and time.localtime(at)[:3] == time.localtime()[:3]
@@ -229,10 +237,10 @@ def system(told):
         if text:
             lx, ly = ((x1 + x2) / 2 + 8, (y1 + y2) / 2 + 4) if side == "down" else ((x1 + x2) / 2, min(y1, y2) - 8)
             lines.append(f'<text class="lab" x="{lx:.0f}" y="{ly:.0f}" text-anchor="{"start" if side == "down" else "middle"}">{e(text)}</text>')
-    doing = nyx["doing"]
+    doing = nyx["doing"]   # one job at most for each application
     card("owner", MID, 20, 64, "target", f'Owner: {nyx["owner"] or "not named"}', ["says yes or no · can stop everything"], "", "people", "person")
     card("nyx", MID, TOP, 176, "nyx", "Nyx", [f'page <code>{e(nyx["page"])}</code> · terminal <code>nyx</code>' if nyx["page"] else "",
-         f'<b>working: {e(doing["app"])} · {e(doing["job"])}</b>' if doing else f'idle · last ran {e(moment(nyx["last"]) or "never")}',
+         f'<b>working: {e(", ".join(one["app"] + " · " + one["job"] for one in doing))}</b>' if doing else f'idle · last ran {e(moment(nyx["last"]) or "never")}',
          "stopped: " + e(nyx["stop"]) if nyx["stop"] else "not stopped", "ledger verified" if nyx["ledger"] else "LEDGER BROKEN",
          f'record <code>{e(nyx["data"])}</code>', f'settings <code>{e(nyx["settings"])}</code>'], "wrong" if nyx["stop"] or not nyx["ledger"] else "busy" if doing else "fine")
     wire("owner", "nyx", "the page and the terminal", "down")
@@ -396,7 +404,7 @@ def bench(home, token, chosen="", said=""):
         change = change or service.change(home, item)
         acts = ""
         if item["status"] in service.OPEN and item["status"] != "held":
-            acts = button("approve", token, "Approve this exact content", "yes", id=item["id"], fingerprint=item["fingerprint"]) + " " + button("reject", token, "Reject", id=item["id"])
+            acts = yes(home, token, item) + " " + button("reject", token, "Reject", id=item["id"])
         elif item["status"] == "held":
             acts = button("reject", token, "Reject", id=item["id"])
         where = f' · <a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a>' if str(item["ref"] or "").startswith("https://") else ""
@@ -459,7 +467,7 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out=
         if item["status"] == "held":
             acts = "<small>Held: a yes changes nothing now.</small> " + acts
         elif acts:
-            acts = button("approve", token, "Approve this exact content", "yes", id=item["id"], fingerprint=item["fingerprint"]) + " " + acts
+            acts = yes(home, token, item) + " " + acts
         if item["status"] in (*service.OPEN, "draft"):
             acts += " " + button("demote", token, f"Put {item['job']} in shadow", app=item["app"], job=item["job"])
         judged = item.get("verdict")
@@ -528,11 +536,13 @@ def handler(home, token, port):
             try:
                 self.carry_out(who, id, form)
             except state.Busy:
-                self.send(303, "", location="/?" + urllib.parse.urlencode({"item": id, "said": "held: a cycle is running on this computer; try again when it has finished"}))
+                self.send(303, "", location="/?" + urllib.parse.urlencode({"item": id, "said": "held: the record is in use on this computer; try again in a moment"}))
 
         def carry_out(self, who, id, form):
             if self.path == "/approve":
-                result = service.approve(home, id, form.get("fingerprint", ""), who)
+                named = " ".join(form.get("at", "").split())   # a yes that names a time, by this computer's clock; empty for at once
+                result = (service.approve(home, id, form.get("fingerprint", ""), who, service.at(named) if named else None) if not named or service.at(named) is not None
+                          else {"result": "refused", "reason": "that is not a time; nothing was approved"})
             elif self.path == "/reject":
                 result = service.reject(home, id, who)
             elif self.path == "/judge":
@@ -544,7 +554,7 @@ def handler(home, token, port):
                 if not any((one["app"], one["job"]) == only for one in service.jobs(home)):
                     result = {"result": "refused", "reason": "no such enabled job"}
                 else:
-                    with state.lock(home.data):   # Busy here means a cycle is running, and the page says so
+                    with state.lock(home.data), state.working(home.data, only[0]):   # Busy here means a cycle is working on this application, and the page says so
                         pass
                     def later():
                         try:

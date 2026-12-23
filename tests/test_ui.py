@@ -28,6 +28,16 @@ class Page(Fixture):
         status, _, where, _ = self.ask("POST", "/approve", {"token": self.token(), "id": item["id"], "fingerprint": item["fingerprint"]})
         self.assertEqual(status, 303); self.assertIn("done", where); self.assertEqual(len(self.sent()), 1)
         self.assertIn("Nothing waits for you", self.ask("GET", "/")[1])
+    def test_at_the_page_a_yes_to_an_effect_can_name_a_time(self):
+        item = self.waiting(); form = {"token": self.token(), "id": item["id"], "fingerprint": item["fingerprint"]}
+        self.assertIn('type="datetime-local" name="at"', self.ask("GET", "/")[1])
+        where = urllib.parse.unquote_plus(self.ask("POST", "/approve", {**form, "at": "whenever"})[2])
+        self.assertIn("refused: that is not a time", where); self.assertEqual(service.item(self.home, item["id"])["status"], "waiting")   # no yes was recorded for a time that can't be read
+        later = time.strftime("%Y-%m-%dT%H:%M", time.localtime(time.time() + 2 * 86400))   # as a browser sends it
+        where = urllib.parse.unquote_plus(self.ask("POST", "/approve", {**form, "at": later})[2])
+        self.assertIn("held: approved for " + later.replace("T", " "), where); self.assertEqual(self.sent(), [])
+        st = self.home.state(); note = next(one for one in st.items() if one["kind"] == "item"); st.db.close()
+        self.assertNotIn("datetime-local", self.ask("GET", f"/?item={note['id']}")[1])   # only an effect has a time to be carried out at
     def test_the_workbench_takes_an_asking_and_shows_what_became_of_it(self):
         path = self.app / ".nyx/app.toml"
         path.write_text(path.read_text() + '[jobs.plan]\nenabled = true\npurpose = "plan what the owner asks"\nreads = ["owner"]\nmakes = ["item"]\nmode = "draft"\nschedule = "on_new"\n')
@@ -71,14 +81,17 @@ class Page(Fixture):
         for text in ('class="agent"', "What they last did", "1 open", "box=job%2Fpost"): self.assertIn(text, agents)
         self.assertNotIn('http-equiv="refresh"', self.ask("GET", "/")[1])                                     # nothing reloads under a person who is typing
         note = {"pid": os.getpid(), "born": run.born(os.getpid()), "app": "example", "job": "post", "since": 1.0}
-        (self.home.data / "now.json").write_text(json.dumps(note))
+        (self.home.data / "now").mkdir(exist_ok=True); (self.home.data / "now/example.json").write_text(json.dumps(note))
         self.assertIn("working since", self.ask("GET", "/?view=agents")[1]); self.assertIn("working: example · post", self.ask("GET", "/?view=system")[1])
+        (self.home.data / "now/other.json").write_text(json.dumps(note | {"app": "other", "job": "sort", "since": 2.0}))   # one job at most for each application, each with a note of its own
+        self.assertIn("working: example · post, other · sort", self.ask("GET", "/?view=system")[1]); (self.home.data / "now/other.json").unlink()
         for left in ({"born": "1"}, {"pid": 2 ** 70}, {"pid": "x"}, {"born": None}):                          # a note left by a cycle that died says nothing about now, even when its number is in use again
-            (self.home.data / "now.json").write_text(json.dumps(note | left)); self.assertNotIn("working since", self.ask("GET", "/?view=agents")[1], left)
+            (self.home.data / "now/example.json").write_text(json.dumps(note | left)); self.assertNotIn("working since", self.ask("GET", "/?view=agents")[1], left)
     def test_a_job_is_noted_only_while_it_is_worked_on_and_a_note_that_cant_be_written_stops_nothing(self):
         seen = []
-        run.cycle(self.home, {"plain": lambda app, job, *a: seen.append(service.doing(self.home)["job"] == job) or []}); self.assertTrue(seen and all(seen)); self.assertIsNone(service.doing(self.home))
-        (self.home.data / "now.json").mkdir()                                                                 # can't be written, can't be removed
+        run.cycle(self.home, {"plain": lambda app, job, *a: seen.append([one["job"] for one in service.doing(self.home)] == [job]) or []}); self.assertTrue(seen and all(seen)); self.assertEqual(service.doing(self.home), [])
+        for left in (self.home.data / "now").iterdir(): left.unlink()
+        (self.home.data / "now").rmdir(); (self.home.data / "now").write_text("in the way")                                                                 # can't be written, can't be removed
         (self.app / "more.txt").write_text("x"); self.commit("more"); happened = run.cycle(self.home, test_path.ENGINES)
         self.assertFalse([what for _, _, what in happened if what.startswith("skipped")], happened)
     def test_every_run_that_had_work_is_a_dot_and_an_engines_address_shows_no_password(self):

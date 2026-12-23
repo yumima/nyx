@@ -37,6 +37,10 @@ class NotReady(Exception):
     """Nothing was opened, for certain; the text says what is in the way."""
 
 
+class Gone(NotReady):
+    """What Nyx opened is no longer there."""
+
+
 def problems(config):
     """What is wrong with an application's [code_host] table."""
     table = config.get("code_host")
@@ -208,6 +212,30 @@ def open_issue(home, application, item):
         return {"ref": made["html_url"]}
     if 400 <= status < 500:
         raise NotReady(f"the code host refused the issue ({status}): {str((made or {}).get('message', ''))[:200]}")
+    raise RuntimeError("the code host gave no clear answer")
+
+
+def summary(home, application, id, text, ref=None):
+    """Open the one issue that carries an application's summary, or with `ref` put the text into the one that is there.
+    Only its text is written: whether it is open, pinned or labelled is the authority's, and nothing written there is
+    read back. Returns {"ref": where it is}; raises NotReady when it is certain that nothing was written, Gone when
+    the issue is no longer there."""
+    config = application.config
+    table, number = table_of(home, config), str(ref or "").rstrip("/").rsplit("/", 1)[-1]
+    if table["connector"] != "github" or ref and not number.isdigit():
+        raise NotReady("a plain git remote has no issues")
+    body = f"{text}\n\n<!-- nyx:{id} -->".replace(str(pathlib.Path.home()), "~")
+    held = [what for what, pattern in nyx.SECRETS.items() if pattern.search(body)]
+    if held:   # an issue is read by everyone the repository is open to
+        raise NotReady(f"its text holds what looks like {held[0]}; nothing was written")
+    path, sent = (f"/repos/{config['repo']}/issues/{number}", {"body": body}) if ref else (f"/repos/{config['repo']}/issues", {"title": f"Nyx: what it is doing for {config['name']}"[:200], "body": body})
+    status, made = ask(table, token_of(home, config), "PATCH" if ref else "POST", path, sent)
+    if status in (200, 201) and isinstance(made, dict) and isinstance(made.get("html_url"), str):
+        return {"ref": made["html_url"]}
+    if ref and status in (404, 410):
+        raise Gone("its summary issue is no longer at the code host")
+    if 400 <= status < 500:
+        raise NotReady(f"the code host refused the summary ({status}): {str((made or {}).get('message', ''))[:200]}")
     raise RuntimeError("the code host gave no clear answer")
 
 

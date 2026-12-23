@@ -3,6 +3,8 @@
 
 Location: https://<server>/@<handle>, such as https://bsky.social/@name.example.com.
 As a source it reads what mentions or answers the account. Each post is one item, and its text names the post it is, for a reply.
+https://<server>/@<handle>/figures reads the account's figures, one item a day: how many follow it, and for each of its
+latest posts how many answered, reposted, quoted and liked it.
 As an output an effect is {"text": ..., "reply_to": "<the post's at:// name>"}; reply_to may be left out. A text is
 at most 300 characters. Undoing a post deletes it.
 Each request signs in, and a server allows an account a few hundred sign-ins a day: Nyx refuses a job that reads
@@ -19,13 +21,35 @@ POST, LONGEST, SEEN = "app.bsky.feed.post", 300, 50
 
 def signed(request):
     """Sign in: the server's address, the account's name there, and what each request carries."""
-    root, path = common.root(request["location"])
+    root, path = common.root(common.figures_of(request["location"])[1])
     session = common.told(f"{root}/xrpc/com.atproto.server.createSession", "POST", {"identifier": path.strip("/").lstrip("@"), "password": common.key()})
     return root, session["did"], session.get("handle", ""), {"Authorization": f"Bearer {session['accessJwt']}"}
 
 
+def brought(post):
+    return common.counts(replies=post.get("replyCount"), reposts=post.get("repostCount"), quotes=post.get("quoteCount"), likes=post.get("likeCount"))
+
+
+def figures(request):
+    """What became of effects sent through this account: for each, by what undoing it needs, its figures; None for one that can't be read."""
+    root, did, _, auth = signed(request)
+    names = [f"at://{did}/{POST}/{how['rkey']}" for how in request["of"]]
+    known = {}
+    for start in range(0, len(names), 25):   # as many as the network answers for at once
+        asked = "&".join("uris=" + urllib.parse.quote(name, safe="") for name in names[start:start + 25])
+        known |= {post["uri"]: brought(post) for post in common.told(f"{root}/xrpc/app.bsky.feed.getPosts?{asked}", headers=auth).get("posts", [])}
+    return {"figures": [known.get(name) for name in names]}
+
+
 def read(request):
-    root, _, _, auth = signed(request)
+    root, did, handle, auth = signed(request)
+    if common.figures_of(request["location"])[0]:
+        me = common.told(f"{root}/xrpc/app.bsky.actor.getProfile?actor={urllib.parse.quote(did, safe='')}", headers=auth)
+        feed = common.told(f"{root}/xrpc/app.bsky.feed.getAuthorFeed?actor={urllib.parse.quote(did, safe='')}&limit={SEEN}&filter=posts_no_replies", headers=auth).get("feed", [])
+        posts = [one["post"] for one in feed if isinstance(one.get("post"), dict) and (one["post"].get("author") or {}).get("did") == did]   # its own, not what it reposted
+        lines = [f"figures of {handle or did} on {common.today()}", common.said(common.counts(followers=me.get("followersCount"), following=me.get("followsCount"), posts=me.get("postsCount"))),
+                 *(f"\npost {post['uri']} of {str((post.get('record') or {}).get('createdAt', ''))[:10]}: {common.said(brought(post))}\n{str((post.get('record') or {}).get('text', ''))[:200]}" for post in posts)]
+        return {"items": [{"id": f"figures@{common.today()}", "at": common.today(), "text": "\n".join(lines)[:20_000]}]}
     listed = common.told(f"{root}/xrpc/app.bsky.notification.listNotifications?limit={SEEN}", headers=auth).get("notifications", [])
     return {"items": [{"id": one["uri"], "at": one.get("indexedAt", ""),
                        "text": f"post {one['uri']} by {(one.get('author') or {}).get('handle', '')}\n\n{(one.get('record') or {}).get('text', '')}"[:20_000]}
@@ -78,4 +102,4 @@ def undo(request):
     return {"done": True}
 
 
-common.serve(read=read, act=act, find=find, undo=undo)
+common.serve(read=read, act=act, find=find, undo=undo, figures=figures)

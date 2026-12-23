@@ -111,15 +111,19 @@ def main_ref(path, fetch):
     raise OSError("no main branch found")
 
 
-def applications(home, fetch=False):
-    """Each application this computer manages, read from its main branch: name -> App.
-    Two applications with one name would be judged by each other's settings, so neither is usable."""
+def applications(home, fetch=False, only=None):
+    """Each application this computer manages, read from its main branch: name -> App. With `only`, a name, only that
+    one's remote is asked for what is new. Two applications with one name would be judged by each other's settings, so neither is usable."""
     found, names = {}, {}
     for path in nyx.app_paths(home.config / "apps"):
         try:
-            ref, fetched = main_ref(path, fetch)
+            ref, fetched = main_ref(path, fetch and not only)
             files = nyx.read_main(path, ref)
             config, wrong = nyx.load(files)
+            if fetch and only and (config["name"] if config else path.name) == only:   # which one it is was read first, as last fetched
+                ref, fetched = main_ref(path, True)
+                files = nyx.read_main(path, ref)
+                config, wrong = nyx.load(files)
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             ref, files, config, wrong = None, {}, None, [f"its .nyx can't be read from its main branch: {type(error).__name__}"]
         name = config["name"] if config else path.name
@@ -297,6 +301,15 @@ def drop_branch(application, branch):
         subprocess.run(["git", "-C", str(application.path), "branch", "--quiet", "-D", branch], capture_output=True)
 
 
+@contextlib.contextmanager
+def outside(home, host=None, engine=None):
+    """Long work is done with the one lock let go, so that a yes, a no and the other applications don't wait for it.
+    Work for an engine that runs on this computer waits in the one line such engines have: one model, one piece of work at a time."""
+    local = engine is not None and (host or {}).get("engines", {}).get(engine, {}).get("runs") == "local"
+    with state.away(home.data), state.line(home.data) if local else contextlib.nullcontext():
+        yield
+
+
 def sense(application, home, job_name, st):
     """What a job could work on: a list of {id, ...}. Reading code means the main branch's current commit."""
     found, config = [], application.config
@@ -317,7 +330,9 @@ def sense(application, home, job_name, st):
             found += [{"id": f"{name}/{one['id']}" + again(st, config["name"], one), "item": one["id"], "text": json.dumps(one["content"], ensure_ascii=False, sort_keys=True)}
                       for one in st.items(DONE, app=config["name"]) if one["job"] == name and one["kind"] == "item"]
         else:
-            found += [{"source": name, **one, "id": f"{name}/{one['id']}"} for one in connectors.read(application.where(home), config["sources"][name])]
+            with outside(home):   # a network is asked, and may take its time
+                read = connectors.read(application.where(home), config["sources"][name])
+            found += [{"source": name, **one, "id": f"{name}/{one['id']}"} for one in read]
     return found
 
 
@@ -403,7 +418,10 @@ def work(home, st, application, job_name, engines, host, again=False):
     brief, made = cases.brief(config, job_name, files[f"jobs/{job_name}.md"].decode("utf-8", "replace")), []
     brief += told(st, application, job_name, host, chosen) + cases.known(config, files, new)
     if "pull-request" in job["makes"]:
-        return coded(home, st, application, job_name, engine, brief, new, host)
+        return coded(home, st, application, job_name, engine, brief, new, host, chosen)
+    def answered(batch):
+        with outside(home, host, chosen):
+            return engine(app, job_name, brief + wish(batch[0]), [given(one) for one in batch])
     own = git(application.path, "rev-parse", "HEAD") == git(application.path, "rev-parse", application.ref) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
     for batch in [*([one] for one in new if "asked" in one), *batches([one for one in new if "asked" not in one], room)]:   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
         ids = [one["id"] for one in batch]
@@ -411,7 +429,7 @@ def work(home, st, application, job_name, engines, host, again=False):
         # the saved answer is used again, and every proposal is taken up where it was left.
         # What it is shown is kept first, and as long as its answer: a wrong answer and its input make a case.
         st.step(state.action_id(app, job_name, "run", ids), "input", lambda: [one["text"] if isinstance(one.get("text"), str) else json.dumps({name: value for name, value in one.items() if name != "id"}, ensure_ascii=False, default=str) for one in batch])
-        proposals = st.step(state.action_id(app, job_name, "run", ids), "decide", lambda: engine(app, job_name, brief + wish(batch[0]), [given(one) for one in batch]))
+        proposals = st.step(state.action_id(app, job_name, "run", ids), "decide", lambda: answered(batch))
         step = state.action_id(app, job_name, "run", ids)
         whole = whole and isinstance(proposals, list)
         if not own and isinstance(proposals, list) and any("tests" in one for one in batch):   # what fails only in a checkout that isn't main's own commit is no one else's news
@@ -447,15 +465,16 @@ def tested(home, application, one, folder=None):
     commands, folder = application.config["tests"].get(one["tests"], []), folder or application.path
     at = git(folder, "rev-parse", "--short", "HEAD") + (" with changes not committed" if git(folder, "status", "--porcelain") else "")
     lines, counts, each = [f"Checkout at {at}. {len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0}, []
-    served, why = serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application), room=roomed(home, application)) if commands else (None, "")
-    if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure
-        counts["didn't finish"], each, commands = len(commands), ["didn't finish"] * len(commands), []
-        lines.append(f"\nThe application could not be made ready, so no command ran: {why}")
-    try:
-        results(home, application, commands, folder, lines, counts, each)
-    finally:
-        if served:   # only what Nyx started is stopped, and it is gone before anything else starts
-            end(served)
+    with outside(home):   # tests take as long as they take: nothing waits for them but their own application
+        served, why = serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application), room=roomed(home, application)) if commands else (None, "")
+        if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure
+            counts["didn't finish"], each, commands = len(commands), ["didn't finish"] * len(commands), []
+            lines.append(f"\nThe application could not be made ready, so no command ran: {why}")
+        try:
+            results(home, application, commands, folder, lines, counts, each)
+        finally:
+            if served:   # only what Nyx started is stopped, and it is gone before anything else starts
+                end(served)
     lines.insert(1, "Totals: " + ", ".join(f"{count} {name}" for name, count in counts.items()) + ". Nothing was skipped." if sum(counts.values()) else "No command is listed, so nothing ran.")
     whole = bool(commands) and not counts["didn't finish"] and not why
     return {**one, "text": "\n".join(lines), "totals": lines[1], "whole": whole, "failed": counts["failed"], "each": each}   # each: how every command ended, in their order
@@ -645,7 +664,7 @@ def passing_alone(home, application, folder, added):
     return ("The tests pass with each of these when it is the only new file, so by itself it proves nothing: " + ", ".join(idle))[:600] if idle else ""
 
 
-def coded(home, st, application, job_name, engine, brief, new, host):
+def coded(home, st, application, job_name, engine, brief, new, host, chosen=None):
     """One coding task for each input: the engine changes a copy of the main branch, and what it changed becomes a proposed pull request."""
     config, made = application.config, []
     app, day = config["name"], datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
@@ -677,7 +696,8 @@ def coded(home, st, application, job_name, engine, brief, new, host):
             for attempt in range(TRIES):
                 st.start(app, "coding")   # counted when it starts: a run that fails or changes nothing was still a run
                 try:
-                    said = engine(app, job_name, brief + wish(one) + again, [given(one), *seen], folder)
+                    with outside(home, host, chosen):
+                        said = engine(app, job_name, brief + wish(one) + again, [given(one), *seen], folder)
                 except engines_failed as error:   # how an engine ended is its own word. A proof is measured by Nyx, so what it left is measured all the same; any other change is taken only from an engine that finished
                     git(folder, "add", "--all")
                     if not proof or not (git(folder, "status", "--porcelain") or guard.changed_paths(folder, application.ref, "HEAD")):
@@ -739,6 +759,51 @@ def coded(home, st, application, job_name, engine, brief, new, host):
             made.append(propose(home, st, application, job_name, {"kind": "pull-request", "content": content, **({"from": one["item"]} if "item" in one else {})}))
         st.saw(app, job_name, [one["id"]])
     return ", ".join(made) or "made nothing"
+
+
+def trying(home, application, job_name, engine, host):
+    """How a job that makes pull requests answers one case of its own, for cases.run: (the function, "") or (None, why
+    it can't be tried here). The engine is given the case's input as its task, on a copy of the commit the case names
+    or of the main branch; the change is read with git and held to the guard's rules for paths; where the case asks,
+    the application's tests are run on it. Nothing is proposed, pushed or counted, and the copy is removed."""
+    config = application.config
+    app, job = config["name"], config["jobs"][job_name]
+    try:
+        listed = tomllib.loads(application.files.get(f"cases/{job_name}.toml", b"").decode("utf-8")).get("case", [])
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+        listed = []
+    if any(isinstance(case.get("passes"), bool) for case in listed) and not allowed(host, app):
+        return None, f"its cases run the application's tests, and the owner hasn't let them run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml"
+    calm = {"stop": None, "demoted": {}, "approved_by": [], "marks": [], "effects_today": {}, **dict.fromkeys((*nyx.LIMITS, *nyx.OWN_LIMITS), 0)}
+    def make(text, number, case):
+        base, folder = case.get("at", application.ref), home.data / "work" / app / f"case-{job_name}-{number}"
+        if not isinstance(base, str) or base != application.ref and not re.fullmatch(r"[0-9a-f]{7,64}", base):
+            raise ValueError("a case's `at` is a commit")
+        git(application.path, "worktree", "prune")
+        if folder.exists():
+            git(application.path, "worktree", "remove", "--force", str(folder))
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        git(application.path, "worktree", "add", "--quiet", "--force", "--detach", str(folder), base)
+        try:
+            given = [{"id": f"case-{number}", "text": case.get("input", "")}]
+            engine(app, job_name, text + cases.known(config, application.files, given), given, folder)
+            git(folder, "add", "--all")
+            if git(folder, "status", "--porcelain"):
+                git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit", "--quiet", "--no-verify", "-m", f"nyx: {job_name} for a case")
+            paths = guard.changed_paths(folder, base, "HEAD")   # read with git, whether the engine committed or Nyx did
+            taken = guard.pull_request(guard.Action.read({"job": job_name, "kind": "pull-request", "id": f"case-{number}", "branch": "nyx/case", "paths": paths}), config, guard.Situation.read(calm), job)
+            if not paths or not taken.allowed:   # no change, or one the guard would refuse: nothing was made
+                return []
+            content = {"paths": paths, "change": git(folder, "diff", "--no-color", "--no-ext-diff", f"{base}...HEAD")[:MOST]}
+            if isinstance(case.get("passes"), bool):
+                after = tested(home, application, {"tests": "on_commit"}, folder)
+                content["tests"] = "didn't finish" if not after["whole"] else "failed" if after["failed"] else "passed"
+            return [{"kind": "pull-request", "content": content}]
+        finally:
+            with contextlib.suppress(OSError):
+                pathlib.Path(str(folder) + ".log").unlink()
+            git(application.path, "worktree", "remove", "--force", str(folder))
+    return make, ""
 
 
 def added_paths(folder, base):
@@ -835,9 +900,10 @@ def born(pid):
 
 @contextlib.contextmanager
 def noted(home, app, job):
-    """While a job is worked on, a note says so for whoever looks. It is for show: a note that can't be written stops nothing."""
-    note = home.data / "now.json"
+    """While a job is worked on, a note says so for whoever looks, one for each application. It is for show: a note that can't be written stops nothing."""
+    note = home.data / "now" / (hashlib.sha256(app.encode()).hexdigest()[:16] + ".json")
     with contextlib.suppress(OSError):
+        note.parent.mkdir(parents=True, exist_ok=True)
         note.write_text(json.dumps({"pid": os.getpid(), "born": born(os.getpid()), "app": app, "job": job, "since": time.time()}))
     try:
         yield
@@ -846,12 +912,15 @@ def noted(home, app, job):
             note.unlink(missing_ok=True)
 
 
-def cycle(home, engines=None, now=None, due_only=False, only=None):
-    """Run every enabled job of every application once; with due_only, only the jobs whose schedule says so; with
-    only = (application, job), that one job now, its tests run again even for a commit already tested.
-    Returns one line per job: (app, job, what happened). One job that fails is recorded and skipped; the others still run."""
-    happened, now = [], time.time() if now is None else now
-    with state.lock(home.data):
+def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
+    """Run every enabled job of every application once; with due_only, only the jobs whose schedule says so; with `app`,
+    one application's; with only = (application, job), that one job now, its tests run again even for a commit already tested.
+    Returns one line per job: (app, job, what happened). One job that fails is recorded and skipped; the others still run.
+    The record is kept under the one lock, which is let go while an engine works or tests run. An application another
+    cycle is working on is left to it; asked for by name, that is said with state.Busy."""
+    happened, now, named = [], time.time() if now is None else now, app or (only[0] if only else None)
+    found = applications(home, fetch=True, only=named)   # each remote is asked before the lock is taken
+    with state.lock(home.data, patient=True):
         st, host = home.state(), home.host()
         try:
             forgotten = st.forget_items(now - KEEP_DAYS * 86400, (WAITING, HELD, UNKNOWN)) + st.forget(now - KEEP_DAYS * 86400)
@@ -861,7 +930,9 @@ def cycle(home, engines=None, now=None, due_only=False, only=None):
                         old.unlink()
             if forgotten:
                 record(home, stage="forget", result="done", count=forgotten)
-            for name, application in applications(home, fetch=True).items():
+            for name, application in found.items():
+                if named and name != named:
+                    continue
                 config, wrong = application.config, application.problems
                 stop = guard.stop_reason(name, home.stop_file, lambda app: [])
                 standing = wrong[0] if config is None else f"stopped: {stop}" if stop else ""
@@ -870,39 +941,144 @@ def cycle(home, engines=None, now=None, due_only=False, only=None):
                 if standing:   # nothing is read, and no engine is started, while a stop is on or the settings are not usable
                     happened.append((name, "", "skipped: stopped" if config is not None else f"skipped: {standing}"))
                     continue
-                for item in st.items(HELD, app=name) + [one for one in st.items(WAITING, app=name) if one["kind"] == "pull-request"] \
-                        + [one for one in st.items(UNKNOWN, app=name) if one["kind"] in nyx.PROPOSALS]:   # the code host is asked again whether it is there
-                    carry(home, st, application, item)   # whatever was in the way may be gone, and a proposal may have been merged
-                for job_name, job in config["jobs"].items():
-                    if only and (name, job_name) != only:
-                        continue
-                    if not job["enabled"]:
-                        continue
-                    bad = turned_bad(st, name, job_name)   # looked at every cycle, due or not: a record that turned bad takes its freedom at once
-                    if bad and st.demoted(name).get(job_name) != "shadow":   # it keeps running and being measured, and does nothing; only the owner lifts it
-                        st.demote(name, job_name, "shadow", bad)
-                        record(home, app=name, job=job_name, stage="demote", result="shadow", reason=bad, by="nyx")
-                    if due_only and not due(job["schedule"], st.last_ran(name, job_name)[0], now, st.last_ran(name, job_name)[1]):
-                        continue
-                    began, mark = time.time(), None
-                    try:
-                        mark = marked(st, application, job_name)
-                        st.version_seen(name, job_name, mark, git(application.path, "rev-parse", "--short", application.ref))
-                        with noted(home, name, job_name):
-                            did = work(home, st, application, job_name, engines, host, again=bool(only))
-                        happened.append((name, job_name, did))
-                        st.ran(name, job_name, now)
-                        if did != "nothing new":
-                            st.run_ended(name, job_name, not did.startswith("skipped"), time.time() - began, mark, "made nothing" in did)
-                    except Exception as error:   # an engine that fails, a source that can't be read: this job only
-                        reason = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
-                        st.run_ended(name, job_name, False, time.time() - began, mark)
-                        st.ran(name, job_name, now, ok=False)   # it waits for its next time; it is not tried again each minute
-                        record(home, app=name, job=job_name, stage="decide", result="skipped", reason=reason)
-                        happened.append((name, job_name, f"skipped: {reason}"))
+                try:
+                    with state.working(home.data, name):
+                        happened += attended(home, st, host, name, application, engines, now, due_only, only)
+                except state.Busy:
+                    if named:
+                        raise
+                    happened.append((name, "", "held: another cycle is working on this application"))
         finally:
             st.db.close()
     return happened
+
+
+def attended(home, st, host, name, application, engines, now, due_only, only):
+    """One application's part of a cycle, by whoever has the right to work on it: what is held is tried again, then its jobs."""
+    config, happened = application.config, []
+    for item in st.items(HELD, app=name) + [one for one in st.items(WAITING, app=name) if one["kind"] == "pull-request"] \
+            + [one for one in st.items(UNKNOWN, app=name) if one["kind"] in nyx.PROPOSALS]:   # the code host is asked again whether it is there
+        carry(home, st, application, st.item(item["id"]))   # whatever was in the way may be gone, and a proposal may have been merged; read anew, since a person may have answered meanwhile
+    for job_name, job in config["jobs"].items():
+        if only and (name, job_name) != only:
+            continue
+        if not job["enabled"]:
+            continue
+        bad = turned_bad(st, name, job_name)   # looked at every cycle, due or not: a record that turned bad takes its freedom at once
+        if bad and st.demoted(name).get(job_name) != "shadow":   # it keeps running and being measured, and does nothing; only the owner lifts it
+            st.demote(name, job_name, "shadow", bad)
+            record(home, app=name, job=job_name, stage="demote", result="shadow", reason=bad, by="nyx")
+        if due_only and not due(job["schedule"], st.last_ran(name, job_name)[0], now, st.last_ran(name, job_name)[1]):
+            continue
+        began, mark = time.time(), None
+        try:
+            mark = marked(st, application, job_name)
+            st.version_seen(name, job_name, mark, git(application.path, "rev-parse", "--short", application.ref))
+            with noted(home, name, job_name):
+                did = work(home, st, application, job_name, engines, host, again=bool(only))
+            happened.append((name, job_name, did))
+            st.ran(name, job_name, now)
+            if did != "nothing new":
+                st.run_ended(name, job_name, not did.startswith("skipped"), time.time() - began, mark, "made nothing" in did)
+        except Exception as error:   # an engine that fails, a source that can't be read: this job only
+            reason = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
+            st.run_ended(name, job_name, False, time.time() - began, mark)
+            st.ran(name, job_name, now, ok=False)   # it waits for its next time; it is not tried again each minute
+            record(home, app=name, job=job_name, stage="decide", result="skipped", reason=reason)
+            happened.append((name, job_name, f"skipped: {reason}"))
+    if not only:
+        measured(home, st, application, now)
+        summarised(home, st, application, host, now)
+    return happened
+
+
+MEASURED = 30   # for how many days after an effect was carried out Nyx asks what it brought
+
+
+def measured(home, st, application, now):
+    """Once a day, ask each output's connector what became of the effects carried out through it in the last days, and
+    keep the answer: how many answered a post, passed it on or liked it. What a connector doesn't tell stays unknown."""
+    config = application.config
+    app, day = config["name"], f"{datetime.datetime.fromtimestamp(now):%Y-%m-%d}"
+    outputs = {name: table for name, table in config.get("outputs", {}).items() if table["connector"] not in connectors.LOCAL}
+    if not outputs or st.said_of(f"measured/{app}") == day:
+        return
+    st.say(f"measured/{app}", day)
+    known = unknown = 0
+    for name, table in outputs.items():
+        sent = [(item["id"], (st.result(item["id"]) or {}).get("undo")) for item in st.items(DONE, app=app) if item["kind"] == name and item["changed"] >= now - MEASURED * 86400]
+        sent = [(id, how) for id, how in sent if isinstance(how, dict)]   # an effect that can't be named to its connector can't be asked after
+        for (id, how), counts in zip(sent, connectors.figures(application.where(home), table, [how for id, how in sent])):
+            if counts is None:
+                unknown += 1
+            else:
+                st.bring(id, counts, now)
+                known += 1
+    if known or unknown:
+        record(home, app=app, stage="measure", result="done" if known else UNKNOWN, count=known, unknown=unknown)
+
+
+SUMMARY_EVERY = 3600   # the summary issue is written again when what it says changed, hourly at most
+
+
+def summary(st, application, now):
+    """What Nyx is doing for one application, as the text of its summary issue: each job with its mode, the day it last
+    ran and what became of its work, the pull requests open for the authority, and how much waits on the Nyx computer.
+    Names from the application's own settings, numbers, and addresses at the code host: nothing a job read or wrote."""
+    config = application.config
+    app, items, verdicts, demoted = config["name"], st.items(app=config["name"]), st.verdicts(), st.demoted(config["name"])
+    cell = lambda text: " ".join(str(text).replace("|", "/").split())
+    lines = [f"What Nyx is doing for {cell(app)}, as of {datetime.datetime.fromtimestamp(now):%Y-%m-%d}. Nyx keeps this text current from its own record. "
+             "It is read-only: nothing written here changes anything in Nyx.", "", "| Job | Mode | Last run | Right | Wrong | Not judged | Open |", "|---|---|---|---|---|---|---|"]
+    for name, job in config["jobs"].items():
+        if job["enabled"]:
+            words = [outcome(item, verdicts) for item in items if item["job"] == name]
+            at, ok = st.last_ran(app, name)
+            ran = "not yet" if at is None else f"{datetime.datetime.fromtimestamp(at):%Y-%m-%d}" + ("" if ok else ", skipped or failed")
+            lines.append(f"| {cell(name)} | {demoted.get(name, job['mode'])} | {ran} | " + " | ".join(str(words.count(word)) for word in ("right", "wrong", "unjudged", "open")) + " |")
+    there = [item for item in items if item["kind"] == "pull-request" and item["status"] == HELD and str(item["ref"] or "").startswith("https://")]
+    lines += ["", "Pull requests open for the authority: " + ("none." if not there else ""), *(f"- {item['ref']} from {cell(item['job'])}" for item in there)]
+    week = sum(1 for item in items if item["kind"] == "issue" and item["status"] == DONE and item["changed"] >= now - 7 * 86400)
+    count = lambda *statuses: sum(1 for item in items if item["status"] in statuses)
+    lines += ["", f"Issues Nyx opened in the last 7 days: {week}.",
+              f"On the Nyx computer: {count(WAITING)} wait for a person's yes, {count(HELD)} are held, and of {count(UNKNOWN)} it can't be told whether they happened."]
+    return "\n".join(lines)
+
+
+def summarised(home, st, application, host, now):
+    """Keep the application's summary issue current: one issue at its code host, opened once and written again when what
+    it says changed. Only where the application asks for it and the owner lets Nyx open things there."""
+    config = application.config
+    app, about = config["name"], f"summary/{config['name']}"
+    if not guard.summary(config, {"stop": guard.stop_reason(app, home.stop_file, lambda app: [])}).allowed:
+        return
+    text, id = summary(st, application, now), state.action_id(app, "", "summary")
+    mark, at = (st.said_of(about) or "none 0").split()   # the text last written, by its mark, and when writing was last tried
+    if mark == state.digest(text) or now - float(at) < SUMMARY_EVERY:
+        return
+    st.say(about, f"{mark} {now}")   # tried now, whatever comes of it: not again within the hour
+    why, there = codehost.not_ready(home, application, host), st.result(id)
+    try:
+        if why:
+            raise codehost.NotReady(why)
+        if there:
+            ref = codehost.summary(home, application, id, text, there["ref"])["ref"]
+        else:   # opened once: after a crash it is looked for by its mark before another is opened
+            ref = st.once(id, app, "", "summary", lambda: codehost.summary(home, application, id, text),
+                          lambda id: codehost.find(home, application, {"id": id, "kind": "issue", "made": st.started(id) or now, "content": {}}))["ref"]
+    except codehost.Gone as error:   # removed at the code host: the next one is a new issue
+        st.never_done(id)
+        result, reason = "skipped", str(error)
+    except codehost.NotReady as error:   # certain: nothing was written
+        st.not_started(id)
+        result, reason = "skipped", str(error)
+    except Exception as error:
+        result, reason = UNKNOWN, f"it can't be told whether the summary was written: {type(error).__name__}"
+    else:
+        st.say(about, f"{state.digest(text)} {now}")
+        result, reason = "written", ref
+    if st.news(f"summary-said/{app}", f"{result}/{reason}") or result == "written":   # what stands in the way is said once
+        record(home, app=app, stage="summary", result=result, **({"ref": reason} if result == "written" else {"reason": reason}))
 
 
 def propose(home, st, application, job_name, proposal, source=""):

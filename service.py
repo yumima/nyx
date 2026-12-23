@@ -206,14 +206,21 @@ def change(home, item):
 
 
 def doing(home):
-    """What a cycle is working on right now: {"app", "job", "since"}; None when none is."""
-    try:
-        now = json.loads((home.data / "now.json").read_text())
-        if now["born"] is None or run.born(now["pid"]) != now["born"]:   # a note left by a cycle that died says nothing about now
-            return None
-        return {"app": str(now["app"]), "job": str(now["job"]), "since": float(now["since"])}
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
+    """What is being worked on right now, one job at most for each application: [{"app", "job", "since"}], the longest at work first."""
+    found = []
+    for note in (home.data / "now").glob("*.json"):
+        try:
+            now = json.loads(note.read_text())
+            if now["born"] is not None and run.born(now["pid"]) == now["born"]:   # a note left by a cycle that died says nothing about now
+                found.append({"app": str(now["app"]), "job": str(now["job"]), "since": float(now["since"])})
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return sorted(found, key=lambda one: one["since"])
+
+
+def at_work(now, app, job):
+    """Of what is being worked on, the note for this job; None when it is not."""
+    return next((one for one in now if (one["app"], one["job"]) == (app, job)), None)
 
 
 def agents(home, lines=None):
@@ -225,9 +232,9 @@ def agents(home, lines=None):
     st = home.state()
     for one in listed:
         node, values = pictures[one["app"]][one["job"]], apps[one["app"]].config["jobs"][one["job"]]
-        running = now is not None and (now["app"], now["job"]) == (one["app"], one["job"])
+        running = at_work(now, one["app"], one["job"])
         found.append(one | {"purpose": values["purpose"], "reads": values["reads"], "makes": values["makes"], "engine": node["engine"], "problem": node["problem"],
-                            "state": standing(one, node["problem"], running), "since": now["since"] if running else None, "runs": st.last_runs(one["app"], one["job"], 50), "outputs": outputs(home, one["app"], one["job"], running), "record": record.get((one["app"], one["job"]), {})})
+                            "state": standing(one, node["problem"], bool(running)), "since": running["since"] if running else None, "runs": st.last_runs(one["app"], one["job"], 50), "outputs": outputs(home, one["app"], one["job"], bool(running)), "record": record.get((one["app"], one["job"]), {})})
     st.db.close()
     return found
 
@@ -250,8 +257,7 @@ def output(home, app, name, most=40000):
     """The end of what one coding engine said: {"name", "text", "live", "at", "cut"}; None when there is none by that name."""
     if not re.fullmatch(r"[A-Za-z0-9_.-]+-[0-9a-f]{10}", name) or app not in run.applications(home):
         return None
-    now = doing(home)
-    running = now is not None and (now["app"], now["job"]) == (app, name.rsplit("-", 1)[0])
+    running = bool(at_work(doing(home), app, name.rsplit("-", 1)[0]))
     for folder, live in ((home.data / "work" / app, running), (home.data / "logs" / app, False)):
         try:
             with open(folder / (name + ".log"), "rb") as told:
@@ -383,7 +389,7 @@ def asks(home, most=30):
             branch = f"nyx/{one['job']}-{short}"
             made = set(st.made_by(state.action_id(one["app"], one["job"], "run", [input])))
             items = [item for item in everything if item["app"] == one["app"] and item["job"] == one["job"] and (item["id"] in made or item["content"].get("branch") == branch)]
-            working = not taken and now is not None and (now["app"], now["job"]) == (one["app"], one["job"])
+            working = not taken and bool(at_work(now, one["app"], one["job"]))
             listed = one["app"] in apps and bool(apps[one["app"]].config) and one["job"] in apps[one["app"]].config["jobs"]
             found.append(one | {"state": "done" if taken else "working" if working else "waiting" if listed else "not taken: its job is not there", "items": [shown(item) for item in items],
                                 "log": f"{one['job']}-{short}" if output(home, one["app"], f"{one['job']}-{short}") else ""})
@@ -442,6 +448,20 @@ def answer(result, reason): return {"result": result, "reason": reason}
 LATEST = 60   # days ahead a yes may name
 
 
+def at(text):
+    """A time a person wrote, by this computer's clock, in seconds; None when it can't be read as one."""
+    try:
+        return datetime.datetime.fromisoformat(" ".join(str(text).split())).timestamp()
+    except ValueError:
+        return None
+
+
+def effect(home, item):
+    """Does this item take effect outside, through an output its application declares? A yes to such a one may name a time."""
+    config = settings(run.applications(home), item["app"])
+    return bool(config) and item["kind"] in config.get("outputs", {})
+
+
 def approve(home, id, fingerprint, who, later=None):
     """Record one person's yes to one item's exact content, then let the guard decide what happens. With `later`, a time
     in seconds, an effect is carried out by the first cycle after it, which asks the guard again."""
@@ -465,11 +485,11 @@ def approve(home, id, fingerprint, who, later=None):
                 return answer(run.REFUSED, f"the settings of {found['app']} are not usable")
             if not who or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
-            if who not in st.approved_by(found["id"], found["content"]) or later:   # one person's yes to one content is recorded once, and said again with a time it takes that time; the guard is asked each time
-                if later and found["kind"] not in config.get("outputs", {}):
+            if who not in st.approved_by(found["id"], found["content"]) or later is not None:   # one person's yes to one content is recorded once, and said again with a time it takes that time; the guard is asked each time
+                if later is not None and found["kind"] not in config.get("outputs", {}):
                     return answer(run.REFUSED, "a yes names a time only for an effect: this item takes effect nowhere outside")
                 st.approve(found["id"], found["content"], who, later or 0)
-                run.record(home, app=found["app"], job=found["job"], stage="yes", item=found["id"], kind=found["kind"], by=who, content=fingerprint, **({"reason": f"for {datetime.datetime.fromtimestamp(later):%Y-%m-%d %H:%M}"} if later else {}))
+                run.record(home, app=found["app"], job=found["job"], stage="yes", item=found["id"], kind=found["kind"], by=who, content=fingerprint, **({"reason": f"for {datetime.datetime.fromtimestamp(later):%Y-%m-%d %H:%M}"} if later is not None else {}))
             return answer(*run.carry(home, st, apps[found["app"]], found))
         finally:
             st.db.close()
@@ -609,8 +629,24 @@ LESSON, STUDIED, WEEK = 400, 8, 7 * 86400   # letters in a lesson a model writes
 
 
 def study(home, name, job, asked=None, unasked=False):
-    with state.lock(home.data):   # like a cycle, it has engines work: one at a time on this computer
+    with state.working(home.data, name), state.line(home.data):   # like a cycle, it has an engine work: no cycle works on this application meanwhile, and it waits in the engines' line
         return studied(home, name, job, asked, unasked)
+
+
+def studies(home, app):
+    """Look, hourly at most, whether a job of this application is to be studied: weekly at most, and only one whose work
+    people called wrong since. Returns what to say of each that was."""
+    st = home.state()
+    try:
+        if time.time() - float(st.said_of(f"studies/{app}") or 0) < 3600:
+            return []
+        st.say(f"studies/{app}", repr(time.time()))
+    finally:
+        st.db.close()
+    application, said = run.applications(home).get(app), []
+    for job in getattr(application, "config", None) and application.config["jobs"] or ():
+        said += [f"{app:<16} {job:<14} studied: {line.splitlines()[0]}" for line in study(home, app, job, unasked=True) if not line.startswith("skipped")]
+    return said
 
 
 def studied(home, name, job, asked, unasked):
@@ -624,7 +660,7 @@ def studied(home, name, job, asked, unasked):
     if config is None or job not in config["jobs"]:
         return [f"skipped: {name} has no job {job!r}"]
     if "pull-request" in config["jobs"][job]["makes"]:
-        return ["skipped: a job that makes pull requests is not graded by cases, so nothing a model proposes for it can be tested"]
+        return ["skipped: a job that makes pull requests is not studied: each try of one of its cases is a coding task, and a lesson is held against all of them nine times"]
     stop = guard.stop_reason(name, home.stop_file, lambda app: [])
     if stop or not config["jobs"][job]["enabled"]:   # no engine is started while a stop is on, nor for a job that is switched off
         return [f"skipped: {stop or 'the job is not enabled'}"]
@@ -817,15 +853,29 @@ def restore(home, app, job, who):
     return answer("restored", f"{job} of {app} is back in the mode its settings give")
 
 
+def sent(home, days=7):
+    """The effects carried out in the last days, the oldest first, each with what it brought where its connector told:
+    {"app", "job", "kind", "at", "ref", "brought": {name: count} or None, "told": when}. None is not known, never nothing."""
+    st, since = home.state(), time.time() - days * 86400
+    try:
+        apps, brought = run.applications(home), st.brought()
+        return [{"app": item["app"], "job": item["job"], "kind": item["kind"], "at": item["changed"], "ref": item["ref"] or "",
+                 "brought": brought.get(item["id"], (None, None))[0], "told": brought.get(item["id"], (None, None))[1]}
+                for item in sorted(st.items(run.DONE), key=lambda item: item["changed"]) if item["changed"] >= since and item["kind"] in (settings(apps, item["app"]) or {}).get("outputs", {})]
+    finally:
+        st.db.close()
+
+
 def report(home, days=7):
-    """What happened in the last days, counted from the ledger: {(app, job): {result: count}}, and what still waits."""
+    """What happened in the last days, counted from the ledger: {(app, job): {result: count}}, what was sent and what it
+    brought, and what still waits."""
     since, counted = time.time() - days * 86400, {}
     for line in log(home, limit=None):
         if line.get("ts", 0) >= since and line.get("stage") in ("guard", "act", "decide", "load", "undo") and "result" in line:
             key = (line.get("app", ""), line.get("job", ""))
             name = f"{line['stage']} {line['result']}" if line["stage"] != "guard" else str(line["result"])
             counted.setdefault(key, {})[name] = counted.setdefault(key, {}).get(name, 0) + 1
-    return {"days": days, "ledger": ledger.verify(home.ledger), "counted": counted, "waiting": len(inbox(home))}
+    return {"days": days, "ledger": ledger.verify(home.ledger), "counted": counted, "sent": sent(home, days), "waiting": len(inbox(home))}
 
 
 def report_lines(home, days=7):
@@ -835,6 +885,10 @@ def report_lines(home, days=7):
     for (app, job), counts in sorted(told["counted"].items()):
         lines.append(f"{app or 'this computer'}{' · ' + job if job else ''}: " + ", ".join(f"{count} {name}" for name, count in sorted(counts.items())))
     lines = lines if told["counted"] else [*lines, "Nothing was recorded in that time."]
+    day = lambda at: time.strftime("%b %d", time.localtime(at))
+    posted = [f"{one['app']} · {one['kind']} · {day(one['at'])} · {one['ref']}: " + (", ".join(f"{count} {name.replace('_', ' ')}" for name, count in sorted(one["brought"].items())) + f", as of {day(one['told'])}"
+                                                                                  if one["brought"] else "what it brought is not known") for one in told["sent"]]
+    lines += ["What was sent in that time, and what it brought:", *posted] if posted else []
     judged = [f"{app} · {said(counts, job)}" for (app, job), counts in sorted(records(home).items()) if any(counts[name] for name in ("right", "wrong", "refused", "unjudged"))]
     return lines + (["What became of each job's work, over all its time:", *judged] if judged else [])
 

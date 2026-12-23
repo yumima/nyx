@@ -6,14 +6,15 @@ Nyx's own, which need nothing but this computer:
   folder   a source: each file in a folder is one item
   file     an output: each effect is one line added to a file
 
-Nyx's own that reach a network, each one program in network/: web, feed and github-issues, which are sources, and
+Nyx's own that reach a network, each one program in network/: web, feed, github-issues and mcp, which are sources, and
 mastodon, bluesky and mail, an account that is read and written from.
 
 An application's own, named ./connectors/<file> in its .nyx: one program, taken from the main branch.
 
 A program of either kind is run sealed, with the one key its table names and the network limited to the host of its location.
 
-Every connector answers the same four requests: read, act, find, undo. Whatever a source returns counts
+Every connector answers the same four requests: read, act, find, undo. One that can also answers `figures`: what
+became of effects it carried out, in numbers. Whatever a source returns counts
 as a stranger's text. `act` leaves the action's id where `find` can see it, so an action sent twice
 happens once. Any answer that doesn't fit counts as unknown.
 """
@@ -21,6 +22,7 @@ import dataclasses
 import hashlib
 import json
 import pathlib
+import re
 import tempfile
 import urllib.parse
 
@@ -95,7 +97,7 @@ def call(where, table, request):
         (pathlib.Path(folder) / "connector").chmod(0o755)
         env = {"NYX_SECRET": keys.get(where.home, where.app, table["secret"])} if "secret" in table else {}
         command = ["python3", "connector"] if name.endswith(".py") else ["./connector"]
-        answer = json.loads(seal.run(command, json.dumps({**request, "location": table["location"]}).encode(), folder, env=env, host=host))
+        answer = json.loads(seal.run(command, json.dumps({**request, "location": table["location"], **{name: table[name] for name in ("tool", "arguments") if name in table}}).encode(), folder, env=env, host=host))
     if not isinstance(answer, dict):
         raise ValueError("a connector answers with one JSON object")
     return answer
@@ -147,6 +149,25 @@ def find(where, output, id, content=None, since=None):
         return state.ABSENT if answer.get("found") is False else None
     except Exception:
         return None
+
+
+FIGURES = 8   # how many figures one effect has at most
+
+
+def figures(where, output, hows):
+    """What became of effects carried out through one output, asked of its connector by what undoing each needs: for
+    each, in their order, {name: count}, or None where it can't be told. Numbers only, each under a plain name: whatever
+    else a connector answers is unknown, and so is everything when it has no answer to this request."""
+    unknown = [None] * len(hows)
+    if output["connector"] in LOCAL or not hows:
+        return unknown
+    try:
+        found = call(where, output, {"do": "figures", "of": hows}).get("figures")
+    except Exception:   # it can't be asked now, or it doesn't tell figures
+        return unknown
+    fits = lambda one: isinstance(one, dict) and 0 < len(one) <= FIGURES and all(
+        isinstance(name, str) and re.fullmatch(r"[a-z_]{1,20}", name) and isinstance(count, int) and not isinstance(count, bool) and 0 <= count < 10 ** 12 for name, count in one.items())
+    return [one if fits(one) else None for one in found] if isinstance(found, list) and len(found) == len(hows) else unknown
 
 
 def undo(where, output, how):

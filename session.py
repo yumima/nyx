@@ -24,7 +24,7 @@ COMMANDS = (
     ("Agents", "lessons", ("memory",), "", "What each agent was told, and what waits for your word"),
     ("Decide", "inbox", ("home",), "", "What waits for you"),
     ("Decide", "show", (), "<number>", "One waiting item in full"),
-    ("Decide", "approve", ("a",), "<number>", "Say yes to one item's exact content"),
+    ("Decide", "approve", ("a",), "<number> [<date> <hour>]", "Say yes to one item's exact content, at once or for a time"),
     ("Decide", "reject", ("r",), "<number>", "Say no; nothing happens"),
     ("Decide", "judge", (), "<n|id> right|wrong [why]", "Was what an agent made right?"),
     ("Decide", "undo", ("u",), "<id>", "Take back an effect that was carried out"),
@@ -248,12 +248,15 @@ class Session:
                 card(chosen, say)
                 for line in service.timeline(home, chosen["id"]):
                     say(f"  {line['stage']:<7} {line.get('result', '')} {line.get('reason', '')}")
-        elif name == "approve" and len(rest) == 1 and rest[0].isdigit():
-            chosen = self.numbered(rest[0])
+        elif name == "approve" and rest and rest[0].isdigit():
+            later = service.at(" ".join(rest[1:])) if rest[1:] else None   # a yes that names a time: the effect is carried out by the first cycle after it
+            chosen = None if rest[1:] and later is None else self.numbered(rest[0])
+            if rest[1:] and later is None:
+                say(f"  {' '.join(rest[1:])!r} is not a time; write it as 2031-05-17 09:30, by this computer's clock.")
             if chosen:
                 card(chosen, say)
-                if self.ask("  Approve this exact content? [y/N] ").strip().lower() == "y":
-                    self.answer(service.approve(home, chosen["id"], chosen["fingerprint"], self.who))
+                if self.ask(f"  Approve this exact content{f', to be carried out at {chr(32).join(rest[1:])}' if rest[1:] else ''}? [y/N] ").strip().lower() == "y":
+                    self.answer(service.approve(home, chosen["id"], chosen["fingerprint"], self.who, later))
                 else:
                     say("  Not approved.")
         elif name == "reject" and len(rest) == 1 and rest[0].isdigit():
@@ -319,4 +322,4 @@ def run(home, ask=input, say=print, work=None):
             if sitting.line(text) == "leave":
                 return 0
         except state.Busy:
-            say("  held: a cycle is running on this computer; try again when it has finished")
+            say("  held: the record is in use on this computer; try again in a moment")

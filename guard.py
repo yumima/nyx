@@ -217,6 +217,21 @@ def decide(action, config, situation):
     return Decision(True, "allowed")
 
 
+def summary(config, situation):
+    """May Nyx write the one issue that says what it is doing for this application? It is Nyx's own record made
+    visible to everyone the repository is open to, so the application asks for it, in `[code_host] summary = true`,
+    and a stop holds it like everything else."""
+    now = Situation.read(situation)
+    if now.stop is not None:
+        return refuse(f"stopped: {now.stop}", waits="later")
+    wrong = nyx.shape(config)
+    if wrong:
+        return refuse(f"the application's settings are not usable: {wrong[0]}")
+    if config.get("code_host", {}).get("summary") is not True:
+        return refuse("the application asks for no summary issue")
+    return Decision(True, "allowed")
+
+
 def over(limit, config, now):
     """A refusal when a limit is reached or its count is unknown. An application's own number counts only when it is lower
     than Nyx's; where Nyx has none, the application's is the limit, and without one there is none."""

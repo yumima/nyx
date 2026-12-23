@@ -93,6 +93,37 @@ def beating(home, say, every=60, beat=beat):
     return made
 
 
+def loop(home, say, every=60, start=None, sleep=None):
+    """Keep Nyx running. Each minute, every application that is not being worked on is given a program of its own,
+    `nyx run --due <application>`, which does that application's due jobs and ends: so a long task of one application
+    holds up no other. However the loop ends, it ends the programs it started, and each of them stops what it started."""
+    import run, time
+    def program(name):
+        import desktop   # the same line as the window's loop: Linux ends the program when this one is gone, however that went
+        return subprocess.Popen([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run", "--due", name], stdin=subprocess.DEVNULL, preexec_fn=desktop.ends_with_this)
+    start, sleep, started = start or program, sleep or time.sleep, {}
+    try:
+        while True:
+            try:
+                names = list(run.applications(home))
+            except Exception as error:   # the loop outlives a list it can't read
+                say(f"the applications can't be listed: {type(error).__name__}; trying again in a minute")
+                names = []
+            for name in names:
+                if name not in started or started[name].poll() is not None:   # one at work is left to it
+                    started[name] = start(name)
+            sleep(every)
+    finally:
+        for one in started.values():
+            if one.poll() is None:
+                one.terminate()
+        for one in started.values():
+            try:
+                one.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                one.kill()
+
+
 COMMAND = "# Nyx's own command: written by `nyx install`, and written over by it."
 
 
