@@ -86,6 +86,29 @@ class Hand(unittest.TestCase):
         self.assertEqual(engines.parsed('Here it is:\n```json\n{"nothing": "x"}\n```'), {"nothing": "x"}); self.assertIsNone(engines.parsed("no")); self.assertIsNone(engines.parsed("[1]")); self.assertIsNone(engines.parsed(None))
 
 
+class Reader(unittest.TestCase):
+    """A model that looks at the main branch's files before it answers, and changes nothing."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.repo = pathlib.Path(self.tmp.name)
+        git = lambda *args: subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True)
+        git("init", "-q", "-b", "main"); (self.repo / "app.py").write_text("def price():\n    return 3\n"); git("add", "."); git("commit", "-qm", "one")
+        (self.repo / "app.py").write_text("def price():\n    return 4\n"); (self.repo / "new.py").write_text("x = 1\n")   # the checkout has moved on; the main branch has not
+    def test_it_is_shown_the_main_branchs_files_and_never_the_checkouts(self):
+        made = [{"kind": "item", "content": {"title": "t"}}]
+        model = scripted({"read": [{"path": "app.py", "find": "def price"}, {"path": "new.py", "outline": True}, {"path": "../other", "outline": True}, {"path": "-p", "outline": True}]}, {"proposals": made})
+        self.assertEqual(coder.reader(model, *coder.at(self.repo, "main"))("example", "plan", "b", [{"id": "owner/1"}]), made)
+        first, shown = model.asked[0][1][0]["content"], model.asked[1][1][-1]["content"]
+        self.assertIn("app.py", first); self.assertNotIn("new.py", first)
+        self.assertIn("return 3", shown); self.assertNotIn("return 4", shown)
+        for path in ("'new.py'", "'../other'", "'-p'"): self.assertIn(f"{path} is not a file of the main branch", shown)
+    def test_it_has_no_way_to_change_a_file_and_ends_when_it_never_answers(self):
+        model = scripted({"write": [{"path": "app.py", "content": "gone"}], "summary": "s"}, *[{"read": [{"path": "app.py", "outline": True}]}] * 7)
+        with self.assertRaises(engines.Failed): coder.reader(model, *coder.at(self.repo, "main"))("example", "plan", "b", [])
+        self.assertEqual((self.repo / "app.py").read_text(), "def price():\n    return 4\n")
+        self.assertIn("read, or proposals", model.asked[1][1][-1]["content"]); self.assertIn("must be proposals", model.asked[7][1][-1]["content"])
+
+
 class Asked(unittest.TestCase):
     """What is sent to a model, and what is taken from its answer, in each of the two forms."""
     def setUp(self):
@@ -188,6 +211,14 @@ class Chosen(unittest.TestCase):
         self.config, self.calm = test_guard.config(visibility="private", reads=("feedback",)), test_guard.CALM
         self.model, self.program = scripted({"nothing": "x"}), lambda app, job, brief, inputs, folder: "a program"
     def host(self, **engines_): return {"owner": "the-owner", "engines": engines_}
+    def test_a_strong_engine_is_kept_for_the_jobs_marked_strong(self):
+        local, chief = {"kind": "model", "runs": "local"}, {"kind": "model", "runs": "local", "strong": True}
+        both, host = {"chief": self.model, "m": self.model}, self.host(chief=chief, m=local)   # the owner listed the strong one first
+        self.assertEqual(run.choose(both, "fix", self.config, host)[1], "m")       # spelled-out work goes to the other
+        self.assertEqual(run.choose({"chief": self.model}, "fix", self.config, host)[1], "chief")   # and to the strong one where it is the only one here
+        self.config["jobs"]["fix"]["strong"] = True
+        self.assertEqual(run.choose(both, "fix", self.config, host)[1], "chief")
+        engine, why = run.choose({"m": self.model}, "fix", self.config, self.host(m=local)); self.assertIsNone(engine); self.assertIn("has not called engine 'm' strong", why)
     def test_a_program_made_for_coding_comes_first_and_without_one_a_model_works_by_nyxs_hand(self):
         local, tool = {"kind": "model", "runs": "local"}, {"kind": "coding", "runs": "local"}
         engine, name = run.choose({"m": self.model, "c": self.program}, "fix", self.config, self.host(m=local, c=tool)); self.assertEqual(name, "c"); self.assertIs(engine, self.program)

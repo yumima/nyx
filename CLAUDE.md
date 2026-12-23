@@ -8,9 +8,9 @@ Nyx is an independent, open-source (AGPL 3.0) agent framework. It looks after ot
 
 ```sh
 python3 -m unittest discover tests            # a few seconds; run before every commit
-python3 nyx.py check                          # every application in ~/.config/nyx/apps
-python3 nyx.py status                         # python3 nyx.py help lists every command
-python3 nyx.py cases examples/template        # grade every job on its cases; needs an engine in host.toml
+nyx check                                     # every application in ~/.config/nyx/apps
+nyx status                                    # nyx help lists every command
+nyx cases examples/template                   # grade every job on its cases; needs an engine in host.toml
 ```
 
 ## Rules

@@ -400,7 +400,8 @@ def bench(home, token, chosen="", said=""):
         elif item["status"] == "held":
             acts = button("reject", token, "Reject", id=item["id"])
         where = f' · <a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a>' if str(item["ref"] or "").startswith("https://") else ""
-        words = "".join(f"<p>{e(str(content[name]))}</p>" for name in ("summary", "text", "plan") if isinstance(content.get(name), str) and content[name].strip())
+        words = (f"<p>{e(str(content.get('summary', '')))}</p>" if item["kind"] == "pull-request"   # a change is shown beside it; anything else is its fields, each in full
+                 else fields({name: value for name, value in content.items() if name != "title"}))
         made += (f'<div class="made"><b>{e(service.title(item)[:120] or item["kind"])}</b><p class="meta">{e(item["kind"])} · <b>{e(item["status"])}</b>{where}</p><p>{e(item["reason"])}</p>{words}'
                  f'{"<p class=meta>Tests on this change: " + e(str(content["tests"])) + "</p>" if "tests" in content else ""}<p>{acts} <a href="/?item={e(item["id"])}">everything about it</a></p></div>')
     told = service.output(home, ask["app"], ask["log"]) if ask["log"] else None

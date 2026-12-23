@@ -41,10 +41,12 @@ def init(home, owner):
                         '# [engines.local]\n# kind = "model"\n# runs = "local"\n# url = "http://127.0.0.1:11435"\n# model = "the model\'s name"\n'
                         '\n# A model outside this computer: an https address, the name of its key and a monthly cap, counted in askings.\n'
                         '# Keep the key with: nyx key set engines <name>. It works only where the application lets its data leave.\n'
+                        '# strong = true marks your strongest: the jobs that plan, design or decide are done only by such an engine,\n'
+                        '# and the spelled-out work goes to the others first.\n'
                         '# [engines.grok]\n# kind = "model"\n# runs = "outside"\n# monthly_cap = 200\n# url = "https://api.x.ai"\n# model = "the model\'s name"\n# key = "grok"\n'
                         '# [engines.gemini]\n# kind = "model"\n# runs = "outside"\n# monthly_cap = 200\n'
                         '# url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"\n# model = "the model\'s name"\n# key = "gemini"\n'
-                        '# [engines.claude]\n# kind = "model"\n# runs = "outside"\n# monthly_cap = 200\n# speaks = "messages"\n# url = "https://api.anthropic.com"\n# model = "claude-opus-5-6"\n# key = "claude"\n'
+                        '# [engines.claude]\n# kind = "model"\n# runs = "outside"\n# monthly_cap = 200\n# speaks = "messages"\n# url = "https://api.anthropic.com"\n# model = "claude-opus-5-6"\n# key = "claude"\n# strong = true\n'
                         '\n# A job that changes files is given a coding agent when one is listed, and otherwise the first model, by Nyx\'s own hand.\n'
                         '# [engines.agent]\n# kind = "coding"\n# runs = "local"\n# command = ["the-agent", "{folder}", "-p", "{task}"]\n# sealed = true\n', encoding="utf-8")
         wrote.append(host)
@@ -53,6 +55,23 @@ def init(home, owner):
             path.write_text(text, encoding="utf-8")
             wrote.append(path)
     return wrote, []
+
+
+COMMAND = "# Nyx's own command: written by `nyx install`, and written over by it."
+
+
+def command(folder=None):
+    """Make `nyx` a command of this account: a small file in ~/.local/bin that starts this Nyx. Returns (its path, problems).
+    A file of that name that Nyx didn't write is left as it is."""
+    import shlex
+    where = (pathlib.Path(folder) if folder else pathlib.Path.home() / ".local/bin") / "nyx"
+    if (where.exists() or where.is_symlink()) and not (where.is_file() and not where.is_symlink() and COMMAND in where.read_text(errors="replace")):
+        return where, [f"{where} is there and is not Nyx's own; move it away first"]
+    where.parent.mkdir(parents=True, exist_ok=True)
+    script = pathlib.Path(__file__).resolve().with_name("nyx.py")
+    where.write_text(f"#!/bin/sh\n{COMMAND}\nexec {shlex.quote(sys.executable)} {shlex.quote(str(script))} \"$@\"\n")
+    where.chmod(0o755)
+    return where, []
 
 
 def add(home, checkout):
