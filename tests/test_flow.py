@@ -2,7 +2,7 @@
 """Tests run by Nyx, a job that reads what another made, and a coding engine whose change becomes a proposed pull request."""
 import os, pathlib, subprocess, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import nyx, run, service
+import nyx, run, service, state
 import test_path
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})
@@ -230,6 +230,35 @@ class Flow(Fixture):
         self.assertIn("+fixed", service.change(self.home, pr))
         (line,) = [line for line in service.log(self.home, limit=None) if line.get("stage") == "ask"]; self.assertEqual((line["by"], line["reason"]), ("the-owner", "Add fixed.txt"))
         self.assertEqual(self.happened({"plain": lambda *a: [], "coder": lambda *a: self.fail("an asking is done once")})["build"], "nothing new")
+    def test_in_the_session_words_are_a_task_for_the_chosen_agent_and_a_slash_finds_a_command(self):
+        import session
+        self.asking()
+        def play(*lines):
+            lines, said, worked = list(lines), [], []
+            def ask(prompt):
+                said.append(prompt)
+                if not lines: raise EOFError
+                return lines.pop(0)
+            session.run(self.home, ask, said.append, lambda app, job: worked.append((app, job)) or [f"{app} {job} ran"])
+            return "\n".join(said), worked
+        said, worked = play("/"); self.assertEqual(worked, [])
+        for group, typed in (("Work", "/new <words>"), ("Agents", "/dashboard"), ("Decide", "/approve <number>"), ("Control", "/stop"), ("Other", "/quit")): self.assertIn(group, said); self.assertIn(typed, said)
+        self.assertIn("example/build ❯ ", said)                                             # the agent that changes files is the one chosen first
+        said, _ = play("/dsh"); self.assertIn("example · build", said); self.assertNotIn("Commands like", said)   # found alone, it is run
+        said, _ = play("/re"); self.assertIn("Commands like /re", said); self.assertIn("/reject", said); self.assertIn("/report", said); self.assertNotIn("/dashboard", said)
+        self.assertIn("No command is like /zzz", play("/zzz")[0])
+        said, worked = play("add"); self.assertIn("One word is not a task", said); self.assertEqual((worked, service.asks(self.home)), ([], []))
+        said, worked = play("add fixed.txt with one line", "/asks", "/view 1", "/view 9")
+        self.assertEqual(worked, [("example", "build")]); self.assertIn("example · build takes it up", said); self.assertIn("example build ran", said)
+        self.assertIn("❯ add fixed.txt with one line", said); self.assertIn("Nothing was made of it yet", said); self.assertIn("No asking has that number", said)
+        (one,) = service.asks(self.home); self.assertEqual((one["job"], one["text"], one["who"]), ("build", "add fixed.txt with one line", "the-owner"))
+        said, worked = play("/agent plan", "how would this be done", "/plan and this too"); self.assertIn("example/plan ❯ ", said); self.assertEqual(worked, [("example", "plan")] * 2)
+        self.assertEqual([one["job"] for one in service.asks(self.home)], ["plan", "plan", "build"])
+        self.assertIn("No agent 'nobody' takes", play("/agent nobody")[0]); self.assertIn("the spelled-out work", play("/engines")[0]); self.assertIn("/judge <n|id>", play("/judge")[0])
+        def busy(app, job): raise state.Busy()
+        said = []; lines = ["add another file please"]
+        session.run(self.home, lambda prompt: lines.pop(0) if lines else (_ for _ in ()).throw(EOFError()), said.append, busy)
+        self.assertIn("kept: a cycle is running", "\n".join(said)); self.assertEqual(len(service.asks(self.home)), 4)
     def test_a_job_that_changes_no_files_can_be_asked_too_and_its_items_are_told_apart_from_another_askings(self):
         self.asking()
         first, second = (service.ask(self.home, "example", "plan", text, "the-owner")["reason"] for text in ("plan a", "plan b"))
