@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-only
 """The .nyx folder read from git: every file as it is, with two programs and not one per file."""
 import pathlib
 import subprocess
