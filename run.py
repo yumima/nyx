@@ -564,15 +564,18 @@ def answers(url):
 
 def end(process):
     """Stop a process Nyx started and everything it started, and wait until it is gone."""
-    for sign in (signal.SIGTERM, signal.SIGKILL):
-        try:
-            os.killpg(process.pid, sign)
-            process.wait(timeout=20)
-            return
-        except ProcessLookupError:
-            return
-        except subprocess.TimeoutExpired:
-            continue
+    with contextlib.suppress(ProcessLookupError, subprocess.TimeoutExpired):   # asked first, so it can finish what it is writing
+        os.killpg(process.pid, signal.SIGTERM)
+        process.wait(timeout=20)
+    with contextlib.suppress(ProcessLookupError):   # then whatever of its group is left, the process itself or something it started that didn't listen
+        os.killpg(process.pid, signal.SIGKILL)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        process.wait(timeout=20)
+    until = time.time() + 5   # what it started is no child of Nyx's to wait for: looked for until its group is empty
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        while time.time() < until:
+            os.killpg(process.pid, 0)
+            time.sleep(0.01)
 
 
 def allowed(host, app):
