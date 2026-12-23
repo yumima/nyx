@@ -129,7 +129,7 @@ def applications(home, fetch=False, only=None):
                 ref, fetched = main_ref(path, True)
                 files = nyx.read_main(path, ref)
                 config, wrong = nyx.load(files)
-        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        except (OSError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:   # ValueError: a file name there that is not UTF-8, or an answer of git's that is not what was asked for
             ref, files, config, wrong = None, {}, None, [f"its .nyx can't be read from its main branch: {type(error).__name__}"]
         name = config["name"] if config else path.name
         names.setdefault(name, []).append(path)
