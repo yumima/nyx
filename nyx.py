@@ -289,10 +289,24 @@ def read_folder(app):
 def read_main(app, ref="origin/main"):
     """The .nyx folder as the main branch has it, read with git. A running Nyx uses nothing else: a change on
     another branch, or one not yet committed, has no effect."""
-    def git(*args):
-        return subprocess.run(["git", "-C", str(app), *args], check=True, capture_output=True).stdout
+    def git(*args, input=None):
+        return subprocess.run(["git", "-C", str(app), *args], input=input, check=True, capture_output=True).stdout
     names = [name.decode() for name in git("ls-tree", "-r", "-z", "--name-only", ref, ".nyx/").split(b"\0") if name]
-    return {name[len(".nyx/"):]: git("show", f"{ref}:{name}") for name in names}
+    # One program reads every file, asked for one name to a line; a name with a line break in it is read alone.
+    plain = [name for name in names if "\n" not in name]
+    found = {name: git("show", f"{ref}:{name}") for name in names if "\n" in name}
+    if plain:
+        out = git("cat-file", "--batch", input="".join(f"{ref}:{name}\n" for name in plain).encode())
+        at = 0
+        for name in plain:
+            end = out.index(b"\n", at)
+            header = out[at:end].split()
+            if len(header) != 3 or header[1] != b"blob":
+                raise subprocess.CalledProcessError(1, ["git", "cat-file", "--batch"], out[at:end])
+            size = int(header[2])
+            found[name] = out[end + 1:end + 1 + size]
+            at = end + 1 + size + 1
+    return {name[len(".nyx/"):]: found[name] for name in names}
 
 
 def load(files):
