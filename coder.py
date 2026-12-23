@@ -84,12 +84,18 @@ def numbered(lines, start, end):
 def shown(folder, asked, room):
     """What a model asked to read, as text and never more than its room."""
     said = []
+    seen = set()   # the same part asked for more than once is shown once: its lines are not spent six times over
     for one in asked[:ASKED]:
         path = one.get("path") if isinstance(one, dict) else None
         lines, why = lines_of(folder, path)
         if lines is None:
             said.append(why)
-        elif one.get("outline") is True:
+            continue
+        if json.dumps(one, sort_keys=True) in seen:
+            said.append(f"{path}: the same part is shown above")
+            continue
+        seen.add(json.dumps(one, sort_keys=True))
+        if one.get("outline") is True:
             found = [number for number, line in enumerate(lines) if DEFINES.match(line)]
             said.append(f"{path}, {len(lines)} lines, where its definitions begin:\n" + ("\n".join(f"{number + 1}: {lines[number][:LINE // 4]}" for number in found) or "(none found)"))
         elif isinstance(one.get("find"), str) and one["find"].strip():
