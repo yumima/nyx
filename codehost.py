@@ -6,7 +6,7 @@ An application names its code host in `[code_host]`, and the owner allows it on 
 It never merges, approves or closes another's work, and it pushes nothing where the main branch can be changed
 without a review, unless the owner has said on this computer that they accept that. Two connectors: `github`, and
 `git`, a plain remote with no code host at all, where the proposal is a branch the authority pulls. `github` signs
-in with a token kept as a key when `secret` names one; without it, with this computer's own GitHub sign-in, through
+in with a token kept as a key when `secret` names one, or with one a GitHub App makes for the repository when `app` names it; without it, with this computer's own GitHub sign-in, through
 `gh` and the checkout's remote.
 """
 import base64
@@ -50,6 +50,8 @@ def problems(config):
     if table.get("connector") == "github":
         if "secret" in table and table["secret"] not in config.get("secrets", {}):
             found.append("code_host.secret must name a key listed in [secrets]: the one that holds the code host's token")
+        if "app" in table and (type(table["app"]) is not int or table["app"] <= 0 or "secret" not in table):
+            found.append("code_host.app is the number of a GitHub App installed on the repository, and secret then names the key that holds the App's private key")
         if not REPO.fullmatch(config["repo"]):
             found.append("with code_host.connector github, repo is written owner/name")
     elif set(table) - {"connector"}:
@@ -88,9 +90,65 @@ def not_ready(home, application, host):
 
 
 def token_of(home, config):
-    """The key the application names for its code host; None when it names none, and this computer's own sign-in is used."""
+    """The key the application names for its code host; None when it names none, and this computer's own sign-in is used.
+    Where the table names a GitHub App, the key is the App's private key, and what is used is a token made with it:
+    for this one repository, for an hour, to push branches and to write issues and pull requests, and nothing else."""
     table = config["code_host"]
-    return keys.get(home, config["name"], table["secret"]) or "" if "secret" in table else None
+    if "secret" not in table:
+        return None
+    key = keys.get(home, config["name"], table["secret"]) or ""
+    return minted(table_of(home, config), config, key) if key and "app" in table else key
+
+
+MINTED = {}   # (repository, App) -> (token, when it was made): kept for this program's time only, and written nowhere
+UNMADE = {}   # (repository, App) -> why the last try made none
+LARGEST_KEY = 16_000   # bytes of a private key; one much longer is no key
+
+
+def app_name(config): return config["name"]
+FRESH = 45 * 60   # seconds a made token is used for; the code host lets it stand for an hour
+
+
+def signed(app, pem):
+    """What an App says who it is with: a statement good for a few minutes, signed with its private key by openssl,
+    which is handed the key through a pipe and never as a file or an argument. "" when it can't be signed."""
+    part = lambda data: base64.urlsafe_b64encode(data if isinstance(data, bytes) else json.dumps(data, separators=(",", ":")).encode()).rstrip(b"=")
+    now = int(time.time())
+    body = part({"alg": "RS256", "typ": "JWT"}) + b"." + part({"iat": now - 60, "exp": now + 540, "iss": str(app)})
+    if not 0 < len(pem.encode()) <= LARGEST_KEY:   # and more than a pipe holds would wait for a reader that is not there yet
+        return ""
+    read, write = os.pipe()
+    try:
+        try:
+            os.write(write, pem.encode())
+        finally:
+            os.close(write)
+        done = subprocess.run(["openssl", "dgst", "-sha256", "-sign", f"/dev/fd/{read}"], input=body, capture_output=True, pass_fds=(read,), timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    finally:
+        os.close(read)
+    return (body + b"." + part(done.stdout)).decode() if done.returncode == 0 and done.stdout else ""
+
+
+def minted(table, config, pem):
+    """A token for this application's one repository, made by its GitHub App; "" when the code host made none."""
+    repo, known = config["repo"], MINTED.get((config["repo"], table["app"]))
+    if known and time.time() - known[1] < FRESH:
+        return known[0]
+    said = signed(table["app"], pem)
+    status, where = ask(table, said, "GET", f"/repos/{repo}/installation") if said else (0, None)
+    if status != 200 or not isinstance(where, dict) or type(where.get("id")) is not int:
+        UNMADE[(repo, table["app"])] = ("the key kept for it is no private key openssl can sign with" if not said else f"the App is not installed on {repo}, or its number is another's" if status in (401, 404)
+                                        else f"the code host answered {status or 'nothing'}")
+        return ""
+    status, made = ask(table, said, "POST", f"/app/installations/{where['id']}/access_tokens",
+                       {"repositories": [repo.split("/", 1)[1]], "permissions": {"contents": "write", "pull_requests": "write", "issues": "write", "metadata": "read"}})
+    if status != 201 or not isinstance(made, dict) or not isinstance(made.get("token"), str) or not made["token"]:
+        UNMADE[(repo, table["app"])] = f"the code host answered {status or 'nothing'}: the App may lack the right to write contents, issues or pull requests there"
+        return ""
+    MINTED[(repo, table["app"])] = (made["token"], time.time())
+    return made["token"]
 
 
 def tip(application, branch):
@@ -260,7 +318,8 @@ def open(home, application, item, host=None):
         raise NotReady("the branch is not one of Nyx's own")
     token, repo = token_of(home, config), config["repo"]
     if token == "":
-        raise NotReady(f"the key {table['secret']!r} is not kept on this computer")
+        raise NotReady(f"the App's token could not be made: {UNMADE.get((repo, table.get('app')), 'the code host made none')}" if "app" in table and keys.get(home, app_name(config), table["secret"])
+                       else f"the key {table['secret']!r} is not kept on this computer")
     # What signs Nyx in can push, so the line against merging unreviewed is the code host's own rule. Without it nothing
     # is pushed, unless the owner has written on this computer that they accept a main branch with no such rule. A plain
     # remote can't be asked, so it always needs the owner's word.

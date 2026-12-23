@@ -144,6 +144,13 @@ class Connect(Fixture):
         self.assertEqual(self.kept, {("example", "post_key"): "tok"}); self.assertNotIn("tok", "".join(said).replace("token", ""))
         self.assertIn("  output social: signs in as the-account", said); self.assertIn("  output outbox: on this computer", said); self.assertIn("  jobs: notes, post → plain", said)
         self.assertNotIn("NOT CONNECTED: 1 key", "\n".join(connect.state_of(self.home)))
+        (self.app / ".nyx/app.toml").write_text(settings.replace("[secrets]", '[secrets]\napp_key = "the private key of the App"').replace("[outputs.social]", '[code_host]\nconnector = "github"\nsecret = "app_key"\napp = 7\n[outputs.social]')); self.commit("an App")
+        asked = []
+        with unittest.mock.patch.object(connectors, "check", check), unittest.mock.patch.object(connect.codehost, "token_of", lambda home, config: ""):
+            said.clear(); connect.application(self.home, "example", said.append, secret=lambda question: asked.append(question) or "one line")
+        self.assertEqual(asked, []); self.assertNotIn(("example", "app_key"), self.kept)                       # a key of many lines is never taken from a prompt, which takes one
+        self.assertIn("  key app_key: not kept. It is the App's private key, kept from its file: nyx key set example app_key < the key's file", said)
+        (self.app / ".nyx/app.toml").write_text(settings); self.commit("no App")
         def down(where, table): raise connectors.NotReady("the key 'post_key' is not on this computer")
         with unittest.mock.patch.object(connectors, "check", down):
             said.clear(); self.assertEqual(connect.application(self.home, "example", said.append), 1); self.assertIn("  output social: not connected: the key 'post_key' is not on this computer", said)

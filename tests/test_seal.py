@@ -192,6 +192,17 @@ class Keys(unittest.TestCase):
         keys.put(self.home, "example", "social", "v")
         keys.place(self.home, "example", "other").write_bytes(keys.place(self.home, "example", "social").read_bytes())
         self.assertIsNone(keys.get(self.home, "example", "other"))
+    def test_the_key_store_is_asked_once_more_before_a_key_counts_as_not_there(self):
+        import subprocess, unittest.mock
+        calls = []
+        def run_(words, **more):
+            calls.append(words)
+            if len(calls) % 3: raise subprocess.CalledProcessError(1, words)   # it fails twice, then answers
+            return subprocess.CompletedProcess(words, 0, b"the value", b"")
+        with unittest.mock.patch.object(keys.shutil, "which", lambda name: "/usr/bin/" + name), unittest.mock.patch.object(keys.subprocess, "run", run_), unittest.mock.patch.object(keys, "AGAIN", 0):
+            with self.assertRaises(keys.Unavailable): keys.creds("decrypt", "x")          # twice in a row: not there
+            self.assertEqual(len(calls), 2); calls.clear(); calls.append("one failure before")
+            self.assertEqual(keys.creds("decrypt", "x"), b"the value"); self.assertEqual(len(calls), 3)   # once, then well: the value
     def test_a_name_cant_leave_the_keys_folder(self):
         for app, name in (("../x", "a"), ("example", "../../a"), ("example", "a/b"), ("", "a")):
             with self.assertRaises(ValueError): keys.put(self.home, app, name, "v")

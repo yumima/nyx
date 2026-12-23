@@ -10,8 +10,8 @@ Nyx is an AI operator for a small or personal software business. Its agents do t
 
 **☐ 1. Core.**
 - Built: the guard and the stop; state in SQLite with saved steps, an id for each action, one lock on the record that is let go during long work, and a lock for each application, so none waits for another; the hash-chained ledger; the plug-in, read from the main branch only; the rule that keeps data on this computer; a yes bound to its content; keys encrypted for this computer; one loop that wakes the jobs that are due, each application's by a program of its own; the heartbeat, which tells the owner's watcher each minute that Nyx is running, with the ledger's newest hash.
-- Left to build: a GitHub App that mints a token for one repository and one hour, in place of this computer's sign-in or a token the owner keeps.
-- Done when: a key's value never reaches git, the ledger or a log; a missed run is caught up once; a silent Nyx is noticed from outside. The first two have tests. The third waits for a watcher the owner names: `heartbeat = "https://…"` in `host.toml`.
+- Left to build: nothing. A GitHub App's token for one repository and one hour stands in place of this computer's sign-in or a token the owner keeps, where the application names the App.
+- Done when: a key's value never reaches git, the ledger or a log; a missed run is caught up once; a silent Nyx is noticed from outside. The first two have tests. The third waits for a watcher the owner names: `nyx connect watcher <https address>`. The App's token is tested against a stand-in, its signature checked with the key's public half; no App has been registered.
 
 **☑ 2. Service, command line, session, inbox and report.** Every change the owner can make goes through the guard and into the ledger. `nyx api` answers the same queries to a program on this computer, as JSON, and changes nothing.
 
@@ -21,13 +21,13 @@ Nyx is an AI operator for a small or personal software business. Its agents do t
 - Done when: a sealed program can't read a key, the home folder or the network beyond its one host; the same task runs on two engines with no change to the job; an unknown cost is recorded as unknown. All three have tests. An outside coding agent, sealed, has done Nyx's own seven coding cases for real and passed each, where the local model passes five; the same program, asked as a strong model, has planned a task for real from the owner's words, reading the files it asked for. No outside model has been asked through its API, so the count of its tokens is tested against a stand-in only: that waits for a key, `nyx connect engine <name>`.
 
 **☐ 4. Shadow jobs on the first application,** a web and mobile one: a tester, a feedback sorter and a production monitor.
-- Built: the sources they read (`github-issues`, `web`, `feed`, `folder`, and `mcp` for a server the application already has), the test runner, the report, and the summary as one issue at the code host that is kept current.
-- Left to build: mobile test results read from the application's CI.
-- Done when: 30 days and 50 items with the owner agreeing 9 in 10; a killed run is never reported as passed. The summary issue and the `mcp` connector are tested against stand-ins only: no issue has been written at a real code host, and no real server asked. It waits for the application's `.nyx/` in its own repository, and for the trial below.
+- Built: the sources they read (`github-issues`, `web`, `feed`, `folder`, `github-runs` for what the application's CI found, where a mobile application's tests run, and `mcp` for a server the application already has), the test runner, the report, and the summary as one issue at the code host that is kept current.
+- Left to build: nothing.
+- Done when: 30 days and 50 items with the owner agreeing 9 in 10; a killed run is never reported as passed. The summary issue is written at Nyx's own repository, and `github-runs` has read a real repository's failed runs through the seal. The `mcp` connector is tested against a stand-in only: no real server has been asked. It waits for the application's `.nyx/` in its own repository, and for the trial below.
 
 **☐ 5. Coder.**
 - Built: a job that makes pull requests, its change on a branch of its own, read with git and tested before it is proposed; several tasks at once for a coding engine outside this computer; a change handed back once with the reason; a job whose change must be a new failing test; a builder that takes a task from the owner or from the planner; the code host, where Nyx opens the pull request and reads whether the chief merged or closed it; cases for such a job, each a task whose change is graded, so that a change to its instructions can be measured.
-- Left to build: cases written for Nyx's own coding jobs, whose case files are empty; nothing here is left to code.
+- Left to build: nothing.
 - Done when: 20 pull requests reviewed by the application's authority, with acceptance recorded for each engine; attempts to reach keys, the network or the guarded paths fail. The attempts have tests. On Nyx's own repository the chief has reviewed 9 pull requests and merged 4.
 
 **☐ 6. Marketing through social media, and replies.**
@@ -41,15 +41,16 @@ Nyx is an AI operator for a small or personal software business. Its agents do t
 
 **☐ 9. Improvement loop.**
 - Built: a person's verdict on what a job made, and each job's record counted from it; the reason kept as a lesson, told to the job once the owner says so; a job held against itself with other instructions or one lesson more, on its cases; a local model that studies a job's judged mistakes and proposes one lesson, told only after a clear win and the owner's yes; a job put in shadow when its record turns bad.
-- Left to build: the hidden cases, owned by a separate Linux user, and the three sets of cases that never mix; a model that proposes a change to a job's examples or settings.
+- Built besides: hidden cases in a folder of the owner's, graded to counts only, held in no room and graded with no engine that could read them.
+- Left to build: the grader of the hidden cases run as a separate Linux user, which that user's owner sets up; a model that proposes a change to a job's examples or settings, which waits until its proposed lessons have been measured: one was proposed so far, and it was no better.
 - Done when: the local model's proposals are measured first; two of them passed the hidden cases and held for a month.
 
 **☐ 10. One outside small business.** Done when they'd miss it if it stopped.
 
 ## What to build next, in order
 
-1. Mobile test results read from the application's CI (step 4).
-2. The hidden cases, owned by a separate Linux user (step 9).
+1. A model that proposes a change to a job's examples or settings, once its proposed lessons have been measured (step 9).
+2. The grader of the hidden cases as a separate Linux user (step 9).
 
 ## What waits for the owner
 
@@ -59,6 +60,8 @@ Each is one command, which tries the thing for real and changes nothing when the
 - An account at Mastodon or Bluesky and its token, for the first real post; a mailbox and its sign-in, for the first real letter: named in the application's `.nyx/`, then `nyx connect app <application>`.
 - A watcher's address, for the heartbeat: `nyx connect watcher <https address>`.
 - The first application's `.nyx/` in its own repository, with read-only keys for its sources.
+- A folder of hidden cases, `hidden = "/path"` in `host.toml`, written by the owner and shown to nobody.
+- A GitHub App installed on an application's repository, where its token is to replace this computer's sign-in: `app = <number>` under `[code_host]`.
 - For each application whose issues and pull requests Nyx is to open: `proposals = "open"` in `host.toml`, and at the code host a rule that the main branch requires a review, or the owner's waiver of it.
 
 ## Before step 4, a trial of the local model

@@ -6,7 +6,7 @@ Nyx's own, which need nothing but this computer:
   folder   a source: each file in a folder is one item
   file     an output: each effect is one line added to a file
 
-Nyx's own that reach a network, each one program in network/: web, feed, github-issues and mcp, which are sources, and
+Nyx's own that reach a network, each one program in network/: web, feed, github-issues, github-runs and mcp, which are sources, and
 mastodon, bluesky and mail, an account that is read and written from.
 
 An application's own, named ./connectors/<file> in its .nyx: one program, taken from the main branch.

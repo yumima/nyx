@@ -278,6 +278,7 @@ def available(host, home=None):
     """name -> function, for every engine in host.toml that can be started. One that can't is left out, and its jobs are
     skipped: a model with a key is one of them where Nyx's own folders are not given."""
     found = {}
+    seal.keep_out([host["hidden"]] if isinstance((host or {}).get("hidden"), str) else [])   # the hidden cases: there in no room
     for name, setting in (host or {}).get("engines", {}).items():
         if setting["kind"] == "model" and setting.get("command"):   # a program in a model's place
             if shutil.which(setting["command"][0]):

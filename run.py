@@ -67,7 +67,10 @@ class Home:
             host = tomllib.loads((self.config / "host.toml").read_text(encoding="utf-8"))
         except (OSError, tomllib.TOMLDecodeError):
             return None
-        return None if nyx.host_problems(host) else host
+        if nyx.host_problems(host):
+            return None
+        seal.keep_out([host["hidden"]] if "hidden" in host else [])   # the hidden cases: there in no room this program starts
+        return host
 
 
 @dataclasses.dataclass(frozen=True)
