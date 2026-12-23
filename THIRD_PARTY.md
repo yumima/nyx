@@ -4,7 +4,7 @@ Nyx itself holds no code copied from another project. It runs on Python's standa
 system's bubblewrap, none of which is distributed with it.
 
 Its web page does: `site/style.css`, and in `site/index.html` the bar that holds a command and the script of its copy
-button, are from hearth's page (https://github.com/yumima/hearth, `site/`), under the Apache License 2.0,
+button and the counter of clones and downloads, are from hearth's page (https://github.com/yumima/hearth, `site/`), under the Apache License 2.0,
 Copyright 2026 yumima. The colours and the words are Nyx's.
 
 Designs are borrowed freely, and `docs/RESEARCH.md` names each source and what was taken from it. Code copied into

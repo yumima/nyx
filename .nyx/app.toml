@@ -2,7 +2,7 @@
 name = "nyx"
 repo = "yumima/nyx"
 visibility = "public"
-about = "a control framework for AI agents that run a software application and the business around it (Python, standard library only)"
+about = "a control framework for AI agents that build a software application and operate the business around it (Python, standard library only)"
 
 [authority]
 people = ["yumima"]

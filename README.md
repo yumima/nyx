@@ -1,18 +1,18 @@
 # <img src="docs/nyx.svg" alt="Nyx" height="44">
 
-Nyx is an AI software factory for a small software business, and the control framework around it. Its agents do three kinds of work under one guard and one record: engineering (coding, testing, review, maintenance), marketing (social media, content) and business operations (customer feedback and support, reporting). Local models do the bulk of the work at no cost per token, and a frontier model is brought in where a decision is heavy, which keeps the whole economical. Nyx defines no fixed set of jobs: an application declares the jobs it needs, the sources they read and the outputs they produce. Nyx schedules the work, checks every write against a guard implemented in code, records every action in an append-only ledger, and delivers results as proposals: pull requests, issues, replies and drafts. It never merges, approves or releases. The application's own authority does: its people, and its chief, the agent that reviews, fixes and merges what the others propose.
+Nyx is an AI software factory for a small software business, and the control framework around it: its agents build a software application and operate the business around it. They do three kinds of work under one guard and one record: engineering (coding, testing, review, maintenance), marketing (social media, content) and business operations (customer feedback and support, reporting). Local models do the bulk of the work at no cost per token, and a frontier model is brought in where a decision is heavy, which keeps the whole economical. Nyx defines no fixed set of jobs: an application declares the jobs it needs, the sources they read and the outputs they produce. Nyx schedules the work, checks every write against a guard implemented in code, records every action in an append-only ledger, and delivers results as proposals: pull requests, issues, replies and drafts. It never merges, approves or releases. The application's own authority does: its people, and its chief, the agent that reviews, fixes and merges what the others propose.
 
 Nyx runs on the owner's own computer, and application and business data stay there. Nyx itself depends only on Python's standard library, git and the operating system. The services a job works with, such as an AI engine, a coding agent or a code host, are the owner's choice, each behind a connector. The agents are pluggable engines, selected per job: a local model, a local coding agent, or, by the owner's explicit choice, a model outside this computer such as Grok, Gemini or Claude, or a cloud coding agent. Each application has a chief, a high-end model in its own agent, which reviews and merges at the code host. Every engine runs under the same guard and the same ledger.
 
 ## Architecture
 
-![Nyx architecture: the owner and each application's chief decide. Nyx, on the owner's computer, schedules the application's agents through sense, decide, guard and act. Engines do the work. Proposals go to the code host and effects to outside networks. A merged change returns to the application, and a verdict with its reason returns to the agent that made the work.](docs/architecture.svg)
+![Nyx architecture: the owner and each application's chief decide. Nyx, on the owner's computer, schedules the agents an application declares, for engineering, marketing and operations, through sense, decide, guard and act. Engines do the work. Proposals go to the code host and effects to outside networks. A merged change returns to the application, and a verdict with its reason returns to the agent that made the work.](docs/architecture.svg)
 
 - The read and decide stages have no write access. Each returns a proposal as data.
 - The guard validates the proposal against state it reads itself, such as the changed paths from git. It denies by default.
-- The act stage executes an allowed proposal with a token scoped to one repository and valid for one hour.
+- The act stage executes an allowed proposal with the one key its connector names, or at the code host with this computer's sign-in or a key the owner keeps.
 - An action derived from untrusted input requires approval by a person before it leaves the host.
-- The owner works through a terminal session, plain commands or a local web page. All three call one service layer: queries, commands and a read-only `ask`. Each command handles one item and passes the guard.
+- The owner works through a terminal session, plain commands or a local web page. All three call one service layer: queries, commands, and a task put to an agent in the owner's own words. Each command handles one item and passes the guard.
 
 ### Pipeline
 
@@ -22,7 +22,7 @@ Nyx runs on the owner's own computer, and application and business data stay the
 | Read | untrusted input | none: no tools, no secrets |
 | Decide | typed fields, source code | none that can write outside its sandbox |
 | Guard | proposal, changed paths from git | read-only; applies the rules |
-| Act | allowed proposal | one scoped token, 1 h |
+| Act | allowed proposal | the one key its connector names |
 
 ### Engines
 

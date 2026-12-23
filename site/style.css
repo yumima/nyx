@@ -6,9 +6,6 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-app
 .projects a,.projects span{color:var(--ink);text-decoration:none}
 .projects a:hover{text-decoration:underline}
 .projects [aria-current]{color:var(--accent);font-weight:600}
-/* each project in its own page's accent, light and dark */
-.projects a[href="/hearth/"]{color:#c4281c}.projects a[href="/nyx/"]{color:#5b3fd6}
-@media (prefers-color-scheme:dark){.projects a[href="/hearth/"]{color:#f2555a}.projects a[href="/nyx/"]{color:#a08bff}}
 header.top{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--line)}
 .brand{font:700 20px/1 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--accent);text-decoration:none}
 header.top nav{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
@@ -48,3 +45,5 @@ header.top nav.projects{padding:0;border:0;justify-self:start}
 header.top .brand{grid-column:2;justify-self:center}
 header.top nav.links{grid-column:3;justify-self:end;justify-content:flex-end}
 @media (max-width:760px){header.top{grid-template-columns:auto 1fr}header.top nav.projects{grid-column:1/-1}header.top .brand{grid-column:1;justify-self:start}header.top nav.links{grid-column:2}}
+/* the architecture figure: as wide as the text, on its own light ground in either scheme */
+.figure{display:block;width:100%;height:auto;margin:12px 0;border:1px solid var(--line);border-radius:12px;background:#fbfbfd}
