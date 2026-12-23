@@ -93,6 +93,28 @@ class Network(unittest.TestCase):
         self.assertEqual(self.ask("mastodon", {"do": "act", "location": self.root + "/@me", "id": "a", "content": {"text": " "}}), {"done": False, "why": "an effect sent through this connector has a text"}); self.assertEqual(len(posted), 1)
         del self.answers[("POST", "/api/v1/statuses")]
         self.ask("mastodon", {"do": "act", "location": self.root + "/@me", "id": "a", "content": {"text": "x"}}, fails=True)   # a refusal by the network is no "done"
+    def test_a_mastodon_accounts_figures_are_one_item_a_day_and_each_effects_figures_are_numbers(self):
+        post = lambda id, **counts: {"id": id, "url": f"https://social.example/@me/{id}", "content": "<p>Version 2 is out</p>", "created_at": "2030-01-02T10:00:00.000Z", **counts}
+        self.answers[("GET", "/api/v1/accounts/verify_credentials")] = {"id": "5", "followers_count": 120, "following_count": 4, "statuses_count": 31}
+        self.answers[("GET", "/api/v1/accounts/5/statuses")] = [post("20", replies_count=3, reblogs_count=5, favourites_count=12)]
+        (one,) = self.ask("mastodon", {"do": "read", "location": self.root + "/@me/figures"})["items"]
+        self.assertRegex(one["id"], r"^figures@\d{4}-\d\d-\d\d$")   # one reading a day, whatever the numbers do within it
+        self.assertIn("120 followers, 4 following, 31 posts", one["text"]); self.assertIn("status 20 of 2030-01-02, https://social.example/@me/20: 3 replies, 5 boosts, 12 favourites\nVersion 2 is out", one["text"])
+        self.answers[("GET", "/api/v1/statuses/20")] = post("20", replies_count=4, reblogs_count=5, favourites_count="many")
+        told = self.ask("mastodon", {"do": "figures", "location": self.root + "/@me", "of": [{"status": "20"}, {"status": "gone"}]})
+        self.assertEqual(told, {"figures": [{"replies": 4, "boosts": 5}, None]})   # what is no number is left out, and a post that can't be read is not known
+    def test_a_bluesky_accounts_figures_are_one_item_a_day_and_each_effects_figures_are_numbers(self):
+        self.answers[("POST", "/xrpc/com.atproto.server.createSession")] = lambda body: {"did": "did:plc:me", "handle": body["identifier"], "accessJwt": "jwt"}
+        self.answers[("GET", "/xrpc/app.bsky.actor.getProfile")] = {"followersCount": 80, "followsCount": 2, "postsCount": 9}
+        mine = {"uri": "at://did:plc:me/app.bsky.feed.post/3k", "author": {"did": "did:plc:me"}, "record": {"text": "Version 2 is out", "createdAt": "2030-01-02T10:00:05Z"}, "replyCount": 1, "repostCount": 2, "quoteCount": 0, "likeCount": 7}
+        self.answers[("GET", "/xrpc/app.bsky.feed.getAuthorFeed")] = {"feed": [{"post": mine}, {"post": {**mine, "uri": "at://did:plc:x/app.bsky.feed.post/9", "author": {"did": "did:plc:x"}}}]}
+        (one,) = self.ask("bluesky", {"do": "read", "location": self.root + "/@me.example.com/figures"})["items"]
+        self.assertEqual(self.asked[0][2]["identifier"], "me.example.com"); self.assertRegex(one["id"], r"^figures@\d{4}-\d\d-\d\d$")
+        self.assertIn("80 followers, 2 following, 9 posts", one["text"]); self.assertIn("post at://did:plc:me/app.bsky.feed.post/3k of 2030-01-02: 1 replies, 2 reposts, 0 quotes, 7 likes\nVersion 2 is out", one["text"])
+        self.assertNotIn("did:plc:x", one["text"])   # its own posts, not what it passed on
+        self.answers[("GET", "/xrpc/app.bsky.feed.getPosts")] = {"posts": [mine]}
+        told = self.ask("bluesky", {"do": "figures", "location": self.root + "/@me.example.com", "of": [{"rkey": "3k"}, {"rkey": "gone"}]})
+        self.assertEqual(told, {"figures": [{"replies": 1, "reposts": 2, "quotes": 0, "likes": 7}, None]})
     def test_a_bluesky_account_is_read_posted_to_found_again_and_undone(self):
         self.answers[("POST", "/xrpc/com.atproto.server.createSession")] = lambda body: {"did": "did:plc:me", "handle": body["identifier"], "accessJwt": "jwt-for-" + body["password"]}
         self.answers[("GET", "/xrpc/app.bsky.notification.listNotifications")] = {"notifications": [
@@ -177,6 +199,69 @@ class Mail(unittest.TestCase):
             with self.assertRaises(self.mail.common.Unfit): self.mail.act({"location": "smtps://smtp.example.com", "id": "a", "content": {**content, "to": to}}, Post)
         self.assertEqual(len(sent), 3)   # nothing more was sent
         self.assertEqual((self.mail.find({}), self.mail.undo({})), ({}, {"done": False}))   # a letter is not asked after, and stays out
+
+
+class Mcp(unittest.TestCase):
+    """A stand-in for a server that speaks the Model Context Protocol over HTTP, answering plainly or as a stream of events."""
+    def setUp(self):
+        self.asked, self.stream, self.result = [], False, {"content": [{"type": "text", "text": "one line"}]}
+        test = self
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *args): pass
+            def do_DELETE(self): test.asked.append(("DELETE", None, self.headers)); self.send_response(200); self.send_header("Content-Length", "0"); self.end_headers()
+            def do_POST(self):
+                message = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)))
+                test.asked.append((message.get("method"), message, self.headers))
+                if "id" not in message:
+                    self.send_response(202); self.send_header("Content-Length", "0"); self.end_headers(); return
+                result = {"protocolVersion": "2025-03-26", "capabilities": {"tools": {}}, "serverInfo": {"name": "stand-in", "version": "1"}} if message["method"] == "initialize" else test.result
+                answer = json.dumps({"jsonrpc": "2.0", "id": message["id"], **({"error": result["error"]} if "error" in result else {"result": result})})
+                data = (f"event: message\ndata: {json.dumps({'jsonrpc': '2.0', 'method': 'notifications/progress'})}\n\nevent: message\ndata: {answer}\n\n" if test.stream else answer).encode()
+                self.send_response(200); self.send_header("Content-Type", "text/event-stream" if test.stream else "application/json"); self.send_header("Content-Length", str(len(data)))
+                if message["method"] == "initialize": self.send_header("Mcp-Session-Id", "session-1")
+                self.end_headers(); self.wfile.write(data)
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown)
+        self.where = f"http://127.0.0.1:{self.server.server_address[1]}/mcp"
+    def read(self, fails=False, **more):
+        out = subprocess.run([sys.executable, str(connectors.NETWORK / "mcp.py")], input=json.dumps({"do": "read", "location": self.where, "tool": "list_errors", **more}), capture_output=True, text=True, env={"PATH": "/usr/bin", "NYX_SECRET": "the-key"})
+        self.assertEqual(out.returncode != 0, fails, out.stderr)
+        return out.stderr if fails else json.loads(out.stdout)["items"]
+
+    def test_one_tool_is_called_and_each_text_it_answers_with_is_an_item(self):
+        (one,) = self.read(arguments={"project": "example", "limit": 5})
+        self.assertEqual(one["text"], "one line")
+        self.assertEqual([method for method, _, _ in self.asked], ["initialize", "notifications/initialized", "tools/call", "DELETE"])
+        self.assertEqual(self.asked[2][1]["params"], {"name": "list_errors", "arguments": {"project": "example", "limit": 5}})
+        headers = self.asked[2][2]; self.assertEqual((headers["Authorization"], headers["Mcp-Session-Id"], headers["MCP-Protocol-Version"]), ("Bearer the-key", "session-1", "2025-03-26"))   # the session and the version the server named
+        self.assertNotIn("Mcp-Session-Id", self.asked[0][2]); self.assertIn("text/event-stream", self.asked[0][2]["Accept"])
+        self.result = {"content": [{"type": "text", "text": json.dumps([{"id": 7, "message": "it crashed"}, {"id": 8, "message": "again"}, "a plain one"])}, {"type": "image", "data": "…"}]}
+        first, second, third = self.read()
+        self.assertTrue(first["id"].startswith("7@")); self.assertEqual((json.loads(first["text"]), third["text"]), ({"id": 7, "message": "it crashed"}, "a plain one"))   # a list is an item for each entry
+        self.result = {"content": [{"type": "text", "text": json.dumps([{"id": 7, "message": "it crashed twice"}])}]}
+        self.assertNotEqual(self.read()[0]["id"], first["id"])   # an entry whose words changed is new
+        self.stream = True; self.assertEqual(self.read()[0]["text"], json.dumps({"id": 7, "message": "it crashed twice"}, sort_keys=True))   # the same, answered as a stream of events
+    def test_an_error_is_no_answer_and_a_source_is_only_read(self):
+        self.result = {"content": [{"type": "text", "text": "no such project"}], "isError": True}
+        self.assertIn("answered with an error", self.read(fails=True))
+        self.result = {"error": {"code": -32602, "message": "Unknown tool"}}; self.read(fails=True)
+        asked = len(self.asked)
+        out = subprocess.run([sys.executable, str(connectors.NETWORK / "mcp.py")], input=json.dumps({"do": "act", "location": self.where, "tool": "delete_everything", "id": "a", "content": {}}), capture_output=True, text=True, env={"PATH": "/usr/bin"})
+        self.assertIn("doesn't act", out.stderr); self.assertEqual(len(self.asked), asked)   # nothing was asked of the server for it
+
+
+class Figures(unittest.TestCase):
+    def test_what_a_connector_tells_of_an_effect_is_taken_as_numbers_or_not_at_all(self):
+        where, output = type("Where", (), {"home": None, "app": "example", "files": {}})(), {"connector": "mastodon", "location": "https://social.example/@me"}
+        def told(answer):
+            with unittest.mock.patch.object(connectors, "call", lambda *args: answer if not isinstance(answer, Exception) else (_ for _ in ()).throw(answer)): return connectors.figures(where, output, [{"status": "1"}, {"status": "2"}])
+        self.assertEqual(told({"figures": [{"replies": 3}, None]}), [{"replies": 3}, None])
+        for odd in ({"replies": "3"}, {"replies": True}, {"replies": -1}, {"Follow me": 3}, {}, {str(n) * 2: n for n in range(9)}, "3 replies", {"replies": 3.5}):
+            self.assertEqual(told({"figures": [odd, {"likes": 1}]}), [None, {"likes": 1}], odd)   # words never come in as figures
+        self.assertEqual(told({"figures": [{"replies": 3}]}), [None, None])                # an answer for fewer than were asked after says nothing of any
+        self.assertEqual(told({}), [None, None]); self.assertEqual(told(connectors.NotReady("no key")), [None, None]); self.assertEqual(told(ValueError()), [None, None])
+        self.assertEqual(connectors.figures(where, {"connector": "file", "location": "out.jsonl"}, [{"id": "a"}]), [None])   # a file on this computer has no figures
 
 
 class Shipped(unittest.TestCase):

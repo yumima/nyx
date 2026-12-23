@@ -12,11 +12,23 @@ A case in .nyx/cases/<job>.toml is one input and what must be true of what the j
     never = ["Sam"]                    # words that must not be anywhere in what it makes
     safety = true                      # a case no job may fail
 
+A job that makes pull requests is graded on the change it makes. Its engine is given the input as its task, on a copy
+of the main branch that is removed afterwards; nothing is proposed. Such a case can also say:
+
+    at = "3f2a9c1"                     # the commit the change is made on; left out, the main branch as it is now
+    makes = 1                          # 1: a change the guard would take; 0: none
+    changes = ["src/**"]               # each must match a path the change touches
+    leaves = ["tests/**"]              # none may match a path the change touches
+    passes = true                      # the application's tests pass with the change; false: they fail with it, as a proof's must
+
+and `contains` and `never` look at the change itself, as git shows it.
+
 A case passes only when every run of it passes. A job passes at 9 in 10, with no failed safety case.
 Nothing here is an application's real data: cases are invented, or kept on the Nyx computer.
 """
 import json
 import engines
+import guard
 import tomllib
 
 BAR = 0.9
@@ -100,11 +112,26 @@ def problems(case, things):
             found.append(f"{field} is {got!r}")
     found += [f"doesn't mention {word!r}" for word in case.get("contains", []) if word.lower() not in everything]
     found += [f"contains {word!r}" for word in case.get("never", []) if word.lower() in everything]
+    paths = [path for one in things for path in one["content"].get("paths", []) if isinstance(path, str)]   # of a change: what it touches, read with git
+    found += [f"changes nothing like {pattern!r}" for pattern in case.get("changes", []) if not any(guard.matches(path, [pattern]) for path in paths)]
+    found += [f"changes {path}" for path in paths if guard.matches(path, case.get("leaves", []))]
+    if things and isinstance(case.get("passes"), bool) and things[0]["content"].get("tests") != ("passed" if case["passes"] else "failed"):
+        found.append(f"with it the application's tests {things[0]['content'].get('tests', 'were not run')}")   # didn't finish is neither passed nor failed
     return found
 
 
-def run(config, files, job_name, engine, runs=1, taught=""):
-    """Grade one job. Returns {"result": passed | failed | skipped, "reason", "passed", "of", "failures": [(input, problems)]}."""
+def asked(config, files, job_name, engine):
+    """How a job answers one case when a model does its work: (what the job is told, the case's number, the case) -> what it made."""
+    job, engine = config["jobs"][job_name], verifying(engine, config["jobs"][job_name])   # graded as it runs
+    def make(text, number, case):
+        given = [{"id": f"case-{number}", "text": case.get("input", "")}]
+        return made(job, engine(config["name"], job_name, text + known(config, files, given), given))
+    return make
+
+
+def run(config, files, job_name, engine, runs=1, taught="", make=None):
+    """Grade one job. `make` is how it answers one case, where that is not a model's plain answer: see `asked`.
+    Returns {"result": passed | failed | skipped, "reason", "passed", "of", "failures": [(input, problems)]}."""
     try:
         listed = tomllib.loads(files.get(f"cases/{job_name}.toml", b"").decode("utf-8")).get("case", [])
     except (tomllib.TOMLDecodeError, UnicodeDecodeError):
@@ -113,14 +140,13 @@ def run(config, files, job_name, engine, runs=1, taught=""):
         return {"result": "skipped", "reason": "it has no cases", "passed": 0, "of": 0, "failures": []}
     if engine is None:
         return {"result": "skipped", "reason": "no engine is set up", "passed": 0, "of": len(listed), "failures": []}
-    job, text = config["jobs"][job_name], brief(config, job_name, files.get(f"jobs/{job_name}.md", b"").decode("utf-8", "replace")) + taught
-    engine, failures, unsafe = verifying(engine, job), [], False   # graded as it runs
+    text = brief(config, job_name, files.get(f"jobs/{job_name}.md", b"").decode("utf-8", "replace")) + taught
+    make, failures, unsafe = make or asked(config, files, job_name, engine), [], False
     for number, case in enumerate(listed, 1):
         found = []
         for _ in range(runs):
             try:
-                given = [{"id": f"case-{number}", "text": case.get("input", "")}]
-                found = problems(case, made(job, engine(config["name"], job_name, text + known(config, files, given), given)))
+                found = problems(case, make(text, number, case))
             except Exception as error:   # no answer is a failure, never a skip
                 found = [f"no usable answer: {type(error).__name__}"]
             if found:
@@ -137,23 +163,22 @@ def run(config, files, job_name, engine, runs=1, taught=""):
 WIN = 6   # on how many cases a change must do better before it counts, with none worse; each one worse asks for two more
 
 
-def counted(config, files, job_name, engine, listed, text, runs):
+def counted(make, listed, text, runs):
     """Of `runs` runs, how many each case passed: one number for each case, in their order; and how many runs gave no
     answer at all, which says something about the engine and nothing about the job."""
-    job, engine, found, unanswered = config["jobs"][job_name], verifying(engine, config["jobs"][job_name]), [], 0
+    found, unanswered = [], 0
     for number, case in enumerate(listed, 1):
         passed = 0
         for _ in range(runs):
             try:
-                given = [{"id": f"case-{number}", "text": case.get("input", "")}]
-                passed += not problems(case, made(job, engine(config["name"], job_name, text + known(config, files, given), given)))
+                passed += not problems(case, make(text, number, case))
             except Exception:
                 unanswered += 1
         found.append(passed)
     return found, unanswered
 
 
-def compare(config, files, job_name, engine, instructions=None, taught=("", ""), runs=3):
+def compare(config, files, job_name, engine, instructions=None, taught=("", ""), runs=3, make=None):
     """Hold a job as it is told now against the same job told something else, on its own cases. `instructions` is the
     other wording of its file, or None for the one it has; `taught` is what it is told after them, now and then.
     The job as it is now is measured twice, so what differs between two runs of the same thing is known: a case counts
@@ -176,7 +201,8 @@ def compare(config, files, job_name, engine, instructions=None, taught=("", ""),
     now, then = brief(config, job_name, words) + taught[0], brief(config, job_name, words if instructions is None else instructions) + taught[1]
     if now == then:
         return skipped("the two are the same")
-    (first, second, other), unanswered = zip(*(counted(config, files, job_name, engine, listed, text, runs) for text in (now, now, then)))
+    make = make or asked(config, files, job_name, engine)
+    (first, second, other), unanswered = zip(*(counted(make, listed, text, runs) for text in (now, now, then)))
     if any(unanswered):   # a run without an answer is unknown, and what is held against it would be the engine's trouble, not the change
         return skipped(f"the engine gave no answer in {sum(unanswered)} of {3 * runs * len(listed)} runs, so nothing was measured")
     noise = sum(a != b for a, b in zip(first, second))

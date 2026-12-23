@@ -98,6 +98,60 @@ class Flow(Fixture):
         self.assertTrue(any("proof" in problem for problem in bad("""on_commit = ["sh -c '! grep -rqs BROKEN tests'"]""", "on_commit = []")))
         self.assertTrue(any("inside the repository" in problem for problem in bad("proof = true", 'proof = true\nrefused = ["/tests/**"]')))
         self.assertTrue(any("proof" in problem for problem in nyx.load({**nyx.read_folder(self.app), "app.toml": (self.app / ".nyx/app.toml").read_text().replace('makes = ["pull-request"]\nproof', 'makes = ["pull-request", "item"]\nproof').encode()})[1]))
+    def test_a_job_that_makes_pull_requests_is_graded_on_the_change_it_makes_and_nothing_is_proposed(self):
+        import contextlib, engines, io
+        first = subprocess.run(["git", "-C", str(self.app), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        def grade(case, engine=coder, command=nyx.grade, more=()):
+            (self.app / ".nyx/cases/fix.toml").write_text(f'[[case]]\ninput = "fixed.txt is missing"\n{case}\n'); out = io.StringIO()
+            with unittest.mock.patch.object(engines, "available", lambda host, home=None: {"coder": engine}), contextlib.redirect_stdout(out): code = command(self.home, [str(self.app), *more])
+            return code, " ".join(line for line in out.getvalue().splitlines() if line.startswith(("fix", " ")))
+        def writes(path):
+            def engine(app, job, brief, inputs, folder): (pathlib.Path(folder) / path).parent.mkdir(parents=True, exist_ok=True); (pathlib.Path(folder) / path).write_text("x\n"); return "done"
+            return engine
+        seen = []
+        def looks(app, job, brief, inputs, folder): seen.append((inputs, "what to do" in brief, sorted(path.name for path in pathlib.Path(folder).iterdir()))); return coder(app, job, brief, inputs, folder)
+        code, said = grade('makes = 1\nchanges = ["fixed.txt"]\nleaves = ["tests/**"]\ncontains = ["+fixed"]\nnever = ["password"]\npasses = true', looks)
+        self.assertEqual((code, said.split()[:6]), (0, ["fix", "passed", "1", "of", "1,", "with"]))
+        self.assertEqual(seen, [([{"id": "case-1", "text": "fixed.txt is missing"}], True, [".git", ".nyx"])])   # its task, as it is told its work, on a copy of the main branch
+        self.assertIn("changes nothing like 'src/**'", grade('changes = ["src/**"]')[1]); self.assertIn("FAIL 'fixed.txt is missing': changes fixed.txt", grade('leaves = ["*.txt"]')[1])
+        self.assertEqual(grade('makes = 1\npasses = true', writes("other.txt")), (1, "fix            failed   0 of 1, with coder   FAIL 'fixed.txt is missing': with it the application's tests failed"))
+        self.assertIn("made 0, expected 1", grade("makes = 1", writes(".github/workflows/ci.yml"))[1])   # a change the guard would refuse is no change made
+        self.assertEqual(grade("makes = 0", lambda *told: "nothing to do")[0], 0); self.assertIn("made 1, expected 0", grade("makes = 0")[1])
+        self.assertEqual(grade("passes = false", writes("other.txt"))[0], 0)                                   # as a proof must: the tests fail with it
+        (self.app / "fixed.txt").write_text("there\n"); self.commit("fixed on main")
+        self.assertEqual(grade("makes = 0", lambda *told: "nothing to do")[0], 0)
+        self.assertEqual(grade(f'at = "{first}"\nchanges = ["fixed.txt"]')[0], 0)                             # made on the commit the case names, where it was still missing
+        self.assertIn("no usable answer: ValueError", grade('at = "main; true"')[1])
+        self.assertIn("clear win needs 6", grade("makes = 1", command=nyx.compare, more=("fix", str(self.app / ".nyx/jobs/fix.md")))[1])   # held against itself like any other job, with cases enough
+        (self.home.config / "host.toml").write_text(HOST.replace('tests = "open"\n', ""))
+        code, said = grade("passes = true"); self.assertEqual(code, 3); self.assertIn("skipped", said); self.assertIn("the owner hasn't let them run", said)   # skipped is skipped
+        self.assertEqual(grade("makes = 1")[0], 0)                                                               # a case that runs no test needs no leave for them
+        self.assertEqual(self.branches(), []); self.assertEqual(self.state_items(), [])
+        self.assertEqual(len(subprocess.run(["git", "-C", str(self.app), "worktree", "list"], capture_output=True, text=True).stdout.splitlines()), 1)   # every copy is gone
+        self.assertFalse(list((self.home.data / "work").rglob("*.log")))
+    def test_while_an_engine_works_or_tests_run_the_record_is_free_and_the_application_is_not(self):
+        import fcntl, threading
+        seen = []
+        def taken(name):   # asked by another, as a command or another cycle would
+            def other(found):
+                try:
+                    with open(self.home.data / name, "w") as handle: fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    found.append(False)
+                except OSError: found.append(True)
+            found = []; thread = threading.Thread(target=other, args=(found,)); thread.start(); thread.join(); return found[0]
+        def looks(app, job, brief, inputs):
+            seen.append((taken("lock"), taken("line")))
+            with self.assertRaises(state.Busy): run.cycle(self.home, {}, only=("example", "finder"))   # no second cycle does this application's jobs meanwhile
+            seen.append(service.judge(self.home, "none", "right", "", "the-owner")["result"])          # and a command is answered, not held
+            return analyst(app, job, brief, inputs)
+        results = run.results
+        def tested(*told): seen.append(("tests", taken("lock"))); return results(*told)
+        with unittest.mock.patch.object(run, "results", tested): self.happened({"plain": looks})
+        self.assertEqual(set(seen), {("tests", False), (False, True), "refused"})   # the one lock is let go while tests run and while an engine works, which waits in the one line the engines of this computer have
+        def codes(app, job, brief, inputs, folder): seen.append((taken("lock"), taken("line"))); return coder(app, job, brief, inputs, folder)
+        self.happened({"plain": analyst, "coder": codes})
+        self.assertEqual(seen[-1], (False, True))                                   # a coding engine's work as well
+        self.assertFalse(taken("lock")); self.assertFalse(taken("line"))
     def test_nyx_runs_the_tests_and_says_exactly_what_happened(self):
         given = []
         self.happened({"plain": lambda app, job, brief, inputs: given.append(inputs[0]["text"]) if job == "finder" else None})

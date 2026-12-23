@@ -235,6 +235,13 @@ class Engine(unittest.TestCase):
         self.assertFalse(decision.allowed, decision.reason)
         return decision.reason
 
+    def test_the_summary_issue_is_written_only_where_the_application_asks_and_no_stop_is_on(self):
+        asks = config() | {"code_host": {"connector": "github", "summary": True}}
+        self.assertTrue(guard.summary(asks, {"stop": None}).allowed)
+        self.assertIn("asks for no summary", guard.summary(config(), {"stop": None}).reason)
+        self.assertIn("asks for no summary", guard.summary(config() | {"code_host": {"connector": "github"}}, {"stop": None}).reason)
+        self.assertIn("stopped", guard.summary(asks, {"stop": "STOP exists"}).reason); self.assertIn("stopped", guard.summary(asks, {}).reason)   # a stop that can't be checked is a stop
+        self.assertIn("not usable", guard.summary(asks | {"visibility": "open"}, {"stop": None}).reason)
     def test_a_local_engine_may_read_anything(self): self.assertTrue(self.decide("local", reads=STRANGERS).allowed)
     def test_an_engine_nobody_set_up_is_refused(self):
         self.assertIn("not set up", self.refused("other"))

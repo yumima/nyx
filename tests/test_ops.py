@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The schedule, the owner's other commands, the session, and looking after Nyx itself."""
-import contextlib, datetime, io, json, os, pathlib, subprocess, sys, tarfile, tempfile, threading, time, tomllib, unittest
+import contextlib, datetime, io, json, os, pathlib, shutil, subprocess, sys, tarfile, tempfile, threading, time, tomllib, unittest
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import ledger, nyx, ops, run, service, session, state
 import test_path
@@ -396,6 +396,67 @@ class Commands(Fixture):
         text = "\n".join(service.report_lines(self.home))
         self.assertIn("Ledger: verified", text); self.assertIn("example · post: 1 act done", text); self.assertIn("decide skipped", text)
         self.assertIn("Nothing was recorded", "\n".join(service.report_lines(run.Home(self.root / "c2", self.root / "d2"))))
+    def test_the_report_says_what_was_sent_and_what_it_brought_and_unknown_is_not_nothing(self):
+        import connectors
+        first = self.waiting(); self.yes(first); now = time.time()
+        self.assertIn(f"example · outbox · {time.strftime('%b %d')} · {self.outbox}#{first['id']}: what it brought is not known", service.report_lines(self.home))
+        asked = []
+        def figures(where, output, hows): asked.append(hows); return [{"replies": 2, "boosts": 1}] * len(hows)
+        with unittest.mock.patch.object(connectors, "LOCAL", ()), unittest.mock.patch.object(connectors, "figures", figures):
+            run.cycle(self.home, ENGINES, now=now); run.cycle(self.home, ENGINES, now=now + 60)
+        self.assertEqual(asked, [[{"id": first["id"]}]])   # asked once a day, by what undoing the effect needs
+        self.assertIn(f"example · outbox · {time.strftime('%b %d')} · {self.outbox}#{first['id']}: 1 boosts, 2 replies, as of {time.strftime('%b %d')}", service.report_lines(self.home))
+        self.assertEqual([(line["count"], line["unknown"]) for line in service.log(self.home, limit=None) if line.get("stage") == "measure"], [(1, 0)])
+        with unittest.mock.patch.object(connectors, "LOCAL", ()), unittest.mock.patch.object(connectors, "figures", lambda where, output, hows: [None] * len(hows)):
+            run.cycle(self.home, ENGINES, now=now + 86400)
+        self.assertEqual([line["result"] for line in service.log(self.home, limit=None) if line.get("stage") == "measure"], ["done", "unknown"])
+        self.assertIn("2 replies", "\n".join(service.report_lines(self.home)))   # what was known stays; a day without an answer takes nothing away
+        self.assertNotIn("What was sent", "\n".join(service.report_lines(run.Home(self.root / "c2", self.root / "d2"))))
+    def test_the_loop_gives_each_application_a_program_of_its_own_and_ends_them_when_it_ends(self):
+        class Program:
+            def __init__(self, name): self.name, self.over, self.told = name, None, []
+            def poll(self): return self.over
+            def terminate(self): self.told.append("terminate"); self.over = -15
+            def wait(self, timeout): self.told.append("wait")
+        started, minutes = [], []
+        def start(name): started.append(Program(name)); return started[-1]
+        def sleep(seconds):
+            minutes.append(seconds)
+            if len(minutes) == 2: started[0].over = 0                 # its work is done: the next minute it is started again
+            if len(minutes) == 4: raise KeyboardInterrupt
+        other = self.root / "another"; shutil.copytree(self.app, other); (other / ".nyx/app.toml").write_text((other / ".nyx/app.toml").read_text().replace('name = "example"', 'name = "another"'))
+        for told in (["commit", "-qam", "another"], ["update-ref", "refs/remotes/origin/main", "HEAD"]): subprocess.run(["git", "-C", str(other), *told], check=True)
+        (self.home.config / "apps").write_text(f"{self.app}\n{other}\n")
+        with self.assertRaises(KeyboardInterrupt): ops.loop(self.home, print, start=start, sleep=sleep)
+        self.assertEqual([one.name for one in started], ["example", "another", "example"])   # one at work is left to it: no second program for it
+        self.assertEqual([one.told for one in started], [[], ["terminate", "wait"], ["terminate", "wait"]])   # however the loop ends, what it started ends with it
+    def test_one_applications_due_jobs_are_done_by_a_program_of_their_own(self):
+        os.environ["NYX_CONFIG"], os.environ["NYX_DATA"] = str(self.home.config), str(self.home.data)
+        def command(*args):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out): code = nyx.main(list(args))
+            return code, out.getvalue()
+        try:
+            code, said = command("run", "--due", "example"); self.assertEqual(code, 0); self.assertIn("example", said); self.assertIn("notes", said)
+            self.assertEqual(command("run", "--due", "example"), (0, ""))                      # nothing is due a minute later
+            with state.working(self.home.data, "example"): code, said = command("run", "--due", "example")
+            self.assertEqual(code, 3); self.assertIn("held", said)                             # another cycle is working on it: left to it, and said
+            self.assertEqual(command("run", "--due", "nothing"), (0, ""))
+        finally:
+            del os.environ["NYX_CONFIG"], os.environ["NYX_DATA"]
+    def test_in_the_session_a_yes_can_name_a_time(self):
+        self.waiting(); said = []
+        def play(*lines):
+            lines = list(lines)
+            def ask(prompt):
+                said.append(prompt)
+                if not lines: raise EOFError
+                return lines.pop(0)
+            session.run(self.home, ask, said.append)
+        play("/approve 1 next tuesday"); self.assertIn("is not a time", "\n".join(said)); self.assertNotIn("Approve this exact content", "\n".join(said))   # nothing was asked, and nothing approved
+        later = datetime.datetime.now() + datetime.timedelta(days=2)
+        play(f"a 1 {later:%Y-%m-%d %H:%M}", "y")
+        self.assertIn(f"to be carried out at {later:%Y-%m-%d %H:%M}? [y/N]", "\n".join(said)); self.assertIn(f"held: approved for {later:%Y-%m-%d %H:%M}", "\n".join(said)); self.assertEqual(self.sent(), [])
     def test_the_session_shows_content_before_a_yes_and_takes_one_item_at_a_time(self):
         item = self.waiting()
         def play(*lines):
@@ -407,7 +468,7 @@ class Commands(Fixture):
             session.run(self.home, ask, said.append)
             return "\n".join(said)
         self.assertIn("1 waiting", play())
-        with state.lock(self.home.data): self.assertIn("held: a cycle is running", play("a 1", "y"))
+        with state.lock(self.home.data): self.assertIn("held: the record is in use", play("a 1", "y"))
         self.assertEqual(self.sent(), []); self.assertIn("no item that was carried out", play("u 12345678"))
         self.assertIn("No item has that number", play("a 7")); self.assertIn("a <number>", play("a all")); self.assertEqual(self.sent(), [])
         said = play("a 1", "n"); self.assertIn("Not approved", said); self.assertEqual(self.sent(), [])
@@ -434,7 +495,7 @@ class Commands(Fixture):
             self.assertEqual(command("key", "set", "example", "../x", typed="v\n")[0], 4); self.assertEqual(command("key", "set", "example", "social", typed="\n")[0], 4)
             sleep = time.sleep; time.sleep = lambda seconds: (_ for _ in ()).throw(StopIteration)
             try:
-                with state.lock(self.home.data), self.assertRaises(StopIteration): command("run")     # the loop outlives a busy lock; only the test ends it
+                with state.lock(self.home.data), self.assertRaises(StopIteration): command("run")     # the loop takes no lock itself; only the test ends it, and it ends the program it started
             finally: time.sleep = sleep
             self.assertEqual(command("init")[0], 0); self.assertEqual(command("add", str(self.root / "nothing"))[0], 1)
         finally:

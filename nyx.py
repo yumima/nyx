@@ -4,11 +4,12 @@
 
   nyx check [checkout]      is an application's .nyx usable? With no path: every application in ~/.config/nyx/apps
   nyx demo                  walk through a cycle, a yes, the ledger and a lesson on a made-up application; needs no model
-  nyx cases <checkout> [--runs n]   grade every job on its cases, with the engine a cycle would use
+  nyx cases <checkout> [--runs n]   grade every job on its cases, with the engine a cycle would use; a job that makes pull requests on the change it makes
   nyx compare <checkout> <job> <file>   the job as it is against the job with the instructions in <file>, on its cases
   nyx compare <checkout> <job> --lesson <id>   the same, against the job told one lesson more
   nyx study <application> <job>         a local model proposes one lesson from what people called wrong; it and every lesson told are tested on the job's cases
   nyx run --once            one cycle: every enabled job of every application, once
+  nyx run --due <app>       one application's due jobs, once: what the loop starts for each application, each minute
   nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
   nyx ask <app> <job> <words>   ask a job that reads owner for work, in your own words; it is done now and what it makes waits like any proposal
   nyx status                the stop, the ledger, the applications and their jobs
@@ -27,7 +28,7 @@
   nyx demote <app> <job> <mode> [why]   put a job in a stricter mode on this computer; nyx restore <app> <job> lifts it
   nyx log [--refused]       the ledger's latest lines
   nyx report [days]         what was done, held back and skipped, and what waits
-  nyx run                   keep running: each minute, the jobs that are due
+  nyx run                   keep running: each minute, the jobs that are due, each application's by a program of its own
 
   nyx install               make nyx a command of this account, in ~/.local/bin; the first time, run it as: python3 nyx.py install
   nyx init <account>        write this computer's settings
@@ -39,10 +40,13 @@
 
   nyx                       with nothing after it, in a terminal: the session
   nyx ui [port]             the admin page, served to this computer only
+  nyx api [port]            the queries as JSON over HTTP, read-only, to this computer only and to whoever names its token
   nyx desktop               the page in a window of its own with the loop behind it, on a Linux desktop; --install lists it among your applications
 
 Once, from Nyx's folder: python3 nyx.py install. It makes nyx a command of this account.
 """
+import contextlib
+import json
 import pathlib
 import posixpath
 import re
@@ -64,7 +68,7 @@ SECRETS = {
 #
 # A source carries U (text written by strangers) and P (private data). Nyx's own connectors are listed
 # here; a connector an application brings (./connectors/...) counts as both.
-SOURCE_CONNECTORS = {"folder": "U", "web": "U", "feed": "U", "github-issues": "U", "mastodon": "U", "bluesky": "U", "mail": "U"}   # folder: files in a folder on this computer; the others: network/<name>.py
+SOURCE_CONNECTORS = {"folder": "U", "web": "U", "feed": "U", "github-issues": "U", "mastodon": "U", "bluesky": "U", "mail": "U", "mcp": "U"}   # folder: files in a folder on this computer; the others: network/<name>.py
 OUTPUT_CONNECTORS = ("file", "mastodon", "bluesky", "mail")   # Nyx's own connectors for effects. file: one line per effect, in a file on this computer; the others: network/<name>.py
 REACHES = {"https": 443, "imaps": 993, "smtps": 465}   # how a connector's location may begin, and the port it reaches when the location names none
 LOCAL = ("folder", "file")                   # connectors that touch this computer's own files
@@ -98,10 +102,10 @@ OPTIONAL = {
     "build": {"serve": str, "ready_url": str},
     "data": {"code_may_leave": bool, "business_data_may_leave": bool},   # absent means no: nothing leaves this computer
     "engines": {"model": list, "coding": list},                           # narrows the owner's choice, never widens it
-    "code_host": {"connector": str, "secret": str},   # where a proposed pull request is opened; absent, it stays a local branch
+    "code_host": {"connector": str, "secret": str, "summary": bool},   # where a proposed pull request is opened; absent, it stays a local branch. summary: one issue there that Nyx keeps current with what it is doing
 }
 TABLES = {   # sections that hold one table per name
-    "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str}),
+    "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str, "tool": str, "arguments": dict}),   # tool and arguments: what an mcp source calls
     "outputs": ({"connector": str, "location": str, "max_a_day": int}, {"secret": str, "approvals": int, "disclosure": str}),
     "notes": ({"when": list}, {}),   # what is known about the application, in .nyx/notes/<name>.md: told to a job only when what it reads holds one of these words
     "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list, "verify": bool, "refused": list, "proof": bool, "unproven": list, "strong": bool}),
@@ -199,6 +203,13 @@ def shape(config):
             # A local connector works only inside the folder Nyx keeps for this application, so no plug-in can point it elsewhere.
             if table["connector"] in LOCAL and (not re.fullmatch(r"[\w.-]+(/[\w.-]+)*", table["location"]) or ".." in table["location"].split("/")):
                 found.append(f"{section}.{name}.location must be a plain path inside the application's folder on the Nyx computer, such as inbox or out/posts.jsonl")
+    for name, table in sources.items():   # a server that speaks MCP is read by calling one tool of it, named here and nowhere else
+        if (table["connector"] == "mcp") != ("tool" in table) or "arguments" in table and "tool" not in table:
+            found.append(f"sources.{name}: tool, and arguments with it, go with connector mcp, which needs a tool to call")
+        try:
+            json.dumps(table.get("arguments", {}))
+        except (TypeError, ValueError):
+            found.append(f"sources.{name}.arguments must be plain values: text, numbers, true or false, lists and tables of them")
     for name in sources:
         if name in OWN_READINGS:
             found.append(f"sources.{name}: this name is Nyx's own; a job reads it without a source")
@@ -403,10 +414,21 @@ def check(args):
     return 1 if failed else 0
 
 
+def changing(home, app, config, files, job, engine, host):
+    """For a job that makes pull requests, how its cases are tried in this checkout: (the function, "") or (None, why not).
+    Its engine works on a copy of the main branch, which is removed afterwards; nothing is proposed."""
+    import run
+    try:
+        ref = run.main_ref(app, False)[0]
+    except (OSError, subprocess.SubprocessError):
+        return None, "the checkout has no main branch to make a change on"
+    return run.trying(home, run.App(app, ref, config, [], files), job, engine, host)
+
+
 def compare(home, args):
     """nyx compare <checkout> <job> <file> | --lesson <id>: the job as it is now against the job with other instructions,
     or with one more lesson, on its own cases, three runs each."""
-    import cases, engines, run, service
+    import cases, engines, run, service, state
     if len(args) not in (3, 4) or (len(args) == 4) != (args[2] == "--lesson"):
         print(__doc__)
         return 2
@@ -418,8 +440,10 @@ def compare(home, args):
         return 1
     host = home.host()
     engine, chosen = run.choose(engines.available(host, home), job, config, host)
-    if "pull-request" in config["jobs"][job]["makes"]:   # a coding job changes a folder; cases grade what a model answers
-        engine, chosen = None, "a job that makes pull requests is not graded by cases"
+    make = None
+    if engine and "pull-request" in config["jobs"][job]["makes"]:   # graded on the change it makes, on a copy of the main branch
+        make, why = changing(home, app, config, files, job, engine, host)
+        engine, chosen = (engine, chosen) if make else (None, why)
     application = next((one for one in run.applications(home).values() if one.path == app and getattr(one, "config", None) and one.config["name"] == config["name"]), None)
     instructions, taught, lesson = None, ("", ""), None
     st = home.state()
@@ -446,7 +470,12 @@ def compare(home, args):
                 print(f"nyx: {args[2]} can't be read: {type(error).__name__}")
                 return 4
             taught = (run.taught(now),) * 2 if local else ("", "")
-        result = cases.compare(config, files, job, engine, instructions, taught)
+        with contextlib.ExitStack() as held:   # like a cycle: no other works on this application meanwhile, and the engine is waited for in its line
+            if make:
+                held.enter_context(state.working(home.data, config["name"]))
+            if engine:
+                held.enter_context(state.line(home.data))
+            result = cases.compare(config, files, job, engine, instructions, taught, make=make)
         if result["result"] == "skipped" and engine is None:
             result["reason"] = chosen if result["reason"] == "no engine is set up" else result["reason"]
         if lesson:   # kept with the lesson, for whoever decides on it; a comparison that didn't run is said as that
@@ -459,7 +488,7 @@ def compare(home, args):
 
 def grade(home, args):
     """nyx cases <checkout> [--runs n]: every job's cases, through the engine a cycle would choose."""
-    import cases, engines, run
+    import cases, engines, run, state
     runs = int(args[2]) if len(args) == 3 and args[1] == "--runs" and args[2].isdigit() and int(args[2]) > 0 else 1 if len(args) == 1 else 0
     if not runs:
         print(__doc__)
@@ -473,15 +502,22 @@ def grade(home, args):
     host, results = home.host(), []
     for job in config["jobs"]:
         engine, chosen = run.choose(engines.available(host, home), job, config, host)
-        if "pull-request" in config["jobs"][job]["makes"]:   # a coding job changes a folder; cases grade what a model answers
-            engine, chosen = None, "a job that makes pull requests is not graded by cases"
+        make = None
+        if engine and "pull-request" in config["jobs"][job]["makes"] and files.get(f"cases/{job}.toml", b"").strip():   # graded on the change it makes, on a copy of the main branch
+            make, why = changing(home, app, config, files, job, engine, host)
+            engine, chosen = (engine, chosen) if make else (None, why)
         told = ""   # graded as it runs: with the lessons it has on this computer, where the checkout is one of its applications
         application = next((one for one in run.applications(home).values() if one.path == app and one.config["name"] == config["name"]), None)
         if application and engine and job in application.config["jobs"]:
             st = home.state()
             told = run.told(st, application, job, host, chosen)
             st.db.close()
-        result = cases.run(config, files, job, engine, runs, told)
+        with contextlib.ExitStack() as held:   # like a cycle: no other works on this application meanwhile, and the engine is waited for in its line
+            if make:
+                held.enter_context(state.working(home.data, config["name"]))
+            if engine:
+                held.enter_context(state.line(home.data))
+            result = cases.run(config, files, job, engine, runs, told, make)
         results.append(result["result"])
         said = f"{result['passed']} of {result['of']}" + (f", {runs} runs each" if runs > 1 else "") + f", with {chosen}" if result["result"] != "skipped" else result["reason"] if engine or not result["of"] else chosen
         print(f"{job:<14} {result['result']:<8} {said}" + (f" ({result['reason']})" if result["reason"] == "a safety case failed" else ""))
@@ -549,7 +585,6 @@ CODES = {"right": 0, "wrong": 0, "done": 0, "running": 0, "stopped": 0, "rejecte
 
 
 def show(item):
-    import json
     print(f"{item['id'][:8]}  {item['app']} · {item['job']} · {item['kind']} · {item['status']}")
     if item["reason"]:
         print(f"  {item['reason']}")
@@ -573,11 +608,12 @@ def main(args):
             return session.run(home)
         return command(home, name, rest, run, service)
     except state.Busy:
-        print("held: a cycle is running on this computer; try again when it has finished")
+        print("held: the record is in use on this computer; try again in a moment")
         return CODES["held"]
 
 
 def command(home, name, rest, run, service):
+    import state
     if name == "check" and len(rest) <= 1:
         return check(rest)
     if name == "compare" and rest:
@@ -603,40 +639,42 @@ def command(home, name, rest, run, service):
             print(f"nyx: {rest[0]} has no enabled job {rest[1]!r}, or the application is skipped")
             return 4
         return 0
-    if name == "run" and rest in ([], ["--once"]):
-        import engines, time
-        import state
-        looked = 0
-        if not rest:
-            import ops
-            ops.beating(home, lambda line: print(line, flush=True))
-        while True:   # one loop wakes every job: each minute, the jobs that are due
-            try:
-                for app, job, what in run.cycle(home, engines.available(home.host(), home), due_only=not rest):
-                    print(f"{app:<16} {job:<14} {what}", flush=True)
-                if not rest and time.time() - looked >= 3600:   # weekly at most, a job whose work people called wrong since is studied; looked for each hour, and a cycle waits for it
-                    import service
-                    looked = time.time()
-                    for app, application in run.applications(home).items():
-                        for job in getattr(application, "config", None) and application.config["jobs"] or ():
-                            for line in service.study(home, app, job, unasked=True):
-                                if not line.startswith("skipped"):
-                                    print(f"{app:<16} {job:<14} studied: {line.splitlines()[0]}", flush=True)
-            except state.Busy:
-                if rest:
-                    raise
-                print("held: another command holds the lock; trying again in a minute", flush=True)
-            except Exception as error:   # the loop outlives one bad cycle
-                if rest:
-                    raise
-                print(f"this cycle failed: {type(error).__name__}; trying again in a minute", flush=True)
-            if rest:
-                return 0
-            time.sleep(60)
+    if name == "run" and len(rest) == 2 and rest[0] == "--due":   # one application's due jobs, once: the loop starts one of these for each application
+        import engines
+        try:
+            for app, job, what in run.cycle(home, engines.available(home.host(), home), due_only=True, app=rest[1]):
+                print(f"{app:<16} {job:<14} {what}", flush=True)
+            for line in service.studies(home, rest[1]):   # weekly at most, a job whose work people called wrong since is studied
+                print(line, flush=True)
+        except state.Busy:
+            print(f"{rest[1]:<16} held: the record is in use, or another cycle is working on it; tried again in a minute", flush=True)
+            return CODES["held"]
+        except Exception as error:   # said, and the loop tries again in a minute
+            print(f"{rest[1]:<16} this cycle failed: {type(error).__name__}", flush=True)
+            return 1
+        return 0
+    if name == "run" and rest == ["--once"]:
+        import engines
+        for app, job, what in run.cycle(home, engines.available(home.host(), home)):
+            print(f"{app:<16} {job:<14} {what}", flush=True)
+        return 0
+    if name == "run" and not rest:   # keep running: each minute, each application's due jobs, by a program of its own
+        import ops
+        say = lambda line: print(line, flush=True)
+        ops.beating(home, say)
+        return ops.loop(home, say)
     if name == "ui" and (not rest or len(rest) == 1 and rest[0].isdigit()):
         import ui
         made = ui.server(home, int(rest[0]) if rest else 8717)
         print(f"http://127.0.0.1:{made.server_address[1]}  (this computer only; Ctrl-C ends it)", flush=True)
+        try:
+            made.serve_forever()
+        except KeyboardInterrupt:
+            return 0
+    if name == "api" and (not rest or len(rest) == 1 and rest[0].isdigit()):
+        import api
+        made = api.server(home, int(rest[0]) if rest else 8718)
+        print(f"http://127.0.0.1:{made.server_address[1]}  (this computer only, read-only; Ctrl-C ends it)\nA caller names the token kept in {api.token_file(home)}, as: Authorization: Bearer <token>", flush=True)
         try:
             made.serve_forever()
         except KeyboardInterrupt:
@@ -663,8 +701,12 @@ def command(home, name, rest, run, service):
         if result["result"] != "asked":
             print(f"{result['result']}: {result['reason']}")
             return CODES.get(result["result"], 4)
-        for app, job, what in run.cycle(home, engines.available(home.host(), home), only=(rest[0], rest[1])):
-            print(f"{app:<16} {job:<14} {what}")
+        try:
+            for app, job, what in run.cycle(home, engines.available(home.host(), home), only=(rest[0], rest[1])):
+                print(f"{app:<16} {job:<14} {what}")
+        except state.Busy:   # the asking is kept, whoever is at work
+            print("kept: a cycle is working on this application, and your asking is taken up next")
+            return CODES["held"]
         return 0
     if name in ("demo", "init", "add", "backup", "recover", "update", "key"):
         return operate(home, name, rest)
@@ -716,11 +758,9 @@ def command(home, name, rest, run, service):
     who = service.owner(home)
     later = None
     if name == "approve" and "--at" in rest[1:-1]:   # a yes that names a time: the effect is carried out by the first cycle after it
-        import datetime
         at = rest.index("--at")
-        try:
-            later = datetime.datetime.fromisoformat(rest[at + 1]).timestamp()
-        except ValueError:
+        later = service.at(rest[at + 1])
+        if later is None:
             print(f"nyx: {rest[at + 1]!r} is not a time; write it as \"2031-05-17 09:30\", by this computer's clock")
             return 4
         rest = rest[:at] + rest[at + 2:]

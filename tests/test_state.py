@@ -73,9 +73,48 @@ class Steps(Base):
 
 class Lock(Base):
     def test_a_second_holder_is_refused(self):
+        state.WAIT = 0   # whoever holds it here is this test: nothing is gained by waiting
         with state.lock(self.folder):
             with self.assertRaises(state.Busy):
                 with state.lock(self.folder): self.fail("two cycles ran at once")
+    def test_a_second_holder_waits_a_little_before_it_is_refused(self):
+        import threading, time
+        state.WAIT = 2
+        try:
+            def held(seconds):
+                with state.lock(self.folder): ready.set(); time.sleep(seconds)
+            ready = threading.Event(); first = threading.Thread(target=held, args=(0.3,)); first.start(); ready.wait()
+            with state.lock(self.folder): pass                                   # let go within the wait: taken
+            first.join(); state.WAIT = 0.2
+            ready = threading.Event(); first = threading.Thread(target=held, args=(1,)); first.start(); ready.wait()
+            with self.assertRaises(state.Busy):
+                with state.lock(self.folder): self.fail("two held it at once")
+            first.join()
+        finally: state.WAIT = 0
+    def test_the_lock_is_let_go_for_long_work_and_taken_again_after(self):
+        import threading
+        def other(found):
+            try:
+                with state.lock(self.folder): found.append("taken")
+            except state.Busy: found.append("held")
+        def ask():
+            found = []; thread = threading.Thread(target=other, args=(found,)); thread.start(); thread.join(); return found
+        state.WAIT = 0
+        with state.away(self.folder): pass                                        # whoever doesn't hold it does the work as they are
+        with state.lock(self.folder):
+            self.assertEqual(ask(), ["held"])
+            with state.away(self.folder):
+                self.assertEqual(ask(), ["taken"])
+                with state.lock(self.folder): self.assertEqual(ask(), ["held"])    # taken for a moment by the one who is away from it
+                self.assertEqual(ask(), ["taken"])
+            self.assertEqual(ask(), ["held"])                                     # and held again once the work is done
+        self.assertEqual(ask(), ["taken"]); self.assertEqual(state.HELD, {})
+    def test_one_cycle_at_a_time_works_on_an_application_and_applications_dont_wait_for_each_other(self):
+        with state.working(self.folder, "shop"):
+            with self.assertRaises(state.Busy):
+                with state.working(self.folder, "shop"): self.fail("two worked on one application at once")
+            with state.working(self.folder, "another/shop"): pass                 # any name: it is no part of a path
+        with state.working(self.folder, "shop"): pass
     def test_it_is_free_again_afterwards(self):
         with state.lock(self.folder): pass
         with state.lock(self.folder): pass

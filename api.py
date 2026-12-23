@@ -1,0 +1,108 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""The read-only interface: the service's queries as JSON over HTTP. See docs/DESIGN.md, section 6.
+
+`nyx api` serves it, for a chief or a script that wants to know where things stand without a terminal on this
+computer. It answers GET and nothing else: no command is in it, so nothing can be approved, rejected, stopped or
+changed through it. It listens on this computer's own address only; a chief on another computer is brought here by
+its owner, with an SSH tunnel or a private network. Every request names the token kept in Nyx's data folder, which
+only this account can read: what it answers holds what the page shows, customers' words among it.
+
+    GET /            the paths it answers
+    GET /status      /inbox  /drafts  /jobs  /agents  /asks  /lessons  /commits  /records
+    GET /items/<id>  one item, its ledger lines and, for a proposed pull request, its change
+    GET /log?limit=50     GET /report?days=7
+"""
+import http.server
+import json
+import os
+import secrets
+import urllib.parse
+
+import service
+
+PATHS = ("/status", "/inbox", "/drafts", "/jobs", "/agents", "/asks", "/lessons", "/commits", "/records", "/items/<id>", "/log?limit=50", "/report?days=7")
+MOST = 1000   # ledger lines in one answer
+
+
+def token_file(home):
+    return home.data / "api.token"
+
+
+def token(home):
+    """The token a caller names, made the first time it is asked for and kept where only this account reads it."""
+    path = token_file(home)
+    try:
+        return path.read_text().strip()
+    except FileNotFoundError:
+        home.data.mkdir(parents=True, exist_ok=True)
+        made = secrets.token_urlsafe(32)
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
+            file.write(made + "\n")
+        return made
+
+
+def named(found):
+    """A query's answer as JSON takes it: a record kept by application and job is named by both."""
+    if isinstance(found, dict):
+        return {" · ".join(key) if isinstance(key, tuple) else str(key): named(value) for key, value in found.items()}
+    return [named(one) for one in found] if isinstance(found, (list, tuple)) else found
+
+
+def number(query, name, default, most):
+    """A count a caller asks for, held to what is allowed; anything else is the default."""
+    value = query.get(name, [""])[0]
+    return min(int(value), most) if value.isdigit() and int(value) > 0 else default
+
+
+def answer(home, path, query):
+    """What one path answers, or None when there is no such path. Queries only: nothing here starts an engine or changes the record."""
+    plain = {"/status": service.status, "/inbox": service.inbox, "/drafts": service.drafts, "/jobs": service.jobs, "/agents": service.agents, "/asks": service.asks,
+             "/lessons": service.lessons, "/commits": service.commits, "/records": service.records}
+    if path == "/":
+        return {"nyx": "read-only", "paths": list(PATHS)}
+    if path in plain:
+        return plain[path](home)
+    if path == "/log":
+        return service.log(home, limit=number(query, "limit", 50, MOST))
+    if path == "/report":
+        return service.report(home, number(query, "days", 7, 366))
+    if path.startswith("/items/") and path[len("/items/"):].isalnum():
+        item = service.item(home, path[len("/items/"):])
+        return item and {"item": item, "timeline": service.timeline(home, item["id"]), "change": service.change(home, item)}
+    return None
+
+
+def handler(home, port):
+    hosts, key = {f"127.0.0.1:{port}", f"localhost:{port}"}, token(home)
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args): pass
+
+        def send(self, code, body):
+            data = json.dumps(named(body), ensure_ascii=False, default=str).encode("utf-8")
+            self.send_response(code)
+            for name, value in (("Content-Type", "application/json; charset=utf-8"), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")):
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            if self.client_address[0] not in ("127.0.0.1", "::1") or self.headers.get("Host") not in hosts:   # this computer, asking by this address
+                return self.send(403, {"refused": "this interface answers this computer only"})
+            if not secrets.compare_digest(self.headers.get("Authorization", "").encode(), f"Bearer {key}".encode()):
+                return self.send(401, {"refused": "name the token: Authorization: Bearer <token>"})
+            url = urllib.parse.urlsplit(self.path)
+            found = answer(home, url.path, urllib.parse.parse_qs(url.query))
+            self.send(404, {"refused": "no such path", "paths": list(PATHS)}) if found is None else self.send(200, found)
+
+        def refuse(self):
+            self.send(405, {"refused": "this interface only reads: a yes, a no and every other command are given on the Nyx computer"})
+        do_POST = do_PUT = do_PATCH = do_DELETE = refuse
+    return Handler
+
+
+def server(home, port=8718):
+    """The interface's server, bound to this computer only. `port` 0 picks a free one."""
+    made = http.server.ThreadingHTTPServer(("127.0.0.1", port), http.server.BaseHTTPRequestHandler)
+    made.RequestHandlerClass = handler(home, made.server_address[1])
+    return made

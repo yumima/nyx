@@ -6,6 +6,8 @@ import hashlib
 import connectors, keys, ledger, nyx, run, seal, service, state
 from test_seal import creds_work as keys_work
 
+state.WAIT = 0   # in these tests whoever holds a lock is the test itself: nothing is gained by waiting for it
+
 APP = '''name = "example"
 repo = "owner/example"
 visibility = "public"
@@ -83,7 +85,7 @@ class Path(unittest.TestCase):
 
     def test_a_yes_for_a_time_is_carried_out_by_the_first_cycle_after_it_and_the_stop_still_counts_then(self):
         item, now = self.waiting(), time.time()
-        for wrong in (now - 60, now + 61 * 86400, "soon", True):
+        for wrong in (now - 60, now + 61 * 86400, "soon", True, 0):   # 0 is no time either: a yes for at once names none
             self.assertIn("ahead of now", service.approve(self.home, item["id"], item["fingerprint"], "the-owner", wrong)["reason"])
         answer = service.approve(self.home, item["id"], item["fingerprint"], "the-owner", now + 3600)
         self.assertEqual(answer["result"], "held"); self.assertIn("approved for ", answer["reason"]); self.assertEqual(self.sent(), [])

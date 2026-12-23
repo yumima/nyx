@@ -92,6 +92,25 @@ def sought(request, posts, fits, most):
     return {"found": False} if whole and all(one["at"] is not None for one in posts) else {}
 
 
+def counts(**found):
+    """Figures as Nyx takes them: each a name and a whole number; one the network didn't give is left out."""
+    return {name: value for name, value in found.items() if isinstance(value, int) and not isinstance(value, bool) and value >= 0}
+
+
+def today():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+
+
+def figures_of(location):
+    """Whether a source's location asks for the account's figures, and the location without that ending."""
+    plain = location.rstrip("/")
+    return (True, plain[:-len("/figures")]) if plain.endswith("/figures") else (False, location)
+
+
+def said(counted):
+    return ", ".join(f"{count} {name.replace('_', ' ')}" for name, count in counted.items()) or "no figures given"
+
+
 def serve(**does):
     """Answer the one request on standard input with the function of its name; a request this connector has no function for ends it.
     An effect found unfit before anything was sent is answered as certainly not done, with the reason."""

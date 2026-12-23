@@ -29,6 +29,7 @@ reviewers = []                         # accounts that review and merge pull req
 # connector = "github"                   # or "git": a plain remote, where the proposal is a branch the authority pulls
 # secret = "code_host"                   # a key listed in [secrets]: it can push branches and open issues and pull requests,
                                          # nothing more. Without it, Nyx signs in as the Nyx computer's own account
+# summary = true                         # one issue there, kept current: each job's mode, last run and record, and what is open
 
 [build]
 prepare = []                           # commands run before the tests, each time
@@ -61,6 +62,9 @@ to_authority = ["**/migrations/**"]    # allowed, but marked for the authority; 
 #   mastodon       what mentions an account, https://<instance>/@<account>, or a hashtag's posts, https://<instance>/tags/<tag>
 #   bluesky        what mentions or answers an account: https://<server>/@<handle>
 #   mail           a mailbox's letters: imaps://<server>/<mailbox>; its key is <account>:<password>
+#   mcp            what one tool of a server that speaks MCP answers: location its https address, tool = "<name>",
+#                  and arguments = { … } when the tool takes any
+# A mastodon or bluesky location that ends in /figures reads the account's own figures, one item a day.
 # or your own file as ./connectors/<file>
 [sources.feedback]
 connector = "github-issues"

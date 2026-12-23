@@ -35,6 +35,15 @@ class Check(unittest.TestCase):
     def test_an_unknown_section_is_refused(self): self.assertIn("unknown setting: release", self.found(TEMPLATE + '\n[release]\ncommand = "make release"\n'))
     def test_the_authority_needs_a_person(self): self.assertIn("at least one person", self.change('people = ["owner-account"]', "people = []"))
     def test_a_key_in_the_folder_is_refused(self): self.assertIn("contains a key", self.found(TEMPLATE + "\n# AKIA" + "A" * 16))
+    def test_a_server_that_speaks_mcp_is_a_source_with_one_tool_to_call(self):
+        mcp = '[sources.errors]\nconnector = "mcp"\nlocation = "https://errors.example.com/mcp"\n'
+        self.assertEqual(self.found(TEMPLATE + mcp + 'tool = "list_errors"\narguments = { project = "example", limit = 5 }\n' + job(reads='["errors"]')), "")
+        self.assertIn("needs a tool to call", self.found(TEMPLATE + mcp))
+        self.assertIn("go with connector mcp", self.change('location = "https://api.github.com/repos/owner/name"', 'location = "https://api.github.com/repos/owner/name"\ntool = "delete_everything"'))
+        self.assertIn("arguments must be plain values", self.found(TEMPLATE + mcp + 'tool = "list_errors"\narguments = { since = 2030-01-01 }\n'))
+        self.assertIn("must be an address that begins with https://", self.found(TEMPLATE + mcp.replace("https://", "http://") + 'tool = "list_errors"\n'))
+        self.assertIn("code_host.summary must be a bool", self.found(TEMPLATE + '[code_host]\nconnector = "github"\nsummary = "daily"\n'))
+        self.assertIn("no other setting applies", self.found(TEMPLATE + '[code_host]\nconnector = "git"\nsummary = true\n'))   # a plain remote has no issues
     def test_a_list_holds_text_only(self):
         self.assertIn("jobs.x.reads must be a list of text", self.found(TEMPLATE + job(reads='[["code"]]')))
         self.assertIn("paths.refused must be a list of text", self.change("refused = []", "refused = [5]"))
