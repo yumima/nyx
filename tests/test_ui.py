@@ -72,7 +72,7 @@ class Page(Fixture):
         run.cycle(self.home, {"plain": broken})
         self.assertEqual([ran["ok"] for ran in {one["job"]: one["runs"] for one in service.agents(self.home)}["notes"]], [True, False])
         host = self.home.config / "host.toml"; kept = host.read_text()
-        for url, shown in (("http://me:hunter2@127.0.0.1:8080/v1", "127.0.0.1:8080"), ("http://[::1", "no address that can be read")):
+        for url, shown in (("https://me:hunter2@127.0.0.1:8080/v1", "127.0.0.1:8080"), ("https://[::1", "no address that can be read")):
             host.write_text(kept + f'[engines.other]\nkind = "model"\nruns = "outside"\nmonthly_cap = 1\nurl = "{url}"\nmodel = "m"\n')
             body = self.ask("GET", "/?view=system")[1]; self.assertIn(shown, body); self.assertNotIn("hunter2", body)
     def test_a_skipped_job_reads_the_same_everywhere_and_a_listed_application_keeps_what_waits_for_it(self):

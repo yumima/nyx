@@ -250,9 +250,9 @@ class Path(unittest.TestCase):
                                                 '[jobs.sort]\nenabled = true\npurpose = "sort"\nreads = ["tickets"]\nmakes = ["item"]\nmode = "draft"\nschedule = "on_new"\n')
         (self.app / ".nyx/jobs/sort.md").write_text("x"); (self.app / ".nyx/cases/sort.toml").write_text(""); self.commit("tickets")
         self.assertIn(("example", "sort", "skipped: connector 'github-issues' is not built"), run.cycle(self.home, ENGINES))
-    def test_a_job_that_makes_pull_requests_is_not_given_a_model(self):
+    def test_a_job_that_makes_pull_requests_is_given_no_model_that_cant_be_asked_in_turns(self):
         (self.app / ".nyx/app.toml").write_text(APP.replace('makes = ["item"]', 'makes = ["item", "pull-request"]')); self.commit("prs")
-        self.assertIn(("example", "notes", "skipped: no coding engine is set up"), run.cycle(self.home, ENGINES))
+        self.assertIn(("example", "notes", "skipped: no coding engine or model is set up"), run.cycle(self.home, ENGINES))
     def test_what_a_draft_job_would_send_is_kept_where_the_owner_sees_it(self):
         (self.app / ".nyx/app.toml").write_text(APP.replace('mode = "approve"', 'mode = "draft"')); self.commit("draft")
         run.cycle(self.home, ENGINES)

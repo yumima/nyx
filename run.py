@@ -28,6 +28,7 @@ import time
 import tomllib
 
 import cases
+import coder
 import codehost
 import connectors
 import engines as engines_module
@@ -317,12 +318,18 @@ def month():
 
 def counted(st, app, name, engine, cap):
     """An engine that runs outside this computer, with every asking counted in Nyx's own record and none made past the
-    owner's cap for the month. What it costs in money Nyx can't know, and doesn't take from the engine's word."""
-    def asked(*args, **more):
-        if st.asked_since(name, month()) >= cap:
-            raise connectors.NotReady(f"engine {name!r}: asked {cap} of {cap} times this month")
-        st.start(app, f"asked {name}")
-        return engine(*args, **more)
+    owner's cap for the month. For a model each request is an asking, a job's or one of a coding task's. What it costs
+    in money Nyx can't know, and doesn't take from the engine's word."""
+    def within(call):
+        def asked(*args, **more):
+            if st.asked_since(name, month()) >= cap:
+                raise connectors.NotReady(f"engine {name!r}: asked {cap} of {cap} times this month")
+            st.start(app, f"asked {name}")
+            return call(*args, **more)
+        return asked
+    if hasattr(engine, "ask"):
+        return engines_module.asking(within(engine.ask), getattr(engine, "room", engines_module.ROOM))
+    asked = within(engine)
     if hasattr(engine, "room"):
         asked.room = engine.room
     return asked
@@ -330,17 +337,19 @@ def counted(st, app, name, engine, cap):
 
 def choose(engines, job_name, config, host, st=None, app=None):
     """The first engine of the right kind the owner listed that is here and that the guard allows for this job; or the reason there is none.
-    A job that makes pull requests needs a coding engine; every other job needs a model. With the state given, an engine
+    A job that makes pull requests takes a coding engine, or where none is there a model, which changes files by Nyx's own hand; every other job needs a model. With the state given, an engine
     that runs outside this computer is held to its monthly cap, which counts how often Nyx asked it; without, how often
     is unknown, and such an engine is refused."""
-    wanted = "coding" if "pull-request" in config["jobs"][job_name]["makes"] else "model"
-    reason = f"no {wanted} engine is set up"
-    for name, setting in (host or {}).get("engines", {}).items():
-        if name in (engines or {}) and setting["kind"] == wanted:
+    coding = "pull-request" in config["jobs"][job_name]["makes"]
+    reason = f"no {'coding engine or model' if coding else 'model engine'} is set up"
+    listed = list((host or {}).get("engines", {}).items())
+    for name, setting in sorted(listed, key=lambda one: one[1]["kind"] != "coding") if coding else listed:   # a program made for coding before a model, each in the owner's order
+        if name in (engines or {}) and (setting["kind"] == "coding" if coding and not hasattr(engines[name], "ask") else setting["kind"] == "model" or coding):
             outside = setting.get("runs") != "local"
             decision = guard.engine(name, job_name, config, host, {"marks": [], "spent_this_month": {name: st.asked_since(name, month())} if st and outside else {}})
             if decision.allowed:
-                return (counted(st, app or config["name"], name, engines[name], setting.get("monthly_cap", 0)) if outside else engines[name]), name
+                engine = counted(st, app or config["name"], name, engines[name], setting.get("monthly_cap", 0)) if outside else engines[name]
+                return (coder.hand(engine) if coding and setting["kind"] == "model" else engine), name   # a model changes files by Nyx's own hand
             reason = decision.reason
     return None, reason
 

@@ -254,14 +254,17 @@ def engine(name, job, config, host, situation):
         return refuse(f"engine {name!r} is not set up on this computer")
     if job is None:
         return refuse("the job is unknown, so nothing may leave this computer")
-    if "engines" in config and name not in config["engines"].get(chosen["kind"], []):   # the application narrows the owner's choice
+    coding = "pull-request" in job["makes"]   # such a job's engine is handed the code, whatever else the job reads
+    if chosen["kind"] == "coding" and not coding:
+        return refuse(f"engine {name!r} is a coding engine, and this job changes no files")
+    if "engines" in config and name not in config["engines"].get("coding" if coding else "model", []):   # the application narrows the owner's choice, by the work: coding for a job that changes files
         return refuse(f"the application doesn't allow engine {name!r}")
     if chosen["runs"] == "local":
         return Decision(True, "allowed")
     data = config.get("data", {})
     if now.marks and not data.get("business_data_may_leave", False):   # what the item being worked on was made from
         return refuse(f"engine {name!r} runs outside this computer, and the item it would work on carries business data")
-    for source in job["reads"]:
+    for source in [*job["reads"], *(["code"] if coding else [])]:
         if source in nyx.OWN_READINGS and config["visibility"] == "public":
             continue
         if not data.get("code_may_leave" if source in nyx.OWN_READINGS else "business_data_may_leave", False):

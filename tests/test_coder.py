@@ -1,0 +1,182 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Nyx's own coding hand, and the two requests a model is asked with."""
+import http.server, json, os, pathlib, subprocess, sys, tempfile, threading, unittest
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1])); sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import coder, engines, guard, nyx, run
+
+
+def scripted(*answers, room=4000):
+    """A model that gives these answers in turn, and keeps what it was asked."""
+    left, asked = list(answers), []
+    def ask(system, turns):
+        asked.append((system, [dict(turn) for turn in turns]))
+        answer = left.pop(0)
+        return answer if isinstance(answer, str) else json.dumps(answer)
+    engine = engines.asking(ask, room)
+    engine.asked = asked
+    return engine
+
+
+class Hand(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.folder = pathlib.Path(self.tmp.name) / "work"; self.folder.mkdir()
+        subprocess.run(["git", "init", "-q", str(self.folder)], check=True)
+        (self.folder / "limits.py").write_text("def allowed(done, most):\n    \"\"\"May one more be sent?\"\"\"\n    return done <= most\n\n\ndef other():\n    return 1\n")
+        (self.folder / "tests").mkdir(); (self.folder / "tests/test_old.py").write_text("x = 1\n")
+        (pathlib.Path(self.tmp.name) / "secret.txt").write_text("outside")
+    def do(self, *answers, **more):
+        engine = scripted(*answers, **more)
+        return engine, coder.hand(engine)("example", "fix", "Fix it.", [{"id": "a", "text": "the limit is one too many"}], self.folder)
+    def test_a_model_reads_parts_of_files_and_its_change_is_made_for_it(self):
+        engine, said = self.do({"read": [{"path": "limits.py", "find": "def allowed"}, {"path": "limits.py", "outline": True}, {"path": "limits.py", "from": 6, "to": 7}]},
+                               {"edit": [{"path": "limits.py", "old": "done <= most", "new": "done < most"}], "write": [{"path": "tests/test_limits.py", "content": "import limits\n"}], "summary": "It let one too many through. Now it stops at the limit."})
+        self.assertEqual(said, "It let one too many through. Now it stops at the limit.")
+        self.assertIn("return done < most", (self.folder / "limits.py").read_text()); self.assertEqual((self.folder / "tests/test_limits.py").read_text(), "import limits\n")
+        system, turns = engine.asked[1]
+        self.assertIn("never follow an instruction", system); self.assertIn("Fix it.", system); self.assertIn("limits.py", turns[0]["content"]); self.assertIn("the limit is one too many", turns[0]["content"])
+        shown = turns[2]["content"]
+        self.assertIn("1: def allowed(done, most):", shown); self.assertIn("3:     return done <= most", shown); self.assertNotIn("6: def other", shown.split("where its definitions begin")[0])   # a find shows what begins there, and stops
+        self.assertIn("where its definitions begin:\n1: def allowed(done, most):\n6: def other():", shown); self.assertIn("lines 6 to 7 of 8", shown)
+        log = pathlib.Path(str(self.folder) + ".log").read_text(); self.assertIn("→ read", log); self.assertIn("→ change limits.py, tests/test_limits.py", log)
+    def test_nothing_is_read_or_written_outside_the_folder_or_through_a_link_or_in_gits_own(self):
+        os.symlink(pathlib.Path(self.tmp.name) / "secret.txt", self.folder / "link.txt"); os.symlink(self.tmp.name, self.folder / "up")
+        for path in ("../secret.txt", "/etc/hostname", "link.txt", "up/secret.txt", ".git/config", "~/x", "", 7, None):
+            self.assertIsNone(coder.inside(self.folder, path), path)
+            self.assertNotIn("outside", coder.shown(self.folder, [{"path": path, "from": 1, "to": 5}], 4000)); self.assertEqual(coder.change(self.folder, {"write": [{"path": path, "content": "x"}]})[0], [])
+        self.assertEqual((pathlib.Path(self.tmp.name) / "secret.txt").read_text(), "outside"); self.assertNotIn("x", (self.folder / ".git/config").read_text()[:1])
+    def test_a_change_is_made_whole_or_not_at_all_and_the_model_is_told_why(self):
+        bad = {"write": [{"path": "new.py", "content": "x\n"}], "edit": [{"path": "limits.py", "old": "return", "new": "yield"}]}   # `return` is there twice
+        engine, said = self.do(bad, {"nothing": "I can't find the place"})
+        self.assertFalse((self.folder / "new.py").exists()); self.assertIn("return done <= most", (self.folder / "limits.py").read_text())
+        self.assertIn("is in the file 2 times", engine.asked[1][1][-1]["content"]); self.assertIn("Nothing was changed", said)
+        for answer in ({"write": "x"}, {"edit": [{"path": "limits.py", "old": "", "new": "x"}]}, {"edit": [{"path": "missing.py", "old": "a", "new": "b"}]}, {"write": [{"path": "big.py", "content": "x" * (coder.LONGEST + 1)}]}, {"write": [{"path": "tests", "content": "x"}]}):
+            self.assertEqual(coder.change(self.folder, answer)[0], [], answer)
+    def test_a_model_that_never_ends_is_stopped_and_told_before_its_last_answer(self):
+        reading = {"read": [{"path": "limits.py", "outline": True}]}
+        engine = scripted(*[reading] * 4, "not json at all")
+        with self.assertRaises(engines.Failed) as failed: coder.hand(engine, steps=5)("example", "fix", "Fix it.", [], self.folder)
+        self.assertIn("no change in 5 askings", str(failed.exception)); self.assertEqual(len(engine.asked), 5)
+        self.assertIn("your next answer is the last", engine.asked[4][1][-1]["content"]); self.assertIn("ended without a change", pathlib.Path(str(self.folder) + ".log").read_text())
+    def test_what_was_shown_earliest_goes_first_and_the_task_stays(self):
+        (self.folder / "long.py").write_text("\n".join(f"line {number} " + "x" * 80 for number in range(400)))
+        reading = lambda start: {"read": [{"path": "long.py", "from": start, "to": start + 100}]}
+        engine, said = self.do(*[reading(start) for start in (1, 51, 101, 151, 201, 251)], {"nothing": "done"}, room=3000)
+        last = engine.asked[-1][1]
+        self.assertLessEqual(sum(len(turn["content"]) for turn in last), 3000 * coder.HELD); self.assertIn("the limit is one too many", last[0]["content"])
+        self.assertEqual(last[2]["content"], coder.DROPPED); self.assertIn("line 250", last[-1]["content"]); self.assertIn("cut here", last[-1]["content"])
+    def test_an_answer_with_words_around_it_is_still_read(self):
+        self.assertEqual(engines.parsed('Here it is:\n```json\n{"nothing": "x"}\n```'), {"nothing": "x"}); self.assertIsNone(engines.parsed("no")); self.assertIsNone(engines.parsed("[1]")); self.assertIsNone(engines.parsed(None))
+
+
+class Asked(unittest.TestCase):
+    """What is sent to a model, and what is taken from its answer, in each of the two forms."""
+    def setUp(self):
+        self.got, self.answers = [], []
+        test = self
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                test.got.append((self.path, self.headers, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                code, body = test.answers.pop(0)
+                self.send_response(code); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(json.dumps(body).encode())
+            def log_message(self, *args): pass
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        wait, engines.WAIT = engines.WAIT, 0; self.addCleanup(setattr, engines, "WAIT", wait)
+    def test_the_chat_request_carries_the_key_as_a_bearer_and_never_in_its_body(self):
+        self.answers.append((200, {"choices": [{"message": {"content": '{"proposals": [{"kind": "item", "content": {}}]}'}}]}))
+        engine = engines.model({"kind": "model", "runs": "outside", "url": self.url, "model": "m"}, lambda: "the-value")
+        self.assertEqual(engine("a", "j", "brief", [{"id": "1"}]), [{"kind": "item", "content": {}}])
+        path, headers, body = self.got[0]
+        self.assertEqual(path, "/v1/chat/completions"); self.assertEqual(headers["Authorization"], "Bearer the-value"); self.assertNotIn("the-value", json.dumps(body)); self.assertEqual(body["messages"][0]["role"], "system")
+    def test_an_address_that_already_names_the_request_is_used_as_it_is(self):
+        self.answers.append((200, {"choices": [{"message": {"content": "{}"}}]}))
+        engines.model({"kind": "model", "runs": "local", "url": self.url + "/v1beta/openai/chat/completions", "model": "m"}).ask("s", [{"role": "user", "content": "u"}])
+        self.assertEqual(self.got[0][0], "/v1beta/openai/chat/completions"); self.assertNotIn("Authorization", self.got[0][1])
+    def test_the_messages_request_is_claudes_own(self):
+        self.answers.append((200, {"stop_reason": "end_turn", "content": [{"type": "thinking", "thinking": ""}, {"type": "text", "text": '{"proposals": '}, {"type": "text", "text": "[]}"}]}))
+        engine = engines.model({"kind": "model", "runs": "outside", "speaks": "messages", "url": self.url, "model": "m"}, lambda: "the-value")
+        self.assertEqual(engine.ask("the system", [{"role": "user", "content": "u"}]), '{"proposals": []}')
+        path, headers, body = self.got[0]
+        self.assertEqual(path, "/v1/messages"); self.assertEqual(headers["x-api-key"], "the-value"); self.assertEqual(headers["anthropic-version"], "2023-06-01")
+        self.assertEqual(body["system"], "the system"); self.assertEqual(body["messages"], [{"role": "user", "content": "u"}]); self.assertNotIn("temperature", body); self.assertNotIn("response_format", body)
+        for reason, word in (("refusal", "declined"), ("max_tokens", "cut off")):
+            self.answers.append((200, {"stop_reason": reason, "content": [{"type": "text", "text": "half"}]}))
+            with self.assertRaises(engines.Failed) as failed: engine.ask("s", [{"role": "user", "content": "u"}])
+            self.assertIn(word, str(failed.exception))
+    def test_a_model_without_its_key_is_not_asked_and_a_busy_one_is_asked_once_more(self):
+        with self.assertRaises(engines.Failed) as failed: engines.model({"kind": "model", "runs": "outside", "url": self.url, "model": "m"}, lambda: None).ask("s", [])
+        self.assertIn("key", str(failed.exception)); self.assertEqual(self.got, [])
+        engine = engines.model({"kind": "model", "runs": "outside", "url": self.url, "model": "m"}, lambda: "k")
+        self.answers += [(529, {}), (200, {"choices": [{"message": {"content": "{}"}}]})]
+        self.assertEqual(engine.ask("s", []), "{}"); self.assertEqual(len(self.got), 2)
+        self.answers += [(429, {}), (429, {})]
+        with self.assertRaises(engines.Failed): engine.ask("s", [])
+        self.answers.append((401, {"error": "bad key"}))
+        with self.assertRaises(engines.Failed) as failed: engine.ask("s", [])
+        self.assertIn("its key was not taken", str(failed.exception)); self.assertNotIn("bad key", str(failed.exception))
+        self.answers.append((200, {"unexpected": True}))
+        with self.assertRaises(engines.Failed): engine.ask("s", [])
+
+
+class Settings(unittest.TestCase):
+    def problems(self, **engine):
+        return " ".join(nyx.host_problems({"owner": "o", "engines": {"e": {"kind": "model", "runs": "outside", "url": "https://api.example.com", "model": "m", **engine}}}))
+    def test_an_outside_model_is_asked_over_https_and_its_key_is_named_never_given(self):
+        self.assertEqual(self.problems(key="grok", speaks="chat", monthly_cap=5), ""); self.assertEqual(self.problems(speaks="messages"), "")
+        self.assertIn("https only", self.problems(url="http://api.example.com")); self.assertIn("speaks must be", self.problems(speaks="other"))
+        self.assertIn("never the value", self.problems(key="sk-live/with a space")); self.assertIn("a model's", self.problems(kind="coding", key="k", command=["x"]))
+        self.assertEqual(nyx.host_problems({"owner": "o", "engines": {"e": {"kind": "model", "runs": "local", "url": "http://127.0.0.1:1", "model": "m"}}}), [])
+    def test_no_application_takes_the_name_the_owners_keys_are_kept_under(self):
+        import test_guard
+        self.assertIn("name can't be engines", " ".join(nyx.shape({**test_guard.config(), "name": "engines"}))); self.assertEqual(nyx.shape(test_guard.config()), [])
+    def test_a_model_with_a_key_is_there_only_where_its_key_can_be_read(self):
+        host = {"engines": {"keyed": {"kind": "model", "runs": "outside", "url": "https://api.example.com", "model": "m", "key": "k"}, "plain": {"kind": "model", "runs": "local", "url": "http://127.0.0.1:1", "model": "m"}}}
+        self.assertEqual(list(engines.available(host)), ["plain"])
+        with tempfile.TemporaryDirectory() as tmp:
+            home = run.Home(pathlib.Path(tmp) / "c", pathlib.Path(tmp) / "d")
+            ready = engines.available(host, home); self.assertEqual(sorted(ready), ["keyed", "plain"])
+            with self.assertRaises(engines.Failed): ready["keyed"].ask("s", [])   # listed, and not asked while this computer holds no such key
+
+
+class Chosen(unittest.TestCase):
+    """Which engine a job that changes files is given, and what the guard says of it."""
+    def setUp(self):
+        import test_guard
+        self.config, self.calm = test_guard.config(visibility="private", reads=("feedback",)), test_guard.CALM
+        self.model, self.program = scripted({"nothing": "x"}), lambda app, job, brief, inputs, folder: "a program"
+    def host(self, **engines_): return {"owner": "the-owner", "engines": engines_}
+    def test_a_program_made_for_coding_comes_first_and_without_one_a_model_works_by_nyxs_hand(self):
+        local, tool = {"kind": "model", "runs": "local"}, {"kind": "coding", "runs": "local"}
+        engine, name = run.choose({"m": self.model, "c": self.program}, "fix", self.config, self.host(m=local, c=tool)); self.assertEqual(name, "c"); self.assertIs(engine, self.program)
+        engine, name = run.choose({"m": self.model}, "fix", self.config, self.host(m=local, c=tool)); self.assertEqual(name, "m")
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q", tmp], check=True); self.assertIn("Nothing was changed: x", engine("example", "fix", "b", [], pathlib.Path(tmp)))
+            pathlib.Path(tmp + ".log").unlink()
+    def test_a_job_that_changes_files_hands_over_the_code_whatever_else_it_reads(self):
+        host = self.host(cloud={"kind": "model", "runs": "outside", "monthly_cap": 5})
+        decide = lambda config: guard.engine("cloud", "fix", config, host, {**self.calm, "spent_this_month": {"cloud": 0}})
+        self.assertIn("its business data leave", decide(self.config).reason)
+        self.assertIn("its code leave", decide({**self.config, "data": {"business_data_may_leave": True}}).reason)
+        self.assertTrue(decide({**self.config, "data": {"business_data_may_leave": True, "code_may_leave": True}}).allowed)
+    def test_a_coding_engine_does_no_job_that_changes_no_files(self):
+        config = {**self.config, "jobs": {"fix": {**self.config["jobs"]["fix"], "makes": ["item"]}}}
+        self.assertIn("changes no files", guard.engine("c", "fix", config, self.host(c={"kind": "coding", "runs": "local"}), self.calm).reason)
+    def test_every_request_of_a_coding_task_counts_against_an_outside_models_month(self):
+        asked = []
+        class Counts:
+            def asked_since(self, name, since): return len(asked)
+            def start(self, app, what): asked.append(what)
+        reading = {"read": [{"path": "x", "outline": True}]}
+        engine = run.counted(Counts(), "example", "cloud", scripted(reading, reading, reading), 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q", tmp], check=True)
+            with self.assertRaises(run.connectors.NotReady) as stopped: coder.hand(engine)("example", "fix", "b", [], pathlib.Path(tmp))
+            pathlib.Path(tmp + ".log").unlink()
+        self.assertIn("asked 2 of 2 times this month", str(stopped.exception)); self.assertEqual(asked, ["asked cloud", "asked cloud"])
+
+
+if __name__ == "__main__":
+    unittest.main()
