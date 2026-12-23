@@ -48,6 +48,19 @@ class Failed(Exception):
     """An engine ran and didn't do its work; the reason is its own."""
 
 
+class Busy(Failed):
+    """A model outside this computer was busy: asking once more may do."""
+
+
+class Stays(urllib.request.HTTPRedirectHandler):
+    """A request goes to the address the owner wrote and nowhere else: an answer that points elsewhere is not followed, so a key is never sent on."""
+    def redirect_request(self, *told):
+        return None
+
+
+DIRECT = urllib.request.build_opener(Stays)
+
+
 def is_local(url):
     """Does this address stay on this computer?"""
     return urllib.parse.urlsplit(url).hostname in ("127.0.0.1", "localhost", "::1")
@@ -81,7 +94,7 @@ def model(setting, key=None):
     url = setting["url"].rstrip("/")
     url = url if url.endswith(("/chat/completions", "/messages")) else url + SPEAKS[speaks]
 
-    def ask(system, turns):
+    def once(system, turns):
         value = key() if key else None
         if key and not value:
             raise Failed("this computer doesn't hold the engine's key")
@@ -93,20 +106,18 @@ def model(setting, key=None):
                     "messages": [{"role": "system", "content": system}, *turns]}
             headers = {"Authorization": f"Bearer {value}"} if value else {}
         request = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json", **headers})
-        for last in (local, True):
-            try:
-                with urllib.request.urlopen(request, timeout=300 if local else 600) as response:
-                    answer = json.load(response)
-                break
-            except urllib.error.HTTPError as error:   # the model's own words say why, and are worth more than the error's name
-                with error:
-                    said = error.read(2000).decode("utf-8", "replace")
-                if error.code in AGAIN and not last:
-                    time.sleep(WAIT)
-                    continue
-                print(f"nyx: the model {setting['model']} answered {error.code}: {' '.join(said.split())[:300]}", file=sys.stderr)   # its words may repeat what it was sent: for the terminal, not the record
-                raise Failed(f"the model answered {error.code}" + (": the input may be longer than it has room for; set room in its [engines] table" if error.code in (400, 413, 502) else
-                                                                  ": its key was not taken" if error.code in (401, 403) else "")) from None
+        try:
+            with DIRECT.open(request, timeout=300 if local else 600) as response:
+                answer = json.load(response)
+        except urllib.error.HTTPError as error:   # the model's own words say why, and are worth more than the error's name
+            with error:
+                said = error.read(2000).decode("utf-8", "replace")
+            if error.code in AGAIN and not local:
+                raise Busy(f"the model answered {error.code}") from None
+            print(f"nyx: the model {setting['model']} answered {error.code}: {' '.join(said.split())[:300]}", file=sys.stderr)   # its words may repeat what it was sent: for the terminal, not the record
+            raise Failed(f"the model answered {error.code}" + (": the input may be longer than it has room for; set room in its [engines] table" if error.code in (400, 413, 502) else
+                                                              ": its key was not taken" if error.code in (401, 403) else
+                                                              ": it points to another address, and Nyx asks only the one the owner wrote" if 300 <= error.code < 400 else "")) from None
         try:
             if speaks == "messages":
                 if answer.get("stop_reason") in ("refusal", "max_tokens"):   # nothing of such an answer is used
@@ -116,7 +127,20 @@ def model(setting, key=None):
         except (KeyError, IndexError, TypeError, AttributeError):
             raise Failed("the model's answer was not in the form its request has") from None
 
-    return asking(ask, setting.get("room", ROOM))
+    engine = asking(once if local else patient(once), setting.get("room", ROOM))
+    engine.once = once   # one request and no more: what is counted where each request counts
+    return engine
+
+
+def patient(once):
+    """An asking that asks a busy model once more, after a wait. The second request is one like the first: whoever counts requests counts `once`."""
+    def ask(system, turns):
+        try:
+            return once(system, turns)
+        except Busy:
+            time.sleep(WAIT)
+            return once(system, turns)
+    return ask
 
 
 def asking(ask, room):

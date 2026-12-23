@@ -6,7 +6,7 @@ asks to be shown parts of them, and answers with whole files and exact replaceme
 the task's folder and nowhere else, and runs nothing. What was changed is read with git afterwards, as with any
 coding engine, and the model's own account of it is only its summary.
 """
-import json
+import contextlib, json
 import pathlib
 import re
 import subprocess
@@ -57,15 +57,27 @@ def inside(folder, path):
     return here
 
 
-def lines_of(folder, path):
-    """A file's lines, or the reason it isn't shown."""
+def text_of(folder, path):
+    """A file's text as it is on disk, line endings and all, or the reason it isn't read."""
     where = inside(folder, path)
     if where is None or not where.is_file():
         return None, f"{path!r} is not a file of this folder"
     try:
-        return where.read_text(encoding="utf-8").split("\n"), ""
+        with open(where, encoding="utf-8", newline="") as file:
+            return file.read(), ""
     except (OSError, UnicodeDecodeError):
         return None, f"{path!r} can't be read as text"
+
+
+def lines_of(folder, path):
+    """A file's lines, or the reason it isn't shown."""
+    text, why = text_of(folder, path)
+    return (None, why) if text is None else (text.replace("\r\n", "\n").split("\n"), "")
+
+
+def sound(text):
+    """A model's words as text that can be written anywhere: half a character, which JSON lets through, becomes a mark."""
+    return str(text).encode("utf-8", "replace").decode("utf-8")
 
 
 def block(lines, start):
@@ -118,30 +130,47 @@ def change(folder, answer):
     writes, edits = answer.get("write", []), answer.get("edit", [])
     if not isinstance(writes, list) or not isinstance(edits, list) or not writes and not edits:
         return [], "write and edit are lists, and one of them holds something"
-    new = {}   # path -> its whole new text; nothing is written until every part is sound
+    new, returns = {}, set()   # a file's one name -> its whole new text; nothing is written until every part is sound
     for one in writes:
         path, content = (one.get("path"), one.get("content")) if isinstance(one, dict) else (None, None)
         if inside(folder, path) is None or not isinstance(content, str) or len(content) > LONGEST:
-            return [], f"write {path!r}: a path inside this folder and the file's whole text are needed"
-        new[path] = content
+            return [], sound(f"write {path!r}: a path inside this folder and the file's whole text are needed")
+        new[pathlib.PurePosixPath(path).as_posix()] = content
     for one in edits:
         path, old, text = (one.get("path"), one.get("old"), one.get("new")) if isinstance(one, dict) else (None, None, None)
-        if not isinstance(old, str) or not isinstance(text, str) or not old:
-            return [], f"edit {path!r}: old and new are text, and old is not empty"
+        if inside(folder, path) is None or not isinstance(old, str) or not isinstance(text, str) or not old:
+            return [], sound(f"edit {path!r}: a path inside this folder is needed, old and new are text, and old is not empty")
+        path = pathlib.PurePosixPath(path).as_posix()   # two spellings of one file are one file
         if path not in new:
-            lines, why = lines_of(folder, path)
-            if lines is None:
-                return [], f"edit: {why}"
-            new[path] = "\n".join(lines)
+            whole, why = text_of(folder, path)
+            if whole is None:
+                return [], sound(f"edit: {why}")
+            if "\r\n" in whole:   # shown and edited with plain line ends, and written back with its own
+                returns.add(path)
+            new[path] = whole.replace("\r\n", "\n")
         if new[path].count(old) != 1:
-            return [], f"edit {path!r}: old is in the file {new[path].count(old)} times, and must be there exactly once. Read the place again and copy it exactly"
+            return [], sound(f"edit {path!r}: old is in the file {new[path].count(old)} times, and must be there exactly once. Read the place again and copy it exactly")
         new[path] = new[path].replace(old, text)
+    ready = {}   # where each goes and its bytes: every one is looked at before the first is written
     for path, content in new.items():
         where = inside(folder, path)
-        if where is None or where.is_dir():   # looked at again: nothing was written between, but the check costs nothing
-            return [], f"{path!r} is not a file of this folder"
-        where.parent.mkdir(parents=True, exist_ok=True)
-        where.write_text(content, encoding="utf-8")
+        if where is None or where.is_dir() or any(above.exists() and not above.is_dir() for above in where.parents):
+            return [], sound(f"{path!r} is not a file of this folder")
+        try:
+            ready[path] = (where, (content.replace("\n", "\r\n") if path in returns else content).encode("utf-8"))
+        except UnicodeEncodeError:
+            return [], sound(f"{path!r}: its text holds half a character and can't be written")
+    before = {}   # what was there, to put back when a later file can't be written
+    try:
+        for path, (where, content) in ready.items():
+            before[path] = where.read_bytes() if where.exists() else None
+            where.parent.mkdir(parents=True, exist_ok=True)
+            where.write_bytes(content)
+    except OSError as error:
+        for path, was in before.items():
+            with contextlib.suppress(OSError):
+                ready[path][0].unlink() if was is None else ready[path][0].write_bytes(was)
+        return [], f"a file could not be written ({type(error).__name__})"
     return sorted(new), ""
 
 
@@ -166,28 +195,28 @@ def hand(engine, steps=STEPS):
             + "\n\nThe files of the folder:\n" + (names if len(names) <= room else names[:room] + "\n(cut here: there are more)")
         turns, system = [{"role": "user", "content": first}], FRAME % {"ASKED": ASKED, "STEPS": steps} + brief
         def note(text):
-            with open(log, "a", encoding="utf-8") as told:
+            with open(log, "a", encoding="utf-8", errors="replace") as told:
                 told.write(text + "\n")
         for step in range(steps):
             try:
-                said = engine.ask(system, fitted(turns, room * HELD))
+                words = engine.ask(system, fitted(turns, room * HELD))
             except engines.Failed as error:
                 note(f"--- it ended: {error} ---")
                 raise
-            answer = engines.parsed(said)
-            turns.append({"role": "assistant", "content": said[:room * 2]})
+            answer = engines.parsed(words)
+            turns.append({"role": "assistant", "content": words[:room * 2]})
             if answer is None:
                 reply = "That was not one JSON object. Answer in one of the three forms."
                 note("  (an answer that was not one JSON object)")
             elif "nothing" in answer:
                 note(f"  nothing: {str(answer['nothing'])[:400]}")
-                return f"Nothing was changed: {str(answer['nothing'])[:1000]}"
+                return sound(f"Nothing was changed: {str(answer['nothing'])[:1000]}")
             elif "write" in answer or "edit" in answer:
                 changed, why = change(folder, answer)
                 note(f"  → change {', '.join(changed)}" if changed else f"  → a change that was not made: {why}")
                 if changed:
                     note(f"  {str(answer.get('summary', ''))[:1000]}")
-                    return str(answer.get("summary", ""))[:2000]
+                    return sound(str(answer.get("summary", ""))[:2000])
                 reply = f"Nothing was changed: {why}. Answer again."
             elif isinstance(answer.get("read"), list) and answer["read"]:
                 for one in answer["read"][:ASKED]:
