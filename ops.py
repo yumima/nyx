@@ -41,6 +41,7 @@ def init(home, owner):
                         '# [engines.local]\n# kind = "model"\n# runs = "local"\n# url = "http://127.0.0.1:11435"\n# model = "the model\'s name"\n'
                         '\n# A model outside this computer: an https address, the name of its key and a monthly cap, counted in askings.\n'
                         '# nyx connect engine <name> does all of it for these three: asks for the key, tries the model, then writes its table here.\n'
+                        '# price = [in, out], what a million tokens cost there, lets nyx report say what a month cost.\n'
                         '# By hand: keep the key with nyx key set engines <name>. It works only where the application lets its data leave.\n'
                         '# strong = true marks your strongest: the jobs that plan, design or decide are done only by such an engine,\n'
                         '# and the spelled-out work goes to the others first.\n'

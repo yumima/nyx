@@ -95,6 +95,7 @@ nyx demo                                       # a cycle, a yes, the ledger and 
 nyx init <account>                             # write this computer's settings
 nyx connect                                    # every engine, key, code host and watcher this computer names or could name, and what each still needs
 nyx connect engine claude-code                 # an installed coding agent, or a model with its key (claude, grok, gemini, openai): tried once, then listed
+nyx connect engine claude-code-strong          # the same program asked as a strong model, for the jobs that plan or decide: no key
 cp -r examples/template/.nyx ~/code/my-app/    # add the plug-in to an application, then edit app.toml
 nyx check ~/code/my-app                        # validate one application's plug-in
 nyx add ~/code/my-app                          # list it on this computer

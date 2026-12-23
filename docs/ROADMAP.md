@@ -17,8 +17,8 @@ Nyx is an AI operator for a small or personal software business. Its agents do t
 
 **☐ 3. Engines.**
 - Built: the adapter; a local model; a local coding agent, sealed; Nyx's own coding hand, which makes any model a coding engine; models outside this computer, asked with the chat completions request or Claude's messages request, each with a key kept encrypted and a monthly cap; the owner's strong engine kept for the jobs that plan, design or decide; one runner for every job's cases.
-- Left to build: what an outside engine cost in money, where its cap counts only how often it was asked.
-- Done when: a sealed program can't read a key, the home folder or the network beyond its one host; the same task runs on two engines with no change to the job; an unknown cost is recorded as unknown. All three have tests. An outside coding agent, sealed, has done Nyx's own seven coding cases for real and passed each, where the local model passes five; no outside model has been asked through its API: that waits for a key, `nyx connect engine <name>`.
+- Left to build: nothing. What a month cost is counted from the tokens a model's address reports and the owner's price, and said as not known where either is missing; a program with its own sign-in tells no count.
+- Done when: a sealed program can't read a key, the home folder or the network beyond its one host; the same task runs on two engines with no change to the job; an unknown cost is recorded as unknown. All three have tests. An outside coding agent, sealed, has done Nyx's own seven coding cases for real and passed each, where the local model passes five; the same program, asked as a strong model, has planned a task for real from the owner's words, reading the files it asked for. No outside model has been asked through its API, so the count of its tokens is tested against a stand-in only: that waits for a key, `nyx connect engine <name>`.
 
 **☐ 4. Shadow jobs on the first application,** a web and mobile one: a tester, a feedback sorter and a production monitor.
 - Built: the sources they read (`github-issues`, `web`, `feed`, `folder`, and `mcp` for a server the application already has), the test runner, the report, and the summary as one issue at the code host that is kept current.
@@ -49,14 +49,13 @@ Nyx is an AI operator for a small or personal software business. Its agents do t
 ## What to build next, in order
 
 1. Mobile test results read from the application's CI (step 4).
-2. What an outside engine cost in money (step 3).
-3. The hidden cases, owned by a separate Linux user (step 9).
+2. The hidden cases, owned by a separate Linux user (step 9).
 
 ## What waits for the owner
 
 Each is one command, which tries the thing for real and changes nothing when the trial fails. `nyx connect` lists them with their state.
 
-- An engine stronger than the local model: `nyx connect engine claude-code` for the installed coding agent, which then takes the jobs that change files, or `nyx connect engine claude` (or `grok`, `gemini`, `openai`) for a model with its key, which is called strong and takes the planning job. Until then the planning job is skipped, and the chief writes each task for the builder.
+- An engine stronger than the local model: `nyx connect engine claude-code` for the installed coding agent, which then takes the jobs that change files, and `nyx connect engine claude-code-strong` for the same program asked as a strong model, which takes the planning job with no key; or `nyx connect engine claude` (or `grok`, `gemini`, `openai`) for a model with its key. Until then the planning job is skipped, and the chief writes each task for the builder.
 - An account at Mastodon or Bluesky and its token, for the first real post; a mailbox and its sign-in, for the first real letter: named in the application's `.nyx/`, then `nyx connect app <application>`.
 - A watcher's address, for the heartbeat: `nyx connect watcher <https address>`.
 - The first application's `.nyx/` in its own repository, with read-only keys for its sources.
