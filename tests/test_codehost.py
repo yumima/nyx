@@ -34,7 +34,7 @@ class Host:
             do_GET = lambda self: self.handle_one("GET"); do_POST = lambda self: self.handle_one("POST")
             do_PATCH = lambda self: self.handle_one("PATCH"); do_DELETE = lambda self: self.handle_one("DELETE")
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
     def made(self, method): return [one for one in self.asked if one[0] == method]
 
