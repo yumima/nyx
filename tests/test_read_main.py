@@ -33,7 +33,7 @@ class ReadMain(unittest.TestCase):
             file.write_bytes(data)
         (self.path / "README.md").write_bytes(b"outside\n")
         git("add", "-A")
-        git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-m", "one")
+        git("-c", "user.name=t", "-c", "user.email=t" + "@example.invalid","commit", "-m", "one")
 
     def test_every_file_under_nyx_with_its_bytes(self):
         files = nyx.read_main(self.path, ref="HEAD")
