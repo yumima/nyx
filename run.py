@@ -398,6 +398,8 @@ def cleared(repository, folder):
     Where git refuses, because the copy was made unreadable or is no longer one git knows, the folder is removed by hand."""
     subprocess.run(["git", "-C", str(repository), "worktree", "remove", "--force", str(folder)], capture_output=True)
     if os.path.lexists(folder):
+        with contextlib.suppress(OSError):   # its own top first: a folder without any right can't even be listed
+            os.chmod(folder, 0o700)
         for top, folders, _ in os.walk(folder):   # a folder left without the right to change it can't be emptied
             for name in (top, *(os.path.join(top, one) for one in folders)):
                 with contextlib.suppress(OSError):
