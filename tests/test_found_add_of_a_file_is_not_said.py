@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """`nyx add <a file>` is refused as "is not a repository", which says the owner wrote a repository wrong; it is not one at all, and nothing was added."""
-import contextlib, io, os, pathlib, sys, unittest, unittest.mock
+import contextlib, io, os, pathlib, sys, tempfile, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import nyx, run
 
