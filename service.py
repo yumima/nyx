@@ -7,10 +7,12 @@ never lets its user type that name.
 
 A command answers {"result": done | waiting | held | refused | unknown, "reason": ...}.
 """
+import contextlib
 import datetime
 import hashlib
 import json
 import os
+import pathlib
 import re
 import subprocess
 import time
@@ -18,6 +20,7 @@ import urllib.parse
 
 import cases
 import codehost
+import coder
 import connectors
 import engines
 import guard
@@ -942,3 +945,120 @@ def resume(home, who):
     home.stop_file.unlink(missing_ok=True)
     run.record(home, stage="stop", result="running", by=who or "")
     return answer("running", f"{home.stop_file} removed; held items are tried again at the next cycle")
+
+
+SURVEY = "nyx-survey"   # the name a survey's report is kept under: Nyx's own work, and no job of any application
+SURVEYED = ("what", "build", "tests", "users", "automated")   # what a report says, each in words
+SURVEY_FIELD, SURVEY_GAPS = 2000, 20   # characters of one of them; how many things it may name as not known
+SURVEY_BRIEF = """You survey an application for the person who owns it: you read the files of its main branch and say what you found. You change nothing and propose nothing.
+Read first, where they are there: the README, AGENTS.md or CLAUDE.md, the files that build it and that test it (such as pyproject.toml, package.json, Makefile, Cargo.toml, go.mod, a Dockerfile, the workflows under .github), and the list of files for how its folders are laid out.
+Say only what a file showed you. What you could not find out is said as "not known", never guessed.
+Make exactly one thing: {"kind": "report", "content": {"what": "<what the application is and does>", "build": "<how it is built, with its commands>", "tests": "<how it is tested, with its commands>", "users": "<who uses it, and where they are reached>", "automated": "<what is already automated: checks on each change, releases, scheduled work>", "not_known": ["<each thing you could not find out>"]}}"""
+
+
+def surveyable(home, target):
+    """The application a survey is asked for, by its name on this computer or by the path of its checkout: (its name, it) or (None, why not).
+    Its .nyx need not be usable, nor be there: its files are read from its main branch all the same."""
+    apps = run.applications(home)
+    path = pathlib.Path(target).expanduser().resolve()
+    target = next((name for name, one in apps.items() if target not in apps and one.path.resolve() == path), target)   # a listed one named by its path is that one
+    if target in apps:
+        apps = run.applications(home, fetch=True, only=target)   # as its remote has it now; where that doesn't answer, as last fetched
+        return (target, apps[target]) if target in apps and apps[target].ref else (None, f"{target} has no main branch that git can read")
+    if not path.is_dir():
+        return None, f"{target} is no application listed on this computer and no folder"
+    try:
+        if pathlib.Path(run.git(path, "rev-parse", "--show-toplevel")).resolve() != path:   # git answers in a folder inside a repository too, where every file's name would be read wrong
+            return None, f"{target} is a folder inside a repository, not its top folder"
+        ref = run.main_ref(path, True)[0]
+        files = nyx.read_main(path, ref)
+    except (OSError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        return None, f"{target} has no main branch that git can read"
+    config, wrong = nyx.load(files)
+    name = config["name"] if config else path.name
+    if name in apps:
+        return None, f"another application listed on this computer is named {name!r}"
+    return name, run.App(path, ref, config, wrong, files)
+
+
+def surveyor(st, name, config, host, ready):
+    """The first model the owner listed that may read this application's files: (the engine, its name) or (None, why not).
+    Each is asked the guard's own question, as for a job that reads `files`: the application may have narrowed the engines,
+    and one outside is held to what may leave and counted against its month. Without usable settings a model on this
+    computer may, and none outside: nothing says that the code may leave."""
+    reason = "no model engine is set up"
+    for chosen, setting in sorted(host.get("engines", {}).items(), key=lambda one: one[1].get("strong", False) is True):
+        if chosen not in ready or setting["kind"] != "model" or not hasattr(ready[chosen], "ask"):
+            continue
+        local = setting["runs"] == "local"
+        if config is None and local:   # no settings: nothing narrows the owner's choice, and nothing leaves
+            return ready[chosen], chosen
+        if config is None:
+            reason = f"engine {chosen!r} runs outside this computer, and without usable settings nothing says that the application's code may leave"
+            continue
+        job = {"enabled": True, "purpose": "say what the application is", "reads": ["files"], "makes": ["report"], "mode": "shadow", "schedule": "weekly"}
+        decision = guard.engine(chosen, SURVEY, {**config, "jobs": {SURVEY: job}}, host, {"marks": [], "spent_this_month": {chosen: st.asked_since(chosen, run.month())}})
+        if decision.allowed:
+            return ready[chosen] if local else run.counted(st, name, chosen, ready[chosen], setting.get("monthly_cap", 0)), chosen
+        reason = decision.reason
+    return None, reason
+
+
+def survey(home, target, asked=None):
+    """Have a model read one application's main branch and keep what it found as one item of kind report: what the
+    application is, how it is built and tested, who uses it, what is already automated, and what it could not find
+    out. Nothing is changed and nothing is proposed. Returns what happened, in lines."""
+    name, application = surveyable(home, target)
+    if name is None:
+        return [f"skipped: {application}"]
+    stop = guard.stop_reason(name, home.stop_file, lambda app: [])
+    if stop:   # no engine is started while a stop is on
+        return [f"skipped: stopped: {stop}"]
+    host = home.host()
+    if host is None:
+        return ["skipped: host.toml is missing or not usable"]
+    st = home.state()
+    try:
+        engine, chosen = surveyor(st, name, application.config, host, engines.available(host, home) if asked is None else asked)
+        if engine is None:
+            return [f"skipped: {chosen}"]
+        try:
+            commit = run.git(application.path, "rev-parse", application.ref)
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            return [f"skipped: {name} has no main branch that git can read"]
+        brief = f"Application: {name}\nJob: survey, say what the application is\nKinds this job makes: report\n\n{SURVEY_BRIEF}"
+        local = host["engines"][chosen]["runs"] == "local"
+        try:
+            with state.working(home.data, name), state.line(home.data) if local else contextlib.nullcontext():   # like a cycle, it has an engine work
+                stop = guard.stop_reason(name, home.stop_file, lambda app: [])
+                if stop:   # put on while this waited in the line
+                    return [f"skipped: stopped: {stop}"]
+                try:
+                    answer = coder.reader(engine, *coder.at(application.path, commit))(name, SURVEY, brief, [{"id": f"files@{commit}"}])
+                except Exception as error:
+                    return [f"skipped: the engine gave no answer ({str(error) if isinstance(error, (engines.Failed, connectors.NotReady)) else type(error).__name__})"]
+        except state.Busy:
+            return ["skipped: a cycle is working on this application; try again when it is done"]
+        made = next((one["content"] for one in answer if isinstance(one, dict) and one.get("kind") == "report" and isinstance(one.get("content"), dict)), None)
+        if made is None:
+            return ["skipped: the engine made no report"]
+        content = {"title": f"Survey of {name}", "commit": commit}
+        gaps = [" ".join(one.split())[:300] for one in made.get("not_known", []) if isinstance(one, str) and one.strip()] if isinstance(made.get("not_known"), list) else []
+        for field in SURVEYED:
+            said = made.get(field).strip()[:SURVEY_FIELD] if isinstance(made.get(field), str) else ""
+            content[field] = said or "not known"
+            if not said:
+                gaps.append(f"{field}: the report did not say")
+        content["not_known"] = gaps[:SURVEY_GAPS]
+        id = state.action_id(name, SURVEY, "report", commit, time.time())
+        try:
+            with state.keeping(st) as record:
+                record.add_item(id, name, SURVEY, "report", content, nyx.risks({"reads": ["files"]}, application.config or {}))
+                record.set_item(id, run.DONE, "kept: a survey changes nothing and proposes nothing")
+                run.record(home, app=name, job=SURVEY, stage="survey", item=id, kind="report", result="done", engine=chosen, ref=commit)
+        except state.Busy:
+            return ["skipped: the record is in use on this computer, so the report was not kept; try again in a moment"]
+        plain = lambda words: "".join(letter for letter in " ".join(words.split()) if letter.isprintable())[:160]   # a model's words reach the terminal without a control character
+        return [f"kept {id[:8]}: nyx show {id[:8]}", *(f"  {field}: {plain(content[field])}" for field in SURVEYED), *(f"  not known: {plain(one)}" for one in content["not_known"])]
+    finally:
+        st.db.close()
