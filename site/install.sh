@@ -62,7 +62,7 @@ if [ -n "$missing" ]; then
     say "Nyx needs $missing, not installed here."
     asks || fail "install it with:  $cmd   then run this again"
     yes "Install it now with:  $cmd  ?" || fail "not installed. When you are ready:  $cmd   then run this again"
-    $cmd || fail "that did not work; see above"
+    $cmd < /dev/tty || fail "that did not work; see above"   # from the terminal: its own input is this script, which it must not read
     command -v git > /dev/null || fail "git is still not found"
     py="$(python)" || fail "Python 3.11 or later is still not found; this is $(python3 -V 2>&1)"
 fi
@@ -96,7 +96,7 @@ if ! command -v bwrap > /dev/null; then
     say "Without bubblewrap (bwrap), connectors and sealed engines are skipped."
     if cmd="$(installs bubblewrap)"; then
         if asks && yes "Install it now with:  $cmd  ?"; then
-            $cmd || say "That did not work; Nyx is installed without it."
+            $cmd < /dev/tty || say "That did not work; Nyx is installed without it."
         else
             say "To install it later:  $cmd"
         fi

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """`run.end` says it stops a process and everything it started, and waits until it is gone. When the process ends on
 being asked and something it started doesn't listen, `end` returns after the asking, and that one runs on."""
-import os, pathlib, signal, subprocess, sys, tempfile, time, unittest
+import os, pathlib, signal, subprocess, sys, tempfile, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import run
 
@@ -26,8 +26,10 @@ class End(unittest.TestCase):
                 while not (note.exists() and note.read_text().strip()) and time.time() < until:
                     time.sleep(0.01)
                 child = int(note.read_text())
+                while not runs(child) and time.time() < until:   # just started: it is a moment before it is the sleep
+                    time.sleep(0.01)
                 self.assertTrue(runs(child))                    # the test's own ground: there is something to stop
-                run.end(started)
+                with unittest.mock.patch.object(run, "LEAVING", 0.3): run.end(started)
                 self.assertIsNotNone(started.poll())            # the process itself is gone
                 self.assertFalse(runs(child), "run.end returned, and what the process started is still running")
             finally:

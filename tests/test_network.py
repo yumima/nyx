@@ -113,7 +113,9 @@ class Network(unittest.TestCase):
         self.answers[("GET", "/repos/o/n/actions/runs/9/jobs")] = {"total_count": 300, "jobs": [{"name": "android", "conclusion": "failure", "steps": []}]}
         self.answers[("GET", "/repos/o/n/actions/runs/5/jobs")] = {"total_count": 300, "jobs": [{"name": "lint", "conclusion": "success", "steps": []}]}
         some, none = self.ask("github-runs", {"do": "read", "location": self.root + "/repos/o/n/actions"})["items"]
-        self.assertTrue(some["text"].endswith("job android: failure\n299 more job(s) of it were not read")); self.assertEqual(none["id"], "5@failure@jobs-unread")   # what was not read is never said as "none failed"
+        self.assertTrue(some["text"].endswith("job android: failure\n299 more job(s) of it were not read")); self.assertEqual(none["id"], "5@failure@jobs-unread")
+        self.answers[("GET", "/repos/o/n/actions/runs/9/jobs")] = {"total_count": 3, "jobs": None}   # jobs that are no list, with a count beside them: not read, and the other run still is
+        self.assertEqual([one["id"] for one in self.ask("github-runs", {"do": "read", "location": self.root + "/repos/o/n/actions"})["items"]], ["9@failure@jobs-unread", "5@failure@jobs-unread"])   # what was not read is never said as "none failed"
         self.ask("github-runs", {"do": "read", "location": self.root + "/repos/o/n/actions/workflows/tests.yml?branch=release/1"}, fails=True)   # another address, which this stand-in doesn't answer
         self.assertIn("/repos/o/n/actions/workflows/tests.yml/runs?status=completed&per_page=30&branch=release%2F1", self.asked[-1][1])
         self.assertEqual(self.asked[0][3].get("Authorization"), "Bearer the-key")

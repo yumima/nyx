@@ -399,7 +399,7 @@ def host_problems(host):
     # The owner's account. Their yes counts for an application only when its authority.people lists this account.
     found = [] if isinstance(host.get("owner"), str) and host["owner"] else ["owner must name the owner's account"]
     for name, engine in host.get("engines", {}).items():
-        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field not in ("ports", "price")} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"at_once": int, "monthly_cap": int, "url": str, "model": str, "speaks": str, "key": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str, "strong": bool})   # ports are numbers, and were looked at above
+        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field not in ("ports", "price")} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"at_once": int, "monthly_cap": int, "url": str, "model": str, "speaks": str, "key": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str, "strong": bool, "looks": list})   # ports are numbers, and were looked at above
         if isinstance(engine, dict) and "sealed" in engine and engine.get("kind") != "coding" and not engine.get("command"):
             found.append(f"engines.{name}: only a program is started in a room; a model is asked at its address")
         if isinstance(engine, dict) and engine.get("kind") == "model" and engine.get("command") and any(field in engine for field in ("url", "model", "key", "speaks", "price")):
@@ -618,6 +618,8 @@ def operate(home, name, rest):
             config, wrong = None, [f"{rest[0][:200]} is not a folder on this computer"]
         else:
             config, wrong = ops.add_repository(home, rest[0])
+            if ops.repository(rest[0])[0]:   # said in full: two words with a stroke between them are a repository at the code host, also when a folder was meant
+                print(f"  cloned from {ops.repository(rest[0])[0]} into {home.data / 'checkouts' / ops.repository(rest[0])[1]}" if config else f"  read as the repository {ops.repository(rest[0])[0]}; a folder of that name is not here")
         for line in wrong:
             print(f"  - {line}")
         if config is None:

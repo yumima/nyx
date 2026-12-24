@@ -98,6 +98,15 @@ def git(path, *args):
     return subprocess.run(["git", "-C", str(path), *args], check=True, capture_output=True, text=True, timeout=120).stdout.strip()
 
 
+def followed(home, application):
+    """A checkout Nyx cloned is nobody's to work in: it is moved to the main branch as last fetched, so tests run there
+    are of that commit. Done under the application's own lock, so never under a test that runs there; a folder of the
+    owner's is never moved. Where it can't be moved it stays, and its tests say the commit they ran on."""
+    if (home.data / "checkouts").resolve() in pathlib.Path(application.path).resolve().parents:
+        with contextlib.suppress(subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError):
+            git(application.path, "checkout", "--quiet", "--force", "--detach", application.ref)
+
+
 def main_ref(path, fetch):
     """The application's main branch as its remote has it; without a remote, its local main branch. A cycle fetches it
     first; a query reads it as last fetched. Never the branch that happens to be checked out: that may be one of Nyx's own."""
@@ -461,8 +470,8 @@ def work(home, st, application, job_name, engines, host, again=False):
     st.news(f"engine/{app}/{job_name}", "")
     if "files" in job["reads"] and "pull-request" not in job["makes"] and hasattr(engine, "ask"):   # it looks before it answers, and changes nothing
         # A program is started where the files are only in a room, where it can change nothing of the repository, and only
-        # where the owner lets this application's tests run on this computer: there it will run them. Else it is shown the files as text.
-        roomed_in = (host or {}).get("engines", {}).get(chosen, {}).get("sealed") is True and allowed(host, app)
+        # where the owner lets this application's tests run open on this computer: there it will run them. Else it is shown the files as text.
+        roomed_in = (host or {}).get("engines", {}).get(chosen, {}).get("sealed") is True and (host or {}).get("applications", {}).get(app, {}).get("tests") == "open"   # tests the owner keeps in a room of their own are not run in the engine's, which may reach a network
         engine = looking(home, application, job_name, engine) if roomed_in and getattr(engine.ask, "looks", False) else coder.reader(engine, *coder.at(application.path, application.ref))
     engine = cases.verifying(engine, job)
     inputs = sense(application, home, job_name, st)
@@ -525,6 +534,7 @@ def work(home, st, application, job_name, engines, host, again=False):
 TAIL = 6000             # how many characters of a test command's output are kept
 LONGEST_TEST = 3 * 3600
 READY = 300             # how long an application gets to answer after it is started
+LEAVING = 5             # seconds what a stopped process started has to end by itself, once that process is gone
 LOOK_EVERY = 0.1        # seconds between two looks whether a started application answers yet
 
 
@@ -564,18 +574,30 @@ def answers(url):
 
 def end(process):
     """Stop a process Nyx started and everything it started, and wait until it is gone."""
-    with contextlib.suppress(ProcessLookupError, subprocess.TimeoutExpired):   # asked first, so it can finish what it is writing
+    def emptied(seconds):   # what it started is no child of Nyx's to wait for: its group is looked for until it is empty
+        until = time.time() + seconds
+        while True:
+            try:
+                os.killpg(process.pid, 0)
+            except ProcessLookupError:
+                return True
+            except PermissionError:
+                return False
+            if time.time() >= until:
+                return False
+            time.sleep(0.01)
+    asked = False
+    with contextlib.suppress(ProcessLookupError, subprocess.TimeoutExpired):   # asked first, so each can finish what it is writing
         os.killpg(process.pid, signal.SIGTERM)
         process.wait(timeout=20)
+        asked = True
+    if asked and emptied(LEAVING):   # the process ended and so did what it started, in the time they were given
+        return
     with contextlib.suppress(ProcessLookupError):   # then whatever of its group is left, the process itself or something it started that didn't listen
         os.killpg(process.pid, signal.SIGKILL)
     with contextlib.suppress(subprocess.TimeoutExpired):
         process.wait(timeout=20)
-    until = time.time() + 5   # what it started is no child of Nyx's to wait for: looked for until its group is empty
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        while time.time() < until:
-            os.killpg(process.pid, 0)
-            time.sleep(0.01)
+    emptied(5)
 
 
 def allowed(host, app):
@@ -1064,6 +1086,7 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
                     continue
                 try:
                     with state.working(home.data, name):
+                        followed(home, application)
                         happened += attended(home, st, host, name, application, engines, now, due_only, only)
                 except state.Busy:
                     if named:
