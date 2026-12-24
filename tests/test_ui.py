@@ -23,14 +23,14 @@ class Page(Fixture):
 
     def test_it_shows_what_waits_and_a_yes_carries_the_content_shown(self):
         item = self.waiting()
-        status, body, _, policy = self.ask("GET", "/")
+        status, body, _, policy = self.ask("GET", "/?view=pipeline")
         self.assertEqual(status, 200); self.assertIn(item["fingerprint"], body); self.assertIn("New in", body); self.assertIn("default-src 'none'", policy); self.assertNotIn("<script", body)
         status, _, where, _ = self.ask("POST", "/approve", {"token": self.token(), "id": item["id"], "fingerprint": item["fingerprint"]})
         self.assertEqual(status, 303); self.assertIn("done", where); self.assertEqual(len(self.sent()), 1)
-        self.assertIn("Nothing waits for you", self.ask("GET", "/")[1])
+        self.assertIn("Nothing waits for you", self.ask("GET", "/?view=pipeline")[1])
     def test_at_the_page_a_yes_to_an_effect_can_name_a_time(self):
         item = self.waiting(); form = {"token": self.token(), "id": item["id"], "fingerprint": item["fingerprint"]}
-        self.assertIn('type="datetime-local" name="at"', self.ask("GET", "/")[1])
+        self.assertIn('type="datetime-local" name="at"', self.ask("GET", "/?view=pipeline")[1])
         where = urllib.parse.unquote_plus(self.ask("POST", "/approve", {**form, "at": "whenever"})[2])
         self.assertIn("refused: that is not a time", where); self.assertEqual(service.item(self.home, item["id"])["status"], "waiting")   # no yes was recorded for a time that can't be read
         later = time.strftime("%Y-%m-%dT%H:%M", time.localtime(time.time() + 2 * 86400))   # as a browser sends it
@@ -63,7 +63,7 @@ class Page(Fixture):
         body = self.ask("GET", f"/?item={item['id']}")[1]
         self.assertIn("Judged wrong by the-owner: &lt;b&gt;not so&lt;/b&gt;", body); self.assertNotIn("<b>not so</b>", body); self.assertIn('<span class="tag wrong">1 wrong</span>', body)
     def test_a_click_on_a_box_of_the_picture_shows_it_in_full(self):
-        self.waiting(); body = self.ask("GET", "/")[1]
+        self.waiting(); body = self.ask("GET", "/?view=pipeline")[1]
         self.assertIn('<a class="box" href="/?app=example&amp;box=job%2Fpost">', body); self.assertNotIn("<script", body)
         job = self.ask("GET", "/?app=example&box=job%2Fpost")[1]
         for text in ('<a class="box on" href="/?app=example&amp;box=job%2Fpost">', "Its instructions, from the main branch", "What it last did", "<dt>record</dt>", "1 open"): self.assertIn(text, job)
@@ -109,16 +109,16 @@ class Page(Fixture):
         (self.app / "more.txt").write_text("x"); self.commit("more")
         def broken(*a): raise TimeoutError
         run.cycle(self.home, {"plain": broken})
-        for where in ("/", "/?app=example&box=job%2Fnotes", "/?view=agents"):
+        for where in ("/", "/?view=pipeline", "/?app=example&box=job%2Fnotes", "/?view=agents"):
             self.assertNotIn("failed", self.ask("GET", where)[1].replace("failed or was skipped", ""), where)
         skipped = {"ran": 1.0, "ok": False, "last": "skipped: TimeoutError"}
         self.assertEqual(service.standing(skipped, ""), "skipped"); self.assertEqual(service.standing(skipped | {"last": "done"}, ""), "failed")
         box = service.detail(self.home, "example", "job/notes") | {"problem": "", "state": "skipped", "last": "skipped: TimeoutError"}
         self.assertIn("<dt>now</dt><dd>skipped: TimeoutError</dd>", ui.boxed(box))                              # opened, a card says what it said closed
         self.assertEqual(service.standing({"ran": 1.0, "ok": True, "last": "skipped: an older line"}, ""), "idle")   # its last run is what counts
-        self.assertNotIn("<svg style", self.ask("GET", "/")[1]); self.assertNotIn(' style="', self.ask("GET", "/")[1])   # the page's own policy would drop an inline style
+        self.assertNotIn("<svg style", self.ask("GET", "/?view=pipeline")[1]); self.assertNotIn(' style="', self.ask("GET", "/?view=pipeline")[1])   # the page's own policy would drop an inline style
         path = self.app / ".nyx/app.toml"; path.write_text(path.read_text() + "\nnonsense = 1\n"); self.commit("settings that can't be used")
-        body = self.ask("GET", "/")[1]
+        body = self.ask("GET", "/?view=pipeline")[1]
         self.assertIn("1 for your yes", body); self.assertNotIn("no longer listed", body); self.assertNotIn("No application is set up yet", body); self.assertIn("Not running", body)
     def test_what_a_coding_engine_said_and_what_changed_on_main_can_be_read_and_nothing_else_can(self):
         logs = self.home.data / "logs/example"; logs.mkdir(parents=True)

@@ -14,7 +14,7 @@
   nyx run --due <app>       one application's due jobs, once: what the loop starts for each application, each minute
   nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
   nyx ask <app> <job> <words>   ask a job that reads owner for work, in your own words; it is done now and what it makes waits like any proposal
-  nyx status [application]  the stop, the ledger, the applications and their jobs; with a name, that application alone
+  nyx status [application]  the stop, the ledger and the applications grouped by how they stand (needs you, working, halted, not usable, idle); with a name, that application alone
   nyx inbox [application]   what waits for you, the most important first; with a name, for that application alone
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
@@ -61,6 +61,7 @@ import posixpath
 import re
 import subprocess
 import sys
+import time
 import tomllib
 
 from limits import ALONE_AFTER, ALONE_A_DAY, ALONE_CONNECTORS, EFFECTS_A_DAY, LIMITS, MODES, NEVER, OWN_LIMITS, TASKS_AT_ONCE   # what Nyx fixes for every application, kept where no agent may change it
@@ -857,8 +858,19 @@ def command(home, name, rest, run, service):
         print(f"ledger      {'verified' if not now['ledger'] else 'BROKEN: ' + now['ledger'][0]}")
         print("owner       " + (now["owner"] or 'not named: put owner = "your account" in host.toml'))
         print("items       " + (" · ".join(f"{count} {state}" for state, count in now["items"].items() if count) or "none"))
-        for app, about in now["applications"].items():
-            print(f"{app:<16} " + ((f"STOPPED: {now['alone'][app]}. nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode}" for job, mode in about["jobs"].items())) if about["usable"] else f"NOT USABLE: {about['problems'][0]}"))
+        said = lambda app, about: f"{app:<16} " + ((f"STOPPED: {now['alone'][app]}. nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode}" for job, mode in about["jobs"].items())) if about["usable"] else f"NOT USABLE: {about['problems'][0]}")
+        if rest:
+            for app, about in now["applications"].items():
+                print(said(app, about))
+            return 0
+        listed = [one for one in service.projects(home) if one["name"] in now["applications"]]
+        for state in service.STATES:   # grouped by how each stands, those that need the owner first
+            mine = [one for one in listed if one["state"] == state]
+            if mine:
+                print(f"{state}:")
+            for one in mine:
+                print(said(one["name"], now["applications"][one["name"]]) + (f" · {one['waiting']} waiting" if one["waiting"] else "") + (f" · working on {one['doing']['job']}" if one["doing"] else "")
+                      + (" · last ran " + time.strftime("%b %d %H:%M", time.localtime(one["ran"])) if one["ran"] else ""))
         return 0
     if name == "inbox" and len(rest) <= 1:
         for item in service.inbox(home, rest[0] if rest else None):
