@@ -334,18 +334,18 @@ def keep_out(paths):
 
 
 @contextlib.contextmanager
-def room(command, folder, reads=(), ports=(), network=False, hidden=(), writes=(), tells=()):
+def room(command, folder, reads=(), ports=(), network=False, hidden=(), writes=()):
     """The words that start `command` in a room, for as long as the block lasts. The program may change `folder` and
     what it writes in /tmp, which is gone afterwards. It reads the system's files and the files and folders in `reads`,
     and nothing else under the home folder. It reaches the ports of this computer in `ports`, each at its own number,
     and no other address; with `network`, it reaches what this computer reaches. `hidden` names more folders that are
     not there for it, and `writes` the folders of its own that it may change besides: where a program keeps its sessions.
-    `tells` names the files its output is sent to, when that is no pipe: macOS asks about each write, even to a file
-    that was opened for the program. Raises Missing before anything starts."""
+    What it says is to be read through a pipe: macOS asks about each write, even to a file that was opened for the
+    program. Raises Missing before anything starts."""
     if not available():
         raise Missing(MISSING)
     if MAC:
-        with room_mac(command, folder, reads, ports, network, hidden, writes, tells) as words:
+        with room_mac(command, folder, reads, ports, network, hidden, writes) as words:
             yield words
         return
     home, folder = pathlib.Path.home().resolve(), pathlib.Path(folder).resolve()
@@ -394,7 +394,7 @@ def room(command, folder, reads=(), ports=(), network=False, hidden=(), writes=(
 
 
 @contextlib.contextmanager
-def room_mac(command, folder, reads, ports, network, hidden, writes, tells):
+def room_mac(command, folder, reads, ports, network, hidden, writes):
     """A room on macOS. The rules are read in order and the last one that fits decides: first the system to read and
     the home folder and what is hidden refused, then what is named, then what no room holds, then the folder itself."""
     lexical = lambda path: pathlib.Path(os.path.abspath(pathlib.Path(path).expanduser()))
@@ -423,8 +423,6 @@ def room_mac(command, folder, reads, ports, network, hidden, writes, tells):
         if gone:   # after what it may read and change, so that naming a folder above them brings none of them back
             rules += f"(deny file-read* file-write* {refused(*gone)})\n"
         rules += f"(allow file-read* file-write* {under(folder, scratch)})\n(allow file-read-metadata {above(folder, scratch, *named, *changed)})\n"
-        if tells:   # what it says is written there and nothing else is done to the file
-            rules += f"(allow file-write-data {' '.join(f'(literal {quoted(path)})' for path in tells)})\n"
         inside = [path for path in named if folder in path.resolve().parents]
         if inside:   # and again what lies in the folder: it can be read there and not changed
             rules += f"(deny file-write* {under(*inside)})\n"
