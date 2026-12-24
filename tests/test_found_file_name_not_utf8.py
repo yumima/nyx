@@ -30,8 +30,11 @@ class FileNameNotUtf8(unittest.TestCase):
             subprocess.run(["git", "-C", str(self.app), *args], check=True, capture_output=True)
         git("init")
         (self.app / ".nyx" / "app.toml").write_bytes(b'name = "x"\n')
-        with open(os.path.join(os.fsencode(self.app / ".nyx"), b"note-\xff.md"), "wb") as file:   # a name git keeps as these bytes
-            file.write(b"a note\n")
+        try:
+            with open(os.path.join(os.fsencode(self.app / ".nyx"), b"note-\xff.md"), "wb") as file:   # a name git keeps as these bytes
+                file.write(b"a note\n")
+        except OSError:
+            self.skipTest("this computer's files take no name that is not UTF-8")
         git("add", "-A")
         git("-c", "user.name=t", "-c", "user.email=t" + "@example.invalid", "commit", "-m", "one")
         git("update-ref", "refs/remotes/origin/main", "HEAD")

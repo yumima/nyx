@@ -135,7 +135,7 @@ class Schedule(Fixture):
         engine = engines.coding({"command": ["sh", "-c", f"sleep 60 & echo $! > {note}; sleep 60"]})
         with unittest.mock.patch.object(engines, "LONGEST_CODING", 0.3), self.assertRaises(engines.Failed) as raised: engine("a", "j", "b", [], self.app)
         self.assertIn("stopped after its time", str(raised.exception))
-        time.sleep(0.2); self.assertFalse(pathlib.Path(f"/proc/{int(note.read_text())}/cmdline").exists() and b"sleep" in pathlib.Path(f"/proc/{int(note.read_text())}/cmdline").read_bytes())
+        time.sleep(0.2); self.assertNotIn("sleep", subprocess.run(["ps", "-o", "command=", "-p", note.read_text().strip()], capture_output=True, text=True).stdout)
         self.assertEqual(engines.coding({"command": ["sh", "-c", "echo did it"]})("a", "j", "b", [], self.app).strip(), "did it")
         took = self.home.data / "asked"; polite = engines.coding({"command": ["sh", "-c", f"trap 'echo asked > {took}; exit 0' TERM; sleep 60 & wait"]})
         with unittest.mock.patch.object(engines, "LONGEST_CODING", 0.3), self.assertRaises(engines.Failed): polite("a", "j", "b", [], self.app)
@@ -386,6 +386,7 @@ class Commands(Fixture):
         self.assertEqual(service.undo(self.home, item["id"], "the-owner")["result"], "held"); self.assertEqual(service.item(self.home, item["id"])["status"], "done")
         test_path.keys.put(self.home, "example", "post_key", "v")
         self.assertEqual(service.undo(self.home, item["id"], "the-owner")["result"], "undone")
+    @unittest.skipUnless(test_path.seal.available(), "this computer can't seal a program, and says that first")
     def test_a_location_that_is_not_an_address_holds_the_effect(self):
         test_path.Path.own_connector(self, "", secret=False)
         (self.app / ".nyx/app.toml").write_text((self.app / ".nyx/app.toml").read_text().replace('location = "outbox.jsonl"', 'location = "https://api.example.com:port/v1"')); self.commit("odd")

@@ -461,7 +461,10 @@ def changing(home, app, config, files, job, engine, host):
         ref = run.main_ref(app, False)[0]
     except (OSError, subprocess.SubprocessError):
         return None, "the checkout has no main branch to make a change on"
-    return run.trying(home, run.App(app, ref, config, [], files), job, engine, host)
+    try:
+        return run.trying(home, run.App(app, ref, config, [], files), job, engine, host)
+    except run.connectors.NotReady as error:   # tests that are to run sealed, on a computer that can't seal: said, and nothing is tried
+        return None, str(error)
 
 
 def hidden_cases(home, host, config, checkout, job, chosen):
@@ -764,6 +767,8 @@ def command(home, name, rest, run, service):
         def ended(number, frame): raise SystemExit(128 + number)
         for number in (signal.SIGTERM, signal.SIGHUP):
             signal.signal(number, ended)
+        import desktop
+        desktop.watch()   # started by the window or the loop, it ends with them
     if name == "run" and len(rest) == 2 and not rest[0].startswith("-"):   # one job, now
         import engines
         happened = run.cycle(home, engines.available(home.host(), home), only=(rest[0], rest[1]))

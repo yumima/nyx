@@ -1069,8 +1069,10 @@ def born(pid):
     """When a process started, as this computer counts it; None when there is no such process. A process number is used
     again after a restart, the two together are not."""
     try:
-        return pathlib.Path(f"/proc/{int(pid)}/stat").read_text().rsplit(")", 1)[1].split()[19]
-    except (OSError, ValueError, TypeError, IndexError):
+        if os.path.isdir("/proc/self"):
+            return pathlib.Path(f"/proc/{int(pid)}/stat").read_text().rsplit(")", 1)[1].split()[19]
+        return subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True, timeout=10).stdout.strip() or None   # where there is no /proc: the same from ps
+    except (OSError, ValueError, TypeError, IndexError, subprocess.TimeoutExpired):
         return None
 
 

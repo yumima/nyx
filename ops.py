@@ -103,8 +103,8 @@ def loop(home, say, every=60, start=None, sleep=None):
     holds up no other. However the loop ends, it ends the programs it started, and each of them stops what it started."""
     import run, time
     def program(name):
-        import desktop   # the same line as the window's loop: Linux ends the program when this one is gone, however that went
-        return subprocess.Popen([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run", "--due", name], stdin=subprocess.DEVNULL, preexec_fn=desktop.ends_with_this)
+        import desktop   # as the window starts its loop: the program ends when this one is gone, however that went
+        return desktop.tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run", "--due", name], stdin=subprocess.DEVNULL)
     start, sleep, started = start or program, sleep or time.sleep, {}
     try:
         while True:

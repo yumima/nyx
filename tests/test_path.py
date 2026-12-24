@@ -61,7 +61,7 @@ HOST = 'owner = "the-owner"\n[engines.plain]\nkind = "model"\nruns = "local"\n'
 
 class Path(unittest.TestCase):
     def setUp(self):
-        self.dir = tempfile.TemporaryDirectory(); root = pathlib.Path(self.dir.name)
+        self.dir = tempfile.TemporaryDirectory(); root = pathlib.Path(self.dir.name).resolve()   # where it really is: a temporary folder may be reached through a link
         self.root, self.app = root, root / "example"
         self.home = run.Home(root / "config", root / "data"); self.outbox = self.home.files("example") / "outbox.jsonl"
         self.home.config.mkdir(); (self.home.config / "apps").write_text(f"{self.app}\n"); (self.home.config / "host.toml").write_text(HOST)

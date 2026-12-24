@@ -24,16 +24,15 @@ class Desktop(Fixture):
         self.assertEqual(desktop.show("http://127.0.0.1:1/", self.root, views=(none, opens)), "opens"); self.assertEqual(tried, ["none", "opens"])
     def test_the_loop_ends_with_the_windows_program_however_that_went(self):
         import os, signal, subprocess, time
-        code = ("import subprocess, sys, time; sys.path.insert(0, sys.argv[1]); import desktop\n"
-                "print(subprocess.Popen(['sleep', '60'], preexec_fn=desktop.ends_with_this).pid, flush=True); time.sleep(60)")
+        child = "import sys, time; sys.path.insert(0, sys.argv[1]); import desktop; desktop.watch(); time.sleep(60)"   # what `nyx run` does first
+        code = ("import sys, time; sys.path.insert(0, sys.argv[1]); import desktop\n"
+                f"print(desktop.tied([sys.executable, '-c', {child!r}, sys.argv[1]]).pid, flush=True); time.sleep(60)")
         parent = subprocess.Popen([sys.executable, "-c", code, str(pathlib.Path(desktop.__file__).parent)], stdout=subprocess.PIPE, text=True)
         child = int(parent.stdout.readline()); parent.kill(); parent.wait(); parent.stdout.close()
         def gone():
             try: os.kill(child, 0)
             except ProcessLookupError: return True
-            try: stat = open(f"/proc/{child}/stat").read()
-            except OSError: return True
-            return stat.split(")")[-1].split()[0] == "Z"
+            return subprocess.run(["ps", "-o", "stat=", "-p", str(child)], capture_output=True, text=True).stdout.strip()[:1] in ("", "Z")   # ended, or ended and not yet collected
         for _ in range(50):
             if gone(): break
             time.sleep(0.1)

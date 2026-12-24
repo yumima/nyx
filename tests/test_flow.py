@@ -98,6 +98,7 @@ class Flow(Fixture):
         self.assertTrue(any("proof" in problem for problem in bad("""on_commit = ["sh -c '! grep -rqs BROKEN tests'"]""", "on_commit = []")))
         self.assertTrue(any("inside the repository" in problem for problem in bad("proof = true", 'proof = true\nrefused = ["/tests/**"]')))
         self.assertTrue(any("proof" in problem for problem in nyx.load({**nyx.read_folder(self.app), "app.toml": (self.app / ".nyx/app.toml").read_text().replace('makes = ["pull-request"]\nproof', 'makes = ["pull-request", "item"]\nproof').encode()})[1]))
+    @unittest.skipUnless(seal.available(), "a sealed engine grades the hidden cases, and this computer can't seal")
     def test_hidden_cases_are_graded_to_counts_only_and_never_where_an_engine_could_read_them(self):
         import contextlib, engines, io, tomllib
         kept = self.root / "kept"; (kept / "example").mkdir(parents=True)
