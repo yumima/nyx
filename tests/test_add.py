@@ -72,6 +72,24 @@ class Add(Hosted):
         self.assertIsNone(ops.add_repository(self.new, "owner/missing")[0])
         self.assertFalse((self.new.config / "apps").exists())
 
+    def test_nyx_add_takes_a_repository_or_a_folder_and_the_help_and_readme_say_both(self):
+        os.environ["NYX_CONFIG"], os.environ["NYX_DATA"] = str(self.new.config), str(self.new.data)
+        def command(*args):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out): code = nyx.main(list(args))
+            return code, out.getvalue()
+        try:
+            self.assertEqual(command("add", "owner/example"), (0, "added example\n"))
+            self.assertEqual((self.new.config / "apps").read_text(), f"{self.where.resolve()}\n")
+            code, said = command("add", "--upload-pack=x/y"); self.assertEqual(code, 1); self.assertIn("is not a repository", said); self.assertIn("nothing was added", said)
+            self.assertEqual(command("add", str(self.app))[0], 0)   # a folder, as before
+        finally:
+            del os.environ["NYX_CONFIG"], os.environ["NYX_DATA"]
+        root = pathlib.Path(nyx.__file__).resolve().parent
+        for text in (nyx.__doc__, (root / "README.md").read_text(encoding="utf-8")):
+            lines = [line for line in text.splitlines() if line.strip().startswith("nyx add ")]
+            self.assertEqual(len(lines), 1); self.assertIn("owner/name", lines[0]); self.assertIn("https address", lines[0])
+
 
 class Address(unittest.TestCase):
     def test_only_owner_name_and_https_addresses_are_repositories(self):
