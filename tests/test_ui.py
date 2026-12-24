@@ -196,10 +196,12 @@ class Page(Fixture):
             status, _, where, _ = self.ask("POST", "/approve", {"token": token, "id": item["id"], "fingerprint": item["fingerprint"]})
         self.assertEqual(status, 303); self.assertIn("held", where); self.assertEqual(self.sent(), [])
     def test_run_now_says_so_only_when_something_started(self):
+        before = set(threading.enumerate())
         token = self.token()
         self.assertIn("refused", self.ask("POST", "/run", {"token": token, "app": "example", "job": "nothing"})[2])
         with state.lock(self.home.data): self.assertIn("held", self.ask("POST", "/run", {"token": token, "app": "example", "job": "notes"})[2])
         self.assertIn("started", self.ask("POST", "/run", {"token": token, "app": "example", "job": "notes"})[2])
+        for thread in set(threading.enumerate()) - before: thread.join(20)
     def test_what_a_job_or_a_stranger_wrote_is_shown_as_text(self):
         nasty = '<script>alert(1)</script><img src=x onerror=alert(1)>"'
         run.cycle(self.home, {"plain": lambda app, job, *a: [{"kind": "outbox", "content": {"text": nasty}}] if job == "post" else []})
