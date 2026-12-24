@@ -106,6 +106,7 @@ def status(home, app=None):
     st.db.close()
     return {"stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home, apps).items() if app in (None, name)}, "ledger": ledger.verify(home.ledger), "owner": owner(home), "items": counts,
             "applications": {name: {"usable": config is not None, "problems": wrong,
+                                    "stop": run.stopped(home, name),
                                     "jobs": {job: values["mode"] for job, values in config["jobs"].items() if values["enabled"]} if config else {}}
                              for name, (config, wrong) in ((name, (one.config, one.problems)) for name, one in apps.items())}}
 

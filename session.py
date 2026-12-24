@@ -274,7 +274,7 @@ class Session:
         elif name == "status" and not rest:
             now = service.status(home)
             for app, about in now["applications"].items():
-                say(f"  {app:<16} " + ((f"STOPPED: {now['alone'][app]}. in a terminal: nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode}" for job, mode in about["jobs"].items())) if about["usable"] else f"NOT USABLE: {about['problems'][0]}"))
+                say(f"  {app:<16} " + ((f"STOPPED: {about['stop']}. /resume lifts only the stop of everything: nyx resume {app}" if about.get("stop") and not now["stop"] else " · ".join(f"{job} {mode}" for job, mode in about["jobs"].items())) if about["usable"] else f"NOT USABLE: {about['problems'][0]}"))
         elif name == "log" and not rest:
             for line in service.log(home, limit=15):
                 say("  " + "  ".join(str(line.get(key, ""))[:60] for key in ("app", "job", "stage", "kind", "result", "reason")))

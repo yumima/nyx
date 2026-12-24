@@ -396,6 +396,29 @@ class Path(unittest.TestCase):
         (self.home.config / "stopped").unlink()
         self.assertEqual(command("stop", "example")[0], 0); self.assertTrue(self.home.stop_of("example").exists()); self.assertEqual(command("stop", "nobody")[0], 4)
         self.assertEqual(command("resume", "example")[0], 0); self.assertFalse(self.home.stop_of("example").exists()); self.assertEqual(command("stop", "a", "b")[0], 2)
+    def test_status_says_which_application_is_halted_alone(self):
+        self.assertEqual(service.stop(self.home, "the-owner", "example")["result"], "stopped")
+        now = service.status(self.home)
+        self.assertIsNone(now["stop"])
+        self.assertIn("stopped/example exists", now["applications"]["example"]["stop"])
+        def nyx_command(*args):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}): code = nyx.main(list(args))
+            return code, out.getvalue()
+        try:
+            code, said = nyx_command("status")
+            self.assertEqual(code, 0)
+            self.assertEqual(said.splitlines()[0], "stop        off")
+            (line,) = [line for line in said.splitlines() if line.startswith("example")]
+            self.assertIn("STOPPED", line); self.assertIn("nyx resume example", line)
+        finally:
+            pass
+        service.resume(self.home, "the-owner", "example")
+        code, said = nyx_command("status")
+        self.assertEqual(code, 0)
+        self.assertIn("post approve", said); self.assertNotIn("STOPPED", said)
+        self.assertIsNone(service.status(self.home)["applications"]["example"]["stop"])
+
     def test_the_plain_commands(self):
         def nyx_command(*args):
             out = io.StringIO()

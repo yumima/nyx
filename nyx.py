@@ -858,7 +858,7 @@ def command(home, name, rest, run, service):
         print(f"ledger      {'verified' if not now['ledger'] else 'BROKEN: ' + now['ledger'][0]}")
         print("owner       " + (now["owner"] or 'not named: put owner = "your account" in host.toml'))
         print("items       " + (" · ".join(f"{count} {state}" for state, count in now["items"].items() if count) or "none"))
-        said = lambda app, about: f"{app:<16} " + ((f"STOPPED: {now['alone'][app]}. nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode}" for job, mode in about["jobs"].items())) if about["usable"] else f"NOT USABLE: {about['problems'][0]}")
+        said = lambda app, about: f"{app:<16} " + ((f"STOPPED: {about['stop']}. nyx resume {app}" if about.get("stop") and not now["stop"] else " · ".join(f"{job} {mode}" for job, mode in about["jobs"].items())) if about["usable"] else f"NOT USABLE: {about['problems'][0]}")
         if rest:
             for app, about in now["applications"].items():
                 print(said(app, about))
