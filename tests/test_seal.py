@@ -177,7 +177,7 @@ class Room(unittest.TestCase):
         import engines, unittest.mock
         show = f"cat {self.home}/secret; cat {self.home}/shown/file; touch .git/x; touch changed; echo done"
         said = engines.coding({"command": ["bash", "-c", show], "sealed": True, "reads": ["~/shown"]})("a", "j", "b", [], self.folder)
-        self.assertNotIn("a key", said); self.assertIn("for its eyes", said); self.assertTrue((self.folder / "changed").exists()); self.assertFalse((self.folder / ".git" / "x").exists())
+        self.assertNotIn("a key", said); self.assertIn("for its eyes", said, pathlib.Path(str(self.folder) + ".log").read_text()); self.assertTrue((self.folder / "changed").exists()); self.assertFalse((self.folder / ".git" / "x").exists())
         self.assertIn("a key", engines.coding({"command": ["bash", "-c", show]})("a", "j", "b", [], self.folder))   # one that is not sealed sees it: the owner's choice, in host.toml
         (self.folder / ".git" / "x").unlink()
         code, output = run.shell(show, self.folder, 20, room=[])

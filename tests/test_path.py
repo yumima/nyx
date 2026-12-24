@@ -282,10 +282,11 @@ class Path(unittest.TestCase):
         (self.app / ".nyx/app.toml").write_text(APP.replace('connector = "file"', 'connector = "./connectors/post.py"' + ('\nsecret = "post_key"' if secret else ""))
                                                 .replace("[authority]", '[secrets]\npost_key = "the key for posting"\n[authority]'))
         self.commit("own connector")
-    @unittest.skipUnless(seal.available() and keys_work(), "needs bubblewrap and systemd-creds")
+    @unittest.skipUnless(seal.available() and keys_work(), "needs a way to seal and a key store")
     def test_an_applications_own_connector_runs_sealed_with_its_one_key(self):
-        self.own_connector('import hashlib, json, os, sys\nask = json.load(sys.stdin)\n'
-                           'print(json.dumps({"done": True, "ref": "post/" + hashlib.sha256(os.environ["NYX_SECRET"].encode()).hexdigest()[:8] + "/" + str(os.path.exists("/home"))}))')
+        self.own_connector('import hashlib, json, os, sys\nask = json.load(sys.stdin)\n'   # sealed, it lists nothing of the home folder: not there on one system, refused on the other
+                           'def listed(path):\n    try: os.listdir(path); return True\n    except OSError: return False\n'
+                           'print(json.dumps({"done": True, "ref": "post/" + hashlib.sha256(os.environ["NYX_SECRET"].encode()).hexdigest()[:8] + "/" + str(listed(%r))}))' % str(pathlib.Path.home()))
         item = self.waiting()
         held = self.yes(item)
         self.assertEqual(held["result"], "held"); self.assertIn("nyx key set example post_key", held["reason"])   # no key: nothing was started
@@ -310,7 +311,7 @@ class Path(unittest.TestCase):
         which = seal.shutil.which; seal.shutil.which = lambda name: None
         try: answer = self.yes(self.waiting())
         finally: seal.shutil.which = which
-        self.assertEqual(answer["result"], "held"); self.assertIn("bubblewrap", answer["reason"])
+        self.assertEqual(answer["result"], "held"); self.assertIn(seal.MISSING, answer["reason"])
     def test_a_job_that_makes_pull_requests_is_given_no_model_that_cant_be_asked_in_turns(self):
         (self.app / ".nyx/app.toml").write_text(APP.replace('makes = ["item"]', 'makes = ["item", "pull-request"]')); self.commit("prs")
         self.assertIn(("example", "notes", "skipped: no coding engine or model is set up"), run.cycle(self.home, ENGINES))

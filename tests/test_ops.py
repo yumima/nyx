@@ -377,7 +377,7 @@ class Commands(Fixture):
             self.assertEqual(service.restore(self.home, "example", job, who)["result"], "refused")
         self.assertEqual(service.restore(self.home, "nothing", "post", "the-owner")["result"], "refused")
         st = self.home.state(); self.assertEqual(st.demoted("example"), {"post": "shadow"}); st.db.close()
-    @unittest.skipUnless(test_path.seal.available() and test_path.keys_work(), "needs bubblewrap and systemd-creds")
+    @unittest.skipUnless(test_path.seal.available() and test_path.keys_work(), "needs a way to seal and a key store")
     def test_an_undo_that_couldnt_start_leaves_the_effect_as_it_is(self):
         test_path.Path.own_connector(self, 'import json, sys\nask = json.load(sys.stdin)\nprint(json.dumps({"done": True, "ref": "post/1", "undo": {"n": 1}}))')
         test_path.keys.put(self.home, "example", "post_key", "v")

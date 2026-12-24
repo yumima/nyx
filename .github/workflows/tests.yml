@@ -3,7 +3,7 @@ name: tests
 # Nyx's own tests on each system it is released for.
 on:
   push:
-    branches: [main]
+    branches: [main, chief/macos]
   pull_request:
   workflow_dispatch:
 
