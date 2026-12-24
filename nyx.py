@@ -26,7 +26,7 @@
   nyx case <id>             a judged item as a case for its job's .nyx/cases file: the input it was made from and what was right
   nyx edit <id> <field> <text>   change one field of a waiting item; it then waits for a yes to the new content
   nyx undo <id>             take back one effect that was carried out, where its connector can
-  nyx stop | nyx resume     halt everything on this computer, or let it run again
+  nyx stop [<app>] | nyx resume [<app>]   halt everything on this computer, or one application alone; let it run again
   nyx demote <app> <job> <mode> [why]   put a job in a stricter mode on this computer; nyx restore <app> <job> lifts it
   nyx log [--refused]       the ledger's latest lines
   nyx report [days]         what was done, held back and skipped, and what waits
@@ -923,10 +923,10 @@ def command(home, name, rest, run, service):
         result = service.lesson(home, rest[0], rest[1], who)
     elif name == "restore" and len(rest) == 2:
         result = service.restore(home, rest[0], rest[1], who)
-    elif name == "stop" and not rest:
-        result = service.stop(home, who)
-    elif name == "resume" and not rest:
-        result = service.resume(home, who)
+    elif name == "stop" and len(rest) <= 1:
+        result = service.stop(home, who, *rest)
+    elif name == "resume" and len(rest) <= 1:
+        result = service.resume(home, who, *rest)
     else:
         print(__doc__)
         return 2
