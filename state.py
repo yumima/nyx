@@ -406,9 +406,9 @@ class State:
         """Note that something costly was started, whatever becomes of it."""
         self.db.execute("insert into started values (?, ?, ?)", (app, what, time.time()))
 
-    def asked_since(self, engine, since):
-        """How many times an engine that runs outside this computer was asked since a time, for any application."""
-        return self.db.execute("select count(*) from started where what = ? and at >= ?", (f"asked {engine}", since)).fetchone()[0]
+    def asked_since(self, engine, since, app=None):
+        """How many times an engine that runs outside this computer was asked since a time; with an application's name, by that application alone."""
+        return self.db.execute("select count(*) from started where what = ? and at >= ? and (? is null or app = ?)", (f"asked {engine}", since, app, app)).fetchone()[0]
 
     def used(self, engine, tokens_in, tokens_out):
         """Keep what a model's address counted for one answer."""
