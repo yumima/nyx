@@ -25,9 +25,9 @@ def failed(run):
         jobs, count = answer.get("jobs", []), answer.get("total_count")
     except Exception:
         return "its jobs could not be read"
-    unread = count - len(jobs) if type(count) is int and count > len(jobs) else 0   # a run with more jobs than one answer holds: the rest are not known
     if not isinstance(jobs, list) or not all(isinstance(job, dict) for job in jobs):   # an answer of another shape says nothing of its jobs
         return "its jobs could not be read"
+    unread = count - len(jobs) if type(count) is int and count > len(jobs) else 0   # a run with more jobs than one answer holds: the rest are not known
     lines = []
     for job in jobs:
         if job.get("conclusion") not in FINE:

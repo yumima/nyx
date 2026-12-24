@@ -156,7 +156,7 @@ def spoken(setting, where=None):
             raise Failed("the asking is longer than a command takes; set a smaller room in its [engines] table")
         if folder is not None:
             try:
-                return program.say(task, folder)
+                return program.say(task, folder, setting.get("looks", ()))   # only there may it be let run what it wants: `looks`, the words that let it
             finally:
                 with contextlib.suppress(OSError):
                     pathlib.Path(str(folder) + ".log").unlink()
@@ -213,12 +213,12 @@ def coding(setting, longest=None):
         if len(task) > most:   # it reads the files itself: what is cut it can still find in its folder
             task = task[:most] + "\n(cut here: the rest was too long to pass on; read the files for it)"
         return say(task, folder)
-    def say(task, folder):
-        """Start the program with these words as its task, in this folder; what it wrote."""
+    def say(task, folder, more=()):
+        """Start the program with these words as its task, in this folder; what it wrote. `more` are words added to its command for this once."""
         log = str(folder) + ".log"
         if setting.get("sealed"):   # in a room a folder is where it really is: a link on the way to it is not there
             folder = pathlib.Path(folder).resolve()
-        words = [word.replace("{folder}", str(folder)).replace("{task}", task) for word in setting["command"]]
+        words = [word.replace("{folder}", str(folder)).replace("{task}", task) for word in (*setting["command"], *more)]
         with contextlib.ExitStack() as held:
             if setting.get("sealed"):
                 try:

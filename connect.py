@@ -42,7 +42,7 @@ KNOWN = {
                    "sealed": True, "network": "open", "writes": ["~/.grok"]},
     # The same programs asked as a model, with their own sign-in and no key: each answers a question in an empty folder, or for a job that reads the files in a copy of the main branch
     # and changes nothing. Called strong, so the jobs that plan, design or decide have an engine without a key.
-    "claude-code-strong": {"kind": "model", "runs": "outside", "monthly_cap": 200, "strong": True, "command": ["claude", "-p", "{task}", "--allowedTools", "Bash,Read,Glob,Grep"],   # in its room it may read and run, whatever the account's own settings say
+    "claude-code-strong": {"kind": "model", "runs": "outside", "monthly_cap": 200, "strong": True, "command": ["claude", "-p", "{task}"], "looks": ["--allowedTools", "Bash,Read,Glob,Grep"],   # the words that let it run things, added only where it is started in a copy of the main branch
                            "sealed": True, "network": "open", "reads": ["~/.local/share/claude"], "writes": ["~/.claude", "~/.claude.json"]},
     "grok-build-strong": {"kind": "model", "runs": "outside", "monthly_cap": 200, "strong": True, "command": ["grok", "-p", "{task}"],
                           "sealed": True, "network": "open", "writes": ["~/.grok"]},
@@ -51,7 +51,7 @@ KNOWN = {
 HOW = {"claude": "an API key from console.anthropic.com, Settings, API keys", "grok": "an API key from console.x.ai", "gemini": "an API key from aistudio.google.com/apikey",
        "openai": "an API key from platform.openai.com/api-keys", "claude-code": "install Claude Code and sign in once: run `claude`", "grok-build": "install Grok Build and sign in once: run `grok`"}
 HOW |= {"claude-code-strong": HOW["claude-code"], "grok-build-strong": HOW["grok-build"]}
-ORDER = ("kind", "runs", "monthly_cap", "at_once", "speaks", "url", "model", "key", "price", "strong", "command", "room", "sealed", "network", "ports", "reads", "writes", "keeps")
+ORDER = ("kind", "runs", "monthly_cap", "at_once", "speaks", "url", "model", "key", "price", "strong", "command", "looks", "room", "sealed", "network", "ports", "reads", "writes", "keeps")
 TRIAL = 300      # seconds a coding agent has for the trial task
 SHOWN = 30       # models listed to choose from, at most
 TASK = "Create a file named ok.txt in this folder that holds the one word ok. Change nothing else."

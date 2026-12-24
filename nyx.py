@@ -9,6 +9,7 @@
   nyx compare <checkout> <job> <file>   the job as it is against the job with the instructions in <file>, on its cases
   nyx compare <checkout> <job> --lesson <id>   the same, against the job told one lesson more
   nyx study <application> <job>         a local model proposes one lesson from what people called wrong; it and every lesson told are tested on the job's cases
+  nyx survey <application>  a model reads the main branch's files and one report is kept: what the application is, how it is built and tested, who uses it, what is automated, and what is not known; a checkout's path does for one whose .nyx is not usable yet
   nyx run --once            one cycle: every enabled job of every application, once
   nyx run --due <app>       one application's due jobs, once: what the loop starts for each application, each minute
   nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
@@ -403,7 +404,7 @@ def host_problems(host):
     # The owner's account. Their yes counts for an application only when its authority.people lists this account.
     found = [] if isinstance(host.get("owner"), str) and host["owner"] else ["owner must name the owner's account"]
     for name, engine in host.get("engines", {}).items():
-        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field not in ("ports", "price")} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"at_once": int, "monthly_cap": int, "url": str, "model": str, "speaks": str, "key": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str, "strong": bool})   # ports are numbers, and were looked at above
+        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field not in ("ports", "price")} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"at_once": int, "monthly_cap": int, "url": str, "model": str, "speaks": str, "key": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str, "strong": bool, "looks": list})   # ports are numbers, and were looked at above
         if isinstance(engine, dict) and "sealed" in engine and engine.get("kind") != "coding" and not engine.get("command"):
             found.append(f"engines.{name}: only a program is started in a room; a model is asked at its address")
         if isinstance(engine, dict) and engine.get("kind") == "model" and engine.get("command") and any(field in engine for field in ("url", "model", "key", "speaks", "price")):
@@ -622,6 +623,8 @@ def operate(home, name, rest):
             config, wrong = None, [f"{rest[0][:200]} is not a folder on this computer"]
         else:
             config, wrong = ops.add_repository(home, rest[0])
+            if ops.repository(rest[0])[0]:   # said in full: two words with a stroke between them are a repository at the code host, also when a folder was meant
+                print(f"  cloned from {ops.repository(rest[0])[0]} into {home.data / 'checkouts' / ops.repository(rest[0])[1]}" if config else f"  read as the repository {ops.repository(rest[0])[0]}; a folder of that name is not here")
         for line in wrong:
             print(f"  - {line}")
         if config is None:
@@ -747,6 +750,11 @@ def command(home, name, rest, run, service):
         return 3 if said and all(line.startswith("skipped") for line in said) else 0
     if name == "cases" and rest:
         return grade(home, rest)
+    if name == "survey" and len(rest) == 1:
+        import service
+        said = service.survey(home, rest[0])
+        print("\n".join(said))
+        return 3 if said[0].startswith("skipped") else 0
     if name == "run":   # ended from outside, Nyx still stops what it started: an engine or a test is not left running on its own
         import signal
         def ended(number, frame): raise SystemExit(128 + number)
