@@ -1,13 +1,13 @@
 name: site
 
-# https://yumima.github.io/nyx/ : the files of site/, the architecture figure, the landing page's links and the counts.
+# https://yumima.github.io/nyx/ : the files of site/, the architecture figure, the landing page's links, the newest version and the counts.
 on:
   push:
     branches: [main]
     paths: ["site/**", "docs/architecture.svg", ".github/workflows/site.yml"]
   workflow_dispatch:
   schedule:
-    - cron: "23 7 * * *"  # the counts in the page
+    - cron: "23 7 * * *"  # the counts and the version in the page; after a release: gh workflow run site.yml --ref main
 
 permissions:
   contents: read
@@ -51,8 +51,13 @@ jobs:
             unique=$(sed -n 's/.*data-unique="\([0-9]*\)".*/\1/p' <<< "${page}")
           fi
           [ -n "${clones}" ] && [ -n "${unique}" ] || { echo "::error::no clone count"; exit 1; }
+          # The version and its day: the highest version among the releases, which is the one the install command takes.
+          newest=$(gh api --paginate "repos/${{ github.repository }}/releases?per_page=100" | jq -rs 'add | map(select(.tag_name | test("^v[0-9]+(\\.[0-9]+)*$")))
+            | max_by(.tag_name[1:] | split(".") | map(tonumber)) | "\(.tag_name) \(.published_at[0:10])"')
+          version=${newest% *} released=${newest#* }
+          grep -Eq '^v[0-9.]+ [0-9]{4}-[0-9]{2}-[0-9]{2}$' <<< "${newest}" || { echo "::error::no release with a version and a day"; exit 1; }
           css=$(sha256sum site/style.css | cut -c1-12)
-          sed -i "s/@CSS@/$css/; s/@CLONES@/$clones/g; s/@UNIQUE@/$unique/g; s/@DOWNLOADS@/$n/g" site/index.html
+          sed -i "s/@CSS@/$css/; s/@CLONES@/$clones/g; s/@UNIQUE@/$unique/g; s/@DOWNLOADS@/$n/g; s/@VERSION@/$version/; s/@RELEASED@/$released/" site/index.html
           ! grep -n "@[A-Z]*@" site/index.html
           ! grep -n "@[A-Z]*@" site/index.html
           sh -n site/install.sh
