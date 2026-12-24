@@ -127,6 +127,10 @@ class Host(unittest.TestCase):
     def test_a_plain_host_is_fine(self):
         self.assertEqual(nyx.host_problems({"owner": "the-owner", "engines": {"hearth": {"kind": "model", "runs": "local"}, "cloud": {"kind": "coding", "runs": "outside", "monthly_cap": 20}}}), [])
         self.assertEqual(nyx.host_problems({"owner": "the-owner"}), [])
+    def test_an_applications_own_cap_is_a_whole_number(self):
+        self.assertEqual(nyx.host_problems({"owner": "o", "applications": {"example": {"monthly_cap": 3}}}), [])
+        for wrong in (-1, "3", True, 1.5):
+            self.assertIn("applications.example.monthly_cap", " ".join(nyx.host_problems({"owner": "o", "applications": {"example": {"monthly_cap": wrong}}})))
     def test_a_host_names_its_owner(self):
         for host in ({}, {"owner": ""}, {"owner": ["the-owner"]}):
             self.assertIn("owner must name the owner's account", nyx.host_problems(host))
