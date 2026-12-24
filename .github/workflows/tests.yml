@@ -26,4 +26,5 @@ jobs:
           python-version: "3.12"
       - run: uname -sm && python3 -V && git --version
       - run: git config --global user.name tests && git config --global user.email tests@example.com
-      - run: python3 -m unittest discover tests 2>&1 | tail -n 400
+      - run: python3 -m unittest discover tests 2>&1 | tail -n 400   # with bash named, a failing suite fails the step though its output is cut
+        shell: bash

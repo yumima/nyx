@@ -1,17 +1,18 @@
 #!/bin/sh
-# Nyx: install or update, for this account, on Linux.
+# Nyx: install or update, for this account, on Linux or macOS.
 # One folder, ~/.local/share/nyx (or $NYX_HOME), and one command, ~/.local/bin/nyx. No administrator rights.
 set -eu
 
 say() { printf '%s\n' "$*"; }
 fail() { printf 'nyx: %s\n' "$*" >&2; exit 1; }
 
-[ "$(uname -s)" = Linux ] || fail "Nyx runs on Linux only, for now"
+system="$(uname -s)"
+[ "$system" = Linux ] || [ "$system" = Darwin ] || fail "Nyx runs on Linux and macOS; this is $system"
 
 # What is missing is named with the command that installs it, and installed on a yes.
 # Nothing is installed unasked: without a terminal to ask on, the command is only shown.
 manager=""
-for m in apt-get dnf pacman zypper apk; do
+for m in apt-get dnf pacman zypper apk brew; do
     if command -v "$m" > /dev/null; then manager="$m"; break; fi
 done
 # The command that installs the packages named, for this distribution; nothing where it is not known.
@@ -22,6 +23,7 @@ installs() {
         pacman) cmd="pacman -S --needed --noconfirm $*" ;;
         zypper) cmd="zypper install -y $*" ;;
         apk) cmd="apk add $*" ;;
+        brew) printf 'brew install %s' "$*"; return 0 ;;   # Homebrew installs for this account, and refuses an administrator
         *) return 1 ;;
     esac
     if [ "$(id -u)" -ne 0 ]; then
@@ -51,11 +53,11 @@ python() {
 missing="" packages=""
 command -v git > /dev/null || { missing="git"; packages="git"; }
 py="$(python)" || {
-    if command -v python3 > /dev/null; then
+    if command -v python3 > /dev/null && [ "$manager" != brew ]; then   # Homebrew installs a newer one beside the system's
         fail "Python 3.11 or later is needed; this is $(python3 -V 2>&1). Install a newer one beside it (python3.11 or later, where the distribution has it), then run this again"
     fi
     missing="${missing:+$missing and }Python 3.11 or later"
-    [ "$manager" = pacman ] && packages="${packages:+$packages }python" || packages="${packages:+$packages }python3"
+    case "$manager" in pacman | brew) packages="${packages:+$packages }python" ;; *) packages="${packages:+$packages }python3" ;; esac
 }
 if [ -n "$missing" ]; then
     cmd="$(installs $packages)" || fail "$missing is needed, and is not installed: install it, then run this again"
@@ -91,7 +93,7 @@ say ""
 say "Next:  nyx demo             a cycle, a yes and the record, on a made-up application"
 say "       nyx init <account>   this computer's settings, then name a model in ~/.config/nyx/host.toml"
 say "       nyx help             every command"
-if ! command -v bwrap > /dev/null; then
+if [ "$system" = Linux ] && ! command -v bwrap > /dev/null; then   # macOS seals with a tool of its own
     say ""
     say "Without bubblewrap (bwrap), connectors and sealed engines are skipped."
     if cmd="$(installs bubblewrap)"; then

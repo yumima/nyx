@@ -29,6 +29,24 @@ WantedBy=default.target
 """
 
 
+MAC = sys.platform == "darwin"
+AGENT = "io.github.yumima.nyx"   # the name macOS knows the loop by
+
+
+def service(home):
+    """The file that keeps the loop running on this system, its text, and the command that starts it from that file:
+    a unit of the account's systemd on Linux, an agent of the account's launchd on macOS."""
+    words = [sys.executable, str(pathlib.Path(nyx.__file__).resolve()), "run"]
+    if not MAC:
+        path = home.config / "nyx.service"
+        return path, UNIT.format(python=words[0], nyx=words[1]), f"systemctl --user enable --now {path}"
+    import plistlib
+    path = home.config / f"{AGENT}.plist"   # started by launchd, a program has little on its PATH: it is given the one this was written with
+    text = plistlib.dumps({"Label": AGENT, "ProgramArguments": words, "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 60, "ProcessType": "Background",
+                           "EnvironmentVariables": {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}}).decode("utf-8")
+    return path, text, f"launchctl bootstrap gui/$(id -u) {path}"
+
+
 def init(home, owner):
     """Write this computer's settings. Never changes ones that are already there."""
     home.config.mkdir(parents=True, exist_ok=True)
@@ -54,7 +72,7 @@ def init(home, owner):
                         '\n# A job that changes files is given a coding agent when one is listed, and otherwise the first model, by Nyx\'s own hand.\n'
                         '# [engines.agent]\n# kind = "coding"\n# runs = "local"\n# command = ["the-agent", "{folder}", "-p", "{task}"]\n# sealed = true\n', encoding="utf-8")
         wrote.append(host)
-    for path, text in ((home.config / "apps", ""), (home.config / "nyx.service", UNIT.format(python=sys.executable, nyx=pathlib.Path(nyx.__file__).resolve()))):
+    for path, text in ((home.config / "apps", ""), service(home)[:2]):
         if not path.exists():
             path.write_text(text, encoding="utf-8")
             wrote.append(path)

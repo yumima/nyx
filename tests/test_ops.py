@@ -509,8 +509,21 @@ class Upkeep(Fixture):
         self.assertEqual(ops.init(home, "")[1], ["name the owner's account: nyx init <account>"]); self.assertFalse((home.config / "host.toml").exists())
         wrote, wrong = ops.init(home, "the-owner")
         self.assertEqual((len(wrote), wrong), (3, [])); self.assertEqual(home.host(), {"owner": "the-owner"}); self.assertEqual(home.config.stat().st_mode & 0o077, 0)
-        self.assertIn(" run\n", (home.config / "nyx.service").read_text())
+        self.assertIn("run", ops.service(home)[0].read_text())
         self.assertEqual(ops.init(home, "someone-else"), ([], [])); self.assertEqual(home.host()["owner"], "the-owner")
+    def test_what_keeps_the_loop_running_is_this_systems_own(self):
+        import plistlib, unittest.mock
+        home = run.Home(self.root / "new/config", self.root / "new/data")
+        with unittest.mock.patch.object(ops, "MAC", False):
+            path, text, start = ops.service(home)
+            self.assertEqual(path.name, "nyx.service"); self.assertIn(" run\n", text); self.assertIn("systemctl --user", start)
+        with unittest.mock.patch.object(ops, "MAC", True), unittest.mock.patch.dict(os.environ, {"PATH": "/opt/tools/bin:/usr/bin"}):
+            path, text, start = ops.service(home); agent = plistlib.loads(text.encode())
+            self.assertEqual(path.name, "io.github.yumima.nyx.plist"); self.assertIn(f"launchctl bootstrap gui/$(id -u) {path}", start)
+            self.assertEqual(agent["ProgramArguments"][0], sys.executable); self.assertEqual(agent["ProgramArguments"][2], "run")
+            self.assertEqual(agent["EnvironmentVariables"]["PATH"], "/opt/tools/bin:/usr/bin")      # what the owner's terminal finds, the loop finds
+            self.assertEqual(agent["KeepAlive"], {"SuccessfulExit": False})                         # started again when it fails, not when it was ended
+            self.assertEqual([p.name for p in ops.init(home, "the-owner")[0]], ["host.toml", "apps", "io.github.yumima.nyx.plist"])
     def test_add_lists_only_a_usable_application_and_only_once(self):
         home = run.Home(self.root / "new/config", self.root / "new/data")
         self.assertIsNone(ops.add(home, self.root / "nothing")[0]); self.assertFalse((home.config / "apps").exists())

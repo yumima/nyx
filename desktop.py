@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Nyx as a program on a Linux desktop: the admin page in a window of its own, with the loop running behind it.
+"""Nyx as a program on a desktop, Linux or macOS: the admin page in a window of its own, with the loop running behind it.
 
 `nyx desktop` serves the page to this computer only, starts the loop as a program of its own, and opens the page's
 workbench in a window. Closing the window ends all three. The window is the system's own web view where Python can
-reach it (GTK with WebKit), else a browser of the Chrome family in its application mode, else the default browser.
-None of them is needed: without any, the address is printed and the page is served until Ctrl-C.
+reach it (GTK with WebKit, on Linux), else a browser of the Chrome family in its application mode, else the default
+browser. None of them is needed: without any, the address is printed and the page is served until Ctrl-C.
 
-`nyx desktop --install` lists Nyx among the desktop's applications, for this account only.
+`nyx desktop --install` lists Nyx among the desktop's applications, for this account only: an entry under
+~/.local/share on Linux, an application in ~/Applications on macOS.
 """
 import os
 import pathlib
@@ -17,6 +18,19 @@ import threading
 import webbrowser
 
 BROWSERS = ("google-chrome", "chromium", "chromium-browser", "microsoft-edge", "brave-browser")   # each opens one address as a window with --app
+MAC_BROWSERS = ("Google Chrome", "Chromium", "Microsoft Edge", "Brave Browser")                   # the same on macOS, each an application under its own name
+MAC = sys.platform == "darwin"
+PLIST = """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleName</key><string>Nyx</string>
+<key>CFBundleIdentifier</key><string>io.github.yumima.nyx</string>
+<key>CFBundleExecutable</key><string>nyx</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>CFBundleShortVersionString</key><string>1</string>
+</dict></plist>
+"""
 ICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#12131a"/>'
         '<path d="M84 26a40 40 0 1 0 18 62 32 32 0 0 1-18-62z" fill="#f5f5f7"/><circle cx="92" cy="40" r="5" fill="#0a84ff"/></svg>\n')
 ENTRY = """[Desktop Entry]
@@ -55,10 +69,19 @@ def web_view(url):
     return True
 
 
+def found_browsers(applications=("/Applications", "~/Applications")):
+    """Each browser here that has an application mode: by its command, and on macOS by its application."""
+    for name in BROWSERS:
+        yield shutil.which(name)
+    for name in MAC_BROWSERS if MAC else ():
+        for folder in applications:
+            path = pathlib.Path(folder).expanduser() / f"{name}.app/Contents/MacOS/{name}"
+            yield str(path) if path.is_file() else None
+
+
 def browser_window(url, folder):
     """Show the address as a window of a browser that has an application mode, with a profile of its own, until that window is closed."""
-    for name in BROWSERS:
-        path = shutil.which(name)
+    for path in found_browsers():
         if path:
             subprocess.run([path, f"--app={url}", "--class=nyx", f"--user-data-dir={folder}", "--no-first-run", "--no-default-browser-check"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return True
@@ -143,8 +166,11 @@ def run(home, port=8717, loop=True, show=show):
     return 0
 
 
-def install(share=None):
-    """List Nyx among this account's desktop applications: an entry and an icon under ~/.local/share. Returns the entry's path."""
+def install(share=None, mac=None):
+    """List Nyx among this account's desktop applications: on Linux an entry and an icon under ~/.local/share, on macOS
+    an application in ~/Applications that starts this Nyx. Returns the path of what was made."""
+    if MAC if mac is None else mac:
+        return install_mac(share)
     share = pathlib.Path(share) if share else pathlib.Path.home() / ".local/share"
     icon, entry = share / "icons/hicolor/scalable/apps/nyx.svg", share / "applications/nyx.desktop"
     for path in (icon, entry):
@@ -152,3 +178,15 @@ def install(share=None):
     icon.write_text(ICON)
     entry.write_text(ENTRY.format(python=sys.executable, script=pathlib.Path(__file__).with_name("nyx.py"), icon=icon))
     return entry
+
+
+def install_mac(applications=None):
+    """Nyx.app: the least that macOS takes for an application, and all it does is start `nyx desktop` with this Python."""
+    import shlex
+    app = (pathlib.Path(applications) if applications else pathlib.Path.home() / "Applications") / "Nyx.app"
+    (app / "Contents/MacOS").mkdir(parents=True, exist_ok=True)
+    (app / "Contents/Info.plist").write_text(PLIST)
+    start = app / "Contents/MacOS/nyx"   # started from the desktop, a program has little on its PATH: what Homebrew installs is named
+    start.write_text(f"#!/bin/sh\nPATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\"\nexport PATH\nexec {shlex.quote(sys.executable)} {shlex.quote(str(pathlib.Path(__file__).with_name('nyx.py')))} desktop\n")
+    start.chmod(0o755)
+    return app

@@ -38,9 +38,21 @@ class Desktop(Fixture):
             time.sleep(0.1)
         else:
             os.kill(child, signal.SIGKILL); self.fail("the loop outlived the program that started it")
+    def test_on_macos_the_application_starts_this_nyx_and_its_browsers_are_found_by_their_applications(self):
+        import os, unittest.mock
+        with tempfile.TemporaryDirectory() as folder:
+            app = desktop.install(folder, mac=True); start = app / "Contents/MacOS/nyx"
+            self.assertEqual(app.name, "Nyx.app"); self.assertTrue(os.access(start, os.X_OK)); self.assertIn("<string>nyx</string>", (app / "Contents/Info.plist").read_text())
+            self.assertTrue(start.read_text().rstrip().endswith(f"exec {sys.executable} {pathlib.Path(desktop.__file__).with_name('nyx.py')} desktop"))
+            self.assertEqual(desktop.install(folder, mac=True), app)                                      # asked again, the same one
+            browser = pathlib.Path(folder) / "Chromium.app/Contents/MacOS/Chromium"; browser.parent.mkdir(parents=True); browser.write_text("")
+            with unittest.mock.patch.object(desktop, "MAC", True), unittest.mock.patch.object(desktop.shutil, "which", lambda name: None):
+                self.assertEqual([path for path in desktop.found_browsers((folder,)) if path], [str(browser)])
+            with unittest.mock.patch.object(desktop, "MAC", False), unittest.mock.patch.object(desktop.shutil, "which", lambda name: None):
+                self.assertEqual([path for path in desktop.found_browsers((folder,)) if path], [])
     def test_the_entry_starts_this_nyx_and_nothing_else(self):
         with tempfile.TemporaryDirectory() as share:
-            entry = desktop.install(share).read_text()
+            entry = desktop.install(share, mac=False).read_text()
             self.assertIn(f"Exec={sys.executable} {pathlib.Path(desktop.__file__).with_name('nyx.py')} desktop\n", entry); self.assertIn("Terminal=false", entry)
             self.assertTrue((pathlib.Path(share) / "icons/hicolor/scalable/apps/nyx.svg").read_text().startswith("<svg"))
 

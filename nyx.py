@@ -50,7 +50,7 @@
   nyx                       with nothing after it, in a terminal: the session
   nyx ui [port]             the admin page, served to this computer only
   nyx api [port]            the queries as JSON over HTTP, read-only, to this computer only and to whoever names its token
-  nyx desktop               the page in a window of its own with the loop behind it, on a Linux desktop; --install lists it among your applications
+  nyx desktop               the page in a window of its own with the loop behind it; --install lists it among your applications
 
 Once, from Nyx's folder: python3 nyx.py install. It makes nyx a command of this account.
 """
@@ -617,7 +617,7 @@ def operate(home, name, rest):
             print(f"nyx: {line}")
         if not wrong:
             print(f"Next: nyx connect, which lists the engines to connect, then nyx add <folder | owner/name>.\n"
-                  f"To keep Nyx running: systemctl --user enable --now {home.config / 'nyx.service'}")
+                  f"To keep Nyx running: {ops.service(home)[2]}")
         return 1 if wrong else 0
     if name == "add" and len(rest) == 1:
         there = pathlib.Path(rest[0]).expanduser()
