@@ -64,7 +64,7 @@ class Connect(Fixture):
         with unittest.mock.patch.object(connect.shutil, "which", lambda name: "/usr/bin/" + name):
             (first, given), _ = self.engine("claude-code-strong", secret=None, ask=None)
         table = self.home.host()["engines"]["claude-code-strong"]
-        self.assertEqual((table["kind"], table["strong"], table["command"], table["sealed"]), ("model", True, ["claude", "-p", "{task}", "--allowedTools", "Bash,Read,Glob,Grep"], True)); self.assertEqual(self.kept, {})
+        self.assertEqual((table["kind"], table["strong"], table["command"], table["sealed"]), ("model", True, ["claude", "-p", "{task}"], True)); self.assertEqual(self.kept, {})
         self.assertNotIn("acceptEdits", " ".join(table["command"])); self.assertIn("it is given no job: another engine listed before it takes them", given)   # it answers and changes nothing; spelled-out work stays with the others
         with unittest.mock.patch.object(connect.shutil, "which", lambda name: None):
             self.assertIn("NOT CONNECTED: its program is not installed", "\n".join(connect.state_of(self.home)))

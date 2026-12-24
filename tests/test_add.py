@@ -60,6 +60,17 @@ class Add(Hosted):
         self.assertEqual((self.new.config / "apps").read_text(), f"{self.where.resolve()}\n")
         self.assertEqual(list(run.applications(self.new)), ["example"])
 
+    def test_a_cloned_checkout_follows_the_main_branch_at_each_fetch(self):
+        ops.add_repository(self.new, "owner/example")
+        (self.app / "later.txt").write_text("later\n"); self.push("later")
+        head = lambda folder: subprocess.run(["git", "-C", str(folder), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        run.applications(self.new, fetch=True); self.assertNotEqual(head(self.where), head(self.app))   # reading the applications moves nothing, fetched or not
+        run.cycle(self.new, {}); self.assertEqual(head(self.where), head(self.app)); self.assertTrue((self.where / "later.txt").is_file())   # a cycle, under the application's own lock: the tests run there are of the commit just fetched
+        (self.where / ".git/index.lock").write_text(""); (self.app / "last.txt").write_text("last\n"); self.push("last")
+        self.assertTrue(run.cycle(self.new, {})); self.assertEqual(list(run.applications(self.new)), ["example"]); self.assertIsNotNone(run.applications(self.new)["example"].config)   # a checkout that can't be moved stays, and its application is read as ever
+        (self.where / ".git/index.lock").unlink()
+        self.git("checkout", "--quiet", "-b", "the-owners-own"); (self.app / "more.txt").write_text("more\n"); self.commit("the owner's work"); mine = head(self.app)
+        run.cycle(self.home, {}); self.assertEqual(head(self.app), mine)                                 # a folder of the owner's is never moved
     def test_nothing_is_listed_and_the_clone_is_removed_when_its_nyx_is_not_usable(self):
         (self.app / ".nyx/app.toml").write_text("not = 'usable'\n")
         self.push("broken")
@@ -78,7 +89,7 @@ class Add(Hosted):
             out = io.StringIO()
             with contextlib.redirect_stdout(out): code = nyx.main(list(args))
             return code, out.getvalue()
-        self.assertEqual(command("add", "owner/example"), (0, "added example\n"))
+        self.assertEqual(command("add", "owner/example"), (0, f"  cloned from https://github.com/owner/example into {self.where}\nadded example\n"))
         self.assertEqual((self.new.config / "apps").read_text(), f"{self.where.resolve()}\n")
         code, said = command("add", "--upload-pack=x/y"); self.assertEqual(code, 1); self.assertIn("is not a repository", said); self.assertIn("nothing was added", said)
         self.assertEqual(command("add", str(self.app))[0], 0)   # a folder, as before
