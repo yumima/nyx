@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """One job, end to end: a cycle, the guard, the inbox, a person's yes, the effect, the ledger."""
-import contextlib, io, json, os, pathlib, subprocess, sys, tempfile, time, unittest, unittest.mock
+import contextlib, io, json, os, pathlib, shutil, subprocess, sys, tempfile, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import hashlib
 import connectors, keys, ledger, nyx, run, seal, service, state
@@ -360,6 +360,31 @@ class Path(unittest.TestCase):
         run.cycle(self.home, ENGINES)
         self.assertEqual(service.status(self.home)["applications"]["example"]["jobs"]["post"], "shadow")
 
+    def test_a_stop_of_one_application_halts_it_alone(self):
+        other = self.root / "second"; shutil.copytree(self.app, other)
+        (other / ".nyx/app.toml").write_text(APP.replace('name = "example"', 'name = "second"'))
+        for words in (["add", "-A"], ["commit", "-qm", "second"], ["update-ref", "refs/remotes/origin/main", "HEAD"]): subprocess.run(["git", "-C", str(other), "-c", "user.name=t", "-c", "user.email=t@example.com", *words], check=True, capture_output=True)
+        (self.home.config / "apps").write_text(f"{self.app}\n{other}\n")
+        def command(*args):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}): code = nyx.main(list(args))
+            return code, out.getvalue()
+        self.assertEqual(service.stop(self.home, "the-owner", "example")["result"], "stopped"); self.assertFalse(self.home.stop_file.exists())
+        self.assertEqual(run.cycle(self.home, ENGINES), [("example", "", "skipped: stopped"), ("second", "notes", "done"), ("second", "post", "waiting")])
+        self.assertIn("stopped/example exists", run.stopped(self.home, "example")); self.assertIsNone(run.stopped(self.home, "second")); self.assertIsNone(run.stopped(self.home))
+        now = service.status(self.home); self.assertIsNone(now["stop"]); self.assertEqual(list(now["alone"]), ["example"])
+        code, said = command("status"); self.assertEqual(code, 0); self.assertEqual(said.splitlines()[0], "stop        off")
+        (line,) = [line for line in said.splitlines() if line.startswith("example")]; self.assertIn("STOPPED", line); self.assertIn("nyx resume example", line)
+        for wrong in ("nobody", "../x", ".", ""):   # a name no application here has writes nothing
+            self.assertEqual(service.stop(self.home, "the-owner", wrong)["result"], "refused")
+        self.assertEqual(service.resume(self.home, "the-owner", "../STOP")["result"], "refused"); self.assertEqual(sorted(one.name for one in (self.home.config / "stopped").iterdir()), ["example"]); self.assertFalse((self.home.config / "x").exists())
+        self.assertIn("still halted alone: example", service.resume(self.home, "the-owner")["reason"])   # the stop of everything lifted, the application's own is not
+        self.assertEqual(run.cycle(self.home, ENGINES)[0], ("example", "", "skipped: stopped"))
+        self.home.stop_file.touch(); self.assertIn("everything is still halted", service.resume(self.home, "the-owner", "example")["reason"]); self.home.stop_file.unlink()
+        (self.app / "note.txt").write_text("more\n"); self.commit("more")
+        self.assertNotIn(("example", "", "skipped: stopped"), run.cycle(self.home, ENGINES)); self.assertNotIn("STOPPED", command("status")[1])
+        self.assertEqual(command("stop", "example")[0], 0); self.assertTrue(self.home.stop_of("example").exists()); self.assertEqual(command("stop", "nobody")[0], 4)
+        self.assertEqual(command("resume", "example")[0], 0); self.assertFalse(self.home.stop_of("example").exists()); self.assertEqual(command("stop", "a", "b")[0], 2)
     def test_the_plain_commands(self):
         def nyx_command(*args):
             out = io.StringIO()

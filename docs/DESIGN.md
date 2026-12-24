@@ -362,7 +362,7 @@ The guard knows no job, only these kinds. That is what lets a job be anything.
 5. **Safe to repeat:** every action has an id made from its inputs. Before it acts, Nyx looks for an earlier result carrying that id (a hidden `nyx:<id>` marker on everything it creates on GitHub). A crash halfway can't send a reply twice. After a crash the action is repeated only when the look outside is certain nothing happened. A look that can't tell, such as a search that lags, leaves the action unknown.
 6. **Undo:** each write connector says how its action is undone, and `nyx undo` does it.
 7. **Stop:**
-   - A file on the Nyx computer halts everything; `nyx stop` writes it.
+   - A file on the Nyx computer halts everything; `nyx stop` writes it. `nyx stop <application>` writes a file for that application alone, which the guard reads beside the first, and the others keep running; `nyx resume <application>` removes it, and `nyx resume` alone never does.
    - Where the application has a code host, an open issue labelled `nyx:stop` by the authority halts that application.
    - Every stage checks before it acts, and also stops when it can't check.
    - A stop is a flag in code, never an instruction in a model's context.

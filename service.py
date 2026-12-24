@@ -77,7 +77,7 @@ def status(home):
     st, apps = home.state(), run.applications(home)
     counts = {name: len(st.items(name)) for name in (run.WAITING, run.HELD, run.DRAFT, run.DONE, run.UNDONE, run.REFUSED, run.REJECTED, run.UNKNOWN)}
     st.db.close()
-    return {"stop": guard.stop_reason(None, home.stop_file), "ledger": ledger.verify(home.ledger), "owner": owner(home), "items": counts,
+    return {"stop": guard.stop_reason(None, home.stop_file), "alone": {name: run.stopped(home, name) for name in stopped_alone(home)}, "ledger": ledger.verify(home.ledger), "owner": owner(home), "items": counts,
             "applications": {name: {"usable": config is not None, "problems": wrong,
                                     "jobs": {job: values["mode"] for job, values in config["jobs"].items() if values["enabled"]} if config else {}}
                              for name, (config, wrong) in ((name, (one.config, one.problems)) for name, one in apps.items())}}
@@ -699,7 +699,7 @@ def studied(home, name, job, asked, unasked):
         return [f"skipped: {name} has no job {job!r}"]
     if "pull-request" in config["jobs"][job]["makes"]:
         return ["skipped: a job that makes pull requests is not studied: each try of one of its cases is a coding task, and a lesson is held against all of them nine times"]
-    stop = guard.stop_reason(name, home.stop_file, lambda app: [])
+    stop = run.stopped(home, name)
     if stop or not config["jobs"][job]["enabled"]:   # no engine is started while a stop is on, nor for a job that is switched off
         return [f"skipped: {stop or 'the job is not enabled'}"]
     host = home.host()
@@ -932,19 +932,47 @@ def report_lines(home, days=7):
     return lines + (["What became of each job's work, over all its time:", *judged] if judged else []) + (["The engines outside this computer:", *asked] if asked else [])
 
 
-def stop(home, who):
-    """Halt everything on this computer. Every job checks the file before it acts."""
+def named(app):
+    """Is this a name an application can have, and so one a file can be named by?"""
+    return isinstance(app, str) and bool(app) and "/" not in app and "\x00" not in app and not app.startswith(".")
+
+
+def stop(home, who, app=None):
+    """Halt everything on this computer, or with a name that application alone. Every job checks the files before it acts."""
+    if app is not None:
+        if not named(app) or app not in run.applications(home):
+            return answer("refused", f"no application here is named {str(app)[:80]!r}")
+        home.stop_of(app).parent.mkdir(parents=True, exist_ok=True)
+        home.stop_of(app).touch()
+        run.record(home, app=app, stage="stop", result="stopped", by=who or "")
+        return answer("stopped", f"{home.stop_of(app)} written: {app} alone is halted")
     home.config.mkdir(parents=True, exist_ok=True)
     home.stop_file.touch()
     run.record(home, stage="stop", result="stopped", by=who or "")
     return answer("stopped", f"{home.stop_file} written")
 
 
-def resume(home, who):
-    """Lift the stop. Accepted from the terminal only: no page and no job can call this."""
+def stopped_alone(home):
+    """The applications halted each by a stop of its own, by name."""
+    try:
+        return sorted(one.name for one in (home.config / "stopped").iterdir())
+    except OSError:
+        return []
+
+
+def resume(home, who, app=None):
+    """Lift the stop of everything, or with a name the stop of that application alone; a stop of one application is
+    lifted only by its name. Accepted from the terminal only: no page and no job can call this."""
+    if app is not None:
+        if not named(app):   # one no longer listed may still be let run again
+            return answer("refused", f"no application is named {str(app)[:80]!r}")
+        home.stop_of(app).unlink(missing_ok=True)
+        run.record(home, app=app, stage="stop", result="running", by=who or "")
+        return answer("running", f"{home.stop_of(app)} removed" + (f"; everything is still halted by {home.stop_file}" if home.stop_file.exists() else ""))
     home.stop_file.unlink(missing_ok=True)
     run.record(home, stage="stop", result="running", by=who or "")
-    return answer("running", f"{home.stop_file} removed; held items are tried again at the next cycle")
+    alone = stopped_alone(home)
+    return answer("running", f"{home.stop_file} removed; held items are tried again at the next cycle" + (f"; still halted alone: {', '.join(alone)}. nyx resume <application> lifts each" if alone else ""))
 
 
 SURVEY = "nyx-survey"   # the name a survey's report is kept under: Nyx's own work, and no job of any application
@@ -1014,7 +1042,7 @@ def survey(home, target, asked=None):
     name, application = surveyable(home, target)
     if name is None:
         return [f"skipped: {application}"]
-    stop = guard.stop_reason(name, home.stop_file, lambda app: [])
+    stop = run.stopped(home, name)
     if stop:   # no engine is started while a stop is on
         return [f"skipped: stopped: {stop}"]
     host = home.host()
@@ -1033,7 +1061,7 @@ def survey(home, target, asked=None):
         local = host["engines"][chosen]["runs"] == "local"
         try:
             with state.working(home.data, name), state.line(home.data) if local else contextlib.nullcontext():   # like a cycle, it has an engine work
-                stop = guard.stop_reason(name, home.stop_file, lambda app: [])
+                stop = run.stopped(home, name)
                 if stop:   # put on while this waited in the line
                     return [f"skipped: stopped: {stop}"]
                 try:

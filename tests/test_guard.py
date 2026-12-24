@@ -332,6 +332,14 @@ class Stop(unittest.TestCase):
         self.file.touch()
         self.assertIn("exists", guard.stop_reason(None, self.file))
         self.assertIn("exists", guard.stop_reason("app", self.file, lambda app: []))
+    def test_a_file_of_its_own_stops_one_application_and_no_other(self):
+        own = pathlib.Path(self.dir.name) / "stopped" / "app"; own.parent.mkdir(); own.touch()
+        self.assertIn("stopped/app exists", guard.stop_reason("app", self.file, lambda app: [], own))
+        self.assertIsNone(guard.stop_reason("other", self.file, lambda app: [], own.parent / "other")); self.assertIsNone(guard.stop_reason(None, self.file, None, own))
+        self.file.touch(); self.assertIn("STOP exists", guard.stop_reason("app", self.file, lambda app: [], own))   # the stop of everything is said first
+        self.file.unlink(); own.unlink(); own.parent.rmdir(); own.parent.write_text("")   # a file that can't be checked is a stop
+        self.assertIn("can't check", guard.stop_reason("app", self.file, lambda app: [], own))
+        self.assertIn("can't check", guard.stop_reason(None, own))   # and so is the stop of everything, where its folder can't be read
     def test_a_stop_issue_stops_that_app(self): self.assertIn("nyx:stop", guard.stop_reason("app", self.file, lambda app: [1]))
     def test_a_stop_that_cant_be_checked_is_a_stop(self):
         self.assertIn("can't check", guard.stop_reason("app", self.file))

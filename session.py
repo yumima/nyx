@@ -272,8 +272,9 @@ class Session:
         elif name in ("stop", "resume") and not rest:
             self.answer(getattr(service, name)(home, self.who))
         elif name == "status" and not rest:
-            for app, about in service.status(home)["applications"].items():
-                say(f"  {app:<16} " + (" · ".join(f"{job} {mode}" for job, mode in about["jobs"].items()) if about["usable"] else f"NOT USABLE: {about['problems'][0]}"))
+            now = service.status(home)
+            for app, about in now["applications"].items():
+                say(f"  {app:<16} " + ((f"STOPPED: {now['alone'][app]}. in a terminal: nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode}" for job, mode in about["jobs"].items())) if about["usable"] else f"NOT USABLE: {about['problems'][0]}"))
         elif name == "log" and not rest:
             for line in service.log(home, limit=15):
                 say("  " + "  ".join(str(line.get(key, ""))[:60] for key in ("app", "job", "stage", "kind", "result", "reason")))
