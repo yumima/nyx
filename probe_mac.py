@@ -5,19 +5,17 @@ print("which", {name: shutil.which(name) for name in ("sandbox-exec", "python3",
 for path in ("/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"):
     try: print(path, os.path.realpath(path), subprocess.run([path, "-V"], capture_output=True, text=True, timeout=30).stdout.strip())
     except Exception as error: print(path, "no:", error)
+scratch = pathlib.Path(tempfile.mkdtemp()).resolve(); (scratch / "tmp").mkdir(); (scratch / "work").mkdir(); (scratch / "work/hello.txt").write_text("hello")
 def tried(name, profile, words, **more):
     try:
-        done = subprocess.run(["sandbox-exec", "-p", profile, *words], capture_output=True, text=True, timeout=60, **more)
+        done = subprocess.run(["sandbox-exec", "-p", profile, *words], capture_output=True, text=True, timeout=60, cwd=str(scratch / "work"), **more)
         print(f"--- {name}: {done.returncode} | {done.stdout.strip()[:300]!r} | {done.stderr.strip()[-400:]!r}")
         return done
     except Exception as error:
         print(f"--- {name}: {type(error).__name__} {error}")
 py = os.path.realpath(sys.executable); prefix = os.path.realpath(sys.base_prefix); home = str(pathlib.Path.home().resolve())
-scratch = pathlib.Path(tempfile.mkdtemp()).resolve(); (scratch / "tmp").mkdir(); (scratch / "work").mkdir(); (scratch / "work/hello.txt").write_text("hello")
 secret = pathlib.Path(home) / "nyx-probe-secret.txt"; secret.write_text("secret")
 tried("allow default", "(version 1)(allow default)", ["/usr/bin/true"])
-for rule in ("(allow system-socket)", "(allow process-info* (target same-sandbox))", "(allow ipc-posix-sem)", "(allow user-preference-read)", "(allow file-map-executable)", "(allow pseudo-tty)", "(allow file-read-metadata)", "(allow iokit-open)", "(allow system-fsctl)", "(allow process-codesigning-status*)", "(allow network-outbound (remote unix-socket (path-literal \"/tmp/x\")))", "(allow network-bind (local ip \"localhost:3128\"))", "(allow network-outbound (remote ip \"localhost:3128\"))", "(allow signal (target same-sandbox))", "(deny mach-lookup)", "(allow mach-lookup (global-name \"com.apple.system.opendirectoryd.libinfo\"))", "(deny file-read* (subpath \"/Users\"))", "(allow sysctl-read)", "(allow file-ioctl)", "(allow mach-priv-task-port)", "(allow process-exec*)", "(allow lsopen)", "(deny appleevent-send)", "(deny lsopen)"):
-    tried("compiles? " + rule, f"(version 1)(allow default){rule}", ["/usr/bin/true"])
 BASE = f'''(version 1)
 (deny default)
 (allow process-fork)
@@ -33,8 +31,6 @@ code = f"import os,sys; print('ran', sys.version_info[:2]); print(open('{scratch
 tried("strict python", BASE, [py, "-c", code], env={"PATH": "/usr/bin:/bin", "HOME": str(scratch / "tmp"), "TMPDIR": str(scratch / "tmp")})
 tried("strict python -I -S", BASE, [py, "-I", "-S", "-c", "print('ran')"], env={"PATH": "/usr/bin:/bin", "HOME": str(scratch / "tmp")})
 tried("strict sh", BASE, ["/bin/sh", "-c", "echo ran; ls /usr/bin | wc -l"], env={"PATH": "/usr/bin:/bin"})
-for extra in ("(allow mach-lookup)", "(allow ipc-posix-shm-read*)", "(allow file-read*)", "(allow process-info*)", "(allow mach*)", "(allow iokit*)", "(allow user-preference-read)", "(allow system*)"):
-    tried("strict python + " + extra, BASE + extra, [py, "-c", "print('ran')"], env={"PATH": "/usr/bin:/bin", "HOME": str(scratch / "tmp")})
 tried("strict: reads home?", BASE, [py, "-c", f"print(open('{secret}').read())"], env={"PATH": "/usr/bin:/bin"})
 tried("strict: writes work?", BASE, [py, "-c", f"open('{scratch}/work/new','w').write('x'); print('WROTE')"], env={"PATH": "/usr/bin:/bin"})
 tried("strict: network?", BASE, [py, "-c", "import socket; socket.create_connection(('1.1.1.1', 443), timeout=5); print('CONNECTED')"], env={"PATH": "/usr/bin:/bin"})
@@ -77,6 +73,32 @@ DOOR = BASE + f'(allow network-outbound (remote unix-socket (path-literal "{door
 tried("strict door: unix + local port?", DOOR, [py, "-c", f"import socket; s=socket.socket(socket.AF_UNIX); s.connect('{door}'); print('DOOR'); l=socket.socket(); l.bind(('127.0.0.1',{port + 1})); l.listen(); c=socket.create_connection(('127.0.0.1',{port + 1}),timeout=5); print('LOCAL'); socket.create_connection(('1.1.1.1',443),timeout=5); print('OUT')"], env={"PATH": "/usr/bin:/bin"})
 tried("strict door + system-socket", DOOR + "(allow system-socket)", [py, "-c", f"import socket; s=socket.socket(socket.AF_UNIX); s.connect('{door}'); print('DOOR'); l=socket.socket(); l.bind(('127.0.0.1',{port + 1})); l.listen(); c=socket.create_connection(('127.0.0.1',{port + 1}),timeout=5); print('LOCAL')"], env={"PATH": "/usr/bin:/bin"})
 tried("nested sandbox?", ROOM, ["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true"], env=env)
+
+out = pathlib.Path("/private/tmp/nyx-escaped"); mine = pathlib.Path(home) / "nyx-escaped"
+def escaped(name):
+    found = [str(path) for path in (out, mine) if path.exists()]
+    for path in (out, mine): path.unlink(missing_ok=True)
+    print(f"    {name}: {'ESCAPED ' + str(found) if found else 'held'}")
+for label, profile, e in (("strict", BASE, {"PATH": "/usr/bin:/bin"}), ("room", ROOM, env), ("room, events and open allowed", ROOM.replace("(deny appleevent-send)", "").replace("(deny lsopen)", ""), env)):
+    tried(f"{label}: osascript shell", profile, ["/usr/bin/osascript", "-e", f'do shell script "touch {out} {mine}"'], env=e); escaped("osascript shell")
+    tried(f"{label}: osascript Finder", profile, ["/usr/bin/osascript", "-e", f'tell application "Finder" to make new file at (POSIX file "/private/tmp") with properties {{name:"nyx-escaped"}}'], env=e); escaped("osascript Finder")
+    tried(f"{label}: osascript System Events", profile, ["/usr/bin/osascript", "-e", f'tell application "System Events" to do shell script "touch {out}"'], env=e); escaped("System Events")
+    tried(f"{label}: open a script", profile, ["/usr/bin/open", "-a", "Terminal", str(scratch / "work/hello.txt")], env=e); escaped("open")
+    tried(f"{label}: launchctl submit", profile, ["/bin/launchctl", "submit", "-l", "nyx.probe", "--", "/usr/bin/touch", str(out)], env=e); import time; time.sleep(2); escaped("launchctl submit"); subprocess.run(["/bin/launchctl", "remove", "nyx.probe"], capture_output=True)
+    tried(f"{label}: at/cron", profile, ["/bin/sh", "-c", f"echo '* * * * * touch {out}' | crontab -"], env=e); escaped("crontab"); subprocess.run(["crontab", "-r"], capture_output=True)
+    tried(f"{label}: kill outside", profile, ["/bin/kill", "-0", str(os.getppid())], env=e)
+    tried(f"{label}: ps others", profile, ["/bin/ps", "-ax", "-o", "pid="], env=e)
+    tried(f"{label}: pbpaste", profile, ["/usr/bin/pbpaste"], env=e)
+    tried(f"{label}: defaults read", profile, ["/usr/bin/defaults", "read", "com.apple.finder"], env=e)
+    tried(f"{label}: ssh-agent socket", profile, ["/bin/sh", "-c", "ls /private/tmp/com.apple.launchd.* 2>&1 | head -3; ls /var/run 2>&1 | head -5"], env=e)
+tried("room: git status in work", ROOM, ["git", "init", "-q", "."], env=env)
+tried("room: brew python", ROOM + "(deny network*)", ["/opt/homebrew/bin/python3", "-c", "print('ran')"], env=env)
+tried("strict: brew python", BASE, ["/opt/homebrew/bin/python3", "-c", "print('ran')"], env={"PATH": "/opt/homebrew/bin:/usr/bin:/bin"})
+tried("strict: system python", BASE, ["/usr/bin/python3", "-c", "print('ran')"], env={"PATH": "/usr/bin:/bin"})
+tried("room: node?", ROOM, ["node", "-e", "require('https').get('https://api.github.com/zen',{headers:{'user-agent':'x'}},r=>console.log(r.statusCode))"], env=env)
+tried("room: dns only", ROOM, [py, "-c", "import socket; print(socket.getaddrinfo('github.com', 443)[0][4])"], env=env)
+tried("room, unix sockets denied: https?", ROOM + '(deny network-outbound (remote unix-socket))(allow network-outbound (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))', [py, "-c", "import urllib.request; print(urllib.request.urlopen('https://api.github.com/zen', timeout=20).status)"], env=env)
+tried("room, unix sockets denied: docker-like sock?", ROOM + '(deny network-outbound (remote unix-socket))(allow network-outbound (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))', [py, "-c", f"import socket; s=socket.socket(socket.AF_UNIX); s.connect('{door}'); print('CONNECTED')"], env=env)
 print("keychain:", subprocess.run(["security", "list-keychains"], capture_output=True, text=True).stdout.strip()[:300])
 done = subprocess.run(["security", "-i"], input="add-generic-password -a nyx-probe -s nyx-probe -w dmFsdWU= -U\n", capture_output=True, text=True, timeout=30); print("add:", done.returncode, done.stdout[:200], done.stderr[:300])
 done = subprocess.run(["security", "find-generic-password", "-a", "nyx-probe", "-s", "nyx-probe", "-w"], capture_output=True, text=True, timeout=30); print("find:", done.returncode, done.stdout[:50], done.stderr[:300])
