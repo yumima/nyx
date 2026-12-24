@@ -198,6 +198,21 @@ def clone(home, text):
     return where, []
 
 
+def add_repository(home, text):
+    """List one more application straight from its repository: cloned into Nyx's own folder, then added as a folder is.
+    Returns (its settings or None, problems). Nothing is listed, and the clone is removed, when its .nyx is not usable."""
+    where, wrong = clone(home, text)
+    if where is None:
+        return None, wrong
+    config, wrong = add(home, where)
+    if config is None:
+        apps = home.config / "apps"
+        listed = apps.read_text(encoding="utf-8").splitlines() if apps.is_file() else []
+        if str(where.resolve()) not in listed:
+            shutil.rmtree(where, ignore_errors=True)
+    return config, wrong
+
+
 def backup(home, copy):
     """Copy the record (state, ledger, this computer's settings) into one file. Keys are not copied: they are bound to this computer.
     Returns the ledger's head, to keep somewhere else: bringing the copy back checks against it."""

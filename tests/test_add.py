@@ -53,6 +53,25 @@ class Clone(Hosted):
             self.assertIsNone(ops.clone(self.new, 'file:///tmp/owner/example')[0])
 
 
+class Add(Hosted):
+    def test_an_application_is_added_from_its_repository_and_listed_once(self):
+        for _ in range(2):
+            self.assertEqual(ops.add_repository(self.new, "owner/example")[0]["name"], "example")
+        self.assertEqual((self.new.config / "apps").read_text(), f"{self.where.resolve()}\n")
+        self.assertEqual(list(run.applications(self.new)), ["example"])
+
+    def test_nothing_is_listed_and_the_clone_is_removed_when_its_nyx_is_not_usable(self):
+        (self.app / ".nyx/app.toml").write_text("not = 'usable'\n")
+        self.push("broken")
+        config, wrong = ops.add_repository(self.new, "owner/example")
+        self.assertIsNone(config)
+        self.assertTrue(wrong)
+        self.assertFalse(self.where.exists())
+        self.assertFalse((self.new.config / "apps").exists())
+        self.assertIsNone(ops.add_repository(self.new, "owner/missing")[0])
+        self.assertFalse((self.new.config / "apps").exists())
+
+
 class Address(unittest.TestCase):
     def test_only_owner_name_and_https_addresses_are_repositories(self):
         self.assertEqual(ops.repository("owner/example"), ("https://github.com/owner/example", "owner-example", ""))
