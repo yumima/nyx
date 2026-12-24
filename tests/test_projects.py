@@ -26,7 +26,7 @@ class Projects(Two):
         before = (self.home.data / "ledger.jsonl").read_bytes()
         (self.app / ".nyx/app.toml").write_text("not settings"); self.commit("broken")
         found = service.projects(self.home)
-        self.assertEqual([(one["name"], one["state"], one["usable"], one["ran"]) for one in found], [("another", "needs you", True, found[0]["ran"]), ("example", "not usable", False, None)]); self.assertTrue(found[1]["problem"])
+        self.assertEqual([(one["name"], one["state"], one["usable"], one["ran"]) for one in found], [("another", "needs you", True, found[0]["ran"]), ("example", "not usable", False, None)]); self.assertTrue(found[1]["problem"]); self.assertIsNone(found[1]["waiting"])   # its items carry the name its settings gave it, which can't be read now: not known, never 0
         self.assertEqual({one["state"] for one in found} - set(service.STATES), set())
         self.assertEqual((self.home.data / "ledger.jsonl").read_bytes(), before)   # a look leaves no line
 

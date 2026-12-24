@@ -32,6 +32,10 @@ class Shown(Two):
         self.assertIn("Nothing waits for you", self.ask("/?app=example")[1])
         status, body = self.ask("/?app=" + urllib.parse.quote("<b>nobody</b>"))
         self.assertEqual(status, 404); self.assertIn("another", body); self.assertIn("example", body); self.assertIn("&lt;b&gt;nobody", body); self.assertNotIn("<b>nobody", body)
+        self.assertIn('class="flows"', self.ask("/?item=&said=started")[1])   # what a button of the pipeline answered is said there, not on the list
+        (self.home.config / "apps").write_text(f"{self.app}\n")   # one taken off the list: what waits for it is still in sight, and its page still opens
+        body = self.ask("/")[1]; self.assertIn('href="/?app=another"', body); self.assertIn("no application is listed by this name now", body); self.assertEqual(self.ask("/?app=another")[0], 200)
+        (self.home.config / "apps").write_text(f"{self.app}\n{self.other}\n")
         service.stop(self.home, "the-owner", "example")
         body = self.ask("/")[1]; self.assertIn("<h3>halted</h3>", body); self.assertIn("halted: ", body)
         self.assertNotIn('action="/resume"', body); self.assertNotIn('name="app"', body)   # no button halts or resumes one application

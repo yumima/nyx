@@ -430,7 +430,7 @@ def listing(found):
     def card(one):
         where = "/?" + urllib.parse.urlencode({"app": one["name"]})
         return (f'<a class="agent" href="{e(where)}"><span class="state"><span class="dot {SPOTS[one["state"]]}"></span>{e(one["state"])}</span>{figure("window", "app")}<b>{e(one["name"])}</b>'
-                + (f'<p>{one["waiting"]} waiting for you</p>' if one["waiting"] else "")
+                + (f'<p>{one["waiting"]} waiting for you</p>' if one["waiting"] else "<p>what waits for you is not known</p>" if one["waiting"] is None else "")
                 + (f'<p>working on {e(one["doing"]["job"])} since {e(moment(one["doing"]["since"], short=True))}</p>' if one["doing"] else "")
                 + (f'<p class="stopped">halted: {e(one["stop"])}</p>' if one["stop"] else "") + (f'<p>{e(one["problem"])}</p>' if one["problem"] else "")
                 + f'<p><small>last ran</small> {e(moment(one["ran"]) or ("never" if one["usable"] else "not known"))}</p></a>')
@@ -452,7 +452,7 @@ def project(about, waits, drafts):
 def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask=""):
     now, inbox = service.status(home), service.inbox(home)
     view = view if view in ("work", "pipeline", "system", "agents", "changes") else ""
-    front = view == "" and not chosen and not box[1]   # nothing asked for but, at most, an application: the list of them, or that one's page
+    front = view == "" and not chosen and not box[1] and not said   # nothing asked for but, at most, an application: the list of them, or that one's page. What a button answered is said in the pipeline, where the buttons are
     view = view or ("" if front else "pipeline")
     moving = view == "work" and any(one["id"] == ask and one["state"] in ("waiting", "working") for one in service.asks(home))   # an asking still under way keeps its page current; where something is typed, nothing reloads
     tabs = "".join(f'<a class="tab{" on" if view == name else ""}" href="/{"?view=" + name if name else ""}">{label}</a>' for name, label in (("", "Applications"), ("work", "Work"), ("pipeline", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes")))
@@ -464,13 +464,13 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out=
            + ('<meta http-equiv="refresh" content="10">' if view in ("system", "agents") else '<meta http-equiv="refresh" content="5">' if moving else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them
            f'{FIGURES}<header><b>Nyx</b>{tabs}{standing}{ledger}<span class="count{" due" if waiting else ""}">{len(waiting)} for your yes</span><span class="count">{len(held)} held</span>{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>')
     if front:
-        found, note = service.projects(home), f"<div class=said>{e(said)}</div>" if said else ""
+        found = service.projects(home)
         if not box[0]:
-            return top + f'<div class="wide">{note}{listing(found)}</div></html>'
+            return top + f'<div class="wide">{listing(found)}</div></html>'
         about = next((one for one in found if one["name"] == box[0]), None)
         if about is None:
             raise service.Unlisted(f"no application is named {box[0][:80]!r} here; the applications are: {', '.join(one['name'] for one in found) or 'none'}")
-        return top + f'<div class="wide">{note}{project(about, service.inbox(home, box[0]), service.drafts(home, box[0]))}</div></html>'
+        return top + f'<div class="wide">{project(about, service.inbox(home, box[0]), service.drafts(home, box[0]))}</div></html>'
     if view == "work":
         return top + bench(home, token, ask, said) + "</html>"
     if view == "system":   # these two are asked for again and again, so nothing of the pipeline is read for them
