@@ -347,8 +347,10 @@ def costs(home):
     """What each engine outside this computer was asked this month, and what that cost where it can be told: for each,
     {"name", "asked", "cap", "metered", "tokens_in", "tokens_out", "cost", "why"}. `metered` is for how many of the
     askings its address said what it counted; `cost` is those at the owner's price, or None, with `why`, when no part
-    of it can be told. An asking that was not metered is never counted as costing nothing."""
+    of it can be told. An asking that was not metered is never counted as costing nothing. `applications` holds, for each
+    application with a cap of its own, {"name", "asked", "cap"}: its askings of this engine this month."""
     host, found = home.host() or {}, []
+    own = {app: grant["monthly_cap"] for app, grant in host.get("applications", {}).items() if "monthly_cap" in grant}
     st = home.state()
     try:
         for name, setting in host.get("engines", {}).items():
@@ -359,7 +361,8 @@ def costs(home):
             why = ("" if price and metered else "it is a program with its own sign-in, which tells Nyx no count" if setting.get("command") else
                    "its address gave no count" if price and asked else "its table names no price" if asked else "")
             found.append({"name": name, "asked": asked, "cap": setting.get("monthly_cap", 0), "metered": metered, "tokens_in": tokens_in, "tokens_out": tokens_out,
-                          "cost": (tokens_in * price[0] + tokens_out * price[1]) / 1e6 if price and metered else None, "why": why})
+                          "cost": (tokens_in * price[0] + tokens_out * price[1]) / 1e6 if price and metered else None, "why": why,
+                          "applications": [{"name": app, "asked": st.asked_since(name, run.month(), app), "cap": cap} for app, cap in own.items()]})
     finally:
         st.db.close()
     return found
@@ -375,6 +378,7 @@ def cost_lines(home):
             said += (f"; {counted}, {one['cost']:.2f} at its price" + ("" if one["metered"] >= one["asked"] else f"; what the other {one['asked'] - one['metered']} cost is not known") if one["cost"] is not None
                      else f"; what that cost is not known: {one['why']}" + (f" ({counted})" if one["metered"] else ""))
         lines.append(said)
+        lines += [f"  {mine['name']}: asked {one['name']} {mine['asked']} of {mine['cap']} times this month, its own cap" for mine in one["applications"]]
     return lines
 
 
