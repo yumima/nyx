@@ -143,10 +143,11 @@ def projects(home):
     return sorted(found, key=lambda one: STATES.index(one["state"]))
 
 
-def jobs(home, apps=None, lines=None):
+def jobs(home, apps=None, lines=None, app=None):
     """Every enabled job: its mode and schedule, when it last ran, and the last thing the ledger says about it.
-    `apps` and `lines` are the applications and the ledger when the caller has just read them."""
-    st, apps, last = home.state(), run.applications(home) if apps is None else apps, {}
+    `apps` and `lines` are the applications and the ledger when the caller has just read them. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
+    apps = chosen(home, app, apps)
+    st, last = home.state(), {}
     for line in log(home, limit=None) if lines is None else lines:
         if line.get("job") and line.get("stage") in ("sense", "decide"):
             last[(line.get("app"), line["job"])] = line
@@ -171,10 +172,11 @@ def standing(about, problem, running=False):
             else "skipped" if about["last"].startswith("skipped") else "failed")
 
 
-def graph(home, apps=None, listed=None):
+def graph(home, apps=None, listed=None, app=None):
     """Every application as a picture's worth of facts: what its jobs read, the jobs with their state and engine, what
-    they make and where that goes. One entry per application; an unusable one carries only its problem."""
-    st, apps, host, found = home.state(), run.applications(home) if apps is None else apps, home.host() or {}, []
+    they make and where that goes. One entry per application; an unusable one carries only its problem. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
+    apps = chosen(home, app, apps)
+    st, host, found = home.state(), home.host() or {}, []
     ready, listed = engines.available(host, home), {(one["app"], one["job"]): one for one in (jobs(home, apps) if listed is None else listed)}
     open_items, record = st.items(*OPEN), tally(st.items(), st.verdicts())
     for name, application in apps.items():
@@ -187,11 +189,11 @@ def graph(home, apps=None, listed=None):
             return 0 if job in seen else 1 + max([depth(read, (*seen, job)) for read in enabled[job]["reads"] if read in enabled and read not in config.get("sources", {})] or [0])
         nodes, edges, host_table = [], [], config.get("code_host")
         for job, values in enabled.items():
-            engine, chosen = run.choose(ready, job, config, host)
+            engine, picked = run.choose(ready, job, config, host)
             about = listed[(name, job)]
             nodes.append({"id": f"job/{job}", "kind": "job", "name": job, "column": depth(job), "mode": about["mode"], "schedule": about["schedule"], "ran": about["ran"],
-                          "ok": about["ok"], "last": about["last"], "engine": chosen if engine else "", "problem": "" if engine else chosen,
-                          "state": standing(about, "" if engine else chosen),
+                          "ok": about["ok"], "last": about["last"], "engine": picked if engine else "", "problem": "" if engine else picked,
+                          "state": standing(about, "" if engine else picked),
                           "open": sum(1 for item in open_items if item["app"] == name and item["job"] == job),
                           "right": record.get((name, job), {}).get("right", 0), "wrong": record.get((name, job), {}).get("wrong", 0)})
             for read in values["reads"]:
@@ -248,12 +250,50 @@ def detail(home, app, node):
     return found | {"app": app, "jobs": near, "items": newest(item for item in items if item["kind"] in kinds)}
 
 
-def recent(home, most=12):
-    """What was last made and is closed: the items and reports no one has to act on, the newest first."""
+def recent(home, most=12, app=None):
+    """What was last made and is closed: the items and reports no one has to act on, the newest first. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
+    if app is not None:
+        chosen(home, app)
     st = home.state()
-    found = sorted((item for item in st.items() if item["status"] not in (*OPEN, run.DRAFT)), key=lambda item: -item["changed"])[:most]
+    found = sorted((item for item in st.items(app=app) if item["status"] not in (*OPEN, run.DRAFT)), key=lambda item: -item["changed"])[:most]
     st.db.close()
     return [shown(item) for item in found]
+
+
+MADE = 20   # of each kind an application's page lists, the newest; the rest is counted
+ENDED = {run.DONE: "merged", run.REJECTED: "closed", run.WAITING: "open", run.HELD: "open"}   # how a pull request ended, from the state Nyx keeps of it
+
+
+def made(home, app):
+    """What one application's agents made, by kind, the newest first: [{"kind": heading, "shown": [...], "more": count of
+    the rest}], only for kinds that have something. Each shown is {"id", "job", "title", "at", "ref", "end"}; `end` is
+    merged, closed or open for a pull request and, where the record says neither, the state it keeps: unknown stays
+    unknown. A task is an item of a job that another enabled job of the application reads. What the guard refused, what
+    a mode only showed and an effect not carried out are left out. Everything is read from Nyx's own record: nothing is
+    asked of a code host or a network. A name nothing is known by raises Unlisted."""
+    config = next((one.config for one in chosen(home, app).values() if one.config), None)
+    enabled = {job: values for job, values in config["jobs"].items() if values["enabled"]} if config else {}
+    read = {name for values in enabled.values() for name in values["reads"] if name in enabled and name not in config.get("sources", {})}
+    st = home.state()
+    try:
+        items = st.items(app=app)
+    finally:
+        st.db.close()
+    groups = {}
+    for item in sorted(items, key=lambda item: (-item["made"], item["id"])):
+        kind, status = item["kind"], item["status"]
+        if status in (run.REFUSED, run.DRAFT):
+            continue
+        if kind in nyx.INSIDE or kind in nyx.PROPOSALS:
+            name = {"pull-request": "pull requests", "issue": "issues", "report": "reports", "draft": "drafts"}.get(kind, "tasks" if item["job"] in read else "items")
+        elif status == run.DONE:
+            name = f"{kind} sent"   # an effect that was carried out, under its own kind's name
+        else:
+            continue
+        groups.setdefault(name, []).append({"id": item["id"], "job": item["job"], "title": title(item), "at": item["made"], "ref": item["ref"] or "",
+                                            "end": ENDED.get(status, status) if kind == "pull-request" else ""})
+    first = ("pull requests", "issues", "tasks", "items", "reports", "drafts")
+    return [{"kind": name, "shown": groups[name][:MADE], "more": max(0, len(groups[name]) - MADE)} for name in (*first, *sorted(set(groups) - set(first))) if name in groups]
 
 
 def change(home, item):
@@ -286,10 +326,10 @@ def at_work(now, app, job):
     return next((one for one in now if (one["app"], one["job"]) == (app, job)), None)
 
 
-def agents(home, lines=None):
+def agents(home, lines=None, app=None):
     """Every enabled job as the agent it is: what it is for, who does its work, what it is doing now, how its last runs
-    went and what became of what it made. The applications and the ledger are read once, so all of it is of one moment."""
-    apps, lines = run.applications(home), log(home, limit=None) if lines is None else lines
+    went and what became of what it made. The applications and the ledger are read once, so all of it is of one moment. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
+    apps, lines = chosen(home, app), log(home, limit=None) if lines is None else lines
     listed, now, record, found = jobs(home, apps, lines), doing(home), records(home), []
     pictures = {one["app"]: {node["name"]: node for node in one.get("nodes", []) if node["kind"] == "job"} for one in graph(home, apps, listed)}
     st = home.state()
@@ -332,12 +372,12 @@ def output(home, app, name, most=40000):
     return None
 
 
-def commits(home, most=40):
+def commits(home, most=40, app=None):
     """The newest commits on each application's main branch, the newest first, and who made each: an agent (a commit Nyx
     made of what a coding engine changed), a merge, or whoever the commit names, with whoever it names as working with them.
-    Read with git, so it says what the commits say: an engine that commits by itself is listed under the name it used."""
+    Read with git, so it says what the commits say: an engine that commits by itself is listed under the name it used. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
     found = []
-    for name, application in run.applications(home).items():
+    for name, application in chosen(home, app).items():
         if application.ref is None:   # an application that can't be read has no changes to show
             continue
         try:
@@ -371,18 +411,19 @@ def commit(home, app, commit, most=80000):
     return {"app": app, "commit": commit, "text": text[:most], "cut": len(text) > most}
 
 
-def topology(home, port=None):
+def topology(home, port=None, app=None):
     """Everything involved, and where each thing is: this computer's Nyx, the applications it looks after, the engines
-    that do the work with their addresses, and the code hosts where proposals go."""
-    host, apps, st = home.host() or {}, run.applications(home), home.state()
+    that do the work with their addresses, and the code hosts where proposals go. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
+    apps = chosen(home, app)
+    host, st = home.host() or {}, home.state()
     ready, last = engines.available(host, home), max((st.last_ran(name, job)[0] or 0 for name, one in apps.items() if one.config for job in one.config["jobs"]), default=0)
     uses = {}
     for name, application in apps.items():
         for job, values in (application.config["jobs"] if application.config else {}).items():
             if values["enabled"]:
-                engine, chosen = run.choose(ready, job, application.config, host, st, name)   # with the record: an engine outside this computer is chosen only within its month's cap
+                engine, picked = run.choose(ready, job, application.config, host, st, name)   # with the record: an engine outside this computer is chosen only within its month's cap
                 if engine:
-                    uses.setdefault(chosen, []).append(f"{name} · {job}")
+                    uses.setdefault(picked, []).append(f"{name} · {job}")
     st.db.close()
     def where(setting):
         if setting["kind"] == "model":
@@ -392,8 +433,8 @@ def topology(home, port=None):
             except ValueError:
                 return "no address that can be read"
         return " ".join(setting.get("command", [])[:2]) or "no command"
-    return {"nyx": {"page": f"127.0.0.1:{port}" if port else "", "owner": owner(home), "stop": guard.stop_reason(None, home.stop_file), "alone": stopped_alone(home), "ledger": not ledger.verify(home.ledger),
-                    "last": last, "doing": doing(home), "data": str(home.data), "settings": str(home.config)},
+    return {"nyx": {"page": f"127.0.0.1:{port}" if port else "", "owner": owner(home), "stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home).items() if app in (None, name)}, "ledger": not ledger.verify(home.ledger),
+                    "last": last, "doing": [one for one in doing(home) if app in (None, one["app"])], "data": str(home.data), "settings": str(home.config)},
             "applications": [{"name": name, "usable": one.config is not None, "problem": (one.problems or [""])[0] if one.config is None else "", "where": str(one.path),
                               "repo": one.config["repo"] if one.config else "", "jobs": sum(1 for values in one.config["jobs"].values() if values["enabled"]) if one.config else 0,
                               "host": one.config["code_host"]["connector"] if one.config and "code_host" in one.config else "",
@@ -452,9 +493,9 @@ def engines_set(home):
 ASKED = 4000   # characters of one asking
 
 
-def askable(home, apps=None):
-    """The enabled jobs that take what the owner asks: [{"app", "job", "purpose", "makes"}]."""
-    apps = run.applications(home) if apps is None else apps
+def askable(home, apps=None, app=None):
+    """The enabled jobs that take what the owner asks: [{"app", "job", "purpose", "makes"}]. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
+    apps = chosen(home, app, apps)
     return [{"app": name, "job": job, "purpose": values["purpose"], "makes": values["makes"]} for name, one in apps.items()
             for job, values in (one.config["jobs"] if one.config else {}).items() if values["enabled"] and "owner" in values["reads"]]
 
@@ -478,13 +519,15 @@ def ask(home, app, job, text, who):
     return answer("asked", id)
 
 
-def asks(home, most=30):
+def asks(home, most=30, app=None):
     """What the owner asked and what became of each, the newest first: {"id", "app", "job", "text", "who", "at", "state", "items", "log"}.
-    State is waiting, working or done; items are what the job made of it, from Nyx's own record; log names what its coding engine said."""
+    State is waiting, working or done; items are what the job made of it, from Nyx's own record; log names what its coding engine said. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
+    if app is not None:
+        chosen(home, app)
     st, now, apps, found = home.state(), doing(home), run.applications(home), []
     try:
         everything = st.items()
-        for one in st.asks()[:most]:
+        for one in st.asks(app=app)[:most]:
             input = f"owner/{one['id']}"
             taken = not st.unseen(one["app"], one["job"], [input])
             short = hashlib.sha256(input.encode()).hexdigest()[:10]   # the name of its task's branch, folder and log

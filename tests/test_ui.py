@@ -70,7 +70,8 @@ class Page(Fixture):
         item = service.inbox(self.home)[0]; service.judge(self.home, item["id"], "wrong", "not what was asked", "the-owner")
         self.assertIn('<span class="tag wrong">wrong</span> not what was asked', self.ask("GET", "/?app=example&box=job%2Fpost")[1])   # which ones were wrong, and why
         self.assertIn("<dt>made by</dt><dd>post</dd>", self.ask("GET", "/?app=example&box=out%2Foutbox")[1])
-        for where in ("/?app=example&box=job%2Fnone", "/?app=nobody&box=job%2Fpost", "/?app=example&box=%3Cb%3E"):   # no such box: the page as it always is
+        self.assertEqual(self.ask("GET", "/?app=nobody&box=job%2Fpost")[0], 404)   # an application nothing is known by is refused, never shown as an empty one
+        for where in ("/?app=example&box=job%2Fnone", "/?app=example&box=%3Cb%3E"):   # no such box: the page as it always is
             status, body, _, _ = self.ask("GET", where); self.assertEqual(status, 200); self.assertNotIn("Its instructions", body); self.assertNotIn("<b>", body.split("<article>")[1][:0] or "")
     def test_the_system_and_the_agents_are_shown_as_they_are_now(self):
         self.waiting()

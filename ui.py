@@ -378,17 +378,19 @@ def boxed(box):
 SPOT = {"done": "fine", "working": "busy", "waiting": "skip"}   # an asking's state as a dot
 
 
-def bench(home, token, chosen="", said=""):
+def bench(home, token, chosen="", said="", app=""):
     """The workbench: on the left what the owner asked and the agents, in the middle one asking and what was made of it,
     on the right the change itself. With no asking chosen, the middle is where a new one is written."""
-    asked, agents, askable = service.asks(home), service.agents(home), service.askable(home)
+    asked, agents, askable = service.asks(home, app=app or None), service.agents(home, app=app or None), service.askable(home, app=app or None)
+    def to(**query):
+        return e("/?" + urllib.parse.urlencode(query | ({"app": app} if app else {})))
     ask = next((one for one in asked if one["id"] == chosen), None)
     def link(one):
-        return (f'<a class="{"on" if ask and one["id"] == ask["id"] else ""}" href="/?view=work&amp;ask={e(one["id"])}"><span class="dot {SPOT.get(one["state"], "wrong")}"></span>{e(one["text"].splitlines()[0][:60])}'
+        return (f'<a class="{"on" if ask and one["id"] == ask["id"] else ""}" href="{to(view="work", ask=one["id"])}"><span class="dot {SPOT.get(one["state"], "wrong")}"></span>{e(one["text"].splitlines()[0][:60])}'
                 f'<small>{e(one["state"])} · {e(one["job"])} · {e(one["app"])} · {e(moment(one["at"], True))}</small></a>')
     spot = {"idle": "fine", "not yet run": "", "skipped": "skip", "working": "busy"}
-    crew = "".join(f'<a href="/?view=agents"><span class="dot {spot.get(one["state"], "wrong")}"></span>{e(one["job"])}<small>{e(one["app"])} · {e(one["engine"] or "no engine")} · {e(one["state"])}</small></a>' for one in agents)
-    left = (f'<nav><a class="new" href="/?view=work">+ New task</a>{"<h3>Asked</h3>" + "".join(link(one) for one in asked) if asked else ""}'
+    crew = "".join(f'<a href="{to(view="agents")}"><span class="dot {spot.get(one["state"], "wrong")}"></span>{e(one["job"])}<small>{e(one["app"])} · {e(one["engine"] or "no engine")} · {e(one["state"])}</small></a>' for one in agents)
+    left = (f'<nav><a class="new" href="{to(view="work")}">+ New task</a>{"<h3>Asked</h3>" + "".join(link(one) for one in asked) if asked else ""}'
             f'<h3>Agents</h3>{crew or "<p class=meta>No application is set up yet.</p>"}</nav>')
     note = f"<div class=said>{e(said)}</div>" if said else ""
     if ask is None:
@@ -438,24 +440,37 @@ def listing(found):
     return groups or "<p class=meta>No application is set up yet.</p>"
 
 
-def project(about, waits, drafts):
-    """One application's page: how it stands, what waits for it and what it only showed."""
+def project(about, waits, drafts, made=()):
+    """One application's page: how it stands, what waits for it, what it only showed and what its agents made, by kind."""
+    def listed(group):
+        def row(one):
+            link = f'<a href="{e(one["ref"])}" rel="noreferrer noopener">{e(one["ref"])}</a>' if one["ref"].startswith("https://") else e(one["ref"])
+            return f'<tr><td>{e(moment(one["at"]))}</td><td>{e(one["job"])}</td><td><a href="/?item={e(one["id"])}">{e(one["title"][:110]) or e(group["kind"])}</a></td><td>{e(one["end"])}</td><td>{link}</td></tr>'
+        return f'<h3>{e(group["kind"])}</h3><table>{"".join(row(one) for one in group["shown"])}</table>' + (f'<p class="meta">and {group["more"]} more</p>' if group["more"] else "")
     def rows(items):
         return "<table>" + "".join(f'<tr><td>{e(one["status"])}</td><td>{e(one["job"])}</td><td>{e(one["kind"])}</td><td><a href="/?item={e(one["id"])}">{e(service.title(one)[:110]) or e(one["kind"])}</a></td></tr>' for one in items) + "</table>"
     facts = " · ".join(part for part in (e(about["state"]), f'working on {e(about["doing"]["job"])} since {e(moment(about["doing"]["since"], short=True))}' if about["doing"] else "",
                                          "last ran " + e(moment(about["ran"]) or ("never" if about["usable"] else "not known"))) if part)
     return (f'<h2><span class="dot {SPOTS[about["state"]]}"></span>{e(about["name"])}</h2><p class="meta">{facts}</p>'
             + (f'<p class="stopped">Halted: {e(about["stop"])}</p>' if about["stop"] else "") + (f'<p>{e(about["problem"])}</p>' if about["problem"] else "")
-            + f'<h3>Waits for you</h3>{rows(waits) if waits else "<p class=meta>Nothing waits for you.</p>"}' + (f'<h3>Drafts: nothing happens with these</h3>{rows(drafts)}' if drafts else ""))
+            + f'<h3>Waits for you</h3>{rows(waits) if waits else "<p class=meta>Nothing waits for you.</p>"}' + (f'<h3>Drafts: nothing happens with these</h3>{rows(drafts)}' if drafts else "")
+            + (f'<h2>What its agents made</h2>{"".join(listed(group) for group in made)}' if made else ""))
 
 
 def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask=""):
     now, inbox = service.status(home), service.inbox(home)
+    app = box[0] or None   # the one application the views are about, or all of them
     view = view if view in ("work", "pipeline", "system", "agents", "changes") else ""
     front = view == "" and not chosen and not box[1] and not said   # nothing asked for but, at most, an application: the list of them, or that one's page. What a button answered is said in the pipeline, where the buttons are
     view = view or ("" if front else "pipeline")
-    moving = view == "work" and any(one["id"] == ask and one["state"] in ("waiting", "working") for one in service.asks(home))   # an asking still under way keeps its page current; where something is typed, nothing reloads
-    tabs = "".join(f'<a class="tab{" on" if view == name else ""}" href="/{"?view=" + name if name else ""}">{label}</a>' for name, label in (("", "Applications"), ("work", "Work"), ("pipeline", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes")))
+    if app:
+        service.chosen(home, app)   # a name nothing is known by is refused here, before anything is read for it
+    moving = view == "work" and any(one["id"] == ask and one["state"] in ("waiting", "working") for one in service.asks(home, app=app))   # an asking still under way keeps its page current; where something is typed, nothing reloads
+    keep = {"app": app} if app else {}   # what a tab's link carries while one application is chosen
+    def tab(label, on, **query):
+        return f'<a class="tab{" on" if on else ""}" href="{e("/" + ("?" + urllib.parse.urlencode(query) if query else ""))}">{e(label)}</a>'
+    tabs = ((tab("All applications", False) + tab(app, front, **keep) if app else tab("Applications", front))
+            + "".join(tab(label, view == name, view=name, **keep) for name, label in (("work", "Work"), ("pipeline", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes"))))
     waiting, held = [one for one in inbox if one["status"] != "held" and one["listed"]], [one for one in inbox if one["status"] == "held" and one["listed"]]
     gone = [one for one in inbox if not one["listed"]]
     standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else (f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else "<span>running</span>")
@@ -468,19 +483,22 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out=
         if not box[0]:
             return top + f'<div class="wide">{listing(found)}</div></html>'
         about = next((one for one in found if one["name"] == box[0]), None)
-        if about is None:
-            raise service.Unlisted(f"no application is named {box[0][:80]!r} here; the applications are: {', '.join(one['name'] for one in found) or 'none'}")
-        return top + f'<div class="wide">{project(about, service.inbox(home, box[0]), service.drafts(home, box[0]))}</div></html>'
+        if about is None:   # known by what the record holds of it, and nothing of it waits
+            about = {"name": box[0], "usable": False, "problem": "no application is listed by this name now", "state": "idle", "waiting": 0, "doing": None, "ran": None, "stop": ""}
+        return top + f'<div class="wide">{project(about, service.inbox(home, box[0]), service.drafts(home, box[0]), service.made(home, box[0]))}</div></html>'
     if view == "work":
-        return top + bench(home, token, ask, said) + "</html>"
+        return top + bench(home, token, ask, said, box[0]) + "</html>"
     if view == "system":   # these two are asked for again and again, so nothing of the pipeline is read for them
-        return top + f'<div class="wide">{system(service.topology(home, port))}</div></html>'
+        return top + f'<div class="wide">{system(service.topology(home, port, app))}</div></html>'
     if view == "agents":
         lines = service.log(home, limit=None)
-        return top + f'<div class="wide">{crew(service.agents(home, lines), [line for line in lines if line.get("job")][-25:][::-1], service.output(home, box[0], out) if out else None)}</div></html>'
+        return top + f'<div class="wide">{crew(service.agents(home, lines, app), [line for line in lines if line.get("job") and app in (None, line.get("app"))][-25:][::-1], service.output(home, box[0], out) if out else None)}</div></html>'
     if view == "changes":
-        return top + f'<div class="wide">{commits(service.commits(home), service.commit(home, box[0], commit) if commit else None)}</div></html>'
-    drafts, pictures = service.drafts(home), service.graph(home)
+        return top + f'<div class="wide">{commits(service.commits(home, app=app), service.commit(home, box[0], commit) if commit else None)}</div></html>'
+    if app:   # from here on, what waits is the chosen application's; the header above counts this computer's
+        inbox = service.inbox(home, app)
+        waiting, held, gone = [one for one in inbox if one["status"] != "held" and one["listed"]], [one for one in inbox if one["status"] == "held" and one["listed"]], [one for one in inbox if not one["listed"]]
+    drafts, pictures = service.drafts(home, app), service.graph(home, app=app)
     drawable, off = [one for one in pictures if one.get("nodes")], [one for one in pictures if not one.get("nodes")]
     spot = {"idle": "fine", "not yet run": "", "skipped": "skip", "working": "busy"}   # folded, the picture is still one dot for each agent
     chips = "".join(f'<span class="chip"><span class="dot {spot.get(node["state"], "wrong")}"></span>{e(node["name"])}</span>' for one in drawable for node in one["nodes"] if node["kind"] == "job")
@@ -528,7 +546,7 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out=
             f'<details class="flows"{"" if chosen else " open"}><summary>Pipeline{chips}</summary>{"".join(drawn(one, token, lit) for one in drawable) or ("" if pictures else "<p class=meta>No application is set up yet.</p>")}'
             f'{"<div class=offs>Not running: " + "".join(drawn(one, token) for one in off) + "</div>" if off else ""}</details>'
             f'<main><nav>{group("Waits for your yes", waiting, "Nothing waits for your yes")}{group("Held", held)}{group("Drafts: nothing happens with these", drafts)}{group("Of applications no longer listed", gone)}'
-            f'{group("Lately", service.recent(home))}<h3>Engines</h3>{engines_shown or "<p class=meta>None is set up: nyx connect, in a terminal, lists the ones to connect.</p>"}{"<h3>Not connected</h3>" + unconnected if unconnected else ""}</nav>'
+            f'{group("Lately", service.recent(home, app=app))}<h3>Engines</h3>{engines_shown or "<p class=meta>None is set up: nyx connect, in a terminal, lists the ones to connect.</p>"}{"<h3>Not connected</h3>" + unconnected if unconnected else ""}</nav>'
             f'<article>{f"<div class=said>{e(said)}</div>" if said else ""}{body}</article></main></html>')
 
 
