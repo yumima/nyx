@@ -846,6 +846,8 @@ def command(home, name, rest, run, service):
     if name == "report" and len(rest) <= 2 and (len(rest) < 2 or rest[1].isdigit()):   # [application] [days]: one word of digits alone is the days
         days = rest[-1] if rest and rest[-1].isdigit() else "7"
         app = rest[0] if rest and (len(rest) == 2 or not rest[0].isdigit()) else None
+        if len(rest) == 1 and rest[0].isdigit() and rest[0] in run.applications(home):   # an application named in digits: its name, not a number of days
+            days, app = "7", rest[0]
         if int(days) > 0:
             print("\n".join(service.report_lines(home, int(days), app)))
             return 0

@@ -39,8 +39,14 @@ class One(Two):
         code, said = self.command("status", "another"); self.assertEqual(code, 0); self.assertIn("1 waiting", said); self.assertIn("another", said); self.assertNotIn("example", said)
         code, said = self.command("status", "nothing"); self.assertEqual(code, 4); self.assertIn("example", said); self.assertIn("another", said); self.assertNotIn("items", said)   # nothing is shown as empty
         self.assertIn("example", self.command("status")[1]); self.assertEqual(self.command("status", "another", "more")[0], 2)
-        service.stop(self.home, "the-owner", "example")   # a stop of another application is not this one's
-        self.assertEqual(service.status(self.home, "another")["alone"], {}); self.assertEqual(list(service.status(self.home, "example")["alone"]), ["example"])
+        (self.home.config / "apps").write_text(f"{self.app}\n")   # one taken off the list is still looked at, while the record holds something of it
+        gone = service.status(self.home, "another"); self.assertEqual((gone["items"]["waiting"], gone["applications"]), (1, {})); self.assertEqual(len(service.inbox(self.home, "another")), 1); self.assertEqual(self.command("log", "another")[0], 0)
+        (self.app / ".nyx/app.toml").write_text("not settings"); self.commit("broken")   # and so is one whose settings can't be read now, by the name its items carry
+        self.assertEqual(service.status(self.home, "example")["items"]["waiting"], 1)
+        with self.assertRaises(service.Unlisted): service.status(self.home, "nothing")
+        (self.home.config / "apps").write_text(f"{self.app}\n{self.other}\n")
+        service.stop(self.home, "the-owner", "another")   # a stop of another application is not this one's
+        self.assertEqual(service.status(self.home, "example")["alone"], {}); self.assertEqual(list(service.status(self.home, "another")["alone"]), ["another"])
     def test_the_inbox_of_one_application_holds_what_waits_for_it_alone(self):
         change = lambda text: text.replace('mode = "approve"', 'mode = "draft"')
         self.settings(change); path = self.app / ".nyx/app.toml"; path.write_text(change(path.read_text())); self.commit("settings")
@@ -61,6 +67,9 @@ class One(Two):
         for words in ("another, the last 7 days", "Waiting for you: 1.", "another · notes: 1 not judged"): self.assertIn(words, said)
         self.assertIn("the last 3 days", self.command("report", "another", "3")[1])
         said = self.command("report", "3")[1]; self.assertIn("Nyx, the last 3 days", said); self.assertIn("example", said)
+        self.settings(lambda text: text.replace('name = "another"', 'name = "2048"'))   # an application named in digits is its name, not a number of days
+        self.assertIn("2048, the last 7 days", self.command("report", "2048")[1]); self.assertIn("2048, the last 3 days", self.command("report", "2048", "3")[1])
+        self.settings(lambda text: text.replace('name = "2048"', 'name = "another"'))
         self.assertEqual([self.command("report", *words)[0] for words in (["nothing"], ["another", "0"], ["another", "x"], ["0"])], [4, 2, 2, 2])
         (self.home.config / "host.toml").write_text((self.home.config / "host.toml").read_text() + '[engines.far]\nkind = "model"\nruns = "outside"\nmonthly_cap = 9\n[applications.another]\nmonthly_cap = 5\n[applications.example]\nmonthly_cap = 4\n')
         said = self.command("report", "another")[1]; self.assertIn("another: asked far 0 of 5 times this month, its own cap", said); self.assertNotIn("example", said); self.assertNotIn("of 9 times", said)   # of an engine's lines, only its own count

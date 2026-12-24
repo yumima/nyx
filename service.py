@@ -78,14 +78,23 @@ class Unlisted(ValueError):
 
 
 def chosen(home, app=None, apps=None):
-    """The applications a query is about: all of them, or the one named. A name this computer doesn't list is refused
-    with the names it does list, never answered as an application with nothing in it."""
+    """The applications a query is about: all of them, or the one named, by the name its settings give it, which is the
+    name its items and its lines carry. One no longer listed, or whose settings can't be read now, is still looked at
+    where the record holds something of it. A name nothing is known by is refused with the names this computer lists,
+    never answered as an application with nothing in it."""
     apps = run.applications(home) if apps is None else apps
     if app is None:
         return apps
-    if app not in apps:
-        raise Unlisted(f"no application is named {str(app)[:80]!r} here; the applications are: {', '.join(apps) or 'none'}")
-    return {app: apps[app]}
+    mine = {key: one for key, one in apps.items() if app in (key, (one.config or {}).get("name"))}
+    if not mine:
+        st = home.state()
+        try:
+            held = isinstance(app, str) and bool(app) and (bool(st.items(app=app)) or run.stopped_alone(home, app) is not None)
+        finally:
+            st.db.close()
+        if not held:
+            raise Unlisted(f"no application is named {str(app)[:80]!r} here; the applications are: {', '.join(apps) or 'none'}")
+    return mine
 
 
 def status(home, app=None):
