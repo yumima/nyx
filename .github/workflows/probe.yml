@@ -6,7 +6,11 @@ permissions:
   contents: read
 jobs:
   probe:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
@@ -15,4 +19,4 @@ jobs:
           python-version: "3.12"
       - run: |
           git config --global user.name t; git config --global user.email t@localhost
-          python3 -m unittest tests.test_seal tests.test_network tests.test_path 2>&1 | tail -n 300
+          sw_vers; python3 -m unittest tests.test_seal tests.test_network tests.test_path tests.test_desktop tests.test_ops 2>&1 | tail -n 300
