@@ -67,6 +67,28 @@ class Survey(Fixture):
         model = self.model()
         self.assertTrue(service.survey(self.home, "example", {"plain": model})[0].startswith("skipped: stopped")); self.assertEqual(model.asked, [])
         st = self.home.state(); self.assertEqual([one for one in st.items() if one["job"] == service.SURVEY], []); st.db.close()
+    def test_an_application_is_found_by_its_path_only_at_the_top_of_its_repository_and_its_own_engines_hold(self):
+        link = self.root / "link"; link.symlink_to(self.app)
+        self.assertTrue(service.survey(self.home, str(link), {"plain": self.model()})[0].startswith("kept "))   # a listed one, named by another way to its folder
+        bare = self.bare(); (bare / "src").mkdir()
+        model = self.model()
+        self.assertEqual(service.survey(self.home, str(bare / "src"), {"plain": model}), [f"skipped: {bare / 'src'} is a folder inside a repository, not its top folder"]); self.assertEqual(model.asked, [])
+        (self.app / ".nyx/app.toml").write_text((self.app / ".nyx/app.toml").read_text() + '\n[engines]\nmodel = ["another"]\n'); self.commit("only another engine")
+        (line,) = service.survey(self.home, "example", {"plain": model})
+        self.assertIn("doesn't allow engine", line); self.assertEqual(model.asked, [])   # a model on this computer is held to the application's own choice too
+    def test_what_the_model_said_reaches_the_terminal_without_a_control_character(self):
+        nasty = scripted({"proposals": [{"kind": "report", "content": {**REPORT, "what": "a shop\x1b]0;other\x07\nand more", "not_known": ["who\x1b[2Juses it"]}}]})
+        said = service.survey(self.home, "example", {"plain": nasty})
+        self.assertTrue(said[0].startswith("kept "), said); self.assertNotIn("\x1b", "".join(said)); self.assertNotIn("\x07", "".join(said)); self.assertIn("  what: a shop]0;other and more", said)
+    def test_a_stop_put_on_while_it_waited_starts_no_engine(self):
+        model, real = self.model(), state.line
+        @contextlib.contextmanager
+        def line(folder):
+            self.home.stop_file.write_text("the owner said so\n")   # while it waited in the line
+            with real(folder): yield
+        with unittest.mock.patch.object(state, "line", line):
+            self.assertTrue(service.survey(self.home, "example", {"plain": model})[0].startswith("skipped: stopped"))
+        self.assertEqual(model.asked, [])
     def test_a_survey_waits_for_no_cycle_and_says_so(self):
         model = self.model()
         with state.working(self.home.data, "example"):
