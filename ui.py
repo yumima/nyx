@@ -11,6 +11,7 @@ import contextlib
 import html
 import http.server
 import json
+import re
 import secrets
 import threading
 import time
@@ -383,7 +384,7 @@ def bench(home, token, chosen="", said="", app=""):
     on the right the change itself. With no asking chosen, the middle is where a new one is written."""
     asked, agents, askable = service.asks(home, app=app or None), service.agents(home, app=app or None), service.askable(home, app=app or None)
     def to(**query):
-        return e("/?" + urllib.parse.urlencode(query | ({"app": app} if app else {})))
+        return e("/?" + urllib.parse.urlencode(query))
     ask = next((one for one in asked if one["id"] == chosen), None)
     def link(one):
         return (f'<a class="{"on" if ask and one["id"] == ask["id"] else ""}" href="{to(view="work", ask=one["id"])}"><span class="dot {SPOT.get(one["state"], "wrong")}"></span>{e(one["text"].splitlines()[0][:60])}'
@@ -430,7 +431,7 @@ SPOTS = {"needs you": "skip", "working": "busy", "halted": "wrong", "not usable"
 def listing(found):
     """Every application as a card, grouped by how it stands; a card leads to that application's page."""
     def card(one):
-        where = "/?" + urllib.parse.urlencode({"app": one["name"]})
+        where = "/?" + urllib.parse.urlencode({"only": one["name"]})
         return (f'<a class="agent" href="{e(where)}"><span class="state"><span class="dot {SPOTS[one["state"]]}"></span>{e(one["state"])}</span>{figure("window", "app")}<b>{e(one["name"])}</b>'
                 + (f'<p>{one["waiting"]} waiting for you</p>' if one["waiting"] else "<p>what waits for you is not known</p>" if one["waiting"] is None else "")
                 + (f'<p>working on {e(one["doing"]["job"])} since {e(moment(one["doing"]["since"], short=True))}</p>' if one["doing"] else "")
@@ -457,20 +458,30 @@ def project(about, waits, drafts, made=()):
             + (f'<h2>What its agents made</h2>{"".join(listed(group) for group in made)}' if made else ""))
 
 
-def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask=""):
+def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask="", only=""):
+    """The whole page. With `only`, an application's name, every view shows that application alone, and every link and
+    form of the page carries the name on, so it stays chosen until the owner goes back to all of them."""
+    whole = sheet(home, token, chosen, said, box, view, port, out, commit, ask, only)
+    if not only:
+        return whole
+    carried = e(urllib.parse.urlencode({"only": only}))
+    whole = re.sub(r'href="/\?(?!only=)', lambda found: f'href="/?{carried}&amp;', whole)
+    return whole.replace("</form>", f'<input type="hidden" name="only" value="{e(only)}"></form>')
+
+
+def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only):
     now, inbox = service.status(home), service.inbox(home)
-    app = box[0] or None   # the one application the views are about, or all of them
+    app = only or None   # the one application the views are about, or all of them
     view = view if view in ("work", "pipeline", "system", "agents", "changes") else ""
-    front = view == "" and not chosen and not box[1] and not said   # nothing asked for but, at most, an application: the list of them, or that one's page. What a button answered is said in the pipeline, where the buttons are
+    front = view == "" and not chosen and not any(box) and not said   # nothing asked for but, at most, an application: the list of them, or that one's page. What a button answered is said in the pipeline, where the buttons are
     view = view or ("" if front else "pipeline")
     if app:
         service.chosen(home, app)   # a name nothing is known by is refused here, before anything is read for it
     moving = view == "work" and any(one["id"] == ask and one["state"] in ("waiting", "working") for one in service.asks(home, app=app))   # an asking still under way keeps its page current; where something is typed, nothing reloads
-    keep = {"app": app} if app else {}   # what a tab's link carries while one application is chosen
     def tab(label, on, **query):
         return f'<a class="tab{" on" if on else ""}" href="{e("/" + ("?" + urllib.parse.urlencode(query) if query else ""))}">{e(label)}</a>'
-    tabs = ((tab("All applications", False) + tab(app, front, **keep) if app else tab("Applications", front))
-            + "".join(tab(label, view == name, view=name, **keep) for name, label in (("work", "Work"), ("pipeline", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes"))))
+    tabs = ((tab("All applications", False) + tab(app, front, only=app) if app else tab("Applications", front))   # the one link that leaves the chosen application; `page` adds its name to every other
+            + "".join(tab(label, view == name, view=name) for name, label in (("work", "Work"), ("pipeline", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes"))))
     waiting, held = [one for one in inbox if one["status"] != "held" and one["listed"]], [one for one in inbox if one["status"] == "held" and one["listed"]]
     gone = [one for one in inbox if not one["listed"]]
     standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else (f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else "<span>running</span>")
@@ -480,14 +491,15 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out=
            f'{FIGURES}<header><b>Nyx</b>{tabs}{standing}{ledger}<span class="count{" due" if waiting else ""}">{len(waiting)} for your yes</span><span class="count">{len(held)} held</span>{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>')
     if front:
         found = service.projects(home)
-        if not box[0]:
+        if not app:
             return top + f'<div class="wide">{listing(found)}</div></html>'
-        about = next((one for one in found if one["name"] == box[0]), None)
+        about = next((one for one in found if one["name"] == app), None)
         if about is None:   # known by what the record holds of it, and nothing of it waits
-            about = {"name": box[0], "usable": False, "problem": "no application is listed by this name now", "state": "idle", "waiting": 0, "doing": None, "ran": None, "stop": ""}
-        return top + f'<div class="wide">{project(about, service.inbox(home, box[0]), service.drafts(home, box[0]), service.made(home, box[0]))}</div></html>'
+            stop = service.guard.stop_reason(None, home.stop_file) or service.run.stopped_alone(home, app) or ""
+            about = {"name": app, "usable": False, "problem": "no application is listed by this name now", "state": "halted" if stop else "idle", "waiting": 0, "doing": None, "ran": None, "stop": stop}
+        return top + f'<div class="wide">{project(about, service.inbox(home, app), service.drafts(home, app), service.made(home, app))}</div></html>'
     if view == "work":
-        return top + bench(home, token, ask, said, box[0]) + "</html>"
+        return top + bench(home, token, ask, said, app or "") + "</html>"
     if view == "system":   # these two are asked for again and again, so nothing of the pipeline is read for them
         return top + f'<div class="wide">{system(service.topology(home, port, app))}</div></html>'
     if view == "agents":
@@ -562,8 +574,8 @@ def handler(home, token, port):
             for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"), ("X-Frame-Options", "DENY"),
                                 ("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'"), ("Referrer-Policy", "no-referrer")):
                 self.send_header(name, value)
-            if location:
-                self.send_header("Location", location)
+            if location:   # after a button, back to the application that was chosen, where one was
+                self.send_header("Location", location + ("&" + urllib.parse.urlencode({"only": self.only}) if getattr(self, "only", "") else ""))
             self.end_headers()
             self.wfile.write(data)
 
@@ -581,7 +593,7 @@ def handler(home, token, port):
                 return self.send(404, "not found")
             query = urllib.parse.parse_qs(url.query)
             try:
-                self.send(200, page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40]))
+                self.send(200, page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40], query.get("only", [""])[0][:200]))
             except service.Unlisted as error:
                 self.send(404, f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><p>{e(str(error))}</p></html>')
 
@@ -592,7 +604,7 @@ def handler(home, token, port):
                 form = {}
             if not self.local() or not secrets.compare_digest(form.get("token", ""), token):
                 return self.send(403, "refused")
-            who, id = service.owner(home), form.get("id", "")
+            who, id, self.only = service.owner(home), form.get("id", ""), form.get("only", "")[:200]
             try:
                 self.carry_out(who, id, form)
             except state.Busy:

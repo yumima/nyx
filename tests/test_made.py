@@ -21,14 +21,15 @@ class Made(Two):
         self.keep("pr-open", "post", "pull-request", {"title": "open one"}, run.HELD, "https://example.com/pull/91")
         self.keep("pr-unknown", "post", "pull-request", {"title": "unknown one"}, run.UNKNOWN)
         self.keep("pr-refused", "post", "pull-request", {"title": "refused one"}, run.REFUSED)
+        self.keep("pr-waits", "post", "pull-request", {"title": "waits for a yes"}, run.WAITING)   # not opened anywhere yet: never said as open
         self.keep("report1", "post", "report", {"summary": "a report"}, run.DONE); self.keep("item1", "post", "item", {"title": "an item"}, run.DONE)
         self.keep("sent1", "post", "outbox", {"text": "sent"}, run.DONE); self.keep("theirs", "post", "report", {"summary": "theirs"}, run.DONE, app="example")
         before = (self.home.data / "ledger.jsonl").read_bytes()
         with unittest.mock.patch.object(codehost, "ask", side_effect=AssertionError), unittest.mock.patch.object(codehost, "standing", side_effect=AssertionError):   # nothing is asked of a code host
             found = service.made(self.home, "another")
-        self.assertEqual([(one["kind"], len(one["shown"]), one["more"]) for one in found], [("pull requests", 20, 6), ("tasks", 1, 0), ("items", 1, 0), ("reports", 1, 0), ("outbox sent", 1, 0)])
+        self.assertEqual([(one["kind"], len(one["shown"]), one["more"]) for one in found], [("pull requests", 20, 7), ("tasks", 1, 0), ("items", 1, 0), ("reports", 1, 0), ("outbox sent", 1, 0)])
         pulls = found[0]["shown"]
-        self.assertEqual([one["id"] for one in pulls[:3]], ["pr-unknown", "pr-open", "pr-closed"]); self.assertEqual([one["end"] for one in pulls[:4]], ["unknown", "open", "closed", "merged"])   # unknown stays unknown
+        self.assertEqual([one["id"] for one in pulls[:4]], ["pr-waits", "pr-unknown", "pr-open", "pr-closed"]); self.assertEqual([one["end"] for one in pulls[:5]], ["waiting", "unknown", "open", "closed", "merged"]); pulls = pulls[1:]   # unknown stays unknown
         self.assertEqual(pulls[1], {"id": "pr-open", "job": "post", "title": "open one", "at": pulls[1]["at"], "ref": "https://example.com/pull/91", "end": "open"})
         self.assertEqual([one["at"] for one in pulls], sorted((one["at"] for one in pulls), reverse=True)); self.assertNotIn("pr-refused", [one["id"] for one in pulls])
         self.assertEqual(found[1]["shown"][0]["job"], "notes"); self.assertNotIn("theirs", [one["id"] for group in found for one in group["shown"]])
@@ -46,9 +47,9 @@ class Made(Two):
         for text in ("<b>change", "<script", "<i>", "<u>", "<h3>tasks</h3>", "change 0&lt;", "closed"): self.assertNotIn(text, body)   # the two oldest are counted, not listed
         self.assertLess(body.index("<h3>pull requests</h3>"), body.index("<h3>items</h3>")); self.assertLess(body.index("change 21"), body.index("change 20"))
         self.assertNotIn("What its agents made", ui.project(about, [], []))
-        page = ui.page(self.home, "token", box=("another", ""))
-        self.assertIn("<h3>pull requests</h3>", page); self.assertNotIn('action="/resume"', page); self.assertNotIn('name="app"', page)
-        theirs = ui.page(self.home, "token", box=("example", "")); self.assertNotIn("<h3>pull requests</h3>", theirs); self.assertIn("<h3>items</h3>", theirs)
+        page = ui.page(self.home, "token", only="another")
+        self.assertIn("<h3>pull requests</h3>", page); self.assertNotIn('action="/resume"', page); self.assertNotIn('name="app"', page); self.assertIn('<a href="/?only=another&amp;item=pr21">', page)   # an item opened from there stays with its application
+        theirs = ui.page(self.home, "token", only="example"); self.assertNotIn("<h3>pull requests</h3>", theirs); self.assertIn("<h3>items</h3>", theirs)
         self.assertEqual((self.home.data / "ledger.jsonl").read_bytes(), before)
 
 

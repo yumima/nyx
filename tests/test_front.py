@@ -22,19 +22,19 @@ class Shown(Two):
         before = (self.home.data / "ledger.jsonl").read_bytes()
         status, body = self.ask("/")
         self.assertEqual(status, 200); self.assertNotIn("<script", body)
-        for text in ('<a class="agent" href="/?app=another">', '<a class="agent" href="/?app=example">', "<h3>needs you</h3>", "<h3>idle</h3>", "1 waiting for you", '<a class="tab on" href="/">Applications</a>', '<a class="tab" href="/?view=pipeline">Pipeline</a>'): self.assertIn(text, body)
+        for text in ('<a class="agent" href="/?only=another">', '<a class="agent" href="/?only=example">', "<h3>needs you</h3>", "<h3>idle</h3>", "1 waiting for you", '<a class="tab on" href="/">Applications</a>', '<a class="tab" href="/?view=pipeline">Pipeline</a>'): self.assertIn(text, body)
         self.assertLess(body.index("<h3>needs you</h3>"), body.index("<h3>idle</h3>")); self.assertNotIn("<h3>halted</h3>", body); self.assertNotIn('class="flows"', body)
         self.assertIn('class="flows"', self.ask("/?view=pipeline")[1]); self.assertIn('<a class="tab on" href="/?view=pipeline">Pipeline</a>', self.ask("/?view=pipeline")[1])
         item = service.inbox(self.home, "another")[0]
         self.assertIn(item["fingerprint"], self.ask(f"/?item={item['id']}")[1])   # an item's link still opens it
-        status, body = self.ask("/?app=another")
-        self.assertEqual(status, 200); self.assertIn(f'<a href="/?item={item["id"]}">', body); self.assertIn("needs you", body); self.assertNotIn("example", body.split("</header>")[1])
-        self.assertIn("Nothing waits for you", self.ask("/?app=example")[1])
-        status, body = self.ask("/?app=" + urllib.parse.quote("<b>nobody</b>"))
+        status, body = self.ask("/?only=another")
+        self.assertEqual(status, 200); self.assertIn(f'<a href="/?only=another&amp;item={item["id"]}">', body); self.assertIn("needs you", body); self.assertNotIn("example", body.split("</header>")[1])
+        self.assertIn("Nothing waits for you", self.ask("/?only=example")[1])
+        status, body = self.ask("/?only=" + urllib.parse.quote("<b>nobody</b>"))
         self.assertEqual(status, 404); self.assertIn("another", body); self.assertIn("example", body); self.assertIn("&lt;b&gt;nobody", body); self.assertNotIn("<b>nobody", body)
         self.assertIn('class="flows"', self.ask("/?item=&said=started")[1])   # what a button of the pipeline answered is said there, not on the list
         (self.home.config / "apps").write_text(f"{self.app}\n")   # one taken off the list: what waits for it is still in sight, and its page still opens
-        body = self.ask("/")[1]; self.assertIn('href="/?app=another"', body); self.assertIn("no application is listed by this name now", body); self.assertEqual(self.ask("/?app=another")[0], 200)
+        body = self.ask("/")[1]; self.assertIn('href="/?only=another"', body); self.assertIn("no application is listed by this name now", body); self.assertEqual(self.ask("/?only=another")[0], 200)
         (self.home.config / "apps").write_text(f"{self.app}\n{self.other}\n")
         service.stop(self.home, "the-owner", "example")
         body = self.ask("/")[1]; self.assertIn("<h3>halted</h3>", body); self.assertIn("halted: ", body)

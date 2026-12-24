@@ -89,7 +89,7 @@ def chosen(home, app=None, apps=None):
     if not mine:
         st = home.state()
         try:
-            held = isinstance(app, str) and bool(app) and (bool(st.items(app=app)) or run.stopped_alone(home, app) is not None)
+            held = isinstance(app, str) and bool(app) and (bool(st.items(app=app)) or os.path.lexists(home.stop_of(app)))   # a stop file that is there, not one that can't be asked for
         finally:
             st.db.close()
         if not held:
@@ -137,7 +137,7 @@ def projects(home):
         gone = [item["app"] for item in st.items(*OPEN) if item["app"] not in names]
         for name in dict.fromkeys(gone):   # what waits is not lost from sight with its application
             found.append({"name": name, "usable": False, "problem": "no application is listed by this name now; what it made still waits", "state": "needs you",
-                          "waiting": gone.count(name), "doing": None, "ran": None, "stop": everything or ""})
+                          "waiting": gone.count(name), "doing": None, "ran": None, "stop": everything or alone.get(name) or ""})
     finally:
         st.db.close()
     return sorted(found, key=lambda one: STATES.index(one["state"]))
@@ -291,7 +291,7 @@ def made(home, app):
         else:
             continue
         groups.setdefault(name, []).append({"id": item["id"], "job": item["job"], "title": title(item), "at": item["made"], "ref": item["ref"] or "",
-                                            "end": ENDED.get(status, status) if kind == "pull-request" else ""})
+                                            "end": ("" if kind != "pull-request" else ENDED[status] if status in (run.DONE, run.REJECTED) or status in ENDED and item["ref"] else status)})   # open only where it was opened: one that waits for a yes is no pull request yet
     first = ("pull requests", "issues", "tasks", "items", "reports", "drafts")
     return [{"kind": name, "shown": groups[name][:MADE], "more": max(0, len(groups[name]) - MADE)} for name in (*first, *sorted(set(groups) - set(first))) if name in groups]
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Each view of the page, and each query behind it, for one application alone."""
-import http.client, pathlib, sys, threading, unittest, urllib.parse
+import http.client, pathlib, re, sys, threading, unittest, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import service, ui
 from test_one_application import Two
@@ -32,22 +32,36 @@ class Views(Two):
         self.assertEqual({(one["app"], one["job"]) for one in service.askable(self.home, app="another")}, {("another", "notes"), ("another", "post")}); self.assertEqual(service.askable(self.home, app="example"), [])
         self.assertEqual([one["name"] for one in service.topology(self.home, app="another")["applications"]], ["another"]); self.assertEqual(len(service.topology(self.home)["applications"]), 2)
         self.assertEqual((self.home.data / "ledger.jsonl").read_bytes(), before)   # a look leaves no line
-    def test_each_view_shows_the_chosen_application_alone_and_its_tabs_keep_it(self):
+    def test_each_view_shows_the_chosen_application_alone_and_every_link_and_form_keeps_it(self):
         before = (self.home.data / "ledger.jsonl").read_bytes()
         for view in VIEWS:
-            status, body = self.ask(f"/?view={view}&app=another"); rest = body.split("</header>")[1]
+            status, body = self.ask(f"/?view={view}&only=another"); rest = body.split("</header>")[1]
             self.assertEqual(status, 200, view); self.assertNotIn("example", rest, view); self.assertIn("another", rest, view); self.assertIn("example", self.ask(f"/?view={view}")[1].split("</header>")[1], view)
-            for name in VIEWS: self.assertIn(f'<a class="tab{" on" if name == view else ""}" href="/?view={name}&amp;app=another">', body)
-            self.assertIn('<a class="tab" href="/">All applications</a>', body); self.assertEqual(body.count('href="/"'), 1); self.assertIn('<a class="tab" href="/?app=another">another</a>', body)
-            status, body = self.ask(f"/?view={view}&app=" + urllib.parse.quote("<b>nobody</b>"))
+            for name in VIEWS: self.assertIn(f'<a class="tab{" on" if name == view else ""}" href="/?only=another&amp;view={name}">', body)
+            self.assertIn('<a class="tab" href="/">All applications</a>', body); self.assertEqual(body.count('href="/"'), 1); self.assertIn('<a class="tab" href="/?only=another">another</a>', body)
+            self.assertEqual(body.count('href="/?'), body.count('href="/?only=another'), view)   # every link of the page keeps it
+            self.assertEqual(body.count("</form>"), body.count('<input type="hidden" name="only" value="another"></form>'), view)   # and so does every form
+            status, body = self.ask(f"/?view={view}&only=" + urllib.parse.quote("<b>nobody</b>"))
             self.assertEqual(status, 404, view); self.assertIn("another", body); self.assertIn("example", body); self.assertNotIn("<b>nobody", body); self.assertNotIn('action="/resume"', body)
-        self.assertIn('<a class="tab on" href="/?app=another">another</a>', self.ask("/?app=another")[1])
-        body = self.ask("/?view=agents")[1]; self.assertIn('<a class="tab" href="/?view=pipeline">Pipeline</a>', body); self.assertIn('<a class="tab" href="/">Applications</a>', body)
-        body = self.ask("/?view=pipeline&app=another")[1]
-        self.assertIn(f'href="/?item={service.inbox(self.home, "another")[0]["id"]}"', body); self.assertNotIn(f'href="/?item={service.inbox(self.home, "example")[0]["id"]}"', body); self.assertIn("2 for your yes", body)   # the header counts this computer's
-        self.assertEqual(self.ask("/?app=nobody&box=job%2Fpost")[0], 404)
+        self.assertIn('<a class="tab on" href="/?only=another">another</a>', self.ask("/?only=another")[1])
+        body = self.ask("/?view=agents")[1]; self.assertIn('<a class="tab" href="/?view=pipeline">Pipeline</a>', body); self.assertIn('<a class="tab" href="/">Applications</a>', body); self.assertNotIn("only", body)
+        body = self.ask("/?view=pipeline&only=another")[1]
+        self.assertIn(f'href="/?only=another&amp;item={service.inbox(self.home, "another")[0]["id"]}"', body); self.assertNotIn(service.inbox(self.home, "example")[0]["id"], body); self.assertIn("2 for your yes", body)   # the header counts this computer's
+        both = self.ask("/?view=pipeline&app=another&box=job%2Fpost")[1].split("</header>")[1]; self.assertIn("example", both)   # a box opened from all applications narrows nothing
+        self.assertEqual(self.ask("/?only=" + "x" * 300)[0], 404); self.assertEqual(self.ask("/?view=agents&only=" + urllib.parse.quote("/" * 100))[0], 404)   # a name too long to ask a file for is not a known one
         self.assertEqual((self.home.data / "ledger.jsonl").read_bytes(), before)
-
+    def test_a_button_leads_back_to_the_chosen_application_and_one_off_the_list_and_halted_says_so(self):
+        token = re.search(r'name="token" value="([^"]+)"', self.ask("/?view=pipeline")[1]).group(1)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request("POST", "/run", urllib.parse.urlencode({"token": token, "app": "another", "job": "nothing", "only": "another"}), {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/x-www-form-urlencoded"})
+        answer = conn.getresponse(); answer.read(); conn.close()
+        self.assertEqual(answer.status, 303); self.assertTrue(answer.getheader("Location").endswith("&only=another"), answer.getheader("Location"))
+        service.stop(self.home, "the-owner", "another"); (self.home.config / "apps").write_text(f"{self.app}\n")
+        self.assertIn("Halted: ", self.ask("/?only=another")[1])   # something of it still waits: needs you, and halted is said
+        (self.home.config / "apps").write_text(f"{self.app}\n{self.other}\n")
+        for item in service.inbox(self.home, "another"): service.reject(self.home, item["id"], "the-owner")
+        (self.home.config / "apps").write_text(f"{self.app}\n")
+        body = self.ask("/?only=another")[1]; self.assertIn("Halted: ", body); self.assertIn("halted", body.split("</header>")[1].split("</h2>")[1][:80])   # nothing waits: halted, not idle
 
 if __name__ == "__main__":
     unittest.main()
