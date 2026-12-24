@@ -172,6 +172,20 @@ def repository(text):
     return f"https://{host or 'github.com'}/{owner}/{name}", f"{owner}-{name}", ""
 
 
+def add_repository(home, text):
+    """List one more application from its repository: cloned with this computer's own git sign-in into Nyx's own folder,
+    or fetched when it is already there. Returns (its settings or None, problems). A clone that fails leaves nothing."""
+    where, wrong = clone(home, text)
+    if where is None:
+        return None, wrong
+    apps = home.config / "apps"
+    listed = apps.read_text(encoding="utf-8").splitlines() if apps.is_file() else []
+    if str(where) not in listed:
+        home.config.mkdir(parents=True, exist_ok=True)
+        apps.write_text("".join(line + "\n" for line in [*listed, str(where)]), encoding="utf-8")
+    return nyx.load(nyx.read_folder(where))[0], []
+
+
 def clone(home, text):
     """A repository's checkout in Nyx's own folder, <data>/checkouts/<owner>-<name>: cloned with this computer's own git sign-in
     and no key of Nyx's, or fetched when it is already there. Returns (the folder or None, problems). A clone that fails leaves nothing."""
