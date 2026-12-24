@@ -68,6 +68,16 @@ class Connect(Fixture):
         self.assertNotIn("acceptEdits", " ".join(table["command"])); self.assertIn("it is given no job: another engine listed before it takes them", given)   # it answers and changes nothing; spelled-out work stays with the others
         with unittest.mock.patch.object(connect.shutil, "which", lambda name: None):
             self.assertIn("NOT CONNECTED: its program is not installed", "\n".join(connect.state_of(self.home)))
+    def test_an_applications_own_count_is_said_where_it_has_a_cap(self):
+        import service
+        self.host.write_text(self.first + connect.table("far", {**connect.KNOWN["grok"], "model": "m"}) + '[applications.example]\nmonthly_cap = 5\n')
+        st = self.home.state()
+        for app in ("example", "example", "other"): st.start(app, "asked far")
+        st.db.commit(); st.db.close()
+        lines = service.cost_lines(self.home)
+        self.assertEqual(lines[:2], ["far: asked 3 of 200 times this month; what that cost is not known: its table names no price", "  example: asked far 2 of 5 times this month, its own cap"])
+        self.assertFalse([line for line in lines if line.startswith("  other")])   # an application without a cap of its own is given no line
+        for said in (connect.state_of(self.home), service.report_lines(self.home)): self.assertIn("example: asked far 2 of 5", "\n".join(said))
     def test_what_a_month_cost_is_said_where_it_can_be_told_and_never_as_nothing(self):
         import service
         self.host.write_text(self.first + connect.table("far", {**connect.KNOWN["grok"], "model": "m", "price": [2, 10]}) + connect.table("agent", {**connect.KNOWN["claude-code"]}) + connect.table("unpriced", {**connect.KNOWN["gemini"], "model": "m"}))
