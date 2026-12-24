@@ -998,8 +998,11 @@ def surveyor(st, name, config, host, ready):
             continue
         job = {"enabled": True, "purpose": "say what the application is", "reads": ["files"], "makes": ["report"], "mode": "shadow", "schedule": "weekly"}
         decision = guard.engine(chosen, SURVEY, {**config, "jobs": {SURVEY: job}}, host, {"marks": [], "spent_this_month": {chosen: st.asked_since(chosen, run.month())}})
+        if decision.allowed and not local and run.over(st, name, chosen, run.own_cap(host, name)):
+            reason = run.over(st, name, chosen, run.own_cap(host, name))
+            continue
         if decision.allowed:
-            return ready[chosen] if local else run.counted(st, name, chosen, ready[chosen], setting.get("monthly_cap", 0)), chosen
+            return ready[chosen] if local else run.counted(st, name, chosen, ready[chosen], setting.get("monthly_cap", 0), run.own_cap(host, name)), chosen
         reason = decision.reason
     return None, reason
 

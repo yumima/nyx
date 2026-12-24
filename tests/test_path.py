@@ -223,6 +223,25 @@ class Path(unittest.TestCase):
         asking = run.counted(st, "example", "other", outside, 1); asking("a", "j", "b", [])
         with self.assertRaises(Exception): asking("a", "j", "b", [])                                                         # the count is checked at every asking, not once a run
         st.db.close()
+    def test_an_application_is_held_to_its_own_cap_on_an_outside_engine_and_another_is_not(self):
+        called = []
+        def outside(app, job, instructions, inputs): called.append(job); return []
+        (self.home.config / "host.toml").write_text('owner = "the-owner"\n[engines.cloud]\nkind = "model"\nruns = "outside"\nmonthly_cap = 50\n[applications.example]\nmonthly_cap = 1\n')
+        st = self.home.state()
+        for _ in range(3): st.start("other", "asked cloud")
+        st.db.commit(); st.db.close()
+        self.assertEqual(run.cycle(self.home, {"cloud": outside}), [("example", "notes", "made nothing"), ("example", "post", "skipped: application 'example': asked engine 'cloud' 1 of 1 times this month, its own monthly_cap")])
+        self.assertEqual(called, ["notes"])
+        st, application = self.home.state(), run.applications(self.home)["example"]
+        self.assertEqual((st.asked_since("cloud", 0), st.asked_since("cloud", 0, "example"), st.asked_since("cloud", 0, "other")), (4, 1, 3))
+        engine, why = run.choose({"cloud": outside}, "notes", application.config, self.home.host(), st, "example"); self.assertIsNone(engine); self.assertIn("its own monthly_cap", why)
+        self.assertIsNotNone(run.choose({"cloud": outside}, "notes", application.config, self.home.host(), st, "other")[0])   # another application is still served
+        asking = run.counted(st, "example", "far", outside, 1, 5); asking("a", "j", "b", [])   # the lower cap ends the asking, and says which it was
+        with self.assertRaises(connectors.NotReady) as refused: asking("a", "j", "b", [])
+        self.assertIn("asked 1 of 1 times this month", str(refused.exception)); self.assertNotIn("its own", str(refused.exception))
+        mine = run.counted(st, "example", "near", outside, 9, 1); mine("a", "j", "b", [])
+        with self.assertRaises(connectors.NotReady) as refused: mine("a", "j", "b", [])
+        self.assertIn("its own monthly_cap", str(refused.exception)); st.db.close()
     def test_nothing_is_read_and_no_engine_starts_while_a_stop_is_on(self):
         called = []
         service.stop(self.home, "the-owner")

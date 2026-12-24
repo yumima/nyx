@@ -370,10 +370,22 @@ def month():
     return datetime.datetime.combine(datetime.date.today().replace(day=1), datetime.time()).timestamp()
 
 
-def counted(st, app, name, engine, cap):
+def own_cap(host, app):
+    """The cap the owner gave this application alone on each engine outside this computer, or None where it has none."""
+    return (host or {}).get("applications", {}).get(app, {}).get("monthly_cap")
+
+
+def over(st, app, name, own):
+    """Why this application may not ask this outside engine again this month by its own cap, or '' where it may."""
+    mine = st.asked_since(name, month(), app) if own is not None else 0
+    return f"application {app!r}: asked engine {name!r} {mine} of {own} times this month, its own monthly_cap" if own is not None and mine >= own else ""
+
+
+def counted(st, app, name, engine, cap, own=None):
     """An engine that runs outside this computer, with every asking counted in Nyx's own record and none made past the
     owner's cap for the month. For a model each request is an asking, a job's or one of a coding task's. What it costs
-    in money Nyx can't know, and doesn't take from the engine's word."""
+    in money Nyx can't know, and doesn't take from the engine's word. With `own`, the application's own cap, its askings
+    of this engine alone are held to it as well, and the lower cap ends the asking."""
     def used(tokens_in, tokens_out):   # what the address counted for one answer, kept for what the month cost
         with state.keeping(st) as record:
             record.used(name, tokens_in, tokens_out)
@@ -382,6 +394,8 @@ def counted(st, app, name, engine, cap):
             with state.keeping(st) as record:   # asked in the middle of long work, when the one lock is let go
                 if record.asked_since(name, month()) >= cap:
                     raise connectors.NotReady(f"engine {name!r}: asked {cap} of {cap} times this month")
+                if over(record, app, name, own):
+                    raise connectors.NotReady(over(record, app, name, own))
                 record.start(app, f"asked {name}")
             return call(*args, **more, **({"used": used} if getattr(call, "meters", False) else {}))
         asked.looks = getattr(call, "looks", False)
@@ -441,8 +455,10 @@ def choose(engines, job_name, config, host, st=None, app=None):
     A job marked strong takes only an engine the owner called strong; every other job takes such an engine last.
     A job that makes pull requests takes a coding engine, or where none is there a model, which changes files by Nyx's own hand; every other job needs a model. With the state given, an engine
     that runs outside this computer is held to its monthly cap, which counts how often Nyx asked it; without, how often
-    is unknown, and such an engine is refused."""
-    coding = "pull-request" in config["jobs"][job_name]["makes"]
+    is unknown, and such an engine is refused. An application with monthly_cap in its [applications.<name>] table is held
+    to that as well, counted for it alone."""
+    coding, app = "pull-request" in config["jobs"][job_name]["makes"], app or config["name"]
+    own = own_cap(host, app)
     reason = f"no {'coding engine or model' if coding else 'model engine'} is set up"
     listed = list((host or {}).get("engines", {}).items())
     spared = not config["jobs"][job_name].get("strong", False)   # work that is spelled out goes to a strong engine only where no other can take it
@@ -451,8 +467,11 @@ def choose(engines, job_name, config, host, st=None, app=None):
         if name in (engines or {}) and (setting["kind"] == "coding" if coding and not hasattr(engines[name], "ask") else setting["kind"] == "model" or coding):
             outside = setting.get("runs") != "local"
             decision = guard.engine(name, job_name, config, host, {"marks": [], "spent_this_month": {name: st.asked_since(name, month())} if st and outside else {}})
+            if decision.allowed and outside and over(st, app, name, own):   # the guard refused an outside engine without a record, so one is here
+                reason = over(st, app, name, own)
+                continue
             if decision.allowed:
-                engine = counted(st, app or config["name"], name, engines[name], setting.get("monthly_cap", 0)) if outside else engines[name]
+                engine = counted(st, app, name, engines[name], setting.get("monthly_cap", 0), own) if outside else engines[name]
                 return (coder.hand(engine) if coding and setting["kind"] == "model" else engine), name   # a model changes files by Nyx's own hand
             reason = decision.reason
     return None, reason
