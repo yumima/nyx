@@ -98,7 +98,7 @@ nyx connect engine claude-code                 # an installed coding agent, or a
 nyx connect engine claude-code-strong          # the same program asked as a strong model, for the jobs that plan or decide: no key
 cp -r examples/template/.nyx ~/code/my-app/    # add the plug-in to an application, then edit app.toml
 nyx check ~/code/my-app                        # validate one application's plug-in
-nyx add ~/code/my-app                          # list it on this computer
+nyx add ~/code/my-app                          # list it on this computer; or nyx add owner/name, or the https address of its repository, and Nyx clones it into a folder of its own
 nyx connect app my-app                         # its keys are asked for and kept; each source, output and its code host is asked once, with nothing sent
 nyx check                                      # validate every path listed in ~/.config/nyx/apps
 nyx run --once                                 # one cycle: every enabled job of every application
