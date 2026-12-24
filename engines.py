@@ -239,15 +239,18 @@ def coding(setting, longest=None):
             told.close()
             raise
         said, done.stdout = done.stdout, None   # what it says comes through a pipe and Nyx writes the file, as it is said: a sealed program writes no file outside its folder, not even this one
+        lost, over = [], threading.Event()
         def note():
             with told, said:
-                with contextlib.suppress(OSError, ValueError):
-                    while (some := os.read(said.fileno(), 65536)):
+                try:
+                    while (some := os.read(said.fileno(), 65536)) and not over.is_set():
                         told.write(some)
                         told.flush()
+                except (OSError, ValueError) as error:
+                    lost.append(error)
         noting = threading.Thread(target=note, daemon=True)
-        noting.start()
         try:   # in a group of its own, so that when its time is up everything it started ends with it
+            noting.start()
             err = done.communicate(timeout=most)[1]
         except subprocess.TimeoutExpired:
             ended(done)
@@ -256,7 +259,17 @@ def coding(setting, longest=None):
             raise Failed(f"the coding engine was stopped after its time, {most // 60} minutes") from None
         finally:
             ended(done)
-            noting.join(LAST_WORDS)   # all it said is in the file; a program it left behind that still holds the pipe is not waited for
+            if noting.ident is not None:
+                noting.join(LAST_WORDS)   # all it said is in the file
+            if noting.is_alive():   # a program it left behind still holds the pipe: ended with the rest of its group, and nothing it says later is written
+                with contextlib.suppress(OSError):
+                    os.killpg(done.pid, signal.SIGKILL)
+                noting.join(LAST_WORDS)
+            over.set()
+            if not noting.is_alive() and noting.ident is None:
+                told.close()
+        if lost:   # part of what it said is not in the file: what is there is no answer
+            raise Failed(f"what the coding engine said could not be written: {type(lost[0]).__name__}")
         with open(log, encoding="utf-8", errors="replace") as told:
             told.seek(start)
             out = told.read(LONGEST_SAID)

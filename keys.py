@@ -6,6 +6,8 @@ this computer and this account: encrypted by systemd-creds on Linux, held in the
 A value is read only to hand it to the one sealed program that needs it. It is never written unencrypted, never
 passed as an argument and never recorded.
 """
+import contextlib
+import os
 import re
 import secrets
 import shutil
@@ -97,9 +99,13 @@ def put(home, app, name, value):
                 keychain(entered=["add-generic-password", "-a", one, "-s", SERVICE, "-w", piece, "-U"])
             if read(accounts) != value:
                 raise Unavailable("the keychain did not keep the value")
-            path.write_text(f"{mark} {len(pieces)}\n", encoding="ascii")   # the earlier mark is gone from the file only once the new value is kept
-            path.chmod(0o600)
+            fresh = path.with_name(path.name + ".new")   # written beside it and moved over it: the file names the earlier value until it names the new one
+            fresh.write_text(f"{mark} {len(pieces)}\n", encoding="ascii")
+            fresh.chmod(0o600)
+            os.replace(fresh, path)
         except (Unavailable, ValueError, OSError):
+            with contextlib.suppress(OSError):
+                path.with_name(path.name + ".new").unlink()
             forget(accounts)
             raise Unavailable("the keychain did not keep the value") from None
         forget(earlier)

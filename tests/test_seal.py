@@ -318,6 +318,8 @@ class Keys(unittest.TestCase):
         if keys.MAC:
             with self.assertRaises(keys.Unavailable): keys.put(self.home, "example", "odd", "x" * 40000)   # past what a key may be: refused,
             self.assertEqual(keys.get(self.home, "example", "odd"), long)                                 # and the earlier value is still the one kept
+            with unittest.mock.patch.object(keys.os, "replace", side_effect=OSError(28, "No space left on device")), self.assertRaises(keys.Unavailable): keys.put(self.home, "example", "odd", "one that its file can't name")
+            self.assertEqual(keys.get(self.home, "example", "odd"), long); self.assertEqual([path.name for path in keys.place(self.home, "example", "odd").parent.iterdir()], ["odd.cred"])   # the same when its file could not be written
             self.assertTrue(keys.drop(self.home, "example", "odd")); self.assertNotIn(b"example.odd.", subprocess.run(["security", "dump-keychain", keys.KEYCHAIN], capture_output=True).stdout)   # dropped: nothing of it is left
     def test_without_systemd_creds_nothing_is_kept(self):
         which = keys.shutil.which; keys.shutil.which = lambda name: None

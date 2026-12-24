@@ -137,6 +137,20 @@ class Schedule(Fixture):
         self.assertIn("stopped after its time", str(raised.exception))
         time.sleep(0.2); self.assertNotIn("sleep", subprocess.run(["ps", "-o", "command=", "-p", note.read_text().strip()], capture_output=True, text=True).stdout)
         self.assertEqual(engines.coding({"command": ["sh", "-c", "echo did it"]})("a", "j", "b", [], self.app).strip(), "did it")
+    def test_what_a_coding_engine_says_is_no_answer_when_it_could_not_all_be_written_and_what_it_left_behind_is_ended(self):
+        import engines, unittest.mock
+        real = os.read
+        def full(fd, size):
+            if real(fd, size): raise OSError(28, "No space left on device")
+            return b""
+        with unittest.mock.patch.object(engines.os, "read", full), self.assertRaises(engines.Failed) as raised:
+            engines.coding({"command": ["sh", "-c", "echo the answer"]})("a", "j", "b", [], self.app)
+        self.assertIn("could not be written", str(raised.exception))
+        note = self.home.data / "left"; self.home.data.mkdir(parents=True, exist_ok=True)
+        with unittest.mock.patch.object(engines, "LAST_WORDS", 0.5):   # it ends, and a program it started still holds what it speaks through
+            said = engines.coding({"command": ["sh", "-c", f"(sleep 60 2>/dev/null & echo $! > {note}); echo done"]})("a", "j", "b", [], self.app)
+        self.assertEqual(said.strip(), "done"); time.sleep(0.3)
+        self.assertNotIn("sleep", subprocess.run(["ps", "-o", "command=", "-p", note.read_text().strip()], capture_output=True, text=True).stdout)
         took = self.home.data / "asked"; polite = engines.coding({"command": ["sh", "-c", f"trap 'echo asked > {took}; exit 0' TERM; sleep 60 & wait"]})
         with unittest.mock.patch.object(engines, "LONGEST_CODING", 0.3), self.assertRaises(engines.Failed): polite("a", "j", "b", [], self.app)
         self.assertEqual(took.read_text().strip(), "asked")                                                    # asked to end first, so it can finish what it is writing
