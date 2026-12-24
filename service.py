@@ -73,11 +73,38 @@ def with_times(st, item):
 
 # Queries
 
-def status(home):
-    st, apps = home.state(), run.applications(home)
-    counts = {name: len(st.items(name)) for name in (run.WAITING, run.HELD, run.DRAFT, run.DONE, run.UNDONE, run.REFUSED, run.REJECTED, run.UNKNOWN)}
+class Unlisted(ValueError):
+    """An application was named that this computer doesn't list. Its text names the ones it does."""
+
+
+def chosen(home, app=None, apps=None):
+    """The applications a query is about: all of them, or the one named, by the name its settings give it, which is the
+    name its items and its lines carry. One no longer listed, or whose settings can't be read now, is still looked at
+    where the record holds something of it. A name nothing is known by is refused with the names this computer lists,
+    never answered as an application with nothing in it."""
+    apps = run.applications(home) if apps is None else apps
+    if app is None:
+        return apps
+    mine = {key: one for key, one in apps.items() if app in (key, (one.config or {}).get("name"))}
+    if not mine:
+        st = home.state()
+        try:
+            held = isinstance(app, str) and bool(app) and (bool(st.items(app=app)) or run.stopped_alone(home, app) is not None)
+        finally:
+            st.db.close()
+        if not held:
+            raise Unlisted(f"no application is named {str(app)[:80]!r} here; the applications are: {', '.join(apps) or 'none'}")
+    return mine
+
+
+def status(home, app=None):
+    """Where things stand: the stop, the ledger, the owner, how many items are in each state, and each application's jobs.
+    With `app`, the items and the applications are that application's alone."""
+    apps = chosen(home, app)
+    st = home.state()
+    counts = {name: len(st.items(name, app=app)) for name in (run.WAITING, run.HELD, run.DRAFT, run.DONE, run.UNDONE, run.REFUSED, run.REJECTED, run.UNKNOWN)}
     st.db.close()
-    return {"stop": guard.stop_reason(None, home.stop_file), "alone": stopped_alone(home, apps), "ledger": ledger.verify(home.ledger), "owner": owner(home), "items": counts,
+    return {"stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home, apps).items() if app in (None, name)}, "ledger": ledger.verify(home.ledger), "owner": owner(home), "items": counts,
             "applications": {name: {"usable": config is not None, "problems": wrong,
                                     "jobs": {job: values["mode"] for job, values in config["jobs"].items() if values["enabled"]} if config else {}}
                              for name, (config, wrong) in ((name, (one.config, one.problems)) for name, one in apps.items())}}
@@ -440,18 +467,22 @@ def asks(home, most=30):
     return found
 
 
-def inbox(home):
-    """Everything that waits, the most important first and the oldest first within one rank."""
-    st, apps = home.state(), run.applications(home)
-    items = [shown(item) | {"rank": rank(item, settings(apps, item["app"])), "listed": item["app"] in apps} for item in st.items(*OPEN)]
+def inbox(home, app=None):
+    """Everything that waits, the most important first and the oldest first within one rank. With `app`, what waits for that application alone."""
+    apps = run.applications(home)
+    chosen(home, app, apps)
+    st = home.state()
+    items = [shown(item) | {"rank": rank(item, settings(apps, item["app"])), "listed": item["app"] in apps} for item in st.items(*OPEN, app=app)]
     st.db.close()
     return sorted(items, key=lambda item: (item["rank"], item["made"]))
 
 
-def drafts(home):
-    """What jobs made that their mode only lets them show: nothing happens with these."""
+def drafts(home, app=None):
+    """What jobs made that their mode only lets them show: nothing happens with these. With `app`, that application's alone."""
+    if app is not None:
+        chosen(home, app)
     st = home.state()
-    items = [shown(item) for item in st.items(run.DRAFT)]
+    items = [shown(item) for item in st.items(run.DRAFT, app=app)]
     st.db.close()
     return items
 
@@ -473,12 +504,15 @@ def timeline(home, id):
     return [line for line in log(home, limit=None) if line.get("item") == id]
 
 
-def log(home, refused=False, limit=50):
+def log(home, refused=False, limit=50, app=None):
+    """The ledger's lines, the oldest first: the latest `limit` of them, or all with None. With `app`, that application's lines alone."""
+    if app is not None:
+        chosen(home, app)
     try:
         lines = [json.loads(line) for line in home.ledger.read_text(encoding="utf-8").splitlines()]
     except FileNotFoundError:
         lines = []
-    lines = [line for line in lines if not refused or line.get("result") == run.REFUSED]
+    lines = [line for line in lines if (not refused or line.get("result") == run.REFUSED) and (app is None or line.get("app") == app)]
     return lines if limit is None else lines[-limit:]
 
 
@@ -895,7 +929,7 @@ def restore(home, app, job, who):
     return answer("restored", f"{job} of {app} is back in the mode its settings give")
 
 
-def sent(home, days=7):
+def sent(home, days=7, app=None):
     """The effects carried out in the last days, the oldest first, each with what it brought where its connector told:
     {"app", "job", "kind", "at", "ref", "brought": {name: count} or None, "told": when}. None is not known, never nothing."""
     st, since = home.state(), time.time() - days * 86400
@@ -903,36 +937,38 @@ def sent(home, days=7):
         apps, brought = run.applications(home), st.brought()
         return [{"app": item["app"], "job": item["job"], "kind": item["kind"], "at": item["changed"], "ref": item["ref"] or "",
                  "brought": brought.get(item["id"], (None, None))[0], "told": brought.get(item["id"], (None, None))[1]}
-                for item in sorted(st.items(run.DONE), key=lambda item: item["changed"]) if item["changed"] >= since and item["kind"] in (settings(apps, item["app"]) or {}).get("outputs", {})]
+                for item in sorted(st.items(run.DONE, app=app), key=lambda item: item["changed"]) if item["changed"] >= since and item["kind"] in (settings(apps, item["app"]) or {}).get("outputs", {})]
     finally:
         st.db.close()
 
 
-def report(home, days=7):
+def report(home, days=7, app=None):
     """What happened in the last days, counted from the ledger: {(app, job): {result: count}}, what was sent and what it
-    brought, and what still waits."""
+    brought, and what still waits. With `app`, of that application alone; the ledger's check stays this computer's."""
     since, counted = time.time() - days * 86400, {}
-    for line in log(home, limit=None):
+    for line in log(home, limit=None, app=app):
         if line.get("ts", 0) >= since and line.get("stage") in ("guard", "act", "decide", "load", "undo") and "result" in line:
             key = (line.get("app", ""), line.get("job", ""))
             name = f"{line['stage']} {line['result']}" if line["stage"] != "guard" else str(line["result"])
             counted.setdefault(key, {})[name] = counted.setdefault(key, {}).get(name, 0) + 1
-    return {"days": days, "ledger": ledger.verify(home.ledger), "counted": counted, "sent": sent(home, days), "waiting": len(inbox(home))}
+    return {"days": days, "ledger": ledger.verify(home.ledger), "counted": counted, "sent": sent(home, days, app), "waiting": len(inbox(home, app))}
 
 
-def report_lines(home, days=7):
-    """The written report: what Nyx did, what it held back and what waits, in plain lines."""
-    told = report(home, days)
-    lines = [f"Nyx, the last {days} days. Ledger: {'verified' if not told['ledger'] else 'BROKEN: ' + told['ledger'][0]}. Waiting for you: {told['waiting']}."]
-    for (app, job), counts in sorted(told["counted"].items()):
-        lines.append(f"{app or 'this computer'}{' · ' + job if job else ''}: " + ", ".join(f"{count} {name}" for name, count in sorted(counts.items())))
+def report_lines(home, days=7, app=None):
+    """The written report: what Nyx did, what it held back and what waits, in plain lines. With `app`, of that application alone."""
+    told = report(home, days, app)
+    lines = [f"{app or 'Nyx'}, the last {days} days. Ledger: {'verified' if not told['ledger'] else 'BROKEN: ' + told['ledger'][0]}. Waiting for you: {told['waiting']}."]
+    for (which, job), counts in sorted(told["counted"].items()):
+        lines.append(f"{which or 'this computer'}{' · ' + job if job else ''}: " + ", ".join(f"{count} {name}" for name, count in sorted(counts.items())))
     lines = lines if told["counted"] else [*lines, "Nothing was recorded in that time."]
     day = lambda at: time.strftime("%b %d", time.localtime(at))
     posted = [f"{one['app']} · {one['kind']} · {day(one['at'])} · {one['ref']}: " + (", ".join(f"{count} {name.replace('_', ' ')}" for name, count in sorted(one["brought"].items())) + f", as of {day(one['told'])}"
                                                                                   if one["brought"] else "what it brought is not known") for one in told["sent"]]
     lines += ["What was sent in that time, and what it brought:", *posted] if posted else []
-    judged = [f"{app} · {said(counts, job)}" for (app, job), counts in sorted(records(home).items()) if any(counts[name] for name in ("right", "wrong", "refused", "unjudged"))]
+    judged = [f"{which} · {said(counts, job)}" for (which, job), counts in sorted(records(home).items()) if app in (None, which) and any(counts[name] for name in ("right", "wrong", "refused", "unjudged"))]
     asked = cost_lines(home)
+    if app is not None:   # an engine is this computer's: of its lines, one application is shown only the count against its own cap
+        asked = [line.strip() for line in asked if line.startswith(f"  {app}: ")]
     return lines + (["What became of each job's work, over all its time:", *judged] if judged else []) + (["The engines outside this computer:", *asked] if asked else [])
 
 
