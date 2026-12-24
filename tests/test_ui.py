@@ -58,7 +58,7 @@ class Page(Fixture):
         asked = [{"id": "a1", "app": "example", "job": "plan", "text": "plan it", "who": "the-owner", "at": 0, "state": "done", "log": "",
                   "items": [{"id": "i1", "app": "example", "job": "plan", "kind": "item", "status": "done", "reason": "", "ref": None, "content": {"title": "one"}, "waits": ""},
                             {"id": "i2", "app": "example", "job": "plan", "kind": "item", "status": "done", "reason": "", "ref": None, "content": {"title": "two", "after": "one"}, "waits": "waits for 'one': <its> pull request is not merged yet"}]}]
-        with unittest.mock.patch.object(service, "asks", lambda home: asked):
+        with unittest.mock.patch.object(service, "asks", lambda home, app=None: asked):
             body = ui.bench(self.home, "token", "a1")
         self.assertEqual(body.count("waits for"), 1); self.assertIn("<p><b>waits for &#x27;one&#x27;: &lt;its&gt; pull request is not merged yet</b></p>", body)
 
