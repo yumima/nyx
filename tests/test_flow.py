@@ -2,7 +2,7 @@
 """Tests run by Nyx, a job that reads what another made, and a coding engine whose change becomes a proposed pull request."""
 import os, pathlib, shutil, subprocess, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import nyx, run, service, state
+import nyx, run, seal, service, state
 import test_path
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})
