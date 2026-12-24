@@ -77,7 +77,7 @@ def status(home):
     st, apps = home.state(), run.applications(home)
     counts = {name: len(st.items(name)) for name in (run.WAITING, run.HELD, run.DRAFT, run.DONE, run.UNDONE, run.REFUSED, run.REJECTED, run.UNKNOWN)}
     st.db.close()
-    return {"stop": guard.stop_reason(None, home.stop_file), "alone": {name: run.stopped(home, name) for name in stopped_alone(home)}, "ledger": ledger.verify(home.ledger), "owner": owner(home), "items": counts,
+    return {"stop": guard.stop_reason(None, home.stop_file), "alone": stopped_alone(home, apps), "ledger": ledger.verify(home.ledger), "owner": owner(home), "items": counts,
             "applications": {name: {"usable": config is not None, "problems": wrong,
                                     "jobs": {job: values["mode"] for job, values in config["jobs"].items() if values["enabled"]} if config else {}}
                              for name, (config, wrong) in ((name, (one.config, one.problems)) for name, one in apps.items())}}
@@ -332,7 +332,7 @@ def topology(home, port=None):
             except ValueError:
                 return "no address that can be read"
         return " ".join(setting.get("command", [])[:2]) or "no command"
-    return {"nyx": {"page": f"127.0.0.1:{port}" if port else "", "owner": owner(home), "stop": guard.stop_reason(None, home.stop_file), "ledger": not ledger.verify(home.ledger),
+    return {"nyx": {"page": f"127.0.0.1:{port}" if port else "", "owner": owner(home), "stop": guard.stop_reason(None, home.stop_file), "alone": stopped_alone(home), "ledger": not ledger.verify(home.ledger),
                     "last": last, "doing": doing(home), "data": str(home.data), "settings": str(home.config)},
             "applications": [{"name": name, "usable": one.config is not None, "problem": (one.problems or [""])[0] if one.config is None else "", "where": str(one.path),
                               "repo": one.config["repo"] if one.config else "", "jobs": sum(1 for values in one.config["jobs"].values() if values["enabled"]) if one.config else 0,
@@ -932,16 +932,14 @@ def report_lines(home, days=7):
     return lines + (["What became of each job's work, over all its time:", *judged] if judged else []) + (["The engines outside this computer:", *asked] if asked else [])
 
 
-def named(app):
-    """Is this a name an application can have, and so one a file can be named by?"""
-    return isinstance(app, str) and bool(app) and "/" not in app and "\x00" not in app and not app.startswith(".")
-
-
 def stop(home, who, app=None):
     """Halt everything on this computer, or with a name that application alone. Every job checks the files before it acts."""
     if app is not None:
-        if not named(app) or app not in run.applications(home):
+        listed = run.applications(home).get(app) if isinstance(app, str) else None
+        if listed is None:
             return answer("refused", f"no application here is named {str(app)[:80]!r}")
+        if listed.config is None:   # named by its folder until its settings can be read: a stop under that name would not hold it afterwards
+            return answer("refused", f"the settings of {app} are not usable, so it runs nothing; once they are, stop it by the name they give it")
         home.stop_of(app).parent.mkdir(parents=True, exist_ok=True)
         home.stop_of(app).touch()
         run.record(home, app=app, stage="stop", result="stopped", by=who or "")
@@ -952,21 +950,29 @@ def stop(home, who, app=None):
     return answer("stopped", f"{home.stop_file} written")
 
 
-def stopped_alone(home):
-    """The applications halted each by a stop of its own, by name."""
-    try:
-        return sorted(one.name for one in (home.config / "stopped").iterdir())
-    except OSError:
-        return []
+def stopped_alone(home, apps=None):
+    """The applications halted each by a stop of its own: {name: why}, as the guard reads it. Those listed here, and
+    those no longer listed whose file is still there. A stop that can't be checked is a stop, and is said as one."""
+    found = {}
+    with contextlib.suppress(OSError):   # what can't be listed is still asked below, application by application
+        found = {urllib.parse.unquote(one.name): f"{one} exists" for one in (home.config / "stopped").iterdir()}
+    for name in run.applications(home) if apps is None else apps:
+        found.pop(name, None)
+        if run.stopped_alone(home, name):
+            found[name] = run.stopped_alone(home, name)
+    return dict(sorted(found.items()))
 
 
 def resume(home, who, app=None):
     """Lift the stop of everything, or with a name the stop of that application alone; a stop of one application is
     lifted only by its name. Accepted from the terminal only: no page and no job can call this."""
     if app is not None:
-        if not named(app):   # one no longer listed may still be let run again
-            return answer("refused", f"no application is named {str(app)[:80]!r}")
-        home.stop_of(app).unlink(missing_ok=True)
+        try:   # one no longer listed may still be let run again
+            lifted = isinstance(app, str) and bool(app) and home.stop_of(app).unlink() is None
+        except FileNotFoundError:
+            lifted = False
+        if not lifted:
+            return answer("refused", "no application of that name is halted alone" + (f"; halted alone: {', '.join(stopped_alone(home))}" if stopped_alone(home) else ""))
         run.record(home, app=app, stage="stop", result="running", by=who or "")
         return answer("running", f"{home.stop_of(app)} removed" + (f"; everything is still halted by {home.stop_file}" if home.stop_file.exists() else ""))
     home.stop_file.unlink(missing_ok=True)

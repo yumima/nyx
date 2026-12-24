@@ -24,6 +24,7 @@ import subprocess
 import seal
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 import threading
 import time
@@ -56,7 +57,9 @@ class Home:
 
     @property
     def stop_file(self): return self.config / "STOP"
-    def stop_of(self, app): return self.config / "stopped" / app   # the file that halts one application alone
+    def stop_of(self, app):
+        """The file that halts one application alone. Its name is the application's, written so that any name is one file in that folder."""
+        return self.config / "stopped" / urllib.parse.quote(app, safe="").replace(".", "%2E")
     @property
     def ledger(self): return self.data / "ledger.jsonl"
     def state(self): return state.State(self.data / "state.db")
@@ -193,6 +196,11 @@ def earned(st, config, job):
 def stopped(home, app=None):
     """Why everything, or this application, must stop now, as the guard says it; None when nothing stops it."""
     return guard.stop_reason(app, home.stop_file, lambda app: [], home.stop_of(app) if app else None)   # no code host connector yet: only the files
+
+
+def stopped_alone(home, app):
+    """Why this application is halted by a stop of its own, as the guard reads that file; None when it is not."""
+    return guard.stop_reason(None, home.stop_of(app))
 
 
 def situation(home, st, config, item):

@@ -84,7 +84,7 @@ def card(item, say):
 def overview(home, say):
     now, waiting = service.status(home), service.inbox(home)
     broken = f"  ·  LEDGER BROKEN: {now['ledger'][0]}" if now["ledger"] else ""
-    say(f"Nyx  ·  {'STOPPED: ' + now['stop'] if now['stop'] else 'running'}  ·  {len(waiting)} waiting{broken}")
+    say(f"Nyx  ·  {'STOPPED: ' + now['stop'] if now['stop'] else 'halted alone: ' + ', '.join(now['alone']) if now['alone'] else 'running'}  ·  {len(waiting)} waiting{broken}")
     for number, item in enumerate(waiting, 1):
         text = service.title(item)
         say(f"  {number}  {item['status']:<8} {item['app']} · {item['job']} · {item['kind']:<10} {text[:60]}")

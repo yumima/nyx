@@ -377,12 +377,23 @@ class Path(unittest.TestCase):
         (line,) = [line for line in said.splitlines() if line.startswith("example")]; self.assertIn("STOPPED", line); self.assertIn("nyx resume example", line)
         for wrong in ("nobody", "../x", ".", ""):   # a name no application here has writes nothing
             self.assertEqual(service.stop(self.home, "the-owner", wrong)["result"], "refused")
-        self.assertEqual(service.resume(self.home, "the-owner", "../STOP")["result"], "refused"); self.assertEqual(sorted(one.name for one in (self.home.config / "stopped").iterdir()), ["example"]); self.assertFalse((self.home.config / "x").exists())
+        self.home.stop_file.touch()
+        for wrong in ("../STOP", "exmaple", ""):   # what is not halted alone is not said as let run, and nothing else is removed
+            answer = service.resume(self.home, "the-owner", wrong); self.assertEqual(answer["result"], "refused"); self.assertIn("halted alone: example", answer["reason"])
+        self.assertTrue(self.home.stop_file.exists()); self.home.stop_file.unlink()
+        self.assertEqual(sorted(one.name for one in (self.home.config / "stopped").iterdir()), ["example"]); self.assertFalse((self.home.config / "x").exists())
+        self.assertEqual({self.home.stop_of(name).parent for name in ("a/b", "..", ".", "a.b")}, {self.home.config / "stopped"}); self.assertEqual(len({self.home.stop_of(name) for name in ("a/b", "a", "a%2Fb", "..", ".")}), 5)   # any name is one file of that folder, and no two share one
+        kept = (self.app / ".nyx/app.toml").read_text(); (self.app / ".nyx/app.toml").write_text("not settings"); self.commit("broken")
+        self.assertIn("not usable", service.stop(self.home, "the-owner", "example")["reason"])   # named by its folder for now: a stop under that name would not hold it later
+        (self.app / ".nyx/app.toml").write_text(kept); self.commit("mended")
         self.assertIn("still halted alone: example", service.resume(self.home, "the-owner")["reason"])   # the stop of everything lifted, the application's own is not
         self.assertEqual(run.cycle(self.home, ENGINES)[0], ("example", "", "skipped: stopped"))
         self.home.stop_file.touch(); self.assertIn("everything is still halted", service.resume(self.home, "the-owner", "example")["reason"]); self.home.stop_file.unlink()
         (self.app / "note.txt").write_text("more\n"); self.commit("more")
         self.assertNotIn(("example", "", "skipped: stopped"), run.cycle(self.home, ENGINES)); self.assertNotIn("STOPPED", command("status")[1])
+        (self.home.config / "stopped").rmdir(); (self.home.config / "stopped").write_text("")   # a stop that can't be checked is a stop, and is shown as one
+        self.assertIn("can't check", service.status(self.home)["alone"]["second"]); self.assertIn("STOPPED: can't check", command("status")[1]); self.assertEqual(list(service.topology(self.home)["nyx"]["alone"]), ["example", "second"])
+        (self.home.config / "stopped").unlink()
         self.assertEqual(command("stop", "example")[0], 0); self.assertTrue(self.home.stop_of("example").exists()); self.assertEqual(command("stop", "nobody")[0], 4)
         self.assertEqual(command("resume", "example")[0], 0); self.assertFalse(self.home.stop_of("example").exists()); self.assertEqual(command("stop", "a", "b")[0], 2)
     def test_the_plain_commands(self):
