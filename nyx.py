@@ -611,7 +611,13 @@ def operate(home, name, rest):
                   f"To keep Nyx running: systemctl --user enable --now {home.config / 'nyx.service'}")
         return 1 if wrong else 0
     if name == "add" and len(rest) == 1:
-        config, wrong = ops.add(home, rest[0]) if pathlib.Path(rest[0]).expanduser().is_dir() else ops.add_repository(home, rest[0])
+        there = pathlib.Path(rest[0]).expanduser()
+        if there.is_dir():
+            config, wrong = ops.add(home, rest[0])
+        elif there.exists() or there.is_symlink() or rest[0].startswith(("/", "~", "./", "../")):   # written as a path: said as what it is, not as a repository written wrong
+            config, wrong = None, [f"{rest[0][:200]} is not a folder on this computer"]
+        else:
+            config, wrong = ops.add_repository(home, rest[0])
         for line in wrong:
             print(f"  - {line}")
         if config is None:
