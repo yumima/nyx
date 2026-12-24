@@ -547,6 +547,10 @@ def work(home, st, application, job_name, engines, host, again=False):
             if len(kept) < len(proposals):
                 record(home, app=app, job=job_name, stage="decide", result="skipped", count=len(proposals) - len(kept), reason="the tests ran in a checkout that is not the main branch's own commit: nothing goes to the code host from it")
             proposals = kept
+        if isinstance(proposals, list):
+            proposals, unordered = ordered(proposals)
+            for _ in range(unordered):
+                record(home, app=app, job=job_name, stage="decide", kind="item", result=REFUSED, reason=UNORDERED)
         made += [propose(home, st, application, job_name, one, step) for one in proposals] if isinstance(proposals, list) else []
         st.saw(app, job_name, [id for id in ids if id not in commits])
     st.saw(app, job_name, commits)
@@ -562,6 +566,24 @@ def work(home, st, application, job_name, engines, host, again=False):
         record(home, app=app, job=job_name, stage="verify", result="unknown", count=engine.unchecked, reason="the second look gave no clear word: kept, not checked")
     record(home, app=app, job=job_name, stage="decide", result="done", count=len(made))
     return ", ".join(made) or "made nothing"
+
+
+UNORDERED = "its after names no other item made with it that is itself kept"
+
+
+def ordered(proposals):
+    """The proposals of one answer without the items whose `after` can't be kept to, and how many those were. An item's
+    `after` is the title of another item of the same answer, which must be in the main branch first. An item is kept when
+    it has no `after`, or when its `after` is the title of another kept item: so one that names nothing made with it,
+    names itself, or waits in a ring is left out."""
+    title = lambda text: " ".join(text.split()) if isinstance(text, str) else None
+    items = [at for at, one in enumerate(proposals) if isinstance(one, dict) and one.get("kind") == "item" and isinstance(one.get("content"), dict)]
+    kept, more = [], True
+    while more:
+        names = {title(proposals[at]["content"].get("title")) for at in kept} - {None}
+        found = [at for at in items if at not in kept and ("after" not in proposals[at]["content"] or title(proposals[at]["content"]["after"]) in names)]
+        kept, more = kept + found, bool(found)
+    return [one for at, one in enumerate(proposals) if at not in items or at in kept], len(items) - len(kept)
 
 
 TAIL = 6000             # how many characters of a test command's output are kept
