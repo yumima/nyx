@@ -222,7 +222,7 @@ def coding(setting, longest=None):
         with contextlib.ExitStack() as held:
             if setting.get("sealed"):
                 try:
-                    words = held.enter_context(seal.room(words, folder, [*setting.get("reads", ()), *repository(folder)], setting.get("ports", ()), setting.get("network") == "open", nyx_own(), setting.get("writes", ())))
+                    words = held.enter_context(seal.room(words, folder, [*setting.get("reads", ()), *repository(folder)], setting.get("ports", ()), setting.get("network") == "open", nyx_own(), setting.get("writes", ()), [log]))
                 except seal.Missing as error:
                     raise Failed(f"the coding engine is to be sealed, and {error}") from None
             return asked(words, folder, log)

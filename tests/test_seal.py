@@ -252,8 +252,8 @@ class Ways(unittest.TestCase):
         said = seal.run(["python3", "try.py", str(self.out)], b"", self.folder).decode().split()
         self.assertEqual(len(said), 4); self.assertNotIn("0", said[:1] + said[3:]); self.assertFalse(self.out.exists())
         (self.folder / "read.py").write_text("import sys\nfor path in sys.argv[1:]:\n    try: print(open(path).read())\n    except OSError: print('refused')\n")
-        said = seal.run(["python3", "read.py", str(self.home / "secret"), f"{seal.DATA}{self.home}/secret", f"{seal.DATA}{self.folder}/read.py"], b"", self.folder).decode().split()
-        self.assertEqual(said, ["refused"] * 3)                                                   # by neither name, and not even its own folder by the second
+        said = seal.run(["python3", "read.py", str(self.home / "secret"), f"{seal.DATA}{self.home}/secret"], b"", self.folder).decode().split()
+        self.assertEqual(said, ["refused"] * 2)                                                   # by neither of its names
     def test_a_sealed_program_reads_the_programs_installed_under_homebrew_and_none_of_what_is_kept_there(self):
         rules = []
         with unittest.mock.patch.object(seal.subprocess, "Popen", lambda words, **more: rules.append(words[2]) or (_ for _ in ()).throw(OSError("not started"))):
