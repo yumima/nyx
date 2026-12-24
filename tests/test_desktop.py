@@ -45,11 +45,18 @@ class Desktop(Fixture):
             self.assertEqual(app.name, "Nyx.app"); self.assertTrue(os.access(start, os.X_OK)); self.assertIn("<string>nyx</string>", (app / "Contents/Info.plist").read_text())
             self.assertTrue(start.read_text().rstrip().endswith(f"exec {sys.executable} {pathlib.Path(desktop.__file__).with_name('nyx.py')} desktop"))
             self.assertEqual(desktop.install(folder, mac=True), app)                                      # asked again, the same one
+            with unittest.mock.patch.dict(os.environ, {"PATH": "/opt/an agent/bin:/usr/bin"}):
+                self.assertIn("PATH='/opt/an agent/bin:/usr/bin'\n", desktop.install(folder, mac=True).joinpath("Contents/MacOS/nyx").read_text())   # what the owner's terminal finds, the application finds
             browser = pathlib.Path(folder) / "Chromium.app/Contents/MacOS/Chromium"; browser.parent.mkdir(parents=True); browser.write_text("")
             with unittest.mock.patch.object(desktop, "MAC", True), unittest.mock.patch.object(desktop.shutil, "which", lambda name: None):
                 self.assertEqual([path for path in desktop.found_browsers((folder,)) if path], [str(browser)])
             with unittest.mock.patch.object(desktop, "MAC", False), unittest.mock.patch.object(desktop.shutil, "which", lambda name: None):
                 self.assertEqual([path for path in desktop.found_browsers((folder,)) if path], [])
+    def test_every_program_this_one_starts_is_tied_by_one_pipe(self):
+        import os
+        before = len(os.listdir("/dev/fd"))
+        for _ in range(5): desktop.tied(["true"]).wait()
+        self.assertLessEqual(len(os.listdir("/dev/fd")) - before, 2)                                      # the pipe's two ends, however many were started
     def test_the_entry_starts_this_nyx_and_nothing_else(self):
         with tempfile.TemporaryDirectory() as share:
             entry = desktop.install(share, mac=False).read_text()

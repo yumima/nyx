@@ -8,6 +8,9 @@ browser. None of them is needed: without any, the address is printed and the pag
 
 `nyx desktop --install` lists Nyx among the desktop's applications, for this account only: an entry under
 ~/.local/share on Linux, an application in ~/Applications on macOS.
+
+On macOS a browser goes on running when its last window is closed, so there the window's browser is quit to end
+Nyx; and where the page is in the default browser, Nyx runs until its program is ended.
 """
 import os
 import pathlib
@@ -113,16 +116,12 @@ def ends_with_this():
 def tied(words, **more):
     """Start one of Nyx's own programs so that it ends when this one is gone, however that went, on every system: it is
     handed the reading end of a pipe only this program holds the other end of, and `watch` in it sees that end close."""
-    reads, writes = os.pipe()
-    try:
-        process = subprocess.Popen(words, pass_fds=(reads,), env={**os.environ, "NYX_TIED": str(reads)}, preexec_fn=ends_with_this, **more)
-    except BaseException:
-        os.close(writes)
-        raise
-    finally:
-        os.close(reads)
-    process.tie = writes   # held for as long as this program lives, and closed by nothing else
-    return process
+    if not TIE:   # one pipe for every program this one starts: its writing end is closed by nothing but this program's end
+        TIE.extend(os.pipe())
+    return subprocess.Popen(words, pass_fds=(TIE[0],), env={**os.environ, "NYX_TIED": str(TIE[0])}, preexec_fn=ends_with_this, **more)
+
+
+TIE = []
 
 
 def watch():
@@ -186,7 +185,7 @@ def install_mac(applications=None):
     app = (pathlib.Path(applications) if applications else pathlib.Path.home() / "Applications") / "Nyx.app"
     (app / "Contents/MacOS").mkdir(parents=True, exist_ok=True)
     (app / "Contents/Info.plist").write_text(PLIST)
-    start = app / "Contents/MacOS/nyx"   # started from the desktop, a program has little on its PATH: what Homebrew installs is named
-    start.write_text(f"#!/bin/sh\nPATH=\"$PATH:/opt/homebrew/bin:/usr/local/bin\"\nexport PATH\nexec {shlex.quote(sys.executable)} {shlex.quote(str(pathlib.Path(__file__).with_name('nyx.py')))} desktop\n")
+    start = app / "Contents/MacOS/nyx"   # started from the desktop, a program has little on its PATH: it is given the one this was written with
+    start.write_text(f"#!/bin/sh\nPATH={shlex.quote(os.environ.get('PATH', '/usr/bin:/bin'))}\nexport PATH\nexec {shlex.quote(sys.executable)} {shlex.quote(str(pathlib.Path(__file__).with_name('nyx.py')))} desktop\n")
     start.chmod(0o755)
     return app

@@ -20,6 +20,7 @@ NEEDS = "security" if MAC else "systemd-creds"   # the program that is this comp
 KEYCHAIN = None   # on macOS, the keychain file that holds the values; None is the account's own
 SERVICE = "nyx"
 MARK = re.compile(r"[0-9a-f]{32}")
+PIECE, PIECES = 1000, 64   # characters of one piece of a value in the keychain, and how many pieces a value may have
 
 
 class Unavailable(Exception):
@@ -58,26 +59,50 @@ def keychain(*args, entered=None):
     return asked(["security", "-i"], " ".join([*entered, *where]).encode() + b"\n")
 
 
-def account(path, app, name):
-    """Under what the keychain holds a value: the application, the key, and a mark that only the file at `path` holds.
-    A file moved to another name opens nothing, and two Nyx folders on one computer keep their keys apart."""
-    mark = path.read_text(encoding="ascii", errors="replace").strip() if path.is_file() else ""
-    return f"{app}.{name}.{mark}" if MARK.fullmatch(mark) else None
+def kept(path, app, name):
+    """Under what the keychain holds a value, piece by piece: the application, the key, a mark that only the file at
+    `path` holds, and the piece's number. A file moved to another name opens nothing, and two Nyx folders on one
+    computer keep their keys apart. An empty list when the file is not one this wrote."""
+    words = path.read_text(encoding="ascii", errors="replace").split() if path.is_file() else []
+    if len(words) != 2 or not MARK.fullmatch(words[0]) or not words[1].isdigit() or not 0 < int(words[1]) <= PIECES:
+        return []
+    return [f"{app}.{name}.{words[0]}.{number}" for number in range(int(words[1]))]
+
+
+def forget(accounts):
+    for one in accounts:
+        try:
+            keychain("delete-generic-password", "-a", one, "-s", SERVICE)
+        except Unavailable:
+            pass   # the keychain held none under this mark: the file alone opens nothing
+
+
+def read(accounts):
+    return bytes.fromhex("".join(keychain("find-generic-password", "-a", one, "-s", SERVICE, "-w").decode("ascii").strip() for one in accounts)[2:]).decode("utf-8")
 
 
 def put(home, app, name, value):
     path = place(home, app, name)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(0o700)
-    if MAC:
-        drop(home, app, name)
-        mark = secrets.token_hex(16)   # the value goes in as hexadecimal: whatever it holds, it is one plain word
-        keychain(entered=["add-generic-password", "-a", f"{app}.{name}.{mark}", "-s", SERVICE, "-w", value.encode("utf-8").hex() or "00", "-U"])
-        path.write_text(mark + "\n", encoding="ascii")
+    if MAC:   # the value goes in as hexadecimal, in pieces the keychain's program takes on one line each: whatever it holds, each is one plain word
+        said = "00" + value.encode("utf-8").hex()
+        pieces = [said[start:start + PIECE] for start in range(0, len(said), PIECE)]
+        if len(pieces) > PIECES:
+            raise Unavailable(f"the value is longer than the {PIECE * PIECES // 2 - 1:,} bytes a key may be")
+        mark, earlier = secrets.token_hex(16), kept(path, app, name)
+        accounts = [f"{app}.{name}.{mark}.{number}" for number in range(len(pieces))]
+        try:   # the new one first, and asked for back: the earlier value is there until the new one is
+            for one, piece in zip(accounts, pieces):
+                keychain(entered=["add-generic-password", "-a", one, "-s", SERVICE, "-w", piece, "-U"])
+            if read(accounts) != value:
+                raise Unavailable("the keychain did not keep the value")
+        except (Unavailable, ValueError):
+            forget(accounts)
+            raise Unavailable("the keychain did not keep the value") from None
+        path.write_text(f"{mark} {len(pieces)}\n", encoding="ascii")
         path.chmod(0o600)
-        if get(home, app, name) != value:   # asked for it back: the keychain's program does not always say that it failed
-            path.unlink(missing_ok=True)
-            raise Unavailable("the keychain did not keep the value")
+        forget(earlier)
         return
     path.unlink(missing_ok=True)
     creds("encrypt", f"--name={app}.{name}", "-", str(path), value=value.encode("utf-8"))
@@ -89,11 +114,8 @@ def get(home, app, name):
     try:
         path = place(home, app, name)
         if MAC:
-            named = account(path, app, name)
-            if named is None:
-                return None
-            kept = keychain("find-generic-password", "-a", named, "-s", SERVICE, "-w").decode("ascii").strip()
-            return "" if kept == "00" else bytes.fromhex(kept).decode("utf-8")
+            accounts = kept(path, app, name)
+            return read(accounts) if accounts else None
         return creds("decrypt", f"--name={app}.{name}", str(path), "-").decode("utf-8") if path.is_file() else None
     except (Unavailable, ValueError):
         return None
@@ -103,12 +125,7 @@ def drop(home, app, name):
     path = place(home, app, name)
     held = path.is_file()
     if MAC and held:
-        named = account(path, app, name)
-        if named:
-            try:
-                keychain("delete-generic-password", "-a", named, "-s", SERVICE)
-            except Unavailable:
-                pass   # the keychain held none under this mark: the file alone opens nothing
+        forget(kept(path, app, name))
     path.unlink(missing_ok=True)
     return held
 

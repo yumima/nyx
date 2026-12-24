@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-import os, pathlib, socket, subprocess, sys, tempfile, threading, unittest
+import os, pathlib, socket, subprocess, sys, tempfile, threading, unittest, unittest.mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import keys, ledger, run, seal
 
@@ -187,6 +187,10 @@ class Room(unittest.TestCase):
             with self.assertRaises(engines.Failed): engines.coding({"command": ["bash", "-c", "touch ran"], "sealed": True})("a", "j", "b", [], self.folder)
             with self.assertRaises(Exception): run.allowed({"applications": {"a": {"tests": "sealed"}}}, "a")
         self.assertFalse((self.folder / "ran").exists())
+    def test_what_nyx_keeps_is_hidden_before_what_is_named_so_a_history_kept_there_is_still_read(self):
+        kept = self.home / "nyx"; (kept / "checkout").mkdir(parents=True); (kept / "checkout" / "history").write_text("the history"); (kept / "record").write_text("the record")
+        with seal.room(["cat", str(kept / "checkout" / "history"), str(kept / "record")], self.folder, reads=[str(kept / "checkout")], hidden=[str(kept)]) as words:
+            self.assertEqual(subprocess.run(words, capture_output=True, text=True).stdout, "the history")
     def test_what_goes_with_a_room_is_refused_without_one(self):
         import nyx
         host = lambda **more: {"owner": "o", "engines": {"c": {"kind": "coding", "runs": "local", "command": ["x"], **more}}}
@@ -240,11 +244,22 @@ class Ways(unittest.TestCase):
         self.assertNotIn("a key", said.stdout); self.assertEqual(said.stdout.strip(), "done")
         self.assertNotEqual(self.tried(seal.SANDBOX, "-p", "(version 1)(allow default)", "/usr/bin/touch", str(self.out)).returncode, 0)   # a seal inside a room loosens nothing
         self.assertNotIn("a key", self.tried("/bin/sh", "-c", f"cd /private/tmp && ls; cat {self.home}/secret; touch /private/tmp/nyx-test-way; echo done").stdout)
+        other = f"{seal.DATA}{self.home}"; self.assertEqual(pathlib.Path(other, "secret").read_text(), "a key")       # the second name macOS has for every path: outside a room it reads
+        said = self.tried("/bin/sh", "-c", f"cat {other}/secret; ls {other}; touch {other}/escaped; echo done"); self.assertEqual(said.stdout.strip(), "done", said.stderr)
         self.assertFalse(os.path.exists("/private/tmp/nyx-test-way"))
     def test_a_sealed_program_reaches_no_service_either(self):
         (self.folder / "try.py").write_text("import subprocess, sys\nfor words in (['/usr/bin/security', 'list-keychains'], ['/usr/bin/osascript', '-e', 'do shell script \"touch ' + sys.argv[1] + '\"'], ['/bin/launchctl', 'submit', '-l', 'nyx.test.way', '--', '/usr/bin/touch', sys.argv[1]], ['/usr/bin/touch', sys.argv[1]]):\n    print(subprocess.run(words, capture_output=True).returncode)\n")
         said = seal.run(["python3", "try.py", str(self.out)], b"", self.folder).decode().split()
         self.assertEqual(len(said), 4); self.assertNotIn("0", said[:1] + said[3:]); self.assertFalse(self.out.exists())
+        (self.folder / "read.py").write_text("import sys\nfor path in sys.argv[1:]:\n    try: print(open(path).read())\n    except OSError: print('refused')\n")
+        said = seal.run(["python3", "read.py", str(self.home / "secret"), f"{seal.DATA}{self.home}/secret", f"{seal.DATA}{self.folder}/read.py"], b"", self.folder).decode().split()
+        self.assertEqual(said, ["refused"] * 3)                                                   # by neither name, and not even its own folder by the second
+    def test_a_sealed_program_reads_the_programs_installed_under_homebrew_and_none_of_what_is_kept_there(self):
+        rules = []
+        with unittest.mock.patch.object(seal.subprocess, "Popen", lambda words, **more: rules.append(words[2]) or (_ for _ in ()).throw(OSError("not started"))):
+            with self.assertRaises(OSError): seal.run(["python3", "x"], b"", self.folder)
+        self.assertIn('(subpath "/opt/homebrew/bin")', rules[0]); self.assertNotIn('(subpath "/opt/homebrew")', rules[0]); self.assertNotIn("/opt/homebrew/var", rules[0])
+        self.assertLess(rules[0].index('(deny file-read* (subpath "/usr/local")'), rules[0].index('(subpath "/usr/local/bin")'))   # /usr/local as Homebrew's folder: the programs, after the refusal
         subprocess.run(["/bin/launchctl", "remove", "nyx.test.way"], capture_output=True)
 
 
@@ -289,6 +304,11 @@ class Keys(unittest.TestCase):
         for value in ("", "two words \"quoted\" and a\nline", "ünï-ço∂é", "-w starts like an option"):
             keys.put(self.home, "example", "odd", value); self.assertEqual(keys.get(self.home, "example", "odd"), value)
         keys.put(self.home, "example", "odd", "the newer one"); self.assertEqual(keys.get(self.home, "example", "odd"), "the newer one")   # kept again: the newer value, and one only
+        long = "a service account's file, " * 400; keys.put(self.home, "example", "odd", long); self.assertEqual(keys.get(self.home, "example", "odd"), long)   # some ten thousand bytes
+        if keys.MAC:
+            with self.assertRaises(keys.Unavailable): keys.put(self.home, "example", "odd", "x" * 40000)   # past what a key may be: refused,
+            self.assertEqual(keys.get(self.home, "example", "odd"), long)                                 # and the earlier value is still the one kept
+            self.assertTrue(keys.drop(self.home, "example", "odd")); self.assertNotIn(b"example.odd.", subprocess.run(["security", "dump-keychain", keys.KEYCHAIN], capture_output=True).stdout)   # dropped: nothing of it is left
     def test_without_systemd_creds_nothing_is_kept(self):
         which = keys.shutil.which; keys.shutil.which = lambda name: None
         try:

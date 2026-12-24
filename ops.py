@@ -42,9 +42,10 @@ def service(home):
         return path, UNIT.format(python=words[0], nyx=words[1]), f"systemctl --user enable --now {path}"
     import plistlib
     path = home.config / f"{AGENT}.plist"   # started by launchd, a program has little on its PATH: it is given the one this was written with
-    text = plistlib.dumps({"Label": AGENT, "ProgramArguments": words, "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 60, "ProcessType": "Background",
+    text = plistlib.dumps({"Label": AGENT, "ProgramArguments": words, "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 60,
                            "EnvironmentVariables": {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}}).decode("utf-8")
-    return path, text, f"launchctl bootstrap gui/$(id -u) {path}"
+    kept = f"~/Library/LaunchAgents/{path.name}"   # launchd starts at each login only what lies there
+    return path, text, f"mkdir -p ~/Library/LaunchAgents && cp {path} {kept} && launchctl bootstrap gui/$(id -u) {kept}"
 
 
 def init(home, owner):

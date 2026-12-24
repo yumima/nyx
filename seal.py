@@ -132,6 +132,14 @@ def under(*paths):
     return " ".join(f"(subpath {quoted(path)})" for path in paths)
 
 
+DATA = "/System/Volumes/Data"   # where macOS keeps what is not the system's own: every path there has this second name
+
+
+def refused(*paths):
+    """These paths and all under them, by each name macOS has for them."""
+    return under(*paths) + " " + " ".join(f"(subpath {literal(DATA + os.path.realpath(path))})" for path in paths)
+
+
 def above(*paths):
     """The folders on the way to these paths, each by itself: a program may ask whether one is there, and reads nothing in it."""
     ways = sorted({str(parent) for path in paths for form in (pathlib.Path(os.path.realpath(path)), pathlib.Path(path)) for parent in form.parents})
@@ -160,6 +168,11 @@ LOOKS_UP = """(allow mach-lookup (global-name "com.apple.dnssd.service") (global
 """
 
 
+# Of what the account installed under Homebrew's folder or /usr/local, the programs and what they are made of; never
+# what its services keep there, their data and their settings.
+INSTALLED = ("/bin", "/lib", "/opt", "/Cellar", "/Frameworks", "/share", "/etc/openssl@3", "/etc/openssl@1.1", "/etc/ca-certificates")
+
+
 def python_of():
     """Where this Python is installed: a sealed program on macOS is started with the same one, wherever it lies."""
     return os.path.realpath(sys.base_prefix)
@@ -171,15 +184,17 @@ def run_mac(command, request, folder, env, host, timeout):
         (scratch / "tmp").mkdir()
         rules = SEALED + "(allow file-read-metadata)\n"   # a name can be asked for anywhere; what is read is listed
         rules += ('(allow file-read* (literal "/") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/System") (subpath "/Library/Frameworks") (subpath "/Library/Developer") (subpath "/Library/Apple")'
-                  ' (subpath "/opt/homebrew") (subpath "/private/etc") (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone") (subpath "/private/var/select") (subpath "/dev")'
-                  f" {under(python_of(), folder, scratch)})\n(allow file-write* {under(scratch / 'tmp')})\n")
-        listener, env = None, dict(env or {})
+                  ' (subpath "/private/etc") (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone") (subpath "/private/var/select") (subpath "/dev"))\n'
+                  f'(deny file-read* (subpath "/usr/local") (subpath {literal(DATA)}))\n'   # what the account installed, and the second name of everything
+                  f"(allow file-read* {' '.join(f'(subpath {literal(top + part)})' for top in ('/opt/homebrew', '/usr/local') for part in INSTALLED)} {under(python_of(), folder, scratch)})\n"
+                  f"(allow file-write* {under(scratch / 'tmp')})\n")
+        listener, env, through_it = None, dict(env or {}), []
         if host:   # the door listens at a port of this computer, and that port is the one address the program reaches
             listener = socket.socket()
             listener.bind(("127.0.0.1", 0))
             listener.listen()
             port = listener.getsockname()[1]
-            threading.Thread(target=door, args=(listener, host), daemon=True).start()
+            threading.Thread(target=door, args=(listener, host, through_it), daemon=True).start()
             env |= {name: f"http://127.0.0.1:{port}" for name in ("HTTPS_PROXY", "https_proxy")}
             rules += f'(allow network-outbound (remote ip "localhost:{port}"))\n'
         process = subprocess.Popen([SANDBOX, "-p", rules, *command], cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
@@ -189,9 +204,12 @@ def run_mac(command, request, folder, env, host, timeout):
             if process.returncode:
                 raise subprocess.CalledProcessError(process.returncode, command, out, err)
             return out
-        finally:   # whatever it started ends with it, as it does where a seal is a world of its own
+        finally:   # what it started ends with it; a program that left its group lives on sealed, and reaches nothing: the door shuts behind it
             with contextlib.suppress(OSError):
                 os.killpg(process.pid, signal.SIGKILL)
+            for one in through_it:
+                with contextlib.suppress(OSError):
+                    one.shutdown(socket.SHUT_RDWR)
             process.wait()
             for pipe_ in (process.stdin, process.stdout, process.stderr):
                 with contextlib.suppress(OSError):
@@ -214,10 +232,13 @@ def pipe(a, b):
                 pass
 
 
-def door(listener, allowed):
-    """Outside the seal: accept CONNECT requests and open only the one allowed host."""
+def door(listener, allowed, held=None):
+    """Outside the seal: accept CONNECT requests and open only the one allowed host. `held` is given every connection
+    that came through, for the one who opened the door to shut."""
     allowed = (allowed[0].lower(), allowed[1])
     def serve(inner):
+        if held is not None:
+            held.append(inner)
         try:
             head = b""
             while b"\r\n\r\n" not in head and len(head) < 8192:
@@ -366,7 +387,7 @@ def room(command, folder, reads=(), ports=(), network=False, hidden=(), writes=(
 @contextlib.contextmanager
 def room_mac(command, folder, reads, ports, network, hidden, writes):
     """A room on macOS. The rules are read in order and the last one that fits decides: first the system to read and
-    the home folder refused, then what is named, then what no room holds, then the folder itself."""
+    the home folder and what is hidden refused, then what is named, then what no room holds, then the folder itself."""
     lexical = lambda path: pathlib.Path(os.path.abspath(pathlib.Path(path).expanduser()))
     home, folder = pathlib.Path.home(), pathlib.Path(folder).resolve()
     named = [path for path in map(lexical, reads) if path.exists()]
@@ -384,14 +405,14 @@ def room_mac(command, folder, reads, ports, network, hidden, writes):
                         link.symlink_to(path)
         rules = SEALED + "(allow ipc-posix-shm)\n(allow pseudo-tty)\n(allow file-read*)\n"
         # Where a person's things are, what other programs keep for a while, and other disks.
-        rules += f'(deny file-read* {under(home, "/private/tmp", "/private/var/folders", "/private/var/root", "/Volumes")})\n'
+        rules += f'(deny file-read* {refused(home, "/private/tmp", "/private/var/folders", "/private/var/root", "/Volumes", *(path for path in map(str, hidden) if os.path.isdir(path)))})\n'
         for path in named:   # at its name and where that leads: a link is there under its own name
             rules += f"(allow file-read* {under(path)} (subpath {literal(path)}))\n"
         for path in changed:
             rules += f"(allow file-read* file-write* {under(path)})\n"
-        gone = [path for path in (*map(str, hidden), *KEPT_OUT) if os.path.isdir(path)]
+        gone = [path for path in KEPT_OUT if os.path.isdir(path)]
         if gone:   # after what it may read and change, so that naming a folder above them brings none of them back
-            rules += f"(deny file-read* file-write* {under(*gone)})\n"
+            rules += f"(deny file-read* file-write* {refused(*gone)})\n"
         rules += f"(allow file-read* file-write* {under(folder, scratch)})\n(allow file-read-metadata {above(folder, scratch, *named, *changed)})\n"
         inside = [path for path in named if folder in path.resolve().parents]
         if inside:   # and again what lies in the folder: it can be read there and not changed

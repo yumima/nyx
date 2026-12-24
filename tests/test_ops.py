@@ -519,7 +519,7 @@ class Upkeep(Fixture):
             self.assertEqual(path.name, "nyx.service"); self.assertIn(" run\n", text); self.assertIn("systemctl --user", start)
         with unittest.mock.patch.object(ops, "MAC", True), unittest.mock.patch.dict(os.environ, {"PATH": "/opt/tools/bin:/usr/bin"}):
             path, text, start = ops.service(home); agent = plistlib.loads(text.encode())
-            self.assertEqual(path.name, "io.github.yumima.nyx.plist"); self.assertIn(f"launchctl bootstrap gui/$(id -u) {path}", start)
+            self.assertEqual(path.name, "io.github.yumima.nyx.plist"); self.assertIn(f"cp {path} ~/Library/LaunchAgents/{path.name} && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/{path.name}", start); self.assertNotIn("ProcessType", agent)   # there launchd starts it at each login, and holds it back in nothing
             self.assertEqual(agent["ProgramArguments"][0], sys.executable); self.assertEqual(agent["ProgramArguments"][2], "run")
             self.assertEqual(agent["EnvironmentVariables"]["PATH"], "/opt/tools/bin:/usr/bin")      # what the owner's terminal finds, the loop finds
             self.assertEqual(agent["KeepAlive"], {"SuccessfulExit": False})                         # started again when it fails, not when it was ended

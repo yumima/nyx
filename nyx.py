@@ -832,6 +832,9 @@ def command(home, name, rest, run, service):
         import desktop
         if rest == ["--install"]:
             print(f"listed among this account's applications: {desktop.install()}")
+            if desktop.MAC:
+                print("Quitting the window's browser ends Nyx; closing its window alone does not." if any(desktop.found_browsers()) else
+                      "No browser of the Chrome family is here: the page opens in the default browser, and Nyx runs until this account logs out or its program is ended: pkill -f 'nyx.py desktop'")
             return 0
         return desktop.run(home, loop=not rest)
     if name == "ask" and len(rest) >= 3:   # kept, and its job run now, as `nyx run <app> <job>` would
