@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The admin page: `nyx ui`. See docs/DESIGN.md, section 6.
 
-One page, served only to this computer, over the same service the commands use, in three views: the system and
-where each part of it is, the agents and what each is doing, and the pipeline with what waits, one item in full
-with its exact content, and how Nyx got there. It can approve, reject, judge, stop and demote. It can't resume
+One page, served only to this computer, over the same service the commands use, opening on the list of every
+application, each with a page of its own, and five views: the workbench, the pipeline with what waits and one item
+in full, the system, the agents and the changes. It can approve, reject, judge, stop and demote. It can't resume
 or restore: those are the terminal's. No script runs in it, and everything a job or a stranger wrote is shown
 as text.
 """
@@ -422,11 +422,40 @@ def bench(home, token, chosen="", said=""):
     return f'<div class="bench">{left}<article>{note}{middle}</article><aside><h3>The change</h3>{right}</aside></div>'
 
 
+SPOTS = {"needs you": "skip", "working": "busy", "halted": "wrong", "not usable": "wrong", "idle": "fine"}   # how an application stands, as a dot
+
+
+def listing(found):
+    """Every application as a card, grouped by how it stands; a card leads to that application's page."""
+    def card(one):
+        where = "/?" + urllib.parse.urlencode({"app": one["name"]})
+        return (f'<a class="agent" href="{e(where)}"><span class="state"><span class="dot {SPOTS[one["state"]]}"></span>{e(one["state"])}</span>{figure("window", "app")}<b>{e(one["name"])}</b>'
+                + (f'<p>{one["waiting"]} waiting for you</p>' if one["waiting"] else "")
+                + (f'<p>working on {e(one["doing"]["job"])} since {e(moment(one["doing"]["since"], short=True))}</p>' if one["doing"] else "")
+                + (f'<p class="stopped">halted: {e(one["stop"])}</p>' if one["stop"] else "") + (f'<p>{e(one["problem"])}</p>' if one["problem"] else "")
+                + f'<p><small>last ran</small> {e(moment(one["ran"]) or ("never" if one["usable"] else "not known"))}</p></a>')
+    groups = "".join(f'<h3>{e(state)}</h3><div class="agents">{"".join(card(one) for one in found if one["state"] == state)}</div>' for state in service.STATES if any(one["state"] == state for one in found))
+    return groups or "<p class=meta>No application is set up yet.</p>"
+
+
+def project(about, waits, drafts):
+    """One application's page: how it stands, what waits for it and what it only showed."""
+    def rows(items):
+        return "<table>" + "".join(f'<tr><td>{e(one["status"])}</td><td>{e(one["job"])}</td><td>{e(one["kind"])}</td><td><a href="/?item={e(one["id"])}">{e(service.title(one)[:110]) or e(one["kind"])}</a></td></tr>' for one in items) + "</table>"
+    facts = " · ".join(part for part in (e(about["state"]), f'working on {e(about["doing"]["job"])} since {e(moment(about["doing"]["since"], short=True))}' if about["doing"] else "",
+                                         "last ran " + e(moment(about["ran"]) or ("never" if about["usable"] else "not known"))) if part)
+    return (f'<h2><span class="dot {SPOTS[about["state"]]}"></span>{e(about["name"])}</h2><p class="meta">{facts}</p>'
+            + (f'<p class="stopped">Halted: {e(about["stop"])}</p>' if about["stop"] else "") + (f'<p>{e(about["problem"])}</p>' if about["problem"] else "")
+            + f'<h3>Waits for you</h3>{rows(waits) if waits else "<p class=meta>Nothing waits for you.</p>"}' + (f'<h3>Drafts: nothing happens with these</h3>{rows(drafts)}' if drafts else ""))
+
+
 def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask=""):
     now, inbox = service.status(home), service.inbox(home)
-    view = view if view in ("work", "system", "agents", "changes") else ""
+    view = view if view in ("work", "pipeline", "system", "agents", "changes") else ""
+    front = view == "" and not chosen and not box[1]   # nothing asked for but, at most, an application: the list of them, or that one's page
+    view = view or ("" if front else "pipeline")
     moving = view == "work" and any(one["id"] == ask and one["state"] in ("waiting", "working") for one in service.asks(home))   # an asking still under way keeps its page current; where something is typed, nothing reloads
-    tabs = "".join(f'<a class="tab{" on" if view == name else ""}" href="/{"?view=" + name if name else ""}">{label}</a>' for name, label in (("work", "Work"), ("", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes")))
+    tabs = "".join(f'<a class="tab{" on" if view == name else ""}" href="/{"?view=" + name if name else ""}">{label}</a>' for name, label in (("", "Applications"), ("work", "Work"), ("pipeline", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes")))
     waiting, held = [one for one in inbox if one["status"] != "held" and one["listed"]], [one for one in inbox if one["status"] == "held" and one["listed"]]
     gone = [one for one in inbox if not one["listed"]]
     standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else (f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else "<span>running</span>")
@@ -434,6 +463,14 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out=
     top = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nyx</title>'
            + ('<meta http-equiv="refresh" content="10">' if view in ("system", "agents") else '<meta http-equiv="refresh" content="5">' if moving else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them
            f'{FIGURES}<header><b>Nyx</b>{tabs}{standing}{ledger}<span class="count{" due" if waiting else ""}">{len(waiting)} for your yes</span><span class="count">{len(held)} held</span>{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>')
+    if front:
+        found, note = service.projects(home), f"<div class=said>{e(said)}</div>" if said else ""
+        if not box[0]:
+            return top + f'<div class="wide">{note}{listing(found)}</div></html>'
+        about = next((one for one in found if one["name"] == box[0]), None)
+        if about is None:
+            raise service.Unlisted(f"no application is named {box[0][:80]!r} here; the applications are: {', '.join(one['name'] for one in found) or 'none'}")
+        return top + f'<div class="wide">{note}{project(about, service.inbox(home, box[0]), service.drafts(home, box[0]))}</div></html>'
     if view == "work":
         return top + bench(home, token, ask, said) + "</html>"
     if view == "system":   # these two are asked for again and again, so nothing of the pipeline is read for them
@@ -525,7 +562,10 @@ def handler(home, token, port):
             if url.path != "/":
                 return self.send(404, "not found")
             query = urllib.parse.parse_qs(url.query)
-            self.send(200, page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40]))
+            try:
+                self.send(200, page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40]))
+            except service.Unlisted as error:
+                self.send(404, f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><p>{e(str(error))}</p></html>')
 
         def do_POST(self):
             try:

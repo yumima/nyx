@@ -110,6 +110,32 @@ def status(home, app=None):
                              for name, (config, wrong) in ((name, (one.config, one.problems)) for name, one in apps.items())}}
 
 
+STATES = ("needs you", "working", "halted", "not usable", "idle")   # how an application stands, in the order they are listed
+
+
+def projects(home):
+    """Every listed application, one entry each: {"name", "usable", "problem", "state", "waiting", "doing", "ran", "stop"}.
+    State is exactly one of STATES, the first that holds: needs you (something waits in its inbox), working (a job of it
+    runs now), halted (stopped alone, or everything is), not usable (its settings), idle. `waiting` counts what waits,
+    `doing` is {"job", "since"} or None, `ran` is when a job of it last ran or None, `stop` is why it is halted or "".
+    Those that need the owner come first, then in the order of STATES; within one state, as listed."""
+    apps = run.applications(home)
+    everything, alone, now, found = guard.stop_reason(None, home.stop_file), stopped_alone(home, apps), doing(home), []
+    st = home.state()
+    try:
+        for name, one in apps.items():
+            waiting = len(st.items(*OPEN, app=name))
+            at_it = next(({"job": each["job"], "since": each["since"]} for each in now if each["app"] == name), None)
+            stop = everything or alone.get(name) or ""
+            state = "needs you" if waiting else "working" if at_it else "halted" if stop else "not usable" if one.config is None else "idle"
+            ran = max((st.last_ran(name, job)[0] or 0 for job in (one.config["jobs"] if one.config else {})), default=0) or None
+            found.append({"name": name, "usable": one.config is not None, "problem": "" if one.config else (one.problems or ["its settings are not usable"])[0],
+                          "state": state, "waiting": waiting, "doing": at_it, "ran": ran, "stop": stop})
+    finally:
+        st.db.close()
+    return sorted(found, key=lambda one: STATES.index(one["state"]))
+
+
 def jobs(home, apps=None, lines=None):
     """Every enabled job: its mode and schedule, when it last ran, and the last thing the ledger says about it.
     `apps` and `lines` are the applications and the ledger when the caller has just read them."""
