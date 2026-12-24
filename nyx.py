@@ -14,8 +14,8 @@
   nyx run --due <app>       one application's due jobs, once: what the loop starts for each application, each minute
   nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
   nyx ask <app> <job> <words>   ask a job that reads owner for work, in your own words; it is done now and what it makes waits like any proposal
-  nyx status                the stop, the ledger, the applications and their jobs
-  nyx inbox                 what waits for you, the most important first
+  nyx status [application]  the stop, the ledger, the applications and their jobs; with a name, that application alone
+  nyx inbox [application]   what waits for you, the most important first; with a name, for that application alone
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
   nyx approve <id> --at "<date> <hour>"   the same yes for a time: the effect is carried out then, if the stop and the limits allow it then
@@ -28,8 +28,8 @@
   nyx undo <id>             take back one effect that was carried out, where its connector can
   nyx stop [application] | nyx resume [application]   halt everything on this computer, or one application alone; let it run again
   nyx demote <app> <job> <mode> [why]   put a job in a stricter mode on this computer; nyx restore <app> <job> lifts it
-  nyx log [--refused]       the ledger's latest lines
-  nyx report [days]         what was done, held back and skipped, and what waits
+  nyx log [application] [--refused]   the ledger's latest lines; with a name, that application's alone
+  nyx report [application] [days]   what was done, held back and skipped, and what waits; with a name, for that application alone
   nyx run                   keep running: each minute, the jobs that are due, each application's by a program of its own
 
   nyx install               make nyx a command of this account, in ~/.local/bin; the first time, run it as: python3 nyx.py install
@@ -735,6 +735,9 @@ def main(args):
     except state.Busy:
         print("held: the record is in use on this computer; try again in a moment")
         return CODES["held"]
+    except service.Unlisted as error:
+        print(f"refused: {error}")
+        return CODES["refused"]
 
 
 def command(home, name, rest, run, service):
@@ -840,11 +843,16 @@ def command(home, name, rest, run, service):
         return 0
     if name in ("demo", "init", "add", "backup", "recover", "update", "key", "connect"):
         return operate(home, name, rest)
-    if name == "report" and (not rest or len(rest) == 1 and rest[0].isdigit() and int(rest[0]) > 0):
-        print("\n".join(service.report_lines(home, int(rest[0]) if rest else 7)))
-        return 0
-    if name == "status" and not rest:
-        now = service.status(home)
+    if name == "report" and len(rest) <= 2 and (len(rest) < 2 or rest[1].isdigit()):   # [application] [days]: one word of digits alone is the days
+        days = rest[-1] if rest and rest[-1].isdigit() else "7"
+        app = rest[0] if rest and (len(rest) == 2 or not rest[0].isdigit()) else None
+        if len(rest) == 1 and rest[0].isdigit() and rest[0] in run.applications(home):   # an application named in digits: its name, not a number of days
+            days, app = "7", rest[0]
+        if int(days) > 0:
+            print("\n".join(service.report_lines(home, int(days), app)))
+            return 0
+    if name == "status" and len(rest) <= 1:
+        now = service.status(home, rest[0] if rest else None)
         print(f"stop        {now['stop'] or 'off'}")
         print(f"ledger      {'verified' if not now['ledger'] else 'BROKEN: ' + now['ledger'][0]}")
         print("owner       " + (now["owner"] or 'not named: put owner = "your account" in host.toml'))
@@ -852,10 +860,10 @@ def command(home, name, rest, run, service):
         for app, about in now["applications"].items():
             print(f"{app:<16} " + ((f"STOPPED: {now['alone'][app]}. nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode}" for job, mode in about["jobs"].items())) if about["usable"] else f"NOT USABLE: {about['problems'][0]}"))
         return 0
-    if name == "inbox" and not rest:
-        for item in service.inbox(home):
+    if name == "inbox" and len(rest) <= 1:
+        for item in service.inbox(home, rest[0] if rest else None):
             print(f"{item['id'][:8]}  {item['status']:<8} {item['app']} · {item['job']} · {item['kind']}   {item['reason']}")
-        drafts = service.drafts(home)
+        drafts = service.drafts(home, rest[0] if rest else None)
         if drafts:
             print("kept as drafts; nothing happens with them:")
         for item in drafts:
@@ -881,8 +889,9 @@ def command(home, name, rest, run, service):
         for line in service.timeline(home, item["id"]):
             print(f"  {line['stage']:<7} {line.get('result', '')} {line.get('reason', '')}")
         return 0
-    if name == "log" and rest in ([], ["--refused"]):
-        for line in service.log(home, refused=bool(rest)):
+    if name == "log" and len(rest) <= 2 and rest[1:] in ([], ["--refused"]) and (len(rest) < 2 or rest[0] != "--refused"):   # [application] [--refused]
+        app = rest[0] if rest and (len(rest) == 2 or rest[0] != "--refused") else None
+        for line in service.log(home, refused="--refused" in rest[-1:], app=app):
             print("  ".join(f"{str(line.get(key, ''))[:width]:<{width}}" for key, width in (("item", 8), ("app", 14), ("job", 12), ("stage", 6), ("kind", 12), ("result", 8), ("reason", 200))).rstrip())
         return 0
     who = service.owner(home)
