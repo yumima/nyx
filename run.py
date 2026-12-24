@@ -24,6 +24,7 @@ import subprocess
 import seal
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 import threading
 import time
@@ -56,6 +57,9 @@ class Home:
 
     @property
     def stop_file(self): return self.config / "STOP"
+    def stop_of(self, app):
+        """The file that halts one application alone. Its name is the application's, written so that any name is one file in that folder."""
+        return self.config / "stopped" / urllib.parse.quote(app, safe="").replace(".", "%2E")
     @property
     def ledger(self): return self.data / "ledger.jsonl"
     def state(self): return state.State(self.data / "state.db")
@@ -189,13 +193,23 @@ def earned(st, config, job):
     return count
 
 
+def stopped(home, app=None):
+    """Why everything, or this application, must stop now, as the guard says it; None when nothing stops it."""
+    return guard.stop_reason(app, home.stop_file, lambda app: [], home.stop_of(app) if app else None)   # no code host connector yet: only the files
+
+
+def stopped_alone(home, app):
+    """Why this application is halted by a stop of its own, as the guard reads that file; None when it is not."""
+    return guard.stop_reason(None, home.stop_of(app))
+
+
 def situation(home, st, config, item):
     """What only this computer knows, for the guard."""
     app, day = config["name"], datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
     return {
         "earned": earned(st, config, item["job"]) if item["kind"] in config.get("outputs", {}) else None,
         "alone": (home.host() or {}).get("applications", {}).get(app, {}).get("alone") == "open",
-        "stop": guard.stop_reason(app, home.stop_file, lambda app: []),   # no code host connector yet: only the stop file
+        "stop": stopped(home, app),
         "demoted": st.demoted(app),
         "approved_by": st.approved_by(item["id"], item["content"]),
         "marks": list(item["marks"]),
@@ -1096,7 +1110,7 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
                 if named and name != named:
                     continue
                 config, wrong = application.config, application.problems
-                stop = guard.stop_reason(name, home.stop_file, lambda app: [])
+                stop = stopped(home, name)
                 standing = wrong[0] if config is None else f"stopped: {stop}" if stop else ""
                 if st.news(f"load/{name}", standing, unsaid=""):
                     record(home, app=name, stage="load", result="skipped" if standing else "running", reason=standing)
@@ -1213,7 +1227,7 @@ def summarised(home, st, application, host, now):
     it says changed. Only where the application asks for it and the owner lets Nyx open things there."""
     config = application.config
     app, about = config["name"], f"summary/{config['name']}"
-    if not guard.summary(config, {"stop": guard.stop_reason(app, home.stop_file, lambda app: [])}).allowed:
+    if not guard.summary(config, {"stop": stopped(home, app)}).allowed:
         return
     text, id = summary(st, application, now), state.action_id(app, "", "summary")
     mark, at = (st.said_of(about) or "none 0").split()   # the text last written, by its mark, and when writing was last tried

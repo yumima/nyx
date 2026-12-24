@@ -84,7 +84,7 @@ def card(item, say):
 def overview(home, say):
     now, waiting = service.status(home), service.inbox(home)
     broken = f"  ·  LEDGER BROKEN: {now['ledger'][0]}" if now["ledger"] else ""
-    say(f"Nyx  ·  {'STOPPED: ' + now['stop'] if now['stop'] else 'running'}  ·  {len(waiting)} waiting{broken}")
+    say(f"Nyx  ·  {'STOPPED: ' + now['stop'] if now['stop'] else 'halted alone: ' + ', '.join(now['alone']) if now['alone'] else 'running'}  ·  {len(waiting)} waiting{broken}")
     for number, item in enumerate(waiting, 1):
         text = service.title(item)
         say(f"  {number}  {item['status']:<8} {item['app']} · {item['job']} · {item['kind']:<10} {text[:60]}")
@@ -272,8 +272,9 @@ class Session:
         elif name in ("stop", "resume") and not rest:
             self.answer(getattr(service, name)(home, self.who))
         elif name == "status" and not rest:
-            for app, about in service.status(home)["applications"].items():
-                say(f"  {app:<16} " + (" · ".join(f"{job} {mode}" for job, mode in about["jobs"].items()) if about["usable"] else f"NOT USABLE: {about['problems'][0]}"))
+            now = service.status(home)
+            for app, about in now["applications"].items():
+                say(f"  {app:<16} " + ((f"STOPPED: {now['alone'][app]}. in a terminal: nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode}" for job, mode in about["jobs"].items())) if about["usable"] else f"NOT USABLE: {about['problems'][0]}"))
         elif name == "log" and not rest:
             for line in service.log(home, limit=15):
                 say("  " + "  ".join(str(line.get(key, ""))[:60] for key in ("app", "job", "stage", "kind", "result", "reason")))

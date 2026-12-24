@@ -27,6 +27,7 @@ ever handles a value of the wrong kind.
 
 Nothing an application writes can loosen these rules: its settings may only add to what is guarded.
 """
+import os
 import dataclasses
 import fnmatch
 import math
@@ -129,17 +130,21 @@ class Situation:
         )
 
 
-def stop_reason(app=None, stop_file=None, stop_issues=None):
+def stop_reason(app=None, stop_file=None, stop_issues=None, own_file=None):
     """Why everything, or this application, must stop now; None when nothing stops it.
 
+    The owner's stop of everything comes first; own_file is the file that halts this application alone.
     stop_issues is a function that returns the open issues labelled nyx:stop by the authority. When it
     can't be asked, or fails, the answer is "stop": a stop that can't be checked is a stop."""
     stop_file = STOP_FILE if stop_file is None else stop_file
-    try:
-        if stop_file.exists():
-            return f"{stop_file} exists"
-    except OSError as error:
-        return f"can't check {stop_file}: {error}"
+    for file in (stop_file, *((own_file,) if app is not None and own_file is not None else ())):
+        try:
+            os.lstat(file)   # asked of the folder itself: only "no such file" says that no stop is on
+            return f"{file} exists"
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            return f"can't check {file}: {error}"
     if app is None:
         return None
     if stop_issues is None:

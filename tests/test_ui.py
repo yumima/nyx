@@ -202,6 +202,10 @@ class Page(Fixture):
         with state.lock(self.home.data): self.assertIn("held", self.ask("POST", "/run", {"token": token, "app": "example", "job": "notes"})[2])
         self.assertIn("started", self.ask("POST", "/run", {"token": token, "app": "example", "job": "notes"})[2])
         for thread in set(threading.enumerate()) - before: thread.join(20)
+    def test_an_application_halted_alone_is_not_shown_as_running(self):
+        self.assertIn("<span>running</span>", self.ask("GET", "/")[1])
+        service.stop(self.home, "the-owner", "example")
+        self.assertIn("Halted alone: example", self.ask("GET", "/")[1]); self.assertNotIn("<span>running</span>", self.ask("GET", "/")[1]); self.assertIn("halted alone: example", self.ask("GET", "/?view=system")[1])
     def test_what_a_job_or_a_stranger_wrote_is_shown_as_text(self):
         nasty = '<script>alert(1)</script><img src=x onerror=alert(1)>"'
         run.cycle(self.home, {"plain": lambda app, job, *a: [{"kind": "outbox", "content": {"text": nasty}}] if job == "post" else []})
