@@ -9,7 +9,9 @@ import run
 def runs(pid):
     """Is this process still running a sleep? One that has ended and waits to be collected has no command line."""
     try:
-        return b"sleep" in pathlib.Path(f"/proc/{pid}/cmdline").read_bytes()
+        if os.path.isdir("/proc/self"):
+            return b"sleep" in pathlib.Path(f"/proc/{pid}/cmdline").read_bytes()
+        return "sleep" in subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
     except OSError:
         return False
 

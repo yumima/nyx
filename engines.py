@@ -18,6 +18,7 @@ import subprocess
 import urllib.parse
 import sys
 import tempfile
+import threading
 import time
 import seal
 import urllib.error
@@ -32,6 +33,7 @@ Make nothing when there is nothing to make: {"proposals": []}.
 
 
 LONGEST_TASK = 30000
+LAST_WORDS = 5                # seconds the last of what a coding engine said is waited for once it has ended
 LONGEST_SAID = 1_000_000     # characters of a coding engine's own words that are read back; the file keeps all of it
 LONGEST_CODING = 45 * 60   # seconds one coding task may take
 # A name that says its value is one to keep. The long words count anywhere in it; the short ones only as a word of
@@ -228,11 +230,27 @@ def coding(setting, longest=None):
             return asked(words, folder, log)
     def asked(words, folder, log):
         err, most = "", longest or LONGEST_CODING   # a trial is given less
-        with open(log, "a", encoding="utf-8") as told:   # added to: a task asked for twice keeps what was said both times
-            start = told.tell()
+        told = open(log, "ab")   # added to: a task asked for twice keeps what was said both times
+        start = told.tell()
+        try:
             done = subprocess.Popen(words, cwd=folder, env=plain(setting.get("keeps", ())),
-                                    stdout=told, stderr=subprocess.PIPE, text=True, errors="replace", stdin=subprocess.DEVNULL, start_new_session=True)
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", stdin=subprocess.DEVNULL, start_new_session=True)
+        except BaseException:
+            told.close()
+            raise
+        said, done.stdout = done.stdout, None   # what it says comes through a pipe and Nyx writes the file, as it is said: a sealed program writes no file outside its folder, not even this one
+        lost, over = [], threading.Event()
+        def note():
+            with told, said:
+                try:
+                    while (some := os.read(said.fileno(), 65536)) and not over.is_set():
+                        told.write(some)
+                        told.flush()
+                except (OSError, ValueError) as error:
+                    lost.append(error)
+        noting = threading.Thread(target=note, daemon=True)
         try:   # in a group of its own, so that when its time is up everything it started ends with it
+            noting.start()
             err = done.communicate(timeout=most)[1]
         except subprocess.TimeoutExpired:
             ended(done)
@@ -241,6 +259,17 @@ def coding(setting, longest=None):
             raise Failed(f"the coding engine was stopped after its time, {most // 60} minutes") from None
         finally:
             ended(done)
+            if noting.ident is not None:
+                noting.join(LAST_WORDS)   # all it said is in the file
+            if noting.is_alive():   # a program it left behind still holds the pipe: ended with the rest of its group, and nothing it says later is written
+                with contextlib.suppress(OSError):
+                    os.killpg(done.pid, signal.SIGKILL)
+                noting.join(LAST_WORDS)
+            over.set()
+            if not noting.is_alive() and noting.ident is None:
+                told.close()
+        if lost:   # part of what it said is not in the file: what is there is no answer
+            raise Failed(f"what the coding engine said could not be written: {type(lost[0]).__name__}")
         with open(log, encoding="utf-8", errors="replace") as told:
             told.seek(start)
             out = told.read(LONGEST_SAID)

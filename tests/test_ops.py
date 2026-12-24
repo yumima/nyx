@@ -135,8 +135,22 @@ class Schedule(Fixture):
         engine = engines.coding({"command": ["sh", "-c", f"sleep 60 & echo $! > {note}; sleep 60"]})
         with unittest.mock.patch.object(engines, "LONGEST_CODING", 0.3), self.assertRaises(engines.Failed) as raised: engine("a", "j", "b", [], self.app)
         self.assertIn("stopped after its time", str(raised.exception))
-        time.sleep(0.2); self.assertFalse(pathlib.Path(f"/proc/{int(note.read_text())}/cmdline").exists() and b"sleep" in pathlib.Path(f"/proc/{int(note.read_text())}/cmdline").read_bytes())
+        time.sleep(0.2); self.assertNotIn("sleep", subprocess.run(["ps", "-o", "command=", "-p", note.read_text().strip()], capture_output=True, text=True).stdout)
         self.assertEqual(engines.coding({"command": ["sh", "-c", "echo did it"]})("a", "j", "b", [], self.app).strip(), "did it")
+    def test_what_a_coding_engine_says_is_no_answer_when_it_could_not_all_be_written_and_what_it_left_behind_is_ended(self):
+        import engines, unittest.mock
+        real = os.read
+        def full(fd, size):
+            if real(fd, size): raise OSError(28, "No space left on device")
+            return b""
+        with unittest.mock.patch.object(engines.os, "read", full), self.assertRaises(engines.Failed) as raised:
+            engines.coding({"command": ["sh", "-c", "echo the answer"]})("a", "j", "b", [], self.app)
+        self.assertIn("could not be written", str(raised.exception))
+        note = self.home.data / "left"; self.home.data.mkdir(parents=True, exist_ok=True)
+        with unittest.mock.patch.object(engines, "LAST_WORDS", 0.5):   # it ends, and a program it started still holds what it speaks through
+            said = engines.coding({"command": ["sh", "-c", f"(sleep 60 2>/dev/null & echo $! > {note}); echo done"]})("a", "j", "b", [], self.app)
+        self.assertEqual(said.strip(), "done"); time.sleep(0.3)
+        self.assertNotIn("sleep", subprocess.run(["ps", "-o", "command=", "-p", note.read_text().strip()], capture_output=True, text=True).stdout)
         took = self.home.data / "asked"; polite = engines.coding({"command": ["sh", "-c", f"trap 'echo asked > {took}; exit 0' TERM; sleep 60 & wait"]})
         with unittest.mock.patch.object(engines, "LONGEST_CODING", 0.3), self.assertRaises(engines.Failed): polite("a", "j", "b", [], self.app)
         self.assertEqual(took.read_text().strip(), "asked")                                                    # asked to end first, so it can finish what it is writing
@@ -377,7 +391,7 @@ class Commands(Fixture):
             self.assertEqual(service.restore(self.home, "example", job, who)["result"], "refused")
         self.assertEqual(service.restore(self.home, "nothing", "post", "the-owner")["result"], "refused")
         st = self.home.state(); self.assertEqual(st.demoted("example"), {"post": "shadow"}); st.db.close()
-    @unittest.skipUnless(test_path.seal.available() and test_path.keys_work(), "needs bubblewrap and systemd-creds")
+    @unittest.skipUnless(test_path.seal.available() and test_path.keys_work(), "needs a way to seal and a key store")
     def test_an_undo_that_couldnt_start_leaves_the_effect_as_it_is(self):
         test_path.Path.own_connector(self, 'import json, sys\nask = json.load(sys.stdin)\nprint(json.dumps({"done": True, "ref": "post/1", "undo": {"n": 1}}))')
         test_path.keys.put(self.home, "example", "post_key", "v")
@@ -386,6 +400,7 @@ class Commands(Fixture):
         self.assertEqual(service.undo(self.home, item["id"], "the-owner")["result"], "held"); self.assertEqual(service.item(self.home, item["id"])["status"], "done")
         test_path.keys.put(self.home, "example", "post_key", "v")
         self.assertEqual(service.undo(self.home, item["id"], "the-owner")["result"], "undone")
+    @unittest.skipUnless(test_path.seal.available(), "this computer can't seal a program, and says that first")
     def test_a_location_that_is_not_an_address_holds_the_effect(self):
         test_path.Path.own_connector(self, "", secret=False)
         (self.app / ".nyx/app.toml").write_text((self.app / ".nyx/app.toml").read_text().replace('location = "outbox.jsonl"', 'location = "https://api.example.com:port/v1"')); self.commit("odd")
@@ -508,8 +523,21 @@ class Upkeep(Fixture):
         self.assertEqual(ops.init(home, "")[1], ["name the owner's account: nyx init <account>"]); self.assertFalse((home.config / "host.toml").exists())
         wrote, wrong = ops.init(home, "the-owner")
         self.assertEqual((len(wrote), wrong), (3, [])); self.assertEqual(home.host(), {"owner": "the-owner"}); self.assertEqual(home.config.stat().st_mode & 0o077, 0)
-        self.assertIn(" run\n", (home.config / "nyx.service").read_text())
+        self.assertIn("run", ops.service(home)[0].read_text())
         self.assertEqual(ops.init(home, "someone-else"), ([], [])); self.assertEqual(home.host()["owner"], "the-owner")
+    def test_what_keeps_the_loop_running_is_this_systems_own(self):
+        import plistlib, unittest.mock
+        home = run.Home(self.root / "new/config", self.root / "new/data")
+        with unittest.mock.patch.object(ops, "MAC", False):
+            path, text, start = ops.service(home)
+            self.assertEqual(path.name, "nyx.service"); self.assertIn(" run\n", text); self.assertIn("systemctl --user", start)
+        with unittest.mock.patch.object(ops, "MAC", True), unittest.mock.patch.dict(os.environ, {"PATH": "/opt/tools/bin:/usr/bin"}):
+            path, text, start = ops.service(home); agent = plistlib.loads(text.encode())
+            self.assertEqual(path.name, "io.github.yumima.nyx.plist"); self.assertIn(f"cp {path} ~/Library/LaunchAgents/{path.name} && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/{path.name}", start); self.assertNotIn("ProcessType", agent)   # there launchd starts it at each login, and holds it back in nothing
+            self.assertEqual(agent["ProgramArguments"][0], sys.executable); self.assertEqual(agent["ProgramArguments"][2], "run")
+            self.assertEqual(agent["EnvironmentVariables"]["PATH"], "/opt/tools/bin:/usr/bin")      # what the owner's terminal finds, the loop finds
+            self.assertEqual(agent["KeepAlive"], {"SuccessfulExit": False})                         # started again when it fails, not when it was ended
+            self.assertEqual([p.name for p in ops.init(home, "the-owner")[0]], ["host.toml", "apps", "io.github.yumima.nyx.plist"])
     def test_add_lists_only_a_usable_application_and_only_once(self):
         home = run.Home(self.root / "new/config", self.root / "new/data")
         self.assertIsNone(ops.add(home, self.root / "nothing")[0]); self.assertFalse((home.config / "apps").exists())

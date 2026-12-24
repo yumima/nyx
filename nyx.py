@@ -50,7 +50,7 @@
   nyx                       with nothing after it, in a terminal: the session
   nyx ui [port]             the admin page, served to this computer only
   nyx api [port]            the queries as JSON over HTTP, read-only, to this computer only and to whoever names its token
-  nyx desktop               the page in a window of its own with the loop behind it, on a Linux desktop; --install lists it among your applications
+  nyx desktop               the page in a window of its own with the loop behind it; --install lists it among your applications
 
 Once, from Nyx's folder: python3 nyx.py install. It makes nyx a command of this account.
 """
@@ -461,7 +461,10 @@ def changing(home, app, config, files, job, engine, host):
         ref = run.main_ref(app, False)[0]
     except (OSError, subprocess.SubprocessError):
         return None, "the checkout has no main branch to make a change on"
-    return run.trying(home, run.App(app, ref, config, [], files), job, engine, host)
+    try:
+        return run.trying(home, run.App(app, ref, config, [], files), job, engine, host)
+    except run.connectors.NotReady as error:   # tests that are to run sealed, on a computer that can't seal: said, and nothing is tried
+        return None, str(error)
 
 
 def hidden_cases(home, host, config, checkout, job, chosen):
@@ -614,7 +617,7 @@ def operate(home, name, rest):
             print(f"nyx: {line}")
         if not wrong:
             print(f"Next: nyx connect, which lists the engines to connect, then nyx add <folder | owner/name>.\n"
-                  f"To keep Nyx running: systemctl --user enable --now {home.config / 'nyx.service'}")
+                  f"To keep Nyx running: {ops.service(home)[2]}")
         return 1 if wrong else 0
     if name == "add" and len(rest) == 1:
         there = pathlib.Path(rest[0]).expanduser()
@@ -764,6 +767,8 @@ def command(home, name, rest, run, service):
         def ended(number, frame): raise SystemExit(128 + number)
         for number in (signal.SIGTERM, signal.SIGHUP):
             signal.signal(number, ended)
+        import desktop
+        desktop.watch()   # started by the window or the loop, it ends with them
     if name == "run" and len(rest) == 2 and not rest[0].startswith("-"):   # one job, now
         import engines
         happened = run.cycle(home, engines.available(home.host(), home), only=(rest[0], rest[1]))
@@ -827,6 +832,9 @@ def command(home, name, rest, run, service):
         import desktop
         if rest == ["--install"]:
             print(f"listed among this account's applications: {desktop.install()}")
+            if desktop.MAC:
+                print("Quitting the window's browser ends Nyx; closing its window alone does not." if any(desktop.found_browsers()) else
+                      "No browser of the Chrome family is here: the page opens in the default browser, and Nyx runs until this account logs out or its program is ended: pkill -f 'nyx.py desktop'")
             return 0
         return desktop.run(home, loop=not rest)
     if name == "ask" and len(rest) >= 3:   # kept, and its job run now, as `nyx run <app> <job>` would

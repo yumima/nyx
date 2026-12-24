@@ -86,7 +86,7 @@ A public repository exposes `.nyx/` to everyone: it must not contain secrets or 
 
 ## Usage
 
-Requires Linux and Python 3.11 or later. No dependencies.
+Requires Linux or macOS, and Python 3.11 or later. No dependencies.
 
 ```sh
 python3 -m unittest discover tests             # run the test suite
@@ -105,7 +105,7 @@ nyx run --once                                 # one cycle: every enabled job of
 nyx inbox                                      # what waits for a person; then show, approve, reject <id>
 nyx status                                     # stop, ledger, applications; also stop, resume, log, report
 nyx ui                                         # the admin page, on this computer only
-nyx desktop                                    # the same page in a window of its own, with the loop behind it (Linux)
+nyx desktop                                    # the same page in a window of its own, with the loop behind it
 nyx ask <app> <job> <words>                    # ask a job that reads owner for work, in your own words
 nyx                                            # the session: type what you want done, or / for its commands; nyx help lists every plain command
 nyx cases examples/template                    # grade every job on its cases, with an engine named in host.toml
