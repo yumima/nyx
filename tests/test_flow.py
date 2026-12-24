@@ -400,17 +400,19 @@ class Flow(Fixture):
         (self.app / "kept.txt").write_text("on main\n"); self.commit("a file of the main branch"); (self.app / "kept.txt").write_text("in the checkout, not committed\n")
         script = 'printf %s "$0" > "$1"; pwd > "$2"; echo spoiled > kept.txt; echo more > new.txt; printf \'{"proposals": [{"kind": "item", "content": {"title": "%s"}}]}\' "$(git show HEAD:kept.txt | tr -d "\\n"), run: $(sh -c "echo it ran")"'
         task, where = self.root / "task", self.root / "where"
-        program = engines.spoken({"kind": "model", "runs": "local", "command": ["sh", "-c", script, "{task}", str(task), str(where)]}, self.home.data)
+        script += '; printf %s "$4" > "$3"'; let = self.root / "let"
+        program = engines.spoken({"kind": "model", "runs": "local", "command": ["sh", "-c", script, "{task}", str(task), str(where), str(let)], "looks": ["let-run"]}, self.home.data)
         listed = 'command = ["sh"]\nsealed = true\n[engines.coder]'   # what the owner's settings say of the engine: a program, started in a room
-        for host, why in ((HOST, "a program that is not sealed"), (HOST.replace("[engines.coder]", listed).replace('tests = "open"\n', ""), "tests the owner hasn't let run here")):
+        for host, why in ((HOST, "a program that is not sealed"), (HOST.replace("[engines.coder]", listed).replace('tests = "open"\n', ""), "tests the owner hasn't let run here"),
+                          (HOST.replace("[engines.coder]", listed).replace('tests = "open"', 'tests = "sealed"'), "tests the owner keeps in a room of their own")):
             with self.subTest(why):   # then it is shown the files as text like any model, and started in no copy
                 (self.home.config / "host.toml").write_text(host); task.unlink(missing_ok=True)
                 service.ask(self.home, "example", "plan", f"look: {why}", "the-owner"); self.happened({"plain": program, "coder": coder})
-                self.assertNotIn("run what you need", task.read_text()); self.assertFalse((self.home.data / "work/example/look-plan").exists())
+                self.assertNotIn("run what you need", task.read_text()); self.assertFalse((self.home.data / "work/example/look-plan").exists()); self.assertEqual(let.read_text(), "")   # and without the words that let it run things
         (self.home.config / "host.toml").write_text(HOST.replace("[engines.coder]", listed))
         service.ask(self.home, "example", "plan", "measure it", "the-owner"); self.happened({"plain": program, "coder": coder})
         asked = [one for one in service.asks(self.home) if one["text"] == "measure it"][0]; self.assertEqual([item["content"]["title"] for item in asked["items"]], ["on main, run: it ran"])   # the main branch's file, and a command run beside it
-        self.assertIn("run what you need", task.read_text()); folder = pathlib.Path(where.read_text().strip())
+        self.assertIn("run what you need", task.read_text()); folder = pathlib.Path(where.read_text().strip()); self.assertEqual(let.read_text(), "let-run")   # the words of `looks`, added there only
         self.assertEqual(folder, (self.home.data / "work/example/look-plan").resolve()); self.assertFalse(folder.exists()); self.assertFalse(pathlib.Path(str(folder) + ".log").exists())   # the copy is gone, with what was done to it
         self.assertEqual((self.app / "kept.txt").read_text(), "in the checkout, not committed\n"); self.assertFalse((self.app / "new.txt").exists())
         self.assertEqual(subprocess.run(["git", "-C", str(self.app), "worktree", "list"], capture_output=True, text=True).stdout.count("\n"), 1)
