@@ -29,6 +29,25 @@ WantedBy=default.target
 """
 
 
+MAC = sys.platform == "darwin"
+AGENT = "io.github.yumima.nyx"   # the name macOS knows the loop by
+
+
+def service(home):
+    """The file that keeps the loop running on this system, its text, and the command that starts it from that file:
+    a unit of the account's systemd on Linux, an agent of the account's launchd on macOS."""
+    words = [sys.executable, str(pathlib.Path(nyx.__file__).resolve()), "run"]
+    if not MAC:
+        path = home.config / "nyx.service"
+        return path, UNIT.format(python=words[0], nyx=words[1]), f"systemctl --user enable --now {path}"
+    import plistlib
+    path = home.config / f"{AGENT}.plist"   # started by launchd, a program has little on its PATH: it is given the one this was written with
+    text = plistlib.dumps({"Label": AGENT, "ProgramArguments": words, "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 60,
+                           "EnvironmentVariables": {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}}).decode("utf-8")
+    kept = f"~/Library/LaunchAgents/{path.name}"   # launchd starts at each login only what lies there
+    return path, text, f"mkdir -p ~/Library/LaunchAgents && cp {path} {kept} && launchctl bootstrap gui/$(id -u) {kept}"
+
+
 def init(home, owner):
     """Write this computer's settings. Never changes ones that are already there."""
     home.config.mkdir(parents=True, exist_ok=True)
@@ -54,7 +73,7 @@ def init(home, owner):
                         '\n# A job that changes files is given a coding agent when one is listed, and otherwise the first model, by Nyx\'s own hand.\n'
                         '# [engines.agent]\n# kind = "coding"\n# runs = "local"\n# command = ["the-agent", "{folder}", "-p", "{task}"]\n# sealed = true\n', encoding="utf-8")
         wrote.append(host)
-    for path, text in ((home.config / "apps", ""), (home.config / "nyx.service", UNIT.format(python=sys.executable, nyx=pathlib.Path(nyx.__file__).resolve()))):
+    for path, text in ((home.config / "apps", ""), service(home)[:2]):
         if not path.exists():
             path.write_text(text, encoding="utf-8")
             wrote.append(path)
@@ -103,8 +122,8 @@ def loop(home, say, every=60, start=None, sleep=None):
     holds up no other. However the loop ends, it ends the programs it started, and each of them stops what it started."""
     import run, time
     def program(name):
-        import desktop   # the same line as the window's loop: Linux ends the program when this one is gone, however that went
-        return subprocess.Popen([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run", "--due", name], stdin=subprocess.DEVNULL, preexec_fn=desktop.ends_with_this)
+        import desktop   # as the window starts its loop: the program ends when this one is gone, however that went
+        return desktop.tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run", "--due", name], stdin=subprocess.DEVNULL)
     start, sleep, started = start or program, sleep or time.sleep, {}
     try:
         while True:

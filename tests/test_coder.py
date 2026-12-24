@@ -199,7 +199,7 @@ class Asked(unittest.TestCase):
     def test_a_program_in_a_models_place_is_asked_in_an_empty_folder_and_what_it_writes_is_its_answer(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = run.Home(pathlib.Path(tmp) / "c", pathlib.Path(tmp) / "d"); home.data.mkdir()
-            table = {"kind": "model", "runs": "outside", "strong": True, "monthly_cap": 5, "command": ["sh", "-c", 'ls -A | wc -l; printf \'%s\' "$0" > "$1"; echo \'{"proposals": [{"kind": "item", "content": {"title": "t"}}]}\'', "{task}", str(pathlib.Path(tmp) / "asked")]}
+            table = {"kind": "model", "runs": "outside", "strong": True, "monthly_cap": 5, "command": ["sh", "-c", 'ls -A | wc -l | tr -d " "; printf \'%s\' "$0" > "$1"; echo \'{"proposals": [{"kind": "item", "content": {"title": "t"}}]}\'', "{task}", str(pathlib.Path(tmp) / "asked")]}
             self.assertEqual(nyx.host_problems({"owner": "o", "engines": {"agent": table}}), [])
             engine = engines.available({"engines": {"agent": table, "gone": {**table, "command": ["no-such-program-of-nyx"]}}}, home)
             self.assertEqual(list(engine), ["agent"]); engine = engine["agent"]

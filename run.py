@@ -637,7 +637,7 @@ def allowed(host, app):
     """How the owner lets this application's test commands run on this computer: "open", "sealed", or None for not at all."""
     way = (host or {}).get("applications", {}).get(app, {}).get("tests")
     if way == "sealed" and not seal.available():
-        raise connectors.NotReady("this application's tests are to run sealed, and bubblewrap (bwrap) is not installed")
+        raise connectors.NotReady(f"this application's tests are to run sealed, and {seal.MISSING}")
     return way if way in ("open", "sealed") else None
 
 
@@ -1069,8 +1069,10 @@ def born(pid):
     """When a process started, as this computer counts it; None when there is no such process. A process number is used
     again after a restart, the two together are not."""
     try:
-        return pathlib.Path(f"/proc/{int(pid)}/stat").read_text().rsplit(")", 1)[1].split()[19]
-    except (OSError, ValueError, TypeError, IndexError):
+        if os.path.isdir("/proc/self"):
+            return pathlib.Path(f"/proc/{int(pid)}/stat").read_text().rsplit(")", 1)[1].split()[19]
+        return subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True, timeout=10, env={**os.environ, "LC_ALL": "C", "TZ": "UTC"}).stdout.strip() or None   # where there is no /proc: the same from ps, written one way whoever asks
+    except (OSError, ValueError, TypeError, IndexError, subprocess.TimeoutExpired):
         return None
 
 

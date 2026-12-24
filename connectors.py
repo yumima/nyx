@@ -65,7 +65,7 @@ def not_ready(where, table):
     if not own(table) and not (NETWORK / f"{table['connector']}.py").is_file():
         return f"connector {table['connector']!r} is not built"
     if not seal.available():
-        return "this computer can't seal a program: bubblewrap is not installed"
+        return f"this computer can't seal a program: {seal.MISSING}"
     try:
         urllib.parse.urlsplit(table["location"]).port
     except ValueError:
