@@ -241,7 +241,7 @@ def system(told):
     card("owner", MID, 20, 64, "target", f'Owner: {nyx["owner"] or "not named"}', ["says yes or no · can stop everything"], "", "people", "person")
     card("nyx", MID, TOP, 176, "nyx", "Nyx", [f'page <code>{e(nyx["page"])}</code> · terminal <code>nyx</code>' if nyx["page"] else "",
          f'<b>working: {e(", ".join(one["app"] + " · " + one["job"] for one in doing))}</b>' if doing else f'idle · last ran {e(moment(nyx["last"]) or "never")}',
-         "stopped: " + e(nyx["stop"]) if nyx["stop"] else "not stopped", "ledger verified" if nyx["ledger"] else "LEDGER BROKEN",
+         "stopped: " + e(nyx["stop"]) if nyx["stop"] else "halted alone: " + e(", ".join(nyx["alone"])) if nyx["alone"] else "not stopped", "ledger verified" if nyx["ledger"] else "LEDGER BROKEN",
          f'record <code>{e(nyx["data"])}</code>', f'settings <code>{e(nyx["settings"])}</code>'], "wrong" if nyx["stop"] or not nyx["ledger"] else "busy" if doing else "fine")
     wire("owner", "nyx", "the page and the terminal", "down")
     y = TOP
@@ -429,7 +429,7 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out=
     tabs = "".join(f'<a class="tab{" on" if view == name else ""}" href="/{"?view=" + name if name else ""}">{label}</a>' for name, label in (("work", "Work"), ("", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes")))
     waiting, held = [one for one in inbox if one["status"] != "held" and one["listed"]], [one for one in inbox if one["status"] == "held" and one["listed"]]
     gone = [one for one in inbox if not one["listed"]]
-    standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else "<span>running</span>"
+    standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else (f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else "<span>running</span>")
     ledger = "" if not now["ledger"] else f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>'
     top = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nyx</title>'
            + ('<meta http-equiv="refresh" content="10">' if view in ("system", "agents") else '<meta http-equiv="refresh" content="5">' if moving else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them
