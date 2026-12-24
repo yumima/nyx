@@ -33,7 +33,7 @@
 
   nyx install               make nyx a command of this account, in ~/.local/bin; the first time, run it as: python3 nyx.py install
   nyx init <account>        write this computer's settings
-  nyx add <checkout>        list one more application
+  nyx add <folder | owner/name | https address>   list one more application: from a folder on this computer, or from its repository, which Nyx clones into a folder of its own
   nyx connect               everything outside Nyx this computer names or could name, what each still needs, and the one command that finishes it
   nyx connect engine <name> [model] [--cap n]   connect an engine: claude, grok, gemini, openai (a model, with its key), claude-code, grok-build (the installed
                             coding agent, with its own sign-in), claude-code-strong, grok-build-strong (the same program asked as a model, for the jobs
@@ -607,11 +607,11 @@ def operate(home, name, rest):
         for line in wrong:
             print(f"nyx: {line}")
         if not wrong:
-            print(f"Next: nyx connect, which lists the engines to connect, then nyx add <checkout>.\n"
+            print(f"Next: nyx connect, which lists the engines to connect, then nyx add <folder | owner/name>.\n"
                   f"To keep Nyx running: systemctl --user enable --now {home.config / 'nyx.service'}")
         return 1 if wrong else 0
     if name == "add" and len(rest) == 1:
-        config, wrong = ops.add(home, rest[0])
+        config, wrong = ops.add(home, rest[0]) if pathlib.Path(rest[0]).expanduser().is_dir() else ops.add_repository(home, rest[0])
         for line in wrong:
             print(f"  - {line}")
         if config is None:
