@@ -170,7 +170,7 @@ class CodeHost(Fixture):
     def test_the_page_draws_an_application_with_no_enabled_job(self):
         import ui
         path = self.app / ".nyx/app.toml"; path.write_text(path.read_text().replace("enabled = true", "enabled = false")); self.commit("all off")
-        self.assertIn("No job is enabled", ui.page(self.home, "t"))
+        self.assertIn("No job is enabled", ui.page(self.home, "t", view="pipeline"))
     def test_a_plain_remote_gets_the_branch_and_nothing_else(self):
         self.settings('connector = "github"\nsecret = "host_token"', 'connector = "git"')
         self.git("remote", "add", "origin", str(self.bare)); self.git("push", "-q", "origin", "HEAD:refs/heads/main")

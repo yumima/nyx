@@ -11,6 +11,7 @@ only this account can read: what it answers holds what the page shows, customers
     GET /status      /inbox  /drafts  /jobs  /agents  /asks  /lessons  /commits  /records
     GET /items/<id>  one item, its ledger lines and, for a proposed pull request, its change
     GET /log?limit=50     GET /report?days=7
+    /status, /inbox, /log and /report take app=<name> and answer for that application alone; a name not listed is 404, with the names that are
 """
 import http.server
 import json
@@ -58,14 +59,17 @@ def answer(home, path, query):
     """What one path answers, or None when there is no such path. Queries only: nothing here starts an engine or changes the record."""
     plain = {"/status": service.status, "/inbox": service.inbox, "/drafts": service.drafts, "/jobs": service.jobs, "/agents": service.agents, "/asks": service.asks,
              "/lessons": service.lessons, "/commits": service.commits, "/records": service.records}
+    app = query.get("app", [None])[0]   # one application alone, where a path takes it; a name not listed raises service.Unlisted
     if path == "/":
         return {"nyx": "read-only", "paths": list(PATHS)}
+    if path in ("/status", "/inbox"):
+        return plain[path](home, app)
     if path in plain:
         return plain[path](home)
     if path == "/log":
-        return service.log(home, limit=number(query, "limit", 50, MOST))
+        return service.log(home, limit=number(query, "limit", 50, MOST), app=app)
     if path == "/report":
-        return service.report(home, number(query, "days", 7, 366))
+        return service.report(home, number(query, "days", 7, 366), app)
     if path.startswith("/items/") and path[len("/items/"):].isalnum():
         item = service.item(home, path[len("/items/"):])
         return item and {"item": item, "timeline": service.timeline(home, item["id"]), "change": service.change(home, item)}
@@ -92,7 +96,10 @@ def handler(home, port):
             if not secrets.compare_digest(self.headers.get("Authorization", "").encode(), f"Bearer {key}".encode()):
                 return self.send(401, {"refused": "name the token: Authorization: Bearer <token>"})
             url = urllib.parse.urlsplit(self.path)
-            found = answer(home, url.path, urllib.parse.parse_qs(url.query))
+            try:
+                found = answer(home, url.path, urllib.parse.parse_qs(url.query))
+            except service.Unlisted as error:   # said with the names that are listed, never answered as an application with nothing in it
+                return self.send(404, {"refused": str(error)})
             self.send(404, {"refused": "no such path", "paths": list(PATHS)}) if found is None else self.send(200, found)
 
         def refuse(self):
