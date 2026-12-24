@@ -637,7 +637,7 @@ def allowed(host, app):
     """How the owner lets this application's test commands run on this computer: "open", "sealed", or None for not at all."""
     way = (host or {}).get("applications", {}).get(app, {}).get("tests")
     if way == "sealed" and not seal.available():
-        raise connectors.NotReady("this application's tests are to run sealed, and bubblewrap (bwrap) is not installed")
+        raise connectors.NotReady(f"this application's tests are to run sealed, and {seal.MISSING}")
     return way if way in ("open", "sealed") else None
 
 

@@ -4,8 +4,9 @@
     seal.run(["python3", "connector.py"], request, folder, env={"NYX_SECRET": value}, host=("api.example.com", 443))
 
 Inside the seal there is no home folder, an empty environment but for what is passed, the given folder
-read-only at /work, one empty folder to write in at /tmp, and no network. With `host`, the only way out
-is a door that opens connections to that one host and port, and to nothing else. Sealing is bubblewrap's work; without bubblewrap nothing is run, and Missing is raised
+read-only and the one it starts in, one empty folder to write in, and no network. With `host`, the only way out
+is a door that opens connections to that one host and port, and to nothing else. Sealing is the work of this
+computer's own tool: bubblewrap on Linux, sandbox-exec on macOS. Without it nothing is run, and Missing is raised
 before anything starts.
 
     with seal.room(["agent", "--fix"], folder, reads=["~/.agent"], ports=[11435]) as words: subprocess.run(words)
@@ -13,13 +14,21 @@ before anything starts.
 A room is for a program that has work to do on this computer and can't be sealed that far: a coding engine, an
 application's test commands. It sees the system's files without changing them, nothing of the home folder but what
 `reads` names, one folder it may change, and no network but the ports of this computer that `ports` names.
+
+The two systems seal differently, and what differs is said here. Linux gives the program a world of its own: the
+folder is at /work, the folder to write in is /tmp, and what it may not see is not there. macOS has one world and
+refuses in it: the folder stays where it is, the folder to write in is named by TMPDIR, and what the program may
+not read is refused, though its name can be asked for. A room on macOS has a home folder of its own that holds
+only what was named, and a program in it does not reach a port it opened itself.
 """
 import contextlib
 import os
 import pathlib
 import shutil
+import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 
@@ -82,10 +91,17 @@ class Missing(Exception):
     """This computer can't seal a program, so the program was not run."""
 
 
+MAC = sys.platform == "darwin"
+TOOL = "sandbox-exec" if MAC else "bwrap"
+SANDBOX = "/usr/bin/sandbox-exec"   # started from here and from nowhere else: it is part of macOS
+NEEDS = "sandbox-exec" if MAC else "bubblewrap (bwrap)"
+MISSING = f"{NEEDS} is not {'there' if MAC else 'installed'}, or is not let start here"
+
+
 def available():
-    """Can this computer seal a program? bubblewrap has to be there and has to be let start, which it is not everywhere:
+    """Can this computer seal a program? Its tool has to be there and has to be let start, which it is not everywhere:
     not inside a seal or a room, for one."""
-    return shutil.which("bwrap") is not None and starts()
+    return shutil.which(TOOL) is not None and starts()
 
 
 STARTED = []   # filled once it has started: a computer that can seal goes on being able to; one that couldn't is asked again
@@ -93,12 +109,95 @@ STARTED = []   # filled once it has started: a computer that can seal goes on be
 
 def starts():
     if not STARTED:
+        words = [SANDBOX, "-p", "(version 1)(allow default)", "/usr/bin/true"] if MAC else ["bwrap", "--unshare-all", "--ro-bind", "/", "/", "true"]
         try:
-            if subprocess.run(["bwrap", "--unshare-all", "--ro-bind", "/", "/", "true"], capture_output=True, timeout=20).returncode == 0:
+            if subprocess.run(words, capture_output=True, timeout=20).returncode == 0:
                 STARTED.append(True)
         except (OSError, subprocess.TimeoutExpired):
             pass
     return bool(STARTED)
+
+
+def quoted(path):
+    """A path as the rules of sandbox-exec take it: where it really is, since a link on the way is not what is checked."""
+    return '"' + os.path.realpath(path).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def literal(path):
+    """A path as it was named, where a link on the way to it is part of its name."""
+    return '"' + str(path).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def under(*paths):
+    return " ".join(f"(subpath {quoted(path)})" for path in paths)
+
+
+def above(*paths):
+    """The folders on the way to these paths, each by itself: a program may ask whether one is there, and reads nothing in it."""
+    ways = sorted({str(parent) for path in paths for form in (pathlib.Path(os.path.realpath(path)), pathlib.Path(path)) for parent in form.parents})
+    return " ".join(f"(literal {literal(way)})" for way in ways)
+
+
+# What every sealed program on macOS is let do, and nothing more: start programs, signal and see only those sealed with
+# it, and ask what kind of computer this is. No service of the system is reached: none starts a program for it, none
+# hands it a key, none shows it another program's windows or what was copied.
+SEALED = """(version 1)
+(deny default)
+(allow process-fork)
+(allow process-exec)
+(allow signal (target same-sandbox))
+(allow process-info* (target same-sandbox))
+(allow sysctl-read)
+(allow ipc-posix-sem)
+(allow file-ioctl (literal "/dev/null") (literal "/dev/tty") (literal "/dev/ptmx") (regex #"^/dev/ttys[0-9]+$"))
+(allow file-write-data (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/ptmx") (literal "/dev/dtracehelper") (regex #"^/dev/ttys[0-9]+$") (regex #"^/dev/fd/[0-9]+$"))
+(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo") (global-name "com.apple.system.opendirectoryd.membership") (global-name "com.apple.system.notification_center") (global-name "com.apple.system.logger") (global-name "com.apple.logd") (global-name "com.apple.diagnosticd"))
+"""
+# With a network: how names are looked up and how a certificate is checked, which on macOS are services of the system.
+LOOKS_UP = """(allow mach-lookup (global-name "com.apple.dnssd.service") (global-name "com.apple.SystemConfiguration.configd") (global-name "com.apple.SystemConfiguration.DNSConfiguration") (global-name "com.apple.trustd") (global-name "com.apple.trustd.agent") (global-name "com.apple.ocspd"))
+(allow network-outbound (remote unix-socket (path-literal "/private/var/run/mDNSResponder")))
+(allow system-socket)
+"""
+
+
+def python_of():
+    """Where this Python is installed: a sealed program on macOS is started with the same one, wherever it lies."""
+    return os.path.realpath(sys.base_prefix)
+
+
+def run_mac(command, request, folder, env, host, timeout):
+    with tempfile.TemporaryDirectory() as scratch:
+        scratch, folder = pathlib.Path(scratch).resolve(), pathlib.Path(folder).resolve()
+        (scratch / "tmp").mkdir()
+        rules = SEALED + "(allow file-read-metadata)\n"   # a name can be asked for anywhere; what is read is listed
+        rules += ('(allow file-read* (literal "/") (subpath "/usr") (subpath "/bin") (subpath "/sbin") (subpath "/System") (subpath "/Library/Frameworks") (subpath "/Library/Developer") (subpath "/Library/Apple")'
+                  ' (subpath "/opt/homebrew") (subpath "/private/etc") (subpath "/private/var/db/dyld") (subpath "/private/var/db/timezone") (subpath "/private/var/select") (subpath "/dev")'
+                  f" {under(python_of(), folder, scratch)})\n(allow file-write* {under(scratch / 'tmp')})\n")
+        listener, env = None, dict(env or {})
+        if host:   # the door listens at a port of this computer, and that port is the one address the program reaches
+            listener = socket.socket()
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            port = listener.getsockname()[1]
+            threading.Thread(target=door, args=(listener, host), daemon=True).start()
+            env |= {name: f"http://127.0.0.1:{port}" for name in ("HTTPS_PROXY", "https_proxy")}
+            rules += f'(allow network-outbound (remote ip "localhost:{port}"))\n'
+        process = subprocess.Popen([SANDBOX, "-p", rules, *command], cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+                                   env={"PATH": f"{python_of()}/bin:/usr/bin:/bin", "HOME": str(scratch / "tmp"), "TMPDIR": str(scratch / "tmp"), **env})
+        try:
+            out, err = process.communicate(request, timeout=timeout)
+            if process.returncode:
+                raise subprocess.CalledProcessError(process.returncode, command, out, err)
+            return out
+        finally:   # whatever it started ends with it, as it does where a seal is a world of its own
+            with contextlib.suppress(OSError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+            for pipe_ in (process.stdin, process.stdout, process.stderr):
+                with contextlib.suppress(OSError):
+                    pipe_.close()
+            if listener:
+                listener.close()
 
 
 def pipe(a, b):
@@ -149,7 +248,9 @@ def door(listener, allowed):
 def run(command, request, folder, env=None, host=None, timeout=120):
     """Run a command sealed, give it `request` on standard input, and return what it wrote. Raises on a non-zero exit or a timeout."""
     if not available():
-        raise Missing("bubblewrap (bwrap) is not installed, or is not let start here")
+        raise Missing(MISSING)
+    if MAC:
+        return run_mac(command, request, folder, env, host, timeout)
     with tempfile.TemporaryDirectory() as scratch:
         scratch = pathlib.Path(scratch)
         (scratch / "inside.py").write_text(INSIDE)
@@ -212,7 +313,11 @@ def room(command, folder, reads=(), ports=(), network=False, hidden=(), writes=(
     and no other address; with `network`, it reaches what this computer reaches. `hidden` names more folders that are
     not there for it, and `writes` the folders of its own that it may change besides: where a program keeps its sessions. Raises Missing before anything starts."""
     if not available():
-        raise Missing("bubblewrap (bwrap) is not installed, or is not let start here")
+        raise Missing(MISSING)
+    if MAC:
+        with room_mac(command, folder, reads, ports, network, hidden, writes) as words:
+            yield words
+        return
     home, folder = pathlib.Path.home().resolve(), pathlib.Path(folder).resolve()
     python = next((path for path in ("/usr/bin/python3", shutil.which("python3")) if path and os.path.exists(path) and home not in pathlib.Path(path).resolve().parents), None)
     if python is None:   # the room's own first step is a Python outside the home folder, which is not there inside
@@ -256,3 +361,44 @@ def room(command, folder, reads=(), ports=(), network=False, hidden=(), writes=(
                 with contextlib.suppress(OSError):
                     listener.shutdown(socket.SHUT_RDWR)
                 listener.close()
+
+
+@contextlib.contextmanager
+def room_mac(command, folder, reads, ports, network, hidden, writes):
+    """A room on macOS. The rules are read in order and the last one that fits decides: first the system to read and
+    the home folder refused, then what is named, then what no room holds, then the folder itself."""
+    lexical = lambda path: pathlib.Path(os.path.abspath(pathlib.Path(path).expanduser()))
+    home, folder = pathlib.Path.home(), pathlib.Path(folder).resolve()
+    named = [path for path in map(lexical, reads) if path.exists()]
+    changed = [path for path in map(lexical, writes) if path.is_dir()]
+    with tempfile.TemporaryDirectory() as scratch:
+        scratch = pathlib.Path(scratch).resolve()
+        (scratch / "tmp").mkdir()
+        (scratch / "home").mkdir()
+        for path in sorted({folder, *named, *changed}, key=lambda path: len(path.parts)):   # its home folder: one of its own, where each named thing is found under its name
+            for top in {str(lexical(home)), os.path.realpath(home)}:
+                if pathlib.Path(top) in path.parents:
+                    link = scratch / "home" / path.relative_to(top)
+                    with contextlib.suppress(OSError):   # one that lies in another named folder is there already
+                        link.parent.mkdir(parents=True, exist_ok=True)
+                        link.symlink_to(path)
+        rules = SEALED + "(allow ipc-posix-shm)\n(allow pseudo-tty)\n(allow file-read*)\n"
+        # Where a person's things are, what other programs keep for a while, and other disks.
+        rules += f'(deny file-read* {under(home, "/private/tmp", "/private/var/folders", "/private/var/root", "/Volumes")})\n'
+        for path in named:   # at its name and where that leads: a link is there under its own name
+            rules += f"(allow file-read* {under(path)} (subpath {literal(path)}))\n"
+        for path in changed:
+            rules += f"(allow file-read* file-write* {under(path)})\n"
+        gone = [path for path in (*map(str, hidden), *KEPT_OUT) if os.path.isdir(path)]
+        if gone:   # after what it may read and change, so that naming a folder above them brings none of them back
+            rules += f"(deny file-read* file-write* {under(*gone)})\n"
+        rules += f"(allow file-read* file-write* {under(folder, scratch)})\n(allow file-read-metadata {above(folder, scratch, *named, *changed)})\n"
+        inside = [path for path in named if folder in path.resolve().parents]
+        if inside:   # and again what lies in the folder: it can be read there and not changed
+            rules += f"(deny file-write* {under(*inside)})\n"
+        if network:
+            rules += LOOKS_UP + '(allow network-outbound (remote ip "*:*"))\n(allow network-bind (local ip "*:*"))\n(allow network-inbound (local ip "*:*"))\n'
+        for port in () if network else ports:
+            rules += f'(allow network-outbound (remote ip "localhost:{int(port)}"))\n'
+        start = 'cd "$0" && HOME="$1" TMPDIR="$2" && export HOME TMPDIR && shift 2 && exec "$@"'
+        yield [SANDBOX, "-p", rules, "/bin/sh", "-c", start, str(folder), str(scratch / "home"), str(scratch / "tmp"), *command]

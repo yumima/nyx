@@ -7,7 +7,7 @@ PROBE = '''
 import json, os, socket, sys
 def reach(host, port):
     try:
-        s = socket.create_connection(("127.0.0.1", 3128), timeout=5)
+        s = socket.create_connection(("127.0.0.1", int(os.environ.get("HTTPS_PROXY", ":3128").rsplit(":", 1)[1])), timeout=5)   # the door, where it is on this system
         s.sendall(f"CONNECT {host}:{port} HTTP/1.1\\r\\n\\r\\n".encode())
         answer = b""
         while (data := s.recv(200)): answer += data
@@ -22,13 +22,16 @@ ask = json.load(sys.stdin)
 def writable(path):
     try: open(path, "w").write("x"); return True
     except OSError: return False
-print(json.dumps({"env": sorted(os.environ), "secret": os.environ.get("NYX_SECRET"), "home": os.path.exists(ask["home"]), "root": sorted(os.listdir("/")),
-                  "write_work": writable("/work/x"), "write_tmp": writable("/tmp/x"), "direct": direct(ask["port"]),
+def listed(path):
+    try: return sorted(os.listdir(path))
+    except OSError: return None
+print(json.dumps({"env": sorted(os.environ), "secret": os.environ.get("NYX_SECRET"), "home": listed(ask["home"]), "root": sorted(os.listdir("/")),
+                  "write_work": writable("x"), "write_tmp": writable(os.path.join(os.environ.get("TMPDIR", "/tmp"), "x")), "write_root": writable("/x"), "direct": direct(ask["port"]),
                   "allowed": reach("127.0.0.1", ask["port"]), "other_port": reach("127.0.0.1", ask["other"]), "other_host": reach("example.com", 443)}))
 '''
 
 
-@unittest.skipUnless(seal.available(), "bubblewrap is not installed, so nothing can be sealed here")
+@unittest.skipUnless(seal.available(), "this computer can't seal a program")
 class Seal(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory(); self.folder = pathlib.Path(self.dir.name)
@@ -53,9 +56,11 @@ class Seal(unittest.TestCase):
         os.environ["NYX_TEST_KEY"] = "do-not-leak"
         try: seen = self.probe(env={"NYX_SECRET": "the-one"})
         finally: del os.environ["NYX_TEST_KEY"]
-        self.assertFalse(set(seen["env"]) - {"HOME", "NYX_SECRET", "PATH", "PWD", "LC_CTYPE"}, seen["env"]); self.assertEqual(seen["secret"], "the-one")
-        self.assertFalse(seen["home"]); self.assertNotIn("home", seen["root"])
+        self.assertFalse(set(seen["env"]) - {"HOME", "NYX_SECRET", "PATH", "PWD", "LC_CTYPE", "TMPDIR", "__CF_USER_TEXT_ENCODING"}, seen["env"]); self.assertEqual(seen["secret"], "the-one")
+        self.assertIsNone(seen["home"])                                          # nothing of the home folder is read
+        if not seal.MAC: self.assertNotIn("home", seen["root"])                  # and where a seal is a world of its own, it is not there
         self.assertFalse(seen["write_work"]); self.assertTrue(seen["write_tmp"]); self.assertFalse((self.folder / "x").exists())
+        if seal.MAC: self.assertFalse(seen["write_root"])                        # where the world is the one everything shares, nothing else is written
     def test_no_network_unless_a_host_is_named(self):
         seen = self.probe()
         self.assertEqual(seen["direct"], "no"); self.assertNotIn("200", seen["allowed"])
@@ -73,9 +78,33 @@ class Seal(unittest.TestCase):
         finally: seal.shutil.which = which
 
 
+TRIED = []
+
+
 def creds_work():
+    """Does this computer's key store keep a value? On macOS the tests keep theirs in a keychain of their own, gone when they end."""
+    if not TRIED:
+        TRIED.append(keychain_works() if keys.MAC else systemd_works())
+    return TRIED[0]
+
+
+def systemd_works():
     try: keys.creds("encrypt", "--name=probe", "-", "-", value=b"x"); return True
     except keys.Unavailable: return False
+
+
+def keychain_works():
+    import atexit, shutil, types
+    folder = tempfile.mkdtemp(); atexit.register(shutil.rmtree, folder, True)
+    keys.KEYCHAIN = os.path.join(os.path.realpath(folder), "tests.keychain-db")
+    try:
+        for words in (("create-keychain", "-p", ""), ("set-keychain-settings",), ("unlock-keychain", "-p", "")):
+            subprocess.run(["security", *words, keys.KEYCHAIN], check=True, capture_output=True, timeout=30)
+        home = types.SimpleNamespace(config=pathlib.Path(folder))
+        keys.put(home, "probe", "probe", "x")
+        return keys.get(home, "probe", "probe") == "x"
+    except (OSError, subprocess.SubprocessError, keys.Unavailable):
+        return False
 
 
 LOOK = '''
@@ -89,14 +118,17 @@ def readable(path):
 def reached(port):
     try: socket.create_connection(("127.0.0.1", port), timeout=3).close(); return True
     except OSError: return False
+def listed(path):
+    try: return sorted(os.listdir(path))
+    except OSError: return None
 home, named, other = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-print(json.dumps({"home": sorted(os.listdir(home)), "secret": readable(home + "/secret"), "shown": readable(home + "/shown/file"), "write_shown": writable(home + "/shown/new"),
+print(json.dumps({"home": listed(home), "own": listed(os.path.expanduser("~")), "secret": readable(home + "/secret"), "shown": readable(home + "/shown/file"), "write_shown": writable(home + "/shown/new"),
                   "write_folder": writable("made"), "write_history": writable(".git/made"), "history": os.path.exists(".git/HEAD"), "write_system": writable("/etc/made"),
                   "named": reached(named), "other": reached(other)}))
 '''
 
 
-@unittest.skipUnless(seal.available(), "bubblewrap is not installed, so nothing can be run in a room here")
+@unittest.skipUnless(seal.available(), "this computer can't run a program in a room")
 class Room(unittest.TestCase):
     """A room: one folder to change, the system and what is named to read, the named ports of this computer and no other address."""
     def setUp(self):
@@ -117,7 +149,8 @@ class Room(unittest.TestCase):
     def test_a_room_shows_one_folder_to_change_and_nothing_of_the_home_folder_that_is_not_named(self):
         with seal.room(self.look, self.folder, reads=["~/shown", str(self.folder / ".git"), "~/not-there"], ports=[self.named]) as words:
             seen = self.json.loads(subprocess.run(words, capture_output=True, text=True, check=True).stdout)
-        self.assertEqual(seen["home"], ["shown", "work"]); self.assertIsNone(seen["secret"])                       # the rest of the home folder is not there
+        self.assertEqual(seen["own"], ["shown", "work"]); self.assertIsNone(seen["secret"])                        # the rest of the home folder is not there
+        self.assertEqual(seen["home"], None if seal.MAC else ["shown", "work"])                                    # on macOS its home folder is one of its own, and the person's is not listed
         self.assertEqual((seen["shown"], seen["write_shown"]), ("for its eyes", False))                           # what is named is read, never changed
         self.assertTrue(seen["write_folder"]); self.assertTrue((self.folder / "made").exists())                    # its own folder is the one thing it changes
         self.assertEqual((seen["history"], seen["write_history"], seen["write_system"]), (True, False, False))    # not that folder's history, and not the system
@@ -139,7 +172,7 @@ class Room(unittest.TestCase):
     def test_a_room_with_the_network_open_still_hides_the_home_folder(self):
         with seal.room(self.look, self.folder, network=True) as words:
             seen = self.json.loads(subprocess.run(words, capture_output=True, text=True, check=True).stdout)
-        self.assertEqual((seen["home"], seen["secret"], seen["named"], seen["other"]), (["work"], None, True, True))
+        self.assertEqual((seen["own"], seen["secret"], seen["named"], seen["other"]), (["work"], None, True, True))
     def test_a_sealed_coding_engine_and_sealed_test_commands_are_started_in_a_room(self):
         import engines, unittest.mock
         show = f"cat {self.home}/secret; cat {self.home}/shown/file; touch .git/x; touch changed; echo done"
@@ -171,7 +204,51 @@ class Room(unittest.TestCase):
         self.assertIn("reaches no application that is served", run.serve({"prepare": [], "serve": "x", "ready_url": "http://127.0.0.1:1"}, self.folder, room=[])[1])
 
 
-@unittest.skipUnless(creds_work(), "systemd-creds can't encrypt for this account here")
+@unittest.skipUnless(seal.available() and seal.MAC, "the ways out that only macOS has")
+class Ways(unittest.TestCase):
+    """macOS has one world, and its services would do for a sealed program what it may not do itself: each is refused."""
+    def setUp(self):
+        import unittest.mock
+        self.dir = tempfile.TemporaryDirectory(); self.home = pathlib.Path(self.dir.name).resolve() / "home"; self.folder = self.home / "work"
+        self.folder.mkdir(parents=True); (self.home / "secret").write_text("a key")
+        self.out = self.home / "escaped"
+        self.patch = unittest.mock.patch.dict(os.environ, {"HOME": str(self.home)}); self.patch.start()
+    def tearDown(self):
+        self.patch.stop(); self.dir.cleanup()
+    def tried(self, *command, **room):
+        with seal.room(list(command), self.folder, **room) as words:
+            done = subprocess.run(words, capture_output=True, text=True, timeout=120)
+        self.assertFalse(self.out.exists(), f"{command} wrote outside its folder: {done.stdout} {done.stderr}")
+        return done
+    def test_no_service_of_the_system_acts_for_a_program_in_a_room(self):
+        for network in (False, True):
+            self.assertEqual(self.tried("/bin/sh", "-c", "echo started", network=network).stdout, "started\n")   # the room itself works
+            self.tried("/usr/bin/osascript", "-e", f'do shell script "touch {self.out}"', network=network)     # a script is still in the room
+            self.tried("/usr/bin/osascript", "-e", f'tell application "Finder" to make new file at (POSIX file "{self.home}") with properties {{name:"escaped"}}', network=network)
+            self.tried("/usr/bin/osascript", "-e", f'tell application "Terminal" to do script "touch {self.out}"', network=network)
+            self.tried("/usr/bin/open", "-a", "Terminal", str(self.folder), network=network)
+            self.tried("/bin/launchctl", "submit", "-l", "nyx.test.way", "--", "/usr/bin/touch", str(self.out), network=network)
+            self.tried("/bin/sh", "-c", f"echo '* * * * * /usr/bin/touch {self.out}' | /usr/bin/crontab -", network=network)
+            time_ = __import__("time"); time_.sleep(1); self.assertFalse(self.out.exists())
+            self.assertNotEqual(self.tried("/usr/bin/security", "find-generic-password", "-s", "nyx", network=network).returncode, 0)   # no key of the keychain
+            self.assertNotEqual(self.tried("/usr/bin/security", "list-keychains", network=network).returncode, 0)
+            self.assertNotEqual(self.tried("/bin/kill", "-0", str(os.getpid()), network=network).returncode, 0)                        # no program outside it is signalled
+            self.assertEqual(self.tried("/usr/bin/pbpaste", network=network).stdout, "")                                               # nothing that was copied
+        subprocess.run(["/bin/launchctl", "remove", "nyx.test.way"], capture_output=True); subprocess.run(["/usr/bin/crontab", "-l"], capture_output=True)
+    def test_a_link_into_the_home_folder_reads_nothing_and_a_room_is_not_left_through_another(self):
+        said = self.tried("/bin/sh", "-c", f"ln {self.home}/secret hard; ln -s {self.home}/secret soft; cat hard soft; cat {self.home}/secret; ls {self.home}; echo done")
+        self.assertNotIn("a key", said.stdout); self.assertEqual(said.stdout.strip(), "done")
+        self.assertNotEqual(self.tried(seal.SANDBOX, "-p", "(version 1)(allow default)", "/usr/bin/touch", str(self.out)).returncode, 0)   # a seal inside a room loosens nothing
+        self.assertNotIn("a key", self.tried("/bin/sh", "-c", f"cd /private/tmp && ls; cat {self.home}/secret; touch /private/tmp/nyx-test-way; echo done").stdout)
+        self.assertFalse(os.path.exists("/private/tmp/nyx-test-way"))
+    def test_a_sealed_program_reaches_no_service_either(self):
+        (self.folder / "try.py").write_text("import subprocess, sys\nfor words in (['/usr/bin/security', 'list-keychains'], ['/usr/bin/osascript', '-e', 'do shell script \"touch ' + sys.argv[1] + '\"'], ['/bin/launchctl', 'submit', '-l', 'nyx.test.way', '--', '/usr/bin/touch', sys.argv[1]], ['/usr/bin/touch', sys.argv[1]]):\n    print(subprocess.run(words, capture_output=True).returncode)\n")
+        said = seal.run(["python3", "try.py", str(self.out)], b"", self.folder).decode().split()
+        self.assertEqual(len(said), 4); self.assertNotIn("0", said[:1] + said[3:]); self.assertFalse(self.out.exists())
+        subprocess.run(["/bin/launchctl", "remove", "nyx.test.way"], capture_output=True)
+
+
+@unittest.skipUnless(creds_work(), "this computer's key store keeps no value for this account here")
 class Keys(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory(); root = pathlib.Path(self.dir.name)
@@ -192,6 +269,7 @@ class Keys(unittest.TestCase):
         keys.put(self.home, "example", "social", "v")
         keys.place(self.home, "example", "other").write_bytes(keys.place(self.home, "example", "social").read_bytes())
         self.assertIsNone(keys.get(self.home, "example", "other"))
+        keys.place(self.home, "example", "social").write_text("not what was kept"); self.assertIsNone(keys.get(self.home, "example", "social"))   # and a file that was changed opens nothing
     def test_the_key_store_is_asked_once_more_before_a_key_counts_as_not_there(self):
         import subprocess, unittest.mock
         calls = []
@@ -207,6 +285,10 @@ class Keys(unittest.TestCase):
         for app, name in (("../x", "a"), ("example", "../../a"), ("example", "a/b"), ("", "a")):
             with self.assertRaises(ValueError): keys.put(self.home, app, name, "v")
             self.assertIsNone(keys.get(self.home, app, name))
+    def test_a_value_of_any_shape_comes_back_as_it_was(self):
+        for value in ("", "two words \"quoted\" and a\nline", "ünï-ço∂é", "-w starts like an option"):
+            keys.put(self.home, "example", "odd", value); self.assertEqual(keys.get(self.home, "example", "odd"), value)
+        keys.put(self.home, "example", "odd", "the newer one"); self.assertEqual(keys.get(self.home, "example", "odd"), "the newer one")   # kept again: the newer value, and one only
     def test_without_systemd_creds_nothing_is_kept(self):
         which = keys.shutil.which; keys.shutil.which = lambda name: None
         try:
