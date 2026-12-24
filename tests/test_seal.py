@@ -68,6 +68,16 @@ class Seal(unittest.TestCase):
         seen = self.probe(host=("127.0.0.1", self.ports[0]))
         self.assertEqual(seen["allowed"], "200:hello")
         self.assertEqual((seen["other_port"], seen["other_host"], seen["direct"]), ("403", "403", "no"))
+    def test_a_door_that_was_shut_lets_nothing_more_through(self):
+        listener = socket.socket(); listener.bind(("127.0.0.1", 0)); listener.listen(); self.addCleanup(listener.close)
+        shut = threading.Event(); shut.held = []
+        threading.Thread(target=seal.door, args=(listener, ("127.0.0.1", self.ports[0]), shut), daemon=True).start()
+        def through():
+            with socket.create_connection(listener.getsockname(), timeout=5) as one:
+                one.sendall(f"CONNECT 127.0.0.1:{self.ports[0]} HTTP/1.1\r\n\r\n".encode()); return one.recv(200)
+        self.assertIn(b" 200 ", through()); self.assertEqual(len(shut.held), 1)      # open: through, and the way out is noted for whoever shuts it
+        shut.set(); self.assertEqual(through(), b"")                                 # shut: closed without an answer, and nothing more is opened
+        self.assertEqual(len(shut.held), 1)
     def test_a_failing_program_raises(self):
         (self.folder / "fail.py").write_text("raise SystemExit(3)")
         with self.assertRaises(subprocess.CalledProcessError): seal.run(["python3", "fail.py"], b"", self.folder)

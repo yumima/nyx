@@ -188,13 +188,14 @@ def run_mac(command, request, folder, env, host, timeout):
                   f'(deny file-read* (subpath "/usr/local") (subpath {literal(DATA)}))\n'   # what the account installed, and the second name of everything
                   f"(allow file-read* {' '.join(f'(subpath {literal(top + part)})' for top in ('/opt/homebrew', '/usr/local') for part in INSTALLED)} {under(python_of(), folder, scratch)})\n"
                   f"(allow file-write* {under(scratch / 'tmp')})\n")
-        listener, env, through_it = None, dict(env or {}), []
+        listener, env, shut = None, dict(env or {}), threading.Event()
+        shut.held = []   # every connection the door opened outward
         if host:   # the door listens at a port of this computer, and that port is the one address the program reaches
             listener = socket.socket()
             listener.bind(("127.0.0.1", 0))
             listener.listen()
             port = listener.getsockname()[1]
-            threading.Thread(target=door, args=(listener, host, through_it), daemon=True).start()
+            threading.Thread(target=door, args=(listener, host, shut), daemon=True).start()
             env |= {name: f"http://127.0.0.1:{port}" for name in ("HTTPS_PROXY", "https_proxy")}
             rules += f'(allow network-outbound (remote ip "localhost:{port}"))\n'
         process = subprocess.Popen([SANDBOX, "-p", rules, *command], cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
@@ -207,7 +208,8 @@ def run_mac(command, request, folder, env, host, timeout):
         finally:   # what it started ends with it; a program that left its group lives on sealed, and reaches nothing: the door shuts behind it
             with contextlib.suppress(OSError):
                 os.killpg(process.pid, signal.SIGKILL)
-            for one in through_it:
+            shut.set()   # first, so that nothing more is opened; then every way out that was
+            for one in list(shut.held):
                 with contextlib.suppress(OSError):
                     one.shutdown(socket.SHUT_RDWR)
             process.wait()
@@ -232,13 +234,11 @@ def pipe(a, b):
                 pass
 
 
-def door(listener, allowed, held=None):
-    """Outside the seal: accept CONNECT requests and open only the one allowed host. `held` is given every connection
-    that came through, for the one who opened the door to shut."""
+def door(listener, allowed, shut=None):
+    """Outside the seal: accept CONNECT requests and open only the one allowed host. Once `shut` is set, nothing more
+    is let through, whatever was still on its way."""
     allowed = (allowed[0].lower(), allowed[1])
     def serve(inner):
-        if held is not None:
-            held.append(inner)
         try:
             head = b""
             while b"\r\n\r\n" not in head and len(head) < 8192:
@@ -251,8 +251,15 @@ def door(listener, allowed, held=None):
             if (wanted.lower().strip("[]"), int(wanted_port) if wanted_port.isdigit() else -1) != allowed:
                 inner.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
                 return inner.close()
+            if shut is not None and shut.is_set():
+                return inner.close()
             outer = socket.create_connection(allowed, timeout=30)
             outer.settimeout(None)
+            if shut is not None:
+                shut.held.append(outer)
+                if shut.is_set():   # shut while this one was being opened: it is closed here, by whichever side saw it last
+                    outer.close()
+                    return inner.close()
             inner.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
             threading.Thread(target=pipe, args=(outer, inner), daemon=True).start()
             pipe(inner, outer)

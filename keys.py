@@ -97,11 +97,11 @@ def put(home, app, name, value):
                 keychain(entered=["add-generic-password", "-a", one, "-s", SERVICE, "-w", piece, "-U"])
             if read(accounts) != value:
                 raise Unavailable("the keychain did not keep the value")
-        except (Unavailable, ValueError):
+            path.write_text(f"{mark} {len(pieces)}\n", encoding="ascii")   # the earlier mark is gone from the file only once the new value is kept
+            path.chmod(0o600)
+        except (Unavailable, ValueError, OSError):
             forget(accounts)
             raise Unavailable("the keychain did not keep the value") from None
-        path.write_text(f"{mark} {len(pieces)}\n", encoding="ascii")
-        path.chmod(0o600)
         forget(earlier)
         return
     path.unlink(missing_ok=True)
