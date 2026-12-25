@@ -894,6 +894,11 @@ def command(home, name, rest, run, service):
             print("kept as drafts; nothing happens with them:")
         for item in drafts:
             print(f"{item['id'][:8]}  {item['status']:<8} {item['app']} · {item['job']} · {item['kind']}   {item['reason']}")
+        waits = service.waits(home, rest[0] if rest else None)
+        if waits:
+            print("waiting for another item's change to be merged; nothing to decide:")
+        for item in waits:
+            print(f"{item['id'][:8]}  {'waits':<8} {item['app']} · {item['job']} · {item['kind']}   {item['waits']}")
         return 0
     if name == "case" and len(rest) == 1:   # printed for the owner to keep: Nyx never writes the cases that grade a job
         text, why = service.case(home, rest[0])
