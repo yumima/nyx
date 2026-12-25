@@ -2,7 +2,7 @@
 """Nyx as a program on a Linux desktop: the page served for a window, and the entry that lists it."""
 import contextlib, http.client, io, os, pathlib, re, socket, subprocess, sys, tempfile, threading, time, unittest, unittest.mock, urllib.request
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import desktop, ops, run, service, ui
+import desktop, run, service, state, ui
 import test_path
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})
@@ -68,7 +68,7 @@ class Desktop(Fixture):
                 def second(url, folder, stays=True, shown=None): seen.append((url, stays))
                 def first(url, folder, stays=True, shown=None):
                     seen.append((url, stays)); self.assertTrue(desktop.opened(self.home))
-                    if raised: shown.opened(shut=None, present=came.append)
+                    shown.opened(shut=None, present=came.append if raised else None)
                     self.assertEqual(desktop.run(self.home, port=0, show=second), 0)
                 with unittest.mock.patch.dict(os.environ, {"XDG_ACTIVATION_TOKEN": "gnome-1_TIME2"}):
                     self.assertEqual(self.started(lambda: desktop.run(self.home, port=0, show=first)), ["server", "loop"])
@@ -83,7 +83,7 @@ class Desktop(Fixture):
                 for _ in range(2): desktop.run(self.home, port=0, loop=wants, show=lambda *a, **b: None)   # and never a second loop
             self.assertEqual(self.started(lambda: desktop.run(self.home, port=0, loop=False, show=first)), notes)
     def test_a_note_of_a_dead_program_and_a_page_that_does_not_answer_count_for_nothing(self):
-        page = ui.server(self.home, 0, window=desktop.Shown(self.home)); self.addCleanup(page.server_close); self.addCleanup(page.shutdown)
+        there = desktop.Shown(self.home); page = ui.server(self.home, 0, window=there); self.addCleanup(page.server_close); self.addCleanup(page.shutdown)
         threading.Thread(target=page.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         silent = socket.create_server(("127.0.0.1", 0)); self.addCleanup(silent.close)
         other = subprocess.Popen(["sleep", "60"]); self.addCleanup(other.wait); self.addCleanup(other.kill)   # another living program
@@ -96,12 +96,13 @@ class Desktop(Fixture):
             self.assertEqual(self.started(lambda: desktop.run(self.home, port=0, show=show)), ["server", "loop"], left)
             self.assertLess(time.monotonic() - began, 6); (url, stays), = shown
             self.assertTrue(stays); self.assertNotIn(url, (real, mute))
-        note.write_text(f"{mark}\n{real}\n"); shown.clear()
+        there.opened(shut=None); note.write_text(f"{mark}\n{real}\n"); shown.clear()
         self.assertEqual(self.started(lambda: desktop.run(self.home, port=0, loop=False, show=show)), []); self.assertEqual(shown, [(real, False)])
     def test_two_starts_at_the_same_moment_leave_one(self):
         shown, second = [], threading.Event()
-        def show(url, folder, stays=True, **more):
-            shown.append((url, stays))
+        def show(url, folder, stays=True, shown=None, seen=shown):
+            seen.append((url, stays))
+            if shown: shown.opened(shut=None)
             if stays: second.wait(5)
             else: second.set()
         def both():
@@ -152,12 +153,19 @@ class Desktop(Fixture):
         self.assertTrue(desktop.within(other.pid)); self.assertFalse(desktop.within(1)); self.assertFalse(desktop.within(os.getppid()))
         shown.cycles = object()
         with unittest.mock.patch.object(service, "doing", return_value=[{"app": "example", "job": "notes", "pid": os.getppid()}]): self.assertEqual(shown.work(), "")   # a terminal's
-        with unittest.mock.patch.object(ops, "busy", return_value="a cycle is at work"): self.assertEqual(shown.work(), "a cycle is at work")
+        terminals = [{"app": "example", "job": "notes", "pid": os.getppid()}]
+        with unittest.mock.patch.object(service, "doing", return_value=terminals), state.working(self.home.data, "example"):
+            self.assertEqual(shown.work(), "")                                       # the lock is the terminal's too
+            with state.working(self.home.data, "other"): self.assertEqual(shown.work(), "a cycle is at work")
     def test_a_start_that_comes_before_the_window_waits_for_it(self):
         shown, came = desktop.Shown(self.home), []
         with unittest.mock.patch.object(desktop, "READY", 5):
             threading.Timer(0.1, lambda: shown.opened(shut=None, present=came.append)).start(); self.assertEqual(shown.again(False, "t"), "raised")
-        self.assertEqual(came, ["t"])
+        self.assertEqual(came, ["t"]); shown.closed(); self.assertEqual(shown.again(False), "raised")   # slow to come up, it is on its way: no second one is opened
+        shown.ending = True; shown.ready.set(); self.assertEqual(shown.again(False), "ending")
+    def test_a_start_that_finds_a_window_closing_opens_its_own(self):
+        there = desktop.Shown(self.home); there.ending = True; there.ready.set(); page = ui.server(self.home, 0, window=there); self.addCleanup(page.server_close); self.addCleanup(page.shutdown)
+        threading.Thread(target=page.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start(); self.assertIsNone(desktop.again(f"http://127.0.0.1:{page.server_address[1]}/", True))
     def test_where_the_page_is_in_the_default_browser_the_button_ends_it(self):
         shown = desktop.Shown(self.home)
         with unittest.mock.patch.object(desktop.webbrowser, "open"), contextlib.redirect_stdout(io.StringIO()):
@@ -170,12 +178,14 @@ class Desktop(Fixture):
         self.assertIsNotNone(shown.cycles.poll())
     def test_a_loop_that_fails_is_started_again_and_one_that_was_ended_is_not(self):
         begun = []
-        def tied(*given, **named): begun.append(subprocess.Popen(["false"] if len(begun) < 2 else ["sleep", "60"])); return begun[-1]
+        def tied(*given, **named):
+            if not begun: begun.append(None); raise OSError("no program can be started now")
+            begun.append(subprocess.Popen(["false"] if len(begun) < 3 else ["sleep", "60"])); return begun[-1]
         shown = desktop.Shown(self.home)
         with unittest.mock.patch.object(desktop, "tied", tied), unittest.mock.patch.object(desktop, "PAUSE", 0.01):
             shown.loop(); shown.loop(); began = time.monotonic()
-            while len(begun) < 3 and time.monotonic() - began < 10: time.sleep(0.01)
-            time.sleep(0.05); self.assertEqual(len(begun), 3); shown.end(); time.sleep(0.1); self.assertEqual(len(begun), 3); self.assertIsNotNone(begun[2].poll())
+            while len(begun) < 4 and time.monotonic() - began < 10: time.sleep(0.01)
+            time.sleep(0.05); self.assertEqual(len(begun), 4); shown.end(); time.sleep(0.1); self.assertEqual(len(begun), 4); self.assertIsNotNone(begun[3].poll())
     def test_every_program_this_one_starts_is_tied_by_one_pipe(self):
         import os
         before = len(os.listdir("/dev/fd"))
