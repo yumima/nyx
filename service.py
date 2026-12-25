@@ -793,9 +793,9 @@ def needed(home, st, item, apps, known):
     if config is None:
         return wants(True, f"The settings of {app} can't be used now, and what it made is answered only once they can: {(application.problems or ['no reason is known'])[0]}", [(COMMAND, f"nyx check {shlex.quote(str(application.path))}")])
     output, stop = config.get("outputs", {}).get(kind), run.stopped(home, app)
-    if item["status"] == run.YOURS:   # it has its yes, and only the person's answer closes it, which is given in a terminal
+    if item["status"] == run.YOURS:   # it has its yes, and only the person's answer closes it
         hand = handed(config, item)
-        return wants(True, f"Post this yourself at {hand['address']}, then say so." if hand else item["reason"],
+        return wants(True, f"Post this yourself at {host_of(hand['address'])}, then say so." if hand else item["reason"],
                      [(COMMAND, f"nyx posted {id[:8]} [address]"), (COMMAND, f"nyx posted {id[:8]} --not \"<why>\"")])
     by_itself, used = ("handed to you to post", "handed over") if output and output["connector"] == nyx.BY_HAND else ("sent by itself", "sent")
     day = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
@@ -923,7 +923,7 @@ def undoable(home, item, apps=None):
 
 def came(home, did, id, said):
     """What came of an answer to one item, for the person who gave it: {"tone", "done", "title", "next", "place", "undo",
-    "item"}. `did` is approve, reject, edit, undo or judge, or busy when the record was in use; `said` is what the
+    "item"}. `did` is approve, reject, edit, undo, judge, posted or not-posted, or busy when the record was in use; `said` is what the
     command answered, "<result>: <reason>". What was done is told from the record as it is now; `said` gives only the
     words of a refusal. Tone is good, soon (kept, and not over) or bad (refused, failed or not known)."""
     result, _, reason = said.partition(": ")
@@ -947,7 +947,11 @@ def came(home, did, id, said):
         return told("good", "The new words are kept.", "They wait for your yes: the card is below.")
     if status == run.YOURS:
         return told("soon", "Your yes is kept, and this is yours to post.", about["ask"])
+    if status == run.NOT_POSTED:
+        return told("good", "Kept: you did not post it.", "It is closed, and nothing more happens with it.")
     if status == run.DONE:
+        if did == "posted" or output and output["connector"] == nyx.BY_HAND:   # by the answer first: the output may be another by now, or gone
+            return told("good", "Kept: you posted it.", "It is closed." if place else "It is closed, with no address kept.", place)
         if output:
             return told("good", f"Sent to {where}.", "Nothing more is to be done.", place, undoable(home, found, apps))
         if found["kind"] == "item":
