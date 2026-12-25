@@ -593,6 +593,20 @@ class Flow(Fixture):
         self.assertIn("open pull requests: 1 of 1", second["reason"])
         service.reject(self.home, first["id"], "the-owner"); run.cycle(self.home, {"plain": other, "coder": coder})
         self.assertIn("is on branch", service.item(self.home, second["id"])["reason"])
+    def test_a_place_that_gets_free_is_taken_between_two_askings_and_not_after_the_cycle(self):
+        self.asking(); self.settings("[jobs.build]", "[limits]\nopen_pull_requests = 1\n[jobs.build]"); self.flow(coder); first = next(one for one in service.inbox(self.home) if one["kind"] == "pull-request")
+        other = lambda app, job, brief, inputs: [{"kind": "item", "content": {"summary": "a second failure"}}] if job == "finder" else []
+        (self.app / "note.txt").write_text("x"); self.commit("next"); self.git("checkout", "-q", "--detach", "origin/main"); run.cycle(self.home, {"plain": other, "coder": coder})
+        second = next(one for one in service.inbox(self.home) if one["kind"] == "pull-request" and one["id"] != first["id"]); self.assertIn("open pull requests: 1 of 1", second["reason"])
+        for text in ("plan a", "plan b"): service.ask(self.home, "example", "plan", text, "the-owner")
+        seen = []
+        def planner(app, job, brief, inputs):
+            if job == "plan":
+                seen.append(service.item(self.home, second["id"])["reason"])
+                if len(seen) == 1: service.reject(self.home, first["id"], "the-owner")
+            return []
+        run.cycle(self.home, {"plain": planner, "coder": coder})
+        self.assertEqual(len(seen), 2); self.assertIn("open pull requests: 1 of 1", seen[0]); self.assertIn("is on branch", seen[1])
     def test_a_later_proposal_never_stands_in_the_way_of_an_earlier_one(self):
         self.settings("[jobs.finder]", "[limits]\nopen_pull_requests = 1\n[jobs.finder]")
         self.flow(coder); (first,) = service.inbox(self.home)

@@ -663,6 +663,8 @@ def work(home, st, application, job_name, engines, host, again=False):
                 record(home, app=app, job=job_name, stage="decide", kind="item", result=REFUSED, reason=reason)
         made += [propose(home, st, application, job_name, one, step) for one in proposals] if isinstance(proposals, list) else []
         st.saw(app, job_name, [id for id in ids if id not in commits])
+        if "asked" in batch[0]:   # each asking can take an engine minutes
+            moved_on(home, st, application)
     st.saw(app, job_name, commits)
     # A test run of the main branch's own commit, in which every command finished and the engine answered, is a whole look:
     # what it no longer shows is over, and would be a new item if it came back. Anything less says nothing about what stands.
@@ -1236,6 +1238,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             st.saw(app, job_name, [one["id"]])
         if failed is not None:
             raise failed
+        moved_on(home, st, application)
     return ", ".join(made) or "made nothing"
 
 
@@ -1451,6 +1454,14 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
     return happened
 
 
+def moved_on(home, st, application):
+    """What became of the pull requests that are proposed is read again, and one that waited for a place is opened where
+    there is one now. Asked between two pieces of work, so that finished work doesn't wait for the end of a long cycle."""
+    for item in st.items(WAITING, HELD, UNKNOWN, app=application.config["name"]):
+        if item["kind"] == "pull-request":
+            carry(home, st, application, st.item(item["id"]))   # read anew: a person may have answered meanwhile
+
+
 def attended(home, st, host, name, application, engines, now, due_only, only):
     """One application's part of a cycle, by whoever has the right to work on it: what is held is tried again, then its jobs."""
     config, happened = application.config, []
@@ -1481,6 +1492,8 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
                 did = work(home, st, application, job_name, engines, host, again=bool(only))
             happened.append((name, job_name, did))
             st.ran(name, job_name, now)
+            if not did.startswith("nothing new") and not only:
+                moved_on(home, st, application)
             if not did.startswith("nothing new"):   # also where it says besides which source it could not read
                 st.run_ended(name, job_name, not did.startswith("skipped"), time.time() - began, mark, "made nothing" in did)
         except Exception as error:   # an engine that fails, a source that can't be read: this job only
