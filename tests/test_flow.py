@@ -613,6 +613,16 @@ class Flow(Fixture):
         with unittest.mock.patch.object(run, "carry") as carried, unittest.mock.patch.object(run, "main_ref", return_value=("origin/main", False)): run.moved_on(self.home, st, application); carried.assert_not_called()   # against a main branch that could not be fetched nothing is judged
         st.set_item(first["id"], run.HELD, "open", "https://code.example/pull/1")   # one is open, and none waits
         with unittest.mock.patch.object(run, "carry") as carried: run.moved_on(self.home, st, application); carried.assert_not_called()
+    def test_places_are_looked_at_between_two_tasks_and_after_the_job_that_proposed_and_not_after_one_that_was_held(self):
+        self.asking()
+        for text in ("add a", "add b"): service.ask(self.home, "example", "build", text, "the-owner")
+        seen, tasks = [], []
+        def busy(app, job, brief, inputs, folder): tasks.append(job); return coder(app, job, brief, inputs, folder)
+        with unittest.mock.patch.object(run, "moved_on", lambda *a: seen.append(list(tasks))): said = {job: what for _, job, what in run.cycle(self.home, {"plain": lambda *a: [], "coder": busy})}
+        self.assertEqual(said["build"], "held, held"); self.assertEqual([one for one in seen if one == ["build"]], [["build"]]); self.assertIn(["build", "build"], seen)
+        for word, looked in (("held: coding tasks a day: 1 of 1", 0), ("skipped: no engine", 0), ("held", 1)):
+            seen.clear()
+            with self.subTest(word), unittest.mock.patch.object(run, "moved_on", lambda *a: seen.append(1)), unittest.mock.patch.object(run, "work", lambda home, st, application, job, *a, **k: word if job == "build" else "nothing new"): run.cycle(self.home, {"plain": lambda *a: [], "coder": busy}); self.assertEqual(len(seen), looked)
     def test_a_later_proposal_never_stands_in_the_way_of_an_earlier_one(self):
         self.settings("[jobs.finder]", "[limits]\nopen_pull_requests = 1\n[jobs.finder]")
         self.flow(coder); (first,) = service.inbox(self.home)

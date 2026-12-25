@@ -88,6 +88,7 @@ class App:
     config: dict | None   # None when its settings are not usable
     problems: list
     files: dict           # its .nyx: {relative path: bytes}
+    began: str = ""       # the main branch's commit when the cycle began, which its checkout may stand at still after a later fetch
 
     def where(self, home): return connectors.Where(home, self.config["name"], self.files)
 
@@ -155,7 +156,7 @@ def applications(home, fetch=False, only=None):
             ref, files, config, wrong = None, {}, None, [f"its .nyx can't be read from its main branch: {type(error).__name__}"]
         name = config["name"] if config else path.name
         names.setdefault(name, []).append(path)
-        found[name if len(names[name]) == 1 else f"{name} ({path})"] = App(path, ref, config, wrong, files)
+        found[name if len(names[name]) == 1 else f"{name} ({path})"] = App(path, ref, config, wrong, files, began=git(path, "rev-parse", ref) if ref else "")
     for name, paths in names.items():
         if len(paths) > 1:
             for key in [key for key, value in found.items() if value.path in paths]:
@@ -639,7 +640,7 @@ def work(home, st, application, job_name, engines, host, again=False):
     def answered(batch):
         with outside(home, host, chosen):
             return engine(app, job_name, brief + wish(batch[0]), [given(one) for one in batch])
-    own = git(application.path, "rev-parse", "HEAD") == git(application.path, "rev-parse", application.ref) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
+    own = git(application.path, "rev-parse", "HEAD") in (application.began, git(application.path, "rev-parse", application.ref)) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
     for batch in [*([one] for one in new if "asked" in one), *batches([one for one in new if "asked" not in one], room)]:   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
         ids = [one["id"] for one in batch]
         # The engine's answer is saved before anything is made from it. After a crash the same inputs give the same run,
@@ -1238,6 +1239,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             st.saw(app, job_name, [one["id"]])
         if failed is not None:
             raise failed
+        if left and not proof:   # each group can take an engine an hour; a proof's tests were measured against the main branch as it was, which stays so until it is done
+            moved_on(home, st, application)
     return ", ".join(made) or "made nothing"
 
 
@@ -1500,7 +1503,7 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
                 did = work(home, st, application, job_name, engines, host, again=bool(only))
             happened.append((name, job_name, did))
             st.ran(name, job_name, now)
-            if not only and not did.startswith(("nothing new", "skipped", "held")):
+            if not only and not did.startswith(("nothing new", "skipped", "held: ")):   # "held" alone is a pull request it proposed; with a reason, the job itself was
                 moved_on(home, st, application)
             if not did.startswith("nothing new"):   # also where it says besides which source it could not read
                 st.run_ended(name, job_name, not did.startswith("skipped"), time.time() - began, mark, "made nothing" in did)
