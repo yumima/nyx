@@ -359,13 +359,13 @@ def change(home, item):
 
 
 def doing(home):
-    """What is being worked on right now, one job at most for each application: [{"app", "job", "since"}], the longest at work first."""
+    """What is being worked on right now, one job at most for each application: [{"app", "job", "since", "pid"}], the longest at work first."""
     found = []
     for note in (home.data / "now").glob("*.json"):
         try:
             now = json.loads(note.read_text())
             if now["born"] is not None and run.born(now["pid"]) == now["born"]:   # a note left by a cycle that died says nothing about now
-                found.append({"app": str(now["app"]), "job": str(now["job"]), "since": float(now["since"])})
+                found.append({"app": str(now["app"]), "job": str(now["job"]), "since": float(now["since"]), "pid": int(now["pid"])})
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return sorted(found, key=lambda one: one["since"])
