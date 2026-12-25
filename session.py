@@ -336,5 +336,7 @@ def run(home, ask=input, say=print, work=None, app=None):
         try:
             if sitting.line(text) == "leave":
                 return 0
+        except service.ledger.Broken as error:
+            say(f"  refused: {error}")
         except state.Busy:
             say("  held: the record is in use on this computer; try again in a moment")
