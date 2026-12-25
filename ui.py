@@ -101,7 +101,7 @@ a.agent:hover { border-color: var(--tint); } .agent b { font-size: 1rem; } .agen
 .judge { display: flex; gap: .4rem; align-items: center; margin-top: .6rem; } .judge input[type=text] { font: inherit; flex: 1; max-width: 26rem; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: .5rem; background: none; color: inherit; } .when { margin-left: auto; font-size: .72rem; }
 button.run { padding: .1rem .7rem; font-size: .75rem; font-weight: 600; border: 0; border-radius: 1rem; background: color-mix(in srgb, var(--tint) 14%, transparent); color: var(--tint); }
 :focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; } a.box:focus-visible .card { stroke: var(--tint); stroke-width: 3; }
-pre.copy { user-select: all; } pre.sent { font: inherit; padding: .9rem 1.1rem; border: 2px solid var(--tint); background: var(--card); margin: .4rem 0; } .answers { margin: 1rem 0; } .answers p { margin: 0 0 .5rem; } .later { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .6rem; } .later input { font: inherit; padding: .4rem .6rem; }
+pre.copy { user-select: all; } .hand .judge { align-items: flex-end; max-width: 34rem; } .hand .judge .why { flex: 1 1 12rem; flex-direction: column; align-items: stretch; } .hand .judge input[type=text] { width: 100%; max-width: none; box-sizing: border-box; } .hand h4 { margin: .6rem 0 0; } pre.sent { font: inherit; padding: .9rem 1.1rem; border: 2px solid var(--tint); background: var(--card); margin: .4rem 0; } .answers { margin: 1rem 0; } .answers p { margin: 0 0 .5rem; } .later { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .6rem; } .later input { font: inherit; padding: .4rem .6rem; }
 .ask label { display: flex; flex-direction: column; gap: .3rem; } .judge { flex-wrap: wrap; } .judge .why { display: flex; flex: 1; gap: .4rem; align-items: center; } details { margin: .8rem 0; }
 .bench { display: grid; grid-template-columns: 17rem minmax(22rem, 1fr) minmax(24rem, 1.3fr); height: calc(100vh - 3.4rem); } .bench > * { overflow: auto; min-width: 0; } .bench nav a small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bench article { max-width: none; border-right: 1px solid var(--line); } .bench aside { padding: 1rem 1.25rem; background: var(--band); } .bench aside h3 { margin: 0 0 .5rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
@@ -168,11 +168,11 @@ def by_hand(token, item, need):
     """The two answers to an item that is the person's to post: posted, or not and why. Under them, the same in a terminal."""
     hidden = f'<input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="id" value="{e(item["id"])}">'
     commands = " · ".join(f'<code>{e(option["does"])}</code>' for option in need["options"])
-    return (f'<div class="answers"><form class="judge" method="post" action="/posted">{hidden}'
-            '<label class="why">address of the post, where there is one <input type="text" name="address" maxlength="200"></label>'
+    return (f'<div class="answers hand"><form class="judge" method="post" action="/posted">{hidden}'
+            '<label class="why">Its address, if the post has one <input type="text" name="address" maxlength="200"></label>'
             f'<button class="yes" aria-label="{e("Posted: " + called(item))}">Posted</button></form><p class="meta">It is closed, and the address is kept with it.</p>'
             f'<form class="judge" method="post" action="/not-posted">{hidden}'
-            '<label class="why">why not <input type="text" name="why" maxlength="300" required></label>'
+            '<label class="why">Why it was not posted <input type="text" name="why" maxlength="300" required></label>'
             f'<button aria-label="{e("Not posted: " + called(item))}">Not posted</button></form><p class="meta">It is closed with your reason, and nothing is posted.</p>'
             f'<p class="meta">In a terminal: {commands}</p></div>')
 
@@ -308,7 +308,7 @@ def letter(item, sent):
 
 def posting(hand):
     """What a person posts by hand: where, as a plain link, and each field in a box of its own to copy."""
-    return (f'<h3>Yours to post</h3><p>Post it yourself at <a href="{e(hand["address"])}" rel="noreferrer noopener">{e(hand["address"])}</a></p>'
+    return (f'<p>Open <a href="{e(hand["address"])}" rel="noreferrer noopener">{e(hand["address"])}</a> and post it there. One click in a box selects all of it, to copy.</p>'
             + "".join(f'<h4>{e(name)}</h4><pre class="sent copy">{e(words)}</pre>' for name, words in hand["fields"]))
 
 

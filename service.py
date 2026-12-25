@@ -795,7 +795,7 @@ def needed(home, st, item, apps, known):
     output, stop = config.get("outputs", {}).get(kind), run.stopped(home, app)
     if item["status"] == run.YOURS:   # it has its yes, and only the person's answer closes it
         hand = handed(config, item)
-        return wants(True, f"Post this yourself at {hand['address']}, then say so." if hand else item["reason"],
+        return wants(True, f"Post this yourself at {host_of(hand['address'])}, then say so." if hand else item["reason"],
                      [(COMMAND, f"nyx posted {id[:8]} [address]"), (COMMAND, f"nyx posted {id[:8]} --not \"<why>\"")])
     by_itself, used = ("handed to you to post", "handed over") if output and output["connector"] == nyx.BY_HAND else ("sent by itself", "sent")
     day = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()

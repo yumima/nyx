@@ -37,7 +37,7 @@ class PageByHand(Fixture):
         id = self.handed()
         for where in (f"/?item={id}", "/?view=needs"):
             body = self.ask("GET", where)[1]
-            for text in ("Yours to post", f'href="{PLACE}"', "<h4>title</h4>", "<h4>text</h4>", '<pre class="sent copy">New</pre>', f'<pre class="sent copy">{html.escape(TEXT)}\n\n{LINE}</pre>', 'action="/posted"', 'action="/not-posted"'): self.assertIn(text, body, where)
+            for text in ("Post this yourself at post.example.com, then say so.", "One click in a box", f'href="{PLACE}"', "<h4>title</h4>", "<h4>text</h4>", '<pre class="sent copy">New</pre>', f'<pre class="sent copy">{html.escape(TEXT)}\n\n{LINE}</pre>', 'action="/posted"', 'action="/not-posted"'): self.assertIn(text, body, where)
             for text in ('action="/approve"', 'action="/reject"', "Was this right?", "<script", "<b>out"): self.assertNotIn(text, body, where)
     def test_the_bar_and_the_pipeline_tell_it_apart_from_what_waits_for_a_yes(self):
         self.by_hand(); item = self.made(); body = self.ask("GET", "/?view=pipeline")[1]
@@ -72,7 +72,7 @@ class PageByHand(Fixture):
     def test_an_item_nyx_sends_itself_is_answered_as_before(self):
         item = self.made(); body = self.ask("GET", f"/?item={item['id']}")[1]
         for text in ('action="/approve"', 'action="/reject"'): self.assertIn(text, body)
-        for text in ('action="/posted"', 'action="/not-posted"', "Yours to post"): self.assertNotIn(text, body)
+        for text in ('action="/posted"', 'action="/not-posted"', "Post this yourself"): self.assertNotIn(text, body)
         self.assertIn("<h3>Waits for your yes</h3>", self.ask("GET", "/?view=pipeline")[1])
 
 
