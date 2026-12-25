@@ -12,4 +12,4 @@ Make one item for each task, at most four, each a change that stands by itself a
 - `files`: every path the change touches, its test and its documents included, as a list of plain relative paths; a folder that gets several new files as `folder/*`. What the builder changes beyond them is said to the reviewer.
 - `risks`: what could go wrong or needs the owner's decision, in a sentence or two; "none seen" when there is none.
 
-When the work can't be spelled out without a decision that is the owner's, make one item with that question as its `risks` and "nothing yet" as its `spec`.
+When the work can't be spelled out without a decision that is the owner's, make one item with that question as its `risks` and "nothing yet" as its `spec`, and leave `files` out: an empty list is refused, and the question with it.
