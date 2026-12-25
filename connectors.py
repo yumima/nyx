@@ -104,9 +104,10 @@ def last_words(said, secret=""):
     line = next((line for line in map(plain, reversed(said.decode("utf-8", "replace").splitlines())) if line), "")
     split = secret.split(":", 8)
     runs = {(start, end): ":".join(split[start:end]) for start in range(len(split)) for end in range(start + 1, len(split) + 1)}   # one with colons is sent by its parts, alone or some together: <account>:<password>, or an app's own two of three in a Basic sign-in
+    told = {where for where, part in runs.items() if len(part) < 4 and where != (1, len(split))}   # a letter or two of a password that has colons in it stands in every line, and says nothing
     if len(runs[0, 1]) < 6:   # the first alone is an account's name or an app's, and a short one stands in too much
-        del runs[0, 1]
-    parts = {*runs.values(), *secret.splitlines()}
+        told.add((0, 1))
+    parts = {*(part for where, part in runs.items() if where not in told), *secret.splitlines()}
     forms = {plain(form) for part in parts if part for form in (
         part, repr(part)[1:-1], json.dumps(part)[1:-1], urllib.parse.quote(part), urllib.parse.quote(part, safe=""), urllib.parse.quote_plus(part),
         base64.b64encode(part.encode()).decode().rstrip("="), base64.urlsafe_b64encode(part.encode()).decode().rstrip("="))} - {""}

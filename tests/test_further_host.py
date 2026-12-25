@@ -59,6 +59,8 @@ class Call(unittest.TestCase):
         said = connectors.last_words(f"refused Basic {pair}".encode(), "client-id:the-secret:the-refresh"); self.assertNotIn(pair.rstrip("="), said); self.assertIn("refused", said)
         self.assertIn("may hold its key", connectors.last_words(b"refused abc12 here", "client-id:abc12:the-refresh"))   # a short one can't be taken out unseen
         self.assertEqual(connectors.last_words(b"refused me here", "me:the-secret"), "refused me here")
+        self.assertEqual(connectors.last_words(b"the server refused the sign-in", "me@example.com:Xk93hfPq2:e"), "the server refused the sign-in")   # a password with a colon near its end silences nothing
+        self.assertNotIn("Xk93", connectors.last_words(b"refused Xk93hfPq2:e", "me@example.com:Xk93hfPq2:e"))
     def test_a_refusal_that_repeats_a_part_of_the_key_is_told_without_its_words(self):
         import io, os, urllib.error
         sys.path.insert(0, str(connectors.NETWORK)); self.addCleanup(sys.path.remove, str(connectors.NETWORK)); import common
@@ -66,6 +68,7 @@ class Call(unittest.TestCase):
         with unittest.mock.patch.dict(os.environ, {"NYX_SECRET": "client-id:the-secret:the-refresh"}):
             for part in ("the-secret", "the-refresh"): self.assertEqual(told(f"bad token {part}"), "the network answered 400")
             self.assertEqual(told("client-id is not known"), "the network answered 400: client-id is not known")
+        with unittest.mock.patch.dict(os.environ, {"NYX_SECRET": "me@example.com:Xk93hfPq2:e"}): self.assertEqual(told("no such thread"), "the network answered 400: no such thread")
 
 
 if __name__ == "__main__":

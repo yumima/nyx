@@ -83,7 +83,7 @@ def refused(error, headers=None):
     said = ": ".join(answer[name] for name in ("error", "message") if isinstance(answer.get(name), str)) if isinstance(answer, dict) else ""
     line = " ".join("".join(mark if mark.isprintable() else " " for mark in said).split())
     parts = key().split(":")   # one with colons is sent by its parts; the first alone is an account's name or an app's
-    private = [key(), *parts[1:], *(part for value in (headers or {}).values() for part in (value, value.rsplit(" ", 1)[-1]))]
+    private = [key(), ":".join(parts[1:]), *(part for part in parts[1:] if len(part) >= 4), *(part for value in (headers or {}).values() for part in (value, value.rsplit(" ", 1)[-1]))]
     if any(one and one in line for one in private):
         line = ""
     return f"the network answered {error.code}" + (f": {line[:200]}" if line else "")
