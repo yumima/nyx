@@ -26,6 +26,7 @@ COMMANDS = (
     ("Decide", "show", (), "<number>", "One waiting item in full"),
     ("Decide", "approve", ("a",), "<number> [<date> <hour>]", "Say yes to one item's exact content, at once or for a time"),
     ("Decide", "reject", ("r",), "<number>", "Say no; nothing happens"),
+    ("Decide", "again", (), "<number>", "Have a plan nothing came of built again"),
     ("Decide", "judge", (), "<n|id> right|wrong [why]", "Was what an agent made right?"),
     ("Decide", "undo", ("u",), "<id>", "Take back an effect that was carried out"),
     ("Control", "stop", (), "", "Halt everything on this computer"),
@@ -285,6 +286,10 @@ class Session:
             chosen = self.numbered(rest[0])
             if chosen:
                 self.answer(service.reject(home, chosen["id"], self.who))
+        elif name == "again" and len(rest) == 1 and rest[0].isdigit():
+            chosen = self.numbered(rest[0])
+            if chosen:
+                self.answer(service.again(home, chosen["id"], self.who))
         elif name == "judge" and len(rest) >= 2 and rest[1] in ("right", "wrong"):
             chosen = self.numbered(rest[0]) if rest[0].isdigit() else {"id": rest[0]}
             if chosen and self.ours(chosen["id"]):

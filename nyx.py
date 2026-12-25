@@ -22,7 +22,8 @@
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
   nyx approve <id> --at "<date> <hour>"   the same yes for a time: the effect is carried out then, if the stop and the limits allow it then
-  nyx reject <id>           say no; nothing happens. A plan that has its yes too, until a job takes it up
+  nyx reject <id>           say no; nothing happens. A plan that has its yes too, until a job takes it up, or once no change came of it
+  nyx again <id>            have a plan built again that a job took up and of which no change came; the job's next run takes it up
   nyx posted <id> [address]   say that you posted an item that is yours to post, with the address of the post where there is one
   nyx posted <id> --not "<why>"   say that you did not post it, and why
   nyx judge <id> right|wrong [why]   say whether what a job made was right; a job's record is counted from this
@@ -1313,6 +1314,8 @@ def command(home, name, rest, run, service):
         result = service.approve(home, item["id"], fingerprint, who, later) if fingerprint else {"result": "waiting", "reason": "not approved"}
     elif name == "reject" and len(rest) == 1:
         result = service.reject(home, rest[0], who)
+    elif name == "again" and len(rest) == 1:
+        result = service.again(home, rest[0], who)
     elif name == "posted" and len(rest) >= 3 and rest[1] == "--not":
         result = service.not_posted(home, rest[0], " ".join(rest[2:]), who)
     elif name == "posted" and len(rest) in (1, 2) and "--not" not in rest:   # what a person carried out by hand, in their own word

@@ -353,7 +353,7 @@ class Flow(Fixture):
         self.settings('"echo all good"', '"test ! -f broken.txt"')
         def breaks(app, job, brief, inputs, folder): (pathlib.Path(folder) / "broken.txt").write_text("x"); return "all fixed"
         self.assertEqual(self.happened({"plain": analyst, "coder": breaks})["fix"], "made nothing")
-        self.assertEqual(self.branches(), []); self.assertEqual(service.inbox(self.home), [])
+        self.assertEqual(self.branches(), []); self.assertEqual([(one["kind"], one["nothing"]["job"]) for one in service.inbox(self.home)], [("item", "fix")])   # no pull request, and the owner is told that nothing came of it
         (line,) = [line for line in service.log(self.home, limit=None) if line.get("result") == "breaks tests"]
         self.assertIn("2 failed", line["reason"]); self.assertIn("On the main branch: Totals: 1 passed, 1 failed", line["reason"])
         each = lambda *how: {"each": list(how)}
@@ -551,7 +551,7 @@ class Flow(Fixture):
         st = self.home.state(); (pr,) = [item for item in st.items("refused")]; st.db.close()
         self.assertIn("changes guarded paths: .nyx/app.toml", pr["reason"]); self.assertEqual(service.inbox(self.home), [])
     def test_an_engine_that_changes_nothing_makes_no_pull_request_and_leaves_no_branch(self):
-        self.assertEqual(self.flow(lambda *a: "nothing to do")["fix"], "made nothing"); self.assertEqual(self.branches(), []); self.assertEqual(service.inbox(self.home), [])
+        self.assertEqual(self.flow(lambda *a: "nothing to do")["fix"], "made nothing"); self.assertEqual(self.branches(), []); self.assertEqual([(one["kind"], one["nothing"]["job"]) for one in service.inbox(self.home)], [("item", "fix")])   # no pull request, and the owner is told that nothing came of it
     def test_a_failing_coding_engine_leaves_no_worktree_behind(self):
         def broken(*a): raise RuntimeError
         self.assertEqual(self.flow(broken)["fix"], "skipped: RuntimeError"); self.assertEqual(self.branches(), [])
