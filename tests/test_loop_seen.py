@@ -13,10 +13,10 @@ class Seen(test_ops.Fixture):
         super().setUp()
         self.bodies = []
         (self.home.config / "host.toml").write_text('heartbeat = "https://watch.example.com/nyx"\n' + test_path.HOST)
-    def pulse(self, ahead=0):
+    def pulse(self, ahead=0, **more):
         then = time.time() + ahead   # worked out before the patch: ops.time is the one time module
         with unittest.mock.patch.object(ops.time, "time", lambda: then):
-            return ops.pulse(self.home, lambda url, body: self.bodies.append(body))
+            return ops.pulse(self.home, lambda url, body: self.bodies.append(body), **more)
     def ended(self):
         st = self.home.state()
         try: return st.said_of("cycle")
@@ -30,6 +30,9 @@ class Seen(test_ops.Fixture):
         self.assertEqual(self.pulse(25 * HOUR), ""); body = self.bodies[-1]
         self.assertEqual(sorted(body), ["at", "cycle", "head"]); self.assertTrue(before <= body["cycle"] <= time.time())
         self.assertIn("no cycle", self.pulse(27 * HOUR)); self.assertEqual(len(self.bodies), 2)
+        start = int(time.time()) + 60 * HOUR   # the computer was off, and the loop began just now
+        self.assertEqual(self.pulse(62 * HOUR, started=start), ""); self.assertIn("no cycle", self.pulse(67 * HOUR, started=start)); self.assertEqual(self.bodies.pop()["cycle"], body["cycle"])
+        listed = self.home.config / "apps"; text = listed.read_text(); listed.write_text(""); self.assertEqual(self.pulse(27 * HOUR), ""); self.bodies.pop(); listed.write_text(text)   # nothing listed: no cycle to wait for
         (self.home.config / "host.toml").write_text(test_path.HOST)
         self.assertEqual(self.pulse(27 * HOUR), ""); self.assertEqual(len(self.bodies), 2)        # no watcher named: nothing to say
     def test_only_a_whole_cycle_that_came_to_its_end_counts_and_a_job_that_fails_does_not_hinder_it(self):
@@ -46,10 +49,11 @@ class Seen(test_ops.Fixture):
         now = time.time()
         for schedule in ("every_5_minutes", "hourly", "nightly", "weekly", "on_new"):
             self.assertTrue(run.due(schedule, now + 86400, now, ok=False), schedule)
-        self.assertFalse(run.due("hourly", now, now))
+        self.assertFalse(run.due("hourly", now, now)); self.assertFalse(run.due("nightly", now + 60, now))   # run beside this cycle, a moment after it began
     def test_the_service_carries_the_path_it_was_written_with_quoted_for_systemd(self):
         with unittest.mock.patch.object(ops, "MAC", False), unittest.mock.patch.dict(os.environ, {"PATH": '/opt/my tools/bin:/50%/"q"/a\\b:/usr/bin'}):
             lines = ops.service(self.home)[1].splitlines()
+        with unittest.mock.patch.object(ops, "MAC", False), unittest.mock.patch.dict(os.environ, {"PATH": "/a:/caf\udce9/bin:/b\nExecStart=x:/c"}): self.assertIn('Environment="PATH=/a:/c"', ops.service(self.home)[1].splitlines())
         line = 'Environment="PATH=/opt/my tools/bin:/50%%/\\"q\\"/a\\\\b:/usr/bin"'
         self.assertIn(line, lines); self.assertTrue(lines.index("[Service]") < lines.index(line) < lines.index("[Install]"))
     def test_init_says_when_the_service_waits_for_a_login_and_only_asks(self):

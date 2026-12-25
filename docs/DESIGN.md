@@ -386,7 +386,7 @@ The alarm must not depend on the computer it watches, since that computer's fail
   - **alive:** a ping came within the last few minutes;
   - **useful:** in the last 26 hours at least one job finished with a real result, not a skip and not an unknown.
 - **The alarm reaches the owner by email or phone,** sent by the watcher, never by Nyx.
-- **What is sent:** `at`, the time; `head`, the ledger's latest hash, so a record that was cut short shows up outside; and `cycle`, the time the last cycle ended without failing as a whole, or null when none did yet. Nothing of any application is sent. After 26 hours without such a cycle nothing is sent at all, so the watcher hears silence: a loop whose every cycle fails is not a running Nyx. A job that fails is not a cycle that fails.
+- **What is sent:** `at`, the time; `head`, the ledger's latest hash, so a record that was cut short shows up outside; and `cycle`, the time the last cycle ended without failing as a whole, or null when none did yet. Nothing of any application is sent. After 26 hours without such a cycle nothing is sent at all, so the watcher hears silence, but for the first 6 hours of a loop that just started, which may have much to catch up on, and while no application is listed: a loop whose every cycle fails is not a running Nyx. A job that fails is not a cycle that fails.
 - **The ping address is a key.**
 - **Not used:** GitHub's scheduled workflows as the only watcher. They are often late, and in a public repository GitHub switches them off after 60 days without activity, without telling anyone.
 - **Tested:** the check is paused once a month to prove the alarm arrives.

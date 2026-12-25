@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Operating Nyx itself: set it up, add an application, copy its record away and bring it back, update it. See docs/DESIGN.md, section 15."""
+import functools
 import io
 import json
 import os
@@ -42,7 +43,7 @@ def service(home):
     words = [sys.executable, str(pathlib.Path(nyx.__file__).resolve()), "run"]
     if not MAC:
         path = home.config / "nyx.service"   # systemd too gives a program little on its PATH; quoted as a unit wants it, where % begins a name of systemd's own
-        kept = "PATH=" + os.environ.get("PATH", "/usr/bin:/bin")
+        kept = "PATH=" + ":".join(one for one in os.environ.get("PATH", "/usr/bin:/bin").split(":") if one.isprintable())   # a name a unit can't hold is left out
         kept = '"' + kept.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%") + '"'
         return path, UNIT.format(python=words[0], nyx=words[1], path=kept), f"systemctl --user enable --now {path}"
     import plistlib
@@ -98,6 +99,7 @@ def init(home, owner):
 
 
 SILENT = 26 * 3600   # seconds without a cycle that came to its end, after which the watcher is told nothing
+CATCHING_UP = 6 * 3600   # seconds a loop that just started is given for its first cycle, which does all that fell due while the computer was off
 
 
 def beat(home, send=None, cycle=None):
@@ -119,10 +121,11 @@ def beat(home, send=None, cycle=None):
         return f"the watcher was not told: {str(error)[:120]}"
 
 
-def pulse(home, send=None):
+def pulse(home, send=None, started=0):
     """Tell the watcher, as beat does, only while cycles come to their end: a loop whose every cycle fails is not a
     running Nyx, and the watcher hears silence. Where no cycle ever ended, the 26 hours count from the first time this
-    was asked. What can't be read is not said to be well."""
+    was asked. A loop that `started` a short while ago is still catching up, and with no application there is no cycle to
+    wait for: then it is told. What can't be read is not said to be well."""
     if "heartbeat" not in (home.host() or {}):
         return ""
     try:
@@ -136,15 +139,16 @@ def pulse(home, send=None):
             st.db.close()
     except Exception as error:
         return f"the watcher was not told: when the last cycle ended can't be read ({type(error).__name__})"
-    if abs(now - since) > SILENT:   # far ahead is no better than far behind: it was written by a clock that was wrong
+    if abs(now - since) > SILENT and now - started > CATCHING_UP and nyx.app_paths(home.config / "apps"):   # far ahead is no better than far behind: it was written by a clock that was wrong
         return "the watcher is not told: no cycle came to its end in the last 26 hours"
     return beat(home, send, None if cycle is None else since)
 
 
-def beating(home, say, every=60, beat=pulse):
+def beating(home, say, every=60, beat=None):
     """Tell the watcher each minute for as long as this program runs, beside the loop and not within it: a job that
     takes half an hour is not a silent Nyx. What stands in the way is said when it changes, not each minute."""
     import threading
+    beat = beat or functools.partial(pulse, started=int(time.time()))
     def keep():
         was = ""
         while True:
