@@ -27,7 +27,7 @@ class Heartbeat(Fixture):
         host = self.home.config / "host.toml"; text = host.read_text()
         host.write_text('heartbeat = "https://watch.example.com/nyx"\n' + text)
         self.assertEqual(ops.beat(self.home, lambda *args: sent.append(args)), "")
-        (url, body), = sent; self.assertEqual((url, sorted(body), body["head"]), ("https://watch.example.com/nyx", ["at", "head"], ledger.head(self.home.ledger)))
+        (url, body), = sent; self.assertEqual((url, sorted(body), body["head"]), ("https://watch.example.com/nyx", ["at", "cycle", "head"], ledger.head(self.home.ledger)))
         def down(url, body): raise OSError("no route")
         self.assertIn("was not told: no route", ops.beat(self.home, down))
         told, lines = threading.Event(), []
