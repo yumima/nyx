@@ -1375,7 +1375,7 @@ def again(home, id, who):
             if held == "waits" and not tried:   # it would wait on, and leave the list all the same
                 return answer(run.REFUSED, why)
             with st.whole():
-                if held == "waits":
+                if isinstance(found["content"].get("after"), str):   # noted now: what it comes after may be forgotten before the next run
                     st.say(f"let-through/{found['id']}", "yes")
                 st.unsaw(found["app"], job, f"{found['job']}/{found['id']}")
                 st.set_item(found["id"], run.DONE, found["reason"], found["ref"])   # as of now: the 90 days its words are kept begin again
