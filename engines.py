@@ -236,8 +236,8 @@ def coding(setting, longest=None):
         told = open(log, "ab")   # added to: a task asked for twice keeps what was said both times
         start = told.tell()
         try:
-            done = subprocess.Popen(words, cwd=folder, env=plain(setting.get("keeps", ())),
-                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", stdin=subprocess.DEVNULL, start_new_session=True)
+            done = started(words, cwd=folder, env=plain(setting.get("keeps", ())),
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", stdin=subprocess.DEVNULL)
         except BaseException:
             told.close()
             raise
@@ -307,6 +307,38 @@ def repository(folder):
 def nyx_own():
     """Nyx's own record and settings, where the owner keeps them outside the home folder: not there in a room."""
     return [pathlib.Path(os.environ[name]).expanduser() for name in ("NYX_DATA", "NYX_CONFIG") if os.environ.get(name)]
+
+
+STARTED, OVER = set(), threading.Event()   # the programs started here, and whether Nyx is being ended
+
+
+def started(words, **how):
+    """Start a program in a group of its own, unless Nyx is being ended: what works beside the main thread hears of that only here."""
+    if OVER.is_set():
+        raise Failed("Nyx is being ended")
+    process = subprocess.Popen(words, start_new_session=True, **how)
+    STARTED.difference_update([one for one in list(STARTED) if one.returncode is not None])
+    STARTED.add(process)
+    if OVER.is_set():   # it came between
+        stopped(signal.SIGKILL)
+    return process
+
+
+def stopped(sign):
+    for process in list(STARTED):   # copied in one step: another thread may be starting one
+        if process.returncode is None:
+            with contextlib.suppress(OSError):
+                os.killpg(process.pid, sign)
+
+
+def over():
+    """Nyx is being ended: every program started here is asked to end, and made to a little later, by the timer that is returned. Whoever waits for one goes on then."""
+    OVER.set()
+    stopped(signal.SIGTERM)
+    last = threading.Timer(10, stopped, (signal.SIGKILL,))
+    last.daemon = True
+    last.start()
+    return last
 
 
 def ended(done):

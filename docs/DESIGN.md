@@ -606,6 +606,8 @@ From its first day a job in shadow writes a daily report of what it would have d
 
 **One computer, one model.** The work of the engines that run on this computer waits in one line, whichever application it is for, and a coding task never holds the line for more than its 45 minutes. An engine outside this computer is asked without waiting in it, and a coding engine there may be given several tasks of one job at the same time, `at_once` in its table in `host.toml`, 8 at most: each in a copy of the main branch and on a branch of its own, their tests one after another. When one of them fails, the job ends as it does for a task alone, and nothing of the others is kept.
 
+**A test run is told truly.** A command passes only when every part of it did, also within a pipe; so a test's output is not cut with `head` or `grep -q`, which end the test before it is done. One that was killed or ran out of time didn't finish, one that is missing or can't be started is skipped, and neither is ever a pass or a failure. A command is over when it ends itself: what it left running is ended with it, also when Nyx is ended; what a `prepare` command left running is ended when the tests are over.
+
 **The limits are one file.** `limits.py` holds every number and word Nyx fixes for all applications: the modes, what no job may do, the most effects and proposals, what acting alone takes, and how long the notes may be. Nyx's own agents are refused a change to it, as to the guard, `.nyx/` and what grades their cases.
 
 **When the owner is away,** items wait. A production item is also sent to every person the application names, and anything with a time on it that passes unanswered is dropped and recorded, never done late.
