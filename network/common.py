@@ -17,14 +17,15 @@ import urllib.parse
 import urllib.request
 
 MOST = 2_000_000   # bytes read of one answer
-WAIT = 20   # seconds one request waits: the seal gives a whole call 120, and an effect can take several requests
+WAITS = {"act": 20}   # seconds one request waits, where it is not 60: the seal gives a whole call 120, and an effect can take several requests
+wait = 60
 
 
 def ask(url, method="GET", body=None, headers=None):
     """One request; the answer's bytes. A refusal or a failure raises, and the program ends with it: unknown, to Nyx."""
     sent = {"User-Agent": "nyx-connector", "Accept": "application/json", **({"Content-Type": "application/json"} if body is not None else {}), **(headers or {})}
     request = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None, method=method, headers=sent)
-    with urllib.request.urlopen(request, timeout=WAIT) as answer:
+    with urllib.request.urlopen(request, timeout=wait) as answer:
         return answer.read(MOST)
 
 
@@ -161,7 +162,9 @@ def said(counted):
 def serve(**does):
     """Answer the one request on standard input with the function of its name; a request this connector has no function for ends it.
     An effect that is certain not to have been sent is answered as not done, with the reason, and with `later` when the same one may be taken later."""
+    global wait
     request = json.load(sys.stdin)
+    wait = WAITS.get(request.get("do"), wait)
     if request.get("do") not in does:
         raise SystemExit(f"this connector doesn't {request.get('do')}")
     try:

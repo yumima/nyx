@@ -184,12 +184,13 @@ def due(schedule, last, now, ok=True):
 
 def earned(st, config, job):
     """How many of a job's latest effects in a row a person said yes to exactly as the job made them. One that was
-    rejected, changed before its yes, taken back, judged wrong, or of which it can't be told whether it happened ends
-    the row; what waits, and what the job carried out alone, is neither counted nor held against it."""
+    rejected, changed before its yes, taken back, judged wrong, not taken by the network, or of which it can't be told
+    whether it happened ends the row; what waits, and what the job carried out alone, is neither counted nor held against it."""
     edited, approved, verdicts, count = st.edited(), st.approved(), st.verdicts(), 0
     mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {})]
     for item in sorted(mine, key=lambda one: (one["changed"], one["id"]), reverse=True):
-        if item["status"] in (REJECTED, UNDONE, UNKNOWN) or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited):
+        if item["status"] in (REJECTED, UNDONE, UNKNOWN) or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited) \
+                or (item["status"] in (HELD, WAITING, REFUSED) and st.said_of(f"later/{item['id']}") is not None):   # nothing was sent, so it counts towards no limit: a person is asked before more is tried
             break
         count += item["status"] == DONE and item["id"] in approved
     return count
@@ -318,6 +319,7 @@ def carry(home, st, application, item):
             said = st.news(f"act/{id}", reason)   # said once, and again when it changes
         except connectors.NotSent as error:   # certain: nothing was sent, and as it is nothing can be
             st.not_started(id)
+            st.say(f"later/{id}", "0")   # never: noted for `earned`
             status, reason = REFUSED, f"its connector can't send it as it is, and sent nothing: {error}"
         except Exception as error:   # started, and it can't be told whether it happened: never repeated without a person
             status, reason = UNKNOWN, f"it can't be told whether it happened: {type(error).__name__}"

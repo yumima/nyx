@@ -107,6 +107,19 @@ class Path(unittest.TestCase):
             self.assertEqual((last["result"], last["by"]), ("done", "nyx, alone")); self.assertEqual(earned(), 2)  # said so in the ledger, and not counted as approved
             self.assertEqual(service.undo(self.home, last["item"], "the-owner")["result"], "undone"); self.assertEqual(earned(), 0)
             change(5); self.assertIn("0 of the job's latest effects in a row", service.inbox(self.home)[0]["reason"])   # taken back: it waits for a yes again
+    def test_a_network_that_refuses_ends_acting_alone_so_nothing_is_tried_past_the_limits(self):
+        (self.app / ".nyx/app.toml").write_text(APP.replace('mode = "approve"', 'mode = "alone"').replace("max_a_day = 2", "max_a_day = 5\nalone = true")); self.commit("alone")
+        def change(n): (self.app / "note.txt").write_text(str(n)); self.commit(f"change {n}"); run.cycle(self.home, ENGINES)
+        with unittest.mock.patch.object(nyx, "ALONE_AFTER", 1):
+            self.assertEqual(self.yes(self.waiting())["result"], "done")
+            (self.home.config / "host.toml").write_text(HOST + '[applications.example]\nalone = "open"\n')
+            for refusal in (connectors.NotNow, connectors.NotSent):
+                with unittest.mock.patch.object(connectors, "act", side_effect=refusal("the network answered 403")) as act:
+                    for n in (1, 2, 3): change(f"{refusal.__name__} {n}")
+                    self.assertEqual(act.call_count, 1)   # the first was tried; from then on each waits for a yes
+                self.assertTrue(all("waits for a yes" in one["reason"] for one in service.inbox(self.home)))
+                for one in service.inbox(self.home): self.assertEqual(self.yes(one)["result"] in ("done", "held"), True)
+                st = self.home.state(); st.db.execute("delete from actions"); st.db.execute("delete from said where about like 'later/%'"); st.db.close()   # another day, and the row earned anew
     def test_a_yes_for_a_time_is_carried_out_by_the_first_cycle_after_it_and_the_stop_still_counts_then(self):
         item, now = self.waiting(), time.time()
         for wrong in (now - 60, now + 61 * 86400, "soon", True, 0):   # 0 is no time either: a yes for at once names none
