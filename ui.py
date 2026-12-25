@@ -882,10 +882,17 @@ def handler(home, token, port, beside, window=None):
             if window and self.path == "/keep":
                 window.answer = "keep"
                 return self.send(303, "", location="/?view=work")
-            if window and self.path == "/close":   # answered first: the window is gone right after
+            if window and self.path == "/close":   # closed first, so that whoever hears the answer finds it done; the program stays until the answer is out
                 window.answer = "end"
-                self.send(200, '<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><link rel="stylesheet" href="/style.css"><section class="closing"><b>Nyx</b><p>Nyx is closing. If this window stays, close it.</p></section></html>')
-                return window.shut() if window.shut else None
+                window.heard.clear()
+                try:
+                    if window.shut:
+                        window.shut()
+                    with contextlib.suppress(OSError):   # the window may be gone before it hears
+                        self.send(200, '<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><link rel="stylesheet" href="/style.css"><section class="closing"><b>Nyx</b><p>Nyx is closing. If this window stays, close it.</p></section></html>')
+                finally:
+                    window.heard.set()
+                return None
             who, id, self.only = service.owner(home), form.get("id", ""), form.get("only", "")[:200]
             try:
                 with beside.answering():

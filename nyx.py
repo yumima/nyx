@@ -10,6 +10,7 @@
   nyx compare <checkout> <job> --lesson <id>   the same, against the job told one lesson more
   nyx study <application> <job>         a local model proposes one lesson from what people called wrong; it and every lesson told are tested on the job's cases
   nyx survey <application>  a model reads the main branch's files and one report is kept: what the application is, how it is built and tested, who uses it, what is automated, and what is not known; a checkout's path does for one whose .nyx is not usable yet
+  nyx survey <folder> --outside <engine>   the same for a project with no .nyx, by that one model outside this computer: it says what is sent and where, and goes on only when you type the engine's name, each time
   nyx draft <checkout>      for an application with no .nyx on its main branch, after a survey: Nyx's template as a .nyx at rest, committed on the branch nyx/draft-nyx of the checkout; nothing is pushed, and only your merge makes it count
   nyx run --once            one cycle: every address in [monitor] urls is asked first, then every enabled job of every application, once
   nyx run --due <app>       one application's due jobs, once: what the loop starts for each application, each minute
@@ -867,6 +868,36 @@ def main(args):
         return CODES["refused"]
 
 
+def survey_outside(home, target, engine):
+    """A survey by one model outside this computer, on the person's yes, typed here and kept nowhere."""
+    import service
+    where, why = service.before_outside(home, target, engine)
+    if why.startswith("skipped"):
+        print(why)
+        return 3
+    if where:
+        print(f"This sends parts of the project to a model outside this computer: engine {engine}, which goes to {where}.\n"
+              "  Sent: the names of the project's files, and parts of the files committed to its main branch.\n"
+              "  Not sent: files that are not committed.\n"
+              "  A password or a key that was committed to git could be among what is sent.", flush=True)
+        typed = ""
+        if sys.stdin.isatty():
+            try:
+                typed = input(f"Type {engine} to go on; anything else sends nothing: ").strip()
+            except (KeyboardInterrupt, EOFError):
+                print()
+        else:
+            print("The engine's name must be typed in a terminal.")
+        if typed != engine:
+            print("Nothing was sent.")
+            return 1
+        said = service.survey(home, target, outside=engine, where=where)
+    else:   # its own rules decide: the engine's name is not passed on, so no yes is taken for given
+        said = [*service.survey(home, target), why]
+    print("\n".join(said))
+    return 3 if said[0].startswith("skipped") else 0
+
+
 def command(home, name, rest, run, service):
     import ledger, state
     if name == "check" and len(rest) <= 1:
@@ -885,6 +916,8 @@ def command(home, name, rest, run, service):
         said = service.survey(home, rest[0])
         print("\n".join(said))
         return 3 if said[0].startswith("skipped") else 0
+    if name == "survey" and len(rest) == 3 and rest[1] == "--outside" and rest[2]:
+        return survey_outside(home, rest[0], rest[2])
     if name == "draft" and len(rest) == 1:
         import service
         said = service.draft(home, rest[0])
