@@ -107,7 +107,9 @@ nyx status                                     # stop, ledger, applications; als
 nyx ui                                         # the admin page, on this computer only
 nyx desktop                                    # the same page in a window of its own, with the loop behind it
 nyx ask <app> <job> <words>                    # ask a job that reads owner for work, in your own words
+nyx start my-app                               # its survey in a few lines, the jobs you can ask under their labels, and the command that asks one
 nyx                                            # the session: type what you want done, or / for its commands; nyx help lists every plain command
+nyx session my-app                             # the session of one application alone
 nyx cases examples/template                    # grade every job on its cases, with an engine named in host.toml
 nyx api                                        # the queries as JSON for a program on this computer; it changes nothing
 ```

@@ -3,7 +3,7 @@
 
 Words typed here are a task for the chosen agent; a line that begins with / is a command, and / alone lists them all.
 Everything goes through the service, one item per command, and a yes is asked for only with the item's exact content
-on the screen.
+on the screen. Opened as nyx session <application>, everything it shows and asks is of that application alone.
 """
 import json
 
@@ -81,10 +81,10 @@ def card(item, say):
     say(f"  fingerprint {item['fingerprint'][:16]}")
 
 
-def overview(home, say):
-    now, waiting = service.status(home), service.inbox(home)
+def overview(home, say, app=None):
+    now, waiting = service.status(home, app), service.inbox(home, app)
     broken = f"  ·  LEDGER BROKEN: {now['ledger'][0]}" if now["ledger"] else ""
-    say(f"Nyx  ·  {'STOPPED: ' + now['stop'] if now['stop'] else 'halted alone: ' + ', '.join(now['alone']) if now['alone'] else 'running'}  ·  {len(waiting)} waiting{broken}")
+    say(f"Nyx{'  ·  ' + app if app else ''}  ·  {'STOPPED: ' + now['stop'] if now['stop'] else 'halted alone: ' + ', '.join(now['alone']) if now['alone'] else 'running'}  ·  {len(waiting)} waiting{broken}")
     for number, item in enumerate(waiting, 1):
         text = service.title(item)
         say(f"  {number}  {item['status']:<8} {item['app']} · {item['job']} · {item['kind']:<10} {text[:60]}")
@@ -118,11 +118,13 @@ def completing(ask):
 
 
 class Session:
-    """What one sitting keeps between lines: the list last shown, the askings last listed and the agent chosen."""
-    def __init__(self, home, ask, say, work):
-        self.home, self.ask, self.say, self.work = home, ask, say, work or cycled(home)
+    """What one sitting keeps between lines: the list last shown, the askings last listed and the agent chosen and, in a session of one application, its name."""
+    def __init__(self, home, ask, say, work, app=None):
+        if app is not None:
+            service.chosen(home, app)   # a name nothing is known by is refused here, before anything is shown
+        self.home, self.ask, self.say, self.work, self.app = home, ask, say, work or cycled(home), app
         self.who, self.waiting, self.asked = service.owner(home), [], []
-        takes = service.askable(home)
+        takes = service.askable(home, app=app)
         self.agent = next((one for one in takes if "pull-request" in one["makes"]), takes[0] if takes else None)
 
     def prompt(self):
@@ -130,6 +132,14 @@ class Session:
 
     def answer(self, result):
         self.say(f"  {result['result']}: {result['reason']}")
+
+    def ours(self, id):
+        """Whether an item named by its id may be decided here: in a session of one application, never an item of another."""
+        found = service.item(self.home, id) if self.app else None
+        if found is not None and found["app"] != self.app:
+            self.say(f"  This session is of {self.app} alone: that item is of {found['app']}.")
+            return False
+        return True
 
     def numbered(self, word):
         """The waiting item with this number, in full; None, and a word about it, when there is none."""
@@ -140,9 +150,9 @@ class Session:
 
     def asking(self, word):
         """The asking with this number in the list as last shown; None, and a word about it, when there is none."""
-        self.asked = self.asked or service.asks(self.home)
+        self.asked = self.asked or service.asks(self.home, app=self.app)
         if word.isdigit() and 0 < int(word) <= len(self.asked):
-            return next((one for one in service.asks(self.home) if one["id"] == self.asked[int(word) - 1]["id"]), None)
+            return next((one for one in service.asks(self.home, app=self.app) if one["id"] == self.asked[int(word) - 1]["id"]), None)
         self.say("  No asking has that number; /asks lists them.")
 
     def task(self, agent, text):
@@ -160,7 +170,7 @@ class Session:
         except state.Busy:
             self.say("  kept: a cycle is running on this computer, and your asking is taken up next")
             return
-        self.asked = service.asks(self.home)
+        self.asked = service.asks(self.home, app=self.app)
         self.view(next((one for one in self.asked if one["id"] == result["reason"]), None))
 
     def view(self, one, change=False):
@@ -198,15 +208,15 @@ class Session:
         elif name == "docs":
             say("  docs/DESIGN.md is the design, README.md the guide, docs/ROADMAP.md what comes next; `nyx help` lists the plain commands.")
         elif name == "inbox":
-            self.waiting = overview(home, say)
+            self.waiting = overview(home, say, self.app)
         elif name == "new" and rest:
             self.task(self.agent, " ".join(rest))
         elif name == "plan" and rest:
-            takes = service.askable(home)
+            takes = service.askable(home, app=self.app)
             near = [one for one in takes if "pull-request" not in one["makes"]]
             self.task(next((one for one in near if self.agent and one["app"] == self.agent["app"]), near[0] if near else None), " ".join(rest))
         elif name == "agent" and len(rest) <= 1:
-            takes = service.askable(home)
+            takes = service.askable(home, app=self.app)
             chosen = next((one for one in takes if rest and rest[0] in (f"{one['app']}/{one['job']}", one["job"])), None)
             if chosen:
                 self.agent = chosen
@@ -217,7 +227,7 @@ class Session:
             if not takes:
                 say("  No agent here takes what you ask: a job does once it lists owner in what it reads.")
         elif name == "asks" and not rest:
-            self.asked = service.asks(home)
+            self.asked = service.asks(home, app=self.app)
             for number, one in enumerate(self.asked, 1):
                 made = ", ".join(f"{item['kind']} {item['status']}" for item in one["items"]) or "nothing made"
                 say(f"  {number:>2}  {SPOT.get(one['state'], '·')} {one['state']:<8} {one['app']} · {one['job']:<10} {one['text'].splitlines()[0][:40]:<40}  {made}")
@@ -226,19 +236,22 @@ class Session:
         elif name in ("view", "diff") and len(rest) == 1:
             self.view(self.asking(rest[0]), change=name == "diff")
         elif name == "dashboard" and not rest:
-            for one in service.agents(home):
+            for one in service.agents(home, app=self.app):
                 record = one["record"]
                 judged = f"{record.get('right', 0)} right, {record.get('wrong', 0)} wrong" if record.get("right", 0) + record.get("wrong", 0) else "not judged yet"
                 say(f"  {SPOT.get(one['state'], '◇')} {one['app'] + ' · ' + one['job']:<24} {one['engine'] or 'no engine':<12} {judged:<22} {(one['problem'] or one['state'])[:90]}")
         elif name == "run" and len(rest) == 2:
-            for line in self.work(rest[0], rest[1]):
-                say(f"  {line}")
+            if self.app and rest[0] != self.app:   # a session of one application runs no job of another
+                say(f"  This session is of {self.app} alone: /run {self.app} <job>")
+            else:
+                for line in self.work(rest[0], rest[1]):
+                    say(f"  {line}")
         elif name == "engines" and not rest:
             for one in service.engines_set(home):
                 say(f"  {'◆' if one['ready'] else '◇'} {one['name']:<16} {one['kind']:<7} {one['runs']:<8} {'strong: plans, designs and decides' if one['strong'] else 'the spelled-out work':<36} {'' if one['ready'] else 'not ready'}")
             say("  They are listed in ~/.config/nyx/host.toml. To connect one more, with its key and a trial: nyx connect engine <name>")
         elif name == "lessons" and not rest:
-            found = service.lessons(home)
+            found = service.lessons(home, self.app)
             for one in found:
                 say(f"  {one['source'][:8]}  {one['state']:<9} {one['app']} · {one['job']:<10} {one['text'].splitlines()[0][:70]}")
             say("  A lesson is told or taken away with: nyx lesson <id> tell|retire" if found else "  No lesson yet: one is the reason given with a verdict.")
@@ -265,21 +278,22 @@ class Session:
                 self.answer(service.reject(home, chosen["id"], self.who))
         elif name == "judge" and len(rest) >= 2 and rest[1] in ("right", "wrong"):
             chosen = self.numbered(rest[0]) if rest[0].isdigit() else {"id": rest[0]}
-            if chosen:
+            if chosen and self.ours(chosen["id"]):
                 self.answer(service.judge(home, chosen["id"], rest[1], " ".join(rest[2:]), self.who))
         elif name == "undo" and len(rest) == 1:
-            self.answer(service.undo(home, rest[0], self.who))
+            if self.ours(rest[0]):
+                self.answer(service.undo(home, rest[0], self.who))
         elif name in ("stop", "resume") and not rest:
-            self.answer(getattr(service, name)(home, self.who))
+            self.answer(getattr(service, name)(home, self.who, self.app))   # in a session of one application, that application alone
         elif name == "status" and not rest:
-            now = service.status(home)
+            now = service.status(home, self.app)
             for app, about in now["applications"].items():
                 say(f"  {app:<16} " + ((f"STOPPED: {now['alone'][app]}. in a terminal: nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode}" for job, mode in about["jobs"].items())) if about["usable"] else f"NOT USABLE: {about['problems'][0]}"))
         elif name == "log" and not rest:
-            for line in service.log(home, limit=15):
+            for line in service.log(home, limit=15, app=self.app):
                 say("  " + "  ".join(str(line.get(key, ""))[:60] for key in ("app", "job", "stage", "kind", "result", "reason")))
         elif name == "report" and not rest:
-            for line in service.report_lines(home):
+            for line in service.report_lines(home, app=self.app):
                 say("  " + line)
         else:
             one = next(one for one in COMMANDS if one[1] == name)
@@ -289,7 +303,7 @@ class Session:
         """One line as it was typed."""
         words = text.split()
         if not words:
-            self.waiting = overview(self.home, self.say)
+            self.waiting = overview(self.home, self.say, self.app)
         elif words[0].startswith("/"):
             typed = words[0][1:].lower()
             found = [one for one in COMMANDS if NAMES.get(typed) == one[1]] or (like(typed) if typed else list(COMMANDS))
@@ -309,10 +323,10 @@ class Session:
             self.task(self.agent, text.strip())
 
 
-def run(home, ask=input, say=print, work=None):
-    sitting = Session(home, ask, say, work)
+def run(home, ask=input, say=print, work=None, app=None):
+    sitting = Session(home, ask, say, work, app)
     completing(ask)
-    sitting.waiting = overview(home, say)
+    sitting.waiting = overview(home, say, app)
     say(HINT)
     while True:
         try:
