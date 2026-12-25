@@ -10,7 +10,17 @@ PULL = "https://code.example/owner/example/pull/1"
 MASTODON = ('connector = "file"\nlocation = "outbox.jsonl"', 'connector = "mastodon"\nlocation = "https://social.example/@me"')
 
 
+JOBS = "".join(f'[jobs.{name}]\nenabled = true\npurpose = "a job of the test"\nreads = ["code"]\nmakes = ["{kind}"]\nmode = "draft"\nschedule = "nightly"\n' for name, kind in (("fix", "pull-request"), ("triage", "issue")))
+
+
 class Kept(Fixture):
+    def makers(self):
+        """Two jobs that may make what the owner merges or reads at the code host."""
+        for name in ("fix", "triage"): (self.app / f".nyx/jobs/{name}.md").write_text("what to do\n"); (self.app / f".nyx/cases/{name}.toml").write_text("")
+        if "[jobs.fix]" not in (self.app / ".nyx/app.toml").read_text(): self.settings(more=JOBS)
+    def branch(self, name):
+        new = run.git(self.app, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", run.git(self.app, "rev-parse", "HEAD~1^{tree}"), "-p", "HEAD", "-m", name); self.git("branch", "-f", name, new)
+    def yes(self, id): self.record(lambda st: st.approve(id, st.item(id)["content"], "the-owner")); return service.item(self.home, id)
     def record(self, do):
         st = self.home.state()
         try: return do(st)
@@ -18,7 +28,9 @@ class Kept(Fixture):
     def keep(self, id, kind, content, status, ref=None, job="post", reason="kept by the test"):
         self.record(lambda st: (st.add_item(id, "example", job, kind, content, ()), st.set_item(id, status, reason, ref)))
         return service.item(self.home, id)
-    def pull(self, id, **more): return self.keep(id, "pull-request", {"title": f"change {id}", "branch": f"nyx/fix-{id}"}, run.HELD, **more)
+    def pull(self, id, status=run.HELD, **more):
+        self.makers(); (self.app / f"{id}.txt").write_text("x"); self.commit(id); self.branch(f"nyx/fix-{id}")
+        return self.keep(id, "pull-request", {"title": f"change {id}", "branch": f"nyx/fix-{id}"}, status, job="fix", **more)
     def settings(self, old="", new="", more=""):
         path = self.app / ".nyx/app.toml"; text = path.read_text(); self.assertIn(old, text)
         path.write_text(text.replace(old, new, 1) + more); self.commit("settings"); self.assertEqual(run.applications(self.home)["example"].problems, [])
@@ -53,7 +65,7 @@ class Need(Kept):
         self.settings('reads = ["code"]\nmakes = ["outbox"]', 'reads = ["code", "notes"]\nmakes = ["outbox"]')
         found = self.need(item); self.assertEqual(found["options"][0]["does"], "post takes it up by itself"); self.assertIn("not built", found["options"][1]["does"])
     def test_a_proposal_that_waits_says_where_it_would_be_opened(self):
-        item = self.keep("p1", "pull-request", {"title": "a change", "branch": "nyx/fix-1"}, run.WAITING)
+        item = self.pull("1", run.WAITING)
         self.assertIn("stays a branch of the checkout", self.need(item)["options"][0]["does"])
         self.settings(more='[code_host]\nconnector = "github"\n')
         found = self.need(item); self.assertEqual((found["yours"], found["ask"]), (True, "Open this change at github.com?")); self.assertIn("closes it and removes its branch", found["options"][1]["does"])
@@ -84,19 +96,37 @@ class Need(Kept):
         found = self.need(item); self.assertFalse(found["yours"]); self.assertIn("2 of 2 were sent today", found["ask"])
         service.stop(self.home, "the-owner", "example"); found = self.need(item); self.assertFalse(found["yours"]); self.assertIn("nyx resume example", found["ask"])
     def test_an_effect_the_network_turned_down_is_the_owners_with_its_reason(self):
-        item = self.keep("e1", "outbox", {"text": "Hello"}, run.HELD, reason="the network answered 401"); self.record(lambda st: st.say("later/e1", "1"))
+        item = self.keep("e1", "outbox", {"text": "Hello"}, run.HELD, reason="the network answered 401"); self.yes("e1"); self.record(lambda st: st.say("later/e1", "1"))
         found = self.need(item); self.assertEqual((found["yours"], found["ask"]), (True, "the network answered 401"))
     def test_what_only_the_owner_can_give_comes_with_its_line(self):
         self.settings(MASTODON[0], MASTODON[1] + '\nsecret = "post_key"', '[secrets]\npost_key = "the key for posting"\n[code_host]\nconnector = "github"\n')
-        found = self.need(self.keep("e1", "outbox", {"text": "Hello"}, run.HELD))
+        self.keep("e1", "outbox", {"text": "Hello"}, run.HELD); found = self.need(self.yes("e1"))
         self.assertTrue(found["yours"]); self.assertEqual(found["options"][0], {"label": "In a terminal", "does": "nyx key set example post_key"})
         found = self.need(self.pull("1")); self.assertTrue(found["yours"]); self.assertEqual(found["options"][0], {"label": "In host.toml", "does": 'proposals = "open" under [applications.example]'})
     def test_the_monitors_own_closes_by_itself(self):
         found = self.need(self.keep("m1", "item", {"what": "down", "address": "https://shop.example.com"}, run.WAITING, job=nyx.MONITOR))
         self.assertEqual((found["yours"], found["options"]), (False, [])); self.assertIn("closes by itself when the address answers again", found["ask"])
     def test_what_fits_none_is_the_owners_and_nothing_is_guessed(self):
-        found = self.need(self.keep("x1", "issue", {"title": "odd"}, run.HELD, reason="something else stands in the way")); self.assertEqual((found["yours"], found["ask"]), (True, "something else stands in the way"))
+        self.makers(); found = self.need(self.keep("x1", "issue", {"title": "odd"}, run.HELD, job="triage", reason="something else stands in the way")); self.assertEqual((found["yours"], found["ask"]), (True, "something else stands in the way"))
         gone = service.need(self.home, service.item(self.home, "x1"), {}); self.assertTrue(gone["yours"]); self.assertIn("no longer listed", gone["ask"])
+
+
+    def test_what_was_held_before_its_yes_is_never_said_to_go_out_by_itself(self):
+        item = self.keep("e1", "outbox", {"text": "Hello"}, run.HELD, reason="stopped: by the-owner"); service.stop(self.home, "the-owner")
+        found = self.need(item); self.assertFalse(found["yours"]); self.assertIn("Once you let Nyx run again with nyx resume, Nyx asks for your yes.", found["ask"])
+        service.resume(self.home, "the-owner"); self.assertIn("next look Nyx asks for your yes", self.need(item)["ask"])
+    def test_a_yes_that_would_send_nothing_is_not_asked_for_and_one_that_waits_for_something_says_for_what(self):
+        item = self.keep("e1", "outbox", {"text": "Hello"}, run.WAITING)
+        with unittest.mock.patch.object(connectors, "not_ready", return_value="the key 'post_key' is not kept"): self.assertEqual(self.need(item)["options"][0]["does"], "your yes is kept, and it is sent once this is mended: the key 'post_key' is not kept")
+        service.demote(self.home, "example", "post", "shadow", "by the test", "the-owner"); found = self.need(item)
+        self.assertEqual((found["yours"], self.labels(found)), (True, ["Reject"])); self.assertIn("in shadow", found["ask"])
+    def test_a_yes_to_a_proposal_promises_only_what_it_does(self):
+        self.settings(more='[code_host]\nconnector = "github"\n'); item = self.pull("1", run.WAITING); does = lambda one: self.need(one)["options"][0]["does"]
+        self.assertIn("once this is mended: the owner hasn't let Nyx push", does(item).replace("&#x27;", "'"))
+        with unittest.mock.patch.object(run.codehost, "lacking", return_value=("", "")):
+            self.assertEqual(does(item), "Nyx opens it at github.com, and you review and merge it there")
+            service.stop(self.home, "the-owner"); self.assertTrue(does(item).endswith("once you let Nyx run again")); service.resume(self.home, "the-owner")
+            self.settings('connector = "github"', 'connector = "git"'); self.assertIn("a plain git remote has no issues", does(self.keep("x1", "issue", {"title": "odd"}, run.WAITING, job="triage")))
 
 
 class Shown(Kept):
@@ -156,6 +186,11 @@ class Shown(Kept):
         body = self.ask("GET", where)[1]; self.assertIn("Nothing was changed.", body); self.assertIn("the record is in use", body)
         with unittest.mock.patch.object(connectors, "act", side_effect=OSError): _, body = self.answered("/approve", "e1")
         for text in ('class="came bad"', "It can&#x27;t be told whether it went through.", "Nyx does not try it again by itself"): self.assertIn(text, body)
+    def test_a_yes_to_a_change_that_stays_a_branch_is_no_failure_and_an_unclear_code_host_is_left_to_nyx(self):
+        self.pull("1", run.WAITING); _, body = self.answered("/approve", "1")
+        for text in ('class="came good"', "Approved.", "merge --no-edit nyx/fix-1"): self.assertIn(text, body)
+        self.keep("x1", "issue", {"title": "odd"}, run.WAITING, job="triage"); self.record(lambda st: st.set_item("x1", run.UNKNOWN, "it can't be told", None))
+        said = service.came(self.home, "approve", "x1", "unknown: it can't be told"); self.assertEqual(said["tone"], "bad"); self.assertIn("looks at", said["next"]); self.assertNotIn("does not try", said["next"])
     def test_a_box_never_says_more_than_the_record(self):
         self.keep("e1", "outbox", {"text": "Hello"}, run.WAITING)
         body = self.ask("GET", "/?" + urllib.parse.urlencode({"view": "needs", "did": "approve", "about": "e1", "said": "done: carried out"}))[1]; self.assertNotIn("Sent to", body); self.assertIn("Nothing was changed.", body)

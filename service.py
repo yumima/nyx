@@ -716,6 +716,12 @@ def merging(application, branch):
     return " && ".join([f"{there} checkout {main}", *([f"{there} pull --ff-only origin {main}"] if far else []), f"{there} merge --no-edit {branch}", *([f"{there} push origin {main}"] if far else [])])
 
 
+def ruling(home, st, application, item, yes=None, running=False):
+    """What the guard would say of this item now: asked, never guessed. With `yes`, had this person said yes to it; with `running`, were no stop on."""
+    action, now = run.question(home, st, application, item)
+    return guard.decide(action, application.config, now | {"approved_by": [*now["approved_by"], *([yes] if yes else [])]} | ({"stop": None} if running else {}))
+
+
 def needed(home, st, item, apps):
     """What `need` says, with the record open."""
     app, kind, id, content, application = item["app"], item["kind"], item["id"], item["content"], apps.get(item["app"])
@@ -736,7 +742,7 @@ def needed(home, st, item, apps):
     if output:
         done, most = st.started_since(kind, day, app), min(output["max_a_day"], nyx.EFFECTS_A_DAY)
     if item["status"] == run.WAITING:
-        return effect_waits(home, st, item, apps, output, stop, done >= most, no) if output else proposal_waits(home, item, application, no)
+        return effect_waits(home, st, item, apps, output, no) if output else proposal_waits(home, st, item, application, no)
     place = linked(item["ref"])
     if st.said_of(f"no/{id}") is not None:
         return wants(True, "You said no to this, and the code host did not hear it yet.", [(REJECT, "Nyx tries again to close it and to remove its branch")], place)
@@ -744,8 +750,12 @@ def needed(home, st, item, apps):
         goes_on = "once merged, Nyx sees it by itself and goes on with what waited for it"
         return (wants(True, f"Review this change and merge it at {host_of(place)}.", [(THERE, goes_on), no], place) if place
                 else wants(True, "Review this change and merge it: its branch is at the checkout's remote.", [(COMMAND, merging(application, content.get("branch"))), no]))
+    after, resume = ruling(home, st, application, item, running=True), "nyx resume" + ("" if run.stopped(home) else f" {shlex.quote(app)}")
+    if after.waits != "later" and not after.allowed:   # it was held before anything else was asked of it: no yes was given yet, or none will help
+        then = "Nyx asks for your yes" if after.waits == "yes" else f"it stays a draft and nothing happens with it: {after.reason}" if after.waits == "draft" else f"it is turned down: {after.reason}"
+        return wants(False, f"Nothing to do yet. Once you let Nyx run again with {resume}, {then}." if stop is not None else f"Nothing to do yet. At Nyx's next look {then}.", [no])
     if stop is not None:
-        return wants(False, "It goes on by itself once you let Nyx run again: nyx resume" + ("" if run.stopped(home) else f" {shlex.quote(app)}"), [no])
+        return wants(False, f"It goes on by itself once you let Nyx run again: {resume}", [no])
     if output:
         later = st.not_before(id, content)
         if later > time.time():
@@ -782,9 +792,10 @@ def needed(home, st, item, apps):
     return wants(True, item["reason"] or "This waits for you, and no reason is known.", [no], place)
 
 
-def effect_waits(home, st, item, apps, output, stop, full, no):
+def effect_waits(home, st, item, apps, output, no):
     """The question of an effect that waits for a yes, with what each answer does as things stand now."""
-    sent, config = sending(home, item, apps), apps[item["app"]].config
+    sent, application = sending(home, item, apps), apps[item["app"]]
+    config, after = application.config, ruling(home, st, application, item, owner(home))
     said = set(st.approved_by(item["id"], item["content"])) & set(config["authority"]["people"])
     if output.get("approvals", 1) == 2 and owner(home) in said:
         return wants(False, "Your yes is kept. It is sent by itself once a second person says yes too.", [no])
@@ -793,24 +804,37 @@ def effect_waits(home, st, item, apps, output, stop, full, no):
         return wants(True, f"This can't be sent as it is: {sent['problem']}.", [*reword, no])
     ask = (f"Carry this out through {item['kind']}?" if sent is None else f"Send this letter to {sent['to']}?" if output["connector"] == "mail"
            else f"Send this reply to {answered_name(st, item, output, sent['reply_to'])}?" if sent["reply_to"] else f"Send this post to {host_of(sent['to'])}?")
-    goes = ("it is sent once a second person says yes too" if output.get("approvals", 1) - len(said) > 1 else "it is sent once you let Nyx run again" if stop is not None
-            else "it is sent tomorrow: today's limit is reached" if full else "it is sent at once, exactly as shown")
+    if not after.allowed and after.waits in ("", "draft"):   # a yes would send nothing, so none is asked for
+        return wants(True, f"This is not sent, whatever you answer: {after.reason}.", [no])
+    lacks = connectors.not_ready(application.where(home), output)
+    goes = ("it is sent once a second person says yes too" if output.get("approvals", 1) - len(said) > 1 else "it is sent once you let Nyx run again" if run.stopped(home, item["app"]) is not None
+            else "it is sent tomorrow: today's limit is reached" if after.waits == "later" else f"your yes is kept, and it is sent once this is mended: {lacks}" if lacks else "it is sent at once, exactly as shown")
     return wants(True, ask, [(NOW, goes), (LATER, "it is sent by the first cycle after it"), *reword, no])
 
 
-def proposal_waits(home, item, application, no):
+def taken_up(home, item, application):
+    """What becomes of a plan that has its yes."""
+    takers = [job for job, values in application.config["jobs"].items() if values["enabled"] and item["job"] in values["reads"]]
+    if not takers:
+        return "it is kept, and no job takes it up"
+    return (f"{', '.join(takers)} takes it up by itself" + (", once what it comes after is merged" if "after" in item["content"] else "")
+            + (", once you let Nyx run again" if run.stopped(home, item["app"]) is not None else ""))
+
+
+def proposal_waits(home, st, item, application, no):
     """The question of a proposal or a plan that waits for a yes: what a yes makes happen for its kind."""
-    config, kind = application.config, item["kind"]
+    config, kind, stop, after = application.config, item["kind"], run.stopped(home, item["app"]), ruling(home, st, application, item, owner(home), running=True)
+    paused = ", once you let Nyx run again" if stop is not None else ""
     if kind == "item":
-        takers = [job for job, values in config["jobs"].items() if values["enabled"] and item["job"] in values["reads"]]
-        goes = (f"{', '.join(takers)} takes it up by itself" if takers else "it is kept, and no job takes it up") + (", once what it comes after is merged" if takers and "after" in item["content"] else "")
-        return wants(True, "Build this task?", [(APPROVE, goes), no])
+        return wants(True, "Build this task?", [(APPROVE, taken_up(home, item, application)), no])
     if kind in nyx.PROPOSALS:
         thing = "change" if kind == "pull-request" else "issue"
         if "code_host" not in config:
             return wants(True, f"Go on with this {thing}? No code host is named for it.", [(APPROVE, "it stays a branch of the checkout, and you are shown the command that merges it" if thing == "change" else "it can be opened once a code host is named"), no])
-        where = at_host(home, config)
-        return wants(True, f"Open this {thing} at {where}?", [(APPROVE, f"Nyx opens it at {where}" + (", and you review and merge it there" if thing == "change" else "")), no])
+        where, lacks = at_host(home, config), codehost.not_ready(home, application, home.host()) or ("a plain git remote has no issues" if thing == "issue" and config["code_host"]["connector"] == "git" else "")
+        goes = (f"your yes is kept, and Nyx opens it at {where} once this is mended: {lacks}" if lacks else f"your yes is kept, and Nyx opens it at {where} by itself later: {after.reason}" if after.waits == "later"
+                else f"it is turned down: {after.reason}" if not after.allowed else f"Nyx opens it at {where}" + (", and you review and merge it there" if thing == "change" else "") + paused)
+        return wants(True, f"Open this {thing} at {where}?", [(APPROVE, goes), no])
     return wants(True, item["reason"] or "Go on with this?", [(APPROVE, "Nyx goes on with it"), no])
 
 
@@ -854,18 +878,21 @@ def came(home, did, id, said):
         if output:
             return told("good", f"Sent to {where}.", "Nothing more is to be done.", place, undoable(home, found, apps))
         if found["kind"] == "item":
-            return told("good", "Approved.", f"What happens next: {proposal_waits(home, found, apps[found['app']], (REJECT, ''))['options'][0]['does']}." if config else "It is kept.")
+            return told("good", "Approved.", f"What happens next: {taken_up(home, found, apps[found['app']])}." if config else "It is kept.")
         return told("good", f"Opened at {where}." if found["kind"] == "issue" else "Its change is in the main branch.", "It is followed there from now on." if found["kind"] == "issue" else "Nothing more is to be done.", place)
     if about:
         if status == run.WAITING and about["yours"]:   # whatever was answered, it still asks the same
             return told("bad", "Nothing was changed.", "It still waits for you: look at it, then answer again.", place)
         if did == "reject":
             return told("bad", "Your no is kept, and it is not over yet.", f"{about['ask']} Say no again in a moment.", place)
-        return told("good" if about["place"] else "bad" if about["yours"] else "soon", f"Approved, and opened at {where}." if about["place"] else "Your yes is kept." if did == "approve" else "It waits.", about["ask"], place)
+        reached = found["kind"] == "pull-request" and bool(found["ref"] or config and "code_host" not in config)   # it is where a person merges it: opened, pushed, or the branch it stays
+        return told("good" if reached else "bad" if about["yours"] else "soon", f"Approved, and opened at {where}." if about["place"] else "Approved." if reached else "Your yes is kept." if did == "approve" else "It waits.", about["ask"], place)
     if status == run.REJECTED:
         return told("good", "Rejected.", "Nothing is sent." if output else "Its branch is removed, and nothing more happens with it." if found["kind"] == "pull-request" else "Nothing more happens with it.")
     if status == run.UNDONE:
         return told("good", "Taken back.", f"It is gone from {where}.")
+    if status == run.UNKNOWN and found["kind"] in nyx.PROPOSALS:
+        return told("bad", "It can't be told whether it was opened.", f"Leave it to Nyx: it looks at {where} again by itself, and opens it only if it is not there.", place)
     if status == run.UNKNOWN:
         return told("bad", "It can't be told whether it was taken back." if did == "undo" else "It can't be told whether it went through.", f"Look at {where} yourself: Nyx does not try it again by itself.", place)
     return told("bad", "It was not sent." if output else "It did not go through.", f"{plain_line(found['reason'])}. Nothing more happens with it.")

@@ -232,6 +232,23 @@ def situation(home, st, config, item):
     }
 
 
+def question(home, st, application, item):
+    """What the guard is asked about one item, as things stand now: (the action, the situation). Read and never changed, so
+    an interface can say beforehand what an answer would do, by the same rules that decide it."""
+    config, app, kind = application.config, item["app"], item["kind"]
+    action, now = {"job": item["job"], "kind": kind, "id": item["id"]}, situation(home, st, config, item)
+    if kind == "pull-request":   # what it changes is read with git, never taken from what an engine said
+        branch = item["content"].get("branch")
+        try:
+            paths = guard.changed_paths(application.path, application.ref, branch) if isinstance(branch, str) and guard.BRANCH.fullmatch(branch) else None
+        except subprocess.CalledProcessError:
+            paths = None
+        day = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
+        action |= {"branch": branch, "paths": paths}
+        now |= {"open_pull_requests": len(ahead(st, item)), "coding_tasks_a_day": max(st.starts_since(app, "coding", day) - 1, 0)}
+    return action, now
+
+
 def carry(home, st, application, item):
     """Ask the guard about one item and do what it allows. Returns the item's new state and the reason."""
     config, where = application.config, application.where(home)
@@ -246,13 +263,8 @@ def carry(home, st, application, item):
             st.set_item(id, status, reason, there["ref"])
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result="opened", ref=there["ref"], reason="found at the code host")
             return status, reason
-    action, now = {"job": job, "kind": kind, "id": id}, situation(home, st, config, item)
-    if kind == "pull-request":   # what it changes is read with git, never taken from what an engine said
+    if kind == "pull-request":
         branch = item["content"].get("branch")
-        try:
-            paths = guard.changed_paths(application.path, application.ref, branch) if isinstance(branch, str) and guard.BRANCH.fullmatch(branch) else None
-        except subprocess.CalledProcessError:
-            paths = None
         if merged(application, item["content"].get("commit")):   # someone with the right to merged it: read from git, and the proposal is over
             st.set_item(id, DONE, "its change is in the main branch", None)
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=DONE, reason="its change is in the main branch")
@@ -267,9 +279,7 @@ def carry(home, st, application, item):
                 drop_branch(application, branch)
                 return status, reason
             return item["status"], item["reason"]
-        day = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
-        action |= {"branch": branch, "paths": paths}
-        now |= {"open_pull_requests": len(ahead(st, item)), "coding_tasks_a_day": max(st.starts_since(app, "coding", day) - 1, 0)}
+    action, now = question(home, st, application, item)
     decision = guard.decide(action, config, now)
     status = DONE if decision.allowed else {"yes": WAITING, "later": HELD, "draft": DRAFT}.get(decision.waits, REFUSED)
     reason, ref = decision.reason, None
