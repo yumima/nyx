@@ -39,15 +39,20 @@ MAC = sys.platform == "darwin"
 AGENT = "io.github.yumima.nyx"   # the name macOS knows the loop by
 
 
+def quoted(word):
+    """A word as a systemd unit takes it whole, whatever is in it."""
+    return '"' + word.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%") + '"'
+
+
 def service(home):
     """The file that keeps the loop running on this system, its text, and the command that starts it from that file:
     a unit of the account's systemd on Linux, an agent of the account's launchd on macOS."""
     words = [sys.executable, str(pathlib.Path(nyx.__file__).resolve()), "run"]
     if not MAC:
-        path = home.config / "nyx.service"   # systemd too gives a program little on its PATH; quoted as a unit wants it, where % begins a name of systemd's own
+        path = home.config / "nyx.service"   # systemd too gives a program little on its PATH
         kept = "PATH=" + ":".join(one for one in os.environ.get("PATH", "/usr/bin:/bin").split(":") if one.isprintable())   # a name a unit can't hold is left out
-        kept = '"' + kept.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%") + '"'
-        return path, UNIT.format(python=words[0], nyx=words[1], path=kept), f"systemctl --user enable --now {path}"
+        python, script = (quoted(word).replace("$", "$$") for word in words[:2])   # in a command $ begins a name too
+        return path, UNIT.format(python=python, nyx=script, path=quoted(kept)), f"systemctl --user enable --now {path}"
     import plistlib
     path = home.config / f"{AGENT}.plist"   # started by launchd, a program has little on its PATH: it is given the one this was written with
     text = plistlib.dumps({"Label": AGENT, "ProgramArguments": words, "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 60,
@@ -387,6 +392,7 @@ def starts(path, script):
             words = plistlib.loads(path.read_bytes())["ProgramArguments"]
         else:
             words = shlex.split([line for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("ExecStart=")][-1].partition("=")[2])
+            words = [word.replace("%%", "%").replace("$$", "$") for word in words]   # as `service` wrote them
         named = pathlib.Path(words[-2])
         if words[-1] == "run" and named.is_absolute():
             return True if named.resolve() == pathlib.Path(script).resolve() else False if named.name == "nyx.py" else None
