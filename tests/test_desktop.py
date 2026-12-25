@@ -60,7 +60,8 @@ class Desktop(Fixture):
     def test_the_entry_starts_this_nyx_and_nothing_else(self):
         with tempfile.TemporaryDirectory() as share:
             entry = desktop.install(share, mac=False).read_text()
-            self.assertIn(f"Exec={sys.executable} {pathlib.Path(desktop.__file__).with_name('nyx.py')} desktop\n", entry); self.assertIn("Terminal=false", entry)
+            self.assertIn("\nExec=env ", entry); self.assertIn("Terminal=false", entry)
+            (line,) = [line for line in entry.splitlines() if line.startswith("Exec=")]; self.assertTrue(line.endswith(f" {sys.executable} {pathlib.Path(desktop.__file__).with_name('nyx.py')} desktop"), line)
             self.assertTrue((pathlib.Path(share) / "icons/hicolor/scalable/apps/nyx.svg").read_text().startswith("<svg"))
 
 
