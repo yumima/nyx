@@ -756,8 +756,8 @@ def at_host(home, config):
 
 def answered_name(st, item, output, reply_to):
     """Who wrote the post a reply answers, from the line Nyx's own connector put above it; else the post's own name."""
-    kept = st.made_from(item["id"]) if output["connector"] in ("mastodon", "bluesky") else None
-    names = (re.match(rf"(?:status|post) {re.escape(reply_to)} by ([^\s,]+)", text) for text in (kept[0] if kept else ()))
+    kept = st.made_from(item["id"]) if output["connector"] in ("mastodon", "bluesky", "facebook") else None
+    names = (re.match(rf"(?:status|post|comment) {re.escape(reply_to)}(?: on post \S+)? by ([^,\n]+)", text) for text in (kept[0] if kept else ()))
     return next((found.group(1) for found in names if found), reply_to)[:80]
 
 

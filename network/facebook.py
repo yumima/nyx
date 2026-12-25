@@ -11,7 +11,7 @@ As an output an effect is {"text": ..., "link": "<an address>", "reply_to": "<th
 be left out, and an answer has no link of its own. Without reply_to it is a post of the Page, with it an answer to that
 comment. Undoing one deletes it.
 `check` says which Page the token is for and when it runs out, refuses one that is not for this Page, that lacks a right
-reading needs, naming each, or whose access to what people wrote is over, and changes nothing.
+reading needs, or for an output posting and answering, naming each, or whose access to what people wrote is over, and changes nothing.
 The token goes in the Authorization header, and never in an address.
 """
 import contextlib
@@ -32,9 +32,11 @@ TOO_MUCH = 1        # the network's own number for a request that asks for too m
 COMMENTS, ANSWERS = 25, 10   # the newest comments read of one post, and the newest answers under one comment
 ENOUGH = 20         # seconds after which no further answer is asked for: the seal gives a whole call 120
 RIGHTS = ("pages_read_engagement", "pages_read_user_content")   # what reading needs, and no more: the last one shows what other people wrote
+WRITES = ("pages_manage_posts", "pages_manage_engagement")   # what an output needs beside: to post, and to answer
 SEEN = 50           # the newest posts or answers `find` looks at
 TROUBLE = (1, 2)    # its numbers for a failure of its own: whether what was sent is there can't be told
-LATER = (4, 17, 32, 190, 613, 80001)   # its numbers for what says nothing of the effect: too many requests, and a token that ran out (190)
+LATER = (4, 10, 17, 32, 190, *range(200, 300), 368, 613, 80001)   # its numbers for what says nothing of the effect: too many requests, a token that ran out (190), a right it lacks (10 and the 200s), and a Page held back for a while (368)
+BATCH = 50        # requests the network takes in one batch
 
 
 class Refusal(Exception):
@@ -164,7 +166,7 @@ def check(request):
     if told.get("is_valid") is not True or told.get("type") != "PAGE":
         raise Refusal("the token is no valid Page access token")
     elsewhere = {one.get("scope") for one in told.get("granular_scopes") or [] if one.get("target_ids") and me not in map(str, one["target_ids"])}   # given for other Pages only
-    missing = [right for right in RIGHTS if right not in told["scopes"] or right in elsewhere]
+    missing = [right for right in (*RIGHTS, *(WRITES if request.get("acts") else ())) if right not in told["scopes"] or right in elsewhere]
     if missing:
         raise Refusal(f"the token lacks {', '.join(missing)}")
     ends, reads = told.get("expires_at"), told.get("data_access_expires_at")
@@ -175,19 +177,28 @@ def check(request):
 
 
 def figures(request):
-    """What became of effects sent through this Page: for each, by what undoing it needs, its figures; None for one that can't be read."""
-    root, _, _ = page(request)
-    found = []
-    for how in request["of"]:
+    """What became of effects sent through this Page: for each, by what undoing it needs, its figures; None for one that
+    can't be read. Many are asked for in one request, and none after ENOUGH seconds."""
+    began, (root, _, _) = time.monotonic(), page(request)
+    asked = [f"{VERSION}/{named(how['comment'])}?" + query(fields="like_count,comment_count") if "comment" in how else f"{VERSION}/{named(how['post'])}?" + query(fields=BROUGHT) for how in request["of"]]
+    answers = []
+    while len(answers) < len(asked):
+        some = asked[len(answers):][:BATCH]
         try:
-            if "comment" in how:
-                one = graph(root, f"{named(how['comment'])}?" + query(fields="like_count,comment_count"))
-                found.append(common.counts(likes=one.get("like_count"), replies=one.get("comment_count")))
-            else:
-                found.append(brought(graph(root, f"{named(how['post'])}?" + query(fields=BROUGHT))))
-        except Exception:   # deleted there, or not answered: unknown, and the others are still read
-            found.append(None)
-    return {"figures": found}
+            told = common.told(f"{root}/", "POST", {"batch": [{"method": "GET", "relative_url": one} for one in some], "include_headers": False}, common.bearer()) if time.monotonic() - began < ENOUGH else []
+        except Exception:   # these are unknown, and the others are still read
+            told = []
+        answers += told if isinstance(told, list) and len(told) == len(some) else [None] * len(some)
+    return {"figures": [figure(how, answer) for how, answer in zip(request["of"], answers)]}
+
+
+def figure(how, answer):
+    """The figures one answer of a batch holds, or None: deleted there, or not answered."""
+    try:
+        one = json.loads(answer["body"]) if answer["code"] == 200 else None
+        return one and (common.counts(likes=one.get("like_count"), replies=one.get("comment_count")) if "comment" in how else brought(one))
+    except (TypeError, KeyError, ValueError, AttributeError):
+        return None
 
 
 def named(name):
@@ -205,7 +216,7 @@ def before():
     except common.Unfit:
         raise
     except Refusal as error:
-        raise common.Unfit(str(error), error.number in (*LATER, *TROUBLE) or error.status in (408, 429) or error.status >= 500) from None
+        raise common.Unfit(str(error), error.number in (*LATER, *TROUBLE) or error.status in (408, *common.PASSING) or error.status >= 500) from None
     except Exception as error:
         raise common.Unfit(f"the network could not be asked: {type(error).__name__}", True) from None
 
@@ -220,17 +231,21 @@ def act(request):
     with before():
         root, me, _ = page(request)
         if to:
-            if graph(root, f"{named(to)}?" + query(fields="id,can_comment")).get("can_comment") is not True:   # a post has no such field, and the network refuses the question
+            about = graph(root, f"{named(to)}?" + query(fields="id,can_comment,parent{id}"))
+            if about.get("parent"):   # the network may put an answer to it somewhere else, where it could not be found again
+                raise common.Unfit(f"what it answers is an answer itself: the comment it stands under is {named(about['parent'].get('id'))}")
+            if about.get("can_comment") is not True:   # a post has no such field, and the network refuses the question
                 raise common.Unfit("the comment it answers can't be answered")
     path = f"{named(to)}/comments" if to else f"{me}/feed"
     try:
         made = graph(root, path, "POST", {"message": text, **({"link": link} if link else {})})
     except Refusal as error:
+        if getattr(error.__context__, "url", None) != f"{root}/{VERSION}/{path}":   # the HTTP error it was made from: an address it was led on to says nothing of what was sent
+            raise
         if error.number in LATER:
             raise common.Unfit(str(error), True) from None
-        led = getattr(error.__context__, "url", None) != f"{root}/{VERSION}/{path}"   # the HTTP error it was made from: an address it was led on to says nothing of what was sent
-        if 400 <= error.status < 500 and error.status != 408 and not led and error.number not in TROUBLE:
-            raise common.Unfit(str(error), error.status == 429) from None
+        if 400 <= error.status < 500 and error.status != 408 and error.number not in TROUBLE:
+            raise common.Unfit(str(error), error.status in common.PASSING) from None
         raise   # it may be there: unknown
     return {"done": True, **where(named(made["id"]), to)}
 
@@ -249,16 +264,15 @@ def find(request):
         answer = graph(root, f"{me}/published_posts?" + query(limit=SEEN, fields="id,message,created_time,attachments{unshimmed_url}"))
     posts = [{"at": common.when(one.get("created_time")), "post": one} for one in answer.get("data", [])]
     author = lambda one: str((one.get("from") or {}).get("id") or "")
-    fits = lambda one: common.close(str(one["post"].get("message") or ""), text) and (not to or author(one["post"]) in ("", me))
+    leads = lambda one: [part.get("unshimmed_url") for part in (one.get("attachments") or {}).get("data", [])]
+    same = lambda one: common.close(str(one["post"].get("message") or ""), text)
+    fits = lambda one: same(one) and (author(one["post"]) == me if to else link in leads(one["post"]) if link else all(str(lead) in text for lead in leads(one["post"])))
+    doubt = lambda one: same(one) and (not to or not author(one["post"])) and not fits(one)   # the same words, but whose they are or where they lead can't be told
     whole = "next" not in (answer.get("paging") or {})   # the network may answer with fewer than were asked for and have more
     found = common.sought(request, posts, fits, len(posts) + 1 if whole else len(posts))
-    if "post" not in found:
-        return found
-    one = found["post"]
-    leads = [part.get("unshimmed_url") for part in (one.get("attachments") or {}).get("data", [])]
-    if to and not author(one) or link and link not in leads:
-        return {}   # the same words, but whose they are or where they lead can't be told
-    return {"found": True, **where(named(one["id"]), to)}
+    if "post" in found:
+        return {"found": True, **where(named(found["post"]["id"]), to)}
+    return {} if common.sought(request, posts, doubt, len(posts) + 1).get("post") else found
 
 
 def undo(request):
