@@ -390,6 +390,8 @@ def at_login(script):
     """One line where a service of the account starts the loop of `script` at each login, with the command that ends it; nothing
     where there is none, or it can't be told to be this Nyx's. Only files are read, and nothing is changed."""
     loop = loop_file()
+    if not MAC and loop.is_symlink() and not loop.exists():
+        return [f"a service of Nyx is listed for each login and its file is gone; to clear it: systemctl --user disable {loop.name}"]
     if starts(loop, script) is not True or not MAC and not os.path.lexists(loop.parent / "default.target.wants/nyx.service"):
         return []
     ends = f"rm {shlex.quote(str(loop))} && launchctl bootout gui/{os.getuid()}/{AGENT}" if MAC else "systemctl --user disable --now nyx.service"
@@ -661,8 +663,18 @@ def leaving(home, purge):
         steps.append(("service", found, end_service))
 
     entry = desktop.listed()
-    if entry:
-        steps.append(("window's entry", entry, lambda: [emptied(path) if path.is_dir() else path.unlink(missing_ok=True) for path in entry]))
+    icons, unread = desktop.dock() if desktop.place() in entry or not os.path.lexists(desktop.place()) else (None, "")   # the dock names what is listed: where that is another Nyx's, so is its icon
+    docked = any(map(desktop.nyx_in, icons or []))
+    if unread:
+        stays.append(f"the dock: {unread}; if Nyx is in it, take it out by hand")
+    def drop_entry():
+        wrong = desktop.undock() if docked else ""   # first: a second run knows the dock's icon by the entry
+        if wrong:
+            raise Left(f"Nyx is still in the dock: {wrong}")
+        for path in entry:
+            emptied(path) if path.is_dir() and not path.is_symlink() else path.unlink(missing_ok=True)
+    if entry or docked:
+        steps.append(("window's entry", [*entry, *(["Nyx's icon in the dock"] if docked else [])], drop_entry))
     if os.path.lexists(command):
         text = command.read_text(errors="replace") if command.is_file() and not command.is_symlink() else ""
         if COMMAND in text and any(line.startswith("exec ") and line.endswith(f" {shlex.quote(str(script))} \"$@\"") for line in text.splitlines()):

@@ -59,7 +59,7 @@
   nyx session <application>   the session with that application chosen: its status, inbox, log, askings and agents alone
   nyx ui [port]             the admin page, served to this computer only
   nyx api [port]            the queries as JSON over HTTP, read-only, to this computer only and to whoever names its token
-  nyx desktop               the page in a window of its own with the loop behind it; --install lists it among your applications
+  nyx desktop               the page in a window of its own with the loop behind it; --install puts its icon among your applications, on the desktop and in the dock
 
 Once, from Nyx's folder: python3 nyx.py install. It makes nyx a command of this account.
 """
@@ -718,6 +718,8 @@ def operate(home, name, rest):
         for line in wrong:
             print(f"nyx: {line}")
         if not wrong:
+            for line in ops.at_login(pathlib.Path(__file__).resolve()):
+                print(line)
             print("Next: nyx desktop, or the Nyx icon, opens it; then nyx connect, which lists the engines to connect, and nyx add <folder | owner/name>.")
         return 1 if wrong else 0
     if name == "add" and len(rest) == 1:
@@ -973,7 +975,17 @@ def command(home, name, rest, run, service):
     if name == "desktop" and rest in ([], ["--install"], ["--no-loop"]):
         import desktop
         if rest == ["--install"]:
-            print(f"listed among this account's applications: {desktop.install()}")
+            try:
+                made = desktop.install()
+            except desktop.Another as other:
+                print(f"nyx: {other} does not start this Nyx, and is left alone; remove it first, then: nyx desktop --install", file=sys.stderr)
+                return 1
+            except OSError as error:
+                print(f"nyx: Nyx could not be listed among this account's applications: {error}", file=sys.stderr)
+                return 1
+            print(f"listed among this account's applications: {made}")
+            print(desktop.on_desk(made))
+            print(desktop.in_dock())
             if desktop.MAC:
                 print("Quitting the window's browser ends Nyx; closing its window alone does not." if any(desktop.found_browsers()) else
                       "No browser of the Chrome family is here: the page opens in the default browser, and Nyx runs until this account logs out or its program is ended: pkill -f 'nyx.py desktop'")
