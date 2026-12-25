@@ -89,6 +89,14 @@ class Signed(Fixture):
     def test_a_page_s_own_words_are_not_kept_with_its_name(self):
         self.reached(lambda where, table, request: {"as": "1000", "note": "A name; its token runs out"}); self.stand_in(connectors, "CHECKS", ("mastodon",)); self.connect()
         self.assertEqual(self.record("sign_in", TABLE)[0], "1000")
+    def test_an_output_without_a_key_that_can_no_longer_be_asked_is_not_known_as_the_one_that_could(self):
+        table = {"connector": "mcp", "location": "https://tickets.example/mcp", "tool": "open"}
+        (self.app / ".nyx/app.toml").write_text(SETTINGS + '[outputs.tickets]\nconnector = "mcp"\nlocation = "https://tickets.example/mcp"\ntool = "open"\nmax_a_day = 1\n'); self.commit("a server")
+        self.reached(lambda where, one, request: {"as": "me", "there": True}); self.connect()
+        self.assertEqual(self.record("sign_in", table, "tickets")[:2], ("its account", "")); self.assertIsNone(self.record("sign_in", table))
+        for gone, why in (({"there": False}, "tool"), ({}, "")):
+            self.stand_in(connectors, "call", lambda where, one, request: gone); self.assertGreater(self.connect(), 0)
+            self.assertEqual(self.record("sign_in", table, "tickets")[0], ""); self.assertIn(why, self.record("sign_in", table, "tickets")[1])
     def test_a_missing_key_is_not_a_refused_one(self):
         self.assertEqual(self.connect(), 3)
         self.assertIsNone(self.record("sign_in", TABLE))
