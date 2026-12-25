@@ -115,7 +115,7 @@ def facets(text, account):
         if address.partition("//")[2]:
             mark(match.start(), address, "link", uri=address)
     for match in re.finditer(r"(?<!\S)#(\S+)", text):
-        tag = match.group(1).rstrip(".,;:!?)]}\"'")
+        tag = match.group(1).rstrip(".,;:!?)]}\"'\u2019\u201d")
         if len(tag) <= 64 and any(letter.isalpha() for letter in tag):   # the network takes no longer tag
             mark(match.start(), "#" + tag, "tag", tag=tag)
     for match in re.finditer(r"(?<![^\s(])@((?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)", text):
