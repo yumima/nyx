@@ -102,7 +102,7 @@ def chosen(home, app=None, apps=None):
         finally:
             st.db.close()
         if not held:
-            raise Unlisted(f"no application is named {str(app)[:80]!r} here; the applications are: {', '.join(apps) or 'none'}")
+            raise Unlisted(f"no application is named {str(app)[:80]!r} here; the applications are: {', '.join(apps) or 'none'}. To list one: nyx add <folder | owner/name>")
     return mine
 
 
@@ -1013,16 +1013,18 @@ def undo(home, id, who):
                 return answer(run.REFUSED, "this can't be taken back: nothing recorded says how")
             try:
                 gone = connectors.undo(apps[found["app"]].where(home), output, result["undo"])
+            except connectors.Ended as error:   # it was started, and what it did before it ended can't be told
+                gone, why = False, str(error)
             except connectors.NotReady as error:   # nothing was started: it is still carried out, and can be taken back later
                 return answer(run.HELD, f"it can't be taken back now: {error}")
             except Exception as error:
-                gone, error = False, type(error).__name__
+                gone, why = False, type(error).__name__
             else:
-                error = "the connector didn't say it is gone"
+                why = "the connector didn't say it is gone"
             run.record(home, app=found["app"], job=found["job"], stage="undo", item=found["id"], kind=found["kind"], by=who, result=run.UNDONE if gone else run.UNKNOWN)
             if not gone:
-                st.set_item(found["id"], run.UNKNOWN, f"it can't be told whether it was taken back: {error}")
-                return answer(run.UNKNOWN, f"it can't be told whether it was taken back: {error}")
+                st.set_item(found["id"], run.UNKNOWN, f"it can't be told whether it was taken back: {why}")
+                return answer(run.UNKNOWN, f"it can't be told whether it was taken back: {why}")
             st.set_item(found["id"], run.UNDONE, f"taken back by {who}")
             return answer(run.UNDONE, "taken back")
         finally:
@@ -1242,12 +1244,18 @@ def surveyable(home, target):
     return name, run.App(path, ref, config, wrong, files)
 
 
+def local_model(home):
+    """Whether a model that runs on this computer can be used: the only engine that surveys an application without settings."""
+    host = home.host() or {}
+    return any(host["engines"][name]["kind"] == "model" and host["engines"][name]["runs"] == "local" for name in engines.available(host, home))
+
+
 def surveyor(st, name, config, host, ready):
     """The first model the owner listed that may read this application's files: (the engine, its name) or (None, why not).
     Each is asked the guard's own question, as for a job that reads `files`: the application may have narrowed the engines,
     and one outside is held to what may leave and counted against its month. Without usable settings a model on this
     computer may, and none outside: nothing says that the code may leave."""
-    reason = "no model engine is set up"
+    reason = "no model engine is set up: nyx connect lists the engines to connect" if config else "no model that runs on this computer is set up, and without usable settings nothing says that the application's code may leave it"
     for chosen, setting in sorted(host.get("engines", {}).items(), key=lambda one: one[1].get("strong", False) is True):
         if chosen not in ready or setting["kind"] != "model" or not hasattr(ready[chosen], "ask"):
             continue
@@ -1332,13 +1340,14 @@ DRAFT_BRANCH = "nyx/draft-nyx"   # the one branch a draft of .nyx is committed o
 DRAFT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")   # a folder's name that can stand in app.toml as it is
 DRAFT_LINES, DRAFT_LINE = 20, 200   # lines of a survey's words that go into the draft; characters of one
 TEMPLATE_FILE = re.compile(r"(?:[A-Za-z0-9_][A-Za-z0-9_-]*/)*[A-Za-z0-9_][A-Za-z0-9_-]*\.(?:toml|md|py)")   # a file of Nyx's template: a plain name, of a kind a .nyx holds
-DRAFT_SWAPS = (   # the six places of examples/template/.nyx/app.toml a draft replaces, each exactly as the template has it
+DRAFT_SWAPS = (   # the seven places of examples/template/.nyx/app.toml a draft replaces, each exactly as the template has it
     "# Copy this .nyx folder into your application's repository, fill it in, then run from Nyx:\n#   nyx check /path/to/your/app\n",
     'name = "template"\n',
     'repo = "owner/name"                    # the repository that holds this folder\n',
     '[tests]\non_commit = ["make test"]\nnightly = ["make test"]\nweekly = []\n',
     'people = ["owner-account"]             # the people who may say yes to what Nyx waits for\n',
     'location = "https://api.github.com/repos/owner/name"\n',
+    "to_authority = [] ",
 )
 
 
@@ -1364,7 +1373,7 @@ def comment_lines(words):
     return found[:DRAFT_LINES]
 
 
-def draft_files(name, repo, tests, commit, github=False):
+def draft_files(name, repo, tests, commit, github=False, migrations=False):
     """The files of a .nyx at rest for an application that has none, made from Nyx's template by fixed text:
     ({path inside .nyx: bytes}, []) or (None, why not). Nothing is written and no program is run. A model's words,
     what a survey said about the tests, go in as comments only."""
@@ -1381,7 +1390,7 @@ def draft_files(name, repo, tests, commit, github=False):
     for old in DRAFT_SWAPS:
         if text.count(old) != 1:   # the template changed under the draft: refuse, never guess
             return None, [f"Nyx's own template is not as a draft expects it: {old[:40]!r}"]
-    head, named, held, tested, people, issues = DRAFT_SWAPS
+    head, named, held, tested, people, issues, marked = DRAFT_SWAPS
     text = text.replace(head, "# A draft of this application's settings, written by nyx draft from Nyx's template: fixed text, and nothing a model chose.\n"
                               "# Nothing here counts until you merge it into the main branch. Fill it in first, then run from Nyx:\n"
                               "#   nyx check /path/to/your/app\n"
@@ -1394,6 +1403,8 @@ def draft_files(name, repo, tests, commit, github=False):
         text = text.replace(issues, f'location = "https://api.github.com/repos/{repo}"\n', 1)
     else:
         text = text.replace(issues, 'location = "https://api.github.com/repos/owner/name"   # NOT YOURS YET: write the repository whose issues are read\n', 1)
+    if migrations is True:   # it has some, so a change to them is marked for the authority from the start
+        text = text.replace(marked, 'to_authority = ["**/migrations/**"] ', 1)
     text = text.replace(tested, "[tests]\n"
                                 f"# What the survey of {commit[:12]} said about the tests. A model's words, not checked: write the commands that are right into the lists below.\n"
                                 + "".join(line + "\n" for line in comment_lines(tests)) + "on_commit = []\nnightly = []\nweekly = []\n", 1)
@@ -1477,7 +1488,7 @@ def draft(home, target):
         return [f"refused: stopped: {stop}"]
     try:
         return drafted(home, target)
-    except (OSError, subprocess.TimeoutExpired) as error:   # git or a file that did not answer: said, and nothing is kept
+    except (OSError, subprocess.SubprocessError) as error:   # git or a file that did not answer: said, and nothing is kept
         return [f"refused: nothing was committed: {type(error).__name__}"]
 
 
@@ -1504,7 +1515,9 @@ def drafted(home, target):
         return [f"refused: no survey of {name} is kept: run nyx survey {shlex.quote(str(application.path))} first"]
     newest = kept[-1]   # the record gives the oldest first
     repo = origin_repo(application.path)
-    files, wrong = draft_files(name, repo, newest["content"]["tests"], newest["content"]["commit"], github=bool(origin_repo(application.path, "github.com")))
+    held = subprocess.run(["git", "-C", str(application.path), "ls-tree", "-r", "-z", "--name-only", application.ref], capture_output=True, check=True, timeout=60).stdout.decode("utf-8", "replace").split("\0")
+    files, wrong = draft_files(name, repo, newest["content"]["tests"], newest["content"]["commit"], github=bool(origin_repo(application.path, "github.com")),
+                               migrations=any("migrations" in pathlib.PurePosixPath(path).parts[:-1] for path in held))
     if files is None:
         return [f"refused: {wrong[0]}", *(f"  - {line}" for line in wrong[1:])]
     commit, why = draft_branch(application.path, application.ref, files)
