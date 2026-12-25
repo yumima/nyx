@@ -306,6 +306,9 @@ def application(home, name, say=print, secret=None):
             if settings_["connector"] in connectors.LOCAL:
                 say(f"  {kind} {one}: on this computer")
                 continue
+            if settings_["connector"] == nyx.BY_HAND:
+                say(f"  output {one}: by hand, at {settings_['location']}: you post it yourself, and it needs no key")
+                continue
             try:
                 who = connectors.check(where, settings_)
                 if who:
@@ -525,12 +528,13 @@ def state_of(home):
             continue
         config, held = found.config, keys.held(home, name)
         missing = [key for key in config.get("secrets", {}) if key not in held]
-        reaches = [one for tables in (config.get("sources", {}), config.get("outputs", {})) for one, table_ in tables.items() if table_["connector"] not in connectors.LOCAL]
+        reaches = [one for tables in (config.get("sources", {}), config.get("outputs", {})) for one, table_ in tables.items() if table_["connector"] not in (*connectors.LOCAL, nyx.BY_HAND)]
         wrong = codehost.not_ready(home, found, host) if "code_host" in config else ""
         needs = ([f"{len(missing)} key(s) not kept ({', '.join(missing)})"] if missing else []) + ([f"code host: {wrong}"] if wrong else [])
         has = ([f"{len(reaches)} source(s) and output(s) at a network"] if reaches else []) + ([] if wrong else ["code host ready" if "code_host" in config else "no code host named"])
         lines.append(f"app        {name:<14} " + ("NOT CONNECTED: " + "; ".join(needs) + ". " if needs else "") + ("; ".join(has) + ". " if has else "") + f"To try each: nyx connect app {name}")
-        if not any(one["connector"] not in connectors.LOCAL for one in config.get("outputs", {}).values()):
+        lines += [f"by hand    {name:<14} {one}: you post it yourself at {table_['location']}; it needs no key" for one, table_ in config.get("outputs", {}).items() if table_["connector"] == nyx.BY_HAND]
+        if not any(one["connector"] not in (*connectors.LOCAL, nyx.BY_HAND) for one in config.get("outputs", {}).values()):
             lines.append(f"account    {name:<14} To post from an account at Mastodon or Bluesky: nyx connect account {name} <address>")
     import service   # here, not at the top: it reads this module's neighbours
     lines += [f"month      {line}" for line in service.cost_lines(home)]
