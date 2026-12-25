@@ -1,0 +1,185 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""The first steps at the page of a computer with no application: the owner's name and an installed coding agent, set with buttons."""
+import html, http.client, pathlib, re, sys, threading, time, tomllib, unittest, unittest.mock, urllib.parse
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+import connect, desktop, engines, keys, nyx, ui
+import test_path
+
+Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})   # its set-up, without its tests
+
+VIEWS = ("/", "/?view=work", "/?view=pipeline", "/?view=system", "/?view=agents", "/?view=changes")
+
+
+def installed(there=True):
+    """Every program is on this computer, or none is."""
+    return unittest.mock.patch.object(connect.shutil, "which", lambda name, *rest, **more: "/bin/" + name if there else None)
+
+
+class Steps(Fixture):
+    def setUp(self):
+        Fixture.setUp(self)
+        (self.home.config / "apps").write_text(""); self.host = self.home.config / "host.toml"
+        self.server = ui.server(self.home, 0); self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+    def tearDown(self):
+        self.server.shutdown(); self.server.server_close(); Fixture.tearDown(self)
+    def ask(self, method, path, form=None, host=None):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Host": host or f"127.0.0.1:{self.port}", "Content-Type": "application/x-www-form-urlencoded"})
+        answer = conn.getresponse(); body = answer.read().decode(); conn.close()
+        return answer.status, body, answer.getheader("Location") or ""
+    def token(self): return re.search(r'name="token" value="([^"]+)"', self.ask("GET", "/")[1]).group(1)
+    def press(self, path, **form):
+        status, _, where = self.ask("POST", path, {"token": self.token(), **form}); self.assertEqual((status, where), (303, "/"))
+    def seen(self, path="/"):
+        status, body, _ = self.ask("GET", path); self.assertEqual(status, 200)
+        return html.unescape(body)
+    def settled(self):
+        """The page once no work is under way."""
+        until = time.monotonic() + 5
+        while "Working:" in (body := self.seen()):
+            self.assertLess(time.monotonic(), until, "the work did not end"); time.sleep(0.02)
+        return body
+    def trial(self, wrong=""):
+        """Press the button of claude-code with a stand-in for its program that waits: (what the page says meanwhile, and afterwards)."""
+        go = threading.Event(); self.addCleanup(go.set)
+        def coding(setting, trial=None):
+            def engine(app, job, task, inputs, folder):
+                go.wait(5)
+                if wrong: raise engines.Failed(wrong)
+                (folder / "ok.txt").write_text("ok")
+            return engine
+        with installed(), unittest.mock.patch.object(engines, "coding", coding):
+            self.press("/begin-engine", engine="claude-code"); meanwhile = self.seen(); go.set()
+            return meanwhile, self.settled()
+
+    def test_the_owners_name_is_written_once_and_only_when_it_is_one(self):
+        self.host.unlink(); body = self.seen()
+        self.assertIn('name="owner"', body); self.assertNotIn('action="/begin-engine"', body); self.assertNotIn("✓", body)
+        for wrong in ("a b", "", "sk-" + "a" * 60):
+            self.press("/begin-name", owner=wrong); self.assertFalse(self.host.exists(), wrong); self.assertIn("not an account's name", self.seen())
+        self.press("/begin-name", owner="me")
+        self.assertEqual(tomllib.loads(self.host.read_text())["owner"], "me")
+        body = self.seen(); self.assertIn("✓ Your name: me", body); self.assertIn('<li class="open"><b>An engine</b>', body); self.assertNotIn('name="owner"', body)
+        kept = self.host.read_bytes(); self.press("/begin-name", owner="another"); self.assertEqual(self.host.read_bytes(), kept); self.assertIn("nothing was changed", self.seen())
+
+    def test_settings_that_cant_be_read_are_said_and_never_written_over(self):
+        self.host.write_text('owner = "me'); kept = self.host.read_bytes()
+        body = self.seen(); self.assertRegex(body, r'<p class="stopped">[^<]*host\.toml can\'t be read: '); self.assertNotIn('name="owner"', body)
+        self.press("/begin-name", owner="me"); self.assertEqual(self.host.read_bytes(), kept)
+
+    def test_only_a_coding_agent_that_is_installed_has_a_button(self):
+        with installed(): body = self.seen()
+        for name in ("claude-code", "grok-build"): self.assertIn(f"Connect {name}</button>", body)
+        with installed(False): body = self.seen()
+        self.assertNotIn('action="/begin-engine"', body); self.assertIn("install Claude Code", body)
+
+    def test_an_agent_is_connected_only_when_it_did_its_try(self):
+        meanwhile, after = self.trial("it is not signed in")
+        self.assertIn("Working:", meanwhile); self.assertIn('http-equiv="refresh" content="5"', meanwhile)
+        self.assertNotIn("<form", re.search(r'<section class="begin">.*?</section>', meanwhile, re.S).group())
+        self.assertIn("it is not signed in", after); self.assertIn("Nothing was changed", after); self.assertIn('class="said failed"', after); self.assertNotIn('http-equiv="refresh"', after)
+        self.assertNotIn("claude-code", self.host.read_text())
+        self.trial(); self.assertIn("claude-code", tomllib.loads(self.host.read_text())["engines"])
+        with installed(): body = self.seen()
+        self.assertIn("✓ An engine: claude-code", body); self.assertIn('<li class="open"><b>A project</b>', body)
+
+    def test_what_was_written_to_the_settings_during_a_try_stays(self):
+        def tried(home, setting, value=None):   # meanwhile a terminal connects another engine, and names a watcher
+            self.host.write_text(self.host.read_text() + connect.table("other", {"kind": "model", "runs": "local", "url": "http://127.0.0.1:1", "model": "m"}))
+            return ""
+        with installed(): connect.engine(self.home, "claude-code", say=lambda line: None, tried=tried)
+        self.assertEqual(set(tomllib.loads(self.host.read_text())["engines"]) & {"claude-code", "other"}, {"claude-code", "other"})
+        def beat(home):
+            self.host.write_text(self.host.read_text() + "# a note of the owner's\n")
+        connect.watcher(self.home, "https://watch.example.com/x", beat)
+        self.assertIn("# a note of the owner's", self.host.read_text()); self.assertEqual(tomllib.loads(self.host.read_text())["heartbeat"], "https://watch.example.com/x")
+
+    def test_a_failure_is_no_longer_said_once_the_step_is_done(self):
+        _, after = self.trial("it is not signed in"); self.assertIn("it is not signed in", after)
+        with installed():
+            connect.engine(self.home, "claude-code", say=lambda line: None, tried=lambda *asked: "")   # put right in a terminal
+            body = self.seen()
+            self.assertIn("✓ An engine: claude-code", body); self.assertNotIn("it is not signed in", body); self.assertNotIn('class="said failed"', body)
+        self.server.beside.tell("engine", True, "claude-code did it")
+        with installed(False): self.assertNotIn("claude-code did it", self.seen())   # its program is gone: the step is open again
+
+    def test_a_name_that_could_not_be_written_whole_can_be_given_again(self):
+        self.host.unlink(); write = pathlib.Path.write_text
+        def full(path, text, *rest, **more):
+            if "host" in path.name:
+                write(path, text[:20], *rest, **more); raise OSError(28, "No space left on device")
+            return write(path, text, *rest, **more)
+        token = self.token()
+        with unittest.mock.patch.object(pathlib.Path, "write_text", full):
+            self.ask("POST", "/begin-name", {"token": token, "owner": "me"})
+        body = self.seen(); self.assertIn("No space left on device", body); self.assertIn('name="owner"', body)
+        self.assertEqual([path.name for path in self.home.config.iterdir() if "host" in path.name], [])
+        self.press("/begin-name", owner="me"); self.assertEqual(tomllib.loads(self.host.read_text())["owner"], "me")
+
+    def test_during_a_try_only_the_page_of_the_steps_reloads(self):
+        go = threading.Event(); self.addCleanup(go.set)
+        self.server.beside.start("engine", "a try", lambda: (go.wait(5), (True, []))[1])
+        for view in VIEWS:
+            (self.assertIn if view in ("/", "/?view=work") else self.assertNotIn)('http-equiv="refresh"', self.seen(view), view)
+        self.assertNotIn('http-equiv="refresh"', self.seen("/?item=gone"))
+
+    def test_the_end_of_the_page_ends_the_try_and_what_it_left(self):
+        self.addCleanup(engines.OVER.clear); there = threading.Event(); seen = []
+        def coding(setting, trial=None):
+            def engine(app, job, task, inputs, folder):
+                process = engines.started(["sleep", "60"]); seen.append(process); there.set()
+                if process.wait(): raise engines.Failed("it was ended")
+            return engine
+        with installed(), unittest.mock.patch.object(engines, "coding", coding):
+            for ends in ("nyx ui", "nyx desktop"):
+                engines.OVER.clear(); there.clear()
+                def press(server):
+                    self.port = server.server_address[1]; self.press("/begin-engine", engine="claude-code"); self.assertTrue(there.wait(5))
+                with self.subTest(ends=ends):
+                    if ends == "nyx desktop":
+                        real, made = ui.server, []
+                        with unittest.mock.patch.object(ui, "server", lambda *asked, **more: made.append(real(*asked, **more)) or made[-1]):
+                            desktop.run(self.home, 0, loop=False, show=lambda *asked, **more: press(made[-1]))
+                    else:
+                        real = ui.server(self.home, 0); serve = real.serve_forever
+                        def interrupted():
+                            threading.Thread(target=serve, kwargs={"poll_interval": 0.01}, daemon=True).start(); press(real); raise KeyboardInterrupt
+                        real.serve_forever = interrupted
+                        with unittest.mock.patch.object(ui, "server", lambda *asked: real), unittest.mock.patch("builtins.print"):
+                            self.assertEqual(nyx.command(self.home, "ui", [], None, None), 0)
+                        real.shutdown(); real.server_close()
+                    self.assertIsNotNone(seen[-1].poll(), "the agent is still at work")
+                    self.assertEqual(list(self.home.data.glob("trial.*")), [])
+
+    def test_a_model_with_a_key_is_refused_and_under_a_stop_nothing_is_started(self):
+        with installed(), unittest.mock.patch.object(connect, "engine", side_effect=AssertionError("it was started")) as started:
+            self.press("/begin-engine", engine="claude", key="the-key")
+            body = self.seen(); self.assertIn("Only a coding agent installed on this computer", body); self.assertNotIn("the-key", body); self.assertEqual(keys.held(self.home, "engines"), [])
+            token = self.token(); self.home.stop_file.write_text("")
+            self.assertEqual(self.ask("POST", "/begin-engine", {"token": token, "engine": "claude-code"})[0], 303)
+            body = self.seen(); self.assertIn('<div class="said failed"><p>stopped: ', body); self.assertNotIn("Working:", body)
+            started.assert_not_called()
+
+    def test_neither_path_is_taken_without_the_pages_token_or_under_another_name(self):
+        self.host.unlink(); token = self.token()
+        with installed(), unittest.mock.patch.object(connect, "engine", side_effect=AssertionError("it was started")) as started:
+            for path, form in (("/begin-name", {"owner": "me"}), ("/begin-engine", {"engine": "claude-code"})):
+                self.assertEqual(self.ask("POST", path, form)[0], 403)
+                self.assertEqual(self.ask("POST", path, {**form, "token": "guess"})[0], 403)
+                self.assertEqual(self.ask("POST", path, {**form, "token": token}, host="evil.example.com")[0], 403)
+            started.assert_not_called()
+        self.assertFalse(self.host.exists())
+
+    def test_no_view_takes_a_key_and_nothing_reloads_under_what_is_typed(self):
+        def fields():
+            for view in VIEWS:
+                body = self.seen(view)
+                self.assertNotIn('type="password"', body, view); self.assertNotIn("<textarea", body, view); self.assertNotIn('http-equiv="refresh"', body, view)
+                yield re.findall(r'name="([^"]+)"', " ".join(re.findall(r'<input type="text"[^>]*>', body)))
+        self.assertEqual(list(fields()), [[]] * len(VIEWS))   # the name is there already
+        self.host.unlink(); self.assertEqual(list(fields()), [["owner"]] * len(VIEWS))
+
+
+if __name__ == "__main__":
+    unittest.main()

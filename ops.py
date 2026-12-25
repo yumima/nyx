@@ -23,56 +23,8 @@ import ledger
 import nyx
 import state
 
-UNIT = """[Unit]
-Description=Nyx
-
-[Service]
-ExecStart={python} {nyx} run
-Restart=on-failure
-RestartSec=60
-Environment={path}
-
-[Install]
-WantedBy=default.target
-"""
-
-
 MAC = sys.platform == "darwin"
 AGENT = "io.github.yumima.nyx"   # the name macOS knows the loop by
-
-
-def quoted(word):
-    """A word as a systemd unit takes it whole, whatever is in it."""
-    return '"' + word.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%") + '"'
-
-
-def service(home):
-    """The file that keeps the loop running on this system, its text, and the command that starts it from that file:
-    a unit of the account's systemd on Linux, an agent of the account's launchd on macOS."""
-    words = [sys.executable, str(pathlib.Path(nyx.__file__).resolve()), "run"]
-    if not MAC:
-        path = home.config / "nyx.service"   # systemd too gives a program little on its PATH
-        kept = "PATH=" + ":".join(one for one in os.environ.get("PATH", "/usr/bin:/bin").split(":") if one.isprintable())   # a name a unit can't hold is left out
-        python, script = quoted(words[0]), quoted(words[1]).replace("$", "$$")   # $ begins a name in what a program is given, not in its own path
-        return path, UNIT.format(python=python, nyx=script, path=quoted(kept)), f"systemctl --user enable --now {path}"
-    import plistlib
-    path = home.config / f"{AGENT}.plist"   # started by launchd, a program has little on its PATH: it is given the one this was written with
-    text = plistlib.dumps({"Label": AGENT, "ProgramArguments": words, "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 60,
-                           "EnvironmentVariables": {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}}).decode("utf-8")
-    kept = f"~/Library/LaunchAgents/{path.name}"   # launchd starts at each login only what lies there
-    return path, text, f"mkdir -p ~/Library/LaunchAgents && cp {path} {kept} && launchctl bootstrap gui/$(id -u) {kept}"
-
-
-def waits_for_login():
-    """Does what keeps the loop running start only when the owner logs in? Only systemd is asked, and only asked: Nyx
-    never changes it. Where it can't be told, nothing is claimed."""
-    if MAC:
-        return False
-    try:
-        done = subprocess.run(["loginctl", "show-user", str(os.getuid()), "--property=Linger"], capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return done.stdout.strip() == "Linger=no"
 
 
 def init(home, owner):
@@ -85,7 +37,7 @@ def init(home, owner):
     if not host.exists():
         if nyx.host_problems({"owner": owner}):
             return [], ["name the owner's account: nyx init <account>"]
-        host.write_text(f"owner = {json.dumps(owner)}\n# heartbeat = \"https://…\"   # your watcher: each minute the loop tells it the time, the ledger's newest hash and when the last cycle ended\n\n# An engine a job may use. A model is anything that answers chat completions on this computer.\n"
+        text = (f"owner = {json.dumps(owner)}\n# heartbeat = \"https://…\"   # your watcher: each minute the loop tells it the time, the ledger's newest hash and when the last cycle ended\n\n# An engine a job may use. A model is anything that answers chat completions on this computer.\n"
                         '# [engines.local]\n# kind = "model"\n# runs = "local"\n# url = "http://127.0.0.1:11435"\n# model = "the model\'s name"\n'
                         '\n# A model outside this computer: an https address, the name of its key and a monthly cap, counted in askings.\n'
                         '# nyx connect engine <name> does all of it for these three: asks for the key, tries the model, then writes its table here.\n'
@@ -98,12 +50,19 @@ def init(home, owner):
                         '# url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"\n# model = "the model\'s name"\n# key = "gemini"\n'
                         '# [engines.claude]\n# kind = "model"\n# runs = "outside"\n# monthly_cap = 200\n# speaks = "messages"\n# url = "https://api.anthropic.com"\n# model = "claude-opus-5-6"\n# key = "claude"\n# strong = true\n'
                         '\n# A job that changes files is given a coding agent when one is listed, and otherwise the first model, by Nyx\'s own hand.\n'
-                        '# [engines.agent]\n# kind = "coding"\n# runs = "local"\n# command = ["the-agent", "{folder}", "-p", "{task}"]\n# sealed = true\n', encoding="utf-8")
+                        '# [engines.agent]\n# kind = "coding"\n# runs = "local"\n# command = ["the-agent", "{folder}", "-p", "{task}"]\n# sealed = true\n')
+        whole = host.with_name(".host.toml.new")   # written beside it and then given its name: settings cut short would be neither usable nor written again
+        try:
+            whole.write_text(text, encoding="utf-8")
+            whole.replace(host)
+        except OSError:
+            whole.unlink(missing_ok=True)
+            raise
         wrote.append(host)
-    for path, text in ((home.config / "apps", ""), service(home)[:2]):
-        if not path.exists():
-            path.write_text(text, encoding="utf-8")
-            wrote.append(path)
+    apps = home.config / "apps"
+    if not apps.exists():
+        apps.write_text("", encoding="utf-8")
+        wrote.append(apps)
     return wrote, []
 
 
@@ -409,7 +368,7 @@ def starts(path, script):
             words = plistlib.loads(path.read_bytes())["ProgramArguments"]
         else:
             words = shlex.split([line for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("ExecStart=")][-1].partition("=")[2])
-            words = [word.replace("%%", "%").replace("$$", "$") for word in words]   # as `service` wrote them
+            words = [word.replace("%%", "%").replace("$$", "$") for word in words]   # systemd's own way to write % and $
         named = pathlib.Path(words[-2])
         if words[-1] == "run" and named.is_absolute():
             return True if named.resolve() == pathlib.Path(script).resolve() else False if named.name == "nyx.py" else None
@@ -427,14 +386,16 @@ def loop_state():
     return "on" if said == "active" else "starting" if said in ("activating", "reloading", "deactivating") else "off" if said in ("inactive", "failed", "unknown") else "unknown"
 
 
-def dated(home):
-    """What to say of a unit of an earlier version that gives the loop no PATH; nothing where there is none, or it is
-    another's. It is the owner's file: Nyx says how to write it anew, and changes nothing."""
-    script, unit = pathlib.Path(nyx.__file__).resolve(), service(home)[0]
-    if MAC or not is_the_services(home) or starts(unit, script) is not True or "PATH=" in unit.read_text(encoding="utf-8"):
+def at_login(script):
+    """One line where a service of the account starts the loop of `script` at each login, with the command that ends it; nothing
+    where there is none, or it can't be told to be this Nyx's. Only files are read, and nothing is changed."""
+    loop = loop_file()
+    if not MAC and loop.is_symlink() and not loop.exists():
+        return [f"a service of Nyx is listed for each login and its file is gone; to clear it: systemctl --user disable {loop.name}"]
+    if starts(loop, script) is not True or not MAC and not os.path.lexists(loop.parent / "default.target.wants/nyx.service"):
         return []
-    return [f"{unit} is of an earlier version and gives the loop no PATH, so programs in your own folders are not found by it. To write it anew: "
-            f"mv {shlex.quote(str(unit))} {shlex.quote(str(unit) + '.old')} && nyx init && systemctl --user daemon-reload && systemctl --user restart nyx.service"]
+    ends = f"rm {shlex.quote(str(loop))} && launchctl bootout gui/{os.getuid()}/{AGENT}" if MAC else "systemctl --user disable --now nyx.service"
+    return [f"a service starts Nyx at each login; to end that: {ends}"]
 
 
 def outlived(home, script):
@@ -451,15 +412,21 @@ def busy(home):
     jobs = service.doing(home)
     if jobs:
         return f"a job is at work ({jobs[0]['app']} · {jobs[0]['job']})"
+    return "a cycle is at work" if held(home) else ""
+
+
+def held(home):
+    """The names of the locks by which cycles hold the applications they work on, whichever program they run in."""
+    names = set()
     for path in (home.data / "working").glob("*"):
         try:
             with open(path) as handle:
                 fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except BlockingIOError:
-            return "a cycle is at work"
+            names.add(path.name)
         except OSError:
             continue
-    return ""
+    return names
 
 
 USUAL = "~/.config/nyx", "~/.local/state/nyx"   # the home the unit and the agent work on: they name no folder of their own
@@ -543,7 +510,7 @@ def update(repo, home, say=print):
         same = git("rev-parse", "HEAD")[1] == git("rev-parse", f"{newest}^{{commit}}")[1]
         script = pathlib.Path(repo).resolve() / "nyx.py"
         lines, ok = restarted(home, script, windows=False) if (home.data / "restart").exists() or outlived(home, script) else ([], True)   # one an earlier update could not make, or did not know of
-        return "\n".join([f"already at {newest}" if same else f"this copy is newer than {newest}, the newest version; nothing was updated", *lines, *dated(home)]), ok
+        return "\n".join([f"already at {newest}" if same else f"this copy is newer than {newest}, the newest version; nothing was updated", *lines]), ok
     say(f"{newest} is newer than {runs or 'this copy, which holds no version'}: running its own tests, a few minutes")
     with tempfile.TemporaryDirectory() as folder:
         tree = pathlib.Path(folder) / "tree"
@@ -560,13 +527,13 @@ def update(repo, home, say=print):
     if git("checkout", "--quiet", "--detach", newest)[0] != 0:
         return f"{newest} passed, and switching to it failed", False
     lines, ok = restarted(home, pathlib.Path(repo).resolve() / "nyx.py")
-    return "\n".join([f"now at {newest}", *lines, *dated(home)]), ok
+    return "\n".join([f"now at {newest}", *lines]), ok
 
 
 def moved(repo, home):
     """What is left to do once the install command has moved this copy to another version: (lines to say, ok)."""
     lines, ok = restarted(home, pathlib.Path(repo).resolve() / "nyx.py")
-    return "\n".join([*lines, *dated(home)]), ok
+    return "\n".join(lines), ok
 
 
 class Left(Exception):
@@ -659,7 +626,7 @@ def leaving(home, purge):
     import desktop, keys
     from run import Home
     here = pathlib.Path(__file__).resolve().parent
-    script, unit, loop, command = here / "nyx.py", service(home)[0], loop_file(), pathlib.Path.home() / ".local/bin/nyx"
+    script, unit, loop, command = here / "nyx.py", home.config / (f"{AGENT}.plist" if MAC else "nyx.service"), loop_file(), pathlib.Path.home() / ".local/bin/nyx"
     data, clones = home.data.resolve(), home.data.resolve() / "checkouts"
     listed = list(dict.fromkeys(path.resolve() for path in nyx.app_paths(home.config / "apps")))
     apps = [path for path in listed if clones not in path.parents]   # the owner's own; the others are Nyx's clones
@@ -702,8 +669,18 @@ def leaving(home, purge):
         steps.append(("service", found, end_service))
 
     entry = desktop.listed()
-    if entry:
-        steps.append(("window's entry", entry, lambda: [emptied(path) if path.is_dir() else path.unlink(missing_ok=True) for path in entry]))
+    icons, unread = desktop.dock() if desktop.place() in entry or not os.path.lexists(desktop.place()) else (None, "")   # the dock names what is listed: where that is another Nyx's, so is its icon
+    docked = any(map(desktop.nyx_in, icons or []))
+    if unread:
+        stays.append(f"the dock: {unread}; if Nyx is in it, take it out by hand")
+    def drop_entry():
+        wrong = desktop.undock() if docked else ""   # first: a second run knows the dock's icon by the entry
+        if wrong:
+            raise Left(f"Nyx is still in the dock: {wrong}")
+        for path in entry:
+            emptied(path) if path.is_dir() and not path.is_symlink() else path.unlink(missing_ok=True)
+    if entry or docked:
+        steps.append(("window's entry", [*entry, *(["Nyx's icon in the dock"] if docked else [])], drop_entry))
     if os.path.lexists(command):
         text = command.read_text(errors="replace") if command.is_file() and not command.is_symlink() else ""
         if COMMAND in text and any(line.startswith("exec ") and line.endswith(f" {shlex.quote(str(script))} \"$@\"") for line in text.splitlines()):

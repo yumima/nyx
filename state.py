@@ -149,12 +149,17 @@ def keeping(st):
             yield own
 
 
+def lock_of(name):
+    """What the lock of an application's work is called: any name makes a file's."""
+    return hashlib.sha256(name.encode()).hexdigest()[:16]
+
+
 @contextlib.contextmanager
 def working(folder, name):
     """The right to work on one application. One holder at a time for each, so no job is done twice at once while the
     one lock is let go; a second is refused at once. Applications don't wait for each other: each has its own."""
     (folder / "working").mkdir(parents=True, exist_ok=True)
-    with open(folder / "working" / hashlib.sha256(name.encode()).hexdigest()[:16], "w") as handle:
+    with open(folder / "working" / lock_of(name), "w") as handle:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:

@@ -53,10 +53,16 @@ KNOWN = {
 HOW = {"claude": "an API key from console.anthropic.com, Settings, API keys", "grok": "an API key from console.x.ai", "gemini": "an API key from aistudio.google.com/apikey",
        "openai": "an API key from platform.openai.com/api-keys", "claude-code": "install Claude Code and sign in once: run `claude`", "grok-build": "install Grok Build and sign in once: run `grok`"}
 HOW |= {"claude-code-strong": HOW["claude-code"], "grok-build-strong": HOW["grok-build"]}
+AGENTS = tuple(name for name, setting in KNOWN.items() if setting["kind"] == "coding")   # the coding agents: each connected with its own sign-in, and no key
 ORDER = ("kind", "runs", "monthly_cap", "at_once", "speaks", "url", "model", "key", "price", "strong", "command", "looks", "room", "sealed", "network", "ports", "reads", "writes", "keeps")
 TRIAL = 300      # seconds a coding agent has for the trial task
 SHOWN = 30       # models listed to choose from, at most
 TASK = "Create a file named ok.txt in this folder that holds the one word ok. Change nothing else."
+
+
+def agents_here():
+    """The coding agents Nyx knows whose program is installed on this computer, by name."""
+    return [name for name in AGENTS if shutil.which(KNOWN[name]["command"][0])]
 
 
 class Refused(Exception):
@@ -92,6 +98,16 @@ def written(path, text):
         made.write(text)
     os.chmod(made.name, 0o600)
     os.replace(made.name, path)
+
+
+def renewed(home, change):
+    """Write host.toml anew from what it holds now, which may not be what it held before an engine or a watcher was tried:
+    `change` is given its text and what that reads as, and returns the new text, or None for none."""
+    with state.lock(home.data, patient=True):
+        path, text, host = settings(home)
+        text = change(text, host)
+        if text is not None:
+            written(path, text)
 
 
 def table(name, setting):
@@ -220,8 +236,8 @@ def engine(home, name, model=None, cap=None, say=print, ask=None, secret=None, t
         done.append("its key is kept, encrypted for this computer and this account")
     if listed is None:
         try:
-            written(path, text.rstrip("\n") + "\n" + table(name, setting))
-        except Refused:
+            renewed(home, lambda text, host: None if name in host.get("engines", {}) else text.rstrip("\n") + "\n" + table(name, setting))
+        except (Refused, state.Busy):
             if done and earlier is None:
                 keys.drop(home, engines.OWNERS, setting["key"])
             elif done:
@@ -465,6 +481,12 @@ def watcher(home, address, beat=None):
     wrong = (beat or ops.beat)(type("Tried", (), {"host": lambda self: {**host, "heartbeat": address}, "ledger": home.ledger})())
     if wrong:
         raise Refused(wrong)
+    renewed(home, lambda text, host: watched(text, address))
+    return f"the watcher took it, and is named in {path}: the loop tells it each minute from its next start"
+
+
+def watched(text, address):
+    """The text of host.toml with this watcher named in it."""
     line, lines = f"heartbeat = {json.dumps(address)}", text.split("\n")
     first = next((number for number, one in enumerate(lines) if one.lstrip().startswith("[")), len(lines))   # a setting of the file itself stands before its first table
     old = next((number for number in range(first) if lines[number].split("=")[0].strip() == "heartbeat"), None)
@@ -473,8 +495,7 @@ def watcher(home, address, beat=None):
         lines.insert(after, line)
     else:
         lines[old] = line
-    written(path, "\n".join(lines))
-    return f"the watcher took it, and is named in {path}: the loop tells it each minute from its next start"
+    return "\n".join(lines)
 
 
 def state_of(home):

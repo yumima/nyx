@@ -4,7 +4,7 @@ import contextlib, datetime, io, json, os, pathlib, shutil, subprocess, sys, tar
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import ledger, nyx, ops, run, service, session, state
 import test_path
-from test_path import APP, ENGINES
+from test_path import APP, ENGINES, UNIT
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})
 at = lambda *when: datetime.datetime(*when).timestamp()
@@ -522,22 +522,9 @@ class Upkeep(Fixture):
         home = run.Home(self.root / "new/config", self.root / "new/data")
         self.assertEqual(ops.init(home, "")[1], ["name the owner's account: nyx init <account>"]); self.assertFalse((home.config / "host.toml").exists())
         wrote, wrong = ops.init(home, "the-owner")
-        self.assertEqual((len(wrote), wrong), (3, [])); self.assertEqual(home.host(), {"owner": "the-owner"}); self.assertEqual(home.config.stat().st_mode & 0o077, 0)
-        self.assertIn("run", ops.service(home)[0].read_text())
+        self.assertEqual(([path.name for path in wrote], wrong), (["host.toml", "apps"], [])); self.assertEqual(home.host(), {"owner": "the-owner"}); self.assertEqual(home.config.stat().st_mode & 0o077, 0)
+        self.assertEqual(sorted(path.name for path in home.config.iterdir()), ["apps", "host.toml"])
         self.assertEqual(ops.init(home, "someone-else"), ([], [])); self.assertEqual(home.host()["owner"], "the-owner")
-    def test_what_keeps_the_loop_running_is_this_systems_own(self):
-        import plistlib, unittest.mock
-        home = run.Home(self.root / "new/config", self.root / "new/data")
-        with unittest.mock.patch.object(ops, "MAC", False):
-            path, text, start = ops.service(home)
-            self.assertEqual(path.name, "nyx.service"); self.assertIn(" run\n", text); self.assertIn("systemctl --user", start)
-        with unittest.mock.patch.object(ops, "MAC", True), unittest.mock.patch.dict(os.environ, {"PATH": "/opt/tools/bin:/usr/bin"}):
-            path, text, start = ops.service(home); agent = plistlib.loads(text.encode())
-            self.assertEqual(path.name, "io.github.yumima.nyx.plist"); self.assertIn(f"cp {path} ~/Library/LaunchAgents/{path.name} && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/{path.name}", start); self.assertNotIn("ProcessType", agent)   # there launchd starts it at each login, and holds it back in nothing
-            self.assertEqual(agent["ProgramArguments"][0], sys.executable); self.assertEqual(agent["ProgramArguments"][2], "run")
-            self.assertEqual(agent["EnvironmentVariables"]["PATH"], "/opt/tools/bin:/usr/bin")      # what the owner's terminal finds, the loop finds
-            self.assertEqual(agent["KeepAlive"], {"SuccessfulExit": False})                         # started again when it fails, not when it was ended
-            self.assertEqual([p.name for p in ops.init(home, "the-owner")[0]], ["host.toml", "apps", "io.github.yumima.nyx.plist"])
     def test_add_lists_only_a_usable_application_and_only_once(self):
         home = run.Home(self.root / "new/config", self.root / "new/data")
         self.assertIsNone(ops.add(home, self.root / "nothing")[0]); self.assertFalse((home.config / "apps").exists())
@@ -607,17 +594,13 @@ class Upkeep(Fixture):
             words = list(map(str, words)); asked.append(" ".join(words))
             return (0, "active\n" if "is-active" in words else "origin\n" if words[-1] == "remote" else "v9.9.9\n" if "tag" in words else "", "")
         with unittest.mock.patch.object(ops, "asked", answers), unittest.mock.patch.object(ops, "SETTLE", 0), unittest.mock.patch.object(ops, "is_the_services", lambda home: True), unittest.mock.patch.object(ops, "MAC", False), unittest.mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root / "xdg")}):
-            unit = ops.loop_file(); unit.parent.mkdir(parents=True); unit.write_text(ops.UNIT.format(python="python3", nyx=script, path="")); own = self.home.config / "nyx.service"
+            unit = ops.loop_file(); unit.parent.mkdir(parents=True); unit.write_text(UNIT.format(python="python3", nyx=script))
             said, ok = ops.update(repo, self.home); self.assertTrue(ok); self.assertEqual(said, "already at v9.9.9\nthe service was restarted and runs it")
             asked.clear()
             with ops.marked(self.home, "loop"): self.assertEqual(ops.update(repo, self.home), ("already at v9.9.9", True))   # a loop with its mark is of a version whose updates note what they owe
             self.assertNotIn("systemctl --user restart nyx.service", asked)
-            own.write_text(f"[Service]\nExecStart=python3 {script} run\n")
-            with ops.marked(self.home, "loop"): said, ok = ops.update(repo, self.home)
-            self.assertIn("gives the loop no PATH", said); self.assertIn("nyx init && systemctl --user daemon-reload", said); self.assertNotIn("PATH=", own.read_text())
-            asked.clear(); said, ok = ops.moved(repo, self.home); self.assertTrue(ok); self.assertIn("the service was restarted and runs it", said); self.assertIn("gives the loop no PATH", said)
+            asked.clear(); said, ok = ops.moved(repo, self.home); self.assertTrue(ok); self.assertEqual(said, "the service was restarted and runs it")
             self.assertFalse(any(one.startswith("git") for one in asked))   # whatever state the copy is in, the loop is not left on the earlier version
-            own.write_text(ops.service(self.home)[1]); self.assertEqual(ops.dated(self.home), [])
     def test_after_an_update_the_loop_and_the_window_are_not_left_on_the_earlier_version(self):
         import desktop, unittest.mock, state as state_module
         script, asked, state = self.root / "nyx.py", [], "active\n"
@@ -628,7 +611,7 @@ class Upkeep(Fixture):
             self.assertEqual(ops.restarted(self.home, script), ([], True)); self.assertEqual(asked, [])   # no service: nothing is asked
             unit = ops.loop_file(); unit.parent.mkdir(parents=True); unit.write_text("[Service]\nExecStart=python3 /opt/other/nyx.py run\n")
             self.assertEqual(ops.restarted(self.home, script), ([], True)); self.assertEqual(asked, [])   # another Nyx's service is left alone
-            unit.write_text(ops.UNIT.format(python="python3", nyx=script, path=""))
+            unit.write_text(UNIT.format(python="python3", nyx=script))
             self.assertEqual(ops.restarted(self.home, script), (["the service was restarted and runs it"], True)); self.assertIn("systemctl --user restart nyx.service", asked); self.assertFalse((self.home.data / "restart").exists())
             asked.clear()
             with unittest.mock.patch.object(service, "doing", lambda home: [{"app": "example", "job": "notes", "since": 0.0}]):
@@ -640,10 +623,10 @@ class Upkeep(Fixture):
             with unittest.mock.patch.object(ops, "loop_state", side_effect=["on", "starting"]):
                 lines, ok = ops.restarted(self.home, script); self.assertFalse(ok); self.assertIn("is not running", lines[0])
             broken = self.root / "x.plist"; broken.write_text("<?xml version='1.0'?><plist><dict>"); self.assertIsNone(ops.starts(broken, script))
-            unit.write_text("[Service]\nExecStart=/opt/bin/nyx run\n"); self.assertIn("can't be told", ops.restarted(self.home, script)[0][0]); unit.write_text(ops.UNIT.format(python="python3", nyx=script, path=""))
+            unit.write_text("[Service]\nExecStart=/opt/bin/nyx run\n"); self.assertIn("can't be told", ops.restarted(self.home, script)[0][0]); unit.write_text(UNIT.format(python="python3", nyx=script))
             state = ""; self.assertIn("is not known", ops.restarted(self.home, script)[0][0]); self.assertTrue((self.home.data / "restart").exists())   # nor forgotten
             state = "inactive\n"; self.assertEqual(ops.restarted(self.home, script), ([], True)); self.assertFalse((self.home.data / "restart").exists())
-            seen = []; desktop.run(self.home, port=0, loop=False, show=lambda url, folder: seen.append(ops.restarted(self.home, script)[0]))
+            seen = []; desktop.run(self.home, port=0, loop=False, show=lambda url, folder, shown: seen.append(ops.restarted(self.home, script)[0]))
             self.assertIn("close it and open it again", seen[0][0]); self.assertFalse(desktop.opened(self.home))
 
 
