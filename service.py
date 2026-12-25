@@ -660,6 +660,29 @@ def effect(home, item):
     return bool(config) and item["kind"] in config.get("outputs", {})
 
 
+WORDS_ALONE = {"mastodon": None, "bluesky": 300, "mail": None}   # Nyx's own connectors that send words and nothing else of an effect, each with the most characters it takes; None where Nyx knows no number
+
+
+def sending(home, item):
+    """An effect as its output sends it: {"to", "reply_to", "subject", "words", "length", "most", "problem", "rest", "whole"}.
+    `words` is its text with the output's disclosure line after it, as network/common.py puts them together, and `length`
+    counts both. `most` is None where no number is known; `problem` says why it can't be sent as it is, or "". `rest` is
+    the other fields, `whole` whether the connector is given those too. None for an item that is no effect or has no text."""
+    config = settings(run.applications(home), item["app"])
+    output, text = (config or {}).get("outputs", {}).get(item["kind"]), item["content"].get("text")
+    if output is None or not isinstance(text, str) or not text.strip():
+        return None
+    content = {**item["content"], **({"disclosure": output["disclosure"]} if "disclosure" in output else {})}
+    line, mail, plain = content.get("disclosure"), output["connector"] == "mail", lambda value: " ".join(str(value or "").split())
+    words = text.strip() + (f"\n\n{line}" if isinstance(line, str) and line.strip() else "")
+    most = WORDS_ALONE.get(output["connector"])
+    apart = {"text", "reply_to", "disclosure"} | ({"to", "subject"} if mail else set())
+    return {"to": plain(content.get("to")) or "nobody" if mail else re.sub(r"//[^/@]*@", "//", output["location"]).split("?")[0],   # an address can carry a name and a password
+            "reply_to": plain(content.get("reply_to")), "subject": plain(content.get("subject")) or "(no subject)" if mail else "", "words": words, "length": len(words), "most": most,
+            "problem": f"a post there is at most {most} characters, and this one has {len(words)} with its disclosure line" if most and len(words) > most else "",
+            "rest": {name: value for name, value in item["content"].items() if name not in apart}, "whole": output["connector"] not in WORDS_ALONE}
+
+
 def approve(home, id, fingerprint, who, later=None):
     """Record one person's yes to one item's exact content, then let the guard decide what happens. With `later`, a time
     in seconds, an effect is carried out by the first cycle after it, which asks the guard again."""
