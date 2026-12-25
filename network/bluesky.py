@@ -2,7 +2,7 @@
 """A Bluesky account, through its server's own API and an app password of the account.
 
 Location: https://<server>/@<handle>, such as https://bsky.social/@name.example.com.
-As a source it reads what mentions, answers or quotes the account, among its newest 500 notifications. Each post is one
+As a source it reads what mentions, answers or quotes the account, in the last 14 days and among its newest 500 notifications. Each post is one
 item, and its text names the post it is, for a reply.
 https://<server>/@<handle>/figures reads the account's figures, one item a day: how many follow it, and for each of its
 latest posts how many answered, reposted, quoted and liked it.
@@ -22,6 +22,7 @@ import common
 
 POST, LONGEST, SEEN = "app.bsky.feed.post", 300, 50
 PAGE, PAGES = 100, 5   # notifications in one answer, and how many answers are read: likes and reposts are among them
+DAYS = 14   # as far back as a mention is new work: an account that was just connected is not answered for its past
 ENOUGH = 20   # seconds after which no further page is read and no further name is asked for: the seal gives a whole call 120
 
 
@@ -56,7 +57,8 @@ def read(request):
         lines = [f"figures of {handle or did} on {common.today()}", common.said(common.counts(followers=me.get("followersCount"), following=me.get("followsCount"), posts=me.get("postsCount"))),
                  *(f"\npost {post['uri']} of {str((post.get('record') or {}).get('createdAt', ''))[:10]}: {common.said(brought(post))}\n{str((post.get('record') or {}).get('text', ''))[:200]}" for post in posts)]
         return {"items": [{"id": f"figures@{common.today()}", "at": common.today(), "text": "\n".join(lines)[:20_000]}]}
-    listed, cursor, began = [], "", time.monotonic()
+    listed, cursor, began, oldest = [], "", time.monotonic(), time.time() - DAYS * 86400
+    recent = lambda one: (common.when(one.get("indexedAt")) or time.time()) >= oldest   # without a time it is told, not dropped
     for _ in range(PAGES):
         if listed and time.monotonic() - began > ENOUGH:   # what was read is told; an older one is no reason to lose it
             break
@@ -68,11 +70,11 @@ def read(request):
             break
         listed += page.get("notifications", [])
         cursor = page.get("cursor")
-        if not cursor:
+        if not cursor or not all(map(recent, page.get("notifications", []))):   # the newest come first
             break
     return {"items": [{"id": one["uri"], "at": one.get("indexedAt", ""),
                        "text": f"post {one['uri']} by {(one.get('author') or {}).get('handle', '')}\n\n{(one.get('record') or {}).get('text', '')}"[:20_000]}
-                      for one in listed if one.get("reason") in ("mention", "reply", "quote")]}
+                      for one in listed if one.get("reason") in ("mention", "reply", "quote") and recent(one)]}
 
 
 def resolver(root, auth):

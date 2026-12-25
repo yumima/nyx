@@ -99,6 +99,10 @@ def find(request):
         return str(one["post"].get("in_reply_to_id") or "") == parent and names(words) == names(sent) and common.close(unnamed(words), unnamed(sent))
     found = common.sought(request, [{"at": common.when(one.get("created_at")), "post": one} for one in posts], fits, SEEN)
     if "post" in found:
+        host, told = root.partition("://")[2].lower(), {str(one.get("acct", "")).lower() for one in found["post"].get("mentions") or []}
+        whole = [name.lower().removesuffix(f"@{host}") for name in NAME.findall(sent) if "@" in name]
+        if any(name not in told for name in whole):
+            return {}   # one of that name at another instance may be the one it went to
         return {"found": True, "ref": found["post"].get("url") or f"{root}/statuses/{found['post']['id']}", "undo": {"status": str(found["post"]["id"])}}
     return found
 

@@ -90,6 +90,9 @@ class Network(unittest.TestCase):
         self.answers[("GET", "/api/v1/accounts/5/statuses")] = [status("19", sent, at="2030-01-01T10:00:00.000Z", to="11")]
         self.assertEqual(find(content), {"found": False})                        # and so are the same words from the day before
         self.answers[("GET", "/api/v1/accounts/5/statuses")] = [status("21", 'Thanks <a href="https://example.com/@someone">@<span>someone</span></a>, é')]
+        self.assertEqual(find({"text": "Thanks @someone@example.com, é"}), {})   # which someone it went to is not said
+        self.answers[("GET", "/api/v1/accounts/5/statuses")][0]["mentions"] = [{"acct": "someone@example.com"}]
+        self.assertEqual(find({"text": "Thanks @someone@other.example, é"}), {})
         self.assertEqual(find({"text": "Thanks @someone@example.com, é"})["undo"], {"status": "21"})   # the network writes a name its own way: the other words tell
         self.assertEqual(find({"text": "No thanks @someone@example.com, é"}), {"found": False})
         self.assertEqual(find({"text": "Thanks @another@example.com, é"}), {"found": False})   # the same words to another person are another effect
@@ -275,7 +278,9 @@ class Network(unittest.TestCase):
         self.answers[("GET", listing)] = lambda body: pages[len(queries()) - 1]
         self.assertEqual([one["id"] for one in self.ask("bluesky", {"do": "read", "location": where})["items"]], [f"at://did:plc:x/app.bsky.feed.post/{n}" for n in (1, 2, 3)])
         self.assertEqual(queries(), ["limit=100", "limit=100&cursor=c%261", "limit=100&cursor=c%262"])
-        del self.asked[:]
+        del self.asked[:]; old = page(1, "mention", cursor="more"); old["notifications"][1]["indexedAt"] = "2020-01-01T00:00:00Z"
+        self.answers[("GET", listing)] = old
+        self.assertEqual(self.ask("bluesky", {"do": "read", "location": where})["items"], []); self.assertEqual(len(queries()), 1); del self.asked[:]   # what is long past is no new work
         self.answers[("GET", listing)] = page(1, "mention", cursor="more")
         self.ask("bluesky", {"do": "read", "location": where}); self.assertEqual(len(queries()), 5)   # an account with no end of them is read so far and no further
         made, resolve = [], ("GET", "/xrpc/com.atproto.identity.resolveHandle")
