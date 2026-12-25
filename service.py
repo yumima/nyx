@@ -803,6 +803,10 @@ def needed(home, st, item, apps, known):
         goes_on = "once merged, Nyx sees it by itself and goes on with what waited for it"
         return (wants(True, f"Review this change and merge it at {host_of(place)}.", [(THERE, goes_on), no], place, note=closely(home, st, application, item)) if place
                 else wants(True, "Review this change and merge it: its branch is at the checkout's remote.", [(COMMAND, merging(application, content.get("branch"))), no], note=closely(home, st, application, item)))
+    closed = st.said_of(f"closed/{id}") if kind == "pull-request" else None
+    if closed:   # a person opened its branch and closed it: Nyx does not open it again, and what becomes of it is theirs to say
+        return wants(True, f"This was closed at {host_of(closed)} without a merge, and Nyx does not open it again.",
+                     [(THERE, "reopen it there, and Nyx goes on with it at its next look"), (REJECT, "it is over, and its branch is removed from the checkout")], linked(closed))
     after, resume = ruling(home, st, application, item, running=True), "nyx resume" + ("" if run.stopped(home) else f" {shlex.quote(app)}")
     if after.waits != "later" and not after.allowed:   # it was held before anything else was asked of it: no yes was given yet, or none will help
         then = "Nyx asks for your yes" if after.waits == "yes" else f"it stays a draft and nothing happens with it: {after.reason}" if after.waits == "draft" else f"it is turned down: {after.reason}"
@@ -1179,7 +1183,7 @@ def reject(home, id, who):
             if config is None or not who or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
             if found["kind"] == "pull-request":   # what Nyx opened and the branch it made go with it
-                left = codehost.withdraw(home, apps[found["app"]], found) if found["ref"] or found["status"] == run.UNKNOWN else ""   # one that may be there is looked for by its branch
+                left = codehost.withdraw(home, apps[found["app"]], found) if found["ref"] or found["status"] == run.UNKNOWN or st.said_of(f"closed/{found['id']}") else ""   # one that may be there is looked for by its branch
                 if left:   # still open there, so it is not over here: the no is given again when the code host answers
                     st.say(f"no/{found['id']}", who)   # what it waits for now is that, and no longer a merge
                     st.set_item(found["id"], run.HELD, f"{who} said no, but {left}; say no again later", found["ref"])
