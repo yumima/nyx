@@ -65,7 +65,7 @@ class Uninstall(Fixture):
     def files_left(self): return [path for path in self.user.rglob("*") if path.is_symlink() or path.is_file()]
     def elsewhere(self):
         """The service of this account runs another Nyx."""
-        loop = ops.loop_file(); loop.unlink(); loop.write_text(ops.UNIT.format(python="/usr/bin/python3", nyx="/opt/other/nyx.py"))
+        loop = ops.loop_file(); loop.unlink(); loop.write_text(ops.UNIT.format(python="/usr/bin/python3", nyx="/opt/other/nyx.py", path=""))
         return loop
 
     def test_the_typed_word_removes_what_makes_it_run_and_leaves_settings_record_and_application(self):
@@ -146,7 +146,7 @@ class Uninstall(Fixture):
         def once(seconds): during.append(ops.runs(self.home, "loop")); during.append(self.leave("purge", "yes")); raise KeyboardInterrupt
         with contextlib.suppress(KeyboardInterrupt): ops.loop(self.home, lambda line: None, start=lambda name: unittest.mock.Mock(), sleep=once)
         code, said = during[1]; self.assertEqual((during[0], code), (True, 1), said)
-        for name, why in (("data", "a loop of Nyx still runs"), ("config", "it is kept"), ("program", "it is kept")): self.assertIn(f"not removed: {name}: {why}", said)
+        for name, why in (("data", "a loop or a cycle of Nyx still runs"), ("config", "it is kept"), ("program", "it is kept")): self.assertIn(f"not removed: {name}: {why}", said)
         for path in (self.home.ledger, self.home.config / "host.toml", self.program / "nyx.py"): self.assertTrue(path.exists(), path)
         self.assertFalse(ops.runs(self.home, "loop")); code, said = self.leave("purge", "yes"); self.assertEqual(code, 0, said)
     def test_a_service_that_cant_be_asked_for_keeps_the_record(self):
@@ -157,7 +157,7 @@ class Uninstall(Fixture):
                 self.assertEqual(code, 1, said); self.assertIn("not removed: data: the service may still run", said); self.assertTrue(ops.loop_file().is_symlink())   # a second run still knows it
                 for path in (self.home.ledger, self.home.config / "host.toml", self.program / "nyx.py"): self.assertTrue(path.exists(), path)
     def test_a_page_or_a_session_in_a_terminal_refuses_it(self):
-        self.installed(); mark = ops.marked(self.home, "open"); self.refuses("a page, an API or a session of Nyx runs", "yes"); mark.close()
+        self.installed(); mark = ops.marked(self.home, "open"); self.refuses("a page, a session or another command of Nyx runs", "yes"); mark.close()
         code, said = self.leave("purge", "yes"); self.assertEqual(code, 0, said)
     def test_what_began_while_the_word_was_typed_is_seen(self):
         self.installed(); real = ops.loop_state
@@ -186,13 +186,26 @@ class Uninstall(Fixture):
         self.installed(); loop = ops.loop_file(); loop.unlink(); loop.write_text(f"[Service]\nExecStart=/bin/sh -c 'python3 {self.program}/nyx.py run >> log'\n")
         self.refuses("doesn't say which Nyx it runs", "yes")
     def test_the_program_goes_while_another_nyx_works_on_the_same_home(self):
-        self.installed(); self.elsewhere(); mark = ops.marked(self.home, "loop")
+        self.installed(); self.elsewhere(); mark = ops.marked(self.home, "loop"); code, said = self.leave("yes"); mark.close()
+        self.assertEqual(code, 1, said); self.assertIn("not removed: program: a loop or a cycle of Nyx still runs", said)   # one of this very copy
+        import state
+        mark = state.marked(self.home.data, "loop", "/opt/other")
         code, said = self.leave("yes"); mark.close(); self.assertEqual(code, 0, said); self.assertFalse(self.program.exists()); self.assertTrue(self.home.ledger.exists())
     def test_the_owners_work_in_a_clone_nyx_made_is_named_as_lost(self):
         self.installed(); clone = self.home.data / "checkouts/owner-other"; self.at(self.root, "clone", "-q", str(self.app), str(clone))
         self.assertEqual(ops.unpushed(clone), "")
         self.at(clone, "checkout", "-q", "-b", "my-fix"); self.at(clone, "commit", "-qm", "x", "--allow-empty"); (clone / "own.txt").write_text("mine")
         code, said = self.leave("purge", typed="no"); self.assertEqual(code, 4); self.assertIn(f"work of your own in Nyx's own clone {clone}: changes that are not committed and 1 commit(s) that are on no remote", said)
+        (self.home.config / "holiday").mkdir(); code, said = self.leave("yes"); self.assertEqual(code, 0, said); self.assertNotIn("rm -r", said)
+        for words in ("look at them first: ", "holds what Nyx did not make (holiday)", "1 commit(s) that are on no remote"): self.assertIn(words, said)
+    def test_a_working_copy_the_owner_made_from_a_clone_of_nyx_refuses_a_purge(self):
+        self.installed(); clone, fix = self.home.data / "checkouts/owner-other", self.root / "fix"; self.at(self.root, "clone", "-q", str(self.app), str(clone))
+        self.at(clone, "worktree", "add", "-q", "-b", "nyx/work", str(self.home.data / "work/one")); self.at(clone, "worktree", "add", "-q", "-b", "fix", str(fix)); self.refuses(f"{fix} is a working copy made from Nyx's own clone")
+        self.at(clone, "worktree", "remove", str(fix)); code, said = self.leave("purge", "yes"); self.assertEqual(code, 0, said)
+    def test_a_cycle_is_seen_from_its_first_moment(self):
+        seen = []
+        with unittest.mock.patch.object(run, "applications", side_effect=lambda *a, **k: seen.append(ops.runs(self.home, "loop")) or {}): run.cycle(self.home, {})
+        self.assertEqual((seen[0], ops.runs(self.home, "loop")), (True, False))
     def test_the_programs_folder_is_known_by_the_installers_mark_and_a_copy_that_is_gone_is_no_hindrance(self):
         self.installed(); gone = self.root / "gone"; self.at(self.program, "worktree", "add", "-q", "--detach", str(gone)); shutil.rmtree(gone)   # as an update that was interrupted leaves it
         self.at(self.program, "config", "status.showUntrackedFiles", "no"); own = self.program / "own.txt"; own.write_text("mine")

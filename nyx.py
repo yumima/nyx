@@ -827,6 +827,9 @@ def main(args):
             import ops, session
             mark = ops.marked(home, "open")   # held until this program ends
             return session.run(home)
+        if name in ("ui", "api", "session", "connect", "cases", "survey", "study"):   # what works for a while without a cycle
+            import ops
+            mark = ops.marked(home, "open")   # held until this program ends
         return command(home, name, rest, run, service)
     except state.Busy:
         print("held: the record is in use on this computer; try again in a moment")
@@ -914,16 +917,16 @@ def command(home, name, rest, run, service):
         monitor.beside(home, say)
         return ops.loop(home, say)
     if name == "ui" and (not rest or len(rest) == 1 and rest[0].isdigit()):
-        import ops, ui
-        made, mark = ui.server(home, int(rest[0]) if rest else 8717), ops.marked(home, "open")   # held until this program ends
+        import ui
+        made = ui.server(home, int(rest[0]) if rest else 8717)
         print(f"http://127.0.0.1:{made.server_address[1]}  (this computer only; Ctrl-C ends it)", flush=True)
         try:
             made.serve_forever()
         except KeyboardInterrupt:
             return 0
     if name == "api" and (not rest or len(rest) == 1 and rest[0].isdigit()):
-        import api, ops
-        made, mark = api.server(home, int(rest[0]) if rest else 8718), ops.marked(home, "open")   # held until this program ends
+        import api
+        made = api.server(home, int(rest[0]) if rest else 8718)
         print(f"http://127.0.0.1:{made.server_address[1]}  (this computer only, read-only; Ctrl-C ends it)\nA caller names the token kept in {api.token_file(home)}, as: Authorization: Bearer <token>", flush=True)
         try:
             made.serve_forever()
@@ -971,8 +974,7 @@ def command(home, name, rest, run, service):
         print(f'to ask one: nyx ask {rest[0]} <job> "<words>"')
         return 0
     if name == "session" and len(rest) == 1:   # the session with one application chosen
-        import ops, session
-        mark = ops.marked(home, "open")   # held until this program ends
+        import session
         return session.run(home, app=rest[0])
     if name == "ask" and len(rest) >= 3:   # kept, and its job run now, as `nyx run <app> <job>` would
         import engines

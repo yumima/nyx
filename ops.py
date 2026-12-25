@@ -199,25 +199,17 @@ def loop(home, say, every=60, start=None, sleep=None):
         running.close()
 
 
+def program():
+    return pathlib.Path(nyx.__file__).resolve().parent
+
+
 def marked(home, what):
-    """Say that this program works on this home until it ends, or closes what this returns: "loop" for one that keeps the
-    loop running, "open" for a page, an API or a session. The mark is a lock, so one that died leaves none."""
-    home.data.mkdir(parents=True, exist_ok=True)
-    mark = open(home.data / what, "w")
-    fcntl.flock(mark, fcntl.LOCK_SH)
-    return mark
+    return state.marked(home.data, what, program())
 
 
-def runs(home, what):
-    """Is there a program with this mark, however it was started?"""
-    try:
-        with open(home.data / what) as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return False
-    except BlockingIOError:
-        return True
-    except OSError:
-        return False
+def runs(home, what, own=False):
+    """Is a program with this mark at work on this home, however it was started? With `own`, only one of this copy of Nyx."""
+    return state.marks(home.data, what, program() if own else None)
 
 
 COMMAND = "# Nyx's own command: written by `nyx install`, and written over by it."
@@ -553,7 +545,7 @@ OWN_REPOSITORY = re.compile(r"(?:https://github\.com/|ssh://git@github\.com/|git
 
 MADE = {   # every name Nyx writes in its two folders: where there is another, the folder is not Nyx's alone
     "config": re.compile(r"apps|host\.toml|\.host\..+|notes\.md(?:\.new)?|STOP|stopped|keys|nyx\.service|" + re.escape(AGENT) + r"\.plist|\.DS_Store"),
-    "data": re.compile(r"state\.db(?:-journal|-wal|-shm)?|ledger\.jsonl(?:\.cut)?|lock|line|loop|open|restart|api\.token|now|working|windows|desktop|work|logs|files|checkouts|(?:trial|answer)\..+|[a-z]+\.log|\.DS_Store"),
+    "data": re.compile(r"state\.db(?:-journal|-wal|-shm)?|ledger\.jsonl(?:\.cut)?|lock|line|(?:loop|open)\.[0-9a-f]+|restart|api\.token|now|working|windows|desktop|work|logs|files|checkouts|(?:trial|answer)\..+|[a-z]+\.log|\.DS_Store"),
 }
 
 
@@ -611,6 +603,12 @@ def own_checkout(here, home, apps):
     return "other working copies are made from it" if code != 0 or others else ""
 
 
+def beside(clone, data):
+    """The working copies that were made from a clone of Nyx's and lie outside its record: without the clone they are nothing."""
+    code, said, _ = asked("git", "-C", clone, "worktree", "list", "--porcelain")
+    return [line[9:] for one in said.split("\n\n") if "\nprunable" not in one for line in one.splitlines() if line.startswith("worktree ") and data not in pathlib.Path(line[9:]).resolve().parents]
+
+
 def unpushed(clone):
     """What a clone Nyx made holds that is nowhere else and that Nyx didn't make, in words; "" when nothing."""
     def git(*args): return asked("git", "--no-optional-locks", "-C", clone, *args)
@@ -631,11 +629,11 @@ def leaving(home, purge):
     data, clones = home.data.resolve(), home.data.resolve() / "checkouts"
     listed = list(dict.fromkeys(path.resolve() for path in nyx.app_paths(home.config / "apps")))
     apps = [path for path in listed if clones not in path.parents]   # the owner's own; the others are Nyx's clones
-    refused, steps, stays, lost, homes = [], [], [], [], [home]
+    refused, steps, stays, lost, homes, own_work = [], [], [], [], [home], []
     if desktop.opened(home):
         refused.append("a window of Nyx is open; close it first")
     if runs(home, "open"):
-        refused.append("a page, an API or a session of Nyx runs in a terminal; end it first")
+        refused.append("a page, a session or another command of Nyx runs in a terminal; end it first")
 
     links = [loop] if MAC else [loop, loop.parent / "default.target.wants/nyx.service"]
     mine = [path for path in links if starts(path, script) or path.is_symlink() and not path.exists() and pathlib.Path(os.readlink(path)) == unit]
@@ -688,11 +686,11 @@ def leaving(home, purge):
             trees[path] = [one for one in under if data in one.resolve().parents]
             if count:
                 stays.append(f"{count} nyx/* branch(es) in {path}: an application's repository is not touched")
-        elif purge:
-            if count:
+        else:
+            if count and purge:
                 lost.append(f"{count} nyx/* branch(es) in Nyx's own clone {path}: proposals not pushed live only there")
             if unpushed(path):
-                lost.append(f"work of your own in Nyx's own clone {path}: {unpushed(path)}")
+                own_work.append(f"work of your own in Nyx's own clone {path}: {unpushed(path)}")
     def drop_keys():
         wrong = []
         for app, name in held:
@@ -708,11 +706,12 @@ def leaving(home, purge):
                  if asked("git", "-C", path, "worktree", "remove", "--force", "--force", one)[0] != 0]
         if wrong:
             raise Left("a working copy is still listed in an application's checkout; to end that: " + "; ".join(wrong))
+    unready = [why for folder, made in ((home.data, MADE["data"]), (home.config, MADE["config"])) if folder in records and (why := unfit(folder, made, apps))]
+    for one in clones.glob("*"):
+        unready += [f"{path} is a working copy made from Nyx's own clone {one}, and would be lost with it; move it to a clone of your own first" for path in beside(one, data)]
     if purge:
-        for folder, made in ((home.data, MADE["data"]), (home.config, MADE["config"])):
-            why = unfit(folder, made, apps) if folder in records else ""
-            if why:
-                refused.append(why)
+        refused += unready
+        lost += own_work
         if held:
             steps.append(("keys", [keys.place(home, app, name) for app, name in held], drop_keys))
         if home.data in records or any(trees.values()):
@@ -745,7 +744,7 @@ def leaving(home, purge):
             except OSError as error:
                 raise Left(f"{error}; the rest of it lies in {aside}: rm -r {shlex.quote(str(aside))}")
         steps.append(("program", [here], drop_program))
-    return {"refused": refused, "steps": steps, "stays": stays, "lost": lost, "homes": homes, "another": another, "records": records, "keys": held}
+    return {"refused": refused, "steps": steps, "stays": stays, "lost": lost, "homes": homes, "unready": unready + own_work, "another": another, "records": records, "keys": held}
 
 
 def uninstall(home, purge=False, yes=False, ask=None, say=print):
@@ -793,9 +792,9 @@ def uninstall(home, purge=False, yes=False, ask=None, say=print):
     failed = set()
     def under_way(name):
         """Why this step must not be made now: someone is at work who would lose what it removes, or write it again."""
-        if name == "program" and plan["another"]:   # what is at work here may be the other Nyx, which has a program of its own
-            return ""
-        return at_work() or ("a loop of Nyx still runs, started another way than by the service; end it first" if any(runs(one, "loop") for one in plan["homes"]) else "")
+        other = name == "program" and plan["another"]   # what is at work here may be the other Nyx, which has a program of its own
+        return "" if other and not runs(home, "loop", own=True) else (not other and at_work()) or (
+            "a loop or a cycle of Nyx still runs, started another way than by the service; end it first" if other or any(runs(one, "loop") for one in plan["homes"]) else "")
     def done(name, act, why=""):
         if not why:
             try:
@@ -832,6 +831,7 @@ def uninstall(home, purge=False, yes=False, ask=None, say=print):
     if not purge and plan["records"]:
         say("Your settings, keys and record are still here. To remove them: "
             + ("sh the installer again, then nyx uninstall --purge, which empties the keychain too" if MAC and plan["keys"] and steps[-1][0] == "program"
+               else "look at them first: " + "; ".join(plan["unready"]) if plan["unready"]
                else f"rm -r {' '.join(shlex.quote(str(path)) for path in plan['records'])}" if steps[-1][0] == "program" else f"{again} --purge"))
     say("Nyx is removed.")
     return 0
