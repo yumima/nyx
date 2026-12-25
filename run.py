@@ -1160,7 +1160,7 @@ def trying(home, application, job_name, engine, host):
     except (tomllib.TOMLDecodeError, UnicodeDecodeError):
         listed = []
     if any(isinstance(case.get("passes"), bool) for case in listed) and live(host, config):
-        return None, LIVE
+        return None, live(host, config)
     if any(isinstance(case.get("passes"), bool) for case in listed) and not allowed(host, app):
         return None, f"its cases run the application's tests, and the owner hasn't let them run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml"
     calm = {"stop": None, "demoted": {}, "approved_by": [], "marks": [], "effects_today": {}, **dict.fromkeys((*nyx.LIMITS, *nyx.OWN_LIMITS), 0)}
