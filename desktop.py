@@ -230,16 +230,45 @@ def ours(path):
         return False
 
 
+def exec_words(line):
+    """The words of an Exec line, the inverse of `exec_word`. ValueError where they can't be told with certainty."""
+    text, words = line.removeprefix("Exec=").replace("\\\\", "\\"), []
+    if re.sub(r'"(?:[^"\\]|\\["`$\\])*"|[^\s"\\]+|\s', "", text):
+        raise ValueError(line)
+    for quoted, plain in re.findall(r'"((?:[^"\\]|\\.)*)"|([^\s"]+)', text):
+        word = re.sub(r"\\(.)", r"\1", quoted) or plain
+        if "%" in word.replace("%%", ""):
+            raise ValueError(line)
+        words.append(word.replace("%%", "%"))
+    return words
+
+
 def free(path):
     """May this file be written? Yes when nothing is there, when it starts this Nyx, or a Nyx that is gone."""
     if not os.path.lexists(path) or ours(path):
         return True
     try:
         line, = [line for line in path.read_text(encoding="utf-8").splitlines() if line.startswith(("Exec=", "exec "))]
-        *_, script, last = shlex.split(line)
+        *_, script, last = exec_words(line) if line.startswith("Exec=") else shlex.split(line)
     except (OSError, ValueError):
         return False
-    return last == "desktop" and pathlib.Path(script).name == "nyx.py" and not pathlib.Path(script).exists()
+    script = pathlib.Path(script)
+    return last == "desktop" and script.name == "nyx.py" and script.is_absolute() and not script.exists()
+
+
+def put(path, text):
+    """Write a file whole or not at all: one that is cut short would not be known for Nyx's own again."""
+    beside = path.with_name(f".{path.name}.new")
+    try:
+        beside.write_text(text, encoding="utf-8")
+        beside.replace(path)
+    finally:
+        beside.unlink(missing_ok=True)
+
+
+def programs():
+    """The PATH this was called with, as an entry can hold it: started from the desktop, a program has little on its own."""
+    return ":".join(one for one in os.environ.get("PATH", "/usr/bin:/bin").split(":") if one.isprintable())
 
 
 def install(share=None, mac=None):
@@ -253,23 +282,27 @@ def install(share=None, mac=None):
         raise Another(entry)
     for path in (icon, entry):
         path.parent.mkdir(parents=True, exist_ok=True)
-    icon.write_text(ICON)
-    entry.write_text(ENTRY.format(path=exec_word("PATH=" + os.environ.get("PATH", "/usr/bin:/bin")), python=exec_word(sys.executable),   # started from the desktop, a program has little on its PATH
-                                  script=exec_word(pathlib.Path(__file__).with_name("nyx.py")), icon=icon), encoding="utf-8")
+    put(icon, ICON)
+    put(entry, ENTRY.format(path=exec_word("PATH=" + programs()), python=exec_word(sys.executable), script=exec_word(pathlib.Path(__file__).with_name("nyx.py")), icon=icon))
     return entry
 
 
 def install_mac(applications=None):
     """Nyx.app: the least that macOS takes for an application, and all it does is start `nyx desktop` with this Python."""
     app = (pathlib.Path(applications) if applications else pathlib.Path.home() / "Applications") / "Nyx.app"
-    if os.path.lexists(app) and not free(app / "Contents/MacOS/nyx"):
+    start, about = app / "Contents/MacOS/nyx", app / "Contents/Info.plist"
+    if os.path.lexists(app) and not (free(start) if os.path.lexists(start) else about.is_file() and about.read_text(errors="replace") == PLIST):   # another program's, whatever its own is called
         raise Another(app)
     (app / "Contents/MacOS").mkdir(parents=True, exist_ok=True)
-    (app / "Contents/Info.plist").write_text(PLIST)
-    start = app / "Contents/MacOS/nyx"   # started from the desktop, a program has little on its PATH: it is given the one this was written with
-    start.write_text(f"#!/bin/sh\nPATH={shlex.quote(os.environ.get('PATH', '/usr/bin:/bin'))}\nexport PATH\nexec {shlex.quote(sys.executable)} {shlex.quote(str(pathlib.Path(__file__).with_name('nyx.py')))} desktop\n")
+    put(about, PLIST)
+    put(start, f"#!/bin/sh\nPATH={shlex.quote(programs())}\nexport PATH\nexec {shlex.quote(sys.executable)} {shlex.quote(str(pathlib.Path(__file__).with_name('nyx.py')))} desktop\n")
     start.chmod(0o755)
     return app
+
+
+def place():
+    """Where `install` lists Nyx on this system."""
+    return pathlib.Path.home() / ("Applications/Nyx.app" if MAC else ".local/share/applications/nyx.desktop")
 
 
 def desk():
@@ -303,7 +336,7 @@ def on_desk(made):
             return f"left alone, it is not this Nyx's: {icon}"
         text = made.read_text(encoding="utf-8")
         if not there or icon.read_text(encoding="utf-8") != text:
-            icon.write_text(text, encoding="utf-8")
+            put(icon, text)
         if not os.access(icon, os.X_OK):
             icon.chmod(0o755)
     except (OSError, ValueError) as error:
@@ -316,7 +349,7 @@ def dock():
     """What the dock holds, GNOME's or macOS's: (the list, ""), (None, "") where there is no GNOME, or (None, why it can't be read)."""
     did, said, why = asked("defaults", "export", "com.apple.dock", "-") if MAC else asked("gsettings", "get", "org.gnome.shell", "favorite-apps")
     if not did:
-        return None, why if MAC else ""
+        return None, "" if not MAC and re.search("FileNotFoundError|No such (schema|key)", why) else why   # any other failure says nothing of what the dock holds
     try:
         held = plistlib.loads(said.encode())["persistent-apps"] if MAC else ast.literal_eval(said.strip().removeprefix("@as "))
     except (ValueError, TypeError, SyntaxError, KeyError, MemoryError, RecursionError, plistlib.InvalidFileException, xml.parsers.expat.ExpatError):
@@ -337,6 +370,12 @@ def nyx_in(one):
         return address.removesuffix("/") == str(pathlib.Path.home() / "Applications/Nyx.app")
     except (KeyError, TypeError, AttributeError, ValueError):
         return False
+
+
+def names(held):
+    """A list of names as gsettings takes it. Python's own writing of one is not it: GNOME knows no \\x."""
+    word = lambda one: "".join("\\" + letter if letter in "\\'" else letter if letter.isprintable() else f"\\U{ord(letter):08x}" for letter in one)
+    return "[" + ", ".join(f"'{word(one)}'" for one in held) + "]"
 
 
 def redock(wanted, *words):
@@ -367,19 +406,19 @@ def in_dock():
         wrong = redock([*held, tile], "defaults", "write", "com.apple.dock", "persistent-apps", "-array-add", fragment(tile))
     else:
         wanted = [*held, "nyx.desktop"]
-        wrong = redock(wanted, "gsettings", "set", "org.gnome.shell", "favorite-apps", repr(wanted))
+        wrong = redock(wanted, "gsettings", "set", "org.gnome.shell", "favorite-apps", names(wanted))
     return f"not put in the dock: {wrong}" if wrong else "in the dock"
 
 
 def undock():
-    """Take Nyx out of the dock and leave the rest as it is. Returns "" when it is not in it, else why it still is."""
-    held, _ = dock()
+    """Take Nyx out of the dock and leave the rest as it is. Returns "" when it is not in it, else why it still is, or may be."""
+    held, why = dock()
     if not any(map(nyx_in, held or [])):
-        return ""
+        return why
     kept = [one for one in held if not nyx_in(one)]
     if MAC:
         return redock(kept, "defaults", "write", "com.apple.dock", "persistent-apps", "-array", *map(fragment, kept))
-    return redock(kept, "gsettings", "set", "org.gnome.shell", "favorite-apps", repr(kept))
+    return redock(kept, "gsettings", "set", "org.gnome.shell", "favorite-apps", names(kept))
 
 
 def listed(share=None, mac=None):

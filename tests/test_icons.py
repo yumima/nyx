@@ -13,6 +13,8 @@ ICON = "Nyx's icon in the dock"
 
 GIT = '''#!/bin/sh
 case "$*" in
+    *"config nyx.icon yes") touch "$2/.git/icon" ;;
+    *"config nyx.icon") [ -f "$2/.git/icon" ] && echo yes ;;
     clone*) for last; do :; done; mkdir -p "$last/.git"; cp "$FAKE_NYX" "$last/nyx.py" ;;
     *rev-parse*) echo 1234567 ;;
     *" tag "*) echo v1.0.0 ;;
@@ -125,19 +127,63 @@ class Icons(Fixture):
             act(); self.assertEqual(self.programs.mac, [TILE]); self.assertFalse(os.path.lexists(link)); self.assertFalse(app.exists())
             link.symlink_to("/opt/Nyx.app"); code, said = self.add(); self.assertEqual(code, 0, said); self.assertIn("left alone, it is not this Nyx's", said)
             self.removal()[1](); self.assertEqual(os.readlink(link), "/opt/Nyx.app"); self.assertFalse(app.exists())
-    def test_the_installer_puts_it_there_at_the_first_install_alone(self):
+    def test_on_macos_an_application_of_that_name_whose_program_is_called_otherwise_is_left(self):
+        app = self.user / "Applications/Nyx.app"; (app / "Contents/MacOS").mkdir(parents=True); (app / "Contents/Info.plist").write_text("another's"); (app / "Contents/MacOS/NyxApp").write_text("")
+        with unittest.mock.patch.object(desktop, "MAC", True), unittest.mock.patch.object(ops, "MAC", True):
+            code, said = self.add(); self.assertEqual(code, 1, said); self.assertEqual((app / "Contents/Info.plist").read_text(), "another's"); self.assertEqual(self.programs.written(), [])
+            self.assertFalse((app / "Contents/MacOS/nyx").exists()); self.removal()[1](); self.assertTrue((app / "Contents/MacOS/NyxApp").exists())
+            (app / "Contents/MacOS/NyxApp").unlink(); (app / "Contents/Info.plist").write_text(desktop.PLIST); self.assertEqual(self.add()[0], 0)   # one of its own that was cut short
+    def test_another_nyx_is_known_whatever_its_folder_is_called(self):
+        for name in ("100%", "a $b `c` \"d\" 'e' \\f", "plain"):
+            with self.subTest(folder=name):
+                other = self.root / name / "nyx.py"; other.parent.mkdir(); other.write_text(""); self.entry.parent.mkdir(parents=True, exist_ok=True)
+                line = f"Exec=env {desktop.exec_word('PATH=/a b:/c')} /usr/bin/python3 {desktop.exec_word(other)} desktop"
+                self.assertEqual(desktop.exec_words(line), ["env", "PATH=/a b:/c", "/usr/bin/python3", str(other), "desktop"])
+                self.entry.write_text(f"[Desktop Entry]\n{line}\n"); self.assertFalse(desktop.free(self.entry)); other.unlink(); self.assertTrue(desktop.free(self.entry))
+        for line in ("Exec=/usr/bin/python3 /gone/100%/nyx.py desktop", "Exec=/usr/bin/python3 /gone/my nyx.py desktop", 'Exec=python3 "/gone/nyx.py desktop'):   # what can't be told is another's
+            self.entry.write_text(f"{line}\n"); self.assertFalse(desktop.free(self.entry), line)
+    def test_a_dock_that_does_not_answer_is_not_taken_for_none(self):
+        self.add(); real = desktop.asked
+        def silent(*words): return (False, "", "gsettings: TimeoutExpired") if words[:2] == ("gsettings", "get") else real(*words)
+        with unittest.mock.patch.object(desktop, "asked", silent):
+            self.assertIn("the dock is left alone: gsettings: TimeoutExpired", self.add()[1])
+            self.assertTrue(any("gsettings: TimeoutExpired; if Nyx is in it, take it out by hand" in line for line in self.removal()[2]))
+        _, act, _ = self.removal()
+        with unittest.mock.patch.object(desktop, "asked", silent), self.assertRaises(ops.Left): act()
+        self.assertEqual(len(self.files()), 3); act(); self.assertEqual(self.favorites(), OTHERS); self.assertEqual(self.files(), [])
+    def test_the_docks_icon_goes_also_where_the_entry_is_gone_already(self):
+        self.add(); [path.unlink() for path in self.files()]; paths, act, _ = self.removal(); self.assertEqual(paths, [ICON]); act(); self.assertEqual(self.favorites(), OTHERS)
+    def test_an_entry_is_written_whole_or_not_at_all(self):
+        with unittest.mock.patch.dict(os.environ, {"PATH": "/usr/bin:/a\udce9b:/bin"}): self.assertEqual(self.add()[0], 0)
+        text = self.entry.read_text(encoding="utf-8"); self.assertIn("Exec=env PATH=/usr/bin:/bin ", text)
+        with unittest.mock.patch.object(pathlib.Path, "write_text", side_effect=OSError("the disk is full")):
+            code, said = self.add(); self.assertEqual(code, 1); self.assertIn("the disk is full", said)
+        self.assertEqual(self.entry.read_text(encoding="utf-8"), text); self.assertEqual(self.add()[0], 0)
+    def test_the_docks_other_names_are_written_as_gnome_reads_them(self):
+        held = ["My\u00a0App.desktop", "a'b\\c.desktop", "é.desktop"]
+        self.assertEqual(desktop.names(held), "['My\\U000000a0App.desktop', 'a\\'b\\\\c.desktop', 'é.desktop']"); self.assertEqual(ast.literal_eval(desktop.names(held)), held)
+        self.programs.gnome = desktop.names(held); self.add(); self.assertEqual(self.favorites(), [*held, "nyx.desktop"])
+        try:
+            from gi.repository import GLib
+        except ImportError:
+            return   # GNOME's own reading is asked where it is here
+        self.assertEqual(GLib.Variant.parse(GLib.VariantType("as"), desktop.names(held), None, None).unpack(), held)
+    def test_the_installer_puts_it_there_at_the_first_install_that_gets_so_far(self):
         tools, fake, log = self.root / "tools", self.root / "fake.py", self.root / "log"; tools.mkdir(); fake.write_text(NYX)
         for name, text in (("uname", "#!/bin/sh\necho Linux\n"), ("bwrap", "#!/bin/sh\n"), ("git", GIT)): (tools / name).write_text(text); (tools / name).chmod(0o755)
         (tools / "python3").symlink_to(sys.executable)
-        def run(home, **more):
+        def run(home, code=0, **more):
             log.write_text(""); (self.root / home).mkdir(exist_ok=True)
             done = subprocess.run(["sh", str(ROOT / "site/install.sh")], env={"PATH": f"{tools}:/usr/bin:/bin", "HOME": str(self.root / home), "FAKE_NYX": str(fake), "FAKE_LOG": str(log), **more},
                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, start_new_session=True)
-            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertEqual(done.returncode, code, done.stdout + done.stderr)
             return log.read_text().splitlines(), "Open Nyx from its icon." in done.stdout.splitlines()
         self.assertEqual(run("one", DISPLAY=":0"), (["install", "desktop --install"], True))
         self.assertEqual(run("one", DISPLAY=":0"), (["install"], False))
         self.assertEqual(run("two"), (["install"], False))
+        broken = NYX + 'sys.exit(1 if sys.argv[1] == "install" else 0)\n'
+        fake.write_text(broken); self.assertEqual(run("four", 1, DISPLAY=":0"), (["install"], False))          # it stopped before the icon
+        (self.root / "four/.local/share/nyx/nyx.py").write_text(NYX); self.assertEqual(run("four", DISPLAY=":0"), (["install", "desktop --install"], True)); fake.write_text(NYX)
         self.assertEqual(run("three", WAYLAND_DISPLAY="wayland-0"), (["install", "desktop --install"], True))
 
 
