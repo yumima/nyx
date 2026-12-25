@@ -711,7 +711,7 @@ def operate(home, name, rest):
         print(f"refused: {wrong[0]}" if wrong else "brought back; enter each key again with nyx key set" + ("" if len(rest) == 2 else "\nno ledger head was given, so only the copy's own chain was checked"))
         return 4 if wrong else 0
     if name == "update" and not rest:
-        said, ok = ops.update(pathlib.Path(__file__).resolve().parent)
+        said, ok = ops.update(pathlib.Path(__file__).resolve().parent, home, lambda line: print(line, flush=True))
         print(said)
         return 0 if ok else 1
     if name == "connect":
