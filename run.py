@@ -639,27 +639,30 @@ TAIL = 6000             # how many characters of a test command's output are kep
 LONGEST_TEST = 3 * 3600
 READY = 300             # how long an application gets to answer after it is started
 LEAVING = 5             # seconds what a stopped process started has to end by itself, once that process is gone
+HOLDING = 5             # seconds the output of a command that ended is still waited for, when a program it left holds it
 LOOK_EVERY = 0.1        # seconds between two looks whether a started application answers yet
 
 
 def tested(home, application, one, folder=None):
     """Run the application's test commands for this schedule, in its checkout or in the folder given, and say exactly what happened.
-    A command that was stopped or timed out didn't finish: it is never reported as passed or as failed."""
+    A command that was stopped or timed out didn't finish: it is never reported as passed or as failed. One that could
+    not run at all is skipped, and is neither passed nor failed."""
     commands, folder = application.config["tests"].get(one["tests"], []), folder or application.path
     at = git(folder, "rev-parse", "--short", "HEAD") + (" with changes not committed" if git(folder, "status", "--porcelain") else "")
-    lines, counts, each = [f"Checkout at {at}. {len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0}, []
+    lines, counts, each = [f"Checkout at {at}. {len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0, "skipped": 0}, []
     with outside(home):   # tests take as long as they take: nothing waits for them but their own application
-        served, why = serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application), room=roomed(home, application)) if commands else (None, "")
-        if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure
-            counts["didn't finish"], each, commands = len(commands), ["didn't finish"] * len(commands), []
-            lines.append(f"\nThe application could not be made ready, so no command ran: {why}")
+        served, left = None, []
         try:
+            served, why = serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application), room=roomed(home, application), left=left) if commands else (None, "")
+            if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure
+                counts["didn't finish"], each, commands = len(commands), ["didn't finish"] * len(commands), []
+                lines.append(f"\nThe application could not be made ready, so no command ran: {why}")
             results(home, application, commands, folder, lines, counts, each)
         finally:
-            if served:   # only what Nyx started is stopped, and it is gone before anything else starts
-                end(served)
-    lines.insert(1, "Totals: " + ", ".join(f"{count} {name}" for name, count in counts.items()) + ". Nothing was skipped." if sum(counts.values()) else "No command is listed, so nothing ran.")
-    whole = bool(commands) and not counts["didn't finish"] and not why
+            end_all(*([served] if served else []), *left)   # only what Nyx started is stopped, and it is gone before anything else starts
+    skipped = f". {counts['skipped']} skipped: could not run." if counts["skipped"] else ". Nothing was skipped."
+    lines.insert(1, "Totals: " + ", ".join(f"{count} {name}" for name, count in counts.items() if name != "skipped") + skipped if sum(counts.values()) else "No command is listed, so nothing ran.")
+    whole = bool(commands) and not counts["didn't finish"] and not counts["skipped"] and not why
     return {**one, "text": "\n".join(lines), "totals": lines[1], "whole": whole, "failed": counts["failed"], "each": each}   # each: how every command ended, in their order
 
 
@@ -691,17 +694,39 @@ def end(process):
                 return False
             time.sleep(0.01)
     asked = False
-    with contextlib.suppress(ProcessLookupError, subprocess.TimeoutExpired):   # asked first, so each can finish what it is writing
+    with contextlib.suppress(ProcessLookupError, PermissionError, subprocess.TimeoutExpired):   # what is left may be another account's, started through sudo: it can't be ended from here. Asked first, so each can finish what it is writing
         os.killpg(process.pid, signal.SIGTERM)
         process.wait(timeout=20)
         asked = True
     if asked and emptied(LEAVING):   # the process ended and so did what it started, in the time they were given
         return
-    with contextlib.suppress(ProcessLookupError):   # then whatever of its group is left, the process itself or something it started that didn't listen
+    with contextlib.suppress(ProcessLookupError, PermissionError):   # then whatever of its group is left, the process itself or something it started that didn't listen
         os.killpg(process.pid, signal.SIGKILL)
     with contextlib.suppress(subprocess.TimeoutExpired):
         process.wait(timeout=20)
     emptied(5)
+
+
+def end_all(*programs):
+    """End each of them. Nyx being ended just now, which is said only once, breaks off none of it: what was begun is finished first."""
+    broken = None
+    for program in programs:
+        try:
+            end(program)
+        except BaseException as error:
+            broken = error
+            end(program)
+    if broken is not None:
+        raise broken
+
+
+def leaves(process):
+    """Has a program that ended left anything running in its group?"""
+    try:
+        os.killpg(process.pid, 0)
+        return True
+    except OSError:
+        return False
 
 
 def allowed(host, app):
@@ -723,49 +748,82 @@ def kept(home, application):
     return tuple(((home.host() or {}).get("applications", {}).get(application.config["name"], {})).get("keeps", ()))
 
 
-def shell(command, folder, limit, keeps=(), room=None):
+def shell(command, folder, limit, keeps=(), room=None, left=None):
     """Run one command line. Returns (exit code, output), or (None, what it wrote so far) when it ran out of time.
     It runs in a group of its own, so whatever it started ends with it. With `room`, a list of what it may read, it
     runs in a room: the folder to change and never its history, no other part of the home folder, no network."""
     with contextlib.ExitStack() as held:
-        words = ["bash", "-c", command]
+        words = ["bash", *(["-o", "pipefail"] if left is None else []), "-c", command]   # what only prepares is held to its last part, as a shell does: `yes | ./setup`
         if room is not None:
             words = held.enter_context(seal.room(words, folder, [*room, *engines_module.repository(folder)], hidden=engines_module.nyx_own()))
-        return spoken(words, folder, limit, keeps)
+        return spoken(words, folder, limit, keeps, left)
 
 
-def spoken(words, folder, limit, keeps):
-    process = subprocess.Popen(words, cwd=folder, env=engines_module.plain(keeps), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+def spoken(words, folder, limit, keeps, left=None):
+    """Run a program and hear what it says. The command itself is waited for, then its output for HOLDING seconds at
+    most; however this ends, also with Nyx itself being ended, the whole group ends with it. With `left`, a list, what a
+    command that ended by itself still has running is put there instead, for the caller to end."""
+    process = engines_module.started(words, cwd=folder, env=engines_module.plain(keeps), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    output, code = [], None
+    def read():
+        with process.stdout:
+            while piece := process.stdout.read1(65536):
+                output.append(piece)
+    reader = threading.Thread(target=read, daemon=True)
     try:
-        output = process.communicate(timeout=limit)[0]
-        return process.returncode, output.decode("utf-8", "replace")
-    except subprocess.TimeoutExpired:
-        end(process)
+        reader.start()
         try:
-            output = process.communicate(timeout=5)[0]
+            code = process.wait(timeout=limit)
+            reader.join(HOLDING)
         except subprocess.TimeoutExpired:
-            output = b""
-        return None, (output or b"").decode("utf-8", "replace")
+            code = None
+    finally:
+        if left is None or code is None:
+            end_all(process)
+        elif leaves(process):   # one that left nothing is over, and its number may come to be another's
+            left.append(process)
+    if left is None or code is None:
+        reader.join(HOLDING)
+    return code, b"".join(output).decode("utf-8", "replace")
 
 
-def serve(build, folder, reuse=True, keeps=(), room=None):
+def ending(code):
+    """The one word a command is counted under, from how it ended. One that was killed, ran out of time or was cut off by
+    the end of its pipe (`make test | head`) didn't finish; one that crashed failed; one that is missing or can't be
+    started is skipped."""
+    if code is None or (-code if code < 0 else code - 128) in (signal.SIGKILL, signal.SIGTERM, signal.SIGPIPE):
+        return "didn't finish"
+    if code in (126, 127):
+        return "skipped"
+    return "failed" if code else "passed"
+
+
+def last_words(output):
+    """The end of the last line a command wrote."""
+    return (output.strip().splitlines() or [""])[-1][-300:]
+
+
+def serve(build, folder, reuse=True, keeps=(), room=None, left=None):
     """Get the application ready for its tests: run its prepare commands, and start it unless it already answers.
     Returns (the process Nyx started or None, why it isn't ready or ""). With reuse off, one that already runs is not
     used: it was started from other code, and its results would be that code's."""
     if room is not None and "serve" in build:
         return None, "its tests are to run sealed, and a sealed test reaches no application that is served: tests = \"open\" in host.toml lets them"
     for command in build["prepare"]:
-        code, output = shell(command, folder, READY * 4, keeps, room)
-        if code is None:
+        code, output = shell(command, folder, READY * 4, keeps, room, left)
+        how = ending(code)
+        if how == "didn't finish":
             return None, f"`{command}` didn't finish"
-        if code:
+        if how == "skipped":
+            return None, f"`{command}` could not run (exit {code}): {last_words(output)}"
+        if how == "failed":
             return None, f"`{command}` failed (exit {code}): {output.strip()[-300:]}"
     url = build.get("ready_url")
     if "serve" in build and not reuse and answers(url):
         return None, f"the application already runs at {url} from other code, so tests here would test that code"
     if "serve" not in build or answers(url):   # already running: it is used as it is, and left running afterwards
         return None, ""
-    started = subprocess.Popen(["bash", "-c", build["serve"]], cwd=folder, env=engines_module.plain(keeps), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
+    started = engines_module.started(["bash", "-c", build["serve"]], cwd=folder, env=engines_module.plain(keeps), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
     until = time.time() + READY
     while not answers(url):
         if started.poll() is not None or time.time() > until:
@@ -779,10 +837,12 @@ def results(home, application, commands, folder, lines, counts, each):
     for command in commands:
         started = time.time()
         code, output = shell(command, folder, LONGEST_TEST, kept(home, application), roomed(home, application))
-        result = "didn't finish (stopped after its time)" if code is None else "passed" if code == 0 else f"failed (exit {code})"
-        counts[result.split(" (")[0]] += 1
-        each.append(result.split(" (")[0])
-        record(home, app=application.config["name"], stage="test", result=result.split(" (")[0], seconds=round(time.time() - started))
+        how = ending(code)
+        result = {"passed": "passed", "failed": f"failed (exit {code})", "skipped": f"could not run (exit {code}): {last_words(output)}",
+                  "didn't finish": "didn't finish (stopped after its time)" if code is None else "didn't finish (a part of its pipe was cut off when the next one ended)" if code == 128 + signal.SIGPIPE else f"didn't finish (it was killed, exit {code})"}[how]
+        counts[how] += 1
+        each.append(how)
+        record(home, app=application.config["name"], stage="test", result=how, seconds=round(time.time() - started))
         lines.append(f"\n$ {command}\nresult: {result}, {round(time.time() - started)}s\noutput (the end of it):\n{output[-TAIL:].strip()}")
 
 
@@ -1044,7 +1104,7 @@ def trying(home, application, job_name, engine, host):
             content = {"paths": paths, "change": git(folder, "diff", "--no-color", "--no-ext-diff", f"{base}...HEAD")[:MOST]}
             if isinstance(case.get("passes"), bool):
                 after = tested(home, application, {"tests": "on_commit"}, folder)
-                content["tests"] = "didn't finish" if not after["whole"] else "failed" if after["failed"] else "passed"
+                content["tests"] = "could not run" if "skipped" in after["each"] else "didn't finish" if not after["whole"] else "failed" if after["failed"] else "passed"
             return [{"kind": "pull-request", "content": content}]
         finally:
             with contextlib.suppress(OSError):
@@ -1170,6 +1230,7 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
     The record is kept under the one lock, which is let go while an engine works or tests run. An application another
     cycle is working on is left to it; asked for by name, that is said with state.Busy."""
     happened, now, named = [], time.time() if now is None else now, app or (only[0] if only else None)
+    ledger.ready(home.ledger)   # nothing is started that could not be recorded
     found = applications(home, fetch=True, only=named)   # each remote is asked before the lock is taken
     with state.lock(home.data, patient=True):
         st, host = home.state(), home.host()
@@ -1279,6 +1340,7 @@ def summary(st, application, now):
     Names from the application's own settings, numbers, and addresses at the code host: nothing a job read or wrote."""
     config = application.config
     app, items, verdicts, demoted = config["name"], st.items(app=config["name"]), st.verdicts(), st.demoted(config["name"])
+    items = [item for item in items if item["job"] != nyx.MONITOR]   # that issue may be public, and what the monitor found waits for no yes
     cell = lambda text: " ".join(str(text).replace("|", "/").split())
     lines = [f"What Nyx is doing for {cell(app)}, as of {datetime.datetime.fromtimestamp(now):%Y-%m-%d}. Nyx keeps this text current from its own record. "
              "It is read-only: nothing written here changes anything in Nyx.", "", "| Job | Mode | Last run | Right | Wrong | Not judged | Open |", "|---|---|---|---|---|---|---|"]
@@ -1331,6 +1393,49 @@ def summarised(home, st, application, host, now):
         result, reason = "written", ref
     if st.news(f"summary-said/{app}", f"{result}/{reason}") or result == "written":   # what stands in the way is said once
         record(home, app=app, stage="summary", result=result, **({"ref": reason} if result == "written" else {"reason": reason}))
+
+
+def lasted(seconds):
+    """A length of time in words, to the minute and at least one: '2 days 4 hours'. A part that is 0 is left out."""
+    minutes = max(1, int(seconds // 60))
+    parts = ((minutes // 1440, "day"), (minutes // 60 % 24, "hour"), (minutes % 60, "minute"))
+    return " ".join(f"{count} {name}{'' if count == 1 else 's'}" for count, name in parts if count)
+
+
+def raised(home, st, app, key, content, reason, now=None):
+    """Keep one waiting item for something Nyx itself found, told apart by its key, and return its id. Found again, it is
+    the item it has, seen once more. `reason` makes the item's present words from the content it was kept with. The
+    caller holds the one lock."""
+    now = time.time() if now is None else now
+    standing = st.standing(app, nyx.MONITOR, key)
+    if standing and (st.item(standing[0]) or {}).get("status") != WAITING:   # Nyx ended between closing it and noting that it is over
+        st.let_go(standing[0])
+        standing = None
+    id = standing[0] if standing else state.action_id(app, nyx.MONITOR, "item", [key, st.occurrences(app, nyx.MONITOR, key)])
+    if not standing:
+        st.add_item(id, app, nyx.MONITOR, "item", content, ())
+    st.found(app, nyx.MONITOR, key, id, repr(now))
+    st.set_item(id, WAITING, reason(st.item(id)["content"]))
+    if not standing:
+        record(home, app=app, job=nyx.MONITOR, stage="monitor", item=id, kind="item", result=WAITING, reason=reason(content))
+    return id
+
+
+def settled(home, st, app, key, why, now=None):
+    """Close the item that stands for something Nyx itself found, now that it is over; nothing when none stands. Where
+    the item says since when, how long it lasted is said too. The caller holds the one lock."""
+    now = time.time() if now is None else now
+    standing = st.standing(app, nyx.MONITOR, key)
+    if not standing:
+        return
+    id = standing[0]
+    item = st.item(id)
+    if item and item["status"] == WAITING:
+        if "since" in item["content"]:
+            why = f"{why}, after {lasted(now - datetime.datetime.fromisoformat(item['content']['since']).timestamp())}"
+        st.set_item(id, DONE, why)
+        record(home, app=app, job=nyx.MONITOR, stage="monitor", item=id, kind="item", result="over", reason=why)
+    st.let_go(id)   # last: ended before this, the next round finds a closed item standing and lets it go
 
 
 def propose(home, st, application, job_name, proposal, source=""):

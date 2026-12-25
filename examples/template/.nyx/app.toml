@@ -45,7 +45,7 @@ nightly = ["make test"]
 weekly = []
 
 [monitor]
-urls = []
+urls = []                              # the live addresses, asked every 5 minutes while nyx run runs; one that is down is an item at the top of the inbox
 
 # Nyx allows 2 open pull requests per repository and 10 issues a day. You can lower them.
 # Coding tasks a day have no number of Nyx's; coding_tasks_a_day here sets one.

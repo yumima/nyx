@@ -83,7 +83,8 @@ for port in sys.argv[1:cut]:
     listener = socket.socket(); listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     listener.bind(("127.0.0.1", int(port))); listener.listen()
     threading.Thread(target=serve, args=(listener, port), daemon=True).start()
-sys.exit(subprocess.run(sys.argv[cut + 1:]).returncode)
+ended = subprocess.run(sys.argv[cut + 1:]).returncode
+sys.exit(128 - ended if ended < 0 else ended)   # by a signal: said as a shell says it
 '''
 
 
