@@ -7,7 +7,7 @@ Nyx is an independent, open-source (AGPL 3.0) agent framework. It looks after ot
 ## Commands
 
 ```sh
-python3 -m unittest discover tests            # a few seconds; run before every commit
+python3 tests                                 # every unit test, some files at once; run before every commit
 python3 tests/e2e                             # Nyx whole, in a closed world with stand-ins; half a minute, before every commit too
 nyx check                                     # every application in ~/.config/nyx/apps
 nyx status                                    # nyx help lists every command

@@ -91,7 +91,7 @@ Requires Linux or macOS, and Python 3.11 or later. No dependencies.
 You start Nyx: open it from its icon, or with `nyx desktop`. Its agents work while it is open and stop when it is closed; what fell due meanwhile is done at the next start.
 
 ```sh
-python3 -m unittest discover tests             # run the test suite
+python3 tests                                  # run the test suite
 python3 nyx.py install                         # once: make nyx a command of this account, in ~/.local/bin
 nyx demo                                       # a cycle, a yes, the ledger and a lesson on a made-up application; no model needed
 nyx init <account>                             # write this computer's settings
