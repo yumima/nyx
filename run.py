@@ -960,6 +960,34 @@ def on_main(home, application):
         git(application.path, "worktree", "remove", "--force", str(base))
 
 
+def with_only(home, application, commit, paths, copy, testing):
+    """The application's on_commit tests run on a copy of the main branch with only these files of a commit put in, or
+    None when the copy could not be made so. The copy is removed after, whatever was done to it."""
+    cleared(application.path, copy)
+    copy.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        git(application.path, "worktree", "add", "--quiet", "--force", "--detach", str(copy), application.ref)
+        git(copy, "--literal-pathspecs", "checkout", "--quiet", commit, "--", *paths)
+        with testing:
+            return tested(home, application, {"tests": "on_commit"}, copy)
+    except subprocess.CalledProcessError:
+        return None
+    finally:
+        cleared(application.path, copy)
+
+
+def new_tests(before, without):
+    """What a change's new tests show, from the tests on the main branch and on it with only the new tests put in. `before` is a function: it is asked only when it matters."""
+    if without is None:
+        return UNTOLD + "they could not be put on a copy of the main branch"
+    if without["whole"] and not without["failed"]:
+        return VACUOUS
+    main = before()
+    if len(main["each"]) == len(without["each"]) and any(was == "passed" and now == "failed" for was, now in zip(main["each"], without["each"])):
+        return SHOWN
+    return UNTOLD + ("the main branch's own tests don't all pass" if not main["whole"] or main["failed"] else "the tests didn't all finish without the change")
+
+
 def broken(before, after):
     """Does a change break what the main branch passes? Command by command: one that passed there and doesn't here."""
     return any(was == "passed" and now != "passed" for was, now in zip(before["each"], after["each"])) or len(before["each"]) != len(after["each"])
@@ -971,6 +999,9 @@ def still(before, after):
 
 
 UNSURE = "a command that doesn't pass on the main branch doesn't pass with it either, so whether it breaks anything within that command can't be told"
+VACUOUS = "its new tests pass without the change too, so they don't show it"
+SHOWN = "its new tests fail without the change"
+UNTOLD = "whether its new tests fail without the change can't be told: "
 ALONE = 5   # how many files of one proof are each tried as the only one
 TRIES = 2   # how often a coding engine is asked for one task: once, and once more when Nyx could not take its change, with the reason
 
@@ -1095,6 +1126,15 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             elif broke:
                 record(home, app=app, job=job_name, stage="decide", result="breaks tests", reason=broke[:400])
                 changed = []
+            fresh = [path for path in added_paths(folder, application.ref) if guard.matches(path, guard.TESTS)] if changed and not proof else []
+            if fresh and len(fresh) < len(changed):   # measured and said, never acted on
+                if not tests:
+                    word = UNTOLD + "the tests were not run on this change"
+                elif not after["whole"] or after["failed"]:
+                    word = UNTOLD + "the tests don't all pass with the change"
+                else:
+                    word = new_tests(main_branch, with_only(home, application, git(folder, "rev-parse", "HEAD"), fresh, folder.with_name(folder.name + "-without"), testing))
+                checked = f"{checked.rstrip('.')}. Nyx: {word}."
         except BaseException:   # nothing was proposed, so nothing of the attempt stays but what the engine said
             said_kept(home, app, folder)
             with checkout:
