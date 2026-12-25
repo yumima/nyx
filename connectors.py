@@ -6,7 +6,7 @@ Nyx's own, which need nothing but this computer:
   folder   a source: each file in a folder is one item
   file     an output: each effect is one line added to a file
 
-Nyx's own that reach a network, each one program in network/: web, feed, github-issues, github-runs and facebook, which are sources, and
+Nyx's own that reach a network, each one program in network/: web, feed, github-issues, github-runs, facebook and s3, which are sources, and
 mastodon, bluesky and mail, an account that is read and written from. mcp is both: one tool is read, or one is called to
 carry out an effect.
 
@@ -44,7 +44,7 @@ import state
 LOCAL = nyx.LOCAL
 NETWORK = pathlib.Path(__file__).resolve().with_name("network")   # Nyx's own connectors that reach a network, and what they share
 FURTHER = {"reddit": "www.reddit.com"}   # the one further host a connector of Nyx's own may reach, over https, by the connector's name: where its sign-in is asked for. Fixed here, and no setting names one
-CHECKS = ("mastodon", "bluesky", "facebook", "mail")   # those of them that say who a key signs in as
+CHECKS = ("mastodon", "bluesky", "facebook", "mail", "s3")   # those of them that say who a key signs in as, or what it opens
 
 
 class NotReady(Exception):
@@ -166,7 +166,7 @@ def once(where, table, request):
     location = urllib.parse.urlsplit(table["location"])
     host = (location.hostname, location.port or nyx.REACHES[location.scheme]) if location.scheme in nyx.REACHES and location.hostname else None   # no address, no network
     further = None if own(table) or host is None else FURTHER.get(table["connector"])
-    asked = json.dumps({**request, "location": table["location"], **{name: table[name] for name in ("tool", "arguments") if name in table},
+    asked = json.dumps({**request, "location": table["location"], **{name: table[name] for name in ("tool", "arguments", "region", "fields", "where") if name in table},
                         **({"further": f"https://{further}", "version": nyx.get_git_tag()} if further else {})}).encode()   # last, so that nothing in the request or the table stands in its place
     with tempfile.TemporaryDirectory() as folder:
         (pathlib.Path(folder) / "connector").write_bytes(where.files[f"connectors/{name}"] if own(table) else (NETWORK / name).read_bytes())
@@ -216,7 +216,7 @@ def reading(where, source):
     return [{"id": one["id"], "text": one["text"]} for one in items], "" if not isinstance(more, str) or not more.strip() else "its connector left something unread" if own(source) else " ".join(more.split())[:150]   # an application's own may hold a stranger's words, or its key
 
 
-RETURNS = ("web", "folder", "mcp")   # sources whose things change and may change back: what they say again after saying something else is new
+RETURNS = ("web", "folder", "mcp", "s3")   # sources whose things change and may change back: what they say again after saying something else is new
 
 
 def things(source, items):
