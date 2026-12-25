@@ -117,7 +117,7 @@ class ByHand(Fixture):
     def test_the_page_says_whose_it_is_and_offers_no_yes_or_no(self):
         item = self.made(); need = service.need(self.home, item, run.applications(self.home)); self.assertIn("handed to you to post at once", need["options"][0]["does"])   # said before the yes: Nyx sends nothing
         self.yes(item); body = self.ask("GET", f"/?item={item['id']}")[1]
-        for text in (f"Post this yourself at {PLACE}", f"nyx posted {item['id'][:8]} [address]"): self.assertIn(text, body)
+        for text in ("Post this yourself at post.example.com, then say so.", f"nyx posted {item['id'][:8]} [address]"): self.assertIn(text, body)
         for text in ('action="/approve"', 'action="/reject"'): self.assertNotIn(text, body)
         told = service.came(self.home, "approve", item["id"], "yours to post: x"); self.assertEqual(told["tone"], "soon"); self.assertIn("yours to post", told["done"])
 
