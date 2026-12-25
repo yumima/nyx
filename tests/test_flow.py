@@ -763,7 +763,8 @@ class Flow(Fixture):
         for how in ("gone", "squashed"):
             with self.subTest(how):
                 self.tearDown(); self.setUp()
-                self.flow(coder); (item,) = service.inbox(self.home); branch = item["content"]["branch"]
+                said = self.flow(coder); found = service.inbox(self.home); self.assertEqual((said["fix"], len(found)), ("held", 1), [(line.get("job"), line.get("stage"), line.get("result"), line.get("reason")) for line in service.log(self.home, limit=None)])   # what each job said, should it ever be otherwise
+                (item,) = found; branch = item["content"]["branch"]
                 self.git("checkout", "-q", "-B", "landing", "origin/main")
                 if how == "gone": self.git("merge", "-q", "--no-edit", branch)
                 else: self.git("merge", "-q", "--squash", branch); self.git("commit", "-qm", "squashed")
