@@ -9,7 +9,8 @@ its latest posts how many answered, boosted and favourited it.
 As an output: location https://<instance>/@<account>. An effect is {"text": ..., "reply_to": "<status>"}; reply_to may
 be left out. A reply to a "private" or "direct" status is sent with that visibility. "@<author> " is put before a reply
 that does not name whom it answers, because the network tells nobody of one that does not. Undoing a post deletes it.
-`check` says which account the token signs in as, and changes nothing.
+The token needs the rights to read and to write. `check` says which account it signs in as, asks for one status as a
+reply does, and changes nothing.
 """
 import re
 import urllib.parse
@@ -59,9 +60,14 @@ def answering(location, parent, text):
     root, path = common.root(location)
     author, host = parent["account"]["acct"], root.partition("://")[2]
     named = {name.lower() for name in NAME.findall(text)}
-    itself = author.lower() == path.strip("/").lstrip("@").lower()   # the account going on under its own post tells nobody
-    if not itself and not named & {author.lower(), f"{author}@{host}".lower()}:
-        text = f"@{author} {text}"
+    if author.lower() != path.strip("/").lstrip("@").lower():
+        to = [author]
+    else:   # the account going on under its own post tells nobody, unless that one went only to those it names
+        to = [one["acct"] for one in parent.get("mentions") or []] if parent.get("visibility") == "direct" else []
+        if parent.get("visibility") == "direct" and not to and not named:
+            raise common.Unfit("the post it answers went to nobody, and this one names nobody it could go to")
+    missing = [one for one in to if not named & {one.lower(), f"{one}@{host}".lower()}]
+    text = "".join(f"@{one} " for one in missing) + text
     return {"status": text} | ({"visibility": parent["visibility"]} if parent.get("visibility") in ("private", "direct") else {})
 
 
@@ -81,11 +87,16 @@ def find(request):
     root, _ = common.root(request["location"])
     me = common.told(f"{root}/api/v1/accounts/verify_credentials", headers=common.bearer())
     posts = common.told(f"{root}/api/v1/accounts/{me['id']}/statuses?limit={SEEN}&exclude_reblogs=true", headers=common.bearer())
-    unnamed = lambda words: NAME.sub("", words)   # the network writes a name its own way, and a reply is sent with one more: the other words are compared
-    text, parent = unnamed(common.words(request["content"])), str(request["content"].get("reply_to") or "")
-    if not text.strip():
+    # The network writes a name its own way, often without its instance, and a reply may be sent with more of them before it.
+    unnamed, names = lambda words: NAME.sub("", words), lambda words: [name.partition("@")[0].lower() for name in NAME.findall(words)]
+    sent, parent = common.words(request["content"]), str(request["content"].get("reply_to") or "")
+    if not unnamed(sent).strip():
         return {}   # nothing but names: no words to know it by
-    fits = lambda one: common.close(unnamed(common.plain(one["post"].get("content", ""))), text) and str(one["post"].get("in_reply_to_id") or "") == parent
+    def fits(one):
+        words = common.plain(one["post"].get("content", ""))
+        for _ in range(len(names(words)) - len(names(sent)) if parent else 0):   # those put before it
+            words = NAME.sub("", words.lstrip(), count=1) if words.lstrip().startswith("@") else words
+        return str(one["post"].get("in_reply_to_id") or "") == parent and names(words) == names(sent) and common.close(unnamed(words), unnamed(sent))
     found = common.sought(request, [{"at": common.when(one.get("created_at")), "post": one} for one in posts], fits, SEEN)
     if "post" in found:
         return {"found": True, "ref": found["post"].get("url") or f"{root}/statuses/{found['post']['id']}", "undo": {"status": str(found["post"]["id"])}}
@@ -100,7 +111,9 @@ def undo(request):
 
 def check(request):
     root, _ = common.root(common.figures_of(request["location"])[1])
-    return {"as": str(common.told(f"{root}/api/v1/accounts/verify_credentials", headers=common.bearer())["acct"])}
+    me = common.told(f"{root}/api/v1/accounts/verify_credentials", headers=common.bearer())
+    common.told(f"{root}/api/v1/accounts/{me['id']}/statuses?limit=1", headers=common.bearer())   # without the right to read them no reply can be sent
+    return {"as": str(me["acct"])}
 
 
 common.serve(read=read, act=act, find=find, undo=undo, figures=figures, check=check)

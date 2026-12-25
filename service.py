@@ -664,12 +664,14 @@ def effect(home, item):
 
 WORDS_ALONE = {"mastodon": None, "bluesky": 300, "mail": None}   # Nyx's own connectors that send words and nothing else of an effect, each with the most characters it takes; None where Nyx knows no number
 
+NAMES_WHOM = "The network tells only those a reply names. Where these words don't name whom they answer, “@” and that account's name is put before them; a reply to a private or direct post is sent as private or direct."
+
 
 def sending(home, item):
-    """An effect as its output sends it: {"to", "reply_to", "subject", "words", "length", "most", "problem", "rest", "whole"}.
+    """An effect as its output sends it: {"to", "reply_to", "subject", "words", "length", "most", "problem", "rest", "whole", "more"}.
     `words` is its text with the output's disclosure line after it, as network/common.py puts them together, and `length`
     counts both. `most` is None where no number is known; `problem` says why it can't be sent as it is, or "". `rest` is
-    the other fields, `whole` whether the connector is given those too. None for an item that is no effect or has no text."""
+    the other fields, `whole` whether the connector is given those too, and `more` what the connector does beyond the words, or "". None for an item that is no effect or has no text."""
     config = settings(run.applications(home), item["app"])
     output, text = (config or {}).get("outputs", {}).get(item["kind"]), item["content"].get("text")
     if output is None or not isinstance(text, str) or not text.strip():
@@ -682,7 +684,8 @@ def sending(home, item):
     return {"to": plain(content.get("to")) or "nobody" if mail else re.sub(r"//[^/@]*@", "//", output["location"]).split("?")[0],   # an address can carry a name and a password
             "reply_to": plain(content.get("reply_to")), "subject": plain(content.get("subject")) or "(no subject)" if mail else "", "words": words, "length": len(words), "most": most,
             "problem": f"a post there is at most {most} characters, and this one has {len(words)} with its disclosure line" if most and len(words) > most else "",
-            "rest": {name: value for name, value in item["content"].items() if name not in apart}, "whole": output["connector"] not in WORDS_ALONE}
+            "rest": {name: value for name, value in item["content"].items() if name not in apart}, "whole": output["connector"] not in WORDS_ALONE,
+            "more": NAMES_WHOM if output["connector"] == "mastodon" and content.get("reply_to") else ""}
 
 
 def approve(home, id, fingerprint, who, later=None):
@@ -1453,7 +1456,7 @@ def draft_files(name, repo, tests, commit, github=False, migrations=False):
 ACCOUNT_BRANCH = "nyx/account-"   # and the account's name in the settings: the branch its settings are committed on
 ACCOUNTS = {   # per network: its name, what its key is, the most characters a post is told to have (room is left for the disclosure line), a post as a source shows it, and that post's name
     "bluesky": ("Bluesky", "an app password of the account", 240, "post at://did:plc:example/app.bsky.feed.post/3kexample by sam.example.com", "at://did:plc:example/app.bsky.feed.post/3kexample"),
-    "mastodon": ("Mastodon", "an access token of the account", 440, "status 109876543210 by sam, https://social.example.com/@sam/109876543210", "109876543210"),
+    "mastodon": ("Mastodon", "an access token of the account, with the rights read and write", 420, "status 109876543210 by sam, https://social.example.com/@sam/109876543210", "109876543210"),
 }
 ACCOUNT_TABLES = """
 # An account at {title}, written by nyx connect account: fixed text, and nothing a model chose.

@@ -8,20 +8,21 @@ https://<server>/@<handle>/figures reads the account's figures, one item a day: 
 latest posts how many answered, reposted, quoted and liked it.
 As an output an effect is {"text": ..., "reply_to": "<the post's at:// name>"}; reply_to may be left out. A text is
 at most 300 characters. The addresses, #hashtags and @names in it are marked so that each shows as a link; a name nobody
-has there stays plain text. Undoing a post deletes it.
+has there, or that can't be looked up now, stays plain text. Undoing a post deletes it.
 Each request signs in, and a server allows an account a few hundred sign-ins a day: Nyx refuses a job that reads
 this source more often than hourly.
 `check` signs in, says which account that is, and changes nothing.
 """
 import datetime
 import re
-import urllib.error
+import time
 import urllib.parse
 
 import common
 
 POST, LONGEST, SEEN = "app.bsky.feed.post", 300, 50
 PAGE, PAGES = 100, 5   # notifications in one answer, and how many answers are read: likes and reposts are among them
+ENOUGH = 20   # seconds after which no further page is read and no further name is asked for: the seal gives a whole call 120
 
 
 def signed(request):
@@ -55,9 +56,16 @@ def read(request):
         lines = [f"figures of {handle or did} on {common.today()}", common.said(common.counts(followers=me.get("followersCount"), following=me.get("followsCount"), posts=me.get("postsCount"))),
                  *(f"\npost {post['uri']} of {str((post.get('record') or {}).get('createdAt', ''))[:10]}: {common.said(brought(post))}\n{str((post.get('record') or {}).get('text', ''))[:200]}" for post in posts)]
         return {"items": [{"id": f"figures@{common.today()}", "at": common.today(), "text": "\n".join(lines)[:20_000]}]}
-    listed, cursor = [], ""
+    listed, cursor, began = [], "", time.monotonic()
     for _ in range(PAGES):
-        page = common.told(f"{root}/xrpc/app.bsky.notification.listNotifications?limit={PAGE}" + (f"&cursor={urllib.parse.quote(cursor, safe='')}" if cursor else ""), headers=auth)
+        if listed and time.monotonic() - began > ENOUGH:   # what was read is told; an older one is no reason to lose it
+            break
+        try:
+            page = common.told(f"{root}/xrpc/app.bsky.notification.listNotifications?limit={PAGE}" + (f"&cursor={urllib.parse.quote(cursor, safe='')}" if cursor else ""), headers=auth)
+        except Exception:
+            if not listed:
+                raise
+            break
         listed += page.get("notifications", [])
         cursor = page.get("cursor")
         if not cursor:
@@ -67,14 +75,18 @@ def read(request):
                       for one in listed if one.get("reason") in ("mention", "reply", "quote")]}
 
 
-def resolved(root, handle, auth):
-    """The account a handle names; None when the network knows none by it."""
-    try:
-        return common.told(f"{root}/xrpc/com.atproto.identity.resolveHandle?handle={urllib.parse.quote(handle, safe='')}", headers=auth).get("did")
-    except urllib.error.HTTPError as error:
-        if error.code in (400, 404):
-            return None
-        raise
+def resolver(root, auth):
+    """What answers whose a handle is: None when nobody has it, or when that can't be told in the time there is. The words are what was approved; a mark on a name is no reason not to send them."""
+    known, began = {}, time.monotonic()
+    def account(handle):
+        name = handle.lower()
+        if name not in known and time.monotonic() - began <= ENOUGH:
+            try:
+                known[name] = common.told(f"{root}/xrpc/com.atproto.identity.resolveHandle?handle={urllib.parse.quote(name, safe='')}", headers=auth).get("did")
+            except Exception:
+                known[name] = None
+        return known.get(name)
+    return account
 
 
 def facets(text, account):
@@ -103,8 +115,7 @@ def act(request):
     with common.before():
         root, did, handle, auth = signed(request)
     record = {"$type": POST, "text": text, "createdAt": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")}
-    with common.before(auth):
-        marked = facets(text, lambda name: resolved(root, name, auth))
+    marked = facets(text, resolver(root, auth))
     if marked:
         record["facets"] = marked
     if request["content"].get("reply_to"):

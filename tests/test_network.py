@@ -92,6 +92,7 @@ class Network(unittest.TestCase):
         self.answers[("GET", "/api/v1/accounts/5/statuses")] = [status("21", 'Thanks <a href="https://example.com/@someone">@<span>someone</span></a>, é')]
         self.assertEqual(find({"text": "Thanks @someone@example.com, é"})["undo"], {"status": "21"})   # the network writes a name its own way: the other words tell
         self.assertEqual(find({"text": "No thanks @someone@example.com, é"}), {"found": False})
+        self.assertEqual(find({"text": "Thanks @another@example.com, é"}), {"found": False})   # the same words to another person are another effect
         self.assertEqual(find({"text": "@someone@example.com"}), {})             # nothing but a name: no words to know it by
         self.answers[("GET", "/api/v1/accounts/5/statuses")] = [status(str(n), "other") for n in range(40)]
         self.assertEqual(find({"text": "another"}), {})   # forty posts, all since it was started: past what was looked at it is unknown, never "not there"
@@ -110,6 +111,10 @@ class Network(unittest.TestCase):
                                                ("me", "public", "more", {"status": "more"})):                                        # the account going on under its own post
             self.answers[("GET", "/api/v1/statuses/11")] = {"id": "11", "account": {"acct": author}, "visibility": visibility}
             self.assertTrue(act(text)["done"]); self.assertEqual(posted.pop(), {**sent, "in_reply_to_id": "11"})
+        self.answers[("GET", "/api/v1/statuses/11")] = {"id": "11", "account": {"acct": "me"}, "visibility": "direct", "mentions": [{"acct": "bob@example.com"}]}
+        self.assertTrue(act("more")["done"]); self.assertEqual(posted.pop()["status"], "@bob@example.com more")   # under its own direct post, to those that one went to
+        self.answers[("GET", "/api/v1/statuses/11")] = {"id": "11", "account": {"acct": "me"}, "visibility": "direct"}
+        self.assertIn("names nobody", act("more")["why"]); self.assertEqual(posted, [])
         self.answers[("GET", "/api/v1/statuses/11")] = (404, {"error": "Record not found"}, {})
         self.assertEqual(act("x"), {"done": False, "why": "the network answered 404: Record not found"}); self.assertEqual(posted, [])
     def test_a_refusal_by_the_network_is_certain_and_says_why(self):
@@ -187,10 +192,12 @@ class Network(unittest.TestCase):
         self.assertIn("is read hourly at most, or with a key", problems("every_5_minutes")); self.assertEqual(problems("hourly"), "")
     def test_an_account_says_who_its_key_signs_in_as_and_sends_nothing(self):
         self.answers[("GET", "/api/v1/accounts/verify_credentials")] = {"id": "1", "acct": "me"}
+        self.ask("mastodon", {"do": "check", "location": self.root + "/@me"}, fails=True); del self.asked[:]   # a key without the right to read posts could send no reply
+        self.answers[("GET", "/api/v1/accounts/1/statuses")] = []
         self.assertEqual(self.ask("mastodon", {"do": "check", "location": self.root + "/@me"}), {"as": "me"})
         self.answers[("POST", "/xrpc/com.atproto.server.createSession")] = {"did": "did:plc:1", "handle": "me.example.com", "accessJwt": "j"}
         self.assertEqual(self.ask("bluesky", {"do": "check", "location": self.root + "/@me.example.com"}), {"as": "me.example.com"})
-        self.assertEqual([(method, path) for method, path, *_ in self.asked], [("GET", "/api/v1/accounts/verify_credentials"), ("POST", "/xrpc/com.atproto.server.createSession")])   # the sign-in, and no more
+        self.assertEqual([(method, path) for method, path, *_ in self.asked], [("GET", "/api/v1/accounts/verify_credentials"), ("GET", "/api/v1/accounts/1/statuses?limit=1"), ("POST", "/xrpc/com.atproto.server.createSession")])   # the sign-in, and no more
         del self.answers[("GET", "/api/v1/accounts/verify_credentials")]
         self.ask("mastodon", {"do": "check", "location": self.root + "/@me"}, fails=True)   # a key the network refuses is no answer
         where = type("Where", (), {"home": None, "app": "example", "files": {}})()
@@ -282,7 +289,11 @@ class Network(unittest.TestCase):
                          [("@bob.example", [{"$type": kind + "mention", "did": "did:plc:bob"}]), ("https://example.com/a?b=c", [{"$type": kind + "link", "uri": "https://example.com/a?b=c"}]),
                           ("#open-source", [{"$type": kind + "tag", "tag": "open-source"}]), ("#été", [{"$type": kind + "tag", "tag": "été"}])])   # a name nobody has stays plain text, and a number is no tag
         self.answers[resolve] = (503, "", {})
-        self.assertEqual(act(), {"done": False, "why": "the network answered 503", "later": True}); self.assertEqual(len(made), 1)   # whose name it is could not be asked: nothing was sent
+        self.assertTrue(act()["done"]); self.assertEqual([one["features"][0]["$type"] for one in made[1]["record"]["facets"]], [kind + "link", kind + "tag", kind + "tag"])   # whose name it is could not be asked: it is sent as it was approved, the name unmarked
+        text = "@bob.example and @Bob.example"; before = len(self.asked); act(); self.assertEqual(len([1 for _, path, *_ in self.asked[before:] if "resolveHandle" in path]), 1)   # each name is asked for once
+        def third(body): return pages[0] if len(queries()) == 1 else (502, "", {})
+        del self.asked[:]; self.answers[("GET", listing)] = third
+        self.assertEqual(len(self.ask("bluesky", {"do": "read", "location": where})["items"]), 1)   # a later page that fails loses nothing that was read
 
 
 class Mail(unittest.TestCase):
