@@ -277,7 +277,7 @@ class Shown:
                 return f"a job is at work ({one['app']} · {one['job']})"
         if self.beside and self.beside.busy():
             return "what you asked for here is still being done"
-        return "a cycle is at work" if self.cycles and ops.held(self.home) - {state.lock_of(one["app"]) for one in jobs} else ""   # one that carries out what was said yes to names no job
+        return "a cycle is at work" if self.cycles and self.cycles.poll() is None and ops.held(self.home) - {state.lock_of(one["app"]) for one in jobs} else ""   # one that carries out what was said yes to names no job
 
     def again(self, loop, token=""):
         """Nyx was started once more while this window is open."""
