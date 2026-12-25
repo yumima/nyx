@@ -16,7 +16,7 @@ prepare = []
 blocked_hosts = []
 
 [tests]
-on_commit = ["python3 -m unittest discover tests", "python3 tests/e2e"]   # each part by itself, then Nyx whole, as its owner uses it, in a closed world
+on_commit = ["python3 tests", "python3 tests/e2e"]   # each part by itself, then Nyx whole, as its owner uses it, in a closed world
 nightly = []
 weekly = []
 
@@ -26,7 +26,7 @@ urls = []
 [paths]
 # No agent changes what judges it: its own settings, the guard, the limits and the cases with what grades them. A test
 # that is there is changed by no agent either: the fixer may touch none, and the prover may only add new ones.
-refused = [".nyx/**", "guard.py", "limits.py", "cases.py", "tests/e2e/world.py", "tests/e2e/stands.py", "tests/e2e/__main__.py", "tests/e2e/closed/**", "tests/e2e/test_closed.py", "tests/e2e/test_connect.py", "tests/e2e/test_journeys.py", "examples/**", "LICENSE", "THIRD_PARTY.md", "CLAUDE.md"]
+refused = [".nyx/**", "guard.py", "limits.py", "cases.py", "tests/__main__.py", "tests/e2e/world.py", "tests/e2e/stands.py", "tests/e2e/__main__.py", "tests/e2e/closed/**", "tests/e2e/test_closed.py", "tests/e2e/test_connect.py", "tests/e2e/test_journeys.py", "examples/**", "LICENSE", "THIRD_PARTY.md", "CLAUDE.md"]
 to_authority = ["seal.py", "keys.py", "codehost.py", "ledger.py", "state.py"]
 
 [jobs.tester]
