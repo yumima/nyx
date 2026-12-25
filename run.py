@@ -344,6 +344,10 @@ def carry(home, st, application, item):
             st.not_started(id)
             st.say(f"later/{id}", "0")   # never: noted for `earned`
             status, reason = REFUSED, f"its connector can't send it as it is, and sent nothing: {error}"
+        except connectors.NotLooked as error:   # an earlier start was cut short, and its network can't be asked now: what is noted of it stays, so it is looked for before anything is sent
+            st.say(f"later/{id}", str(time.time() + AGAIN))
+            status, reason = HELD, f"it was cut short, and may have been sent; that can't be looked up now: {error}; it is looked for again each {AGAIN // 60} minutes, and sent only if it is not there"
+            said = st.news(f"act/{id}", reason)
         except Exception as error:   # started, and it can't be told whether it happened: never repeated without a person
             status, reason = UNKNOWN, f"it can't be told whether it happened: {str(error) if isinstance(error, connectors.Ended) else type(error).__name__}"
         if said:
