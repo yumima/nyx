@@ -510,7 +510,7 @@ Rules, all in code:
 - **Text first.** A post is words and a link. Pictures and video are added by the person who approves, until a job for them has its own cases.
 - **Official interfaces only.** A connector uses the account's own API and key. Nyx never drives a browser as if it were a person, never follows, likes or messages to raise numbers, and never runs an account that hides what it is.
 
-Nyx has connectors for two networks with an open interface, Mastodon and Bluesky, and for feeds and pages, which is where threads worth joining are found. The others need the application's own connector and that network's approval of the owner's developer account. Until then, or where a network publishes no interface, such as RedNote, a person posts by hand through `by-hand`.
+Nyx has connectors for two networks with an open interface, Mastodon and Bluesky, for one Facebook Page through a token of the owner's own app, and for feeds and pages, which is where threads worth joining are found. The others need the application's own connector and that network's approval of the owner's developer account. Until then, or where a network publishes no interface, such as RedNote, a person posts by hand through `by-hand`. `nyx connect account` connects an account at Mastodon or Bluesky, or a Facebook Page by its number, says what else the network told of the key, such as when it runs out, and never connects a personal profile or a group.
 
 ### A web and mobile application
 
