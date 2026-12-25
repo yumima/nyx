@@ -24,6 +24,10 @@ class AddressWithAnApostrophe(unittest.TestCase):
         for text in ("'https://example.com/a'", "see 'https://example.com/a', and", "'https://example.com/a's", "https://example.com/a'"):
             self.assertEqual([one["features"][0]["uri"] for one in self.bluesky.facets(text, lambda handle: None)], ["https://example.com/a"], text)
 
+    def test_no_host_has_one_and_a_path_may_end_with_one(self):
+        for text, address in (("See https://example.com's new page", "https://example.com"), ("of https://example.com/wiki/McDonald's today", "https://example.com/wiki/McDonald's")):
+            self.assertEqual([one["features"][0]["uri"] for one in self.bluesky.facets(text, lambda handle: None)], [address])
+
 
 if __name__ == "__main__":
     unittest.main()

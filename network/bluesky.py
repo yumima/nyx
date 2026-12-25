@@ -102,7 +102,7 @@ def facets(text, account):
         at = len(text[:start].encode())
         found.append({"index": {"byteStart": at, "byteEnd": at + len(words.encode())}, "features": [{"$type": f"app.bsky.richtext.facet#{kind}", **what}]})
     onward = 0
-    while match := re.compile(r"https?://[^\s<>\"\]]+").search(text, onward):
+    while match := re.compile(r"https?://[^\s<>\"'\]/?#]+(?:[/?#][^\s<>\"\]]*)?").search(text, onward):
         address, deep = match.group(), 0
         for at, letter in enumerate(address):   # a parenthesis that closes none of the address's own is the sentence's, and ends it
             deep += {"(": 1, ")": -1}.get(letter, 0)
