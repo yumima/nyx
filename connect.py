@@ -534,13 +534,18 @@ def browsed(network, ask, secret, say, halted):
         raise Refused(str(error)) from None
 
 
+def named_by(location):
+    """The account a location names, as (its server, its name), or None when it is no account's address, such as a search or a place below an account's page."""
+    try:
+        return account_at(location)[1:]
+    except Refused:
+        return None
+
+
 def place_of(location):
     """A location as account_at names its account, or as it stands when it names none."""
-    try:
-        _, server, who = account_at(location)
-        return f"https://{server}/@{who}"
-    except Refused:
-        return location
+    named = named_by(location)
+    return f"https://{named[0]}/@{named[1]}" if named else location
 
 
 def to_sign_in(home, name, config, network, address):
@@ -560,7 +565,7 @@ def signed_in_again(home, name, found, tables, who, halted, ask, secret, say):
     key = table_["secret"]
     every_ = (*found.config.get("outputs", {}).values(), *found.config.get("sources", {}).values())
     if who is None:   # a place that is no account, such as a search: another table of the same key may name the account
-        who = next((place_of(state.account_of(one)).rpartition("/@")[2] for one in every_ if one.get("secret") == key and "/@" in place_of(state.account_of(one))), None)
+        who = next((named[1] for one in every_ if one.get("secret") == key and (named := named_by(state.account_of(one)))), None)
     value = browsed(table_["connector"], ask, secret, say, halted)
     halted()   # one put on while the service finished the sign-in
     fresh = f"{key}-new-{secrets.token_hex(8)}"   # a name of this run alone, so what is tried is what is kept
