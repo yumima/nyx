@@ -116,6 +116,8 @@ class Monitor(Fixture):
         self.assertEqual(self.yes(item), own); self.assertEqual(service.reject(self.home, item["id"], "the-owner"), own)
         self.assertEqual(service.edit(self.home, item["id"], {"title": "x"}, "the-owner"), own); self.assertEqual(service.judge(self.home, item["id"], "wrong", "", "the-owner"), own)
         self.assertNotIn(("example", "monitor"), service.records(self.home))
+        import ui; body = ui.page(self.home, "t", chosen=item["id"]); self.assertIn(service.OWN, body.replace("&#x27;", "'"))
+        for path in ("/approve", "/reject", "/judge", "/edit"): self.assertNotIn(f'action="{path}"', body)
         st = self.home.state(); text = run.summary(st, run.applications(self.home)["example"], self.now); st.db.close()
         self.assertIn("0 wait for a person's yes", text)   # that issue may be public
         run.cycle(self.home, ENGINES); self.assertEqual(service.item(self.home, item["id"])["status"], "waiting")

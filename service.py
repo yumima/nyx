@@ -85,7 +85,7 @@ def waiting_for(st, item):
     return f"waits for {name}: {why}" if word == "waits" else f"never tried, since it comes after {name}: {why}" if word == "skipped" else ""
 
 
-OWN = "Nyx itself found this and no answer is taken: it is closed when what it found is over"
+OWN = "Nyx itself found this and no answer is taken: it closes by itself when what was found is over"
 
 
 def down(st, app=None):
