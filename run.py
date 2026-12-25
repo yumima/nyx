@@ -566,7 +566,7 @@ def work(home, st, application, job_name, engines, host, again=False):
     if any("tests" in one for one in new) and not allowed(host, app):
         raise connectors.NotReady(f"the owner hasn't let this application's tests run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml")
     commits = [one["id"] for one in new if "commit" in one]   # a commit is seen once every file of it was handed on, not before
-    by_file = "pull-request" not in job["makes"]   # a coding engine takes a change as one task; a model reads it file by file
+    by_file = "pull-request" not in job["makes"] and not set(job["makes"]) <= {"draft", *config.get("outputs", {})}   # a coding engine takes a change as one task, and so does a job that only writes posts: asked file by file it would announce one thing many times. Any other model reads it file by file
     new = [part for one in new for part in (changes(application, st, job_name, one, by_file) if "commit" in one else [tested(home, application, one)] if "tests" in one else [one])]
     record(home, app=app, job=job_name, stage="sense", result="done", count=len(new), engine=chosen)
     for one in new:
