@@ -1066,6 +1066,15 @@ def one_address(to):
     return isinstance(to, str) and ONE.fullmatch(to) is not None
 
 
+def disclosed(output, content):
+    """What an effect says once its output's disclosure line is put to it, as network/common.py does: (its content, its
+    text with the line after it, whether the line is told in it). The output's own line stands, an empty one too, whatever the content says."""
+    content = {**content, **({"disclosure": output["disclosure"]} if "disclosure" in output else {})}
+    line = content.get("disclosure")
+    there = isinstance(line, str) and bool(line.strip())
+    return content, content["text"].strip() + (f"\n\n{line}" if there else ""), "disclosure" in output or there
+
+
 def sending(home, item, apps=None):
     """An effect as its output sends it: {"to", "reply_to", "subject", "words", "length", "most", "problem", "rest", "whole", "more"}.
     `words` is its text with the output's disclosure line after it, as network/common.py puts them together, and `length`
@@ -1075,11 +1084,9 @@ def sending(home, item, apps=None):
     output, text = (config or {}).get("outputs", {}).get(item["kind"]), item["content"].get("text")
     if output is None or not isinstance(text, str) or not text.strip():
         return None
-    content = {**item["content"], **({"disclosure": output["disclosure"]} if "disclosure" in output else {})}
-    line, mail, plain = content.get("disclosure"), output["connector"] == "mail", lambda value: " ".join(str(value or "").split())
-    words = text.strip() + (f"\n\n{line}" if isinstance(line, str) and line.strip() else "")
+    (content, words, told), mail, plain = disclosed(output, item["content"]), output["connector"] == "mail", lambda value: " ".join(str(value or "").split())
     most = WORDS_ALONE.get(output["connector"])
-    apart = {"text", "reply_to"} | ({"disclosure"} if "disclosure" in output or isinstance(line, str) and line.strip() else set()) | ({"to", "subject"} if mail else set())
+    apart = {"text", "reply_to"} | ({"disclosure"} if told else set()) | ({"to", "subject"} if mail else set())
     return {"to": plain(content.get("to")) or "nobody" if mail else re.sub(r"//[^/@]*@", "//", output["location"]).split("?")[0],   # an address can carry a name and a password
             "reply_to": plain(content.get("reply_to")), "subject": plain(content.get("subject")) or "(no subject)" if mail else "", "words": words, "length": len(words), "most": most,
             "problem": f"a post there is at most {most} characters, and this one has {len(words)} with its disclosure line" if most and len(words) > most
@@ -1180,13 +1187,12 @@ def handed(config, item):
     def plain(value):
         words = value if isinstance(value, str) else "\n".join(value) if isinstance(value, list) and all(isinstance(one, str) for one in value) else json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True)
         return "".join(letter for letter in words if letter in "\n\t" or unicodedata.category(letter) != "Cc")
-    content, line = dict(item["content"]), output.get("disclosure", "")
-    if line.strip():   # the output's own stands, whatever the content says
-        content.pop("disclosure", None)
-        if isinstance(content.get("text"), str) and content["text"].strip():
-            content["text"] = f"{content['text'].strip()}\n\n{line}"
-        else:
-            content["disclosure"] = line
+    content, text = dict(item["content"]), item["content"].get("text")
+    if isinstance(text, str) and text.strip():   # the very words the yes was given to
+        content, content_text, told = disclosed(output, content)
+        content = {name: value for name, value in content.items() if name != "disclosure" or not told} | {"text": content_text}
+    elif output.get("disclosure", "").strip():
+        content["disclosure"] = output["disclosure"]
     names = [name for name in ("title", "text") if name in content]
     return {"address": output["location"], "fields": [(plain(name), plain(content[name])) for name in (*names, *sorted(set(content) - set(names)))]}
 
@@ -1666,7 +1672,7 @@ def report_lines(home, days=7, app=None):
             lines.append("  made nothing: " + "; ".join(f"{count} {cause}" for cause, count in told["nothing"][(which, job)]))
     lines = lines if told["counted"] else [*lines, "Nothing was recorded in that time."]
     day = lambda at: time.strftime("%b %d", time.localtime(at))
-    posted = [f"{one['app']} · {one['kind']} · {day(one['at'])} · {one['ref']}: " + (", ".join(f"{count} {name.replace('_', ' ')}" for name, count in sorted(one["brought"].items())) + f", as of {day(one['told'])}"
+    posted = [f"{one['app']} · {one['kind']} · {day(one['at'])} · {one['ref'] or 'no address was given'}: " + (", ".join(f"{count} {name.replace('_', ' ')}" for name, count in sorted(one["brought"].items())) + f", as of {day(one['told'])}"
                                                                                   if one["brought"] else "what it brought is not known") for one in told["sent"]]
     lines += ["What was sent in that time, and what it brought:", *posted] if posted else []
     judged = [f"{which} · {said(counts, job)}" for (which, job), counts in sorted(records(home).items()) if app in (None, which) and any(counts[name] for name in ("right", "wrong", "refused", "unjudged"))]

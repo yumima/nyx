@@ -1123,7 +1123,7 @@ def command(home, name, rest, run, service):
                     print(f"  post it at: {item['hand']['address']}")
                     for field, words in item["hand"]["fields"]:
                         print(f"  {field}:\n{words}\n")
-        drafts =service.drafts(home, rest[0] if rest else None)
+        drafts = service.drafts(home, rest[0] if rest else None)
         if drafts:
             print("kept as drafts; nothing happens with them:")
         for item in drafts:

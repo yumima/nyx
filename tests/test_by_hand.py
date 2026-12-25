@@ -53,6 +53,7 @@ class ByHand(Fixture):
         last = service.timeline(self.home, id)[-1]; self.assertEqual([last[name] for name in ("stage", "result", "by", "ref")], ["by-hand", "posted", "the-owner", where])
         self.assertEqual(ledger.verify(self.home.ledger), []); self.assertEqual(self.command("posted", id[:8])[0], 4)   # it was answered
         other = self.handed(title="Another"); self.assertEqual(self.command("posted", other[:8])[0], 0); self.assertEqual(self.now(other)["status"], "done")
+        said = "\n".join(service.report_lines(self.home)); self.assertIn(where + ":", said); self.assertIn("no address was given:", said)
     def test_an_address_that_is_none_or_holds_too_much_is_refused(self):
         id = self.handed()
         for address in ("http://post.example.com/1", "https://me:pw" + "@post.example.com/1", "javascript:1", "https://post.example.com/" + "x" * 200, "https://post.example.com/?to=sam" + "@corp.com"):
@@ -95,7 +96,23 @@ class ByHand(Fixture):
         self.assertTrue(any(line.startswith("account    example") for line in lines), lines)   # it is no account at a network
     def test_it_earns_nothing_towards_acting_alone(self):
         id = self.handed(); service.posted(self.home, id, "", "the-owner"); st = self.home.state()
-        try: self.assertEqual(run.earned(st, run.applications(self.home)["example"].config, "post"), 0)
+        try:
+            config = run.applications(self.home)["example"].config; self.assertEqual(run.earned(st, config, "post"), 0)
+            config["outputs"]["outbox"] |= {"connector": "mastodon"}; self.assertEqual(run.earned(st, config, "post"), 0)   # nor once the same output posts by itself
+        finally: st.db.close()
+    def test_the_words_handed_over_are_the_ones_the_yes_was_given_to(self):
+        for own in ("Its own line.", "", None):
+            output = {**TABLE, **({} if own is None else {"disclosure": own})}; apps = {"example": unittest.mock.Mock(config={"outputs": {"outbox": output}})}
+            for content in ({"text": " It is out "}, {"text": "It is out", "disclosure": "Drafted with AI"}):
+                item = {"app": "example", "kind": "outbox", "status": "yours to post", "content": content}
+                fields, shown = dict(service.handed(apps["example"].config, item)["fields"]), service.sending(self.home, item, apps)
+                self.assertEqual(fields["text"], shown["words"], (own, content)); self.assertEqual(set(fields) - {"text"}, set(shown["rest"]))
+    def test_a_hand_over_that_was_cut_short_is_done_again(self):
+        item = self.made(); st = self.home.state()
+        try:
+            st.approve(item["id"], item["content"], "the-owner")
+            with self.assertRaises(KeyboardInterrupt): st.once(item["id"], "example", "post", "outbox", unittest.mock.Mock(side_effect=KeyboardInterrupt))
+            self.assertEqual(run.carry(self.home, st, run.applications(self.home)["example"], st.item(item["id"]))[0], "yours to post")
         finally: st.db.close()
     def test_the_page_says_whose_it_is_and_offers_no_yes_or_no(self):
         item = self.made(); need = service.need(self.home, item, run.applications(self.home)); self.assertIn("handed to you to post at once", need["options"][0]["does"])   # said before the yes: Nyx sends nothing

@@ -202,7 +202,7 @@ def earned(st, config, job):
         if item["status"] in (REJECTED, UNDONE, UNKNOWN) or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited) \
                 or (item["status"] in (HELD, WAITING, REFUSED) and st.said_of(f"later/{item['id']}") is not None):   # nothing was sent, so it counts towards no limit: a person is asked before more is tried
             break
-        count += item["status"] == DONE and item["id"] in approved and config["outputs"][item["kind"]]["connector"] != nyx.BY_HAND   # what a person posted earns nothing
+        count += item["status"] == DONE and item["id"] in approved and not (st.result(item["id"]) or {}).get("by_hand")   # what a person posted earns nothing, whatever its output is now
     return count
 
 
@@ -323,7 +323,7 @@ def carry(home, st, application, item):
     elif decision.allowed and output and st.not_before(id, item["content"]) > time.time():   # a yes that names a time: each cycle asks the guard again, and the first one after that time carries it out
         status, reason = HELD, f"approved for {datetime.datetime.fromtimestamp(st.not_before(id, item['content'])):%Y-%m-%d %H:%M}: it is carried out then, if the stop and the limits allow it then"
     elif decision.allowed and output and output["connector"] == nyx.BY_HAND:   # a person carries it out: handed over, and nothing is sent
-        st.once(id, app, job, kind, lambda: {"ref": "", "undo": None})   # the daily limit counts it from now
+        st.once(id, app, job, kind, lambda: {"ref": "", "undo": None, "by_hand": True}, lambda id: state.ABSENT)   # the daily limit counts it from now. It does nothing outside, so one that was cut short is done again
         status, reason = YOURS, f"post it yourself at {output['location']}, then say so: nyx posted {id[:8]} [address], or nyx posted {id[:8]} --not \"<why>\""
         record(home, app=app, job=job, stage="by-hand", item=id, kind=kind, result=YOURS)
     elif decision.allowed and output and connectors.not_ready(where, output):   # certain: nothing was started
