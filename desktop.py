@@ -239,6 +239,8 @@ class Shown:
         self.home, self.since, self.cycles, self.over, self.lock = home, written(), None, threading.Event(), threading.Lock()
         self.ready, self.left, self.ending = threading.Event(), threading.Event(), False
         self.beside = None     # what the page's own buttons started, given by the page
+        self.heard = threading.Event()   # cleared only while the answer to the button that closes the window is on its way
+        self.heard.set()
         self.looping = False   # is the loop looked after, whether or not it runs right now
         self.closed()
 
@@ -383,6 +385,7 @@ def run(home, port=8717, loop=True, show=show):
         made.server_close()
         made.beside.end()
         shown.end()
+        shown.heard.wait(ANSWERS)   # a page in the default browser still hears that Nyx is closing
     return 0
 
 
