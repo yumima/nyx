@@ -87,7 +87,8 @@ def serve(stands, certificate, key):
         def handle_one(self):
             stand, parts = named[self.headers["Host"].partition(":")[0]], urllib.parse.urlsplit(self.path)
             raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-            body, code = json.loads(raw) if raw else None, 200
+            form = "form-urlencoded" in (self.headers.get("Content-Type") or "")   # as a token is asked for; every other request here is JSON
+            body, code = dict(urllib.parse.parse_qsl(raw.decode())) if form else json.loads(raw) if raw else None, 200
             stand.asked.append((self.command, parts.path, body))
             try: said = stand.answer(self.command, parts.path, urllib.parse.parse_qs(parts.query), self.headers, body)
             except Refused as no: code, said = no.code, no.answer

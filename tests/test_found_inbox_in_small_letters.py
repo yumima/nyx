@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""connect.place takes imaps://<server>/inbox and imaps://<server>/INBOX for two places, though IMAP (RFC 3501, 5.1) knows INBOX in any case as one mailbox."""
+"""IMAP (RFC 3501, 5.1) knows INBOX in any case as one mailbox, so its location is one place however it is written."""
 import pathlib, sys, unittest
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import connect
