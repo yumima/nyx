@@ -761,7 +761,7 @@ def at_host(home, config):
 
 def answered_name(st, item, output, reply_to):
     """Who wrote the post a reply answers, from the line Nyx's own connector put above it; else the post's own name."""
-    kept = st.made_from(item["id"]) if output["connector"] in ("mastodon", "bluesky", "facebook") else None
+    kept = st.made_from(item["id"]) if output["connector"] in ("mastodon", "bluesky", "x", "facebook") else None
     names = (re.match(rf"(?:status|post|comment) {re.escape(reply_to)}(?: on post \S+)? by ([^,\n]+)", text) for text in (kept[0] if kept else ()))
     named = {found.group(1) for found in names if found}   # an answer under a comment is answered by that comment's name: with several authors, whose words these answer can't be told
     return (named.pop() if len(named) == 1 else reply_to)[:80]
@@ -1104,7 +1104,7 @@ def effect(home, item):
     return bool(config) and item["kind"] in config.get("outputs", {})
 
 
-WORDS_ALONE = {"mastodon": None, "bluesky": 300, "mail": None}   # Nyx's own connectors that send words and nothing else of an effect, each with the most characters it takes; None where Nyx knows no number
+WORDS_ALONE = {"mastodon": None, "bluesky": 300, "x": None, "mail": None}   # Nyx's own connectors that send words and nothing else of an effect, each with the most characters it takes; None where Nyx knows no number, and for X, which counts characters its own way: its connector refuses what is too long
 
 NAMES_WHOM = "The network tells only those a reply names. Where these words don't name whom they answer, “@” and that account's name is put before them; a reply to a private or direct post is sent as private or direct."
 
@@ -2418,6 +2418,7 @@ ACCOUNT_BRANCH = "nyx/account-"   # and the account's name in the settings: the 
 ACCOUNTS = {   # per network: its name, what its key is, the most characters a post is told to have (room is left for the disclosure line), a post as a source shows it, and that post's name
     "bluesky": ("Bluesky", "an app password of the account", 240, "post at://did:plc:example/app.bsky.feed.post/3kexample by sam.example.com", "at://did:plc:example/app.bsky.feed.post/3kexample"),
     "mastodon": ("Mastodon", "an access token of the account, with the rights read and write", 420, "status 109876543210 by sam, https://social.example.com/@sam/109876543210", "109876543210"),
+    "x": ("X", "the sign-in of the account, renewed by Nyx", 230, "post 1890000000000000000 by sam, https://x.com/sam/status/1890000000000000000", "1890000000000000000"),
     "facebook": ("Facebook", "a Page access token of the owner's own app", 420, "comment 122_456 on post 1000_122 by Sam, https://www.facebook.com/122_456", "122_456"),
 }
 ACCOUNT_TABLES = """

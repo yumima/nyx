@@ -80,7 +80,7 @@ def refused(error, headers=None):
         answer = json.loads(error.read(MOST))
     except Exception:   # no JSON, or it broke off: the status is known all the same
         answer = None
-    said = ": ".join(answer[name] for name in ("error", "message") if isinstance(answer.get(name), str)) if isinstance(answer, dict) else ""
+    said = ": ".join(answer[name] for name in ("error", "message", "detail") if isinstance(answer.get(name), str)) if isinstance(answer, dict) else ""
     line = " ".join("".join(mark if mark.isprintable() else " " for mark in said).split())
     parts = key().split(":")   # one with colons is sent by its parts; the first alone is an account's name or an app's
     private = [key(), ":".join(parts[1:]), *(part for part in parts[1:] if len(part) >= 4), *(part for value in (headers or {}).values() for part in (value, value.rsplit(" ", 1)[-1]))]

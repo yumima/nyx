@@ -386,7 +386,7 @@ def application(home, name, say=print, secret=None):
 
 HOST = r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"   # a server's name, or a Bluesky handle: words with dots between them
 NAME = r"[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?"
-FORMS = "https://<server>/@<name>, or in short @<name>@<instance> for Mastodon and @<name.example.com> for Bluesky at bsky.social; https://graph.facebook.com/<page id> for a Facebook Page, by its number"
+FORMS = "https://<server>/@<name>, or in short @<name>@<instance> for Mastodon and @<name.example.com> for Bluesky at bsky.social; https://x.com/<name> for X; https://graph.facebook.com/<page id> for a Facebook Page, by its number"
 # the accounts that can be connected, in the order they are listed: for nyx connect account, and for the page. A network is here once its connector is
 NETWORKS = {
     "mastodon": {"title": "Mastodon", "connector": "mastodon", "does": ("read", "post", "figures"), "terms": "",
@@ -590,7 +590,7 @@ def signed_in_again(home, name, found, tables, who, halted, ask, secret, say):
 
 
 def account(home, name, address, say=print, secret=None, open=None, ask=None):
-    """Connect one account at Mastodon or Bluesky, or one Facebook Page: its key is kept once it signed in as that
+    """Connect one account at Mastodon, Bluesky or X, or one Facebook Page: its key is kept once it signed in as that
     account, and its settings are committed on a branch of the application's checkout, which only the owner pushes and
     merges. At a service whose key Nyx renews the owner signs in in a browser, and signs in again with the same command.
     Returns what was done and what comes next, in lines; raises Refused when nothing was."""
@@ -977,7 +977,7 @@ def state_of(home):
         lines.append(f"app        {name:<14} " + ("NOT CONNECTED: " + "; ".join(needs) + ". " if needs else "") + ("; ".join(has) + ". " if has else "") + f"To try each: nyx connect app {name}")
         lines += [f"by hand    {name:<14} {one}: you post it yourself at {table_['location']}; it needs no key" for one, table_ in config.get("outputs", {}).items() if table_["connector"] == nyx.BY_HAND]
         if not any(one["connector"] not in (*connectors.LOCAL, nyx.BY_HAND) for one in config.get("outputs", {}).values()):
-            lines.append(f"account    {name:<14} To post from an account at Mastodon or Bluesky, or a Facebook Page: nyx connect account {name} <address>")
+            lines.append(f"account    {name:<14} To post from an account at Mastodon, Bluesky or X, or a Facebook Page: nyx connect account {name} <address>")
     import service   # here, not at the top: it reads this module's neighbours
     lines += [f"month      {line}" for line in service.cost_lines(home)]
     lines.append("watcher    " + (f"named: {urllib.parse.urlsplit(host['heartbeat']).hostname}" if "heartbeat" in host else "none named, so a silent Nyx is noticed by nobody. nyx connect watcher <https address>"))
