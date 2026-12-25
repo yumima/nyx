@@ -52,8 +52,15 @@ class ToldTruly(Fixture):
         self.addCleanup(engines.OVER.clear); done, started = [], time.time()
         beside = threading.Thread(target=lambda: done.append(run.shell("sleep 60", self.root, 50))); beside.start()
         while not any(one.returncode is None for one in engines.STARTED) and time.time() < started + 5: time.sleep(0.01)
-        engines.over(); beside.join(15); self.assertEqual([run.ending(code) for code, output in done], ["didn't finish"])
+        engines.over().cancel(); beside.join(15); self.assertEqual([run.ending(code) for code, output in done], ["didn't finish"])
         with self.assertRaises(engines.Failed): run.shell("true", self.root, 5)
+    def test_being_ended_while_ending_leaves_nothing_running(self):
+        both = [subprocess.Popen(["sleep", "60"], start_new_session=True) for _ in range(2)]; real, first = run.end, []
+        def broken(process):
+            if not first: first.append(process); raise SystemExit(143)
+            real(process)
+        with unittest.mock.patch.object(run, "end", broken), self.assertRaises(SystemExit): run.end_all(*both)
+        self.assertTrue(all(one.returncode is not None for one in both))
     def test_what_another_account_owns_is_no_error(self):
         process = subprocess.Popen(["true"], start_new_session=True); process.wait()
         with unittest.mock.patch.object(run.os, "killpg", side_effect=PermissionError): run.end(process)

@@ -838,8 +838,10 @@ def command(home, name, rest, run, service):
         def ended(number, frame):
             for one in (signal.SIGTERM, signal.SIGHUP):   # asked once is enough: a second ask would break off the stopping. A function and not SIG_IGN, which programs started later would inherit
                 signal.signal(one, lambda number, frame: None)
-            engines.over()   # also what is worked on beside this thread, which would otherwise be waited for
-            raise SystemExit(128 + number)
+            try:
+                engines.over()   # also what is worked on beside this thread, which would otherwise be waited for
+            finally:
+                raise SystemExit(128 + number)
         for number in (signal.SIGTERM, signal.SIGHUP):
             signal.signal(number, ended)
         import desktop

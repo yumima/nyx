@@ -659,8 +659,7 @@ def tested(home, application, one, folder=None):
                 lines.append(f"\nThe application could not be made ready, so no command ran: {why}")
             results(home, application, commands, folder, lines, counts, each)
         finally:
-            for program in (*([served] if served else []), *left):   # only what Nyx started is stopped, and it is gone before anything else starts
-                end(program)
+            end_all(*([served] if served else []), *left)   # only what Nyx started is stopped, and it is gone before anything else starts
     skipped = f". {counts['skipped']} skipped: could not run." if counts["skipped"] else ". Nothing was skipped."
     lines.insert(1, "Totals: " + ", ".join(f"{count} {name}" for name, count in counts.items() if name != "skipped") + skipped if sum(counts.values()) else "No command is listed, so nothing ran.")
     whole = bool(commands) and not counts["didn't finish"] and not counts["skipped"] and not why
@@ -708,6 +707,28 @@ def end(process):
     emptied(5)
 
 
+def end_all(*programs):
+    """End each of them. Nyx being ended just now, which is said only once, breaks off none of it: what was begun is finished first."""
+    broken = None
+    for program in programs:
+        try:
+            end(program)
+        except BaseException as error:
+            broken = error
+            end(program)
+    if broken is not None:
+        raise broken
+
+
+def leaves(process):
+    """Has a program that ended left anything running in its group?"""
+    try:
+        os.killpg(process.pid, 0)
+        return True
+    except OSError:
+        return False
+
+
 def allowed(host, app):
     """How the owner lets this application's test commands run on this computer: "open", "sealed", or None for not at all."""
     way = (host or {}).get("applications", {}).get(app, {}).get("tests")
@@ -732,7 +753,7 @@ def shell(command, folder, limit, keeps=(), room=None, left=None):
     It runs in a group of its own, so whatever it started ends with it. With `room`, a list of what it may read, it
     runs in a room: the folder to change and never its history, no other part of the home folder, no network."""
     with contextlib.ExitStack() as held:
-        words = ["bash", "-o", "pipefail", "-c", command]
+        words = ["bash", *(["-o", "pipefail"] if left is None else []), "-c", command]   # what only prepares is held to its last part, as a shell does: `yes | ./setup`
         if room is not None:
             words = held.enter_context(seal.room(words, folder, [*room, *engines_module.repository(folder)], hidden=engines_module.nyx_own()))
         return spoken(words, folder, limit, keeps, left)
@@ -757,14 +778,10 @@ def spoken(words, folder, limit, keeps, left=None):
         except subprocess.TimeoutExpired:
             code = None
     finally:
-        if left is not None and code is not None:
+        if left is None or code is None:
+            end_all(process)
+        elif leaves(process):   # one that left nothing is over, and its number may come to be another's
             left.append(process)
-        else:
-            try:
-                end(process)
-            except BaseException:   # Nyx is being ended just now, which is said once: what was begun is finished
-                end(process)
-                raise
     if left is None or code is None:
         reader.join(HOLDING)
     return code, b"".join(output).decode("utf-8", "replace")
@@ -794,7 +811,7 @@ def serve(build, folder, reuse=True, keeps=(), room=None, left=None):
         return None, "its tests are to run sealed, and a sealed test reaches no application that is served: tests = \"open\" in host.toml lets them"
     for command in build["prepare"]:
         code, output = shell(command, folder, READY * 4, keeps, room, left)
-        how = ending(code) if code != 128 + signal.SIGPIPE else "passed"   # `yes | ./setup`: the last part is what was wanted, and it did its work
+        how = ending(code)
         if how == "didn't finish":
             return None, f"`{command}` didn't finish"
         if how == "skipped":
