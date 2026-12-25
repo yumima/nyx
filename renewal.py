@@ -25,6 +25,11 @@ import state
 # settings can name one. Each has: title; api, the one host the access token may go to; token, the host and the path that
 # are the one place a renewal may go; client, the form field of the client id: 'client_id' or 'client_key'; and
 # secret_in, where the client's secret goes: 'basic' or 'body'.
+# Signing in, which signin.py does, needs further: authorize, the https address of the sign-in page; rights, a tuple, the
+# least the connector needs; between, what separates them in the address: ' ' or ','; proof, how the PKCE challenge is
+# written: 'base64url' or 'hex'; needs_secret, whether an app there always has a secret; app, one line that says where the
+# owner makes the app and what to set there, holding {redirect}; and typed, a regular expression with one group, the
+# account's name, for the address a person types.
 SERVICES = {}
 MARGIN = 300      # seconds before its end that a token is renewed
 WAIT = 20         # seconds for one network step
