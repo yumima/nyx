@@ -276,14 +276,21 @@ def coding(setting, longest=None):
         with open(log, encoding="utf-8", errors="replace") as told:
             told.seek(start)
             out = told.read(LONGEST_SAID)
+        with open(log, "rb") as told:   # its very last words, however much it said
+            told.seek(max(start, told.seek(0, os.SEEK_END) - 4096))
+            end = told.read().decode("utf-8", "replace")
         if err.strip():   # what it said aside is kept with the rest, for whoever reads it; it is no part of its answer
             with contextlib.suppress(OSError), open(log, "a", encoding="utf-8") as told:
                 told.write("\n--- what it said aside ---\n" + err)
         if done.returncode:   # its own last words say why, and are worth more than a number
             with contextlib.suppress(OSError), open(log, "a", encoding="utf-8") as told:
                 told.write(f"\n--- it ended with {done.returncode} ---\n")
-            said = (err.strip() or out.strip()).splitlines()
-            raise Failed(f"the coding engine ended with {done.returncode}" + (f": {said[-1][:300]}" if said else ""))
+            last = lambda words: (words.strip().splitlines() or [""])[-1].strip()
+            one, other, room = last(end), last(err), 136   # which of the two names the cause can't be told: both are said, within what one line of the ledger holds
+            if one and other:
+                one = one[:max(room // 2, room - len(other))]
+                raise Failed(f"the coding engine ended with {done.returncode}: {one}; and on its error output: {other[:room - len(one)]}")
+            raise Failed(f"the coding engine ended with {done.returncode}" + (f": {(one or other)[:room]}" if one or other else ""))
         return out
     engine.say = say
     return engine

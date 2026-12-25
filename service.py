@@ -1013,16 +1013,18 @@ def undo(home, id, who):
                 return answer(run.REFUSED, "this can't be taken back: nothing recorded says how")
             try:
                 gone = connectors.undo(apps[found["app"]].where(home), output, result["undo"])
+            except connectors.Ended as error:   # it was started, and what it did before it ended can't be told
+                gone, why = False, str(error)
             except connectors.NotReady as error:   # nothing was started: it is still carried out, and can be taken back later
                 return answer(run.HELD, f"it can't be taken back now: {error}")
             except Exception as error:
-                gone, error = False, type(error).__name__
+                gone, why = False, type(error).__name__
             else:
-                error = "the connector didn't say it is gone"
+                why = "the connector didn't say it is gone"
             run.record(home, app=found["app"], job=found["job"], stage="undo", item=found["id"], kind=found["kind"], by=who, result=run.UNDONE if gone else run.UNKNOWN)
             if not gone:
-                st.set_item(found["id"], run.UNKNOWN, f"it can't be told whether it was taken back: {error}")
-                return answer(run.UNKNOWN, f"it can't be told whether it was taken back: {error}")
+                st.set_item(found["id"], run.UNKNOWN, f"it can't be told whether it was taken back: {why}")
+                return answer(run.UNKNOWN, f"it can't be told whether it was taken back: {why}")
             st.set_item(found["id"], run.UNDONE, f"taken back by {who}")
             return answer(run.UNDONE, "taken back")
         finally:
