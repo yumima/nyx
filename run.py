@@ -946,18 +946,51 @@ def said_kept(home, app, folder):
         os.replace(str(folder) + ".log", kept / (folder.name + ".log"))
 
 
-def on_main(home, application):
-    """The application's on_commit tests run on the main branch itself, in a copy made for it and removed after."""
+def on_main(home, application, at, checkout):
+    """The application's on_commit tests run on a commit of the main branch itself, in a copy made for it and removed
+    after. `checkout` is held while git's list of copies is changed, and not while the tests run."""
     base = home.data / "work" / application.config["name"] / "main-base"
-    git(application.path, "worktree", "prune")
-    if base.exists():
-        git(application.path, "worktree", "remove", "--force", str(base))
-    base.parent.mkdir(parents=True, exist_ok=True)
-    git(application.path, "worktree", "add", "--quiet", "--force", "--detach", str(base), application.ref)
+    with checkout:
+        git(application.path, "worktree", "prune")
+        if base.exists():
+            git(application.path, "worktree", "remove", "--force", str(base))
+        base.parent.mkdir(parents=True, exist_ok=True)
+        git(application.path, "worktree", "add", "--quiet", "--force", "--detach", str(base), at)
     try:
         return tested(home, application, {"tests": "on_commit"}, base)
     finally:
-        git(application.path, "worktree", "remove", "--force", str(base))
+        with checkout:
+            git(application.path, "worktree", "remove", "--force", str(base))
+
+
+def with_only(home, application, at, commit, paths, copy, testing, checkout):
+    """The application's on_commit tests run on a copy of this commit of the main branch with only these files of a
+    change put in, or None when the copy could not be made so. The copy is removed after, whatever was done to it."""
+    try:
+        with checkout:
+            cleared(application.path, copy)
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            git(application.path, "worktree", "add", "--quiet", "--force", "--detach", str(copy), at)
+        git(copy, "--literal-pathspecs", "checkout", "--quiet", commit, "--", *paths)
+        with testing:
+            return tested(home, application, {"tests": "on_commit"}, copy)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    finally:
+        with checkout:
+            cleared(application.path, copy)
+
+
+def new_tests(before, without):
+    """What a change's new tests show, from the tests on the main branch and on it with only the new tests put in. `before` is a function: it is asked only when it matters."""
+    if without is None:
+        return UNTOLD + "they could not be put on a copy of the main branch and run"
+    if without["whole"] and not without["failed"]:
+        return VACUOUS
+    main = before()
+    if len(main["each"]) == len(without["each"]) and any(was == "passed" and now == "failed" for was, now in zip(main["each"], without["each"])):
+        return SHOWN
+    return UNTOLD + ("the main branch's own tests don't all pass" if not main["whole"] or main["failed"] else "the tests didn't all finish without the change")
 
 
 def broken(before, after):
@@ -971,6 +1004,9 @@ def still(before, after):
 
 
 UNSURE = "a command that doesn't pass on the main branch doesn't pass with it either, so whether it breaks anything within that command can't be told"
+VACUOUS = "with only its new test files added, the main branch's tests still pass, so these may not show the change"
+SHOWN = "with only its new test files added, the main branch's tests fail"
+UNTOLD = "whether its new tests show the change can't be told: "
 ALONE = 5   # how many files of one proof are each tried as the only one
 TRIES = 2   # how often a coding engine is asked for one task: once, and once more when Nyx could not take its change, with the reason
 
@@ -1011,13 +1047,12 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
     tests = None if barred else allowed(host, app)   # asked before any task starts: tests that are to run sealed where nothing can be sealed stop the job here, not after an engine's work
     if proof and not tests:   # a proof is a test Nyx itself saw fail
         raise connectors.NotReady(f"a proof needs the application's tests run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml")
-    before = None   # the main branch's own tests, run once when something is to be measured against them
     if proof and new:   # against tests that don't pass, a failing one proves nothing: looked at first, in a copy of its own, before any task is started
-        before = on_main(home, application)
+        before = on_main(home, application, application.ref, contextlib.nullcontext())
         if not before["whole"] or before["failed"]:
             raise connectors.NotReady(f"the main branch's own tests don't all pass, so nothing can be proved against them: {before['totals']}")
     width = min(max((host or {}).get("engines", {}).get(chosen, {}).get("at_once", 1), 1), nyx.TASKS_AT_ONCE)   # how many tasks the engine is given at the same time: more than one only where the owner says so
-    checkout, testing, known = threading.Lock(), threading.Lock(), {"before": before}
+    checkout, testing, known = threading.Lock(), threading.Lock(), {}   # known: the main branch's own tests, run once for each of its commits that something is measured against
 
     def keep(do):
         """Record-keeping from within a task, which may be one beside others."""
@@ -1028,14 +1063,35 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         with testing:   # tests run one at a time, whatever else goes on beside them: they may start the application, and two of it would share its ports
             return tested(home, application, {"tests": "on_commit"}, folder)
 
-    def main_branch():
+    def main_branch(at):
         with testing:
-            known["before"] = known["before"] or on_main(home, application)
-        return known["before"]
+            known[at] = known.get(at) or on_main(home, application, at, checkout)
+        return known[at]
+
+    def said_of_tests(folder, changed, after):
+        """Whether the tests a change adds fail without it, in words; "" where it adds none, or nothing else. Measured and said, never acted on: a measurement that fails takes nothing from the change."""
+        added = added_paths(folder, application.ref)
+        fresh = [path for path in added if guard.matches(path, guard.TESTS)]
+        if not fresh or len(fresh) == len(changed):
+            return ""
+        if not tests:
+            return UNTOLD + "the tests were not run on this change"
+        if not after["whole"] or after["failed"]:
+            return UNTOLD + ("a test fails with the change" if after["failed"] else "not every test ran to its end with the change")
+        named = [one for one in guard.TESTS if not one.endswith("/**")]   # a test by its own name, not by the folder it is in: data and helpers lie there too
+        left_out = "it changes tests that were there too" if any(path not in added and guard.matches(path, guard.TESTS) for path in changed) \
+            else "" if any(guard.matches(pathlib.PurePosixPath(path).name, named) for path in fresh) else "no file it adds is named as a test"
+        if left_out:   # the added files alone are then not its new tests: neither a pass nor a failure with them shows anything
+            return UNTOLD + left_out
+        try:
+            at = git(folder, "merge-base", application.ref, "HEAD")   # where the change began: the main branch may have moved since
+            without = with_only(home, application, at, git(folder, "rev-parse", "HEAD"), fresh, folder.with_name(folder.name + "-without"), testing, checkout)
+            return new_tests(lambda: main_branch(at), without)
+        except Exception as error:
+            return f"{UNTOLD}measuring it failed ({type(error).__name__})"
 
     def task(one):
         """One task: the engine's work in a copy of the main branch on a branch of its own, measured. Returns what came of it; nothing is proposed here."""
-        before = known["before"]
         short = hashlib.sha256(one["id"].encode()).hexdigest()[:10]
         branch, folder = f"nyx/{job_name}-{short}", home.data / "work" / app / f"{job_name}-{short}"
         with checkout:
@@ -1071,7 +1127,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                         if proof and len(changed) > 1 and changed == added_paths(folder, application.ref) and after["whole"] and after["failed"]:
                             alone = passing_alone(home, application, folder, changed)   # measured and said, never acted on: such a file may prove nothing, or may be what another needs
                         if not proof and (after["failed"] or not after["whole"]):   # a change is not proposed when it breaks what the main branch passes
-                            before = main_branch()
+                            before = main_branch(git(folder, "merge-base", application.ref, "HEAD"))
                             if broken(before, after) and broken(before, measure(folder)):   # twice, so one unlucky run throws no work away
                                 broke = f"with it: {after['totals']} On the main branch: {before['totals']}"
                             elif still(before, after):   # unknown is unknown: it is handed back once, and then proposed with that said
@@ -1095,6 +1151,9 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             elif broke:
                 record(home, app=app, job=job_name, stage="decide", result="breaks tests", reason=broke[:400])
                 changed = []
+            word = said_of_tests(folder, changed, after) if changed and not proof else ""
+            if word:
+                checked = f"{checked.rstrip('.')}. Nyx: {word}."
         except BaseException:   # nothing was proposed, so nothing of the attempt stays but what the engine said
             said_kept(home, app, folder)
             with checkout:
