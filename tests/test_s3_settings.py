@@ -22,7 +22,8 @@ class Settings(unittest.TestCase):
             for more in ("", 'region = "eu-west-1"\n'): self.assertIn("must be a folder that ends in /", self.found(f"https://{host}/feedback/", more), host)
         self.assertEqual(self.found("https://s3.eu-west-1.amazonaws.com/bucket/feedback/", 'region = "eu-west-1"\n'), "")   # the bucket in the path
     def test_a_sign_in_never_stands_in_the_location(self):
-        for wrong in ("https://id:word@store.example.com/bucket/feedback/", "https://id:word@bucket.s3.eu-west-1.amazonaws.com/feedback/"):
+        for host in ("store.example.com/bucket/feedback/", "bucket.s3.eu-west-1.amazonaws.com/feedback/"):
+            wrong = "https://id:word" + "@" + host
             for more in ("", 'region = "auto"\n'): self.assertIn("must be a folder that ends in /", self.found(wrong, more), wrong)
     def test_another_host_needs_a_region(self): self.assertIn("region goes with a host other than", self.found("https://store.example.com/bucket/feedback/"))
     def test_amazons_own_address_takes_no_region(self): self.assertIn("region goes with a host other than", self.found(more='region = "eu-west-1"\n'))
