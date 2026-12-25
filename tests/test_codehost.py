@@ -320,6 +320,13 @@ class CodeHost(Fixture):
     def test_one_merged_into_another_branch_is_not_done(self):
         item, pull = self.waiting(); pull.update(state="closed", merged_at="2030-01-01T00:00:00Z", base="develop")
         found, _ = self.look(item); self.assertEqual(found["status"], "held"); self.assertIn("/pull/2", found["ref"])   # proposed for the main branch, where it is not
+    def test_one_a_person_turned_to_another_branch_is_followed_there(self):
+        item, pull = self.waiting(); self.look(item); pull["base"] = "develop"
+        self.assertEqual(self.look(item)[0]["status"], "held"); pull.update(state="closed", merged_at="2030-01-01T00:00:00Z"); self.assertEqual(self.look(item)[0]["status"], "done")
+    def test_a_closed_one_turned_to_another_branch_leaves_no_mark(self):
+        item, pull = self.waiting(); pull["state"] = "closed"; self.look(item); pull["base"] = "develop"; found, _ = self.look(item); self.assertIn("/pull/2", found["ref"]); st = self.home.state()
+        try: self.assertEqual(len(run.ahead(st, {"app": "example", "made": item["made"] + 1, "id": "z"})), 1)
+        finally: st.db.close()
     def test_one_reopened_beside_a_newer_closed_one_stays_open(self):
         item, pull = self.waiting(); self.host.pulls.insert(0, {**pull, "number": 2, "html_url": pull["html_url"][:-1] + "2", "state": "closed"})
         for _ in range(2): found, _ = self.look(item); self.assertEqual((found["status"], found["ref"]), ("held", pull["html_url"]))

@@ -269,8 +269,8 @@ def carry(home, st, application, item):
         if there is None:
             return UNKNOWN, item["reason"]
         st.not_started(id)
-        if there is not state.ABSENT:
-            status, reason = (HELD, f"open for the authority at {there['ref']}: review and merge are theirs") if kind == "pull-request" else (DONE, f"opened for the authority at {there['ref']}")
+        if there is not state.ABSENT and kind != "pull-request":   # how a pull request stands is looked at below
+            status, reason = DONE, f"opened for the authority at {there['ref']}"
             st.set_item(id, status, reason, there["ref"])
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result="opened", ref=there["ref"], reason="found at the code host")
             return status, reason
@@ -281,7 +281,7 @@ def carry(home, st, application, item):
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=DONE, reason="its change is in the main branch")
             drop_branch(application, branch)
             return DONE, "its change is in the main branch"
-        if item["ref"]:   # open at the code host: what became of it there is the authority's doing, and Nyx only reads it
+        if item["ref"] and there is None:   # open at the code host: what became of it there is the authority's doing, and Nyx only reads it
             stands = codehost.standing(home, application, item)
             if stands in ("merged", "closed"):
                 status, reason = (DONE, "merged at the code host") if stands == "merged" else (REJECTED, "closed at the code host without a merge")
@@ -293,6 +293,8 @@ def carry(home, st, application, item):
         ours = kind in config["jobs"].get(job, {}).get("makes", ()) and isinstance(branch, str) and guard.BRANCH.fullmatch(branch)   # any other the guard refuses, whatever is there under its name
         if there is None and ours and "code_host" in config and not codehost.not_ready(home, application, home.host()):   # a person may have opened its branch themselves, and merged it with more in it
             there = codehost.find(home, application, item)
+        if there is state.ABSENT:   # the one that was closed is no longer there
+            st.say(f"closed/{id}", "")
         if isinstance(there, dict):
             at, stands = there["ref"], there["stands"]
             status, result, reason = {"merged": (DONE, DONE, f"merged at the code host: {at}"), "open": (HELD, "opened", f"open for the authority at {at}: review and merge are theirs"),
