@@ -2,7 +2,7 @@
 """A failure says its cause: a coding engine's own last line, and the last words of a connector's program."""
 import pathlib, subprocess, sys, tempfile, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connect, connectors, engines, keys, run, seal, service
+import connect, connectors, engines, keys, ledger, run, seal, service
 import test_path
 from test_path import APP
 
@@ -21,13 +21,39 @@ class Engine(unittest.TestCase):
             with self.assertRaises(engines.Failed) as failed:
                 engines.coding({"command": ["sh", "-c", script]})("example", "builder", "do it", [], folder)
         return str(failed.exception)
-    def test_its_own_last_line_comes_first_and_what_it_said_aside_is_called_so(self):
-        self.assertEqual(self.fails("echo a rule is odd >&2; echo working; echo the limit is reached; exit 1"), "the coding engine ended with 1: the limit is reached; aside: a rule is odd")
+    def test_its_last_line_is_said_and_where_there_are_two_both_are(self):
+        self.assertEqual(self.fails("echo a rule is odd >&2; echo working; echo the limit is reached; exit 1"), "the coding engine ended with 1: the limit is reached; and on its error output: a rule is odd")
         self.assertEqual(self.fails("echo the limit is reached; exit 1"), "the coding engine ended with 1: the limit is reached")
-        self.assertEqual(self.fails("echo not signed in >&2; exit 3"), "the coding engine ended with 3; aside: not signed in")
+        self.assertEqual(self.fails("echo not signed in >&2; exit 3"), "the coding engine ended with 3: not signed in")
         self.assertEqual(self.fails("exit 2"), "the coding engine ended with 2")
-    def test_each_of_the_two_is_cut(self):
-        self.assertEqual(self.fails(f"echo {'a' * 300}; echo {'b' * 300} >&2; exit 1"), f"the coding engine ended with 1: {'a' * 200}; aside: {'b' * 200}")
+    def test_both_fit_one_line_of_the_ledger(self):
+        for one, other in ((300, 300), (300, 20), (20, 300)):
+            said = self.fails(f"echo {'a' * one}; echo {'b' * other} >&2; exit 1")
+            self.assertLessEqual(len(said), ledger.LONGEST); self.assertGreaterEqual(min(said.count("a" * 20), said.count("b" * 20)), 1)
+    def test_the_last_line_is_the_last_however_much_was_said(self):
+        with unittest.mock.patch.object(engines, "LONGEST_SAID", 10):
+            self.assertEqual(self.fails("echo a long beginning; echo the limit is reached; exit 1"), "the coding engine ended with 1: the limit is reached")
+
+
+class Words(unittest.TestCase):
+    def test_no_form_of_a_key_is_told(self):
+        secret = "me:p/ss w\u00f6rd+1"
+        import base64, urllib.parse
+        for form in (secret, secret[3:], repr(secret), urllib.parse.quote(secret), urllib.parse.quote_plus(secret[3:]), "Basic " + base64.b64encode(secret.encode()).decode()):
+            said = connectors.last_words(f"refused {form} here".encode(), secret)
+            self.assertIn("…", said, form); self.assertNotIn("ss", said); self.assertTrue(said.startswith("refused "))
+            self.assertNotIn(base64.b64encode(secret.encode()).decode()[:8], said)
+    def test_a_short_password_withholds_the_whole_line(self):
+        self.assertEqual(connectors.last_words(b"login failed for abc12", "me:abc12"), "its last words may hold its key, and are not told")
+        self.assertEqual(connectors.last_words(b"login failed", "me:abc12"), "login failed")
+    def test_an_address_is_taken_out_and_a_reason_the_ledger_refuses_leaves_the_result(self):
+        address = "me" + "@" + "customer.example"
+        self.assertEqual(connectors.last_words(f"LOGIN failed for {address}".encode()), "LOGIN failed for …")
+        with tempfile.TemporaryDirectory() as top:
+            home = run.Home(pathlib.Path(top) / "config", pathlib.Path(top) / "data"); home.data.mkdir()
+            run.record(home, app="example", stage="read", result="skipped", reason=f"no {address}")
+            line = service.log(home, limit=None)[-1]
+        self.assertEqual(line["result"], "skipped"); self.assertIn("its reason is not told", line["reason"]); self.assertNotIn(address, line["reason"])
 
 
 class Connector(Fixture):

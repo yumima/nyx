@@ -19,6 +19,7 @@ as a stranger's text. `act` leaves the action's id where `find` can see it, so a
 happens once. Any answer that doesn't fit counts as unknown.
 """
 import dataclasses
+import base64
 import hashlib
 import json
 import pathlib
@@ -93,13 +94,20 @@ def place(base, table):
 
 
 def last_words(said, secret=""):
-    """The last line a program wrote to its error output: printable, 200 characters at most, and without the key it was given."""
-    lines = ["".join(letter for letter in line if letter.isprintable()).strip() for line in said.decode("utf-8", "replace").splitlines()]
-    line = next((line for line in reversed(lines) if line), "")
-    # The key whole, its password where it is <account>:<password>, and each line of one with many lines.
-    parts = {secret, *(part for part in (secret.partition(":")[2], *secret.splitlines()) if len(part) >= 6)} - {""}
-    for part in sorted(parts, key=len, reverse=True):
-        line = line.replace(part, "…")
+    """The last line a program wrote to its error output: printable, 200 characters at most, and without the key it was
+    given, as it is or as a program may have written it. Nor does it hold anything the ledger would refuse."""
+    plain = lambda text: "".join(letter for letter in text if letter.isprintable()).strip()
+    line = next((line for line in map(plain, reversed(said.decode("utf-8", "replace").splitlines())) if line), "")
+    parts = {secret, secret.partition(":")[2], *secret.splitlines()}   # whole, its password where it is <account>:<password>, and each line of one with many
+    forms = {plain(form) for part in parts if part for form in (
+        part, repr(part)[1:-1], json.dumps(part)[1:-1], urllib.parse.quote(part), urllib.parse.quote(part, safe=""), urllib.parse.quote_plus(part),
+        base64.b64encode(part.encode()).decode().rstrip("="), base64.urlsafe_b64encode(part.encode()).decode().rstrip("="))} - {""}
+    if any(form in line for form in forms if len(form) < 6):   # too short to take out: what is left would say where it stood
+        return "its last words may hold its key, and are not told"
+    for form in sorted(forms, key=len, reverse=True):
+        line = line.replace(form, "…")
+    for pattern in nyx.SECRETS.values():
+        line = pattern.sub("…", line)
     return line[:200]
 
 
