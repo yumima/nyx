@@ -370,6 +370,8 @@ class Mcp(unittest.TestCase):
     """A stand-in for a server that speaks the Model Context Protocol over HTTP, answering plainly or as a stream of events."""
     def setUp(self):
         self.asked, self.stream, self.result = [], False, {"content": [{"type": "text", "text": "one line"}]}
+        self.tools = [{"name": "create", "inputSchema": {"type": "object", "properties": {"title": {}, "body": {}, "project": {}}, "required": ["title"]}}]
+        self.status, self.listing = 200, 200   # of the answers to tools/call and to tools/list
         test = self
         class Handler(http.server.BaseHTTPRequestHandler):
             def log_message(self, *args): pass
@@ -379,10 +381,10 @@ class Mcp(unittest.TestCase):
                 test.asked.append((message.get("method"), message, self.headers))
                 if "id" not in message:
                     self.send_response(202); self.send_header("Content-Length", "0"); self.end_headers(); return
-                result = {"protocolVersion": "2025-03-26", "capabilities": {"tools": {}}, "serverInfo": {"name": "stand-in", "version": "1"}} if message["method"] == "initialize" else test.result
+                result = {"protocolVersion": "2025-03-26", "capabilities": {"tools": {}}, "serverInfo": {"name": "stand-in", "version": "1"}} if message["method"] == "initialize" else {"tools": test.tools} if message["method"] == "tools/list" else test.result
                 answer = json.dumps({"jsonrpc": "2.0", "id": message["id"], **({"error": result["error"]} if "error" in result else {"result": result})})
                 data = (f"event: message\ndata: {json.dumps({'jsonrpc': '2.0', 'method': 'notifications/progress'})}\n\nevent: message\ndata: {answer}\n\n" if test.stream else answer).encode()
-                self.send_response(200); self.send_header("Content-Type", "text/event-stream" if test.stream else "application/json"); self.send_header("Content-Length", str(len(data)))
+                self.send_response({"tools/call": test.status, "tools/list": test.listing}.get(message["method"], 200)); self.send_header("Content-Type", "text/event-stream" if test.stream else "application/json"); self.send_header("Content-Length", str(len(data)))
                 if message["method"] == "initialize": self.send_header("Mcp-Session-Id", "session-1")
                 self.end_headers(); self.wfile.write(data)
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -393,6 +395,14 @@ class Mcp(unittest.TestCase):
         out = subprocess.run([sys.executable, str(connectors.NETWORK / "mcp.py")], input=json.dumps({"do": "read", "location": self.where, "tool": "list_errors", **more}), capture_output=True, text=True, env={"PATH": "/usr/bin", "NYX_SECRET": "the-key"})
         self.assertEqual(out.returncode != 0, fails, out.stderr)
         return out.stderr if fails else json.loads(out.stdout)["items"]
+    def ask(self, do, **more):
+        out = subprocess.run([sys.executable, str(connectors.NETWORK / "mcp.py")], input=json.dumps({"do": do, "location": self.where, "tool": "create", "id": "a", **more}), capture_output=True, text=True, env={"PATH": "/usr/bin", "NYX_SECRET": "the-key"})
+        return out.returncode, out.stdout, out.stderr
+    def answer(self, do, **more):
+        code, out, err = self.ask(do, **more)
+        self.assertEqual(code, 0, err)
+        return json.loads(out)
+    def methods(self): return [method for method, _, _ in self.asked]
 
     def test_one_tool_is_called_and_each_text_it_answers_with_is_an_item(self):
         (one,) = self.read(arguments={"project": "example", "limit": 5})
@@ -407,13 +417,63 @@ class Mcp(unittest.TestCase):
         self.result = {"content": [{"type": "text", "text": json.dumps([{"id": 7, "message": "it crashed twice"}])}]}
         self.assertNotEqual(self.read()[0]["id"], first["id"])   # an entry whose words changed is new
         self.stream = True; self.assertEqual(self.read()[0]["text"], json.dumps({"id": 7, "message": "it crashed twice"}, sort_keys=True))   # the same, answered as a stream of events
-    def test_an_error_is_no_answer_and_a_source_is_only_read(self):
+    def test_an_error_is_no_answer(self):
         self.result = {"content": [{"type": "text", "text": "no such project"}], "isError": True}
         self.assertIn("answered with an error", self.read(fails=True))
         self.result = {"error": {"code": -32602, "message": "Unknown tool"}}; self.read(fails=True)
-        asked = len(self.asked)
-        out = subprocess.run([sys.executable, str(connectors.NETWORK / "mcp.py")], input=json.dumps({"do": "act", "location": self.where, "tool": "delete_everything", "id": "a", "content": {}}), capture_output=True, text=True, env={"PATH": "/usr/bin"})
-        self.assertIn("doesn't act", out.stderr); self.assertEqual(len(self.asked), asked)   # nothing was asked of the server for it
+    def test_check_says_what_the_tool_takes_and_calls_none(self):
+        self.assertEqual(self.answer("check"), {"there": True, "takes": ["title", "body", "project"], "needs": ["title"], "others": False})
+        self.tools = []; self.assertEqual(self.answer("check"), {"there": False})
+        self.assertIn("tools/list", self.methods()); self.assertNotIn("tools/call", self.methods())
+    def test_an_effect_is_one_call_with_its_content_and_what_the_settings_fix(self):
+        for self.stream in (False, True):
+            self.asked.clear()
+            done = self.answer("act", content={"title": "t"}, arguments={"project": "p"})
+            self.assertIs(done["done"], True); self.assertTrue(done["ref"].endswith("#create")); self.assertNotIn("undo", done)
+            self.assertEqual(self.methods(), ["initialize", "notifications/initialized", "tools/list", "tools/call", "DELETE"])
+            self.assertEqual(self.asked[3][1]["params"], {"name": "create", "arguments": {"title": "t", "project": "p"}})
+    def test_a_content_cant_give_an_argument_the_settings_fix(self):
+        refused = self.answer("act", content={"title": "t", "project": "mine"}, arguments={"project": "p"})
+        self.assertIs(refused["done"], False); self.assertIn("the settings fix", refused["why"]); self.assertEqual(self.asked, [])
+    def test_an_effect_without_an_argument_the_tool_needs_is_not_sent(self):
+        refused = self.answer("act", content={"body": "b"})
+        self.assertIs(refused["done"], False); self.assertIn("title", refused["why"]); self.assertNotIn("later", refused); self.assertNotIn("tools/call", self.methods())
+    def test_an_effect_with_an_argument_the_tool_doesnt_know_is_not_sent(self):
+        refused = self.answer("act", content={"title": "t", "colour": "red"})
+        self.assertIs(refused["done"], False); self.assertIn("colour", refused["why"]); self.assertNotIn("later", refused); self.assertNotIn("tools/call", self.methods())
+    def test_without_the_tool_an_effect_may_be_taken_later(self):
+        self.tools = []
+        refused = self.answer("act", content={"title": "t"})
+        self.assertEqual((refused["done"], refused["later"]), (False, True)); self.assertNotIn("tools/call", self.methods())
+    def test_a_tool_whose_arguments_cant_be_read_is_not_called(self):
+        self.tools = [{"name": "create", "inputSchema": "a title"}]
+        refused = self.answer("act", content={"title": "t"})
+        self.assertIs(refused["done"], False); self.assertIn("doesn't say which arguments", refused["why"]); self.assertNotIn("tools/call", self.methods())
+    def test_a_tool_that_says_it_takes_others_is_given_them_and_one_that_cant_be_judged_is_not_called(self):
+        schema = self.tools[0]["inputSchema"]
+        for more in (True, {"type": "string"}): schema["additionalProperties"] = more; self.assertIs(self.answer("act", content={"title": "t", "colour": "red"})["done"], True)
+        self.assertIs(self.answer("check")["others"], True); self.asked.clear()
+        self.tools[0]["inputSchema"] = {"$ref": "#/$defs/Input"}
+        self.assertIn("doesn't say which arguments", self.answer("act", content={"title": "t"})["why"]); self.assertNotIn("tools/call", self.methods())
+    def test_a_session_the_server_let_go_before_the_call_may_be_tried_later(self):
+        self.listing = 404
+        refused = self.answer("act", content={"title": "t"}); self.assertEqual((refused["done"], refused["later"]), (False, True)); self.assertNotIn("tools/call", self.methods())
+    def test_every_failure_of_the_call_is_unknown_and_it_is_not_sent_again(self):
+        fine = self.result
+        for self.result, self.status in (({**fine, "isError": True}, 200), ({"error": {"code": -32603, "message": "internal"}}, 200), ({"error": {"code": -32602, "message": "the output did not fit"}}, 200), ({"error": {"code": -32602, "message": "x"}}, 400), (fine, 500), (fine, 401)):
+            with self.subTest(result=self.result, status=self.status):
+                self.asked.clear()
+                code, out, _ = self.ask("act", content={"title": "t"})
+                self.assertNotEqual(code, 0); self.assertEqual(out, ""); self.assertEqual(self.methods().count("tools/call"), 1)
+    def test_a_server_that_cant_be_reached_was_sent_nothing(self):
+        self.server.shutdown(); self.server.server_close()
+        refused = self.answer("act", content={"title": "t"})
+        self.assertEqual((refused["done"], refused["later"]), (False, True))
+    def test_an_effect_cant_be_looked_up_or_undone(self):
+        for do in ("find", "undo"):
+            code, out, err = self.ask(do, content={"title": "t"})
+            self.assertNotEqual(code, 0); self.assertEqual(out, ""); self.assertIn(f"doesn't {do}", err)
+        self.assertEqual(self.asked, [])
 
 
 class Figures(unittest.TestCase):
