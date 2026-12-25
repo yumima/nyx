@@ -302,6 +302,7 @@ def loop_file():
 
 def starts(path, script):
     """Does this unit or agent keep the loop of `script` running? None when one is there and it can't be told."""
+    import xml.parsers.expat
     if not path.exists():
         return False
     try:
@@ -313,7 +314,7 @@ def starts(path, script):
         named = pathlib.Path(words[-2])
         if words[-1] == "run" and named.is_absolute():
             return True if named.resolve() == pathlib.Path(script).resolve() else False if named.name == "nyx.py" else None
-    except (OSError, ValueError, LookupError, TypeError):   # written by hand in a way that is not known here
+    except (OSError, ValueError, LookupError, TypeError, xml.parsers.expat.ExpatError):   # written by hand in a way that is not known here
         pass
     return None
 
@@ -352,7 +353,7 @@ def is_the_services(home):
     return (home.config.resolve(), home.data.resolve()) == (pathlib.Path("~/.config/nyx").expanduser().resolve(), pathlib.Path("~/.local/state/nyx").expanduser().resolve())
 
 
-def restarted(home, script):
+def restarted(home, script, windows=True):
     """After an update: let the loop run the new code. Returns (lines to say, ok). A restart that is still to be made is
     noted, and the next update makes it."""
     lines, ok, owed, mine = [], True, home.data / "restart", starts(loop_file(), script)
@@ -375,7 +376,7 @@ def restarted(home, script):
             except state.Busy:
                 why = "the record is in use"
             if why:
-                return lines + [f"{why}, so the service still runs the earlier version; when it is done: nyx update again, or {' '.join(words)}"] + window(home), True
+                return lines + [f"{why}, so the service still runs the earlier version; when it is done: nyx update again, or {' '.join(words)}"] + (window(home) if windows else []), True
             if code == 0:
                 time.sleep(SETTLE)
             ok = code == 0 and loop_state() == "on"
@@ -385,7 +386,7 @@ def restarted(home, script):
                 owed.unlink(missing_ok=True)
         else:
             owed.unlink(missing_ok=True)   # it does not run: started again, it is the new version
-    return lines + window(home), ok
+    return lines + (window(home) if windows else []), ok
 
 
 def window(home):
@@ -404,7 +405,10 @@ def update(repo, home, say=print):
     changed = [line[3:] for line in git("status", "--porcelain")[1].splitlines()]
     if changed:
         return f"this copy has changes of its own ({', '.join(changed[:3])}{f' and {len(changed) - 3} more' if len(changed) > 3 else ''}); nothing was updated", False
-    code, _, wrong = git("fetch", "--quiet", "--no-tags", "origin", "refs/tags/v*:refs/tags/v*") if "origin" in git("remote")[1].split() else (0, "", "")   # versions alone: another tag that moved is no reason to stay behind
+    remotes = git("remote")[1].split()
+    if not remotes:
+        return "this copy was cloned from nowhere (git remote names nothing), so a newer version can't be asked for; nothing was updated", False
+    code, _, wrong = git("fetch", "--quiet", "--no-tags", "origin" if "origin" in remotes else remotes[0], "refs/tags/v*:refs/tags/v*")   # versions alone: another tag that moved is no reason to stay behind
     if code != 0:
         return f"the newest version can't be asked for: {wrong}; nothing was updated", False
     def newest_of(*which):
@@ -415,7 +419,7 @@ def update(repo, home, say=print):
         return "no tagged version exists; nothing was updated", False
     if runs == newest:   # the newest version is what runs, or a part of it
         same = git("rev-parse", "HEAD")[1] == git("rev-parse", f"{newest}^{{commit}}")[1]
-        lines, ok = restarted(home, pathlib.Path(repo).resolve() / "nyx.py") if (home.data / "restart").exists() else ([], True)   # one an earlier update could not make
+        lines, ok = restarted(home, pathlib.Path(repo).resolve() / "nyx.py", windows=False) if (home.data / "restart").exists() else ([], True)   # one an earlier update could not make
         return "\n".join([f"already at {newest}" if same else f"this copy is newer than {newest}, the newest version; nothing was updated", *lines]), ok
     say(f"{newest} is newer than {runs or 'this copy, which holds no version'}: running its own tests, a few minutes")
     with tempfile.TemporaryDirectory() as folder:
