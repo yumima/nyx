@@ -956,6 +956,7 @@ def results(home, application, commands, folder, lines, counts, each, room=None)
         lines.append(f"\n$ {command}\nresult: {result}, {round(time.time() - started)}s\noutput (the end of it):\n{output[-TAIL:].strip()}")
 
 
+REASON = 400   # characters of a coding engine's own words that are kept when nothing came of its work
 SUMMARY = 2000   # characters of a coding engine's own words that go into a proposal
 
 
@@ -964,10 +965,10 @@ def plain(text):
     return re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", text)
 
 
-def ended_with(said):
+def ended_with(said, most=SUMMARY):
     """The end of what a coding engine said, where its answer is: what it printed on the way there comes first."""
     said = plain(said).strip()
-    return said if len(said) <= SUMMARY else "(its end) " + said[-SUMMARY:]
+    return said if len(said) <= most else "(its end) " + said[-most:]
 
 
 def said_kept(home, app, folder):
@@ -1180,6 +1181,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 seen = [{"id": "tests", "text": after["text"][-TAIL // 2:]}] if after and not lacking.startswith("it changed") else []   # what the tests said is data like the rest: it may hold a stranger's words
                 again = (f"\n\nYou did this task once already, and your change is still in this folder. It was not taken: {why}.\n"
                          + ("The end of what the tests said with it is among what you are given, under the id `tests`.\n" if seen else "") + "Put it right in this folder, by the same rules.")
+            cause = "" if changed and not lacking and not broke else "its change was not taken: " + (lacking or "it breaks tests that pass without it") if changed else "it changed no file"
             if lacking:
                 record(home, app=app, job=job_name, stage="decide", result="no proof", reason=lacking)
                 changed = []
@@ -1199,7 +1201,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         said_kept(home, app, folder)
         with checkout:
             git(application.path, "worktree", "remove", "--force", str(folder))
-        return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone,
+        return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone, "cause": cause,
                 "first": f"Changed beyond the files its task names: {listed(beyond)}.\n\n" if beyond else "The files its task names can't be read as a list of paths, so what it changed was not compared with them.\n\n" if "files" in plan and files is None else ""}
 
     def beside(one):
@@ -1230,7 +1232,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             branch, changed, said, checked, shown, alone = (outcome[name] for name in ("branch", "changed", "said", "checked", "shown", "alone"))
             if not changed:
                 git(application.path, "branch", "--quiet", "-D", branch)
-                record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""))
+                record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""), reason=outcome["cause"])
+                st.made_nothing(app, job_name, one["id"], outcome["cause"], ended_with(str(said or ""), REASON))
                 made.append("made nothing")
             else:
                 content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": outcome["first"] + (ended_with(str(said)) or "The engine said nothing about its change."), "tests": checked,
