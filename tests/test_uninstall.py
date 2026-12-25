@@ -30,7 +30,7 @@ class Uninstall(Fixture):
         self.user, tools = self.root / "user", self.root / "tools"
         self.on, self.stuck, self.told = self.root / "on", self.root / "stuck", self.root / "told"
         self.program = self.user / ".local/share/nyx"; self.program.mkdir(parents=True); tools.mkdir(); self.told.write_text("")
-        for name in ("systemctl", "launchctl"): (tools / name).write_text(FAKE); (tools / name).chmod(0o755)
+        for name in ("systemctl", "launchctl", "xdg-user-dir", "gio", "gsettings", "defaults", "killall"): (tools / name).write_text(FAKE); (tools / name).chmod(0o755)
         for path in (*pathlib.Path(nyx.__file__).parent.glob("*.py"), pathlib.Path(nyx.__file__).with_name(".gitignore")): shutil.copy(path, self.program)
         self.at(self.program, "init", "-q", "-b", "main"); self.at(self.program, "remote", "add", "origin", "https://github.com/yumima/nyx"); self.at(self.program, "add", "-A"); self.at(self.program, "commit", "-qm", "v")
         self.at(self.program, "update-ref", "refs/remotes/origin/main", "HEAD")

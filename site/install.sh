@@ -94,6 +94,10 @@ git -C "$dir" config nyx.installer yes   # so that `nyx uninstall` knows the fol
 if [ -n "$before" ] && [ "$before" != "$(git -C "$dir" rev-parse HEAD)" ]; then   # a loop that runs has the earlier version in it until it is started again
     "$py" "$dir/nyx.py" update --moved || true
 fi
+# Its icon, at the first install alone: one that was taken off the desktop or the dock stays off.
+if [ -z "$before" ] && { [ "$system" = Darwin ] || [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; }; then
+    if "$py" "$dir/nyx.py" desktop --install; then say "Open Nyx from its icon."; fi
+fi
 say ""
 say "Next:  nyx demo             a cycle, a yes and the record, on a made-up application"
 say "       nyx init <account>   this computer's settings, then name a model in ~/.config/nyx/host.toml"

@@ -702,8 +702,18 @@ def leaving(home, purge):
         steps.append(("service", found, end_service))
 
     entry = desktop.listed()
+    icons, unread = desktop.dock() if any(path.parent.name.lower() == "applications" for path in entry) else (None, "")   # the dock names what is listed: where that is another Nyx's, so is its icon
+    docked = any(map(desktop.nyx_in, icons or []))
+    if unread:
+        stays.append(f"the dock: {unread}; if Nyx is in it, take it out by hand")
+    def drop_entry():
+        wrong = desktop.undock() if docked else ""   # first: a second run knows the dock's icon by the entry
+        if wrong:
+            raise Left(f"Nyx is still in the dock: {wrong}")
+        for path in entry:
+            emptied(path) if path.is_dir() and not path.is_symlink() else path.unlink(missing_ok=True)
     if entry:
-        steps.append(("window's entry", entry, lambda: [emptied(path) if path.is_dir() else path.unlink(missing_ok=True) for path in entry]))
+        steps.append(("window's entry", [*entry, *(["Nyx's icon in the dock"] if docked else [])], drop_entry))
     if os.path.lexists(command):
         text = command.read_text(errors="replace") if command.is_file() and not command.is_symlink() else ""
         if COMMAND in text and any(line.startswith("exec ") and line.endswith(f" {shlex.quote(str(script))} \"$@\"") for line in text.splitlines()):
