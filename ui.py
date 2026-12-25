@@ -6,6 +6,10 @@ application, each with a page of its own, and five views: the workbench, the pip
 in full, the system, the agents and the changes. It can approve, reject, judge, stop and demote, and change the
 words of an effect that waits, which then waits for a yes to the new ones. It can't resume or restore: those are
 the terminal's. No script runs in it, and everything a job or a stranger wrote is shown as text.
+
+On a computer with no application it shows three steps, one open at a time, each done by what is really there: the
+owner's name and an installed coding agent are set here, with buttons, and a project is added in a terminal. No key
+is ever typed into it.
 """
 import contextlib
 import html
@@ -15,9 +19,11 @@ import re
 import secrets
 import threading
 import time
+import typing
 import urllib.parse
 
 import engines
+import ops
 import run
 import service
 import state
@@ -96,7 +102,10 @@ pre.sent { font: inherit; padding: .9rem 1.1rem; border: 2px solid var(--tint); 
 .bench a.new { margin: .25rem 0 .5rem; text-align: center; font-weight: 600; color: var(--tint); background: color-mix(in srgb, var(--tint) 12%, transparent); } .ask { display: flex; flex-direction: column; gap: .6rem; max-width: 46rem; }
 .ask textarea { font: inherit; min-height: 9rem; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: .7rem; background: var(--card); color: inherit; resize: vertical; } .ask select { font: inherit; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--card); color: inherit; }
 .ask button { align-self: flex-start; background: var(--tint); border-color: var(--tint); color: #fff; font-weight: 600; } .made { padding: .8rem 1rem; margin: .6rem 0; border: 1px solid var(--line); border-radius: .7rem; background: var(--card); } .made p { margin: .3rem 0; }
-.begin { padding: 1.25rem; border-bottom: 1px solid var(--line); } .begin li { margin: .4rem 0; } header a.count { text-decoration: none; } .need p { margin: .1rem 0; font-size: .85rem; } .need code, .begin code { overflow-wrap: anywhere; } .scroll { overflow-x: auto; }
+.begin { padding: 1.25rem; border-bottom: 1px solid var(--line); } .begin > * { max-width: 46rem; } .begin li { margin: .4rem 0; } .begin li > form { margin: .6rem 0 1rem; } .begin .choices { display: flex; flex-wrap: wrap; gap: .5rem; } .begin li.later { display: list-item; color: var(--soft); } .begin .said { margin: .5rem 0; overflow-wrap: anywhere; } .begin .said p { margin: .2rem 0; } .said.failed { border-left: 4px solid #b3261e; }
+.begin input[type=text] { font: inherit; width: 100%; max-width: 30rem; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: .7rem; background: var(--card); color: inherit; } button.go { background: var(--tint); border-color: var(--tint); color: #fff; }
+header a.count { text-decoration: none; } .need p { margin: .1rem 0; font-size: .85rem; } .need code, .begin code { overflow-wrap: anywhere; } .scroll { overflow-x: auto; }
+.closing { max-width: 34rem; margin: 12vh auto 0; padding: 1.5rem; } .closing .choices { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.25rem; }
 @media (max-width: 720px) { header { flex-wrap: wrap; gap: .5rem; } header form { margin-left: 0; } .bench, main { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; } nav { border-right: 0; border-bottom: 1px solid var(--line); }
   article { padding: 1rem; } .scroll svg { max-width: none; } .agents { grid-template-columns: minmax(0, 1fr); } td, td:last-child { white-space: normal; overflow-wrap: anywhere; } a, code, p { overflow-wrap: anywhere; }
   .ask select, .ask textarea, .judge input[type=text], input[type=datetime-local] { width: 100%; min-width: 0; max-width: 100%; } .ask, .judge { max-width: 100%; } .judge { flex-wrap: wrap; } }
@@ -466,16 +475,140 @@ def bench(home, token, chosen="", said="", app=""):
     return f'<div class="bench">{left}<article>{note}{middle}</article><aside><h3>The change</h3>{right}</aside></div>'
 
 
-def begin(home):
-    """What the owner of a computer with no application does first, each step with its plain command."""
+OWNER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,38}")   # an account's name, as the page takes it
+
+
+class Doing(typing.NamedTuple):
+    """How the first steps' long work stands: at which step, what is done while it works, and afterwards how it ended, in lines."""
+    step: str = ""
+    what: str = ""
+    working: bool = False
+    ok: bool = True
+    lines: tuple = ()
+
+
+class Beside:
+    """What the page's buttons started and left to work beside the page: jobs, and the one piece of long work of the first
+    steps, whose standing is kept in memory only. All of it ends with the page's server."""
+    def __init__(self):
+        self.starting = threading.Lock()
+        self.pressed = 0   # how many buttons are being answered right now: a yes is carried out within its answer
+        self.turn, self.now, self.started = threading.Lock(), Doing(), []   # `now` is replaced whole, never changed in place: it is read without the lock
+
+    def go(self, work):
+        """Do this in a thread of its own."""
+        thread = threading.Thread(target=work, daemon=True)
+        with self.starting:   # two buttons may be answered at once
+            thread.start()
+            self.started = [one for one in self.started if one.is_alive()] + [thread]
+
+    @contextlib.contextmanager
+    def answering(self):
+        with self.turn:
+            self.pressed += 1
+        try:
+            yield
+        finally:
+            with self.turn:
+                self.pressed -= 1
+
+    def busy(self):
+        """Is anything that was asked for at the page still being done?"""
+        return self.pressed > 0 or any(one.is_alive() for one in self.started)
+
+    def end(self, wait=12):
+        """The page's server is over: end the engines at work here, which would otherwise go on by themselves, and give the work a moment to clean up."""
+        left, until = [one for one in self.started if one.is_alive()], time.monotonic() + wait
+        if left:
+            engines.over()
+        for one in left:
+            one.join(max(0, until - time.monotonic()))
+
+    def tell(self, step, ok, *lines):
+        """Say something at a step, unless work is under way."""
+        with self.turn:
+            if not self.now.working:
+                self.now = Doing(step, "", False, ok, lines)
+
+    def start(self, step, what, do):
+        """Do one piece of work in a thread of its own, unless one is under way. `do` returns (whether it went well, lines to say)."""
+        def work():
+            try:
+                ok, lines = do()
+            except state.Busy:
+                ok, lines = False, ["held: the record is in use on this computer; try again in a moment"]
+            except service.ledger.Broken as error:
+                ok, lines = False, [f"refused: {error}"]
+            except Exception as error:   # said where the owner looks, not lost with the thread
+                ok, lines = False, [f"it ended on {type(error).__name__}"]
+            with self.turn:
+                self.now = Doing(step, "", False, ok, tuple(lines))
+        with self.turn:
+            if self.now.working:
+                return
+            self.now = Doing(step, what, True)
+            self.go(work)
+
+
+def note(doing, step, done):
+    """What is to be said at one step of the work under way, or of how it ended; "" when nothing is, or when it no longer
+    holds: a failure at a step that has since been done, or a success at one that has been undone, in a terminal perhaps."""
+    if doing.step != step or not (doing.working or doing.lines and doing.ok == done):
+        return ""
+    if doing.working:
+        return f'<p class="said"><span class="dot busy"></span>Working: {e(doing.what)}. <a href="/">The first page</a> keeps itself current.</p>'
+    return f'<div class="said{"" if doing.ok else " failed"}">{"".join(f"<p>{e(line)}</p>" for line in doing.lines)}</div>'
+
+
+def connected(home):
+    """The names of the engines that are connected: they can be started, and each key they name is kept."""
     import connect   # here, not at the top: it reads the modules this one does
     unkept = {line.split()[1] for line in connect.state_of(home) if line.startswith("engine") and "NOT " in line}   # one that names a key it was never given is set up, not connected
-    first = "" if home.host() else '<li>Write this computer\'s settings: <code>nyx init &lt;your account&gt;</code></li>'
-    engine = "✓ An engine is connected. Another one: " if any(one["ready"] and one["name"] not in unkept for one in service.engines_set(home)) else "Connect an engine, which does the work: "
-    return ('<section class="begin"><h2>How to begin</h2><p class="meta">In a terminal on this computer:</p><ol>'
-            f'{first}<li>{engine}<code>nyx connect engine &lt;name&gt;</code></li>'
-            '<li>Add a project: <code>nyx add &lt;folder | owner/name&gt;</code></li>'
-            '<li>Where the project has no <code>.nyx</code>, before it can be added: <code>nyx survey &lt;folder&gt;</code>, then <code>nyx draft &lt;folder&gt;</code>, then merge the branch it made. Without a model on this computer, copy its template instead: <code>nyx add</code> prints the command</li></ol></section>')
+    return [one["name"] for one in service.engines_set(home) if one["ready"] and one["name"] not in unkept]
+
+
+def name_step(home, token, doing):
+    """The owner's name, which writes this computer's settings. Settings that are there and not usable are the owner's to mend: their problem is said, and nothing is asked."""
+    if (home.config / "host.toml").exists():
+        import connect   # here, not at the top: it reads the modules this one does
+        return f'<p class="stopped">{e(connect.state_of(home)[0].removeprefix("settings").strip())}</p>'
+    return (f'<form class="ask" method="post" action="/begin-name"><input type="hidden" name="token" value="{e(token)}"><label>The name of your account at your code host, such as GitHub'
+            '<input type="text" name="owner" maxlength="39" required autocomplete="off" autocapitalize="none" spellcheck="false"></label><button>Keep this name</button></form>')
+
+
+def engine_step(home, token, doing):
+    """The coding agents installed here, each with a button that tries and connects it; one with a key is the terminal's."""
+    import connect   # here, not at the top: it reads the modules this one does
+    here = connect.agents_here()
+    if here:
+        agents = ('<p>An engine does the work. These coding agents are installed here. Connecting one asks it for one small try, with its own sign-in; it can take a few minutes.</p><div class="choices">'
+                  + " ".join(button("begin-engine", token, "Connect " + name, "go", engine=name) for name in here) + "</div>")
+    else:
+        agents = ("<p>An engine does the work. No coding agent Nyx knows is found on this computer.</p>"
+                  + "".join(f"<p>{e(name)}: " + re.sub("`(.+?)`", r"<code>\1</code>", e(connect.HOW[name])) + "</p>" for name in connect.AGENTS))
+    keyed = ", ".join(name for name, setting in connect.KNOWN.items() if "key" in setting)
+    return (f'{agents}<p class="meta">A model that needs a key ({e(keyed)}) is connected in a terminal, and its key is never typed here: '
+            '<code>nyx connect engine &lt;name&gt;</code></p><p><a href="/">Look again</a></p>')
+
+
+def project_step(home, token, doing):
+    """Adding a project, with its plain commands."""
+    return ('<p class="meta">In a terminal on this computer:</p><p>Add a project: <code>nyx add &lt;folder | owner/name&gt;</code></p>'
+            '<p>Where the project has no <code>.nyx</code>, before it can be added: <code>nyx survey &lt;folder&gt;</code>, then <code>nyx draft &lt;folder&gt;</code>, then merge the branch it made. Without a model on this computer, copy its template instead: <code>nyx add</code> prints the command</p>')
+
+
+def begin(home, token, doing):
+    """What the owner of a computer with no application does first: three steps, one open at a time, each done by what is
+    really there. While work is under way no step holds a form."""
+    host = home.host()
+    done = {"name": host["owner"], "engine": ", ".join(connected(home))} if host else {}
+    steps = (("name", "Your name", name_step), ("engine", "An engine", engine_step), ("project", "A project", project_step))
+    first = next(key for key, _, _ in steps if not done.get(key))   # there is always one: a project that is added ends these steps
+    def drawn_step(key, label, body):
+        css = "done" if done.get(key) else "open" if key == first else "later"
+        words = f"✓ {label}: {done[key]}" if css == "done" else label
+        return f'<li class="{css}"><b>{e(words)}</b>{note(doing, key, bool(done.get(key)))}{body(home, token, doing) if css == "open" and not doing.working else ""}</li>'
+    return f'<section class="begin"><h2>How to begin</h2><ol>{"".join(drawn_step(*step) for step in steps)}</ol></section>'
 
 
 def unmet(line):
@@ -549,10 +682,12 @@ def project(about, waits, drafts, made=(), start=None, token=""):
             + (f'<h2>What its agents made</h2>{"".join(listed(group) for group in made)}' if made else ""))
 
 
-def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask="", only=""):
+def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask="", only="", beside=None):
     """The whole page. With `only`, an application's name, every view shows that application alone, and every link and
-    form of the page carries the name on, so it stays chosen until the owner goes back to all of them."""
-    whole = sheet(home, token, chosen, said, box, view, port, out, commit, ask, only)
+    form of the page carries the name on, so it stays chosen until the owner goes back to all of them. `beside` is the
+    work the first steps started."""
+    doing = beside.now if beside else Doing()   # read before anything else: what a step that is said to be over made is there when the page looks
+    whole = sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, doing)
     if not only:
         return whole
     carried = e(urllib.parse.urlencode({"only": only}))
@@ -560,7 +695,7 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out=
     return whole.replace("</form>", f'<input type="hidden" name="only" value="{e(only)}"></form>')
 
 
-def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only):
+def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, doing):
     now, inbox = service.status(home), service.inbox(home)
     app = only or None   # the one application the views are about, or all of them
     view = view if view in ("work", "pipeline", "system", "agents", "changes") else ""
@@ -580,9 +715,13 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only):
     due, stuck = ([one for one in group if not app or one["app"] == app] for group in (waiting, held))   # with one application chosen, what the link leads to
     counts = ((f'<a class="count due" href="/?view=pipeline">{len(due)} for your yes</a>' if due else "")
               + (f'<span class="count">{len(stuck)} held</span>' if stuck else ""))
+    alone = not now["applications"] and not (app or said or ask) and (front or view == "work")   # the first steps are the page
     top = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nyx</title>'
-           + ('<meta http-equiv="refresh" content="10">' if view in ("system", "agents") else '<meta http-equiv="refresh" content="5">' if moving else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them
-           f'{FIGURES}<header><b>Nyx</b>{tabs}{standing}{ledger}{counts}{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>{"" if now["applications"] else begin(home)}')
+           + ('<meta http-equiv="refresh" content="10">' if view in ("system", "agents") and now["applications"] else '<meta http-equiv="refresh" content="5">' if moving or doing.working and alone else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them, but for the first steps where there is no application, whose own page is kept current while work is under way, when they hold no form
+           f'{FIGURES}<header><b>Nyx</b>{tabs}{standing}{ledger}{counts}{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>{"" if now["applications"] else begin(home, token, doing)}')
+    if alone:   # only what still waits for an application no longer listed is under them
+        found = service.projects(home)
+        return top + (f'<div class="wide">{listing(found)}</div>' if found else "") + "</html>"
     if front:
         found = service.projects(home)
         if not app:
@@ -659,12 +798,21 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only):
             f'<article>{f"<div class=said>{e(said)}</div>" if said else ""}{body}</article></main></html>')
 
 
+def closing(token, work):
+    """What the window of `nyx desktop` shows when it was closed while something was at work: it comes back once, to ask."""
+    says = (f"<h2>Work is under way</h2><p>{e(work[:1].upper() + work[1:])}. Closing Nyx ends it, and what it has done so far may be lost.</p>" if work
+            else "<h2>Close Nyx?</h2><p>Nothing is under way.</p>")
+    return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Close Nyx?</title>'
+            f'<meta http-equiv="refresh" content="5"><link rel="stylesheet" href="/style.css"><section class="closing"><b>Nyx</b>{says}'
+            f'<div class="choices">{button("keep", token, "Keep Nyx open")}{button("close", token, "End it and close" if work else "Close Nyx", "halt" if work else "")}</div></section></html>')
+
+
 LONGEST_FORM = 65536   # bytes of one form
+NEWER = 'Nyx was updated since this window was opened, and still runs the earlier version. <a href="/?view=closing">Close it</a>, and open Nyx again.'
 
 
-def handler(home, token, port):
+def handler(home, token, port, beside, window=None):
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
-
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *args): pass
 
@@ -692,8 +840,13 @@ def handler(home, token, port):
             if url.path != "/":
                 return self.send(404, "not found")
             query = urllib.parse.parse_qs(url.query)
+            if window:
+                window.loaded = True
+                if query.get("view") == ["closing"]:
+                    return self.send(200, closing(token, window.work()))
             try:
-                self.send(200, page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40], query.get("only", [""])[0][:200]))
+                whole = page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40], query.get("only", [""])[0][:200], beside)
+                self.send(200, whole.replace("</header>", f'</header><p class="said">{NEWER}</p>', 1) if window and window.changed() else whole)
             except service.Unlisted as error:
                 self.send(404, f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><p>{e(str(error))}</p></html>')
 
@@ -706,15 +859,30 @@ def handler(home, token, port):
                 form = {name: values[0] for name, values in urllib.parse.parse_qs(given.decode("utf-8")).items()}
             except ValueError:
                 form = {}
+            if window and self.local() and self.path == "/window" and self.headers.get("X-Nyx"):   # `nyx desktop` started once more; a page of another site can't send this header
+                return self.send(200, window.again(self.headers["X-Nyx"] == "with its loop", self.headers.get("X-Token", "")[:200]), "text/plain; charset=utf-8")
             if not self.local() or not secrets.compare_digest(form.get("token", ""), token):
                 return self.send(403, "refused")
+            if window and self.path == "/keep":
+                window.answer = "keep"
+                return self.send(303, "", location="/?view=work")
+            if window and self.path == "/close":   # answered first: the window is gone right after
+                window.answer = "end"
+                self.send(200, '<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><link rel="stylesheet" href="/style.css"><section class="closing"><b>Nyx</b><p>Nyx is closing. If this window stays, close it.</p></section></html>')
+                return window.shut() if window.shut else None
             who, id, self.only = service.owner(home), form.get("id", ""), form.get("only", "")[:200]
             try:
-                self.carry_out(who, id, form)
+                with beside.answering():
+                    self.carry_out(who, id, form)
             except service.ledger.Broken as error:
                 self.send(303, "", location="/?" + urllib.parse.urlencode({"item": id, "said": f"refused: {error}"}))
             except state.Busy:
                 self.send(303, "", location="/?" + urllib.parse.urlencode({"item": id, "said": "held: the record is in use on this computer; try again in a moment"}))
+
+        def back(self, where):
+            """After a button of the first steps: to a page of its own address, with no application chosen."""
+            self.only = ""
+            self.send(303, "", location=where)
 
         def carry_out(self, who, id, form):
             if self.path == "/approve":
@@ -754,7 +922,7 @@ def handler(home, token, port):
                             run.cycle(home, engines.available(home.host(), home), only=only)
                         except Exception as error:   # said where the owner looks, not lost with the thread
                             run.record(home, app=only[0], job=only[1], stage="decide", result="skipped", reason=f"asked for from the page: {type(error).__name__}")
-                    threading.Thread(target=later, daemon=True).start()
+                    beside.go(later)
                     result = {"result": "started", "reason": f"{only[1]} of {only[0]}; reload this page to see what it made"}
             elif self.path == "/ask":   # the same as `nyx ask <app> <job> <words>`: kept, and its job started here and left to finish on its own
                 app, _, job = form.get("to", "").partition("/")
@@ -763,9 +931,37 @@ def handler(home, token, port):
                     def later():
                         with contextlib.suppress(Exception):   # a cycle is running, or the job failed: the asking is kept, and the loop takes it up
                             run.cycle(home, engines.available(home.host(), home), only=(app, job))
-                    threading.Thread(target=later, daemon=True).start()
+                    beside.go(later)
                     return self.send(303, "", location="/?" + urllib.parse.urlencode({"view": "work", "ask": result["reason"]}))
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"view": "work", "said": f"{result['result']}: {result['reason']}"}))
+            elif self.path == "/begin-name":   # the same as `nyx init <account>`
+                named = form.get("owner", "").strip()
+                if (home.config / "host.toml").exists():
+                    beside.tell("name", True, "This computer's settings are there already; nothing was changed.")
+                elif not OWNER.fullmatch(named):
+                    beside.tell("name", False, "That is not an account's name: letters, digits, dots, dashes and underscores, 39 at most. Nothing was written.")
+                else:
+                    try:
+                        _, problems = ops.init(home, named)
+                    except OSError as error:
+                        problems = [f"the settings can't be written: {error.strerror}"]
+                    beside.tell("name", not problems, *problems)
+                return self.back("/")
+            elif self.path == "/begin-engine":   # the same as `nyx connect engine <name>`, for a coding agent with its own sign-in; no key is taken here
+                import connect   # here, not at the top: it reads the modules this one does
+                name, stop = form.get("engine", ""), run.stopped(home)
+                def trial():
+                    try:
+                        return True, connect.engine(home, name, say=lambda line: None)
+                    except connect.Refused as error:
+                        return False, [f"{name} is not connected: {error}", "Nothing was changed."]
+                if name not in connect.agents_here():
+                    beside.tell("engine", False, "Only a coding agent installed on this computer is connected here; nothing was changed.")
+                elif stop is not None:   # under a stop no engine is asked
+                    beside.tell("engine", False, f"stopped: {stop}")
+                else:
+                    beside.start("engine", f"{name} is asked for one small try, which can take a few minutes", trial)
+                return self.back("/")
             elif self.path == "/demote":
                 result = service.demote(home, form.get("app", ""), form.get("job", ""), "shadow", "from the admin page", who)
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"app": form.get("app", ""), "box": "job/" + form.get("job", ""), "said": f"{result['result']}: {result['reason']}"}))   # back at the job's box
@@ -775,8 +971,11 @@ def handler(home, token, port):
     return Handler
 
 
-def server(home, port=8717):
-    """The page's server, bound to this computer only. `port` 0 picks a free one."""
+def server(home, port=8717, window=None):
+    """The page's server, bound to this computer only. `port` 0 picks a free one; `window` is what the page may ask of the window of `nyx desktop` it is shown in."""
     made = http.server.ThreadingHTTPServer(("127.0.0.1", port), http.server.BaseHTTPRequestHandler)
-    made.RequestHandlerClass = handler(home, secrets.token_urlsafe(32), made.server_address[1])
+    made.beside = Beside()   # whoever ends the server ends this too
+    if window:
+        window.beside = made.beside
+    made.RequestHandlerClass = handler(home, secrets.token_urlsafe(32), made.server_address[1], made.beside, window)
     return made

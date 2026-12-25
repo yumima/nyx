@@ -37,7 +37,7 @@ def init(home, owner):
     if not host.exists():
         if nyx.host_problems({"owner": owner}):
             return [], ["name the owner's account: nyx init <account>"]
-        host.write_text(f"owner = {json.dumps(owner)}\n# heartbeat = \"https://…\"   # your watcher: each minute the loop tells it the time, the ledger's newest hash and when the last cycle ended\n\n# An engine a job may use. A model is anything that answers chat completions on this computer.\n"
+        text = (f"owner = {json.dumps(owner)}\n# heartbeat = \"https://…\"   # your watcher: each minute the loop tells it the time, the ledger's newest hash and when the last cycle ended\n\n# An engine a job may use. A model is anything that answers chat completions on this computer.\n"
                         '# [engines.local]\n# kind = "model"\n# runs = "local"\n# url = "http://127.0.0.1:11435"\n# model = "the model\'s name"\n'
                         '\n# A model outside this computer: an https address, the name of its key and a monthly cap, counted in askings.\n'
                         '# nyx connect engine <name> does all of it for these three: asks for the key, tries the model, then writes its table here.\n'
@@ -50,7 +50,14 @@ def init(home, owner):
                         '# url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"\n# model = "the model\'s name"\n# key = "gemini"\n'
                         '# [engines.claude]\n# kind = "model"\n# runs = "outside"\n# monthly_cap = 200\n# speaks = "messages"\n# url = "https://api.anthropic.com"\n# model = "claude-opus-5-6"\n# key = "claude"\n# strong = true\n'
                         '\n# A job that changes files is given a coding agent when one is listed, and otherwise the first model, by Nyx\'s own hand.\n'
-                        '# [engines.agent]\n# kind = "coding"\n# runs = "local"\n# command = ["the-agent", "{folder}", "-p", "{task}"]\n# sealed = true\n', encoding="utf-8")
+                        '# [engines.agent]\n# kind = "coding"\n# runs = "local"\n# command = ["the-agent", "{folder}", "-p", "{task}"]\n# sealed = true\n')
+        whole = host.with_name(".host.toml.new")   # written beside it and then given its name: settings cut short would be neither usable nor written again
+        try:
+            whole.write_text(text, encoding="utf-8")
+            whole.replace(host)
+        except OSError:
+            whole.unlink(missing_ok=True)
+            raise
         wrote.append(host)
     apps = home.config / "apps"
     if not apps.exists():
@@ -405,15 +412,21 @@ def busy(home):
     jobs = service.doing(home)
     if jobs:
         return f"a job is at work ({jobs[0]['app']} · {jobs[0]['job']})"
+    return "a cycle is at work" if held(home) else ""
+
+
+def held(home):
+    """The names of the locks by which cycles hold the applications they work on, whichever program they run in."""
+    names = set()
     for path in (home.data / "working").glob("*"):
         try:
             with open(path) as handle:
                 fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except BlockingIOError:
-            return "a cycle is at work"
+            names.add(path.name)
         except OSError:
             continue
-    return ""
+    return names
 
 
 USUAL = "~/.config/nyx", "~/.local/state/nyx"   # the home the unit and the agent work on: they name no folder of their own
