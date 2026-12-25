@@ -718,6 +718,8 @@ def operate(home, name, rest):
         for line in wrong:
             print(f"nyx: {line}")
         if not wrong:
+            for line in ops.at_login(pathlib.Path(__file__).resolve()):
+                print(line)
             print("Next: nyx desktop, or the Nyx icon, opens it; then nyx connect, which lists the engines to connect, and nyx add <folder | owner/name>.")
         return 1 if wrong else 0
     if name == "add" and len(rest) == 1:

@@ -46,6 +46,10 @@ class OnDemand(test_ops.Fixture):
             self.enabled("/opt/other/nyx.py"); self.assertEqual(self.command("desktop"), (0, ""))   # another Nyx's
             self.enabled(SCRIPT); link.unlink(); self.assertEqual(self.command("desktop"), (0, ""))   # there, and not enabled at login
             unit.unlink(); self.assertEqual(self.command("update"), (0, "already at v9.9.9\n"))
+    def test_one_whose_file_is_gone_is_said_by_init_too(self):   # what an earlier version told its owner to do leaves this
+        unit, link = self.enabled(SCRIPT); unit.unlink(); unit.symlink_to(self.root / "nowhere/nyx.service")
+        code, said = self.command("init", "the-owner"); self.assertEqual(code, 0)
+        self.assertIn("its file is gone; to clear it: systemctl --user disable nyx.service\n", said); self.assertTrue(unit.is_symlink())
     def test_on_macos_the_agent_that_starts_at_login_is_said(self):
         with unittest.mock.patch.object(ops, "MAC", True):
             self.assertEqual(ops.at_login(SCRIPT), [])

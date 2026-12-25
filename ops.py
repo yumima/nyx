@@ -383,6 +383,8 @@ def at_login(script):
     """One line where a service of the account starts the loop of `script` at each login, with the command that ends it; nothing
     where there is none, or it can't be told to be this Nyx's. Only files are read, and nothing is changed."""
     loop = loop_file()
+    if not MAC and loop.is_symlink() and not loop.exists():
+        return [f"a service of Nyx is listed for each login and its file is gone; to clear it: systemctl --user disable {loop.name}"]
     if starts(loop, script) is not True or not MAC and not os.path.lexists(loop.parent / "default.target.wants/nyx.service"):
         return []
     ends = f"rm {shlex.quote(str(loop))} && launchctl bootout gui/{os.getuid()}/{AGENT}" if MAC else "systemctl --user disable --now nyx.service"
