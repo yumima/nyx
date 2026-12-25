@@ -38,7 +38,7 @@ class Facebook(world.World):
         self.assertNotIn("Thank you all.", seen); self.assertIn("12 followers", seen); self.assertIn("5 reactions, 2 comments, 1 shares", seen)   # not what the Page wrote itself
         told.clear(); self.nyx("run", "shop", "page-reader", code=None); self.assertEqual(told, [])   # nothing new, so no model is asked
         self.facebook.comments.append(self.facebook.comment("122_4", "8", "Kim", "Is there a dark mode?")); self.nyx("run", "shop", "page-reader"); seen = "\n".join(told); self.assertIn("Is there a dark mode?", seen); self.assertNotIn("Does it run offline?", seen)
-        self.facebook.key = "revoked"; self.assertIn("source page can't be read: it answered 400", self.nyx("run", "shop", "page-reader", code=None))
+        self.facebook.key = "revoked"; self.assertIn("source page can't be read: it refused the sign-in", self.nyx("run", "shop", "page-reader", code=None))
         self.assertEqual({(method, path) for method, path, _ in self.facebook.asked if method != "GET"}, {("POST", "/")})   # the check of the token alone, and no post or answer
         self.assertIn("verified", self.nyx("status")); self.nowhere(good)
 
