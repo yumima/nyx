@@ -20,6 +20,10 @@ class AddressWithParentheses(unittest.TestCase):
         self.assertEqual(link["features"][0]["uri"], address)
         self.assertEqual(text.encode()[link["index"]["byteStart"]:link["index"]["byteEnd"]].decode(), address)
 
+    def test_what_belongs_to_the_sentence_is_no_part_of_it(self):
+        for text in ("(see https://example.com/a)", "(see https://example.com/a).", "https://example.com/a), and", "https://example.com/a!?"):
+            self.assertEqual([one["features"][0]["uri"] for one in self.bluesky.facets(text, lambda handle: None)], ["https://example.com/a"], text)
+
 
 if __name__ == "__main__":
     unittest.main()

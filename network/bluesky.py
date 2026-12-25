@@ -97,8 +97,11 @@ def facets(text, account):
     def mark(start, words, kind, **what):
         at = len(text[:start].encode())
         found.append({"index": {"byteStart": at, "byteEnd": at + len(words.encode())}, "features": [{"$type": f"app.bsky.richtext.facet#{kind}", **what}]})
-    for match in re.finditer(r"https?://[^\s<>\"')\]]*[^\s<>\"')\].,;:!?]", text):
-        mark(match.start(), match.group(), "link", uri=match.group())
+    for match in re.finditer(r"https?://[^\s<>\"'\]]+", text):
+        address = match.group()
+        while address[-1] in ".,;:!?" or address[-1] == ")" and address.count(")") > address.count("("):   # the sentence's own, not the address's
+            address = address[:-1]
+        mark(match.start(), address, "link", uri=address)
     for match in re.finditer(r"(?<!\S)#(\S+)", text):
         tag = match.group(1).rstrip(".,;:!?)]}\"'")
         if len(tag) <= 64 and any(letter.isalpha() for letter in tag):   # the network takes no longer tag
