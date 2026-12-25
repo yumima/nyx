@@ -49,6 +49,10 @@ class NotSent(Exception):
     """A connector says an effect can't be sent as it is, and that nothing was sent."""
 
 
+class NotNow(NotSent):
+    """The same, but what stood in the way may pass: the effect itself was not at fault."""
+
+
 @dataclasses.dataclass(frozen=True)
 class Where:
     """What a connector works with, for one application."""
@@ -150,7 +154,7 @@ def act(where, output, id, content):
         return {"ref": f"{path}#{id}", "undo": {"id": id}}
     answer = call(where, output, {"do": "act", "id": id, "content": content})
     if answer.get("done") is False and isinstance(answer.get("why"), str):   # found unfit before anything was sent
-        raise NotSent(answer["why"][:300])
+        raise (NotNow if answer.get("later") is True else NotSent)(answer["why"][:300])
     if answer.get("done") is not True or not isinstance(answer.get("ref"), str):
         raise ValueError("the connector didn't say it was done")
     return {"ref": answer["ref"], "undo": answer.get("undo")}
