@@ -418,8 +418,9 @@ def held_back(st, app, item, above=()):
     first = next((one for one in others if one and one["kind"] == "item" and isinstance(one["content"].get("title"), str) and " ".join(one["content"]["title"].split()) == " ".join(after.split())), None)
     if first is None:
         return "waits", None, "the item it comes after is not in Nyx's record"
-    if first["status"] == REJECTED and st.said_of(f"alone/{item['id']}") == first["id"]:   # a person is asked, or has said, whether it is built without that one
-        return "", first, ""
+    if first["status"] == REJECTED and st.said_of(f"alone/{item['id']}") == first["id"]:   # a person is asked, or has said, whether it is built without that one: what that one came after must still be there
+        word, before, why = held_back(st, app, first, (*above, item["id"])) if first["id"] not in above else ("", None, "")
+        return (word, before, why) if word == "waits" else ("", first, "")
     if first["status"] == REJECTED:   # a plan that waited for a yes and got a no: nothing is ever built for it
         return "skipped", first, "it was rejected"
     if first["status"] == LET_GO:
@@ -648,6 +649,13 @@ def choose(engines, job_name, config, host, st=None, app=None):
 
 def work(home, st, application, job_name, engines, host, again=False):
     """One job, once: sense, decide, and take each proposal to the guard. Returns what happened, in a few words."""
+    try:
+        return worked(home, st, application, job_name, engines, host, again)
+    finally:
+        st.say(f"taken/{application.config['name']}/{job_name}", "[]")   # whatever became of it, it is at work on none of them now
+
+
+def worked(home, st, application, job_name, engines, host, again):
     config, files = application.config, application.files
     app, job = config["name"], config["jobs"][job_name]
     engine, chosen = choose(engines, job_name, config, host, st, app)
@@ -708,7 +716,7 @@ def work(home, st, application, job_name, engines, host, again=False):
         batch = taking(st, app, job_name, batch)
         if not batch:
             continue
-        ids =[one["id"] for one in batch]
+        ids = [one["id"] for one in batch]
         # The engine's answer is saved before anything is made from it. After a crash the same inputs give the same run,
         # the saved answer is used again, and every proposal is taken up where it was left.
         # What it is shown is kept first, and as long as its answer: a wrong answer and its input make a case.

@@ -1199,9 +1199,8 @@ def taken_by(home, st, config, item):
     if pulls:
         last = pulls[-1]
         return f"it became {last['ref'] or 'the change on branch ' + str(last['content'].get('branch'))}, item {last['id'][:8]}, which is {last['status']}"
-    now = doing(home)
     for job in config["jobs"]:
-        if at_work(now, app, job) and id in json.loads(st.said_of(f"taken/{app}/{job}") or "[]"):
+        if id in json.loads(st.said_of(f"taken/{app}/{job}") or "[]") and state.worked_on(home.data, app):   # one whose cycle died is at work on nothing
             return f"{job} is at work on it now"
         if st.last_seen(app, job, f"{item['job']}/{id}"):
             return f"{job} took it up, and no pull request came of it"
@@ -1233,14 +1232,18 @@ def can_withdraw(home, item, apps=None):
 def ask_again(home, st, config, gone, statuses):
     """A plan got a no: each plan in one of these states that comes right after it, and that no job took up, waits for a
     person again, whose earlier yes counts no longer: it was given to the two together."""
-    plain, made = lambda words: " ".join(words.split()) if isinstance(words, str) else None, st.made_from(gone["id"])
-    title_gone, short = plain(gone["content"].get("title")), gone["id"][:8]
-    for other in [st.item(id) for id in (made[1] if made else []) if id != gone["id"]]:
-        if other is None or other["kind"] != "item" or other["status"] not in statuses or title_gone is None or plain(other["content"].get("after")) != title_gone or taken_by(home, st, config, other):
+    plain = lambda words: " ".join(words.split()) if isinstance(words, str) else None
+    title_gone, short, asked = plain(gone["content"].get("title")), gone["id"][:8], []
+    for other in st.items(app=gone["app"]):
+        if other["id"] == gone["id"] or other["kind"] != "item" or other["status"] not in statuses or title_gone is None or plain(other["content"].get("after")) != title_gone:
+            continue
+        if gone["id"] not in (st.made_from(other["id"]) or ((), ()))[1] or taken_by(home, st, config, other):   # looked at from the later one, as run.held_back does: the withdrawn one may have been made before, and found again with it
             continue
         st.say(f"alone/{other['id']}", gone["id"])
         st.unapprove(other["id"])
         st.set_item(other["id"], run.WAITING, f"it comes after item {short}, which got a no: say yes to build it without that one, or no to drop it")
+        asked.append(other)
+    for other in asked:
         run.record(home, app=other["app"], job=other["job"], stage="decide", item=other["id"], kind="item", result=run.WAITING, reason=f"it comes after item {short}, which got a no")   # by its number: the ledger holds no text
 
 
@@ -1295,13 +1298,14 @@ def reject(home, id, who, letting=False):
                 st.set_item(found["id"], run.UNKNOWN, why, found["ref"])
                 run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.UNKNOWN)
                 return answer(run.UNKNOWN, why)
-            st.not_started(found["id"])
-            if found["kind"] == "item":   # a plan that got a no: planned again, it is a new item that waits again, not this one seen again
-                st.let_go(found["id"])
-            st.set_item(found["id"], run.REJECTED, f"rejected by {who}", found["ref"])
-            run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who or "", **({"reason": "withdrawn before any job took it up"} if kept else {}))
-            if found["kind"] == "item":
-                ask_again(home, st, config, found, (run.DONE, run.WAITING) if kept else (run.DONE,))   # after a no to a plan that still waits, the waiting ones stay as they are
+            with st.whole():   # what comes after it is asked about anew, or the no is not kept either
+                st.not_started(found["id"])
+                if found["kind"] == "item" and not (kept and "owner" not in config["jobs"].get(found["job"], {}).get("reads", ())):   # a plan that got a no: planned again, it is a new item that waits again, not this one seen again. What a job found by itself stays known, or its next look would bring back what was withdrawn
+                    st.let_go(found["id"])
+                st.set_item(found["id"], run.REJECTED, f"rejected by {who}", found["ref"])
+                run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who or "", **({"reason": "withdrawn before any job took it up"} if kept else {}))
+                if found["kind"] == "item":
+                    ask_again(home, st, config, found, (run.DONE, run.WAITING) if kept else (run.DONE,))   # after a no to a plan that still waits, the waiting ones stay as they are
             return answer(run.REJECTED, "nothing happens")
         finally:
             st.db.close()

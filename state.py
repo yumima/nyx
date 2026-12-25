@@ -157,6 +157,17 @@ def keeping(st):
             yield own
 
 
+def worked_on(folder, name):
+    """Does anyone hold the right to work on this application now? Asked of the lock itself, which ends with its holder."""
+    with contextlib.suppress(FileNotFoundError), open(folder / "working" / lock_of(name)) as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except OSError:
+            return True
+        fcntl.flock(handle, fcntl.LOCK_UN)
+    return False
+
+
 def lock_of(name):
     """What the lock of an application's work is called: any name makes a file's."""
     return hashlib.sha256(name.encode()).hexdigest()[:16]
@@ -324,6 +335,17 @@ class State:
         """The one item whose id begins like this; None when there is none, or more than one."""
         rows = self.db.execute("select id from items where id like ? escape '!'", (start.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%",)).fetchall()
         return self.item(rows[0][0]) if len(rows) == 1 and start else None
+
+    @contextlib.contextmanager
+    def whole(self):
+        """Every change made within this is kept, or none is."""
+        self.db.execute("begin immediate")
+        try:
+            yield
+        except BaseException:
+            self.db.execute("rollback")
+            raise
+        self.db.execute("commit")
 
     def set_item(self, id, status, reason, ref=None):
         self.db.execute("update items set status = ?, reason = ?, ref = coalesce(?, ref), changed = ? where id = ?", (status, reason, ref, time.time(), id))
