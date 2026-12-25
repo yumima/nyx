@@ -464,7 +464,7 @@ def held_back(st, app, item, above=()):
     among what the same run made; a pull request made for it is merged when it is done. Nor does a rejected one hold back
     an item of which a person is asked, or has said, whether it is built without that one."""
     after = item["content"].get("after") if item else None
-    if not isinstance(after, str):
+    if not isinstance(after, str) or st.said_of(f"let-through/{item['id']}"):   # a job took it up once, so what it comes after was merged by then, whatever is still known of that one
         return "", None, ""
     alone = st.said_of(f"alone/{item['id']}")   # a person is asked, or has said, whether it is built without this one, which got a no: found by its own number, for what a run made is forgotten in time
     if alone is not None:

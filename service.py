@@ -1362,7 +1362,12 @@ def again(home, id, who):
                 return answer(run.REFUSED, f"it was never tried, since it comes after item {first['id'][:8]}: {why}")
             if found["content"].get("forgotten") is True:
                 return answer(run.REFUSED, "its words are no longer kept, so there is nothing to build from: ask for it anew")
+            tried = came_to_nothing(st, found["id"]) is not None
+            if held == "waits" and not tried:   # it would wait on, and leave the list all the same
+                return answer(run.REFUSED, why)
             with st.whole():
+                if held == "waits":
+                    st.say(f"let-through/{found['id']}", "yes")
                 st.unsaw(found["app"], job, f"{found['job']}/{found['id']}")
                 st.say(f"nothing/{found['id']}", "")
                 run.record(home, app=found["app"], job=found["job"], stage="again", item=found["id"], kind=found["kind"], by=who, reason=f"{job} is to take it up once more")

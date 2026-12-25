@@ -95,6 +95,11 @@ class Again(Base):
     def test_one_that_was_never_tried_is_refused(self):
         first, second = self.planned(two=True); self.build(); (pull,) = self.pulls(); self.no(pull["id"]); self.build()
         self.refused(second, "it was never tried, since it comes after item " + first[:8])
+    def test_one_that_follows_another_is_built_again_also_when_the_run_that_made_both_is_forgotten(self):
+        first, second = self.planned(two=True); self.build(); (pull,) = self.pulls(); st = self.home.state(); st.set_item(pull["id"], run.DONE, "merged")
+        self.build(idle); self.assertIsNotNone(self.entry(second)); st.forget(9e12); self.assertEqual(run.held_back(st, "example", st.item(second))[0], "waits")
+        kept = st.said_of(f"nothing/{second}"); st.say(f"nothing/{second}", ""); self.refused(second, "is not in Nyx's record"); st.say(f"nothing/{second}", kept)   # not known to have been let through
+        self.assertEqual(self.again(second)["result"], "done"); st.db.close(); self.build(); self.assertEqual([one["content"]["for"] for one in self.pulls()], [first, second])
     def test_a_person_the_application_does_not_name_is_refused(self):
         plan = self.came_to_nothing()
         for who in ("a-stranger", None, ""): self.refused(plan, "is not among the people example names", who)
