@@ -88,6 +88,7 @@ else
     git -C "$dir" merge -q --ff-only origin/main
 fi
 
+git -C "$dir" config nyx.installer yes   # so that `nyx uninstall` knows the folder for its own, wherever it is
 "$py" "$dir/nyx.py" install
 say ""
 say "Next:  nyx demo             a cycle, a yes and the record, on a made-up application"

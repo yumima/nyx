@@ -2,6 +2,7 @@
 """Operating Nyx itself: set it up, add an application, copy its record away and bring it back, update it. See docs/DESIGN.md, section 15."""
 import contextlib
 import fcntl
+import gzip
 import io
 import json
 import os
@@ -15,6 +16,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import zlib
 
 import ledger
 import nyx
@@ -129,9 +131,7 @@ def loop(home, say, every=60, start=None, sleep=None):
         import desktop   # as the window starts its loop: the program ends when this one is gone, however that went
         return desktop.tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run", "--due", name], stdin=subprocess.DEVNULL)
     start, sleep, started = start or program, sleep or time.sleep, {}
-    home.data.mkdir(parents=True, exist_ok=True)
-    running = open(home.data / "loop", "w")   # held for as long as this program runs: see `looping`
-    fcntl.flock(running, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    running = marked(home, "loop")
     try:
         while True:
             try:
@@ -155,10 +155,19 @@ def loop(home, say, every=60, start=None, sleep=None):
         running.close()
 
 
-def looping(home):
-    """Does a program keep the loop running on this home, however it was started?"""
+def marked(home, what):
+    """Say that this program works on this home until it ends, or closes what this returns: "loop" for one that keeps the
+    loop running, "open" for a page, an API or a session. The mark is a lock, so one that died leaves none."""
+    home.data.mkdir(parents=True, exist_ok=True)
+    mark = open(home.data / what, "w")
+    fcntl.flock(mark, fcntl.LOCK_SH)
+    return mark
+
+
+def runs(home, what):
+    """Is there a program with this mark, however it was started?"""
     try:
-        with open(home.data / "loop") as handle:
+        with open(home.data / what) as handle:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             return False
     except BlockingIOError:
@@ -253,24 +262,49 @@ def add_repository(home, text):
 
 
 def backup(home, copy):
-    """Copy the record (state, ledger, this computer's settings) into one file. Keys are not copied: they are bound to this computer.
+    """Copy the record (state, ledger, this computer's settings and its stops) into one file. Keys are not copied: they are bound to this computer.
+    A copy already there is replaced only by a whole new one.
     Returns the ledger's head, to keep somewhere else: bringing the copy back checks against it."""
     copy = pathlib.Path(copy).expanduser()
-    copy.unlink(missing_ok=True)
-    opened = os.fdopen(os.open(copy, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb")   # never readable by another account, even while it is written
-    with opened, state.lock(home.data), tempfile.TemporaryDirectory() as folder, tarfile.open(fileobj=opened, mode="w:gz") as tar:
+    made, beside = tempfile.mkstemp(prefix=f".{copy.name}.", dir=copy.parent)   # never readable by another account, even while it is written
+    try:
+        with os.fdopen(made, "wb") as opened:
+            head = packed(home, opened)
+            opened.flush()
+            os.fsync(opened.fileno())
+        os.replace(beside, copy)
+    except BaseException:
+        os.unlink(beside)
+        raise
+    return head
+
+
+def packed(home, opened):
+    """Write the record into an open file, as a copy holds it, and return the head of the ledger in it. One whose ledger
+    doesn't hold could never be brought back, so none is made."""
+    with state.lock(home.data), tempfile.TemporaryDirectory() as folder, tarfile.open(fileobj=opened, mode="w:gz") as tar:
+        chain = pathlib.Path(folder) / "ledger.jsonl"   # read once: a stop adds its line whoever holds the record
+        chain.write_bytes(ledger.whole(home.ledger))
+        wrong = ledger.verify(chain)
+        if wrong:
+            raise ledger.Broken(f"{wrong[0]}. No copy was made, and an earlier one is as it was; to keep what is here all the same, copy the folder {home.data} yourself")
         if (home.data / "state.db").exists():   # sqlite's own copy, so a half-written page is never copied
             source, target = sqlite3.connect(home.data / "state.db"), sqlite3.connect(pathlib.Path(folder) / "state.db")
             source.backup(target)
             source.close(); target.close()
             tar.add(pathlib.Path(folder) / "state.db", "data/state.db")
-        for path, name in ((home.ledger, "data/ledger.jsonl"), (home.config / "host.toml", "config/host.toml"), (home.config / "apps", "config/apps"), (home.notes_file, "config/notes.md")):
+        for path, name in (*([(chain, "data/ledger.jsonl")] if home.ledger.exists() else []), (home.config / "host.toml", "config/host.toml"), (home.config / "apps", "config/apps"), (home.notes_file, "config/notes.md")):
             if path.exists():
                 tar.add(path, name)
-    return ledger.head(home.ledger)
+        alone = home.config / "stopped"
+        for path, name in ((home.stop_file, "config/STOP"), *((one, f"config/stopped/{one.name}") for one in (sorted(alone.iterdir()) if alone.is_dir() else ()))):
+            if os.path.lexists(path) and STOPS.fullmatch(name):   # that it is there is the stop, so an empty file is kept
+                tar.addfile(tarfile.TarInfo(name))
+        return ledger.head(chain)
 
 
 NAMES = {"data/state.db", "data/ledger.jsonl", "config/host.toml", "config/apps", "config/notes.md"}
+STOPS = re.compile(r"config/(?:STOP|stopped/[A-Za-z0-9_~%-]+)")   # the stop of everything, and one for each application halted alone
 
 
 def recover(home, copy, head=None):
@@ -278,12 +312,17 @@ def recover(home, copy, head=None):
     if home.ledger.exists() or (home.data / "state.db").exists():
         return [f"{home.data} already holds a record; a copy is brought back only onto an empty one"]
     try:
-        with tarfile.open(pathlib.Path(copy).expanduser(), "r:gz") as tar:
+        whole = gzip.decompress(pathlib.Path(copy).expanduser().read_bytes())   # read, and checked, to its end
+        with tarfile.open(fileobj=io.BytesIO(whole), mode="r:") as tar:
             members = tar.getmembers()
-            if any(member.name not in NAMES or not member.isfile() for member in members):
+            if any(not (member.name in NAMES or STOPS.fullmatch(member.name)) or not member.isfile() for member in members):
                 return ["the copy holds something a Nyx copy never does"]
             held = {member.name: tar.extractfile(member).read() for member in members}
-    except (OSError, tarfile.TarError) as error:
+    except EOFError:
+        return ["the copy can't be read: it is cut off before its end"]
+    except (gzip.BadGzipFile, zlib.error, tarfile.TarError):
+        return ["the copy can't be read: it is damaged, or not a copy Nyx made"]
+    except OSError as error:
         return [f"the copy can't be read: {type(error).__name__}"]
     with tempfile.TemporaryDirectory() as folder:
         chain = pathlib.Path(folder) / "ledger.jsonl"
@@ -291,7 +330,7 @@ def recover(home, copy, head=None):
         wrong = ledger.verify(chain, [head] if head else ())
     if wrong:
         return [f"the copy's ledger doesn't hold: {wrong[0]}"]
-    for name, data in held.items():
+    for name, data in sorted(held.items(), key=lambda one: not STOPS.fullmatch(one[0])):   # the stops first: what was halted is never there without its stop
         path = (home.data if name.startswith("data/") else home.config) / name.split("/", 1)[1]
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
@@ -450,7 +489,8 @@ def update(repo, home, say=print):
             passed = subprocess.run([sys.executable, "-m", "unittest", "discover", "tests"], cwd=tree, capture_output=True, timeout=900).returncode == 0
         except subprocess.TimeoutExpired:
             passed = False
-        git("worktree", "remove", "--force", tree)
+        finally:
+            git("worktree", "remove", "--force", tree)
     if not passed:
         return f"{newest} fails its own tests; nothing was updated", False
     if git("checkout", "--quiet", "--detach", newest)[0] != 0:
@@ -468,8 +508,8 @@ OWN_REPOSITORY = re.compile(r"(?:https://github\.com/|ssh://git@github\.com/|git
 
 
 MADE = {   # every name Nyx writes in its two folders: where there is another, the folder is not Nyx's alone
-    "config": re.compile(r"apps|host\.toml|notes\.md|STOP|stopped|keys|nyx\.service|" + re.escape(AGENT) + r"\.plist|\.DS_Store"),
-    "data": re.compile(r"state\.db(?:-journal|-wal|-shm)?|ledger\.jsonl(?:\.cut)?|lock|line|loop|restart|api\.token|now|working|windows|desktop|work|logs|files|checkouts|trial\..+|[a-z]+\.log|\.DS_Store"),
+    "config": re.compile(r"apps|host\.toml|\.host\..+|notes\.md(?:\.new)?|STOP|stopped|keys|nyx\.service|" + re.escape(AGENT) + r"\.plist|\.DS_Store"),
+    "data": re.compile(r"state\.db(?:-journal|-wal|-shm)?|ledger\.jsonl(?:\.cut)?|lock|line|loop|open|restart|api\.token|now|working|windows|desktop|work|logs|files|checkouts|(?:trial|answer)\..+|[a-z]+\.log|\.DS_Store"),
 }
 
 
@@ -510,20 +550,31 @@ def own_checkout(here, home, apps):
     """Why the program's folder is not the installer's to remove, or "" when it is."""
     place = pathlib.Path(os.environ.get("NYX_HOME") or pathlib.Path.home() / ".local/share/nyx").expanduser()
     def git(*args): return asked("git", "--no-optional-locks", "-C", here, *args)
-    if place.is_symlink() or place.resolve() != here:
+    if git("config", "--get", "nyx.installer")[1].strip() != "yes" and (place.is_symlink() or place.resolve() != here):   # the installer's own mark, for a folder of the owner's choice
         return f"it is not the installer's folder, {place}"
     if not (here / ".git").is_dir() or not OWN_REPOSITORY.fullmatch(git("config", "--get", "remote.origin.url")[1].strip()):
         return "it is not a clone of Nyx's repository"
     if any(one == here or here in one.parents or one in here.parents for one in (*apps, home.config.resolve(), home.data.resolve())):
         return "it is an application here, or holds one, or your settings or record"
-    code, said, _ = git("status", "--porcelain", "--ignored")
+    code, said, _ = git("status", "--porcelain", "--ignored", "--untracked-files=all")
     if code != 0 or any(not line.endswith(("__pycache__/", ".pyc")) for line in said.splitlines()):
         return "it has changes or files of its own"
     code, said, _ = git("rev-list", "--max-count=1", "--all", "HEAD", "--not", "--remotes", "--tags=v*")   # an update fetches the version's tag alone
     if code != 0 or said.strip():
         return "it has commits that are on no remote"
     code, said, _ = git("worktree", "list", "--porcelain")
-    return "other working copies are made from it" if code != 0 or said.count("worktree ") != 1 else ""
+    others = [one for one in said.split("\n\n")[1:] if one.strip() and "\nprunable" not in one]   # one whose folder is gone holds nothing
+    return "other working copies are made from it" if code != 0 or others else ""
+
+
+def unpushed(clone):
+    """What a clone Nyx made holds that is nowhere else and that Nyx didn't make, in words; "" when nothing."""
+    def git(*args): return asked("git", "--no-optional-locks", "-C", clone, *args)
+    code, changes, _ = git("status", "--porcelain", "--untracked-files=all")
+    again, commits, _ = git("rev-list", "--count", "--exclude=refs/heads/nyx/*", "--all", "--not", "--remotes")
+    if code != 0 or again != 0:
+        return "what it holds can't be told"
+    return " and ".join([*(["changes that are not committed"] if changes.strip() else []), *([f"{commits.strip()} commit(s) that are on no remote"] if commits.strip() != "0" else [])])
 
 
 def leaving(home, purge):
@@ -539,15 +590,18 @@ def leaving(home, purge):
     refused, steps, stays, lost, homes = [], [], [], [], [home]
     if desktop.opened(home):
         refused.append("a window of Nyx is open; close it first")
+    if runs(home, "open"):
+        refused.append("a page, an API or a session of Nyx runs in a terminal; end it first")
 
     links = [loop] if MAC else [loop, loop.parent / "default.target.wants/nyx.service"]
     mine = [path for path in links if starts(path, script) or path.is_symlink() and not path.exists() and pathlib.Path(os.readlink(path)) == unit]
     another = os.path.lexists(loop) and loop not in mine
     if another:
+        told = "runs another Nyx" if starts(loop, script) is False else "is written in a way that doesn't say which Nyx it runs"
         mine = []   # nor is what else is linked under that name stopped
-        stays.append(f"{loop}: it runs another Nyx")
-        if purge:
-            refused.append(f"the service of this account, {loop}, runs another Nyx; remove that one first")
+        stays.append(f"{loop}: it {told}")
+        if purge or starts(loop, script) is not False:
+            refused.append(f"the service of this account, {loop}, {told}; remove that one first")
     if mine and not is_the_services(home):   # what is ended works on the usual home, whatever this one is
         usual = Home(*(pathlib.Path(one).expanduser() for one in USUAL))
         homes.append(usual)
@@ -590,8 +644,11 @@ def leaving(home, purge):
             trees[path] = [one for one in under if data in one.resolve().parents]
             if count:
                 stays.append(f"{count} nyx/* branch(es) in {path}: an application's repository is not touched")
-        elif count and purge:
-            lost.append(f"{count} nyx/* branch(es) in Nyx's own clone {path}: proposals not pushed live only there")
+        elif purge:
+            if count:
+                lost.append(f"{count} nyx/* branch(es) in Nyx's own clone {path}: proposals not pushed live only there")
+            if unpushed(path):
+                lost.append(f"work of your own in Nyx's own clone {path}: {unpushed(path)}")
     def drop_keys():
         wrong = []
         for app, name in held:
@@ -644,7 +701,7 @@ def leaving(home, purge):
             except OSError as error:
                 raise Left(f"{error}; the rest of it lies in {aside}: rm -r {shlex.quote(str(aside))}")
         steps.append(("program", [here], drop_program))
-    return {"refused": refused, "steps": steps, "stays": stays, "lost": lost, "homes": homes, "records": records, "keys": held}
+    return {"refused": refused, "steps": steps, "stays": stays, "lost": lost, "homes": homes, "another": another, "records": records, "keys": held}
 
 
 def uninstall(home, purge=False, yes=False, ask=None, say=print):
@@ -690,19 +747,20 @@ def uninstall(home, purge=False, yes=False, ask=None, say=print):
             say("nothing was removed")
             return 4
     failed = set()
-    for name, paths, act in steps:
-        why = ""
-        if name in ("keys", "data", "config", "program") and "service" not in failed:
-            why = at_work() or ("a loop of Nyx still runs, started another way than by the service; end it first" if any(map(looping, plan["homes"])) else "")
-        if name in ("keys", "data", "config") and "service" in failed:
-            why = "the service may still run, and would write it again"
-        elif name == "config" and failed & {"keys", "data"}:
-            why = "it is kept to finish the rest"   # it names the keys, and the applications whose checkouts list a working copy
-        elif name == "program" and failed:
-            why = "it is kept to finish the rest"
+    def under_way(name):
+        """Why this step must not be made now: someone is at work who would lose what it removes, or write it again."""
+        if name == "program" and plan["another"]:   # what is at work here may be the other Nyx, which has a program of its own
+            return ""
+        return at_work() or ("a loop of Nyx still runs, started another way than by the service; end it first" if any(runs(one, "loop") for one in plan["homes"]) else "")
+    def done(name, act, why=""):
         if not why:
             try:
-                with state.lock(home.data) if name in ("keys", "data") and home.data.is_dir() else contextlib.nullcontext():   # nothing is carried out while this is held
+                if name in ("keys", "data", "config", "program"):
+                    with state.lock(home.data) if home.data.is_dir() else contextlib.nullcontext():   # nothing is begun while this is held
+                        why = under_way(name)
+                        if not why:
+                            act()
+                else:
                     act()
             except state.Busy:
                 why = "the record is in use"
@@ -711,6 +769,17 @@ def uninstall(home, purge=False, yes=False, ask=None, say=print):
         if why:
             failed.add(name)
         say(f"not removed: {name}: {why}" if why else f"removed: {name}")
+    for name, _, act in steps:
+        if name == "service":
+            done(name, act)
+    # Made again, now that the service has ended: what it did while the word was typed is seen too.
+    now = leaving(home, purge)
+    for name, _, act in now["steps"]:
+        if name == "service":
+            continue
+        done(name, act, "the service may still run, and would write it again" if name in ("keys", "data", "config") and "service" in failed
+             else now["refused"][0] if now["refused"] and name in ("keys", "data", "config", "program") and "service" not in failed
+             else "it is kept to finish the rest" if name == "program" and failed or name == "config" and failed & {"keys", "data"} else "")   # config names the keys, and the applications whose checkouts list a working copy
     again = f"{shlex.quote(sys.executable)} {shlex.quote(str(pathlib.Path(__file__).resolve().with_name('nyx.py')))} uninstall"
     if failed and pathlib.Path(__file__).exists():
         say(f"Not all of it is removed. To finish: {again}{' --purge' if purge else ''}")

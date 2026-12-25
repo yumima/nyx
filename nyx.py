@@ -48,6 +48,7 @@
   nyx key set|drop <app> <name>   keep or drop a key's value; it is typed in, never passed as an argument
   nyx key set|drop engines <name> the same for an engine's key, the one its [engines] table names as key
   nyx backup <file>         copy the record away; nyx recover <file> [ledger head] brings it back onto an empty computer
+  nyx ledger repair         after a power loss: move an incomplete last line of the ledger into ledger.jsonl.cut beside it, and record that
   nyx update                move to the newest tagged version, if its own tests pass
   nyx uninstall [--purge] [--yes]   remove what makes Nyx run; with --purge its keys, record and settings too. It lists each path, then asks; --yes doesn't ask
   nyx --version             the newest tag of this checkout, or `untagged`
@@ -683,9 +684,12 @@ def grade(home, args):
 
 def operate(home, name, rest):
     """The commands that look after Nyx itself."""
-    import getpass, keys, ops
+    import getpass, keys, ledger, ops
     if name == "demo" and not rest:
         return ops.demo()
+    if name == "ledger" and rest == ["repair"]:
+        print(ledger.repair(home.ledger))
+        return 0
     if name == "init" and len(rest) <= 1:
         wrote, wrong = ops.init(home, rest[0] if rest else "")
         for path in wrote:
@@ -720,7 +724,8 @@ def operate(home, name, rest):
         print(f"added {config['name']}" + (f"\n  it names {len(missing)} key(s) this computer doesn't hold ({', '.join(missing)}): nyx connect app {config['name']}" if missing else ""))
         return 0
     if name == "backup" and len(rest) == 1:
-        print(f"copied to {rest[0]}; keys are not in it\nledger head, to keep somewhere else: {ops.backup(home, rest[0])}")
+        head = ops.backup(home, rest[0])
+        print(f"copied to {rest[0]}\nnot in it: the keys, and the folder {home.data / 'files'}; copy that folder yourself if you need what is in it\nledger head, to keep somewhere else: {head}")
         return 0
     if name == "recover" and len(rest) in (1, 2):
         wrong = ops.recover(home, rest[0], rest[1] if len(rest) == 2 else None)
@@ -810,26 +815,27 @@ def show(item):
 
 def main(args):
     """The plain commands. Each calls one function of the service, prints once and exits with a code that says what happened."""
-    import run, service, state   # here, not at the top: they import this module
+    import ledger, run, service, state   # here, not at the top: they import this module
     if args and args[0] in ("--version", "-V"):
         print(get_git_tag())
         return 0
     home, name, rest = run.Home.default(), args[0] if args else "", args[1:]
     try:
         if not args and sys.stdin.isatty():
-            import session
+            import ops, session
+            mark = ops.marked(home, "open")   # held until this program ends
             return session.run(home)
         return command(home, name, rest, run, service)
     except state.Busy:
         print("held: the record is in use on this computer; try again in a moment")
         return CODES["held"]
-    except service.Unlisted as error:
-        print(f"refused: {error}")
+    except (service.Unlisted, ledger.Broken) as error:
+        print(f"refused: {error}", flush=True)
         return CODES["refused"]
 
 
 def command(home, name, rest, run, service):
-    import state
+    import ledger, state
     if name == "check" and len(rest) <= 1:
         return check(rest, home)
     if name == "compare" and rest:
@@ -883,6 +889,8 @@ def command(home, name, rest, run, service):
         except state.Busy:
             print(f"{rest[1]:<16} held: the record is in use, or another cycle is working on it; tried again in a minute", flush=True)
             return CODES["held"]
+        except ledger.Incomplete:   # said by main, with the command that repairs it
+            raise
         except Exception as error:   # said, and the loop tries again in a minute
             print(f"{rest[1]:<16} this cycle failed: {type(error).__name__}", flush=True)
             return 1
@@ -904,16 +912,16 @@ def command(home, name, rest, run, service):
         monitor.beside(home, say)
         return ops.loop(home, say)
     if name == "ui" and (not rest or len(rest) == 1 and rest[0].isdigit()):
-        import ui
-        made = ui.server(home, int(rest[0]) if rest else 8717)
+        import ops, ui
+        made, mark = ui.server(home, int(rest[0]) if rest else 8717), ops.marked(home, "open")   # held until this program ends
         print(f"http://127.0.0.1:{made.server_address[1]}  (this computer only; Ctrl-C ends it)", flush=True)
         try:
             made.serve_forever()
         except KeyboardInterrupt:
             return 0
     if name == "api" and (not rest or len(rest) == 1 and rest[0].isdigit()):
-        import api
-        made = api.server(home, int(rest[0]) if rest else 8718)
+        import api, ops
+        made, mark = api.server(home, int(rest[0]) if rest else 8718), ops.marked(home, "open")   # held until this program ends
         print(f"http://127.0.0.1:{made.server_address[1]}  (this computer only, read-only; Ctrl-C ends it)\nA caller names the token kept in {api.token_file(home)}, as: Authorization: Bearer <token>", flush=True)
         try:
             made.serve_forever()
@@ -961,7 +969,8 @@ def command(home, name, rest, run, service):
         print(f'to ask one: nyx ask {rest[0]} <job> "<words>"')
         return 0
     if name == "session" and len(rest) == 1:   # the session with one application chosen
-        import session
+        import ops, session
+        mark = ops.marked(home, "open")   # held until this program ends
         return session.run(home, app=rest[0])
     if name == "ask" and len(rest) >= 3:   # kept, and its job run now, as `nyx run <app> <job>` would
         import engines
@@ -976,7 +985,7 @@ def command(home, name, rest, run, service):
             print("kept: a cycle is working on this application, and your asking is taken up next")
             return CODES["held"]
         return 0
-    if name in ("demo", "init", "add", "backup", "recover", "update", "uninstall", "key", "connect"):
+    if name in ("demo", "init", "add", "backup", "recover", "ledger", "update", "uninstall", "key", "connect"):
         return operate(home, name, rest)
     if name == "report" and len(rest) <= 2 and (len(rest) < 2 or rest[1].isdigit()):   # [application] [days]: one word of digits alone is the days
         days = rest[-1] if rest and rest[-1].isdigit() else "7"
@@ -1053,6 +1062,9 @@ def command(home, name, rest, run, service):
         app = rest[0] if rest and (len(rest) == 2 or rest[0] != "--refused") else None
         for line in service.log(home, refused="--refused" in rest[-1:], app=app):
             print("  ".join(f"{str(line.get(key, ''))[:width]:<{width}}" for key, width in (("item", 8), ("app", 14), ("job", 12), ("stage", 6), ("kind", 12), ("result", 8), ("reason", 200))).rstrip())
+        unread = service.unread(home)
+        if unread:
+            print(service.left_out(unread))
         return 0
     who = service.owner(home)
     later = None
