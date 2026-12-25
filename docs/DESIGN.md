@@ -299,6 +299,8 @@ Everything a person can see or do goes through one module, the service. The inte
 
 In all of them the screen is built around one item at a time: what will happen, the exact content, the rule that applies, then the choices. Status stays in one quiet line and grows only when something is wrong.
 
+**The page of a computer with no application says how to begin,** the same on every view: connect an engine, ticked where one can be started, add a project, and survey and draft one that has no `.nyx`, each with its plain command. What waits and what is held are counted in the bar only when there is some, and the count of what waits leads to the pipeline. What is not connected is said as a name, a sentence for each need and the command that finishes it. On a narrow screen the bar wraps, a picture scrolls in its own box and nothing is cut off.
+
 **The admin page is the only thing in Nyx that takes a command over a connection**, and only while the owner has it open:
 
 - this computer's own address only, on a random port, and callers from elsewhere refused;

@@ -197,7 +197,7 @@ def graph(home, apps=None, listed=None, app=None):
             continue
         enabled = {job: values for job, values in config["jobs"].items() if values["enabled"]}
         def depth(job, seen=()):
-            return 0 if job in seen else 1 + max([depth(read, (*seen, job)) for read in enabled[job]["reads"] if read in enabled and read not in config.get("sources", {})] or [0])
+            return 0 if job in seen else 1 + max([depth(read, (*seen, job)) for read in enabled[job]["reads"] if read in enabled and read not in nyx.OWN_READINGS and read not in config.get("sources", {})] or [0])
         nodes, edges, host_table = [], [], config.get("code_host")
         for job, values in enabled.items():
             engine, picked = run.choose(ready, job, config, host)
@@ -208,7 +208,7 @@ def graph(home, apps=None, listed=None, app=None):
                           "open": sum(1 for item in open_items if item["app"] == name and item["job"] == job),
                           "right": record.get((name, job), {}).get("right", 0), "wrong": record.get((name, job), {}).get("wrong", 0)})
             for read in values["reads"]:
-                if read in enabled and read not in config.get("sources", {}):
+                if read in enabled and read not in nyx.OWN_READINGS and read not in config.get("sources", {}):   # a reading of Nyx's own stays that, whatever a job is called
                     edges.append((f"job/{read}", f"job/{job}"))
                 else:
                     source = config.get("sources", {}).get(read)
