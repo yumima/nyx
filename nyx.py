@@ -18,7 +18,7 @@
   nyx ask <app> <job> <words>   ask a job that reads owner for work, in your own words; it is done now and what it makes waits like any proposal
   nyx start <application>   what its newest survey says, the jobs that can be asked under their labels, and the command that asks one; it starts no engine and changes nothing
   nyx status [application]  the stop, the ledger and the applications grouped by how they stand (needs you, working, halted, not usable, idle); with a name, that application alone
-  nyx inbox [application]   what waits for you, the most important first; with a name, for that application alone
+  nyx inbox [application]   what needs you, the most important first, with what each answer does, then what goes on by itself; with a name, for that application alone
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
   nyx approve <id> --at "<date> <hour>"   the same yes for a time: the effect is carried out then, if the stop and the limits allow it then
@@ -1096,12 +1096,19 @@ def command(home, name, rest, run, service):
             if mine:
                 print(f"{state}:")
             for one in mine:
-                print(said(one["name"], now["applications"][one["name"]]) + (f" · {one['waiting']} waiting" if one["waiting"] else "") + (f" · working on {one['doing']['job']}" if one["doing"] else "")
+                print(said(one["name"], now["applications"][one["name"]]) + (f" · {one['waiting']} waiting" if one["waiting"] else "") + (f" · {service.on_their_own(one['queued'])}" if one["queued"] else "") + (f" · working on {one['doing']['job']}" if one["doing"] else "")
                       + (" · last ran " + time.strftime("%b %d %H:%M", time.localtime(one["ran"])) if one["ran"] else ""))
         return 0
     if name == "inbox" and len(rest) <= 1:
-        for item in service.inbox(home, rest[0] if rest else None):
-            print(f"{item['id'][:8]}  {item['status']:<8} {item['app']} · {item['job']} · {item['kind']}   {item['reason']}")
+        found = service.needs(home, rest[0] if rest else None)
+        for yours, heading in ((True, "needs you:"), (False, "goes on by itself; nothing to answer:")):   # what is the owner's first
+            mine = [item for item in found if item["need"]["yours"] == yours]
+            if mine:
+                print(heading)
+            for item in mine:
+                print(f"{item['id'][:8]}  {item['status']:<8} {item['app']} · {item['job']} · {item['kind']}   {service.asked_of(item)}")
+                for line in service.answer_lines(item["need"]):
+                    print(f"            {line}")
         drafts = service.drafts(home, rest[0] if rest else None)
         if drafts:
             print("kept as drafts; nothing happens with them:")
