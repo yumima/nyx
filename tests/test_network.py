@@ -432,7 +432,7 @@ class Figures(unittest.TestCase):
 class Shipped(unittest.TestCase):
     def test_every_connector_nyx_names_is_a_program_it_has(self):
         for name in (*nyx.SOURCE_CONNECTORS, *nyx.OUTPUT_CONNECTORS):
-            self.assertTrue(name in nyx.LOCAL or (connectors.NETWORK / f"{name}.py").is_file(), name)
+            self.assertTrue(name in (*nyx.LOCAL, nyx.BY_HAND) or (connectors.NETWORK / f"{name}.py").is_file(), name)
     @unittest.skipUnless(seal.available(), "this computer can't seal a program")
     def test_it_is_run_sealed_with_what_it_shares_and_reaches_no_host_but_its_own(self):
         with tempfile.TemporaryDirectory() as tmp:

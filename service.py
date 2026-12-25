@@ -21,6 +21,7 @@ import subprocess
 import tempfile
 import time
 import tomllib
+import unicodedata
 import urllib.parse
 
 import cases
@@ -36,7 +37,7 @@ import run
 import state
 
 LONGEST_CHANGE = 40000
-OPEN = (run.WAITING, run.HELD)
+OPEN = (run.WAITING, run.HELD, run.YOURS)
 
 
 def owner(home):
@@ -149,7 +150,7 @@ def status(home, app=None):
     down, and each application's jobs. With `app`, the items and the applications are that application's alone."""
     apps = chosen(home, app)
     st = home.state()
-    counts = {name: len(st.items(name, app=app)) for name in (run.WAITING, run.HELD, run.DRAFT, run.DONE, run.UNDONE, run.REFUSED, run.REJECTED, run.UNKNOWN)}
+    counts = {name: len(st.items(name, app=app)) for name in (run.WAITING, run.HELD, run.YOURS, run.DRAFT, run.DONE, run.NOT_POSTED, run.UNDONE, run.REFUSED, run.REJECTED, run.UNKNOWN)}
     fallen = down(st, app)
     st.db.close()
     return {"down": fallen, "stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home, apps).items() if app in (None, name)}, "ledger": ledger.verify(home.ledger), "owner": owner(home), "items": counts,
@@ -633,6 +634,10 @@ def inbox(home, app=None, apps=None):
     st = home.state()
     items = [shown(item) | {"rank": rank(item, settings(apps, item["app"])), "listed": item["app"] in apps} for item in st.items(*OPEN, app=app)]
     st.db.close()
+    for item in items:   # what a person is to post themselves carries where, and the words to copy
+        hand = handed(settings(apps, item["app"]), item)
+        if hand is not None:
+            item["hand"] = hand
     return sorted(items, key=lambda item: (item["rank"], item["made"]))
 
 
@@ -666,8 +671,8 @@ def answerable(home, st, item, apps, known):
     `known` holds what was asked of the key store and the code host for one look at many items, so each is asked once."""
     found, config = needed(home, st, item, apps, known), (apps[item["app"]].config if item["app"] in apps else None)
     people, me = config["authority"]["people"] if config else [], owner(home)
-    if config and me not in people and any(one["label"] in ANSWERS for one in found["options"]):
-        found["options"] = [one for one in found["options"] if one["label"] not in ANSWERS]
+    if config and me not in people and (item["status"] == run.YOURS or any(one["label"] in ANSWERS for one in found["options"])):
+        found["options"] = [one for one in found["options"] if one["label"] not in ANSWERS and item["status"] != run.YOURS]
         if not found["options"]:
             found |= {"yours": True, "ask": f"Only {' or '.join(people)} may answer this, and " + (f"the owner of this computer is named {me}." if me else "no owner of this computer is named."),
                       "options": [{"label": SETTING, "does": f'owner = "{people[0]}", if that is you'}]} if found["yours"] else {}
@@ -774,6 +779,11 @@ def needed(home, st, item, apps, known):
     if config is None:
         return wants(True, f"The settings of {app} can't be used now, and what it made is answered only once they can: {(application.problems or ['no reason is known'])[0]}", [(COMMAND, f"nyx check {shlex.quote(str(application.path))}")])
     output, stop = config.get("outputs", {}).get(kind), run.stopped(home, app)
+    if item["status"] == run.YOURS:   # it has its yes, and only the person's answer closes it, which is given in a terminal
+        hand = handed(config, item)
+        return wants(True, f"Post this yourself at {hand['address']}, then say so." if hand else item["reason"],
+                     [(COMMAND, f"nyx posted {id[:8]} [address]"), (COMMAND, f"nyx posted {id[:8]} --not \"<why>\"")])
+    by_itself, used = ("handed to you to post", "handed over") if output and output["connector"] == nyx.BY_HAND else ("sent by itself", "sent")
     day = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
     no = (REJECT, "nothing is sent" if output else {"pull-request": "Nyx closes it and removes its branch", "item": "it is not built, and neither is what comes after it"}.get(kind, "nothing is opened" if kind == "issue" else "nothing happens with it"))
     if output:
@@ -798,16 +808,16 @@ def needed(home, st, item, apps, known):
     if output:
         later = st.not_before(id, content)
         if later > time.time():
-            return wants(False, f"It is sent by itself at {datetime.datetime.fromtimestamp(later):%Y-%m-%d %H:%M}.", [no])
+            return wants(False, f"It is {by_itself} at {datetime.datetime.fromtimestamp(later):%Y-%m-%d %H:%M}.", [no])
         if done >= most:
-            return wants(False, f"It is sent by itself tomorrow: {done} of {most} were sent today.", [no])
+            return wants(False, f"It is {by_itself} tomorrow: {done} of {most} were {used} today.", [no])
         why = told_once(known, (app, kind), lambda: connectors.not_ready(application.where(home), output))
         if why and "secret" in output and output["secret"] not in keys.held(home, app):
             return wants(True, f"The key {output['secret']} is missing, so this can't be sent.", [(COMMAND, f"nyx key set {app} {output['secret']}"), no])
         if why:
             return wants(True, f"This can't be sent yet: {why}.", [no])
         if st.said_of(f"later/{id}") is None:   # it has its yes, nothing is in its way now, and the network never turned it down
-            return wants(False, "Nothing to do. It is sent by itself at Nyx's next look.", [no])
+            return wants(False, f"Nothing to do. It is {by_itself} at Nyx's next look.", [no])
     counts = {"pull-request": lambda: {"open_pull_requests": len(run.ahead(st, item)), "coding_tasks_a_day": max(st.starts_since(app, "coding", day) - 1, 0)},
               "issue": lambda: {"issues_a_day": st.started_since("issue", day, app)}}.get(kind, dict)()
     reached = next((limit for limit, count in counts.items() if guard.over(limit, config, guard.Situation.read({limit: count}))), None)
@@ -838,19 +848,21 @@ def effect_waits(home, st, item, apps, output, no, known):
     sent, application = sending(home, item, apps), apps[item["app"]]
     config, after = application.config, ruling(home, st, application, item, owner(home))
     said = set(st.approved_by(item["id"], item["content"])) & set(config["authority"]["people"])
+    by_hand = output["connector"] == nyx.BY_HAND
+    sends = "it is handed to you to post" if by_hand else "it is sent"
     if output.get("approvals", 1) == 2 and owner(home) in said:
-        return wants(False, "Your yes is kept. It is sent by itself once a second person says yes too.", [no])
+        return wants(False, f"Your yes is kept. {'It is handed to you to post' if by_hand else 'It is sent by itself'} once a second person says yes too.", [no])
     reword = [(REWORD, "it waits again with the new words")] if sent else []
     if sent and sent["problem"]:
         return wants(True, f"This can't be sent as it is: {sent['problem']}.", [*reword, no])
-    ask = (f"Carry this out through {item['kind']}?" if sent is None else f"Send this letter to {sent['to']}?" if output["connector"] == "mail"
+    ask = (f"Is this right for you to post yourself at {host_of(output['location'])}?" if by_hand else f"Carry this out through {item['kind']}?" if sent is None else f"Send this letter to {sent['to']}?" if output["connector"] == "mail"
            else f"Send this reply to {answered_name(st, item, output, sent['reply_to'])}?" if sent["reply_to"] else f"Send this post to {host_of(sent['to'])}?")
     if not after.allowed and after.waits in ("", "draft"):   # a yes would send nothing, so none is asked for
         return wants(True, f"This is not sent, whatever you answer: {after.reason}.", [no])
     lacks = told_once(known, (item["app"], item["kind"]), lambda: connectors.not_ready(application.where(home), output))
-    goes = ("it is sent once a second person says yes too" if output.get("approvals", 1) - len(said) > 1 else "it is sent once you let Nyx run again" if run.stopped(home, item["app"]) is not None
-            else "it is sent tomorrow: today's limit is reached" if after.waits == "later" else f"your yes is kept, and it is sent once this is mended: {lacks}" if lacks else "it is sent at once, exactly as shown")
-    return wants(True, ask, [(NOW, goes), (LATER, "it is sent by the first cycle after it"), *reword, no])
+    goes = (f"{sends} once a second person says yes too" if output.get("approvals", 1) - len(said) > 1 else f"{sends} once you let Nyx run again" if run.stopped(home, item["app"]) is not None
+            else f"{sends} tomorrow: today's limit is reached" if after.waits == "later" else f"your yes is kept, and {sends} once this is mended: {lacks}" if lacks else f"{sends} at once, exactly as shown")
+    return wants(True, ask, [(NOW, goes), (LATER, f"{sends} by the first cycle after it"), *reword, no])
 
 
 def taken_up(home, item, application):
@@ -915,6 +927,8 @@ def came(home, did, id, said):
         return told("bad", "It was not taken back.", f"{stops} It is still at {where}: try again later.", place, undoable(home, found, apps))
     if did == "edit" and status == run.WAITING:
         return told("good", "The new words are kept.", "They wait for your yes: the card is below.")
+    if status == run.YOURS:
+        return told("soon", "Your yes is kept, and this is yours to post.", about["ask"])
     if status == run.DONE:
         if output:
             return told("good", f"Sent to {where}.", "Nothing more is to be done.", place, undoable(home, found, apps))
@@ -1103,6 +1117,8 @@ def approve(home, id, fingerprint, who, later=None):
                 return answer(run.REFUSED, f"the item is {found['status']}, and no longer waits")
             if found["status"] == run.HELD:   # a yes is not what it waits for, so none is taken or recorded
                 return answer(run.REFUSED, f"the item is held, and a yes changes nothing: {found['reason']}")
+            if found["status"] == run.YOURS:
+                return answer(run.REFUSED, f"it has its yes, and is yours to post: {found['reason']}")
             if fingerprint != state.digest(found["content"]):
                 return answer(run.REFUSED, "the content is not the one you were shown; look at the item again")
             apps = run.applications(home)
@@ -1131,6 +1147,8 @@ def reject(home, id, who):
                 return answer(run.REFUSED, OWN)
             if found is None or found["status"] not in OPEN and not (found["status"] == run.UNKNOWN and found["kind"] in nyx.PROPOSALS):
                 return answer(run.REFUSED, f"no waiting item begins with {id!r}")
+            if found["status"] == run.YOURS:
+                return answer(run.REFUSED, f"it is yours to post, so a no says why: nyx posted {found['id'][:8]} --not \"<why>\"")
             apps = run.applications(home)
             config = settings(apps, found["app"])
             if config is None or not who or who not in config["authority"]["people"]:
@@ -1150,6 +1168,68 @@ def reject(home, id, who):
             return answer(run.REJECTED, "nothing happens")
         finally:
             st.db.close()
+
+
+def handed(config, item):
+    """What a person is to post by hand: {"address", "fields": [(name, words)]}, all of the item's content, its title and
+    text first, the text with the output's disclosure under it. None for any item that is not theirs to post. The words
+    are printed raw in a terminal, so no control character but a line break and a tab is left in them."""
+    output = (config or {}).get("outputs", {}).get(item["kind"])
+    if item["status"] != run.YOURS or output is None or output["connector"] != nyx.BY_HAND:
+        return None
+    def plain(value):
+        words = value if isinstance(value, str) else "\n".join(value) if isinstance(value, list) and all(isinstance(one, str) for one in value) else json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True)
+        return "".join(letter for letter in words if letter in "\n\t" or unicodedata.category(letter) != "Cc")
+    content, line = dict(item["content"]), output.get("disclosure", "")
+    if line.strip():   # the output's own stands, whatever the content says
+        content.pop("disclosure", None)
+        if isinstance(content.get("text"), str) and content["text"].strip():
+            content["text"] = f"{content['text'].strip()}\n\n{line}"
+        else:
+            content["disclosure"] = line
+    names = [name for name in ("title", "text") if name in content]
+    return {"address": output["location"], "fields": [(plain(name), plain(content[name])) for name in (*names, *sorted(set(content) - set(names)))]}
+
+
+def handing(home, item):
+    """The same, for an interface that has only the item."""
+    return handed(settings(run.applications(home), item["app"]), item)
+
+
+def closed(home, id, who, status, reason, ref=None):
+    """Close an item that is a person's to post, on that person's word. Neither the guard nor the stop is asked: this only records what a person did."""
+    with state.lock(home.data):
+        st = home.state()
+        try:
+            found = st.find_item(id)
+            if found is None or found["status"] != run.YOURS:
+                return answer(run.REFUSED, f"no item that is yours to post begins with {id!r}")
+            config = settings(run.applications(home), found["app"])
+            if config is None or not who or who not in config["authority"]["people"]:
+                return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
+            run.record(home, app=found["app"], job=found["job"], stage="by-hand", item=found["id"], kind=found["kind"], by=who, result="posted" if status == run.DONE else status, ref=ref or "")
+            st.set_item(found["id"], status, reason, ref)
+            return answer(status, reason)
+        finally:
+            st.db.close()
+
+
+@recorded
+def posted(home, id, address, who):
+    """A person says that they posted an item that is theirs to post, with the address of the post where there is one."""
+    address = address.strip()
+    if address and (not address.startswith("https://") or not nyx.askable_address(address) or len(address) > ledger.LONGEST or any(pattern.search(address) for pattern in nyx.SECRETS.values())):
+        return answer(run.REFUSED, f"the address of a post begins with https://, has at most {ledger.LONGEST} characters and holds no sign-in, email address or key; nyx posted {id} works without an address")
+    return closed(home, id, who, run.DONE, f"posted by hand by {who}", address or None)
+
+
+@recorded
+def not_posted(home, id, why, who):
+    """A person says that they did not post it. The why is their free words: kept with the item, out of the ledger."""
+    why = " ".join(why.split())[:300]
+    if not why:
+        return answer(run.REFUSED, "say why it was not posted")
+    return closed(home, id, who, run.NOT_POSTED, f"not posted, said {who}: {why}")
 
 
 VERDICTS = ("right", "wrong")
@@ -1458,6 +1538,8 @@ def undo(home, id, who):
             if config is None or not who or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
             output, result = config.get("outputs", {}).get(found["kind"]), st.result(found["id"])
+            if output is not None and output["connector"] == nyx.BY_HAND:
+                return answer(run.REFUSED, "a person posted this by hand, and Nyx can't take it back: take it down where it was posted")
             if output is None or result is None or result.get("undo") is None:
                 return answer(run.REFUSED, "this can't be taken back: nothing recorded says how")
             try:

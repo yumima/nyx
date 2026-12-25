@@ -44,6 +44,7 @@ import nyx
 import state
 
 WAITING, HELD, DONE, DRAFT, REFUSED, REJECTED, UNDONE, UNKNOWN = "waiting", "held", "done", "draft", "refused", "rejected", "undone", "unknown"
+YOURS, NOT_POSTED = "yours to post", "not posted"   # an effect a person carries out by hand: handed over after its yes, and closed by that person's answer alone
 
 
 @dataclasses.dataclass(frozen=True)
@@ -201,7 +202,7 @@ def earned(st, config, job):
         if item["status"] in (REJECTED, UNDONE, UNKNOWN) or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited) \
                 or (item["status"] in (HELD, WAITING, REFUSED) and st.said_of(f"later/{item['id']}") is not None):   # nothing was sent, so it counts towards no limit: a person is asked before more is tried
             break
-        count += item["status"] == DONE and item["id"] in approved
+        count += item["status"] == DONE and item["id"] in approved and config["outputs"][item["kind"]]["connector"] != nyx.BY_HAND   # what a person posted earns nothing
     return count
 
 
@@ -321,6 +322,10 @@ def carry(home, st, application, item):
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason)
     elif decision.allowed and output and st.not_before(id, item["content"]) > time.time():   # a yes that names a time: each cycle asks the guard again, and the first one after that time carries it out
         status, reason = HELD, f"approved for {datetime.datetime.fromtimestamp(st.not_before(id, item['content'])):%Y-%m-%d %H:%M}: it is carried out then, if the stop and the limits allow it then"
+    elif decision.allowed and output and output["connector"] == nyx.BY_HAND:   # a person carries it out: handed over, and nothing is sent
+        st.once(id, app, job, kind, lambda: {"ref": "", "undo": None})   # the daily limit counts it from now
+        status, reason = YOURS, f"post it yourself at {output['location']}, then say so: nyx posted {id[:8]} [address], or nyx posted {id[:8]} --not \"<why>\""
+        record(home, app=app, job=job, stage="by-hand", item=id, kind=kind, result=YOURS)
     elif decision.allowed and output and connectors.not_ready(where, output):   # certain: nothing was started
         status, reason = HELD, f"nothing can carry this out yet: {connectors.not_ready(where, output)}"
     elif decision.allowed and output and time.time() < float(st.said_of(f"later/{id}") or 0):   # the network did not take it a moment ago
@@ -1380,7 +1385,7 @@ def outcome(item, verdicts):
         return "refused"
     if status == DONE and kind not in nyx.INSIDE and kind != "issue":   # merged by the authority, or carried out after a person's yes
         return "right"
-    if status in (WAITING, HELD, DRAFT, UNKNOWN):
+    if status in (WAITING, HELD, DRAFT, UNKNOWN, YOURS):
         return "open"
     return None if kind == "report" else "unjudged"   # a report says what ran; there is nothing in it to be right about unless a person says so
 
@@ -1443,7 +1448,7 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
     with state.lock(home.data, patient=True):
         st, host = home.state(), home.host()
         try:
-            forgotten = st.forget_items(now - KEEP_DAYS * 86400, (WAITING, HELD, UNKNOWN)) + st.forget(now - KEEP_DAYS * 86400)
+            forgotten = st.forget_items(now - KEEP_DAYS * 86400, (WAITING, HELD, UNKNOWN, YOURS)) + st.forget(now - KEEP_DAYS * 86400)
             for old in [*(home.data / "logs").glob("*/*.log"), *(home.data / "work").glob("*/*.log")]:   # what a coding engine said is kept as long as what was made from it
                 with contextlib.suppress(OSError):
                     if old.stat().st_mtime < now - KEEP_DAYS * 86400:
