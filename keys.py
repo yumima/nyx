@@ -106,30 +106,15 @@ def read(accounts):
 
 
 @contextlib.contextmanager
-def alone(folder, wait=None):
-    """Hold a folder for what only one program at a time may do there; it leaves no file behind. With `wait`, tried for that many seconds at most, and then Unavailable."""
-    folder.mkdir(parents=True, exist_ok=True)
-    until, handle = None if wait is None else time.monotonic() + wait, os.open(folder, os.O_RDONLY)
+def writing(home):
+    """Around each change of what is kept, one program at a time: a moment, and never while a network is asked. It holds the settings' folder itself, so no file is left behind."""
+    home.config.mkdir(parents=True, exist_ok=True)
+    handle = os.open(home.config, os.O_RDONLY)
     try:
-        while True:
-            try:
-                fcntl.flock(handle, fcntl.LOCK_EX | (0 if until is None else fcntl.LOCK_NB))
-                break
-            except BlockingIOError:
-                if time.monotonic() >= until:
-                    raise Unavailable("another Nyx program is using this key") from None
-                time.sleep(0.05)
+        fcntl.flock(handle, fcntl.LOCK_EX)
         yield
     finally:
         os.close(handle)   # and with it the hold ends
-
-
-def writing(home): return alone(home.config)   # around each change of what is kept: a moment, and never while a network is asked
-
-
-def turn(home, app, name, wait=10):
-    """The turn to use a key its network renews: two programs that renewed it at once would each be left with a dead one."""
-    return alone(place(home, app, name).parent, wait)
 
 
 def replace(home, app, name, old, value):
