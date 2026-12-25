@@ -7,9 +7,11 @@ host.toml is written. Nothing here loosens a rule: an engine that is connected i
 guard allows it, and an application's grants in host.toml stay the owner's to write.
 """
 import contextlib
+import http.client
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -317,6 +319,137 @@ def application(home, name, say=print, secret=None):
     return open_
 
 
+HOST = r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"   # a server's name, or a Bluesky handle: words with dots between them
+NAME = r"[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?"
+FORMS = "https://<server>/@<name>, or in short @<name>@<instance> for Mastodon and @<name.example.com> for Bluesky at bsky.social"
+TOKENS = {   # where each network gives the key: said in one line before it is asked for
+    "bluesky": "an app password: https://bsky.app/settings/app-passwords, never the account's own password",
+    "mastodon": "https://{server}/settings/applications, New application, with read:accounts read:statuses read:notifications write:statuses, then Your access token",
+}
+PROBES = (("mastodon", "/api/v2/instance"), ("mastodon", "/api/v1/instance"), ("bluesky", "/xrpc/com.atproto.server.describeServer"))   # what each network's server answers to anyone
+
+
+def account_at(address):
+    """An account's address as it is typed: (its network, or None when only its server can say, the server, the name)."""
+    if found := re.fullmatch(f"@({NAME})@({HOST})", address):
+        return "mastodon", found[2].lower(), found[1]
+    if found := re.fullmatch(f"@({HOST})", address):
+        return "bluesky", "bsky.social", found[1]
+    if found := re.fullmatch(f"https://({HOST})/@({NAME})/?", address):
+        return None, found[1].lower(), found[2]
+    raise Refused(f"{address[:200]!r} is no account's address: {FORMS}")
+
+
+def network_of(server, open=None):
+    """Which network a server belongs to, by what it answers to anyone; no key is sent. Refused when it is neither."""
+    for network, path in PROBES:
+        try:
+            with (open or engines.DIRECT.open)(urllib.request.Request(f"https://{server}{path}", headers={"Accept": "application/json", "User-Agent": "nyx"}), timeout=30) as answer:
+                found = json.loads(answer.read(2_000_000))
+        except urllib.error.HTTPError as error:
+            error.close()
+            continue
+        except (OSError, ValueError, http.client.HTTPException):
+            continue
+        if isinstance(found, dict) and (network == "bluesky" or isinstance(found.get("version"), str)):
+            return network
+    raise Refused(f"{server} answers neither as Mastodon nor as Bluesky: {FORMS}")
+
+
+def same_account(location, address):
+    """Whether a location in an application's settings names this account."""
+    plain = lambda one: one.strip().rstrip("/").lower().replace(":443/", "/")
+    return plain(location) == plain(address)
+
+
+def signed_in(where, table, value):
+    """Who the key signs in as, by the connector's own check, sealed; Refused with the network's own words when it is not
+    taken. The one request is made here and not by connectors.check, which may cut the name."""
+    try:
+        who = connectors.call(where, table, {"do": "check"}).get("as")
+    except connectors.Ended as error:   # its program's last words, already without the key
+        said = re.sub(r"^[\w.]+: ", "", str(error))
+        raise Refused(f"the sign-in failed: {said}") from None
+    except connectors.NotReady as error:
+        raise Refused(str(error)) from None
+    except subprocess.CalledProcessError as error:   # the last line a connector wrote is the network's answer
+        lines = (error.stderr or b"").decode("utf-8", "replace").strip().splitlines()
+        said = re.sub(r"^[\w.]+: ", "", lines[-1]) if lines else "no answer"
+        said = "".join(letter for letter in said.replace(value, "(the key)") if letter.isprintable())[:200]
+        raise Refused(f"the sign-in failed: {said}") from None
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise Refused(f"the sign-in failed: {type(error).__name__}") from None
+    if not isinstance(who, str) or not who.strip():
+        raise Refused("the sign-in failed: the network did not say which account it is")
+    return "".join(letter for letter in who.strip() if letter.isprintable())[:300]
+
+
+def account(home, name, address, say=print, secret=None, open=None):
+    """Connect one account at Mastodon or Bluesky: its key is kept once it signed in as that account, and its settings
+    are committed on a branch of the application's checkout, which only the owner pushes and merges. Returns what was
+    done and what comes next, in lines; raises Refused when nothing was."""
+    import service   # here, not at the top: it reads this module's neighbours
+    def halted():
+        stop = run.stopped(home, name)
+        if stop is not None:   # under a stop nothing is asked of a network
+            raise Refused(f"stopped: {stop}")
+    halted()
+    network, server, who = account_at(address)
+    if name not in run.applications(home):
+        raise Refused(f"no application named {name!r} is listed: nyx add <checkout>")
+    found = run.applications(home, fetch=True, only=name).get(name)   # as its remote has it now; where that doesn't answer, as last fetched
+    if found is None or found.config is None:
+        raise Refused(f"its .nyx is not usable: {found.problems[0] if found else 'it has another name now'}")
+    address = f"https://{server}/@{who}"
+    there = next((one for one, table_ in found.config.get("outputs", {}).items() if same_account(table_["location"], address)), None)
+    if there:
+        raise Refused(f"the output {there} names {address} already: nyx connect app {name} asks for its key and tries it")
+    network = network or network_of(server, open)
+    called, files, wrong = service.account_files(found.files, network, address)
+    if files is None:
+        raise Refused(wrong)
+    branch, key = service.ACCOUNT_BRANCH + called, f"{called}-key"
+    try:
+        wrong = service.branch_there(found.path, branch)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise Refused(f"git did not answer: {type(error).__name__}") from None
+    if wrong:
+        raise Refused(wrong)
+    if secret is None:
+        raise Refused(f"its key is asked for in a terminal: nyx connect account {name} {address}")
+    say(TOKENS[network].format(server=server))
+    value = secret(f"{key}, for {address} (not shown): ")
+    if not value:
+        raise Refused("no key was given")
+    halted()   # one put on while the key was typed
+    earlier, done = keys.get(home, name, key), False
+    try:   # the connector reads its key from where keys are kept: it is there for the sign-in, and stays only when everything went well
+        try:
+            keys.put(home, name, key, value)
+        except (keys.Unavailable, ValueError) as error:
+            raise Refused(f"the key can't be kept on this computer: {error}") from None
+        signed = signed_in(found.where(home), {"connector": network, "location": address, "secret": key}, value)
+        if signed.lstrip("@").lower() != who.lower():
+            raise Refused(f"the key signs in as {signed}, not as {who}")
+        try:
+            commit, wrong = service.recorded_branch(home, found, files, {"app": name, "job": "nyx-connect", "stage": "account", "kind": network}, branch,
+                                                    message=f"nyx: an account at {service.ACCOUNTS[network][0]}, for its owner to merge", base=found.files)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise Refused(f"nothing was committed: {type(error).__name__}") from None
+        if commit is None:
+            raise Refused(wrong)
+        done = True
+    finally:
+        if not done:
+            with contextlib.suppress(keys.Unavailable, ValueError):
+                keys.drop(home, name, key) if earlier is None else keys.put(home, name, key, earlier)
+    return [f"connected: it signs in as {signed}; its key is kept, encrypted for this computer and this account",
+            f"  its settings are on the branch {branch} of {found.path}, one commit on its main branch; nothing was pushed and no pull request is opened",
+            *service.branch_steps(found.path, branch, service.origin_repo(found.path)),
+            f"  only your merge into the main branch makes it count: then the jobs {called}-posts and {called}-replies run in shadow, and keep what they write on this computer",
+            '  mode = "approve" for a job in app.toml, merged like any change, then lets each post wait for your yes']
+
+
 def watcher(home, address, beat=None):
     """Name the owner's watcher: it is told once, and written to host.toml only when it took that."""
     import ops
@@ -369,7 +502,8 @@ def state_of(home):
         wrong = codehost.not_ready(home, found, host) if "code_host" in config else ""
         needs = ([f"{len(missing)} key(s) not kept ({', '.join(missing)})"] if missing else []) + ([f"code host: {wrong}"] if wrong else [])
         has = ([f"{len(reaches)} source(s) and output(s) at a network"] if reaches else []) + ([] if wrong else ["code host ready" if "code_host" in config else "no code host named"])
-        lines.append(f"app        {name:<14} " + ("NOT CONNECTED: " + "; ".join(needs) + ". " if needs else "") + ("; ".join(has) + ". " if has else "") + f"To try each: nyx connect app {name}")
+        lines.append(f"app        {name:<14} " + ("NOT CONNECTED: " + "; ".join(needs) + ". " if needs else "") + ("; ".join(has) + ". " if has else "") + f"To try each: nyx connect app {name}"
+                     + ("" if any(one["connector"] not in connectors.LOCAL for one in config.get("outputs", {}).values()) else f". To post from an account at Mastodon or Bluesky: nyx connect account {name} <address>"))
     import service   # here, not at the top: it reads this module's neighbours
     lines += [f"month      {line}" for line in service.cost_lines(home)]
     lines.append("watcher    " + (f"named: {urllib.parse.urlsplit(host['heartbeat']).hostname}" if "heartbeat" in host else "none named, so a silent Nyx is noticed by nobody. nyx connect watcher <https address>"))
