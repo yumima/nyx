@@ -97,6 +97,23 @@ class Page(Fixture):
         self.assertIn("working: example · post, other · sort", self.ask("GET", "/?view=system")[1]); (self.home.data / "now/other.json").unlink()
         for left in ({"born": "1"}, {"pid": 2 ** 70}, {"pid": "x"}, {"born": None}):                          # a note left by a cycle that died says nothing about now, even when its number is in use again
             (self.home.data / "now/example.json").write_text(json.dumps(note | left)); self.assertNotIn("working since", self.ask("GET", "/?view=agents")[1], left)
+    def test_only_the_page_of_a_window_asks_before_it_is_closed_and_only_while_a_job_works(self):
+        _, body, _, policy = self.ask("GET", "/?view=agents")
+        self.assertIn('http-equiv="refresh"', body); self.assertNotIn("<script", body); self.assertNotIn("script-src", policy)
+        for path in ("/window.js", "/doing"): self.assertEqual(self.ask("GET", path)[0], 404)
+        window = ui.server(self.home, 0, window=True); self.addCleanup(window.server_close); self.addCleanup(window.shutdown)
+        threading.Thread(target=window.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+        with unittest.mock.patch.object(self, "port", window.server_address[1]):
+            _, body, _, policy = self.ask("GET", "/?view=agents")
+            self.assertIn('<script src="/window.js" data-refresh="10" defer></script>', body); self.assertNotIn('http-equiv="refresh"', body)
+            self.assertEqual(policy, "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; script-src 'self'; connect-src 'self'")
+            self.assertIn('<script src="/window.js" defer></script>', self.ask("GET", "/?view=work")[1])
+            script = self.ask("GET", "/window.js")[1]
+            for text in ("if (working && !leaving) event.preventDefault();", 'fetch("/doing")'): self.assertIn(text, script)
+            self.assertEqual(self.ask("GET", "/doing")[:2], (200, ""))
+            with run.noted(self.home, "example", "notes"): self.assertEqual(self.ask("GET", "/doing")[:2], (200, "example · notes"))
+            self.assertEqual(self.ask("GET", "/doing")[:2], (200, ""))
+            self.assertEqual(self.ask("GET", "/doing", host=f"evil.example.com:{self.port}")[0], 403)
     def test_a_job_is_noted_only_while_it_is_worked_on_and_a_note_that_cant_be_written_stops_nothing(self):
         seen = []
         run.cycle(self.home, {"plain": lambda app, job, *a: seen.append([one["job"] for one in service.doing(self.home)] == [job]) or []}); self.assertTrue(seen and all(seen)); self.assertEqual(service.doing(self.home), [])

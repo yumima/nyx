@@ -5,7 +5,8 @@ One page, served only to this computer, over the same service the commands use, 
 application, each with a page of its own, and five views: the workbench, the pipeline with what waits and one item
 in full, the system, the agents and the changes. It can approve, reject, judge, stop and demote, and change the
 words of an effect that waits, which then waits for a yes to the new ones. It can't resume or restore: those are
-the terminal's. No script runs in it, and everything a job or a stranger wrote is shown as text.
+the terminal's. No script runs in it, but for the one of Nyx's own that the window of `nyx desktop` gets, which asks
+before work under way is ended by closing it; and everything a job or a stranger wrote is shown as text.
 """
 import contextlib
 import html
@@ -659,10 +660,35 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only):
             f'<article>{f"<div class=said>{e(said)}</div>" if said else ""}{body}</article></main></html>')
 
 
+WINDOW = """// Of the window `nyx desktop` opens, and served to it alone: closing that window ends the work under way.
+"use strict";
+let working = false, leaving = false;
+const refresh = document.querySelector("script[data-refresh]");
+const look = () => fetch("/doing").then(answer => answer.text()).then(text => { working = text !== ""; }).catch(() => { working = false; });
+const again = seconds => setTimeout(() => fetch(location.href).then(answer => answer.text()).then(text => {
+  const fresh = new DOMParser().parseFromString(text, "text/html"), next = fresh.querySelector("script[data-refresh]");
+  document.body.replaceWith(fresh.body);
+  if (next) again(next.dataset.refresh);
+}).catch(() => again(seconds)), seconds * 1000);
+const goes = () => { leaving = true; setTimeout(() => { leaving = false; }, 1000); };
+look();
+setInterval(look, 5000);
+if (refresh) again(refresh.dataset.refresh);
+addEventListener("click", event => { if (event.target.closest("a[href]")) goes(); });
+addEventListener("submit", goes);
+addEventListener("beforeunload", event => { if (working && !leaving) event.preventDefault(); });
+"""
 LONGEST_FORM = 65536   # bytes of one form
 
 
-def handler(home, token, port):
+def windowed(whole):
+    """The page as the window of `nyx desktop` gets it: with its one script, which also does the refresh the page asks for."""
+    style = '<link rel="stylesheet" href="/style.css">'
+    whole, found = re.subn(r'<meta http-equiv="refresh" content="(\d+)">' + re.escape(style), lambda one: f'{style}<script src="/window.js" data-refresh="{one[1]}" defer></script>', whole, count=1)
+    return whole if found else whole.replace(style, style + '<script src="/window.js" defer></script>', 1)
+
+
+def handler(home, token, port, window=False):
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -672,7 +698,7 @@ def handler(home, token, port):
             data = body.encode("utf-8")
             self.send_response(code)
             for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"), ("X-Frame-Options", "DENY"),
-                                ("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'"), ("Referrer-Policy", "no-referrer")):
+                                ("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'" + ("; script-src 'self'; connect-src 'self'" if window else "")), ("Referrer-Policy", "no-referrer")):
                 self.send_header(name, value)
             if location:   # after a button, back to the application that was chosen, where one was
                 self.send_header("Location", location + ("&" + urllib.parse.urlencode({"only": self.only}) if getattr(self, "only", "") else ""))
@@ -689,11 +715,16 @@ def handler(home, token, port):
                 return self.send(403, "refused")
             if url.path == "/style.css":
                 return self.send(200, STYLE, "text/css; charset=utf-8")
+            if window and url.path == "/window.js":
+                return self.send(200, WINDOW, "text/javascript; charset=utf-8")
+            if window and url.path == "/doing":
+                return self.send(200, "\n".join(f'{one["app"]} · {one["job"]}' for one in service.doing(home)), "text/plain; charset=utf-8")
             if url.path != "/":
                 return self.send(404, "not found")
             query = urllib.parse.parse_qs(url.query)
             try:
-                self.send(200, page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40], query.get("only", [""])[0][:200]))
+                whole = page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40], query.get("only", [""])[0][:200])
+                self.send(200, windowed(whole) if window else whole)
             except service.Unlisted as error:
                 self.send(404, f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><p>{e(str(error))}</p></html>')
 
@@ -775,8 +806,8 @@ def handler(home, token, port):
     return Handler
 
 
-def server(home, port=8717):
-    """The page's server, bound to this computer only. `port` 0 picks a free one."""
+def server(home, port=8717, window=False):
+    """The page's server, bound to this computer only. `port` 0 picks a free one; `window` says it is for the window of `nyx desktop`."""
     made = http.server.ThreadingHTTPServer(("127.0.0.1", port), http.server.BaseHTTPRequestHandler)
-    made.RequestHandlerClass = handler(home, secrets.token_urlsafe(32), made.server_address[1])
+    made.RequestHandlerClass = handler(home, secrets.token_urlsafe(32), made.server_address[1], window)
     return made

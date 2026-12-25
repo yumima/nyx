@@ -2,9 +2,10 @@
 """Nyx as a program on a desktop, Linux or macOS: the admin page in a window of its own, with the loop running behind it.
 
 `nyx desktop` serves the page to this computer only, starts the loop as a program of its own, and opens the page's
-workbench in a window. Closing the window ends all three. The window is the system's own web view where Python can
-reach it (GTK with WebKit, on Linux), else a browser of the Chrome family in its application mode, else the default
-browser. None of them is needed: without any, the address is printed and the page is served until Ctrl-C.
+workbench in a window. Closing the window ends all three. Started again while a window is open on the same home, it
+shows that window's page and starts nothing else. The window is the system's own web view where Python can reach it
+(GTK with WebKit, on Linux), else a browser of the Chrome family in its application mode, else the default browser.
+None of them is needed: without any, the address is printed and the page is served until Ctrl-C.
 
 `nyx desktop --install` lists Nyx among the desktop's applications, for this account only: an entry under
 ~/.local/share on Linux, an application in ~/Applications on macOS.
@@ -13,17 +14,21 @@ On macOS a browser goes on running when its last window is closed, so there the 
 Nyx; and where the page is in the default browser, Nyx runs until its program is ended.
 """
 import contextlib
+import fcntl
+import http.client
 import os
 import pathlib
 import shutil
 import subprocess
 import sys
 import threading
+import urllib.parse
 import webbrowser
 
 BROWSERS = ("google-chrome", "chromium", "chromium-browser", "microsoft-edge", "brave-browser")   # each opens one address as a window with --app
 MAC_BROWSERS = ("Google Chrome", "Chromium", "Microsoft Edge", "Brave Browser")                   # the same on macOS, each an application under its own name
 MAC = sys.platform == "darwin"
+ANSWERS = 2   # seconds an open window's page is given to answer a second start
 PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -66,6 +71,8 @@ def web_view(url):
     window.set_default_size(1500, 950)
     window.add(view)
     window.connect("destroy", Gtk.main_quit)
+    window.connect("delete-event", lambda *told: view.try_close() or True)   # the page is asked first: it may have a question
+    view.connect("close", lambda *told: window.destroy())
     view.connect("notify::title", lambda *told: window.set_title(view.get_title() or "Nyx"))
     view.load_uri(url)
     window.show_all()
@@ -92,13 +99,15 @@ def browser_window(url, folder):
     return False
 
 
-def show(url, folder, views=(web_view, browser_window)):
+def show(url, folder, views=(web_view, browser_window), stays=True):
     """Open the page in the first kind of window this computer has, and return when it is closed. With none, the default
     browser is asked and the page stays up until Ctrl-C."""
     for view in views:
         if view(url) if view is web_view else view(url, folder):
             return view.__name__
     webbrowser.open(url)
+    if not stays:   # another program serves the page: nothing here has to stay for it
+        return "browser"
     print(f"{url}  (no window of its own could be opened; Ctrl-C ends it)", flush=True)
     try:
         threading.Event().wait()
@@ -142,35 +151,71 @@ def watch():
     threading.Thread(target=wait, daemon=True).start()
 
 
-def opened(home):
-    """Is a window of Nyx open on this home? Read from the notes `run` leaves; one left by a program that died says nothing."""
+def pages(home):
+    """The address in the note of each window that is open on this home, "" where its note gives none. Read from the notes
+    `run` leaves; one left by a program that died says nothing."""
     from run import born
     for note in (home.data / "windows").glob("*"):
         try:
-            if note.read_text() and born(note.name) == note.read_text():
-                return True
-        except OSError:
+            mark, _, address = note.read_text().partition("\n")
+        except (OSError, ValueError):
             continue
-    return False
+        if mark and born(note.name) == mark:
+            yield address.strip()
+
+
+def opened(home):
+    """Is a window of Nyx open on this home?"""
+    return any(True for address in pages(home))
+
+
+def answers(address):
+    """Does a page of this computer answer at the address within ANSWERS seconds? Asked straight, whatever proxy the account has set."""
+    try:
+        asked = http.client.HTTPConnection("127.0.0.1", urllib.parse.urlsplit(address).port, timeout=ANSWERS)
+        with contextlib.closing(asked):
+            asked.request("GET", "/style.css")   # the least the page serves: nothing of the record is read for it
+            return asked.getresponse().status == 200
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+
+
+@contextlib.contextmanager
+def starting(home):
+    """The right to start a window on this home, one start at a time: a second waits here, then finds the first one's page."""
+    folder = home.data / "windows"
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / "lock", "w") as handle:   # closing it lets it go
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
 
 
 def run(home, port=8717, loop=True, show=show):
     """The page, the loop and the window, until the window is closed. The loop is `nyx run`, a program of its own: ended
-    from here, it stops what it started, as it does when ended from a terminal."""
+    from here, it stops what it started, as it does when ended from a terminal. Where a window is open on this home and
+    its page answers, that page is shown again and nothing else is started."""
     import ui
-    try:
-        made = ui.server(home, port)
-    except OSError:   # the port is taken, by another Nyx or by anything else: this one serves its own
-        made = ui.server(home, 0)
-    cycles = tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run"], stdout=subprocess.DEVNULL) if loop else None
-    threading.Thread(target=made.serve_forever, daemon=True).start()
     from run import born
-    note = home.data / "windows" / str(os.getpid())   # says that a window is open, for `opened`
-    with contextlib.suppress(OSError):
-        note.parent.mkdir(parents=True, exist_ok=True)
-        note.write_text(born(os.getpid()) or "")
+    note = home.data / "windows" / str(os.getpid())   # says that a window is open and where its page is, for `pages`
+    with starting(home):
+        address = next((one for one in pages(home) if one and answers(one)), None)
+        if address is None:
+            try:
+                made = ui.server(home, port, window=True)
+            except OSError:   # the port is taken, by anything else: this one serves its own
+                made = ui.server(home, 0, window=True)
+            threading.Thread(target=made.serve_forever, daemon=True).start()
+            here = f"http://127.0.0.1:{made.server_address[1]}/?view=work"
+            with contextlib.suppress(OSError):
+                note.write_text(f"{born(os.getpid()) or ''}\n{here}\n")
+    if address is not None:   # the lock is let go: this may stay open for as long as the owner likes
+        show(address, home.data / "desktop", stays=False)
+        return 0
+    cycles = None
     try:
-        show(f"http://127.0.0.1:{made.server_address[1]}/?view=work", home.data / "desktop")
+        if loop:
+            cycles = tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run"], stdout=subprocess.DEVNULL)
+        show(here, home.data / "desktop")
     finally:
         with contextlib.suppress(OSError):
             note.unlink(missing_ok=True)
