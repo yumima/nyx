@@ -200,6 +200,8 @@ def add(home, checkout):
     found = nyx.problems(checkout)
     if found:
         return None, found
+    if nyx.on_main(checkout) == {}:   # on disk alone, on the branch of a draft perhaps: no job would ever read it there
+        return None, ["its .nyx is in this folder and not on its main branch, as last fetched: commit or merge it there first"]
     apps, config = home.config / "apps", nyx.load(nyx.read_folder(checkout))[0]
     listed = apps.read_text(encoding="utf-8").splitlines() if apps.is_file() else []
     if checkout not in [one.resolve() for one in nyx.app_paths(apps)]:   # however its line spells it
