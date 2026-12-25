@@ -80,9 +80,9 @@ class Monitor(Fixture):
             with self.subTest(why), patch(monitor, "ask", lambda address: (why, None) if address == far[0] else (monitor.SILENT, None)):
                 self.assertEqual([stands for app, address, stands, why in self.round(600)], ["down", "down"])
     def test_why_an_address_can_not_be_asked_is_said_in_nyxs_own_words(self):
-        with socket.socket() as probe: probe.bind(("127.0.0.1", 0)); shut = probe.getsockname()[1]   # held by nobody: macOS leaves one that is only held without an answer
         with socket.socket() as silent:
             silent.bind(("127.0.0.1", 0)); silent.listen()
+            with socket.socket() as probe: probe.bind(("127.0.0.1", 0)); shut = probe.getsockname()[1]   # held by nobody: macOS leaves one that is only held without an answer
             self.assertEqual(monitor.ask(f"http://127.0.0.1:{shut}/"), ("it refused the connection", None))
             taken = threading.Thread(target=lambda: silent.accept()[0].close(), daemon=True); taken.start()
             self.assertEqual(monitor.ask(f"http://127.0.0.1:{silent.getsockname()[1]}/"), (monitor.DROPPED, None)); taken.join(5)
