@@ -1129,8 +1129,11 @@ def command(home, name, rest, run, service):
     elif name == "undo" and len(rest) == 1:
         result = service.undo(home, rest[0], who)
     elif name == "edit" and len(rest) == 3:   # one field of a waiting item; an earlier yes no longer counts
-        item = service.item(home, rest[0])
-        result = service.edit(home, rest[0], {**item["content"], rest[1]: rest[2]}, who) if item else {"result": "refused", "reason": f"no single item begins with {rest[0]!r}"}
+        item, value = service.item(home, rest[0]), rest[2]
+        if item and rest[1] == "files" and not isinstance(item["content"].get("files"), str):   # the one field that is a list: written as JSON
+            with contextlib.suppress(ValueError):
+                value = json.loads(value)
+        result = service.edit(home, rest[0], {**item["content"], rest[1]: value}, who) if item else {"result": "refused", "reason": f"no single item begins with {rest[0]!r}"}
     elif name == "demote" and len(rest) >= 3:
         result = service.demote(home, rest[0], rest[1], rest[2], " ".join(rest[3:]) or "the owner's command", who)
     elif name == "lesson" and len(rest) == 2:

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A task may name the files it means to change: what goes beyond them is handed back once, and what stays is said first."""
-import pathlib, sys, unittest
+import contextlib, io, os, pathlib, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import run, service
+import engines, nyx, run, service
 import test_flow
 
 SAID = "I only did what was asked"
@@ -21,6 +21,7 @@ class Planned(test_flow.Fixture):
         def builds(app, job, brief, inputs, folder):
             files = tries[len(self.briefs)] if len(self.briefs) < len(tries) else {}
             self.briefs.append(brief); self.given.append(inputs)
+            if isinstance(files, Exception): raise files
             for name, text in files.items():
                 path = pathlib.Path(folder) / name
                 if text: path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text)
@@ -40,6 +41,28 @@ class Planned(test_flow.Fixture):
         made = self.build({"title": "a change", "files": ["a.txt"]}, {"a.txt": "x\n", "c.txt": "x\n"}, {"c.txt": ""})
         self.assertEqual(len(self.briefs), 2)
         self.assertEqual((made["content"]["paths"], made["content"]["summary"]), (["a.txt"], SAID))
+    def test_a_second_try_that_does_worse_does_not_cost_the_first(self):
+        for worse, why in (({"tests.txt": "", "a.txt": "worse\n"}, "it breaks tests"), (engines.Failed("timed out"), "did not finish: timed out"), ({"a.txt": "", "c.txt": ""}, "took the whole change back")):
+            with self.subTest(why=why):
+                (self.app / "tests.txt").write_text("fine\n"); self.commit("what the tests need")
+                self.settings('"test -f fixed.txt"', '"test -f tests.txt"')
+                made = self.build({"title": "a change", "files": ["a.txt"]}, {"a.txt": "x\n", "c.txt": "x\n"}, worse)
+                self.assertEqual(len(self.briefs), 2); self.assertIsNotNone(made)
+                self.assertEqual(made["content"]["paths"], ["a.txt", "c.txt"])
+                self.assertIn("+x", service.change(self.home, made)); self.assertNotIn("worse", service.change(self.home, made))
+                self.assertTrue(made["content"]["summary"].startswith("Changed beyond the files its task names: \"c.txt\"."))
+                (line,) = [line for line in service.log(self.home, limit=None) if line.get("result") == "kept the first try"]
+                self.assertIn(why, line["reason"])
+            self.tearDown(); self.setUp()
+    def test_an_item_that_comes_after_one_refused_for_its_files_is_refused_too(self):
+        self.asking(); self.settings('reads = ["owner"]\nmakes = ["pull-request"]', 'reads = ["owner", "plan"]\nmakes = ["pull-request"]')
+        service.ask(self.home, "example", "plan", "plan it", "the-owner")
+        items = [{"kind": "item", "content": {"title": "A", "files": "a.txt"}}, {"kind": "item", "content": {"title": "B", "after": "A"}}, {"kind": "item", "content": {"title": "C"}}]
+        self.happened({"plain": lambda app, job, brief, inputs: items if job == "plan" else [], "coder": lambda *a: SAID})
+        self.assertEqual([one["content"]["title"] for one in self.state_items() if one["job"] == "plan"], ["C"])
+        self.assertEqual(sorted(line["reason"] for line in service.log(self.home, limit=None) if line.get("job") == "plan" and line.get("result") == "refused"), sorted([run.NO_FILES, run.UNORDERED]))
+    def test_a_bracket_in_a_folders_name_is_a_letter_of_it(self):
+        self.assertEqual(run.strayed(["app/[id]/page.js", "app/i/page.js"], [], ["app/[id]/*"]), ["app/i/page.js"])
     def test_an_item_without_files_is_compared_with_nothing(self):
         made = self.build({"title": "a change"}, {"c.txt": "x\n"})
         self.assertEqual((len(self.briefs), made["content"]["summary"]), (1, SAID))
@@ -59,6 +82,11 @@ class Planned(test_flow.Fixture):
         (item,) = [one for one in self.state_items() if one["job"] == "plan"]
         self.assertEqual(service.edit(self.home, item["id"], {"title": "a change", "files": "b.txt"}, "the-owner"), {"result": "refused", "reason": run.NO_FILES})
         self.assertEqual(service.edit(self.home, item["id"], {"title": "a change", "files": ["b.txt"]}, "the-owner")["result"], "waiting")
+        for typed, files in (('["a.txt", "docs/*"]', ["a.txt", "docs/*"]), ("a.txt", ["a.txt", "docs/*"]), ('"a.txt"', ["a.txt", "docs/*"])):   # as the owner types it
+            with unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}), unittest.mock.patch("getpass.getuser", return_value="the-owner"), \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out):
+                nyx.main(["edit", item["id"], "files", typed])
+            self.assertEqual(service.item(self.home, item["id"])["content"]["files"], files, out.getvalue())
 
 
 if __name__ == "__main__":

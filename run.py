@@ -655,9 +655,11 @@ def work(home, st, application, job_name, engines, host, again=False):
                 record(home, app=app, job=job_name, stage="decide", result="skipped", count=len(proposals) - len(kept), reason="the tests ran in a checkout that is not the main branch's own commit: nothing goes to the code host from it")
             proposals = kept
         if isinstance(proposals, list):
-            proposals, unordered = ordered(proposals)
-            for _ in range(unordered):
-                record(home, app=app, job=job_name, stage="decide", kind="item", result=REFUSED, reason=UNORDERED)
+            fit = [one for one in proposals if not unfit(config, job_name, one)]   # first, so that an item that comes after a refused one is refused with it
+            misnamed = len(proposals) - len(fit)
+            proposals, unordered = ordered(fit)
+            for reason in [NO_FILES] * misnamed + [UNORDERED] * unordered:
+                record(home, app=app, job=job_name, stage="decide", kind="item", result=REFUSED, reason=reason)
         made += [propose(home, st, application, job_name, one, step) for one in proposals] if isinstance(proposals, list) else []
         st.saw(app, job_name, [id for id in ids if id not in commits])
     st.saw(app, job_name, commits)
@@ -686,9 +688,16 @@ def plain_files(files):
     return isinstance(files, list) and bool(files) and all(isinstance(one, str) and one == one.strip() and one.isprintable() and one != "." and guard.clean(one) == one for one in files)
 
 
+def unfit(config, job_name, proposal):
+    """Is this an item for a job that makes pull requests, whose `files` can't be compared with a change?"""
+    content = proposal.get("content") if isinstance(proposal, dict) and proposal.get("kind") == "item" else None
+    return isinstance(content, dict) and "files" in content and planned(config, job_name) and not plain_files(content["files"])
+
+
 def strayed(changed, added, files):
     """The changed paths that a task's `files` doesn't name, added test files aside."""
-    return [path for path in changed if path not in files and not guard.matches(path, files) and not (path in added and guard.matches(path, guard.TESTS))]
+    files = [one.replace("[", "[[]") for one in files]   # a folder may be called [id]: a bracket is a letter of the name, never a pattern
+    return [path for path in changed if not guard.matches(path, files) and not (path in added and guard.matches(path, guard.TESTS))]
 
 
 def listed(paths):
@@ -1122,13 +1131,16 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         plan = {} if proof or not isinstance(one.get("item"), str) else (keep(lambda st: st.item(one["item"])) or {}).get("content", {})
         files = plan["files"] if plain_files(plan.get("files")) else None
         try:
-            again, seen = "", []
+            again, seen, first, back = "", [], None, ""
             for attempt in range(TRIES):
                 keep(lambda st: st.start(app, "coding"))   # counted when it starts: a run that fails or changes nothing was still a run
                 try:
                     with outside(home, host, chosen):
                         said = engine(app, job_name, brief + wish(one) + again, [given(one), *seen], folder)
                 except engines_failed as error:   # how an engine ended is its own word. A proof is measured by Nyx, so what it left is measured all the same; any other change is taken only from an engine that finished
+                    if first:
+                        back = f"the second try did not finish: {error}"
+                        break
                     git(folder, "add", "--all")
                     if not proof or not (git(folder, "status", "--porcelain") or guard.changed_paths(folder, application.ref, "HEAD")):
                         raise
@@ -1159,14 +1171,24 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 beyond = strayed(changed, added_paths(folder, application.ref), files) if files else []
                 wrong = lacking or (f"it breaks tests that pass without it, {broke}" if broke else unsure)
                 why = "; ".join(part for part in (f"it changed files its task doesn't name: {listed(beyond)}" if beyond else "", wrong) if part)
+                if first and (wrong or not changed):
+                    back = wrong or "the second try took the whole change back"
+                    break
                 if not why or attempt + 1 == TRIES or (most is not None and keep(lambda st: st.starts_since(app, "coding", day)) >= most):
                     break
+                if not wrong:   # only files its task doesn't name: the change itself could be taken, so a second try that does worse doesn't cost it
+                    first = git(folder, "rev-parse", "HEAD"), said, changed, checked, after, beyond
                 # Told why, once, with its change still in its folder: what Nyx measured is worth more to it than starting over.
                 record(home, app=app, job=job_name, stage="decide", result="tried again", reason=why[:400])
                 seen = [{"id": "tests", "text": after["text"][-TAIL // 2:]}] if after and wrong and not lacking.startswith("it changed") else []   # what the tests said is data like the rest: it may hold a stranger's words
                 again = (f"\n\nYou did this task once already, and your change is still in this folder. It was not taken: {why}.\n"
                          + ("The end of what the tests said with it is among what you are given, under the id `tests`.\n" if seen else "") + "Put it right in this folder, by the same rules."
                          + (" Take back what you changed in the files the task doesn't name, unless the task can't be done without it." if beyond else ""))
+            if back:
+                record(home, app=app, job=job_name, stage="decide", result="kept the first try", reason=back[:400])
+                commit, said, changed, checked, after, beyond = first
+                lacking = broke = ""
+                git(folder, "checkout", "--quiet", "--force", "-B", branch, commit)
             if lacking:
                 record(home, app=app, job=job_name, stage="decide", result="no proof", reason=lacking)
                 changed = []
@@ -1627,9 +1649,6 @@ def propose(home, st, application, job_name, proposal, source=""):
     if kind not in (*nyx.INSIDE, *nyx.PROPOSALS, *config.get("outputs", {})) or not isinstance(content, dict):
         record(home, app=app, job=job_name, stage="decide", result="dropped", reason="a proposal needs a kind this application has, and a content")
         return "dropped"   # the kind itself is not recorded: it is whatever the engine wrote
-    if kind == "item" and "files" in content and planned(config, job_name) and not plain_files(content["files"]):
-        record(home, app=app, job=job_name, stage="decide", kind="item", result=REFUSED, reason=NO_FILES)
-        return REFUSED
     # An item keeps the marks of what it was made from: its job's reading, and the item it came from.
     parent = st.item(proposal["from"]) if isinstance(proposal.get("from"), str) else None
     marks = nyx.risks(job, config) | (set(parent["marks"]) if parent else set("UP") if "from" in proposal else set())
