@@ -1032,9 +1032,9 @@ def still(before, after):
 
 
 UNSURE = "a command that doesn't pass on the main branch doesn't pass with it either, so whether it breaks anything within that command can't be told"
-VACUOUS = "its new tests pass without the change too, so they don't show it"
-SHOWN = "its new tests fail without the change"
-UNTOLD = "whether its new tests fail without the change can't be told: "
+VACUOUS = "with only its new test files added, the main branch's tests still pass, so these may not show the change"
+SHOWN = "with only its new test files added, the main branch's tests fail"
+UNTOLD = "whether its new tests show the change can't be told: "
 ALONE = 5   # how many files of one proof are each tried as the only one
 TRIES = 2   # how often a coding engine is asked for one task: once, and once more when Nyx could not take its change, with the reason
 
@@ -1105,7 +1105,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         if not tests:
             return UNTOLD + "the tests were not run on this change"
         if not after["whole"] or after["failed"]:
-            return UNTOLD + "the tests don't all pass with the change"
+            return UNTOLD + ("a test fails with the change" if after["failed"] else "not every test ran to its end with the change")
         named = [one for one in guard.TESTS if not one.endswith("/**")]   # a test by its own name, not by the folder it is in: data and helpers lie there too
         left_out = "it changes tests that were there too" if any(path not in added and guard.matches(path, guard.TESTS) for path in changed) \
             else "" if any(guard.matches(pathlib.PurePosixPath(path).name, named) for path in fresh) else "no file it adds is named as a test"
