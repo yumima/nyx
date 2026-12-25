@@ -57,22 +57,26 @@ def read(request):
         lines = [f"figures of {handle or did} on {common.today()}", common.said(common.counts(followers=me.get("followersCount"), following=me.get("followsCount"), posts=me.get("postsCount"))),
                  *(f"\npost {post['uri']} of {str((post.get('record') or {}).get('createdAt', ''))[:10]}: {common.said(brought(post))}\n{str((post.get('record') or {}).get('text', ''))[:200]}" for post in posts)]
         return {"items": [{"id": f"figures@{common.today()}", "at": common.today(), "text": "\n".join(lines)[:20_000]}]}
-    listed, cursor, began, oldest = [], "", time.monotonic(), time.time() - DAYS * 86400
+    listed, cursor, more, began, oldest = [], "", "", time.monotonic(), time.time() - DAYS * 86400
     recent = lambda one: (common.when(one.get("indexedAt")) or time.time()) >= oldest   # without a time it is told, not dropped
     for _ in range(PAGES):
         if listed and time.monotonic() - began > ENOUGH:   # what was read is told; an older one is no reason to lose it
+            more = "older notifications were not read in the time there is"
             break
         try:
             page = common.told(f"{root}/xrpc/app.bsky.notification.listNotifications?limit={PAGE}" + (f"&cursor={urllib.parse.quote(cursor, safe='')}" if cursor else ""), headers=auth)
         except Exception:
             if not listed:
                 raise
+            more = "older notifications could not be read"
             break
         listed += page.get("notifications", [])
         cursor = page.get("cursor")
         if not cursor or not all(map(recent, page.get("notifications", []))):   # the newest come first
             break
-    return {"items": [{"id": one["uri"], "at": one.get("indexedAt", ""),
+    else:
+        more = f"notifications older than the newest {PAGE * PAGES} were not read"
+    return {**({"more": more} if more else {}), "items": [{"id": one["uri"], "at": one.get("indexedAt", ""),
                        "text": f"post {one['uri']} by {(one.get('author') or {}).get('handle', '')}\n\n{(one.get('record') or {}).get('text', '')}"[:20_000]}
                       for one in listed if one.get("reason") in ("mention", "reply", "quote") and recent(one)]}
 
@@ -97,8 +101,18 @@ def facets(text, account):
     def mark(start, words, kind, **what):
         at = len(text[:start].encode())
         found.append({"index": {"byteStart": at, "byteEnd": at + len(words.encode())}, "features": [{"$type": f"app.bsky.richtext.facet#{kind}", **what}]})
-    for match in re.finditer(r"https?://[^\s<>\"')\]]*[^\s<>\"')\].,;:!?]", text):
-        mark(match.start(), match.group(), "link", uri=match.group())
+    onward = 0
+    while match := re.compile(r"https?://[^\s<>\"'\]]+").search(text, onward):
+        address, deep = match.group(), 0
+        for at, letter in enumerate(address):   # a parenthesis that closes none of the address's own is the sentence's, and ends it
+            deep += {"(": 1, ")": -1}.get(letter, 0)
+            if deep < 0:
+                address = address[:at]
+                break
+        address = address.rstrip(".,;:!?")
+        onward = match.start() + len(address)   # what comes after this one may hold the next
+        if address.partition("//")[2]:
+            mark(match.start(), address, "link", uri=address)
     for match in re.finditer(r"(?<!\S)#(\S+)", text):
         tag = match.group(1).rstrip(".,;:!?)]}\"'")
         if len(tag) <= 64 and any(letter.isalpha() for letter in tag):   # the network takes no longer tag

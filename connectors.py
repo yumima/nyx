@@ -14,8 +14,8 @@ An application's own, named ./connectors/<file> in its .nyx: one program, taken 
 A program of either kind is run sealed, with the one key its table names and the network limited to the host of its location.
 
 Every connector answers the same four requests: read, act, find, undo. One that can also answers `figures`: what
-became of effects it carried out, in numbers, and `check`: which account its key signs in as, with nothing read or sent. Whatever a source returns counts
-as a stranger's text. `act` leaves the action's id where `find` can see it, so an action sent twice
+became of effects it carried out, in numbers, and `check`: which account its key signs in as, with nothing read or sent. An answer to `read` may carry
+`more`: what was left unread, in a few words. Whatever a source returns counts as a stranger's text. `act` leaves the action's id where `find` can see it, so an action sent twice
 happens once. Any answer that doesn't fit counts as unknown.
 """
 import dataclasses
@@ -140,17 +140,66 @@ def call(where, table, request):
 
 def read(where, source):
     """What a source holds: a list of {id, text}. The id changes when the text does; the cycle hands a job only ids it hasn't seen."""
+    return reading(where, source)[0]
+
+
+def reading(where, source):
+    """What a source holds, as `read` gives it, and what its connector says it left unread, in a few words, or ""."""
     if source["connector"] == "folder":
         found, folder = [], place(where.base, source)
         for path in sorted(folder.glob("*")) if folder.is_dir() else []:
             if path.is_file():
                 data = path.read_bytes()
                 found.append({"id": f"{path.name}@{hashlib.sha256(data).hexdigest()[:12]}", "text": data.decode("utf-8", errors="replace")})
-        return found
-    items = call(where, source, {"do": "read", "since": None}).get("items")
+        return found, ""
+    answer = call(where, source, {"do": "read", "since": None})
+    items, more = answer.get("items"), answer.get("more")
     if not isinstance(items, list) or not all(isinstance(one, dict) and isinstance(one.get("id"), str) and isinstance(one.get("text"), str) for one in items):
         raise ValueError("a source answers with items, each with an id and a text")
-    return [{"id": one["id"], "text": one["text"]} for one in items]
+    return [{"id": one["id"], "text": one["text"]} for one in items], "" if not isinstance(more, str) or not more.strip() else "its connector left something unread" if own(source) else " ".join(more.split())[:150]   # an application's own may hold a stranger's words, or its key
+
+
+RETURNS = ("web", "folder", "mcp")   # sources whose things change and may change back: what they say again after saying something else is new
+
+
+def things(source, items):
+    """Which thing of its source each item is a state of: [(thing, item)]. None where that can't be told: for another
+    connector, and where one reading holds several items of one name, or several without one."""
+    if source["connector"] not in RETURNS:
+        return [(None, item) for item in items]
+    names = [item["id"].rpartition("@")[0] for item in items]   # "" for an id without an @
+    return [(name if names.count(name) == 1 else None, item) for name, item in zip(names, items)]
+
+
+SAID = (   # what the last line of a connector that ended with an error shows, and the words for it
+    (r"HTTP Error (\d{3})", "it answered {}"),
+    (r"CERTIFICATE_VERIFY_FAILED", "its certificate is not valid"),
+    (r"timed out|TimeoutError", "it gave no answer in time"),
+    (r"AUTHENTICATIONFAILED|(?i:login failed|invalid credentials|authentication failed)", "it refused the sign-in"),
+    (r"the network answered (\d{3})", "it answered {}"),
+    (r"^imaplib\.", "its mailbox could not be read"),
+    (r"^the tool answered with an error", "its tool answered with an error"),
+    (r"^(?:urllib\.error\.|http\.client\.|ssl\.|socket\.|ConnectionError|ConnectionRe|RemoteDisconnected|OSError)", "it could not be reached"),
+    (r"ParseError|JSONDecodeError|^(?:KeyError|TypeError|ValueError|AttributeError|IndexError|UnicodeDecodeError)", "it answered with something its connector can't read"),
+)
+
+
+def why(source, error):
+    """Why a source could not be read, in Nyx's own words. What its connector wrote is never repeated: it may hold a stranger's words or a key."""
+    if isinstance(error, (Ended, subprocess.CalledProcessError)):   # Ended carries the program's last line, so it is not told as another NotReady is
+        said = str(error) if isinstance(error, Ended) else error.stderr or b""
+        lines = (said.decode("utf-8", "replace") if isinstance(said, bytes) else said).strip().splitlines()
+        for pattern, words in SAID if lines else ():   # only the words above are told, and a status
+            if found := re.search(pattern, lines[-1]):
+                return words.format(*found.groups())
+        return "its connector ended with an error"
+    if isinstance(error, NotReady):
+        return str(error)
+    if isinstance(error, subprocess.TimeoutExpired):
+        return "it gave no answer in time"
+    if isinstance(error, OSError):
+        return "it can't be opened on this computer"
+    return "it answered with something that is no list of items"
 
 
 def act(where, output, id, content):
