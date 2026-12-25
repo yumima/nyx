@@ -58,39 +58,47 @@ class Outside(test_survey.Fixture):
         for name, why in (("nobody", "not listed"), ("hand", "coding engine"), ("near", "runs on this computer"), ("other", "not ready")):
             with self.subTest(name):
                 cloud, near = self.model(), self.model()
-                (line,) = service.survey(self.home, self.folder, {"cloud": cloud, "near": near}, outside=name)
+                (line,) = service.survey(self.home, self.folder, {"cloud": cloud, "near": near}, outside=name, where="model.example")
                 self.assertTrue(line.startswith("skipped: "), line); self.assertIn(why, line); self.assertEqual((cloud.asked, near.asked), ([], []))
         self.assertEqual(self.lines(), [])
     def test_the_yes_lets_that_one_engine_read_once_and_is_not_remembered(self):
         cloud, near = self.model(), self.model()
-        said = service.survey(self.home, self.folder, {"near": near, "cloud": cloud}, outside="cloud")
+        said = service.survey(self.home, self.folder, {"near": near, "cloud": cloud}, outside="cloud", where="model.example")
         self.assertTrue(said[0].startswith("kept "), said); self.assertEqual((len(cloud.asked), near.asked), (2, []))
         lines = self.lines()
         self.assertEqual([(line["result"], line["engine"]) for line in lines], [("allowed", "cloud"), ("done", "cloud")])
         for line in lines: self.assertIn("the person let engine 'cloud'", line["reason"])
         fresh = self.model()
         self.assertTrue(service.survey(self.home, self.folder, {"cloud": fresh})[0].startswith("skipped: ")); self.assertEqual(fresh.asked, [])
+    def test_a_project_whose_settings_are_there_and_not_usable_goes_to_no_outside_model(self):   # they may forbid it
+        cloud = self.model(); (self.app / ".nyx/app.toml").write_text("name = \n"); self.commit("a slip in the settings")
+        self.assertIn("a .nyx that is not usable", service.survey(self.home, str(self.app), {"cloud": cloud}, outside="cloud", where="model.example")[0])
+        self.assertFalse(any("--outside" in line for line in service.survey(self.home, str(self.app), {"cloud": cloud})))
+        code, said, asked = self.command(str(self.app), "cloud", cloud, "cloud"); self.assertEqual(code, 3); self.assertIn("a .nyx that is not usable", said); asked.assert_not_called(); self.assertEqual(cloud.asked, [])
+    def test_an_engine_that_was_pointed_elsewhere_since_the_yes_is_not_asked(self):
+        cloud = self.model(); (line,) = service.survey(self.home, self.folder, {"cloud": cloud}, outside="cloud", where="elsewhere.example")
+        self.assertIn("does not go where the yes was given for", line); self.assertEqual(cloud.asked, [])
     def test_the_yes_does_not_lift_the_month(self):
-        for _ in range(2): self.assertTrue(service.survey(self.home, self.folder, {"cloud": self.model()}, outside="cloud")[0].startswith("kept "))
+        for _ in range(2): self.assertTrue(service.survey(self.home, self.folder, {"cloud": self.model()}, outside="cloud", where="model.example")[0].startswith("kept "))
         cloud = self.model()
-        self.assertEqual(service.survey(self.home, self.folder, {"cloud": cloud}, outside="cloud"), ["skipped: engine 'cloud': 4 of 4 spent this month"]); self.assertEqual(cloud.asked, [])
+        self.assertEqual(service.survey(self.home, self.folder, {"cloud": cloud}, outside="cloud", where="model.example"), ["skipped: engine 'cloud': 4 of 4 spent this month"]); self.assertEqual(cloud.asked, [])
     def test_a_month_that_is_not_known_is_refused(self):
         cloud = self.model()
         with unittest.mock.patch.object(state.State, "asked_since", return_value=None):
-            (line,) = service.survey(self.home, self.folder, {"cloud": cloud}, outside="cloud")
+            (line,) = service.survey(self.home, self.folder, {"cloud": cloud}, outside="cloud", where="model.example")
         self.assertTrue(line.startswith("skipped: "), line); self.assertIn("unknown", line); self.assertEqual(cloud.asked, [])
     def test_the_projects_own_cap_holds(self):
         (self.home.config / "host.toml").write_text(HOST + "[applications.bare]\nmonthly_cap = 0\n")
         cloud = self.model()
-        (line,) = service.survey(self.home, self.folder, {"cloud": cloud}, outside="cloud")
+        (line,) = service.survey(self.home, self.folder, {"cloud": cloud}, outside="cloud", where="model.example")
         self.assertTrue(line.startswith("skipped: "), line); self.assertIn("its own monthly_cap", line); self.assertEqual(cloud.asked, [])
     def test_a_survey_that_fails_after_the_yes_still_leaves_its_line(self):
-        said = service.survey(self.home, self.folder, {"cloud": test_survey.scripted({"proposals": []})}, outside="cloud")
+        said = service.survey(self.home, self.folder, {"cloud": test_survey.scripted({"proposals": []})}, outside="cloud", where="model.example")
         self.assertEqual(said, ["skipped: the engine made no report"]); self.assertEqual([line["result"] for line in self.lines()], ["allowed"])
     def test_where_there_are_usable_settings_they_decide_and_the_yes_changes_nothing(self):
         (self.app / ".nyx/app.toml").write_text((self.app / ".nyx/app.toml").read_text() + '\n[engines]\nmodel = ["another"]\n'); self.commit("only another engine")
         cloud = self.model()
-        said = service.survey(self.home, "example", {"cloud": cloud}, outside="cloud")
+        said = service.survey(self.home, "example", {"cloud": cloud}, outside="cloud", where="model.example")
         self.assertIn("doesn't allow engine", said[0]); self.assertIn("changed nothing", said[-1]); self.assertEqual(cloud.asked, [])
     def test_the_command_sends_nothing_unless_the_engines_name_is_typed_in_a_terminal(self):
         for typed, terminal in (("no", True), (EOFError(), True), (KeyboardInterrupt(), True), ("cloud", False)):

@@ -1405,10 +1405,14 @@ def local_model(home):
     return any(host["engines"][name]["kind"] == "model" and host["engines"][name]["runs"] == "local" for name in engines.available(host, home))
 
 
+MAKERS = {"claude": "Anthropic", "grok": "x.ai"}   # whose service a known program sends what it is given to
+
+
 def goes(setting):
     """Where what an outside model is sent goes, in words; "" when that can't be told. Of an address only the host is said: the whole can carry a name and a password."""
     if setting.get("command"):
-        return f"the program {pathlib.PurePath(str(setting['command'][0])).name}"
+        program = pathlib.PurePath(str(setting["command"][0])).name
+        return f"{MAKERS[program]}, through the program {program}" if program in MAKERS else f"the program {program}"
     try:
         return urllib.parse.urlsplit(setting.get("url", "")).hostname or ""
     except ValueError:
@@ -1416,7 +1420,7 @@ def goes(setting):
 
 
 def outside_refused(st, name, host, ready, outside):
-    """Why this engine may not read, on the person's yes, a project without usable settings; "" when it may."""
+    """Why this engine may not read, on the person's yes, a project with no settings; "" when it may."""
     setting = host.get("engines", {}).get(outside)
     if setting is None:
         return f"engine {outside!r} is not listed in host.toml"
@@ -1435,7 +1439,7 @@ def outside_refused(st, name, host, ready, outside):
 
 
 def readers(st, name, host, ready):
-    """The engines outside this computer that may read a project without usable settings, once the person says yes to one: [{"name", "where"}]."""
+    """The engines outside this computer that may read a project with no settings, once the person says yes to one: [{"name", "where"}]."""
     return [{"name": one, "where": goes(setting)} for one, setting in host.get("engines", {}).items() if not outside_refused(st, name, host, ready, one)]
 
 
@@ -1456,6 +1460,12 @@ def own_rules(name, outside):
     return f"  {name} has usable settings, and its own rules decide which engine reads it: the yes to {outside!r} changed nothing"
 
 
+def closed_to(name, application):
+    """Why no yes lets a model outside this computer read this application: it has settings, which may forbid it, and
+    they can't be applied as they stand. "" where it has none at all."""
+    return f"{name} has a .nyx that is not usable, so what it allows can't be told, and no model outside this computer reads it: nyx check says what is wrong" if application.config is None and application.files else ""
+
+
 def before_outside(home, target, outside):
     """What an interface calls before it asks the person: (where the engine goes, "") when their yes is needed, else
     ("", one line that says why not). It starts no engine and sends nothing."""
@@ -1467,6 +1477,8 @@ def before_outside(home, target, outside):
         return "", f"skipped: stopped: {stop}"
     if application.config is not None:
         return "", own_rules(name, outside)
+    if closed_to(name, application):
+        return "", f"skipped: {closed_to(name, application)}"
     host = home.host()
     if host is None:
         return "", "skipped: host.toml is missing or not usable"
@@ -1509,11 +1521,11 @@ def surveyor(st, name, config, host, ready, outside=""):
 
 
 @recorded
-def survey(home, target, asked=None, outside=""):
+def survey(home, target, asked=None, outside="", where=""):
     """Have a model read one application's main branch and keep what it found as one item of kind report: what the
     application is, how it is built and tested, who uses it, what is already automated, and what it could not find
     out. Nothing is changed and nothing is proposed. `outside` is the engine outside this computer the person said yes
-    to for this survey alone; it is kept nowhere to be used again. Returns what happened, in lines."""
+    to for this survey alone, and `where` is where they were told it goes; neither is kept to be used again. Returns what happened, in lines."""
     name, application = surveyable(home, target)
     if name is None:
         return [f"skipped: {application}"]
@@ -1526,11 +1538,15 @@ def survey(home, target, asked=None, outside=""):
     st = home.state()
     try:
         ready = engines.available(host, home) if asked is None else asked
+        if outside and closed_to(name, application):
+            return [f"skipped: {closed_to(name, application)}"]
         engine, chosen = surveyor(st, name, application.config, host, ready, outside)
+        if engine and outside and application.config is None and where != goes(host["engines"][outside]):   # host.toml was changed while the person read what they say yes to
+            return [f"skipped: engine {outside!r} does not go where the yes was given for; ask again"]
         given = f"the person let engine {chosen!r}, outside this computer, read this project" if application.config is None and outside else ""
         told = [own_rules(name, outside)] if application.config is not None and outside else []
         if engine is None:
-            offers = readers(st, name, host, ready) if application.config is None and not outside else []
+            offers = readers(st, name, host, ready) if application.config is None and not application.files and not outside else []
             return [f"skipped: {chosen}", *told, *(f"  or, on your yes, asked each time: nyx survey {shlex.quote(str(target))} --outside {shlex.quote(one['name'])}   (it goes to {one['where']})" for one in offers)]
         try:
             commit = run.git(application.path, "rev-parse", application.ref)

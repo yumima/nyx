@@ -10,7 +10,7 @@
   nyx compare <checkout> <job> --lesson <id>   the same, against the job told one lesson more
   nyx study <application> <job>         a local model proposes one lesson from what people called wrong; it and every lesson told are tested on the job's cases
   nyx survey <application>  a model reads the main branch's files and one report is kept: what the application is, how it is built and tested, who uses it, what is automated, and what is not known; a checkout's path does for one whose .nyx is not usable yet
-  nyx survey <folder> --outside <engine>   the same for a project without usable settings, by that one model outside this computer: it says what is sent and where, and goes on only when you type the engine's name, each time
+  nyx survey <folder> --outside <engine>   the same for a project with no .nyx, by that one model outside this computer: it says what is sent and where, and goes on only when you type the engine's name, each time
   nyx draft <checkout>      for an application with no .nyx on its main branch, after a survey: Nyx's template as a .nyx at rest, committed on the branch nyx/draft-nyx of the checkout; nothing is pushed, and only your merge makes it count
   nyx run --once            one cycle: every address in [monitor] urls is asked first, then every enabled job of every application, once
   nyx run --due <app>       one application's due jobs, once: what the loop starts for each application, each minute
@@ -888,7 +888,7 @@ def survey_outside(home, target, engine):
         if typed != engine:
             print("Nothing was sent.")
             return 1
-        said = service.survey(home, target, outside=engine)
+        said = service.survey(home, target, outside=engine, where=where)
     else:   # its own rules decide: the engine's name is not passed on, so no yes is taken for given
         said = [*service.survey(home, target), why]
     print("\n".join(said))
