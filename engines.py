@@ -341,17 +341,33 @@ def over():
     return last
 
 
+def awaited(process, seconds):
+    """Is this program over, now or within so many seconds? Asked of the system itself and never through Popen's `wait` or
+    `poll`: a signal whose handler raises there can leave Popen's own lock taken for good, and each later wait waits in vain."""
+    until = time.monotonic() + seconds
+    while process.returncode is None:
+        try:
+            pid, status = os.waitpid(process.pid, os.WNOHANG)
+        except ChildProcessError:   # already taken from the system, and how it ended is lost: told as killed, never as passed
+            process.returncode = -signal.SIGKILL
+            break
+        if pid:
+            process.returncode = os.waitstatus_to_exitcode(status)
+        elif time.monotonic() >= until:
+            return False
+        else:
+            time.sleep(0.01)
+    return True
+
+
 def ended(done):
     """A coding engine that is still there is ended with everything it started."""
-    if done.poll() is None:   # still there: its time is up, or Nyx itself is ending. Asked first, so it can finish what it is writing
-        for sign, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, None)):
+    if not awaited(done, 0):   # still there: its time is up, or Nyx itself is ending. Asked first, so it can finish what it is writing
+        for sign, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, 20)):
             with contextlib.suppress(OSError):
                 os.killpg(done.pid, sign)
-            try:
-                done.wait(timeout=wait)
+            if awaited(done, wait):
                 break
-            except subprocess.TimeoutExpired:
-                continue
 
 
 def available(host, home=None):
