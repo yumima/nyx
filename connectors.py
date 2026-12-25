@@ -18,8 +18,8 @@ one of Nyx's own may have one further host, named in FURTHER and nowhere else.
 
 Every connector answers the same four requests: read, act, find, undo. One that can also answers `figures`: what
 became of effects it carried out, in numbers, and `check`: which account its key signs in as, with nothing read or sent. One of Nyx's own that is named
-in `RENEWS` may put `key`, a renewed value of its one key, beside its result: it is kept encrypted in the old one's place
-before anything else is done with the answer, and with `again` true the same request is asked once more with the new key.
+in `RENEWS` may answer any of them with `{"key": …, "again": true}`, a renewed value of its one key, and then has done nothing
+else: it is kept encrypted in the old one's place, and the same request is asked once more with it.
 From any other connector a `key` is refused, and so is the whole answer. An answer to `read` may carry
 `more`: what was left unread, in a few words. Whatever a source returns counts as a stranger's text. `act` leaves the action's id where `find` can see it, so an action sent twice
 happens once. Any answer that doesn't fit counts as unknown.
@@ -103,17 +103,22 @@ def place(base, table):
     return path
 
 
-def last_words(said, secret=""):
+def pieces(secret):
+    """A key and its parts between colons, for it is sent by them, alone or some together: <account>:<password>, or an app's own two of three in a Basic sign-in."""
+    split = secret.split(":", 8)
+    runs = {(start, end): ":".join(split[start:end]) for start in range(len(split)) for end in range(start + 1, len(split) + 1)}
+    told = {where for where, part in runs.items() if len(part) < 4 and where != (1, len(split))}   # a letter or two of a password that has colons in it stands in every line, and says nothing
+    if len(runs[0, 1]) < 6 and len(split) > 1:   # the first alone is an account's name or an app's, and a short one stands in too much
+        told.add((0, 1))
+    return {secret, *(part for where, part in runs.items() if where not in told)}
+
+
+def last_words(said, secret="", words=False):
     """The last line a program wrote to its error output: printable, 200 characters at most, and without the key it was
-    given, as it is or as a program may have written it. Nor does it hold anything the ledger would refuse."""
+    given, as it is or as a program may have written it; with `words`, a key of several words, each of which is sent alone. Nor does it hold anything the ledger would refuse."""
     plain = lambda text: "".join(letter for letter in text if letter.isprintable()).strip()
     line = next((line for line in map(plain, reversed(said.decode("utf-8", "replace").splitlines())) if line), "")
-    split = secret.split(":", 8)
-    runs = {(start, end): ":".join(split[start:end]) for start in range(len(split)) for end in range(start + 1, len(split) + 1)}   # one with colons is sent by its parts, alone or some together: <account>:<password>, or an app's own two of three in a Basic sign-in
-    told = {where for where, part in runs.items() if len(part) < 4 and where != (1, len(split))}   # a letter or two of a password that has colons in it stands in every line, and says nothing
-    if len(runs[0, 1]) < 6:   # the first alone is an account's name or an app's, and a short one stands in too much
-        told.add((0, 1))
-    parts = {*(part for where, part in runs.items() if where not in told), *secret.splitlines()}
+    parts = {*secret.splitlines(), *pieces(secret), *(piece for word in (secret.split() if words else ()) for piece in (word, *pieces(word)))}
     forms = {plain(form) for part in parts if part for form in (
         part, repr(part)[1:-1], json.dumps(part)[1:-1], urllib.parse.quote(part), urllib.parse.quote(part, safe=""), urllib.parse.quote_plus(part),
         base64.b64encode(part.encode()).decode().rstrip("="), base64.urlsafe_b64encode(part.encode()).decode().rstrip("="))} - {""}
@@ -149,9 +154,7 @@ def once(where, table, request):
             said = seal.run(command, asked, folder, env=env, host=host, **({"further": (further, 443)} if further else {}))
         except subprocess.CalledProcessError as error:
             secret = env.get("NYX_SECRET") or ""
-            if table["connector"] in RENEWS:   # a key of several words: each is taken out by itself
-                secret = "\n".join(secret.split())
-            raise Ended(last_words(error.stderr or b"", secret) or f"its connector ended with {error.returncode} and said nothing") from None
+            raise Ended(last_words(error.stderr or b"", secret, words=table["connector"] in RENEWS) or f"its connector ended with {error.returncode} and said nothing") from None
     answer = json.loads(said)
     if not isinstance(answer, dict):
         raise ValueError("a connector answers with one JSON object")
@@ -160,38 +163,44 @@ def once(where, table, request):
 
 def call(where, table, request):
     """One request to a connector that is a program, an application's own or one of Nyx's, sealed. Returns its answer, a
-    JSON object without any key: a renewed one is kept first, and only from a connector named in RENEWS."""
-    if table["connector"] not in RENEWS:
+    JSON object without any key. One named in RENEWS may first answer with a renewed key and nothing else done; it is
+    kept, and the same is asked again."""
+    if table["connector"] not in RENEWS or "secret" not in table:
         answer = once(where, table, request)
         if "key" in answer:
             raise ValueError("a connector that may not renew its key answered with one")
         return answer
-    with contextlib.ExitStack() as held:   # reading the key, asking and keeping are one step: no two programs renew one key at once
+    early = NotNow if request.get("do") == "act" else NotReady   # what is said while it is certain that nothing was sent
+    held = where.home, where.app, table["secret"]
+    with contextlib.ExitStack() as stack:
         try:
-            held.enter_context(state.locked(where.home.data))
-        except state.Busy:
-            raise NotReady("another Nyx command is at work: try again in a moment") from None
-        for _ in range(2):
-            answer = once(where, table, request)
-            again = answer.get("again") is True
-            if "key" in answer:
-                renewed(where, table, request, answer.pop("key"), again)
-            if not again:
+            stack.enter_context(keys.turn(*held))
+        except keys.Unavailable as error:
+            raise early(f"{error}: it is tried again") from None
+        for renewals in range(2):
+            old = keys.get(*held)
+            try:
+                answer = once(where, table, request)
+            except Ended:
+                raise
+            except NotReady as error:   # nothing was started
+                raise early(str(error)) from None
+            if "key" not in answer:
                 return answer
-    raise (NotNow if request.get("do") == "act" else Ended)("its connector renewed its key twice and did nothing else")
+            fresh = answer["key"]
+            if set(answer) != {"key", "again"} or answer["again"] is not True:
+                raise ValueError("a connector that renews its key does nothing else in the same answer")
+            renewed(where, table, old, fresh, early)
+    raise early("its connector renewed its key twice, and did nothing else")
 
 
-def renewed(where, table, request, fresh, again):
-    """Keep a renewed key in the old one's place. Where it can't be kept the answer is not used: the old key may be dead
-    at the network. The value is told nowhere."""
-    if isinstance(fresh, str) and fresh.strip() and fresh.isprintable() and len(fresh) <= LONGEST_KEY and "secret" in table:
-        try:
-            keys.put(where.home, where.app, table["secret"], fresh)
+def renewed(where, table, old, fresh, early):
+    """Keep a renewed key in the old one's place, unless the owner changed it meanwhile. The value is told nowhere."""
+    if isinstance(fresh, str) and fresh.strip() and fresh.isprintable() and len(fresh) <= LONGEST_KEY:
+        with contextlib.suppress(keys.Unavailable, OSError, ValueError):
+            keys.replace(where.home, where.app, table["secret"], old, fresh)
             return
-        except (keys.Unavailable, OSError, ValueError):
-            pass
-    words = f"its renewed key could not be kept on this computer: nyx key set {where.app} {table.get('secret', '<name>')}"
-    raise (NotNow if request.get("do") == "act" and again else Ended)(words) from None   # with `again` nothing was sent; else an effect may have been
+    raise early(f"its network renewed its key, and the new one could not be kept on this computer; if it is refused from now on: nyx key set {where.app} {table['secret']}")
 
 
 def read(where, source):

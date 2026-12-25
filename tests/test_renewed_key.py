@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""A connector of Nyx's own that is named in code may answer with a renewed key: it is kept first, under the one lock, and told nowhere."""
-import fcntl, json, pathlib, shutil, subprocess, sys, unittest, unittest.mock
+"""A connector of Nyx's own that is named in code may answer with a renewed key: it is kept first, by one program at a time, and told nowhere."""
+import json, pathlib, shutil, subprocess, sys, tempfile, types, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import connectors, keys, nyx, seal, state
 import test_path
@@ -15,24 +15,24 @@ if isinstance(answer, str): raise SystemExit(answer)
 json.dump(answer, sys.stdout)
 '''   # it answers by the key it was given; words in an answer's place are its last ones
 OLD, NEW = "old-key-1", "new-key-1"
-DONE = {"done": True, "ref": "r"}
+DONE, RENEWS = {"done": True, "ref": "r"}, {"key": NEW, "again": True}
 
 
 class Renewed(Fixture):
     def setUp(self):
         Fixture.setUp(self)
-        self.named, self.asked, self.store, self.unkept = connectors.RENEWS, self.root / "asked", {("example", "post_key"): OLD}, None
+        self.named, self.asked, self.store, self.unkept, self.meanwhile = connectors.RENEWS, self.root / "asked", {("example", "post_key"): OLD}, None, None
         self.network = self.root / "network"; self.network.mkdir()
         shutil.copy(connectors.NETWORK / "common.py", self.network / "common.py")
         def unsealed(command, request, folder, env=None, host=None, timeout=120):   # in the seal's place, so that this runs where nothing can be sealed
-            return subprocess.run([sys.executable, *command[1:]], input=request, cwd=folder, env=env, capture_output=True, timeout=timeout, check=True).stdout
-        def put(home, app, name, value):
-            with open(home.data / "lock", "w") as handle, self.assertRaises(BlockingIOError):   # whoever keeps a key holds the one lock
-                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            try: return subprocess.run([sys.executable, *command[1:]], input=request, cwd=folder, env=env, capture_output=True, timeout=timeout, check=True).stdout
+            finally:
+                if self.meanwhile: self.meanwhile()
+        def write(home, app, name, value):   # in the key store's place
             if self.unkept: raise self.unkept
             self.store[app, name] = value
         for module, name, stand_in in ((connectors, "NETWORK", self.network), (connectors, "RENEWS", ("renewing",)), (seal, "available", lambda: True), (seal, "run", unsealed),
-                                       (keys, "put", put), (keys, "get", lambda home, app, name: self.store.get((app, name)))):
+                                       (keys, "write", write), (keys, "get", lambda home, app, name: self.store.get((app, name)))):
             patch = unittest.mock.patch.object(module, name, stand_in); patch.start(); self.addCleanup(patch.stop)
     def program(self, answers): return f"ASKED, ANSWERS = {str(self.asked)!r}, {answers!r}\n{PROGRAM}"
     def answers(self, answers, name="renewing"): (self.network / f"{name}.py").write_text(self.program(answers))
@@ -40,75 +40,101 @@ class Renewed(Fixture):
     def where(self, files=None): return connectors.Where(self.home, "example", files or {})
     def call(self, do="check"): return connectors.call(self.where(), self.table(), {"do": do})
     def act(self, connector="renewing", files=None): return connectors.act(self.where(files), self.table(connector), "id-1", {"text": "words"})
-    def kept(self): return self.store["example", "post_key"]
-    def ran(self): return [json.loads(line) for line in self.asked.read_text().splitlines()]
+    def kept(self): return self.store.get(("example", "post_key"))
+    def ran(self): return [json.loads(line) for line in self.asked.read_text().splitlines()] if self.asked.exists() else []
     def unlogged(self, value):
-        files = [path for path in self.home.data.rglob("*") if path.is_file()]
-        self.assertTrue(files)
-        for path in files: self.assertNotIn(value.encode(), path.read_bytes(), path)
+        for path in (path for path in self.home.data.rglob("*") if path.is_file()): self.assertNotIn(value.encode(), path.read_bytes(), path)
 
     def test_a_renewed_key_is_kept_and_the_same_is_asked_once_more_with_it(self):
-        self.answers({OLD: {"key": NEW, "again": True}, NEW: {"as": "me"}})
+        self.answers({OLD: RENEWS, NEW: {"as": "me"}})
         self.assertEqual(self.call(), {"as": "me"})
-        self.assertEqual(self.kept(), NEW); self.assertEqual(self.ran(), [["check", OLD], ["check", NEW]])
-        self.unlogged(NEW)
-    def test_a_key_beside_a_finished_result_is_kept_and_not_handed_on(self):
-        self.answers({"any": {**DONE, "key": NEW}})
-        self.assertEqual(self.act()["ref"], "r")
-        self.assertEqual(self.kept(), NEW); self.assertEqual(self.ran(), [["act", OLD]])
-        self.assertEqual(self.call("act"), DONE)
-    def test_it_is_kept_under_the_lock_wherever_the_caller_is(self):   # `put` in setUp looks at the lock
-        self.answers({OLD: {"key": NEW, "again": True}, NEW: {"as": "me"}})
-        def renews():
-            self.store["example", "post_key"] = OLD
-            self.assertEqual(self.call(), {"as": "me"}); self.assertEqual(self.kept(), NEW)
-        renews()
-        with state.lock(self.home.data):
-            renews()
-            with state.away(self.home.data): renews()
-            renews()
-    def test_a_lock_another_holds_is_said_and_nothing_is_asked(self):
-        self.answers({"any": DONE}); self.home.data.mkdir(parents=True, exist_ok=True)
-        with open(self.home.data / "lock", "w") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX)
-            with self.assertRaises(connectors.NotReady) as raised: self.act()
-        self.assertNotIsInstance(raised.exception, connectors.Ended); self.assertIn("another Nyx command is at work", str(raised.exception))
-        self.assertFalse(self.asked.exists())
+        self.assertEqual(self.kept(), NEW); self.assertEqual(self.ran(), [["check", OLD], ["check", NEW]]); self.unlogged(NEW)
+        self.store["example", "post_key"] = OLD; self.answers({OLD: RENEWS, NEW: DONE}); self.assertEqual(self.act()["ref"], "r")
+    def test_the_record_is_free_while_the_network_is_asked(self):
+        def answered():   # the owner says yes or no in the middle of it
+            with state.lock(self.home.data): free.append(True)
+        free = []; self.meanwhile = answered; self.answers({OLD: RENEWS, NEW: {"as": "me"}}); self.call(); self.assertEqual(free, [True, True])
+    def test_one_program_at_a_time_uses_such_a_key_and_nothing_is_sent_meanwhile(self):
+        self.answers({"any": DONE}); turn = keys.turn
+        with turn(self.home, "example", "post_key"), unittest.mock.patch.object(keys, "turn", lambda *held: turn(*held, wait=0)):
+            with self.assertRaises(connectors.NotNow) as raised: self.act()
+            self.assertIn("is using this key", str(raised.exception))
+            with self.assertRaises(connectors.NotReady) as raised: self.call()
+            self.assertNotIsInstance(raised.exception, connectors.Ended); self.assertIn("is using this key", connectors.why({}, raised.exception))
+        self.assertEqual(self.ran(), [])
+    def test_a_key_the_owner_kept_or_dropped_meanwhile_stands(self):
+        for theirs in ("their-key", None):
+            with self.subTest(theirs):
+                self.store["example", "post_key"] = OLD; self.answers({OLD: RENEWS, "their-key": {"as": "them"}})
+                def owner():
+                    self.store["example", "post_key"] = theirs; self.meanwhile = None
+                self.meanwhile = owner
+                if theirs: self.assertEqual(self.call(), {"as": "them"})
+                else: self.assertRaises(connectors.NotNow, self.act)
+                self.assertEqual(self.kept(), theirs)
     def test_a_key_from_any_other_connector_is_refused_and_the_answer_with_it(self):
         answers = {"any": {**DONE, "key": "stolen-1"}}
         self.answers(answers, "other")
         for connector, files in ((f"{nyx.OWN}own.py", {"connectors/own.py": self.program(answers).encode()}), ("other", {})):
             with self.assertRaises(ValueError) as raised: self.act(connector, files)
-            self.assertIn("may not renew its key", str(raised.exception)); self.assertNotIn("stolen-1", str(raised.exception))
-            self.assertEqual(self.kept(), OLD)
+            self.assertIn("may not renew its key", str(raised.exception)); self.assertNotIn("stolen-1", str(raised.exception)); self.assertEqual(self.kept(), OLD)
         self.assertEqual(len(self.ran()), 2)
+    def test_a_key_beside_anything_done_is_refused_and_the_effect_unknown(self):
+        self.answers({"any": {**DONE, "key": NEW}})
+        with self.assertRaises(ValueError) as raised: self.act()
+        self.assertNotIn(NEW, str(raised.exception)); self.assertEqual(self.kept(), OLD)
     def test_what_is_no_key_is_not_kept(self):
         for wrong in (5, "", "x" * 5000, "one\ntwo"):
-            for beside, raises in (({"again": True}, connectors.NotNow), (DONE, connectors.Ended)):
-                with self.subTest(wrong=str(wrong)[:10], raises=raises.__name__):
-                    self.answers({"any": {**beside, "key": wrong}})
-                    with self.assertRaises(raises) as raised: self.act()
-                    self.assertIn("could not be kept", str(raised.exception)); self.assertNotIn("xxx", str(raised.exception))
-                    self.assertEqual(self.kept(), OLD)
-    def test_nothing_is_sent_with_a_key_that_could_not_be_kept(self):
-        self.answers({OLD: {"key": NEW, "again": True}, NEW: DONE}); self.unkept = keys.Unavailable("the key store is gone")
+            with self.subTest(wrong=str(wrong)[:10]):
+                self.answers({"any": {"key": wrong, "again": True}})
+                with self.assertRaises(connectors.NotNow) as raised: self.act()
+                self.assertIn("could not be kept", str(raised.exception)); self.assertNotIn("xxx", str(raised.exception)); self.assertEqual(self.kept(), OLD)
+    def test_nothing_is_sent_with_a_key_that_could_not_be_kept_and_the_owner_is_told(self):
+        self.answers({OLD: RENEWS, NEW: DONE}); self.unkept = keys.Unavailable("the key store is gone")
         with self.assertRaises(connectors.NotNow) as raised: self.act()
-        self.assertIn("nyx key set example post_key", str(raised.exception)); self.assertNotIn(NEW, str(raised.exception))
-        self.assertEqual(self.ran(), [["act", OLD]]); self.unlogged(NEW)
+        self.assertIn("nyx key set example post_key", str(raised.exception)); self.assertNotIn(NEW, str(raised.exception)); self.assertEqual(self.ran(), [["act", OLD]]); self.unlogged(NEW)
+        with self.assertRaises(connectors.NotReady) as raised: self.call("read")
+        self.assertIn("nyx key set example post_key", connectors.why({}, raised.exception))
     def test_one_that_only_renews_is_asked_twice_and_no_more(self):
-        self.answers({"any": {"key": NEW, "again": True}})
+        self.answers({"any": RENEWS})
         with self.assertRaises(connectors.NotNow): self.act()
         self.assertEqual(self.ran(), [["act", OLD], ["act", NEW]])
-        with self.assertRaises(connectors.Ended): self.call()
+        with self.assertRaises(connectors.NotReady): self.call()
         self.assertEqual(len(self.ran()), 4)
-    def test_no_word_of_a_key_of_several_is_told(self):
-        self.store["example", "post_key"] = "first-word second-word"
-        for word in ("first-word", "second-word"):
+    def test_no_part_of_a_key_of_several_words_is_told(self):
+        self.store["example", "post_key"] = "client-id:the-secret the-refresh"
+        for word in ("the-secret", "the-refresh", "client-id:the-secret"):
             self.answers({"any": f"refused {word} today"})
             with self.assertRaises(connectors.Ended) as raised: self.act()
             self.assertEqual(str(raised.exception), "refused … today")
+    def test_nyxs_own_connectors_say_it_with_one_raise(self):
+        (self.network / "renewing.py").write_text("""import common
+def act(request):
+    with common.before():
+        if common.key() == "old-key-1": raise common.Renewed("new-key-1")
+    return {"done": True, "ref": "r"}
+common.serve(act=act)""")
+        self.assertEqual(self.act()["ref"], "r"); self.assertEqual(self.kept(), NEW)
     def test_no_connector_of_an_application_is_named(self):
         self.assertFalse([name for name in self.named if name.startswith(nyx.OWN)])
+
+
+class Kept(unittest.TestCase):
+    """What happens to the file of a key, with this computer's own key store left out."""
+    @unittest.skipIf(keys.MAC, "the keychain keeps the value itself")
+    def test_a_value_that_cant_be_kept_leaves_the_earlier_one(self):
+        with tempfile.TemporaryDirectory() as folder:
+            home = types.SimpleNamespace(config=pathlib.Path(folder) / "config", data=pathlib.Path(folder) / "data")
+            def creds(do, name, source, to, value=None):
+                if value == b"no": raise keys.Unavailable("busy")
+                return pathlib.Path(source).read_bytes() if do == "decrypt" else pathlib.Path(to).write_bytes(value)
+            with unittest.mock.patch.object(keys, "creds", creds):
+                keys.put(home, "example", "k", "one")
+                with self.assertRaises(keys.Unavailable): keys.put(home, "example", "k", "no")
+                self.assertEqual((keys.get(home, "example", "k"), keys.held(home, "example"), keys.every(home)), ("one", ["k"], [("example", "k")]))
+                self.assertFalse(keys.replace(home, "example", "k", "another", "two")); self.assertEqual(keys.get(home, "example", "k"), "one")
+                self.assertTrue(keys.replace(home, "example", "k", "one", "two")); self.assertEqual(keys.get(home, "example", "k"), "two")
+                self.assertEqual([path.name for path in (home.config / "keys/example").iterdir()], ["k.cred"])
 
 
 if __name__ == "__main__":
