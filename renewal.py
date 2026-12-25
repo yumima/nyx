@@ -33,6 +33,7 @@ MOST = 65536      # bytes read of an answer
 LONGEST = 315360000   # seconds a token may last: ten years
 TEXTS = ("service", "client", "secret", "access", "refresh", "why")   # the fields of a record that are text; `ends` is a number
 CHANGED = "its sign-in was changed meanwhile"
+UNREAD = "its key can't be read now"
 UNKEPT = (keys.Unavailable, OSError, ValueError)   # what keeping a key raises when it was not kept
 
 
@@ -58,8 +59,8 @@ def wrapped(record):
 
 
 def kept(home, app, name):
-    """The record kept under this name, or None when there is none that can be used."""
-    value = keys.get(home, app, name, renewed=True)
+    """The record kept under this name, or None when there is none that can be used. Raises one of UNKEPT when it is there and can't be read now."""
+    value = keys.fetch(home, app, name)
     if value is None or not value.startswith(keys.RENEWED):
         return None
     try:
@@ -145,8 +146,21 @@ def taken(answer, asked_at, earlier=""):
     return (access, refresh, asked_at + lasts) if type(lasts) is int and 1 <= lasts <= LONGEST else None
 
 
-def lacks(home, app, table):
-    """Why this connector can't be used, or "". No network is asked and nothing is renewed: pages and the inbox call this."""
+def renewing(home, app, name):
+    """Is a program renewing this key now?"""
+    try:
+        with open(home.data / "working" / state.lock_of(f"key {app}/{name}")) as handle:
+            fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return False
+    except BlockingIOError:
+        return True
+    except OSError:   # no such file: nobody ever did
+        return False
+
+
+def lacks(home, app, table, held=False):
+    """Why this connector can't be used, or "". No network is asked and nothing is renewed: pages and the inbox call this.
+    `held` says that the caller holds the key's lock, so that a mark it finds is one that was left."""
     connector, api = table["connector"], SERVICES[table["connector"]]["api"]
     try:
         location = urllib.parse.urlsplit(table["location"])
@@ -157,8 +171,11 @@ def lacks(home, app, table):
         return f"connector {connector!r} reaches {api} alone, and its location names another address"
     if "secret" not in table:
         return 'it needs a key: secret = "<name>"'
-    record = kept(home, app, table["secret"])
-    if record is not None and record["service"] == connector and not record["why"]:
+    try:
+        record = kept(home, app, table["secret"])
+    except UNKEPT:
+        return UNREAD
+    if record is not None and record["service"] == connector and (not record["why"] or record["why"] == "unanswered" and not held and renewing(home, app, table["secret"])):
         return ""
     why = record["why"] if record is not None and record["service"] == connector else ""
     return f"not connected: sign in again: nyx connect account {app} {state.account_of(table)}" + {
@@ -172,15 +189,17 @@ def access(home, app, table):
 
     def ended():
         """What is said when the record was left marked, or refused."""
-        why = lacks(home, app, table)
-        return SignIn(why) if why else Later(CHANGED)   # signed in anew since
+        why = lacks(home, app, table, held=True)
+        return Later(why) if why == UNREAD else SignIn(why) if why else Later(CHANGED)   # signed in anew since
 
     with one(home, app, name):
-        why = lacks(home, app, table)
-        if why:
-            raise SignIn(why)
-        record = kept(home, app, name)
-        if record is None:   # dropped, or not to be read, since the line above
+        if lacks(home, app, table, held=True):
+            raise ended()
+        try:
+            record = kept(home, app, name)
+        except UNKEPT:
+            raise Later(UNREAD) from None
+        if record is None:   # dropped since the line above
             raise Later(CHANGED)
         now = time.time()
         if record["ends"] - now > MARGIN:

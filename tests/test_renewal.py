@@ -116,6 +116,13 @@ class Renewal(Fixture):
         self.down, self.answers = False, [(429, {})]
         self.assertIn("takes no more requests", self.refused()); self.assertEqual(self.kept(), before)
         self.act(); self.assertEqual(self.sealed[0][2], {"NYX_SECRET": "access-new"})
+    def test_a_key_that_cant_be_read_for_a_moment_is_no_lost_sign_in(self):
+        with unittest.mock.patch.object(keys, "fetch", side_effect=keys.Unavailable("busy")):
+            said = self.refused(); self.assertIn("can't be read now", said); self.assertNotIn("sign in again", said)
+        self.assertEqual(self.forms, []); self.act()
+    def test_a_renewal_under_way_is_no_lost_sign_in_and_a_mark_that_was_left_is(self):
+        seen = []; self.meanwhile = lambda: seen.append(connectors.not_ready(self.where(), self.table())); self.act(); self.assertEqual(seen, [""])
+        self.keep(why="unanswered"); self.assertIn(AGAIN, connectors.not_ready(self.where(), self.table()))
     def test_a_record_replaced_or_dropped_meanwhile_is_not_written_over(self):
         for answer in ((200, GIVEN), (400, {}), (429, {})):
             for theirs in (renewal.wrapped(self.record(access="theirs", ends=time.time() + 9999)), None):
