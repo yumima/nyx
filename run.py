@@ -456,6 +456,7 @@ def source_read(application, home, job_name, st, name, asked=False):
                    lambda content: f"source {name} can't be read since {content['since']}: {why}; {command} tries it{more}")
         return None, why
     st.source_read(app, name)
+    st.was_read(app, name, source["location"])
     settled(home, st, app, key, "it is read again")
     if st.news(f"source/{app}/{name}", "", unsaid=""):
         record(home, app=app, job=job_name, stage="sense", result="read again", reason=f"source {name}")
