@@ -501,6 +501,9 @@ def unmet(line):
 SPOTS = {"needs you": "skip", "working": "busy", "halted": "wrong", "not usable": "wrong", "idle": "fine"}   # how an application stands, as a dot
 
 
+ALL_OFF = "no job is switched on: enabled = true for one in its .nyx/app.toml, merged into its main branch"
+
+
 def listing(found):
     """Every application as a card, grouped by how it stands; a card leads to that application's page."""
     def card(one):
@@ -508,7 +511,7 @@ def listing(found):
         return (f'<a class="agent" href="{e(where)}"><span class="state"><span class="dot {SPOTS[one["state"]]}"></span>{e(one["state"])}</span>{figure("window", "app")}<b>{e(one["name"])}</b>'
                 + (f'<p>{one["waiting"]} waiting for you</p>' if one["waiting"] else "<p>what waits for you is not known</p>" if one["waiting"] is None else "")
                 + (f'<p>working on {e(one["doing"]["job"])} since {e(moment(one["doing"]["since"], short=True))}</p>' if one["doing"] else "")
-                + (f'<p class="stopped">halted: {e(one["stop"])}</p>' if one["stop"] else "") + (f'<p>{e(one["problem"])}</p>' if one["problem"] else "")
+                + (f'<p class="stopped">halted: {e(one["stop"])}</p>' if one["stop"] else "") + (f'<p>{e(one["problem"])}</p>' if one["problem"] else "") + (f"<p>{e(ALL_OFF)}</p>" if one["on"] == 0 else "")
                 + f'<p><small>last ran</small> {e(moment(one["ran"]) or ("never" if one["usable"] else "not known"))}</p></a>')
     groups = "".join(f'<h3>{e(state)}</h3><div class="agents">{"".join(card(one) for one in found if one["state"] == state)}</div>' for state in service.STATES if any(one["state"] == state for one in found))
     return groups
@@ -540,7 +543,7 @@ def project(about, waits, drafts, made=(), start=None, token=""):
     facts = " · ".join(part for part in (e(about["state"]), f'working on {e(about["doing"]["job"])} since {e(moment(about["doing"]["since"], short=True))}' if about["doing"] else "",
                                          "last ran " + e(moment(about["ran"]) or ("never" if about["usable"] else "not known"))) if part)
     return (f'<h2><span class="dot {SPOTS[about["state"]]}"></span>{e(about["name"])}</h2><p class="meta">{facts}</p>'
-            + (f'<p class="stopped">Halted: {e(about["stop"])}</p>' if about["stop"] else "") + (f'<p>{e(about["problem"])}</p>' if about["problem"] else "")
+            + (f'<p class="stopped">Halted: {e(about["stop"])}</p>' if about["stop"] else "") + (f'<p>{e(about["problem"])}</p>' if about["problem"] else "") + (f"<p>{e(ALL_OFF)}</p>" if about["on"] == 0 else "")
             + f'<h3>Waits for you</h3>{rows(waits) if waits else "<p class=meta>Nothing waits for you.</p>"}' + (f'<h3>Drafts: nothing happens with these</h3>{rows(drafts)}' if drafts else "")
             + (asking() if start is not None else "")
             + (f'<h2>What its agents made</h2>{"".join(listed(group) for group in made)}' if made else ""))
@@ -572,7 +575,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only):
             + "".join(tab(label, view == name, view=name) for name, label in (("work", "Work"), ("pipeline", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes"))))
     waiting, held = [one for one in inbox if one["status"] != "held" and one["listed"]], [one for one in inbox if one["status"] == "held" and one["listed"]]
     gone = [one for one in inbox if not one["listed"]]
-    standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else (f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else "<span>running</span>")
+    standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else (f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else "<span>stop off</span>")
     ledger = "" if not now["ledger"] else f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>'
     due, stuck = ([one for one in group if not app or one["app"] == app] for group in (waiting, held))   # with one application chosen, what the link leads to
     counts = ((f'<a class="count due" href="/?view=pipeline">{len(due)} for your yes</a>' if due else "")
@@ -587,7 +590,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only):
         about = next((one for one in found if one["name"] == app), None)
         if about is None:   # known by what the record holds of it, and nothing of it waits
             stop = service.guard.stop_reason(None, home.stop_file) or service.run.stopped_alone(home, app) or ""
-            about = {"name": app, "usable": False, "problem": "no application is listed by this name now", "state": "halted" if stop else "idle", "waiting": 0, "doing": None, "ran": None, "stop": stop}
+            about = {"name": app, "usable": False, "on": None, "problem": "no application is listed by this name now", "state": "halted" if stop else "idle", "waiting": 0, "doing": None, "ran": None, "stop": stop}
         return top + f'<div class="wide">{project(about, service.inbox(home, app), service.drafts(home, app), service.made(home, app), service.start(home, app), token)}</div></html>'
     if view == "work":
         return top + bench(home, token, ask, said, app or "") + "</html>"
