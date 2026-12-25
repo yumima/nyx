@@ -291,7 +291,7 @@ def over(limit, config, now):
 
 def changed_paths(repo, base, head):
     """The paths a change touches, read with git. A rename shows as both its old and its new path, so moving a guarded file away is seen."""
-    out = subprocess.run(["git", "-C", str(repo), "diff", "--no-renames", "--name-only", "-z", f"{base}...{head}"],
+    out = subprocess.run(["git", "-C", str(repo), "diff", "--no-renames", "--ignore-submodules=none", "--name-only", "-z", f"{base}...{head}"],
                          check=True, capture_output=True).stdout
     return [path.decode("utf-8", "surrogateescape") for path in out.split(b"\0") if path]
 
