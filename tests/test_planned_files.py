@@ -55,6 +55,7 @@ class Planned(test_flow.Fixture):
         found.clear(); found["summary"] = "another thing"; (self.app / "other.txt").write_text("y\n"); self.commit("another commit"); self.happened(engines)
         self.assertFalse(stands())   # a whole look that doesn't find it still closes it
     def test_a_bracket_in_a_folders_name_is_a_letter_of_it(self):
+        self.assertEqual(run.strayed(["lib", "lib/a", "Lib/a", "x/y.md", "y.md", "vendor"], [], ["lib/**", "**/y.md", "**/vendor/**"]), ["Lib/a"])   # the folder itself, as a link or another repository, too
         self.assertEqual(run.strayed(["app/[id]/page.js", "app/i/page.js"], [], ["app/[id]/*"]), ["app/i/page.js"])
     def test_an_item_without_files_is_compared_with_nothing(self):
         made = self.build({"title": "a change"}, {"c.txt": "x\n"})
