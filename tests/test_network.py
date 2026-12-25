@@ -92,7 +92,7 @@ class Network(unittest.TestCase):
         self.answers[("GET", "/api/v1/accounts/5/statuses")] = [status("21", 'Thanks <a href="https://example.com/@someone">@<span>someone</span></a>, é')]
         self.assertEqual(find({"text": "Thanks @someone@example.com, é"}), {})   # which someone it went to is not said
         self.answers[("GET", "/api/v1/accounts/5/statuses")][0]["mentions"] = [{"acct": "someone@example.com"}]
-        self.assertEqual(find({"text": "Thanks @someone@other.example, é"}), {})
+        self.assertEqual(find({"text": "Thanks @someone" + "@other.example, é"}), {})
         self.assertEqual(find({"text": "Thanks @someone@example.com, é"})["undo"], {"status": "21"})   # the network writes a name its own way: the other words tell
         self.assertEqual(find({"text": "No thanks @someone@example.com, é"}), {"found": False})
         self.assertEqual(find({"text": "Thanks @another@example.com, é"}), {"found": False})   # the same words to another person are another effect
