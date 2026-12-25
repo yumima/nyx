@@ -46,6 +46,7 @@ create table if not exists asks (id text primary key, app text not null, job tex
 create table if not exists brought (id text primary key, counts text not null, at real not null);   -- what an effect brought, in numbers, as its connector last told
 create table if not exists used (engine text not null, at real not null, tokens_in integer not null, tokens_out integer not null);   -- what an outside model's address counted for one answer
 create table if not exists edited (id text primary key);   -- the items a person changed before saying yes
+create table if not exists tries (app text not null, address text not null, at real not null, ok integer);   -- the monitor's askings: 1 it answered, 0 it did not, null when no address answered at all
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 """
 
@@ -422,6 +423,19 @@ class State:
         """Of an engine's askings since a time: for how many its address said what it counted, and the tokens of those, in and out."""
         return tuple(self.db.execute("select count(*), coalesce(sum(tokens_in), 0), coalesce(sum(tokens_out), 0) from used where engine = ? and at >= ?", (engine, since)).fetchone())
 
+    def tried(self, app, address, at, ok):
+        """Keep how one asking of a monitored address went: it answered, it did not, or None when that can't be told."""
+        self.db.execute("insert into tries values (?, ?, ?, ?)", (app, address, at, None if ok is None else int(ok)))
+
+    def tries(self, app, address, since):
+        """How the askings of an address since a time went: (answered, failed, unknown)."""
+        return tuple(self.db.execute("select coalesce(sum(ok = 1), 0), coalesce(sum(ok = 0), 0), coalesce(sum(ok is null), 0) from tries where app = ? and address = ? and at >= ?",
+                                     (app, address, since)).fetchone())
+
+    def forget_tries(self, before):
+        """Delete the askings of monitored addresses older than a time."""
+        self.db.execute("delete from tries where at < ?", (before,))
+
     def starts_since(self, app, what, since):
         return self.db.execute("select count(*) from started where app = ? and what = ? and at >= ?", (app, what, since)).fetchone()[0]
 
@@ -494,7 +508,7 @@ class State:
             self.db.execute("insert or replace into lessons values (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', '', '', '')", (source, app, job, verdict, text, who, time.time(), written))
 
     def lesson_dropped(self, source):
-        """A verdict that has no reason any more leaves no lesson."""
+        """Forget a lesson that no longer stands, as when its verdict has no reason any more, so the same words can be proposed anew."""
         self.db.execute("delete from lessons where source = ?", (source,))
 
     def lesson_tested(self, source, result):
@@ -504,10 +518,6 @@ class State:
     def lesson_without(self, source, result):
         """What came of holding the job without this lesson, which it is told, against the job with it; in words."""
         self.db.execute("update lessons set without = ? where source = ?", (result, source))
-
-    def lesson_dropped(self, source):
-        """Forget a lesson that no longer stands, so the same words can be proposed anew."""
-        self.db.execute("delete from lessons where source = ?", (source,))
 
     def lesson_decided(self, source, status, who):
         self.db.execute("update lessons set status = ?, decided = ? where source = ?", (status, who, source))

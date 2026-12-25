@@ -27,7 +27,7 @@ class Heartbeat(Fixture):
         host = self.home.config / "host.toml"; text = host.read_text()
         host.write_text('heartbeat = "https://watch.example.com/nyx"\n' + text)
         self.assertEqual(ops.beat(self.home, lambda *args: sent.append(args)), "")
-        (url, body), = sent; self.assertEqual((url, sorted(body), body["head"]), ("https://watch.example.com/nyx", ["at", "head"], ledger.head(self.home.ledger)))
+        (url, body), = sent; self.assertEqual((url, sorted(body), body["head"]), ("https://watch.example.com/nyx", ["at", "cycle", "head"], ledger.head(self.home.ledger)))
         def down(url, body): raise OSError("no route")
         self.assertIn("was not told: no route", ops.beat(self.home, down))
         told, lines = threading.Event(), []
@@ -568,7 +568,8 @@ class Upkeep(Fixture):
         lines = self.home.ledger.read_text().splitlines()
         for name, text in (("cut", "\n".join(lines[:-1]) + "\n"), ("edited", "\n".join(lines).replace('"by": "the-owner"', '"by": "someone"') + "\n")):
             self.home.ledger.write_text(text)
-            other = self.root / f"{name}.tgz"; ops.backup(self.home, other)
+            other = self.root / f"{name}.tgz"
+            with unittest.mock.patch.object(ledger, "verify", lambda *a: []): ops.backup(self.home, other)   # none that doesn't hold is made otherwise
             self.assertTrue(ops.recover(new, other, head), name)
         with tarfile.open(self.root / "odd.tgz", "w:gz") as tar: tar.add(self.app / "CHANGELOG.md" if (self.app / "CHANGELOG.md").exists() else self.home.config / "apps", "../../escape")
         self.assertIn("never does", ops.recover(new, self.root / "odd.tgz")[0]); self.assertIn("can't be read", ops.recover(new, self.root / "none.tgz")[0])
@@ -609,7 +610,7 @@ class Upkeep(Fixture):
             self.assertEqual(ops.restarted(self.home, script), ([], True)); self.assertEqual(asked, [])   # no service: nothing is asked
             unit = ops.loop_file(); unit.parent.mkdir(parents=True); unit.write_text("[Service]\nExecStart=python3 /opt/other/nyx.py run\n")
             self.assertEqual(ops.restarted(self.home, script), ([], True)); self.assertEqual(asked, [])   # another Nyx's service is left alone
-            unit.write_text(ops.UNIT.format(python="python3", nyx=script))
+            unit.write_text(ops.UNIT.format(python="python3", nyx=script, path=""))
             self.assertEqual(ops.restarted(self.home, script), (["the service was restarted and runs it"], True)); self.assertIn("systemctl --user restart nyx.service", asked); self.assertFalse((self.home.data / "restart").exists())
             asked.clear()
             with unittest.mock.patch.object(service, "doing", lambda home: [{"app": "example", "job": "notes", "since": 0.0}]):
@@ -621,7 +622,7 @@ class Upkeep(Fixture):
             with unittest.mock.patch.object(ops, "loop_state", side_effect=["on", "starting"]):
                 lines, ok = ops.restarted(self.home, script); self.assertFalse(ok); self.assertIn("is not running", lines[0])
             broken = self.root / "x.plist"; broken.write_text("<?xml version='1.0'?><plist><dict>"); self.assertIsNone(ops.starts(broken, script))
-            unit.write_text("[Service]\nExecStart=/opt/bin/nyx run\n"); self.assertIn("can't be told", ops.restarted(self.home, script)[0][0]); unit.write_text(ops.UNIT.format(python="python3", nyx=script))
+            unit.write_text("[Service]\nExecStart=/opt/bin/nyx run\n"); self.assertIn("can't be told", ops.restarted(self.home, script)[0][0]); unit.write_text(ops.UNIT.format(python="python3", nyx=script, path=""))
             state = ""; self.assertIn("is not known", ops.restarted(self.home, script)[0][0])
             state = "inactive\n"; self.assertEqual(ops.restarted(self.home, script), ([], True))
             seen = []; desktop.run(self.home, port=0, loop=False, show=lambda url, folder: seen.append(ops.restarted(self.home, script)[0]))
