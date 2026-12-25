@@ -69,6 +69,12 @@ class PageByHand(Fixture):
                 where = self.ask("POST", path, {"token": self.token(), "id": self.given(), **form})[2]; self.assertIn("view=needs", where); body = self.ask("GET", where)[1]
                 for text in words: self.assertIn(text, body)
                 self.assertNotIn("Sent to", body)
+    def test_an_address_that_is_too_long_is_refused_and_never_cut(self):
+        id = self.given(); long = "https://post.example.com/" + "x" * 240; self.assertIn('name="address" maxlength="2000"', self.ask("GET", "/?view=needs")[1])
+        self.assertIn("at most 200 characters", self.post("/posted", token=self.token(), id=id, address=long)[1]); self.assertEqual(self.now(id)["status"], run.YOURS)
+    def test_what_a_person_posted_is_never_called_sent_when_the_output_has_changed_since(self):
+        id = self.given(); path = self.app / ".nyx/app.toml"; path.write_text(path.read_text().replace('connector = "by-hand"', 'connector = "mastodon"')); self.commit("another way")
+        where = self.ask("POST", "/posted", {"token": self.token(), "id": id, "address": ""})[2]; body = self.ask("GET", where)[1]; self.assertIn("Kept: you posted it.", body); self.assertNotIn("Sent to", body)
     def test_an_item_nyx_sends_itself_is_answered_as_before(self):
         item = self.made(); body = self.ask("GET", f"/?item={item['id']}")[1]
         for text in ('action="/approve"', 'action="/reject"'): self.assertIn(text, body)

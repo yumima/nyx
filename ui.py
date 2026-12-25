@@ -169,7 +169,7 @@ def by_hand(token, item, need):
     hidden = f'<input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="id" value="{e(item["id"])}">'
     commands = " · ".join(f'<code>{e(option["does"])}</code>' for option in need["options"])
     return (f'<div class="answers hand"><form class="judge" method="post" action="/posted">{hidden}'
-            '<label class="why">Its address, if the post has one <input type="text" name="address" maxlength="200"></label>'
+            '<label class="why">Its address, if the post has one <input type="text" name="address" maxlength="2000"></label>'
             f'<button class="yes" aria-label="{e("Posted: " + called(item))}">Posted</button></form><p class="meta">It is closed, and the address is kept with it.</p>'
             f'<form class="judge" method="post" action="/not-posted">{hidden}'
             '<label class="why">Why it was not posted <input type="text" name="why" maxlength="300" required></label>'

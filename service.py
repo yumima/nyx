@@ -950,7 +950,7 @@ def came(home, did, id, said):
     if status == run.NOT_POSTED:
         return told("good", "Kept: you did not post it.", "It is closed, and nothing more happens with it.")
     if status == run.DONE:
-        if output and output["connector"] == nyx.BY_HAND:
+        if did == "posted" or output and output["connector"] == nyx.BY_HAND:   # by the answer first: the output may be another by now, or gone
             return told("good", "Kept: you posted it.", "It is closed." if place else "It is closed, with no address kept.", place)
         if output:
             return told("good", f"Sent to {where}.", "Nothing more is to be done.", place, undoable(home, found, apps))
