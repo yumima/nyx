@@ -2,7 +2,7 @@
 """A plan that a job took up and of which no change came is said to the owner, who has it built again or withdraws it."""
 import contextlib, http.client, io, os, pathlib, re, sys, threading, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import engines, nyx, run, service, session, ui
+import api, engines, nyx, run, service, session, state, ui
 import test_flow, test_withdraw
 
 Base = type("Base", (test_withdraw.Base,), {name: value for name, value in vars(test_withdraw.Withdraw).items() if not name.startswith("test_")})
@@ -51,6 +51,26 @@ class Again(Base):
     def test_one_with_no_reason_kept_is_not_listed_and_can_be_asked_for_all_the_same(self):
         plan = self.came_to_nothing(); st = self.home.state(); st.db.execute("delete from said where about = ?", (f"nothing/{plan}",)); st.db.close()
         self.assertIsNone(self.entry(plan)); self.assertEqual(self.again(plan)["result"], "done"); self.cycle(); self.assertEqual(len(self.pulls()), 1)
+
+    def test_what_was_built_and_merged_long_ago_can_be_neither_withdrawn_nor_built_again(self):
+        (plan,) = self.planned(); self.build(); (pull,) = self.pulls(); st = self.home.state(); st.set_item(pull["id"], run.DONE, "merged")
+        st.db.execute("update items set marks = 'P'"); st.forget_items(9e12, ()); self.assertEqual(st.item(pull["id"])["content"], {"forgotten": True, "for": plan}); self.assertEqual(st.item(plan)["content"], {"forgotten": True}); self.assertEqual(st.forget_items(9e12, ()), 0); st.db.close()
+        self.assertEqual(self.no(plan)["result"], "refused"); self.refused(plan, "it became")
+    def test_one_that_waits_for_its_answer_keeps_its_words(self):
+        plan = self.came_to_nothing(); st = self.home.state(); st.db.execute("update items set marks = 'P'"); st.forget_items(9e12, (run.WAITING,)); st.db.close(); self.assertIsNotNone(self.entry(plan))
+    def test_a_job_that_no_longer_reads_plans_is_not_promised(self):
+        plan = self.came_to_nothing(); path = self.app / ".nyx/app.toml"; head, _, rest = path.read_text().partition("[jobs.build]"); path.write_text(head + "[jobs.build]" + re.sub(r"reads = \[.*?\]", 'reads = ["code"]', rest, count=1)); self.commit("it reads something else")
+        self.refused(plan, "build no longer reads what plan makes"); self.assertEqual([one["label"] for one in self.entry(plan)["need"]["options"]], ["Withdraw this plan"]); self.assertEqual(self.no(plan)["result"], "rejected")
+    def test_a_finding_that_is_over_needs_nobody(self):
+        plan = self.came_to_nothing()
+        with unittest.mock.patch.object(state.State, "seen_times", return_value=(1, 0, 1)): self.assertIsNone(self.entry(plan)); self.refused(plan, "found no more")
+    def test_it_is_said_once_every_job_that_builds_tried_and_of_the_one_whose_reason_it_is(self):
+        plan = self.came_to_nothing(); path = self.app / ".nyx/app.toml"; text = path.read_text(); block = "[jobs.build]" + text.split("[jobs.build]")[1].split("\n[")[0]
+        path.write_text(text.replace(block, block + "\n" + block.replace("[jobs.build]", "[jobs.other]"))); (self.app / ".nyx/jobs/other.md").write_text("x"); (self.app / ".nyx/cases/other.toml").write_text(""); self.commit("another builder")
+        self.assertIsNone(self.entry(plan)); self.refused(plan, "other has yet to take it up")
+        run.cycle(self.home, {"coder": idle}, only=("example", "other")); self.assertIn("other took it up and no change came of it", self.entry(plan)["need"]["ask"]); self.assertIn("other takes it up", self.entry(plan)["need"]["options"][0]["does"])
+    def test_the_interface_for_a_program_says_it_too(self):
+        plan = self.came_to_nothing(); (one,) = api.answer(self.home, "/inbox", {}); self.assertEqual((one["id"], one["nothing"]), (plan, {"job": "build", "why": "it changed no file"}))
 
     def test_what_is_no_such_plan_is_refused_with_the_reason(self):
         self.refused("zzzz", "no single item begins with"); (plan,) = self.planned(); self.refused(plan, "no job took it up yet"); said = []

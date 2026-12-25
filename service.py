@@ -632,11 +632,15 @@ def asks(home, most=30, app=None):
 
 
 def inbox(home, app=None, apps=None):
-    """Everything that waits, the most important first and the oldest first within one rank. With `app`, what waits for that application alone. `apps` are the applications when the caller has just read them."""
+    """Everything that waits, a kept plan of which no change came among it, the most important first and the oldest first within one rank. With `app`, what waits for that application alone. `apps` are the applications when the caller has just read them."""
     apps = run.applications(home) if apps is None else apps
     chosen(home, app, apps)
     st = home.state()
     items = [shown(item) | {"rank": rank(item, settings(apps, item["app"])), "listed": item["app"] in apps} for item in st.items(*OPEN, app=app)]
+    for item in st.items(run.DONE, app=app):   # and each kept plan a job made nothing of: it is closed only by a person
+        nothing = unbuilt(home, st, settings(apps, item["app"]), item)
+        if nothing:
+            items.append(shown(item) | {"rank": rank(item, settings(apps, item["app"])), "listed": True, "nothing": {"job": nothing[0], "why": nothing[1]}})
     st.db.close()
     for item in items:   # what a person is to post themselves carries where, and the words to copy
         hand = handed(settings(apps, item["app"]), item)
@@ -698,12 +702,10 @@ def told_once(known, key, ask):
 
 
 def needs(home, app=None, apps=None):
-    """The inbox, and each kept plan of which no change came, with what `need` says of each under "need": what is the owner's first, each part in the inbox's own order. With `app`, of that application alone."""
+    """The inbox with what `need` says of each under "need": what is the owner's first, each part in the inbox's own order. With `app`, of that application alone."""
     apps = run.applications(home) if apps is None else apps
     items, known, st = inbox(home, app, apps), {}, home.state()
     try:
-        items += [shown(item) | {"rank": rank(item, settings(apps, item["app"])), "listed": True} for item in st.items(run.DONE, app=app) if unbuilt(home, st, settings(apps, item["app"]), item)]
-        items.sort(key=lambda item: (item["rank"], item["made"]))
         return sorted((item | {"need": answerable(home, st, item, apps, known)} for item in items), key=lambda item: not item["need"]["yours"])
     finally:
         st.db.close()
@@ -799,7 +801,7 @@ def needed(home, st, item, apps, known):
     nothing = unbuilt(home, st, config, item)
     if nothing:
         job, why = nothing
-        return wants(True, f"{job} took it up and no change came of it: {why}.", [(AGAIN, next_run(home, config, item, job)), (WITHDRAW, "it is never built, and what comes after it waits for your word again")])
+        return wants(True, f"{job} took it up and no change came of it: {why}.", [(AGAIN, next_run(home, config, item, taker_)) for taker_ in [taken_up_by(home, st, config, item)] if taker_] + [(WITHDRAW, "it is never built, and what comes after it waits for your word again")])
     output, stop = config.get("outputs", {}).get(kind), run.stopped(home, app)
     if item["status"] == run.YOURS:   # it has its yes, and only the person's answer closes it
         hand = handed(config, item)
@@ -1213,23 +1215,34 @@ def left_open(st, id):
             else "an earlier start was cut short, and it can't be told whether it was sent")
 
 
+def came_to_nothing(st, id):
+    """The job that last took a plan up and made no change of it, and why: (job, why), or None when no such reason is kept."""
+    kept = st.said_of(f"nothing/{id}")
+    return tuple(json.loads(kept)) if kept else None
+
+
 def taker(home, st, config, item):
     """How far a plan came with the jobs that read it: (word, the job, the same in a few words). The word is "became" when
     a pull request was made for it, "at work" while a job works on it, "nothing" when a job that makes pull requests took
-    it up and none came of it, "read" when only a job that makes none did, and "" when none took it up."""
-    app, id = item["app"], item["id"]
+    it up and none came of it, "to come" when another such job has yet to, "read" when only a job that makes none did, and "" when none took it up."""
+    app, id, jobs = item["app"], item["id"], config["jobs"]
     pulls = [one for one in st.items(app=app) if one["kind"] == "pull-request" and one["content"].get("for") == id]
     if pulls:
         last = pulls[-1]
         return "became", last["job"], f"it became {last['ref'] or 'the change on branch ' + str(last['content'].get('branch'))}, item {last['id'][:8]}, which is {last['status']}"
-    for job in config["jobs"]:
+    for job in jobs:
         if id in json.loads(st.said_of(f"taken/{app}/{job}") or "[]") and state.worked_on(home.data, app):   # one whose cycle died is at work on nothing
             return "at work", job, f"{job} is at work on it now"
-    seen = [job for job in config["jobs"] if st.last_seen(app, job, f"{item['job']}/{id}")]
+    seen = [job for job in jobs if st.last_seen(app, job, f"{item['job']}/{id}")]
     if not seen:
         return "", "", ""
-    job = min(seen, key=lambda job: ("pull-request" not in config["jobs"][job]["makes"], not config["jobs"][job]["enabled"]))   # of several, the one that can build it now
-    return "nothing" if "pull-request" in config["jobs"][job]["makes"] else "read", job, f"{job} took it up, and no pull request came of it"
+    builds, kept = lambda job: "pull-request" in jobs[job]["makes"], (came_to_nothing(st, id) or ("",))[0]
+    job = min(seen, key=lambda job: (not builds(job), item["job"] not in jobs[job]["reads"], job != kept, not jobs[job]["enabled"]))   # of several, the one that can build it now, and first the one whose reason is kept
+    said = f"{job} took it up, and no pull request came of it"
+    if not builds(job):
+        return "read", job, said
+    others = [one for one in jobs if one not in seen and builds(one) and jobs[one]["enabled"] and item["job"] in jobs[one]["reads"]]
+    return ("to come", job, f"{said}; {others[0]} has yet to take it up") if others else ("nothing", job, said)
 
 
 def taken_by(home, st, config, item):
@@ -1239,12 +1252,25 @@ def taken_by(home, st, config, item):
 
 def unbuilt(home, st, config, item):
     """Of a kept plan that a job took up and of which no change came: (the job, why), from Nyx's own record. None for any
-    other item, for one with no reason kept, and for one whose words are no longer kept."""
+    other item, for one with no reason kept, for one whose words are no longer kept, and for a finding that is over."""
     if config is None or item["kind"] != "item" or item["status"] != run.DONE or item["content"].get("forgotten") is True:
         return None
-    why = st.said_of(f"nothing/{item['id']}")
-    word, job, _ = taker(home, st, config, item) if why else ("", "", "")
-    return (job, why) if word == "nothing" else None
+    kept = came_to_nothing(st, item["id"])
+    if kept is None or over(st, item) or taker(home, st, config, item)[0] != "nothing":
+        return None
+    return kept
+
+
+def over(st, item):
+    """Is what an item stands for found no more, such as a test that passes again?"""
+    seen = st.seen_times(item["id"])
+    return bool(seen and seen[2])
+
+
+def taken_up_by(home, st, config, item):
+    """The job that would take a plan up once more, or None when none that made nothing of it reads such plans any more."""
+    word, job, _ = taker(home, st, config, item)
+    return job if word == "nothing" and item["job"] in config["jobs"][job]["reads"] else None
 
 
 def asks_something(home, item, apps):
@@ -1266,7 +1292,7 @@ def next_run(home, config, item, job):
 
 def withdrawable(home, st, config, item):
     """Why a plan that is kept can't be withdrawn; "" when it can."""
-    if taker(home, st, config, item)[0] == "nothing":   # nothing was built from it, so there is nothing a no would leave behind
+    if taker(home, st, config, item)[0] in ("nothing", "to come"):   # nothing was built from it, so there is nothing a no would leave behind
         return ""
     if not any(values["enabled"] and item["job"] in values["reads"] for values in config["jobs"].values()):
         return "no job reads it, so nothing is built from it"
@@ -1327,6 +1353,10 @@ def again(home, id, who):
             word, job, taken = taker(home, st, config, found)
             if word != "nothing":
                 return answer(run.REFUSED, taken or "no job took it up yet")
+            if over(st, found):
+                return answer(run.REFUSED, "what it stands for is found no more, so there is nothing to build")
+            if taken_up_by(home, st, config, found) is None:
+                return answer(run.REFUSED, f"{job} no longer reads what {found['job']} makes, so nothing would take it up: ask for it anew")
             held, first, why = run.held_back(st, found["app"], found)
             if held == "skipped":   # it would be left out again, for the same reason
                 return answer(run.REFUSED, f"it was never tried, since it comes after item {first['id'][:8]}: {why}")
@@ -1392,7 +1422,7 @@ def reject(home, id, who, letting=False):
                 st.set_item(found["id"], run.UNKNOWN, why, found["ref"])
                 run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.UNKNOWN)
                 return answer(run.UNKNOWN, why)
-            tried = kept and taker(home, st, config, found)[0] == "nothing"
+            tried = kept and taker(home, st, config, found)[0] in ("nothing", "to come")
             with st.whole():   # what comes after it is asked about anew, or the no is not kept either
                 st.not_started(found["id"])
                 if tried:

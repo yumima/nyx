@@ -1405,7 +1405,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""), reason=outcome["cause"])
                 st.made_nothing(app, job_name, one["id"], outcome["cause"], ended_with(str(said or ""), REASON))
                 if isinstance(one.get("item"), str):
-                    st.say(f"nothing/{one['item']}", outcome["cause"])   # kept with the item, for the owner: a plan that came to nothing is not lost without a word
+                    st.say(f"nothing/{one['item']}", json.dumps([job_name, outcome["cause"]]))   # kept with the item, for the owner: a plan that came to nothing is not lost without a word
                 made.append("made nothing")
             else:
                 content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": outcome["first"] + (ended_with(str(said)) or "The engine said nothing about its change."), "tests": checked,

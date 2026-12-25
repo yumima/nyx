@@ -372,10 +372,16 @@ class State:
         return {row[0] for row in self.db.execute("select distinct id from approvals")}
 
     def forget_items(self, before, open_states):
-        """Empty the content of closed items made from strangers' text or private data and last changed before a time. Returns how many."""
+        """Empty the content of closed items made from strangers' text or private data and last changed before a time.
+        Which item one was made for is kept: it is a number, and tells of a plan that something came of it. One a job
+        came to nothing with still waits for a person, and is left. Returns how many."""
         marks = ",".join("?" * len(open_states))
-        return self.db.execute(f"update items set content = '{{\"forgotten\": true}}' where marks != '' and changed < ? and status not in ({marks}) "
-                               "and content != '{\"forgotten\": true}'", (before, *open_states)).rowcount
+        old = self.db.execute(f"select id, content from items where marks != '' and changed < ? and status not in ({marks}) and content not like '{{\"forgotten\": true%' "
+                              "and not exists (select 1 from said where about = 'nothing/' || items.id and what != '')", (before, *open_states)).fetchall()
+        for id, content in old:
+            made_for = json.loads(content).get("for")
+            self.db.execute("update items set content = ? where id = ?", (json.dumps({"forgotten": True, **({"for": made_for} if isinstance(made_for, str) else {})}), id))
+        return len(old)
 
     def last_ran(self, app, job):
         """When a job was last tried and whether that went through: (time or None, ok)."""
