@@ -102,7 +102,11 @@ def last_words(said, secret=""):
     given, as it is or as a program may have written it. Nor does it hold anything the ledger would refuse."""
     plain = lambda text: "".join(letter for letter in text if letter.isprintable()).strip()
     line = next((line for line in map(plain, reversed(said.decode("utf-8", "replace").splitlines())) if line), "")
-    parts = {secret, secret.partition(":")[2], *secret.splitlines(), *(part for part in secret.split(":") if len(part) >= 6)}   # whole, its password where it is <account>:<password>, each line of one with many, and each longer part of one with colons
+    split = secret.split(":", 8)
+    runs = {(start, end): ":".join(split[start:end]) for start in range(len(split)) for end in range(start + 1, len(split) + 1)}   # one with colons is sent by its parts, alone or some together: <account>:<password>, or an app's own two of three in a Basic sign-in
+    if len(runs[0, 1]) < 6:   # the first alone is an account's name or an app's, and a short one stands in too much
+        del runs[0, 1]
+    parts = {*runs.values(), *secret.splitlines()}
     forms = {plain(form) for part in parts if part for form in (
         part, repr(part)[1:-1], json.dumps(part)[1:-1], urllib.parse.quote(part), urllib.parse.quote(part, safe=""), urllib.parse.quote_plus(part),
         base64.b64encode(part.encode()).decode().rstrip("="), base64.urlsafe_b64encode(part.encode()).decode().rstrip("="))} - {""}
