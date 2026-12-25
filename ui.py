@@ -3,9 +3,9 @@
 
 One page, served only to this computer, over the same service the commands use, opening on the list of every
 application, each with a page of its own, and five views: the workbench, the pipeline with what waits and one item
-in full, the system, the agents and the changes. It can approve, reject, judge, stop and demote. It can't resume
-or restore: those are the terminal's. No script runs in it, and everything a job or a stranger wrote is shown
-as text.
+in full, the system, the agents and the changes. It can approve, reject, judge, stop and demote, and change the
+words of an effect that waits, which then waits for a yes to the new ones. It can't resume or restore: those are
+the terminal's. No script runs in it, and everything a job or a stranger wrote is shown as text.
 """
 import contextlib
 import html
@@ -88,6 +88,9 @@ a.agent:hover { border-color: var(--tint); } .agent b { font-size: 1rem; } .agen
 .agent .when .dot { margin: 0 0 0 .2rem; width: .45rem; height: .45rem; } .dot.busy { background: var(--tint); animation: beat 1.2s ease-in-out infinite; } @keyframes beat { 50% { opacity: .35; } } .wide table { background: var(--card); border-radius: 12px; } .wide td { padding: .35rem .8rem; }
 .judge { display: flex; gap: .4rem; align-items: center; margin-top: .6rem; } .judge input[type=text] { font: inherit; flex: 1; max-width: 26rem; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: .5rem; background: none; color: inherit; } .when { margin-left: auto; font-size: .72rem; }
 button.run { padding: .1rem .7rem; font-size: .75rem; font-weight: 600; border: 0; border-radius: 1rem; background: color-mix(in srgb, var(--tint) 14%, transparent); color: var(--tint); }
+:focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; } a.box:focus-visible .card { stroke: var(--tint); stroke-width: 3; }
+pre.sent { font: inherit; padding: .9rem 1.1rem; border: 2px solid var(--tint); background: var(--card); margin: .4rem 0; } .answers { margin: 1rem 0; } .answers p { margin: 0 0 .5rem; } .later { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .6rem; } .later input { font: inherit; padding: .4rem .6rem; }
+.ask label { display: flex; flex-direction: column; gap: .3rem; } .judge { flex-wrap: wrap; } .judge .why { display: flex; flex: 1; gap: .4rem; align-items: center; } details { margin: .8rem 0; }
 .bench { display: grid; grid-template-columns: 17rem minmax(22rem, 1fr) minmax(24rem, 1.3fr); height: calc(100vh - 3.4rem); } .bench > * { overflow: auto; min-width: 0; } .bench nav a small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bench article { max-width: none; border-right: 1px solid var(--line); } .bench aside { padding: 1rem 1.25rem; background: var(--band); } .bench aside h3 { margin: 0 0 .5rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
 .bench a.new { margin: .25rem 0 .5rem; text-align: center; font-weight: 600; color: var(--tint); background: color-mix(in srgb, var(--tint) 12%, transparent); } .ask { display: flex; flex-direction: column; gap: .6rem; max-width: 46rem; }
@@ -102,17 +105,46 @@ button.run { padding: .1rem .7rem; font-size: .75rem; font-weight: 600; border: 
 e = html.escape
 
 
-def button(action, token, label, css="", **fields):
+def button(action, token, label, css="", spoken="", **fields):
+    """A form of one button. `spoken` is what a screen reader says for it, where its visible word alone doesn't tell."""
     hidden = "".join(f'<input type="hidden" name="{e(name)}" value="{e(str(value))}">' for name, value in {"token": token, **fields}.items())
-    return f'<form method="post" action="/{action}">{hidden}<button class="{css}">{e(label)}</button></form>'
+    aria = f' aria-label="{e(spoken)}"' if spoken else ""
+    return f'<form method="post" action="/{action}">{hidden}<button class="{css}"{aria}>{e(label)}</button></form>'
 
 
-def yes(home, token, item):
-    """The button that says yes to one item's exact content. For an effect it stands beside a time the yes may name:
-    left empty, the effect is carried out at once."""
-    when = '<label class="meta">at, if not now <input type="datetime-local" name="at"></label> ' if service.effect(home, item) else ""
+def answers(home, token, item, sent):
+    """What the owner can answer to one item: a yes to its exact content, for an effect also a yes for a time, and a no.
+    `sent` is what service.sending says of it: what can't be sent as it is has no yes, and the reason is said."""
+    if item["status"] not in service.OPEN:
+        return ""
+    no = button("reject", token, "Reject", id=item["id"])
+    if item["status"] == run.HELD:
+        return f'<div class="answers"><small>Held: a yes changes nothing now.</small> {no}</div>'
+    if sent and sent["problem"]:
+        return f'<div class="answers"><p class="stopped">It can\'t be approved: {e(sent["problem"])}.</p>{no}</div>'
+    effect, later = service.effect(home, item), ""
+    if effect:
+        hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("id", item["id"]), ("fingerprint", item["fingerprint"]), ("timed", "yes")))
+        later = f'<form class="later" method="post" action="/approve">{hidden}<label>or at <input type="datetime-local" name="at" required></label> <button>Approve for this time</button></form>'
+    yes = button("approve", token, "Approve now" if effect else "Approve", "yes", id=item["id"], fingerprint=item["fingerprint"])
+    return f'<div class="answers">{yes} {no}{later}</div>'
+
+
+def letter(item, sent):
+    """An effect as it is sent: where it goes, its words with the disclosure line in a box, how long it is, then its other fields."""
+    head = "What is sent" if item["status"] in (*service.OPEN, run.DRAFT) else "Its words, with the output's disclosure line as it is now"
+    where = " · ".join(part for part in (f'to {sent["to"]}', f'an answer to {sent["reply_to"]}' if sent["reply_to"] else "", f'subject: {sent["subject"]}' if sent["subject"] else "") if part)
+    size = f'{sent["length"]} characters' if sent["most"] is None else f'{sent["length"]} of {sent["most"]} characters'
+    given = "<p class=meta>This connector is given these fields too.</p>" if sent["whole"] else ""
+    return (f'<h3>{e(head)}</h3><p class="meta">{e(where)}</p><pre class="sent">{e(sent["words"])}</pre><p class="meta">{size}</p>'
+            + (f'<h3>Why</h3>{given}{fields(sent["rest"])}' if sent["rest"] else ""))
+
+
+def rewording(token, item):
+    """The form that changes an effect's words. A browser drops the first line break of a textarea, so one stands before the words."""
     hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("id", item["id"]), ("fingerprint", item["fingerprint"])))
-    return f'<form method="post" action="/approve">{hidden}{when}<button class="yes">Approve this exact content</button></form>'
+    return (f'<details><summary>Change the words</summary><form class="ask" method="post" action="/edit">{hidden}'
+            f'<label>The words, without the disclosure line<textarea name="text" required>\n{e(item["content"]["text"])}</textarea></label><button>Keep these words</button></form></details>')
 
 
 def moment(at, short=False):
@@ -211,7 +243,7 @@ def drawn(one, token, chosen=""):
             word = node["problem"] or (node["last"] if node["state"] in ("idle", "skipped") and node["last"] else node["state"])
             waiting = f'<span class="tag open">{node["open"]} open</span>' if node["open"] else ""
             waiting += "".join(f'<span class="tag {name}">{node[name]} {name}</span>' for name in ("right", "wrong") if node[name])   # its record, by people's word
-            inside = (f'{button("run", token, "Run", "run", app=one["app"], job=node["name"])}<b>{e(node["name"])}</b><small>{e(node["schedule"]).replace("_", " ")}</small>'
+            inside = (f'{button("run", token, "Run", "run", "Run " + node["name"] + " now", app=one["app"], job=node["name"])}<b>{e(node["name"])}</b><small>{e(node["schedule"]).replace("_", " ")}</small>'
                       f'<p class="now"><span class="dot {state}"></span><span class="word">{e(word[:60])}</span><span class="when">{e(moment(node["ran"], short=True))}</span></p>'
                       f'<p class="tags"><span class="tag">{e(node["engine"] or "no engine")}</span><span class="tag mode">{e(node["mode"])}</span>{waiting}</p>')
         where = "/?" + urllib.parse.urlencode({"app": one["app"], "box": node["id"]})   # a click on a box shows it in full, below
@@ -407,24 +439,20 @@ def bench(home, token, chosen="", said="", app=""):
     if ask is None:
         options = "".join(f'<option value="{e(one["app"])}/{e(one["job"])}">{e(one["job"])} of {e(one["app"])}: {e(one["purpose"][:80])} (makes {e(", ".join(one["makes"]))})</option>' for one in askable)
         middle = (f'<h2>What should be done?</h2><p class="meta">Say it in your own words. The agent you choose works on a copy of the main branch; what it makes waits for review, and nothing is merged by Nyx.</p>'
-                  f'<form class="ask" method="post" action="/ask"><input type="hidden" name="token" value="{e(token)}"><select name="to" aria-label="agent">{options}</select>'
-                  f'<textarea name="text" maxlength="{service.ASKED}" required placeholder="Describe the work" aria-label="the work" autofocus></textarea><button>Ask</button></form>'
+                  f'<form class="ask" method="post" action="/ask"><input type="hidden" name="token" value="{e(token)}"><label>Agent<select name="to">{options}</select></label>'
+                  f'<label>The work<textarea name="text" maxlength="{service.ASKED}" required placeholder="Describe the work" autofocus></textarea></label><button>Ask this agent</button></form>'
                   if askable else '<h2>No agent takes requests yet</h2><p class="meta">An application lets one of its jobs be asked by listing <code>owner</code> in what the job reads, in its <code>.nyx/app.toml</code>.</p>')
         return f'<div class="bench">{left}<article>{note}{middle}</article><aside><h3>The change</h3><p class="meta">Nothing is chosen.</p></aside></div>'
     made, change = "", None
     for item in ask["items"]:
         content = item["content"]
         change = change or service.change(home, item)
-        acts = ""
-        if item["status"] in service.OPEN and item["status"] != "held":
-            acts = yes(home, token, item) + " " + button("reject", token, "Reject", id=item["id"])
-        elif item["status"] == "held":
-            acts = button("reject", token, "Reject", id=item["id"])
+        sent = service.sending(home, item)
         where = f' · <a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a>' if str(item["ref"] or "").startswith("https://") else ""
-        words = (f"<p>{e(str(content.get('summary', '')))}</p>" if item["kind"] == "pull-request"   # a change is shown beside it; anything else is its fields, each in full
-                 else fields({name: value for name, value in content.items() if name != "title"}))
+        words = (f"<p>{e(str(content.get('summary', '')))}</p>" if item["kind"] == "pull-request"   # a change is shown beside it, an effect as it is sent; anything else is its fields, each in full
+                 else letter(item, sent) if sent else fields({name: value for name, value in content.items() if name != "title"}))
         made += (f'<div class="made"><b>{e(service.title(item)[:120] or item["kind"])}</b><p class="meta">{e(item["kind"])} · <b>{e(item["status"])}</b>{where}</p><p>{e(item["reason"])}</p>{"<p><b>" + e(item["waits"]) + "</b></p>" if item.get("waits") else ""}{words}'
-                 f'{"<p class=meta>Tests on this change: " + e(str(content["tests"])) + "</p>" if "tests" in content else ""}<p>{acts} <a href="/?item={e(item["id"])}">everything about it</a></p></div>')
+                 f'{"<p class=meta>Tests on this change: " + e(str(content["tests"])) + "</p>" if "tests" in content else ""}{answers(home, token, item, sent)}<p><a href="/?item={e(item["id"])}">everything about it</a></p></div>')
     told = service.output(home, ask["app"], ask["log"]) if ask["log"] else None
     waits = {"waiting": "It waits for its agent: within a minute, or when the work now running is done.", "working": "Its agent is working on it now. This page keeps itself current."}.get(ask["state"], "")
     middle = (f'<h2>{e(ask["text"].splitlines()[0][:120])}</h2><p class="meta">asked of {e(ask["job"])} of {e(ask["app"])} by {e(ask["who"])} · {e(moment(ask["at"]))} · <b>{e(ask["state"])}</b></p>'
@@ -497,8 +525,8 @@ def project(about, waits, drafts, made=(), start=None, token=""):
             return f'<h2>Ask its agents</h2>{survey}<p class="meta">No job of it takes what you ask: a job does once it lists owner in what it reads.</p>'
         tables = "".join(f'<h3>{named(group)}</h3><table>' + "".join(f'<tr><td>{e(one["job"])}</td><td>{e(one["purpose"])}</td><td>makes {e(", ".join(one["makes"]))}</td></tr>' for one in group["jobs"]) + "</table>" for group in start["groups"])
         options = "".join(f'<optgroup label="{named(group)}">' + "".join(f'<option value="{e(start["app"])}/{e(one["job"])}">{e(one["job"])}: {e(one["purpose"])}</option>' for one in group["jobs"]) + "</optgroup>" for group in start["groups"])
-        return (f'<h2>Ask its agents</h2>{survey}{tables}<form class="ask" method="post" action="/ask"><input type="hidden" name="token" value="{e(token)}"><select name="to" aria-label="agent">{options}</select>'
-                f'<textarea name="text" maxlength="{service.ASKED}" required placeholder="Describe the work" aria-label="the work"></textarea><button>Ask</button></form>')
+        return (f'<h2>Ask its agents</h2>{survey}{tables}<form class="ask" method="post" action="/ask"><input type="hidden" name="token" value="{e(token)}"><label>Agent<select name="to">{options}</select></label>'
+                f'<label>The work<textarea name="text" maxlength="{service.ASKED}" required placeholder="Describe the work"></textarea></label><button>Ask this agent</button></form>')
     def listed(group):
         def row(one):
             link = f'<a href="{e(one["ref"])}" rel="noreferrer noopener">{e(one["ref"])}</a>' if one["ref"].startswith("https://") else e(one["ref"])
@@ -589,29 +617,32 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only):
     import connect   # here, not at the top: it reads the modules this one does
     unconnected = "".join(unmet(line) for line in connect.state_of(home) if "NOT " in line or "none named" in line or "is not" in line)
     body = boxed(opened) if opened else '<p class="meta">Nothing waits for you.</p>'
+    if opened and opened["kind"] == "job" and opened["mode"] != "shadow":
+        body += f'<h3>Its freedom</h3><p>{button("demote", token, "Put " + opened["name"] + " in shadow", app=opened["app"], job=opened["name"])}</p>'
     if item:
         lines = "".join(f"<tr><td>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('stage', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td>"
                         f"<td>{e(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in service.timeline(home, item["id"]))
-        acts = button("reject", token, "Reject", id=item["id"]) if item["status"] in service.OPEN else ""
-        if item["status"] == "held":
-            acts = "<small>Held: a yes changes nothing now.</small> " + acts
-        elif acts:
-            acts = yes(home, token, item) + " " + acts
-        if item["status"] in (*service.OPEN, "draft"):
-            acts += " " + button("demote", token, f"Put {item['job']} in shadow", app=item["app"], job=item["job"])
+        sent = service.sending(home, item)
         judged = item.get("verdict")
-        verdict = (f'<form class="judge" method="post" action="/judge"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="id" value="{e(item["id"])}">'
-                   f'<small>{e("Judged " + judged["verdict"] + " by " + judged["who"] + (": " + judged["why"] if judged["why"] else "") + ". Say again:") if judged else "Was this right?"}</small>'
-                   '<input type="text" name="why" maxlength="300" placeholder="why, in a line" aria-label="why">'
-                   '<label><input type="radio" name="verdict" value="right" required> right</label> <label><input type="radio" name="verdict" value="wrong" required> wrong</label>'
-                   '<button class="small">Judge</button></form>') if item["kind"] != "report" else ""
+        told = "Judged " + judged["verdict"] + " by " + judged["who"] + (": " + judged["why"] if judged["why"] else "") + "." if judged else ""
+        if item["kind"] == "report":
+            verdict = ""
+        elif item["status"] == run.WAITING and service.effect(home, item):   # its yes or no is what is asked for now, not a verdict beside it
+            verdict = f"<p><small>{e(told)}</small></p>" if told else ""
+        else:
+            verdict = (f'<form class="judge" method="post" action="/judge"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="id" value="{e(item["id"])}">'
+                       f'<small>{e(told + " Say again:") if told else "Was this right?"}</small>'
+                       '<label><input type="radio" name="verdict" value="right" required> right</label> <label><input type="radio" name="verdict" value="wrong" required> wrong</label>'
+                       '<label class="why">why, in a line <input type="text" name="why" maxlength="300"></label>'
+                       '<button class="small">Keep this verdict</button></form>')
         change = service.change(home, item)
         as_case = service.case(home, item["id"])[0] if judged else None
         where = f'<p><a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a></p>' if str(item["ref"] or "").startswith("https://") else ""
         seen = f" · found {item['times']} time(s){', and no longer' if item['over'] else ''}" if "times" in item else ""
-        body = (f'<h2>{e(service.title(item)[:120] or item["kind"])}</h2><p class="meta">{e(item["kind"])} · {e(item["app"])} · {e(item["job"])} · <b>{e(item["status"])}</b> · {e(moment(item["made"]))}'
-                f'{seen}</p><p>{e(item["reason"])}</p>{where}'
-                f'{fields(item["content"])}{"<h3>The change</h3>" + changed(change) if change else ""}<p>{acts}</p>{verdict}'
+        body = (f'<h2>{e(item["kind"] if sent else service.title(item)[:120] or item["kind"])}</h2><p class="meta">{e(item["kind"])} · {e(item["app"])} · {e(item["job"])} · <b>{e(item["status"])}</b> · {e(moment(item["made"]))}'
+                f'{seen}</p>{letter(item, sent) if sent else ""}<p>{e(item["reason"])}</p>{where}'
+                f'{"" if sent else fields(item["content"])}{"<h3>The change</h3>" + changed(change) if change else ""}{answers(home, token, item, sent)}'
+                f'{rewording(token, item) if sent and item["status"] == run.WAITING else ""}{verdict}'
                 f'{"<details><summary>As a case for .nyx/cases/" + e(item["job"]) + ".toml</summary><pre>" + e(as_case) + "</pre></details>" if as_case else ""}'
                 f'<p class="meta">fingerprint {e(item["fingerprint"][:16])} · a yes is for this content only</p><h3>How Nyx got here</h3><table>{lines}</table>')
     return (top +
@@ -620,6 +651,9 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only):
             f'<main><nav>{group("Waits for your yes", waiting, "Nothing waits for your yes")}{group("Held", held)}{group("Drafts: nothing happens with these", drafts)}{group("Of applications no longer listed", gone)}'
             f'{group("Lately", service.recent(home, app=app))}<h3>Engines</h3>{engines_shown or "<p class=meta>None is set up: nyx connect, in a terminal, lists the ones to connect.</p>"}{"<h3>Not connected</h3>" + unconnected if unconnected else ""}</nav>'
             f'<article>{f"<div class=said>{e(said)}</div>" if said else ""}{body}</article></main></html>')
+
+
+LONGEST_FORM = 65536   # bytes of one form
 
 
 def handler(home, token, port):
@@ -659,7 +693,11 @@ def handler(home, token, port):
 
         def do_POST(self):
             try:
-                form = {name: values[0] for name, values in urllib.parse.parse_qs(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 65536)).decode("utf-8")).items()}
+                length = max(0, int(self.headers.get("Content-Length", 0)))
+                given = self.rfile.read(min(length, 16 * LONGEST_FORM))   # read past the limit, so that the browser hears the answer
+                if length > LONGEST_FORM:   # never cut and then kept
+                    return self.send(413, "too long: nothing was changed")
+                form = {name: values[0] for name, values in urllib.parse.parse_qs(given.decode("utf-8")).items()}
             except ValueError:
                 form = {}
             if not self.local() or not secrets.compare_digest(form.get("token", ""), token):
@@ -673,8 +711,22 @@ def handler(home, token, port):
         def carry_out(self, who, id, form):
             if self.path == "/approve":
                 named = " ".join(form.get("at", "").split())   # a yes that names a time, by this computer's clock; empty for at once
-                result = (service.approve(home, id, form.get("fingerprint", ""), who, service.at(named) if named else None) if not named or service.at(named) is not None
-                          else {"result": "refused", "reason": "that is not a time; nothing was approved"})
+                if "timed" in form and not named:   # the button for a time never says yes for at once
+                    result = {"result": "refused", "reason": "no time was given; nothing was approved"}
+                else:
+                    result = (service.approve(home, id, form.get("fingerprint", ""), who, service.at(named) if named else None) if not named or service.at(named) is not None
+                              else {"result": "refused", "reason": "that is not a time; nothing was approved"})
+            elif self.path == "/edit":   # the words of an effect and nothing else; it then waits for a yes to the new content
+                item, plain = service.item(home, id), lambda text: text.replace("\r\n", "\n").strip()   # a browser sends each line break as two characters
+                words = plain(form.get("text", ""))
+                if item is None or service.sending(home, item) is None:
+                    result = {"result": "refused", "reason": "only the words of an effect are changed on this page"}
+                elif form.get("fingerprint", "") != item["fingerprint"]:
+                    result = {"result": "refused", "reason": "the content is not the one you were shown; look at the item again"}
+                elif not words or words == plain(item["content"]["text"]):
+                    result = {"result": "refused", "reason": "no new words were given; nothing was changed"}
+                else:
+                    result = service.edit(home, id, {**item["content"], "text": words}, who, item["fingerprint"])
             elif self.path == "/reject":
                 result = service.reject(home, id, who)
             elif self.path == "/judge":
@@ -707,6 +759,7 @@ def handler(home, token, port):
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"view": "work", "said": f"{result['result']}: {result['reason']}"}))
             elif self.path == "/demote":
                 result = service.demote(home, form.get("app", ""), form.get("job", ""), "shadow", "from the admin page", who)
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"app": form.get("app", ""), "box": "job/" + form.get("job", ""), "said": f"{result['result']}: {result['reason']}"}))   # back at the job's box
             else:
                 return self.send(404, "not found")   # resume and restore are not here: they are the terminal's
             self.send(303, "", location="/?" + urllib.parse.urlencode({"item": id, "said": f"{result['result']}: {result['reason']}"}))
