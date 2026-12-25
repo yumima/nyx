@@ -64,6 +64,11 @@ class Shown(test_flow.Fixture):
         text, _ = self.told({"fixed.txt": "fixed\n", "tests/test_old.sh": NEEDS, "tests/data.json": "{}\n"})
         self.assertIn(run.UNTOLD + "it changes tests that were there too", text); self.assertNotIn(run.VACUOUS, text)
 
+    def test_a_failure_shows_nothing_where_a_helper_that_was_there_is_left_out(self):
+        (self.app / "tests/helper.sh").write_text("true\n"); self.commit("a helper")
+        text, runs = self.told({"fixed.txt": "fixed\n", "tests/helper.sh": "helps() { true; }\n", "tests/test_new.sh": ". ./tests/helper.sh; helps\n"})   # passes with the change's helper alone, whatever was fixed
+        self.assertIn(run.UNTOLD + "it changes tests that were there too", text); self.assertNotIn(run.SHOWN, text); self.assertEqual(runs, 1)
+
     def test_added_data_alone_is_no_new_test(self):
         text, _ = self.told({"fixed.txt": "fixed\n", "tests/data.json": "{}\n"})
         self.assertIn(run.UNTOLD + "no file it adds is named as a test", text); self.assertNotIn(run.VACUOUS, text)
