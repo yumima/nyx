@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Read by each Python program that is started with this folder in PYTHONPATH, before anything else: it closes the
+world around Nyx and changes nothing of Nyx itself. An address that has a stand-in leads there, by the same name and
+with a certificate of the tests' own; any other address outside this computer is refused, and written down."""
+import json
+import os
+import socket
+import subprocess
+
+STANDS = json.loads(os.environ.get("NYX_E2E_STANDS", "{}"))   # host -> the stand-in's port on this computer
+STRAYS, TRUST = os.environ.get("NYX_E2E_STRAYS"), os.environ.get("SSL_CERT_FILE")
+create, connect, Popen = socket.create_connection, socket.socket.connect, subprocess.Popen
+
+
+def refused(host, port):
+    with open(STRAYS, "a") as strays:
+        strays.write(f"{host}:{port}\n")
+    raise ConnectionRefusedError(f"the closed world has no stand-in for {host}")
+
+
+def to_stand_in(address, *given, **named):
+    host, port = address[:2]
+    if host in STANDS:
+        address = ("127.0.0.1", STANDS[host])
+    elif host not in ("127.0.0.1", "localhost", "::1"):
+        refused(host, port)
+    return create(address, *given, **named)
+
+
+def near(self, address):
+    if self.family in (socket.AF_INET, socket.AF_INET6) and address[0] not in ("127.0.0.1", "localhost", "::1"):
+        refused(*address[:2])
+    return connect(self, address)
+
+
+class Sealed(Popen):
+    """A sealed program sees the tests' certificate beside this computer's own; its room is otherwise the one Nyx made."""
+    def __init__(self, words, *given, **named):
+        if isinstance(words, (list, tuple)) and words and os.path.basename(str(words[0])) == "bwrap" and TRUST:
+            words = [words[0], "--ro-bind", TRUST, "/stand-ins.pem", "--setenv", "SSL_CERT_FILE", "/stand-ins.pem", *words[1:]]
+        super().__init__(words, *given, **named)
+
+
+if STRAYS:
+    socket.create_connection, socket.socket.connect, subprocess.Popen = to_stand_in, near, Sealed

@@ -16,7 +16,7 @@ prepare = []
 blocked_hosts = []
 
 [tests]
-on_commit = ["python3 -m unittest discover tests"]
+on_commit = ["python3 -m unittest discover tests", "python3 tests/e2e"]   # each part by itself, then Nyx whole, as its owner uses it, in a closed world
 nightly = []
 weekly = []
 
@@ -26,12 +26,12 @@ urls = []
 [paths]
 # No agent changes what judges it: its own settings, the guard, the limits and the cases with what grades them. A test
 # that is there is changed by no agent either: the fixer may touch none, and the prover may only add new ones.
-refused = [".nyx/**", "guard.py", "limits.py", "cases.py", "examples/**", "LICENSE", "THIRD_PARTY.md", "CLAUDE.md"]
+refused = [".nyx/**", "guard.py", "limits.py", "cases.py", "tests/e2e/world.py", "tests/e2e/__main__.py", "tests/e2e/closed/**", "examples/**", "LICENSE", "THIRD_PARTY.md", "CLAUDE.md"]
 to_authority = ["seal.py", "keys.py", "codehost.py", "ledger.py", "state.py"]
 
 [jobs.tester]
 enabled = true
-purpose = "run the unit tests after each change, find what broke, and say why"
+purpose = "run the tests after each change, the end-to-end ones too, find what broke, and say why"
 reads = ["tests"]
 makes = ["item", "issue", "report"]
 same = ["test"]
@@ -66,6 +66,17 @@ proof = true
 unproven = ["ERROR: "]   # unittest's word for a test that ended with an error of its own, before any assertion
 mode = "draft"
 schedule = "on_commit"
+
+# Each night one walk through Nyx as its owner takes it, from the command to what a stand-in for a network was sent.
+[jobs.walker]
+enabled = true
+purpose = "use Nyx from end to end as its owner does, and show one thing that is broken with a new test that fails"
+reads = ["code"]
+makes = ["pull-request"]
+proof = true
+unproven = ["ERROR: "]
+mode = "draft"
+schedule = "nightly"
 
 # The spelled-out work: one change for each task, proposed like any other. A task is what the owner asks for in their
 # own words, at the page's workbench or with `nyx ask`, or one the planner spelled out.

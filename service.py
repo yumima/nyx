@@ -763,6 +763,17 @@ def sending(home, item):
             "more": NAMES_WHOM if output["connector"] == "mastodon" and content.get("reply_to") else ""}
 
 
+def as_sent(home, item):
+    """The same for a terminal, in lines: a yes there is to what is sent, with the line its output adds, as at the page. [] for an item that sends nothing."""
+    sent = sending(home, item) if item["status"] in (*OPEN, run.DRAFT) else None
+    if sent is None:
+        return []
+    plain = lambda text: "".join(mark if mark.isprintable() else " " for mark in text)   # what a terminal would act on is not shown to it
+    whom = "".join(f", {word} {plain(sent[name])}" for word, name in (("an answer to", "reply_to"), ("subject:", "subject")) if sent[name])
+    size = f"{sent['length']} characters" if sent["most"] is None else f"{sent['length']} of {sent['most']} characters"
+    return [f"what is sent, to {plain(sent['to'])}{whom} ({size}):", *(f"│ {plain(line)}" for line in sent["words"].splitlines()), *([sent["more"]] if sent["more"] else []), *([sent["problem"]] if sent["problem"] else [])]
+
+
 @recorded
 def approve(home, id, fingerprint, who, later=None):
     """Record one person's yes to one item's exact content, then let the guard decide what happens. With `later`, a time

@@ -434,6 +434,17 @@ A system that can see its own test learns the test. A self-rewriting agent ([Dar
 
 **Not yet known:** whether a local model of about 30 billion parameters is good enough to propose the changes. Smaller ones fail without the fixed list of questions. Roadmap step 9 measures it before relying on it.
 
+### Tested whole, as its owner uses it
+
+`python3 tests/e2e` walks through Nyx from the first command to what it brought. Each test has a computer of its own: a home folder, an application with a remote, and `nyx` started in a terminal, where keys are typed as it asks for them. Nothing of Nyx is replaced: the seal, the key store, the guard and the record are the real ones.
+
+- **The world around it is closed.** Python is told, before Nyx starts, that each service's address leads to a stand-in on this computer, by its real name and over https with a certificate of the tests' own. Any other address outside is refused, and a test in which Nyx asked for one fails.
+- **A stand-in checks who asks.** It takes the one key it knows and refuses any other as the real service does, so signing in, a wrong key and a key that stops working are walked through too. A connector comes with its stand-in and its journey.
+- **Nyx walks through itself.** The commands stand in `on_commit` of its own `.nyx/`, so each change an agent proposes to Nyx was tried whole. Each night the `walker` looks for a turn no test takes, and proves what it finds with a new test that fails; the `builder` or the chief then puts it right. No agent changes the closed world itself.
+- **Where it can't run, it says so.** It needs Linux, a seal that starts and a key store for the account. Elsewhere each test is skipped and counted as skipped.
+
+What a stand-in answers is what a service's documentation says. That the real service answers so is shown only by the first real sign-in: `nyx connect` tries it, and sends nothing.
+
 ## 11. Choosing what to automate
 
 Before automating a task, Nyx answers these, from records where they exist and by asking the owner where they don't:
