@@ -22,6 +22,11 @@ import nyx
 
 START = "0" * 64   # what the first line names as the line before it
 LONGEST = 200      # characters in one value: room for a reason or a path, not for a message
+CUT = "the ledger's last line is incomplete; nyx ledger repair moves it aside"
+
+
+class Incomplete(ValueError):
+    """The ledger ends in a line that was not written whole. Nothing is added after such a line until it is repaired."""
 
 
 def digest(line):
@@ -59,13 +64,56 @@ def append(path, entry):
         fcntl.flock(handle, fcntl.LOCK_EX)
         last = last_line(handle)
         if last is not None and handle.seek(-1, os.SEEK_END) and handle.read(1) != b"\n":
-            raise ValueError("refused: the ledger's last line is incomplete; run verify, and repair it by hand")
+            raise Incomplete(CUT)
         line = json.dumps({**entry, "ts": round(time.time(), 3), "prev": digest(last) if last is not None else START},
                           sort_keys=True, ensure_ascii=False).encode()
-        handle.write(line + b"\n")
+        # Written past the handle's own buffer, which would otherwise be written again when the handle closes.
+        size, left = os.fstat(handle.fileno()).st_size, line + b"\n"
+        try:
+            while left:
+                left = left[os.write(handle.fileno(), left):]
+            os.fsync(handle.fileno())
+        except BaseException:   # a full disk: the line is whole in the ledger, or nothing of it is
+            os.ftruncate(handle.fileno(), size)
+            raise
+    return digest(line)
+
+
+def repair(path):
+    """Make a ledger whose last line was cut, by a power loss for instance, one that can be added to again, and record that.
+    Only an incomplete last line is moved, into a file beside the ledger; no whole line is touched. Returns in words what was done."""
+    aside = path.with_name(path.name + ".cut")
+    try:
+        handle = open(path, "r+b")
+    except FileNotFoundError:
+        return "there is no ledger; nothing was changed"
+    with handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        data = handle.read()
+        start = data.rfind(b"\n") + 1
+        last = data[start:]
+        if not last:
+            return "the ledger's last line is whole; nothing was changed"
+        try:
+            entry = json.loads(last.decode("utf-8"))
+        except ValueError:
+            entry = None
+        whole = isinstance(entry, dict) and entry.get("prev") == (digest(data[:start].split(b"\n")[-2]) if start else START)
+        if whole:
+            handle.seek(0, os.SEEK_END)
+            handle.write(b"\n")
+        else:
+            with open(aside, "ab") as kept:   # kept safely before it is taken out of the ledger
+                kept.write(last + b"\n")
+                kept.flush()
+                os.fsync(kept.fileno())
+            handle.truncate(start)
         handle.flush()
         os.fsync(handle.fileno())
-    return digest(line)
+    # Only now, with the lock let go: append takes it too, and would wait forever.
+    append(path, {"stage": "ledger", "result": "repaired", "bytes": 0 if whole else len(last),
+                  "reason": "the last line lacked only its end" if whole else f"an incomplete last line was moved to {aside.name}"})
+    return "the last line was whole and lacked only its end, which was added" if whole else f"an incomplete last line of {len(last)} bytes was moved to {aside}"
 
 
 def head(path):
@@ -87,7 +135,7 @@ def verify(path, reported=()):
         data = b""
     found, prev, seen = [], START, {START}
     if data and not data.endswith(b"\n"):
-        found.append("the last line is incomplete")
+        found.append(CUT)
     for number, line in enumerate(data.split(b"\n")[:-1] if data.endswith(b"\n") else data.split(b"\n") if data else [], 1):
         try:
             entry = json.loads(line)

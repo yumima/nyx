@@ -626,15 +626,41 @@ def timeline(home, id):
     return [line for line in log(home, limit=None) if line.get("item") == id]
 
 
+def ledger_lines(home):
+    """The ledger's lines that can be read, the oldest first, and how many can't be: (lines, unread)."""
+    try:
+        data = home.ledger.read_bytes()
+    except FileNotFoundError:
+        return [], 0
+    lines, unread = [], 0
+    for piece in data.split(b"\n"):
+        if not piece:
+            continue
+        try:
+            line = json.loads(piece.decode("utf-8"))
+        except ValueError:
+            line = None
+        if isinstance(line, dict):
+            lines.append(line)
+        else:
+            unread += 1
+    return lines, unread
+
+
+def unread(home):
+    """How many lines of the ledger can't be read, and are left out of the log."""
+    return ledger_lines(home)[1]
+
+
+def left_out(count): return f"{count} line(s) of the ledger can't be read and are left out"
+
+
 def log(home, refused=False, limit=50, app=None):
-    """The ledger's lines, the oldest first: the latest `limit` of them, or all with None. With `app`, that application's lines alone."""
+    """The ledger's lines, the oldest first: the latest `limit` of them, or all with None. With `app`, that application's lines alone.
+    A line that can't be read is left out; `unread` counts those."""
     if app is not None:
         chosen(home, app)
-    try:
-        lines = [json.loads(line) for line in home.ledger.read_text(encoding="utf-8").splitlines()]
-    except FileNotFoundError:
-        lines = []
-    lines = [line for line in lines if (not refused or line.get("result") == run.REFUSED) and (app is None or line.get("app") == app)]
+    lines = [line for line in ledger_lines(home)[0] if (not refused or line.get("result") == run.REFUSED) and (app is None or line.get("app") == app)]
     return lines if limit is None else lines[-limit:]
 
 
@@ -1075,20 +1101,23 @@ def sent(home, days=7, app=None):
 
 def report(home, days=7, app=None):
     """What happened in the last days, counted from the ledger: {(app, job): {result: count}}, what was sent and what it
-    brought, and what still waits. With `app`, of that application alone; the ledger's check stays this computer's."""
+    brought, what still waits, and how many lines of the ledger can't be read. With `app`, of that application alone;
+    the ledger's check and that number stay this computer's."""
     since, counted = time.time() - days * 86400, {}
     for line in log(home, limit=None, app=app):
         if line.get("ts", 0) >= since and line.get("stage") in ("guard", "act", "decide", "load", "undo") and "result" in line:
             key = (line.get("app", ""), line.get("job", ""))
             name = f"{line['stage']} {line['result']}" if line["stage"] != "guard" else str(line["result"])
             counted.setdefault(key, {})[name] = counted.setdefault(key, {}).get(name, 0) + 1
-    return {"days": days, "ledger": ledger.verify(home.ledger), "counted": counted, "sent": sent(home, days, app), "waiting": len(inbox(home, app))}
+    return {"days": days, "ledger": ledger.verify(home.ledger), "unread": unread(home), "counted": counted, "sent": sent(home, days, app), "waiting": len(inbox(home, app))}
 
 
 def report_lines(home, days=7, app=None):
     """The written report: what Nyx did, what it held back and what waits, in plain lines. With `app`, of that application alone."""
     told = report(home, days, app)
     lines = [f"{app or 'Nyx'}, the last {days} days. Ledger: {'verified' if not told['ledger'] else 'BROKEN: ' + told['ledger'][0]}. Waiting for you: {told['waiting']}."]
+    if told["unread"]:
+        lines.append(left_out(told["unread"]) + ".")
     for (which, job), counts in sorted(told["counted"].items()):
         lines.append(f"{which or 'this computer'}{' · ' + job if job else ''}: " + ", ".join(f"{count} {name}" for name, count in sorted(counts.items())))
     lines = lines if told["counted"] else [*lines, "Nothing was recorded in that time."]
