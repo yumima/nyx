@@ -151,7 +151,7 @@ def status(home, app=None):
     down, and each application's jobs. With `app`, the items and the applications are that application's alone."""
     apps = chosen(home, app)
     st = home.state()
-    counts = {name: len(st.items(name, app=app)) for name in (run.WAITING, run.HELD, run.YOURS, run.DRAFT, run.DONE, run.NOT_POSTED, run.UNDONE, run.REFUSED, run.REJECTED, run.UNKNOWN)}
+    counts = {name: len(st.items(name, app=app)) for name in (run.WAITING, run.HELD, run.YOURS, run.DRAFT, run.DONE, run.NOT_POSTED, run.UNDONE, run.REFUSED, run.REJECTED, run.LET_GO, run.UNKNOWN)}
     fallen = down(st, app)
     st.db.close()
     return {"down": fallen, "stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home, apps).items() if app in (None, name)}, "ledger": ledger.verify(home.ledger), "owner": owner(home), "items": counts,
@@ -648,12 +648,19 @@ def inbox(home, app=None, apps=None):
 # What can be answered to an open item. An interface knows each answer by these words, and gives it its own form.
 APPROVE, NOW, LATER, REWORD, REJECT, THERE = "Approve", "Approve now", "Approve for a time", "Change the words", "Reject", "Open it there"
 ANSWERS = (APPROVE, NOW, LATER, REWORD, REJECT)   # what only a person the application names may say
+LET_GO, LETS_GO = "Let it go", "Nyx forgets it here; its branch and anything open at the code host stay as they are"   # the answer of the owner of this computer alone, to what an application no longer listed left behind
 COMMAND, SETTING = "In a terminal", "In host.toml"   # what the owner types or writes themselves: what it `does` is that line
 ENDS = {   # how each limit that holds a proposal back comes to an end
     "open_pull_requests": "Nothing to do. It opens by itself when one of the open ones is merged or closed.",
     "coding_tasks_a_day": "Nothing to do. It opens by itself tomorrow: today's coding tasks are used up.",
     "issues_a_day": "Nothing to do. It opens by itself tomorrow: today's issues are all opened.",
 }
+
+
+def unlisted(apps, app):
+    """Is it certain that no listed application has this name? One whose settings can't be read now stands under its folder's
+    name and may be the one, so while there is any such, nothing is certain."""
+    return app not in apps and all(one.config is not None for one in apps.values())
 
 
 def need(home, item, apps):
@@ -777,8 +784,11 @@ def needed(home, st, item, apps, known):
                      else f"The certificate of {content.get('address')} ends on {content.get('ends')}. This closes by itself when it is replaced." if what == "certificate"
                      else f"The source {content.get('source')} can't be read. This closes by itself when it is read again; {content.get('command')} tries it now." if what == "source"
                      else "This closes by itself when what was found is over.")
+    if application is None and not unlisted(apps, app):
+        name, unread = next((name, one) for name, one in apps.items() if one.config is None)
+        return wants(True, f"No application is listed as {app} now, and it may be {name}, whose settings can't be used: {(unread.problems or ['no reason is known'])[0]}", [(COMMAND, f"nyx check {shlex.quote(str(unread.path))}")])
     if application is None:
-        return wants(True, f"{app} is no longer listed on this computer, and what it made is answered only once it is again.", [(COMMAND, "nyx add <its folder>")])
+        return wants(True, f"{app} is no longer listed on this computer. List it again to answer this, or let it go.", [(COMMAND, "nyx add <its folder>"), *([(LET_GO, LETS_GO)] if owner(home) else [])], linked(item["ref"]))
     config = application.config
     if config is None:
         return wants(True, f"The settings of {app} can't be used now, and what it made is answered only once they can: {(application.problems or ['no reason is known'])[0]}", [(COMMAND, f"nyx check {shlex.quote(str(application.path))}")])
@@ -952,6 +962,8 @@ def came(home, did, id, said):
         return told("good" if reached else "bad" if about["yours"] else "soon", f"Approved, and opened at {where}." if about["place"] else "Approved." if reached else "Your yes is kept." if did == "approve" else "It waits.", about["ask"], place)
     if status == run.REJECTED:
         return told("good", "Rejected.", "Nothing is sent." if output else "Its branch is removed, and nothing more happens with it." if found["kind"] == "pull-request" else "Nothing more happens with it.")
+    if status == run.LET_GO:
+        return told("good", "Let go.", f"{LETS_GO}.", place)
     if status == run.UNDONE:
         return told("good", "Taken back.", f"It is gone from {where}.")
     if status == run.UNKNOWN and found["kind"] in nyx.PROPOSALS:
@@ -1167,7 +1179,10 @@ def approve(home, id, fingerprint, who, later=None):
 
 
 @recorded
-def reject(home, id, who):
+def reject(home, id, who, letting=False):
+    """A person's no to one item. What an application no longer listed left behind is let go instead: by the owner of this
+    computer alone, since no settings say who else may, and with nothing outside touched. With `letting`, nothing but that
+    is done: a no would close what is open outside."""
     with state.lock(home.data):
         st = home.state()
         try:
@@ -1176,9 +1191,25 @@ def reject(home, id, who):
                 return answer(run.REFUSED, OWN)
             if found is None or found["status"] not in OPEN and not (found["status"] == run.UNKNOWN and found["kind"] in nyx.PROPOSALS):
                 return answer(run.REFUSED, f"no waiting item begins with {id!r}")
+            apps = run.applications(home)
+            if found["status"] in OPEN and unlisted(apps, found["app"]):
+                if not who or who != owner(home):
+                    return answer(run.REFUSED, f"{who!r} is not the owner of this computer, who alone may let go of what {found['app']} left behind")
+                if found["kind"] not in nyx.PROPOSALS and st.started(found["id"]):   # as for any other no: what may be there is not said to be over
+                    why = "an earlier start was cut short, and it can't be told whether it was sent; Nyx never sends it again"
+                    st.set_item(found["id"], run.UNKNOWN, f"let go by {who}: {why}")
+                    run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.UNKNOWN)
+                    return answer(run.UNKNOWN, why)
+                st.let_go(found["id"])   # what it stands for, found again should the application be listed again, is a new item
+                run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.LET_GO)
+                st.set_item(found["id"], run.LET_GO, f"let go by {who}: {found['app']} was not listed on this computer")
+                return answer(run.LET_GO, LETS_GO)
+            if letting:
+                return answer(run.REFUSED, f"{found['app']} is listed again, or may be: look at the item again, for a no to it now closes what is open")
+            if found["status"] in OPEN and found["app"] not in apps:
+                return answer(run.REFUSED, f"no application is listed as {found['app']} now, and one that is listed can't be read and may be it: nyx check says why")
             if found["status"] == run.YOURS:
                 return answer(run.REFUSED, f"it is yours to post, so a no says why: nyx posted {found['id'][:8]} --not \"<why>\"")
-            apps = run.applications(home)
             config = settings(apps, found["app"])
             if config is None or not who or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")

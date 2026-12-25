@@ -22,7 +22,7 @@
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
   nyx approve <id> --at "<date> <hour>"   the same yes for a time: the effect is carried out then, if the stop and the limits allow it then
-  nyx reject <id>           say no; nothing happens
+  nyx reject <id>           say no; nothing happens. What an application no longer listed left behind is let go
   nyx posted <id> [address]   say that you posted an item that is yours to post, with the address of the post where there is one
   nyx posted <id> --not "<why>"   say that you did not post it, and why
   nyx judge <id> right|wrong [why]   say whether what a job made was right; a job's record is counted from this
@@ -849,7 +849,7 @@ def operate(home, name, rest):
     return usage(name, rest)
 
 
-CODES = {"right": 0, "wrong": 0, "done": 0, "running": 0, "stopped": 0, "rejected": 0, "undone": 0, "demoted": 0, "restored": 0, "remembered": 0, "forgot": 0, "not posted": 0, "waiting": 3, "held": 3, "yours to post": 3, "refused": 4, "unknown": 5}   # what a command's result exits with
+CODES = {"right": 0, "wrong": 0, "done": 0, "running": 0, "stopped": 0, "rejected": 0, "let go": 0, "undone": 0, "demoted": 0, "restored": 0, "remembered": 0, "forgot": 0, "not posted": 0, "waiting": 3, "held": 3, "yours to post": 3, "refused": 4, "unknown": 5}   # what a command's result exits with
 
 
 def get_git_tag():
