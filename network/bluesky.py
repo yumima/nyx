@@ -2,22 +2,28 @@
 """A Bluesky account, through its server's own API and an app password of the account.
 
 Location: https://<server>/@<handle>, such as https://bsky.social/@name.example.com.
-As a source it reads what mentions or answers the account. Each post is one item, and its text names the post it is, for a reply.
+As a source it reads what mentions, answers or quotes the account, in the last 14 days and among its newest 500 notifications. Each post is one
+item, and its text names the post it is, for a reply.
 https://<server>/@<handle>/figures reads the account's figures, one item a day: how many follow it, and for each of its
 latest posts how many answered, reposted, quoted and liked it.
 As an output an effect is {"text": ..., "reply_to": "<the post's at:// name>"}; reply_to may be left out. A text is
-at most 300 characters. Undoing a post deletes it.
+at most 300 characters. The addresses, #hashtags and @names in it are marked so that each shows as a link; a name nobody
+has there, or that can't be looked up now, stays plain text. Undoing a post deletes it.
 Each request signs in, and a server allows an account a few hundred sign-ins a day: Nyx refuses a job that reads
 this source more often than hourly.
 `check` signs in, says which account that is, and changes nothing.
 """
 import datetime
 import re
+import time
 import urllib.parse
 
 import common
 
 POST, LONGEST, SEEN = "app.bsky.feed.post", 300, 50
+PAGE, PAGES = 100, 5   # notifications in one answer, and how many answers are read: likes and reposts are among them
+DAYS = 14   # as far back as a mention is new work: an account that was just connected is not answered for its past
+ENOUGH = 20   # seconds after which no further page is read and no further name is asked for: the seal gives a whole call 120
 
 
 def signed(request):
@@ -51,19 +57,57 @@ def read(request):
         lines = [f"figures of {handle or did} on {common.today()}", common.said(common.counts(followers=me.get("followersCount"), following=me.get("followsCount"), posts=me.get("postsCount"))),
                  *(f"\npost {post['uri']} of {str((post.get('record') or {}).get('createdAt', ''))[:10]}: {common.said(brought(post))}\n{str((post.get('record') or {}).get('text', ''))[:200]}" for post in posts)]
         return {"items": [{"id": f"figures@{common.today()}", "at": common.today(), "text": "\n".join(lines)[:20_000]}]}
-    listed = common.told(f"{root}/xrpc/app.bsky.notification.listNotifications?limit={SEEN}", headers=auth).get("notifications", [])
+    listed, cursor, began, oldest = [], "", time.monotonic(), time.time() - DAYS * 86400
+    recent = lambda one: (common.when(one.get("indexedAt")) or time.time()) >= oldest   # without a time it is told, not dropped
+    for _ in range(PAGES):
+        if listed and time.monotonic() - began > ENOUGH:   # what was read is told; an older one is no reason to lose it
+            break
+        try:
+            page = common.told(f"{root}/xrpc/app.bsky.notification.listNotifications?limit={PAGE}" + (f"&cursor={urllib.parse.quote(cursor, safe='')}" if cursor else ""), headers=auth)
+        except Exception:
+            if not listed:
+                raise
+            break
+        listed += page.get("notifications", [])
+        cursor = page.get("cursor")
+        if not cursor or not all(map(recent, page.get("notifications", []))):   # the newest come first
+            break
     return {"items": [{"id": one["uri"], "at": one.get("indexedAt", ""),
                        "text": f"post {one['uri']} by {(one.get('author') or {}).get('handle', '')}\n\n{(one.get('record') or {}).get('text', '')}"[:20_000]}
-                      for one in listed if one.get("reason") in ("mention", "reply")]}
+                      for one in listed if one.get("reason") in ("mention", "reply", "quote") and recent(one)]}
 
 
-def links(text):
-    """Where the addresses in a text are, counted in bytes as the network counts, so each shows as a link."""
+def resolver(root, auth):
+    """What answers whose a handle is: None when nobody has it, or when that can't be told in the time there is. The words are what was approved; a mark on a name is no reason not to send them."""
+    known, began = {}, time.monotonic()
+    def account(handle):
+        name = handle.lower()
+        if name not in known and time.monotonic() - began <= ENOUGH:
+            try:
+                known[name] = common.told(f"{root}/xrpc/com.atproto.identity.resolveHandle?handle={urllib.parse.quote(name, safe='')}", headers=auth).get("did")
+            except Exception:
+                known[name] = None
+        return known.get(name)
+    return account
+
+
+def facets(text, account):
+    """What in a text shows as a link, each with its place counted in bytes as the network counts: addresses, hashtags, and the names for which `account` answers whose they are."""
     found = []
-    for match in re.finditer(r"https?://[^\s<>\"')\]]+", text):
-        start = len(text[:match.start()].encode())
-        found.append({"index": {"byteStart": start, "byteEnd": start + len(match.group().encode())}, "features": [{"$type": "app.bsky.richtext.facet#link", "uri": match.group()}]})
-    return found
+    def mark(start, words, kind, **what):
+        at = len(text[:start].encode())
+        found.append({"index": {"byteStart": at, "byteEnd": at + len(words.encode())}, "features": [{"$type": f"app.bsky.richtext.facet#{kind}", **what}]})
+    for match in re.finditer(r"https?://[^\s<>\"')\]]*[^\s<>\"')\].,;:!?]", text):
+        mark(match.start(), match.group(), "link", uri=match.group())
+    for match in re.finditer(r"(?<!\S)#(\S+)", text):
+        tag = match.group(1).rstrip(".,;:!?)]}\"'")
+        if len(tag) <= 64 and any(letter.isalpha() for letter in tag):   # the network takes no longer tag
+            mark(match.start(), "#" + tag, "tag", tag=tag)
+    for match in re.finditer(r"(?<![^\s(])@((?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)", text):
+        did = account(match.group(1))
+        if did:
+            mark(match.start(), match.group(), "mention", did=did)
+    return sorted(found, key=lambda one: one["index"]["byteStart"])
 
 
 def act(request):
@@ -73,8 +117,9 @@ def act(request):
     with common.before():
         root, did, handle, auth = signed(request)
     record = {"$type": POST, "text": text, "createdAt": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")}
-    if links(text):
-        record["facets"] = links(text)
+    marked = facets(text, resolver(root, auth))
+    if marked:
+        record["facets"] = marked
     if request["content"].get("reply_to"):
         with common.before(auth):
             posts = common.told(f"{root}/xrpc/app.bsky.feed.getPosts?uris={urllib.parse.quote(str(request['content']['reply_to']), safe='')}", headers=auth)["posts"]
