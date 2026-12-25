@@ -304,17 +304,25 @@ def carry(home, st, application, item):
         status, reason = HELD, f"approved for {datetime.datetime.fromtimestamp(st.not_before(id, item['content'])):%Y-%m-%d %H:%M}: it is carried out then, if the stop and the limits allow it then"
     elif decision.allowed and output and connectors.not_ready(where, output):   # certain: nothing was started
         status, reason = HELD, f"nothing can carry this out yet: {connectors.not_ready(where, output)}"
+    elif decision.allowed and output and time.time() < float(st.said_of(f"later/{id}") or 0):   # the network did not take it a moment ago
+        status, reason = HELD, item["reason"]
     elif decision.allowed and output:
-        content = {**item["content"], "disclosure": output["disclosure"]} if "disclosure" in output else item["content"]
+        content, said = {**item["content"], "disclosure": output["disclosure"]} if "disclosure" in output else item["content"], True
         try:
             ref = st.once(id, app, job, kind, lambda: connectors.act(where, output, id, content), lambda id: connectors.find(where, output, id, content, st.started(id)))["ref"]
             reason = "carried out alone, with no yes asked: the owner can take it back" if decision.reason.startswith("alone: ") else "carried out"
+        except connectors.NotNow as error:   # certain: nothing was sent, and the effect is not at fault: the yes stands
+            st.not_started(id)
+            st.say(f"later/{id}", str(time.time() + AGAIN))
+            status, reason = HELD, f"the network didn't take it now, and nothing was sent: {error}; it is tried again each {AGAIN // 60} minutes until it is taken or you reject it"
+            said = st.news(f"act/{id}", reason)   # said once, and again when it changes
         except connectors.NotSent as error:   # certain: nothing was sent, and as it is nothing can be
             st.not_started(id)
             status, reason = REFUSED, f"its connector can't send it as it is, and sent nothing: {error}"
         except Exception as error:   # started, and it can't be told whether it happened: never repeated without a person
             status, reason = UNKNOWN, f"it can't be told whether it happened: {type(error).__name__}"
-        record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, ref=ref or "", **({"by": "nyx, alone"} if decision.reason.startswith("alone: ") else {}))
+        if said:
+            record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, ref=ref or "", **({} if ref else {"reason": reason}), **({"by": "nyx, alone"} if decision.reason.startswith("alone: ") else {}))
     st.set_item(id, status, reason, ref)
     return status, reason
 

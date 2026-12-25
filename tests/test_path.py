@@ -300,6 +300,26 @@ class Path(unittest.TestCase):
         item = self.waiting(); answer = self.yes(item)
         self.assertEqual(answer["result"], "refused"); self.assertIn("sent nothing: a post there is at most 300 characters", answer["reason"])
         st = self.home.state(); self.assertEqual((st.unknown(), st.started(item["id"])), ([], None)); st.db.close()   # nothing is noted as started
+    def test_an_effect_the_network_does_not_take_now_keeps_its_yes_and_is_tried_again(self):
+        item, asked, act = self.waiting(), [], connectors.act
+        answers = [connectors.NotNow("the network answered 429"), connectors.NotNow("the network answered 429"), {"ref": "there", "undo": None}]
+        def network(where, output, id, content):
+            asked.append(id); one = answers.pop(0)
+            if isinstance(one, Exception): raise one
+            return one
+        def cycle_after(seconds):
+            with unittest.mock.patch.object(run.time, "time", lambda now=time.time() + seconds: now): run.cycle(self.home, ENGINES)
+            return service.item(self.home, item["id"])
+        connectors.act = network
+        try:
+            answer = self.yes(item)
+            self.assertEqual(answer["result"], "held"); self.assertIn("nothing was sent: the network answered 429; it is tried again", answer["reason"])
+            self.assertEqual(cycle_after(60)["status"], "held"); self.assertEqual(len(asked), 1)   # not each minute
+            self.assertEqual(cycle_after(run.AGAIN + 1)["status"], "held"); self.assertEqual(len(asked), 2)
+            self.assertEqual([line["result"] for line in service.timeline(self.home, item["id"]) if line["stage"] == "act"], ["held"])   # said once
+            self.assertEqual(cycle_after(2 * run.AGAIN + 2)["status"], "done"); self.assertEqual(asked, [item["id"]] * 3)
+        finally:
+            connectors.act = act
     @unittest.skipUnless(seal.available(), "needs bubblewrap")
     def test_an_own_connector_that_answers_anything_else_leaves_it_unknown(self):
         for program in ("print('{\"done\": \"yes\"}')", "raise SystemExit(1)"):   # two: the third would meet the daily limit

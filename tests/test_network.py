@@ -105,7 +105,7 @@ class Network(unittest.TestCase):
                                     (403, {"error": "no: the-key"}, "the network answered 403"),       # words that repeat the key are left out
                                     (403, {"message": "no: action-1"}, "the network answered 403")):   # and so is what else the request carried
             self.answers[("POST", "/api/v1/statuses")] = (status, answer, {})
-            self.assertEqual(act(), {"done": False, "why": why})
+            self.assertEqual(act(), {"done": False, "why": why, **({"later": True} if status != 422 else {})})   # the post is at fault, or something that may pass
         for status in (500, 503, 408):   # it may have been posted all the same: unknown
             self.answers[("POST", "/api/v1/statuses")] = (status, {"error": "x"}, {})
             act(fails=True)
@@ -125,13 +125,13 @@ class Network(unittest.TestCase):
                             ("no JSON", "the network could not be asked: JSONDecodeError"),
                             ({}, "the network could not be asked: KeyError")):
             self.answers[session] = answer
-            self.assertEqual(act(), {"done": False, "why": why})
+            self.assertEqual(act(), {"done": False, "why": why, "later": True})
         self.answers[session] = {"did": "did:plc:me", "handle": "me.example.com", "accessJwt": "the-jwt"}
         for answer, why in (({"posts": []}, "the post it answers is not there any more"),
                             ((502, {"message": "bad the-jwt"}, {}), "the network answered 502"),
                             ((429, {"error": "RateLimitExceeded"}, {}), "the network answered 429: RateLimitExceeded")):
             self.answers[parent] = answer
-            self.assertEqual(act(), {"done": False, "why": why})
+            self.assertEqual(act(), {"done": False, "why": why, **({"later": True} if "network" in why else {})})
         self.assertEqual(made, [])   # nothing was sent in any of them
         self.answers[parent] = {"posts": [{"uri": post, "cid": "c1"}]}
         self.answers[create] = (400, {"error": "InvalidRequest", "message": "Bad record"}, {})

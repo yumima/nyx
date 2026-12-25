@@ -58,7 +58,14 @@ def plain(markup):
 
 
 class Unfit(Exception):
-    """An effect that is certain not to have happened: it can't be sent as it is, or the network refused it."""
+    """An effect that is certain not to have happened: it can't be sent as it is, or the network refused it. `passing`
+    says that the effect itself is not at fault, so the same one may be taken later: a key that ran out, too many requests, no answer."""
+    def __init__(self, why, passing=False):
+        super().__init__(why)
+        self.passing = passing
+
+
+PASSING = (401, 403, 429)   # refusals that say nothing of the effect: the key, what it may do, how much was asked
 
 
 def refused(error, headers=None):
@@ -83,9 +90,9 @@ def before(headers=None):
     except Unfit:
         raise
     except urllib.error.HTTPError as error:
-        raise Unfit(refused(error, headers)) from None
+        raise Unfit(refused(error, headers), error.code in (*PASSING, 408) or error.code >= 500) from None
     except Exception as error:
-        raise Unfit(f"the network could not be asked: {type(error).__name__}") from None
+        raise Unfit(f"the network could not be asked: {type(error).__name__}", True) from None
 
 
 def send(url, body, headers):
@@ -94,7 +101,7 @@ def send(url, body, headers):
         return told(url, "POST", body, headers)
     except urllib.error.HTTPError as error:
         if 400 <= error.code < 500 and error.code != 408 and error.url == url:
-            raise Unfit(refused(error, headers)) from None
+            raise Unfit(refused(error, headers), error.code in PASSING) from None
         raise
 
 
@@ -153,12 +160,12 @@ def said(counted):
 
 def serve(**does):
     """Answer the one request on standard input with the function of its name; a request this connector has no function for ends it.
-    An effect that is certain not to have been sent is answered as not done, with the reason."""
+    An effect that is certain not to have been sent is answered as not done, with the reason, and with `later` when the same one may be taken later."""
     request = json.load(sys.stdin)
     if request.get("do") not in does:
         raise SystemExit(f"this connector doesn't {request.get('do')}")
     try:
         answer = does[request["do"]](request)
     except Unfit as error:
-        answer = {"done": False, "why": str(error)}
+        answer = {"done": False, "why": str(error), **({"later": True} if error.passing else {})}
     json.dump(answer, sys.stdout)
