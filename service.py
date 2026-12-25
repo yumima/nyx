@@ -884,12 +884,21 @@ def effect_waits(home, st, item, apps, output, no, known):
     return wants(True, ask, [(NOW, goes), (LATER, f"{sends} by the first cycle after it"), *reword, no])
 
 
+def without(home, item):
+    """Is a person asked, or have they said, whether this plan is built without the one it comes after, which got a no?"""
+    st = home.state()
+    try:
+        return st.said_of(f"alone/{item['id']}") is not None
+    finally:
+        st.db.close()
+
+
 def taken_up(home, item, application):
     """What becomes of a plan that has its yes."""
     takers = [job for job, values in application.config["jobs"].items() if values["enabled"] and item["job"] in values["reads"]]
     if not takers:
         return "it is kept, and no job takes it up"
-    return (f"{', '.join(takers)} takes it up by itself" + (", once what it comes after is merged" if "after" in item["content"] else "")
+    return (f"{', '.join(takers)} takes it up by itself" + (", once what it comes after is merged" if "after" in item["content"] and not without(home, item) else "")
             + (", once you let Nyx run again" if run.stopped(home, item["app"]) is not None else ""))
 
 
@@ -898,7 +907,7 @@ def proposal_waits(home, st, item, application, no, known):
     config, kind, stop, after = application.config, item["kind"], run.stopped(home, item["app"]), ruling(home, st, application, item, owner(home), running=True)
     paused = ", once you let Nyx run again" if stop is not None else ""
     if kind == "item":
-        return wants(True, "Build this task?", [(APPROVE, taken_up(home, item, application)), no])
+        return wants(True, "The task this one comes after got a no. Build this one without it?" if without(home, item) else "Build this task?", [(APPROVE, taken_up(home, item, application)), no])
     if kind in nyx.PROPOSALS:
         thing, note = ("change", closely(home, st, application, item)) if kind == "pull-request" else ("issue", "")
         if "code_host" not in config:
@@ -1183,18 +1192,74 @@ def approve(home, id, fingerprint, who, later=None):
             st.db.close()
 
 
+def taken_by(home, st, config, item):
+    """What became of a plan a job took up, in a few words; "" when none took it up."""
+    app, id = item["app"], item["id"]
+    pulls = [one for one in st.items(app=app) if one["kind"] == "pull-request" and one["content"].get("for") == id]
+    if pulls:
+        last = pulls[-1]
+        return f"it became {last['ref'] or 'the change on branch ' + str(last['content'].get('branch'))}, item {last['id'][:8]}, which is {last['status']}"
+    for job in config["jobs"]:
+        if id in json.loads(st.said_of(f"taken/{app}/{job}") or "[]") and state.worked_on(home.data, app):   # one whose cycle died is at work on nothing
+            return f"{job} is at work on it now"
+        if st.last_seen(app, job, f"{item['job']}/{id}"):
+            return f"{job} took it up, and no pull request came of it"
+    return ""
+
+
+def withdrawable(home, st, config, item):
+    """Why a plan that is kept can't be withdrawn; "" when it can."""
+    if not any(values["enabled"] and item["job"] in values["reads"] for values in config["jobs"].values()):
+        return "no job reads it, so nothing is built from it"
+    taken = taken_by(home, st, config, item)
+    return f"it was taken up already: {taken}" if taken else ""
+
+
+def can_withdraw(home, item, apps=None):
+    """Can the owner withdraw this plan now? For the page, which offers it only then."""
+    if item["kind"] != "item" or item["status"] != run.DONE:
+        return False
+    config = settings(run.applications(home) if apps is None else apps, item["app"])
+    if config is None or owner(home) not in config["authority"]["people"]:
+        return False
+    st = home.state()
+    try:
+        return not withdrawable(home, st, config, item)
+    finally:
+        st.db.close()
+
+
+def ask_again(home, st, config, gone, statuses):
+    """A plan got a no: each plan in one of these states that comes right after it, and that no job took up, waits for a
+    person again, whose earlier yes counts no longer: it was given to the two together."""
+    plain = lambda words: " ".join(words.split()) if isinstance(words, str) else None
+    title_gone, short, asked = plain(gone["content"].get("title")), gone["id"][:8], []
+    for other in st.items(app=gone["app"]):
+        if other["id"] == gone["id"] or other["kind"] != "item" or other["status"] not in statuses or title_gone is None or plain(other["content"].get("after")) != title_gone:
+            continue
+        if gone["id"] not in (st.made_from(other["id"]) or ((), ()))[1] or taken_by(home, st, config, other):   # looked at from the later one, as run.held_back does: the withdrawn one may have been made before, and found again with it
+            continue
+        st.say(f"alone/{other['id']}", gone["id"])
+        st.unapprove(other["id"])
+        st.set_item(other["id"], run.WAITING, f"it comes after item {short}, which got a no: say yes to build it without that one, or no to drop it")
+        asked.append(other)
+    for other in asked:
+        run.record(home, app=other["app"], job=other["job"], stage="decide", item=other["id"], kind="item", result=run.WAITING, reason=f"it comes after item {short}, which got a no")   # by its number: the ledger holds no text
+
+
 @recorded
 def reject(home, id, who, letting=False):
-    """A person's no to one item. What an application no longer listed left behind is let go instead: by the owner of this
-    computer alone, since no settings say who else may, and with nothing outside touched. With `letting`, nothing but that
-    is done: a no would close what is open outside."""
+    """A person's no to one item. A plan that has its yes takes one too, until a job takes it up. What an application no
+    longer listed left behind is let go instead: by the owner of this computer alone, since no settings say who else may,
+    and with nothing outside touched. With `letting`, nothing but that is done: a no would close what is open outside."""
     with state.lock(home.data):
         st = home.state()
         try:
             found = st.find_item(id)
             if found is not None and found["job"] == nyx.MONITOR:
                 return answer(run.REFUSED, OWN)
-            if found is None or found["status"] not in OPEN and not (found["status"] == run.UNKNOWN and found["kind"] in nyx.PROPOSALS):
+            kept = found is not None and found["kind"] == "item" and found["status"] == run.DONE   # a plan that has its yes, or needed none
+            if found is None or found["status"] not in OPEN and not (found["status"] == run.UNKNOWN and found["kind"] in nyx.PROPOSALS) and not kept:
                 return answer(run.REFUSED, f"no waiting item begins with {id!r}")
             apps = run.applications(home)
             if found["status"] in OPEN and unlisted(apps, found["app"]):
@@ -1218,6 +1283,9 @@ def reject(home, id, who, letting=False):
             config = settings(apps, found["app"])
             if config is None or not who or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
+            why = withdrawable(home, st, config, found) if kept else ""
+            if why:
+                return answer(run.REFUSED, why)
             if found["kind"] == "pull-request":   # what Nyx opened and the branch it made go with it
                 left = codehost.withdraw(home, apps[found["app"]], found) if found["ref"] or found["status"] == run.UNKNOWN or st.said_of(f"closed/{found['id']}") else ""   # one that may be there is looked for by its branch
                 if left:   # still open there, so it is not over here: the no is given again when the code host answers
@@ -1230,11 +1298,14 @@ def reject(home, id, who, letting=False):
                 st.set_item(found["id"], run.UNKNOWN, why, found["ref"])
                 run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.UNKNOWN)
                 return answer(run.UNKNOWN, why)
-            st.not_started(found["id"])
-            if found["kind"] == "item":   # a plan that got a no: planned again, it is a new item that waits again, not this one seen again
-                st.let_go(found["id"])
-            st.set_item(found["id"], run.REJECTED, f"rejected by {who}", found["ref"])
-            run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who or "")
+            with st.whole():   # what comes after it is asked about anew, or the no is not kept either
+                st.not_started(found["id"])
+                if found["kind"] == "item" and not (kept and "owner" not in config["jobs"].get(found["job"], {}).get("reads", ())):   # a plan that got a no: planned again, it is a new item that waits again, not this one seen again. What a job found by itself stays known, or its next look would bring back what was withdrawn
+                    st.let_go(found["id"])
+                st.set_item(found["id"], run.REJECTED, f"rejected by {who}", found["ref"])
+                run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who or "", **({"reason": "withdrawn before any job took it up"} if kept else {}))
+                if found["kind"] == "item":
+                    ask_again(home, st, config, found, (run.DONE, run.WAITING) if kept else (run.DONE,))   # after a no to a plan that still waits, the waiting ones stay as they are
             return answer(run.REJECTED, "nothing happens")
         finally:
             st.db.close()

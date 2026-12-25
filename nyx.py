@@ -22,7 +22,7 @@
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
   nyx approve <id> --at "<date> <hour>"   the same yes for a time: the effect is carried out then, if the stop and the limits allow it then
-  nyx reject <id>           say no; nothing happens. What an application no longer listed left behind is let go
+  nyx reject <id>           say no; nothing happens. A plan that has its yes too, until a job takes it up
   nyx posted <id> [address]   say that you posted an item that is yours to post, with the address of the post where there is one
   nyx posted <id> --not "<why>"   say that you did not post it, and why
   nyx judge <id> right|wrong [why]   say whether what a job made was right; a job's record is counted from this
