@@ -21,9 +21,9 @@ class UnitWithASpace(unittest.TestCase):
     def test_the_unit_that_was_written_is_known_again_whatever_its_folder_is_called(self):
         with tempfile.TemporaryDirectory() as folder:
             script = pathlib.Path(folder).resolve() / 'my "50%" $tools/nyx.py'
-            with unittest.mock.patch.object(ops, "MAC", False), unittest.mock.patch.object(nyx, "__file__", str(script)):
+            with unittest.mock.patch.object(ops, "MAC", False), unittest.mock.patch.object(nyx, "__file__", str(script)), unittest.mock.patch.object(sys, "executable", "/opt/a$b/python3"):
                 path, text, _ = ops.service(types.SimpleNamespace(config=pathlib.Path(folder)))
-            path.write_text(text); self.assertIn('50%%', text); self.assertIn('$$tools', text)
+            path.write_text(text); self.assertIn('50%%', text); self.assertIn('$$tools', text); self.assertIn('ExecStart="/opt/a$b/python3" ', text)   # systemd takes a program's own path as it is
             self.assertIs(ops.starts(path, script), True); self.assertIs(ops.starts(path, "/opt/other/nyx.py"), False)
 
 

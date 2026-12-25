@@ -53,7 +53,7 @@ def service(home):
     if not MAC:
         path = home.config / "nyx.service"   # systemd too gives a program little on its PATH
         kept = "PATH=" + ":".join(one for one in os.environ.get("PATH", "/usr/bin:/bin").split(":") if one.isprintable())   # a name a unit can't hold is left out
-        python, script = (quoted(word).replace("$", "$$") for word in words[:2])   # in a command $ begins a name too
+        python, script = quoted(words[0]), quoted(words[1]).replace("$", "$$")   # $ begins a name in what a program is given, not in its own path
         return path, UNIT.format(python=python, nyx=script, path=quoted(kept)), f"systemctl --user enable --now {path}"
     import plistlib
     path = home.config / f"{AGENT}.plist"   # started by launchd, a program has little on its PATH: it is given the one this was written with
