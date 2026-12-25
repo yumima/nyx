@@ -136,6 +136,7 @@ Every job runs the same five stages. Each stage is its own process with only wha
 - An answer that holds a `key` is refused, whole: no connector hands Nyx one. A key whose network renews it is renewed by Nyx itself, outside the seal (section 8).
 - `act` leaves the action's id where `find` can see it, so an action sent twice happens once.
 - `act` may answer `{"done": false, "why": "…"}` when it sent nothing and is certain of it. With `"later": true` beside it the effect itself was not at fault, such as a key that ran out or too many requests: it is held with its yes and tried again every 15 minutes. Any other answer, a failure or a timeout is unknown, and an unknown action is never repeated.
+- `act` may answer `{"taken": "<the network's name for it>"}` when its network took the effect and says only later whether it arrived. Nyx keeps that name, holds the item, asks `find` with it as `taken` each minute, or after 15 minutes where it can't be asked, and never sends the effect again. `find` answers that it is there, the same name while the network has not said, or `{"done": false, "why": "…"}` when it was not carried out, and then the item is refused with the reason; any other answer is unknown. So is one of which nothing is told within a day, and one whose output has another place or key since. The disclosure line and the time it was sent go with the asking, and the day's limit counts it on the day it was sent. After a crash `find` may answer with the name too; it never says that an effect still on its way is not there. A stop holds these askings back, and the daily limit doesn't.
 - An application's connector is read from the main branch like the rest of `.nyx/`, and whatever it returns counts as a stranger's text and as private data.
 
 Nyx's own connectors:
@@ -263,7 +264,7 @@ Within one rank, the oldest comes first. Every item says why it sits where it do
 | State | Meaning |
 |---|---|
 | waiting | a person has to answer. Once a yes is recorded for the exact content, the guard decides at once |
-| held | approved, but a limit or a stop is in the way. Nyx tries again when that clears, and checks everything again then |
+| held | approved, but a limit or a stop is in the way. Nyx tries again when that clears, and checks everything again then. Also an effect its network took and has not said yet what became of: Nyx asks after it, and never sends it again |
 | yours to post | approved, and handed to a person who posts it by hand. Only their answer closes it |
 | done | carried out, with a reference to where |
 | not posted | a person said they did not post it, and why |
