@@ -400,14 +400,14 @@ def again(st, app, item):
     seen = st.seen_times(item["id"])
     if not seen or seen[2] is not None:
         return ""
-    closed = [one for one in st.items(REJECTED, DONE, REFUSED, LET_GO, app=app) if one["kind"] in nyx.PROPOSALS and one["content"].get("for") == item["id"] and one["changed"] < seen[1]]
+    closed = [one for one in st.items(REJECTED, DONE, REFUSED, app=app) if one["kind"] in nyx.PROPOSALS and one["content"].get("for") == item["id"] and one["changed"] < seen[1]]
     return f"#{len(closed)}" if closed else ""
 
 
 def held_back(st, app, item, above=()):
     """Whether an item must wait for another, from Nyx's own record: (word, the item it comes after, why). The word is ""
     when nothing holds it back, "waits" while the item its `after` names has no merged pull request, and "skipped" when
-    that item was itself rejected, let go or skipped, or its pull requests were all rejected or closed without a merge. The named item is looked for by its title
+    that item was itself rejected or skipped, or its pull requests were all rejected or closed without a merge. What became of one that was let go is not known, so it is waited for. The named item is looked for by its title
     among what the same run made; a pull request made for it is merged when it is done."""
     after = item["content"].get("after") if item else None
     if not isinstance(after, str):
@@ -420,11 +420,11 @@ def held_back(st, app, item, above=()):
     if first["status"] == REJECTED:   # a plan that waited for a yes and got a no: nothing is ever built for it
         return "skipped", first, "it was rejected"
     if first["status"] == LET_GO:
-        return "skipped", first, "it was let go"
+        return "waits", first, "it was let go, so nothing is built for it here"
     pulls = [one for one in st.items(app=app) if one["kind"] == "pull-request" and one["content"].get("for") == first["id"]]
     if any(one["status"] == DONE for one in pulls):
         return "", first, ""
-    if pulls and all(one["status"] in (REJECTED, LET_GO) for one in pulls):
+    if pulls and all(one["status"] == REJECTED for one in pulls):
         return "skipped", first, f"its pull request was not merged: {pulls[-1]['reason']}"
     if not pulls and first["id"] not in above:   # one that is skipped for the one before it is never tried, and neither is what comes after it
         word, before, why = held_back(st, app, first, (*above, item["id"]))

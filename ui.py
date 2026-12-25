@@ -150,7 +150,7 @@ def answers(token, item, need):
         elif label == service.REWORD:
             form = rewording(token, item)
         elif label in (service.REJECT, service.LET_GO):
-            form = button("reject", token, label, css, spoken, id=item["id"])
+            form = button("reject", token, label, css, spoken, id=item["id"], **({"letting": "yes"} if label == service.LET_GO else {}))
         elif label == service.THERE:
             form = f'<a class="go" href="{e(need["place"])}" rel="noreferrer noopener" aria-label="{e(spoken)}">{e(label)}</a>'
         else:   # a line the owner types or writes: no button does it
@@ -1052,7 +1052,7 @@ def handler(home, token, port, beside, window=None):
                 else:
                     result = service.edit(home, id, {**item["content"], "text": words}, who, item["fingerprint"])
             elif self.path == "/reject":
-                result = service.reject(home, id, who)
+                result = service.reject(home, id, who, letting=form.get("letting") == "yes")
             elif self.path == "/undo":   # the same as `nyx undo <id>`
                 result = service.undo(home, id, who)
             elif self.path == "/judge":

@@ -1179,9 +1179,10 @@ def approve(home, id, fingerprint, who, later=None):
 
 
 @recorded
-def reject(home, id, who):
+def reject(home, id, who, letting=False):
     """A person's no to one item. What an application no longer listed left behind is let go instead: by the owner of this
-    computer alone, since no settings say who else may, and with nothing outside touched."""
+    computer alone, since no settings say who else may, and with nothing outside touched. With `letting`, nothing but that
+    is done: a no would close what is open outside."""
     with state.lock(home.data):
         st = home.state()
         try:
@@ -1194,10 +1195,17 @@ def reject(home, id, who):
             if found["status"] in OPEN and unlisted(apps, found["app"]):
                 if not who or who != owner(home):
                     return answer(run.REFUSED, f"{who!r} is not the owner of this computer, who alone may let go of what {found['app']} left behind")
+                if found["kind"] not in nyx.PROPOSALS and st.started(found["id"]):   # as for any other no: what may be there is not said to be over
+                    why = "an earlier start was cut short, and it can't be told whether it was sent; Nyx never sends it again"
+                    st.set_item(found["id"], run.UNKNOWN, f"let go by {who}: {why}")
+                    run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.UNKNOWN)
+                    return answer(run.UNKNOWN, why)
                 st.let_go(found["id"])   # what it stands for, found again should the application be listed again, is a new item
                 run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.LET_GO)
                 st.set_item(found["id"], run.LET_GO, f"let go by {who}: {found['app']} was not listed on this computer")
                 return answer(run.LET_GO, LETS_GO)
+            if letting:
+                return answer(run.REFUSED, f"{found['app']} is listed again, or may be: look at the item again, for a no to it now closes what is open")
             if found["status"] in OPEN and found["app"] not in apps:
                 return answer(run.REFUSED, f"no application is listed as {found['app']} now, and one that is listed can't be read and may be it: nyx check says why")
             if found["status"] == run.YOURS:

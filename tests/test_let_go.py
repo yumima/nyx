@@ -24,7 +24,7 @@ class LetGo(Kept):
         body = self.ask("GET", "/?view=needs")[1]
         for text in ('aria-label="Let it go: change 1"', 'action="/reject"'): self.assertIn(text, body)
         with unittest.mock.patch.object(service.codehost, "withdraw") as withdraw, unittest.mock.patch.object(run, "drop_branch") as drop:
-            status, _, where, _ = self.ask("POST", "/reject", {"token": self.token(), "id": "1"})
+            status, _, where, _ = self.ask("POST", "/reject", {"token": self.token(), "id": "1", "letting": "yes"})
         self.assertEqual(status, 303); withdraw.assert_not_called(); drop.assert_not_called()
         self.assertEqual(run.git(self.app, "rev-parse", "nyx/fix-1"), commit)
         body = self.ask("GET", where)[1]
@@ -48,6 +48,16 @@ class LetGo(Kept):
         (self.home.config / "host.toml").write_text(test_path.HOST.replace('"the-owner"', '"someone-else"'))
         self.assertIn("is not the owner of this computer", self.refused("e1", "the-owner"))   # the application's settings name them, and it is not listed
         self.assertEqual(service.reject(self.home, "e1", "someone-else")["result"], "let go")
+    def test_a_button_of_an_old_page_closes_nothing_once_it_is_listed_again(self):
+        self.pull("1", ref=PULL)
+        with unittest.mock.patch.object(service.codehost, "withdraw") as withdraw, unittest.mock.patch.object(run, "drop_branch") as drop:
+            self.ask("POST", "/reject", {"token": self.token(), "id": "1", "letting": "yes"})
+        withdraw.assert_not_called(); drop.assert_not_called(); self.assertEqual(service.item(self.home, "1")["status"], "held"); self.assertEqual(self.noes(), [])
+    def test_an_effect_that_was_cut_short_is_unknown_and_not_over(self):
+        self.keep("e1", "outbox", {"text": "Hello"}, run.HELD); self.list()
+        def start(st):
+            with self.assertRaises(KeyboardInterrupt): st.once("e1", "example", "post", "outbox", unittest.mock.Mock(side_effect=KeyboardInterrupt))
+        self.record(start); said = service.reject(self.home, "e1", "the-owner"); self.assertEqual(said["result"], "unknown"); self.assertIn("can't be told whether it was sent", said["reason"])
     def test_with_no_owner_named_nobody_lets_go(self):
         item = self.keep("e1", "outbox", {"text": "Hello"}, run.WAITING); (self.home.config / "host.toml").unlink(); self.list()
         self.assertEqual(self.labels(self.need(item)), ["In a terminal"]); self.refused("e1", "the-owner")
@@ -63,7 +73,7 @@ class LetGo(Kept):
         self.keep("i1", "item", {"title": "one"}, run.WAITING, job="notes"); self.keep("i2", "item", {"title": "two", "after": "one"}, run.DONE, job="notes")
         self.record(lambda st: (st.step("r", "input", lambda: ["shown"]), st.step("r", "made/i1", lambda: True), st.step("r", "made/i2", lambda: True), st.found("example", "notes", "k", "i1", "r")))
         self.list(); self.assertEqual(service.reject(self.home, "i1", "the-owner")["result"], "let go")
-        word, _, why = self.record(lambda st: run.held_back(st, "example", st.item("i2"))); self.assertEqual((word, why), ("skipped", "it was let go"))
+        word, _, why = self.record(lambda st: run.held_back(st, "example", st.item("i2"))); self.assertEqual((word, why), ("waits", "it was let go, so nothing is built for it here"))
         self.assertIsNone(self.record(lambda st: st.standing("example", "notes", "k")))
 
 
