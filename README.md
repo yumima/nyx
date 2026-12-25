@@ -107,6 +107,9 @@ nyx status                                     # stop, ledger, applications; als
 nyx ui                                         # the admin page, on this computer only
 nyx desktop                                    # the same page in a window of its own, with the loop behind it
 nyx ask <app> <job> <words>                    # ask a job that reads owner for work, in your own words
+nyx survey ~/my-app                            # what an application is, how it is built and tested, kept as a report; it changes nothing
+nyx draft ~/my-app                             # for one with no .nyx: Nyx's template, every job off, on a branch only you push and merge
+nyx remember "<words>"                         # a note for every application, told to engines on this computer; nyx forget <number> removes one
 nyx start my-app                               # its survey in a few lines, the jobs you can ask under their labels, and the command that asks one
 nyx                                            # the session: type what you want done, or / for its commands; nyx help lists every plain command
 nyx session my-app                             # the session of one application alone

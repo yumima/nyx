@@ -1332,11 +1332,13 @@ DRAFT_BRANCH = "nyx/draft-nyx"   # the one branch a draft of .nyx is committed o
 DRAFT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")   # a folder's name that can stand in app.toml as it is
 DRAFT_LINES, DRAFT_LINE = 20, 200   # lines of a survey's words that go into the draft; characters of one
 TEMPLATE_FILE = re.compile(r"(?:[A-Za-z0-9_][A-Za-z0-9_-]*/)*[A-Za-z0-9_][A-Za-z0-9_-]*\.(?:toml|md|py)")   # a file of Nyx's template: a plain name, of a kind a .nyx holds
-DRAFT_SWAPS = (   # the four places of examples/template/.nyx/app.toml a draft replaces, each exactly as the template has it
+DRAFT_SWAPS = (   # the six places of examples/template/.nyx/app.toml a draft replaces, each exactly as the template has it
     "# Copy this .nyx folder into your application's repository, fill it in, then run from Nyx:\n#   nyx check /path/to/your/app\n",
     'name = "template"\n',
     'repo = "owner/name"                    # the repository that holds this folder\n',
     '[tests]\non_commit = ["make test"]\nnightly = ["make test"]\nweekly = []\n',
+    'people = ["owner-account"]             # the people who may say yes to what Nyx waits for\n',
+    'location = "https://api.github.com/repos/owner/name"\n',
 )
 
 
@@ -1362,7 +1364,7 @@ def comment_lines(words):
     return found[:DRAFT_LINES]
 
 
-def draft_files(name, repo, tests, commit):
+def draft_files(name, repo, tests, commit, github=False):
     """The files of a .nyx at rest for an application that has none, made from Nyx's template by fixed text:
     ({path inside .nyx: bytes}, []) or (None, why not). Nothing is written and no program is run. A model's words,
     what a survey said about the tests, go in as comments only."""
@@ -1379,13 +1381,19 @@ def draft_files(name, repo, tests, commit):
     for old in DRAFT_SWAPS:
         if text.count(old) != 1:   # the template changed under the draft: refuse, never guess
             return None, [f"Nyx's own template is not as a draft expects it: {old[:40]!r}"]
-    head, named, held, tested = DRAFT_SWAPS
+    head, named, held, tested, people, issues = DRAFT_SWAPS
     text = text.replace(head, "# A draft of this application's settings, written by nyx draft from Nyx's template: fixed text, and nothing a model chose.\n"
                               "# Nothing here counts until you merge it into the main branch. Fill it in first, then run from Nyx:\n"
                               "#   nyx check /path/to/your/app\n"
                               "# Every job is switched off and in shadow, and no test command is listed: merging this starts nothing.\n", 1)
     text = text.replace(named, f'name = "{name}"\n', 1)
     text = text.replace(held, f'repo = "{repo}"   # read from git\'s origin: check it\n' if repo else 'repo = "owner/name"   # not read from git\'s origin: write the repository that holds this folder\n', 1)
+    # Before a model's words go in: each of these is found once in the template, and nothing a survey said can stand in its place.
+    text = text.replace(people, 'people = ["<your account>"]   # NOT YOURS YET: write your own account at the code host here; a yes counts only from an account named here, and no account has this name\n', 1)
+    if repo and github is True:   # the issues of this application's own repository at GitHub, never those of a stranger's
+        text = text.replace(issues, f'location = "https://api.github.com/repos/{repo}"\n', 1)
+    else:
+        text = text.replace(issues, 'location = "https://api.github.com/repos/owner/name"   # NOT YOURS YET: write the repository whose issues are read\n', 1)
     text = text.replace(tested, "[tests]\n"
                                 f"# What the survey of {commit[:12]} said about the tests. A model's words, not checked: write the commands that are right into the lists below.\n"
                                 + "".join(line + "\n" for line in comment_lines(tests)) + "on_commit = []\nnightly = []\nweekly = []\n", 1)
@@ -1447,14 +1455,16 @@ def draft_branch(path, ref, files):
 ORIGIN = re.compile(r"(?:https://[A-Za-z0-9.-]+/|git@[A-Za-z0-9.-]+:|ssh://git@[A-Za-z0-9.-]+/)([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.][A-Za-z0-9_.-]*?)(?:\.git)?/?")
 
 
-def origin_repo(path):
+def origin_repo(path, host=None):
     """The repository git's origin names, written owner/name, or "": an address that holds a sign-in, a path on this
-    computer or anything else names none."""
+    computer or anything else names none. With `host`, only where the address is at that host."""
     try:
         done = subprocess.run(["git", "-C", str(path), "config", "--get", "remote.origin.url"], capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         return ""
     found = ORIGIN.fullmatch(done.stdout.strip()) if done.returncode == 0 else None
+    if found and host is not None and re.match(rf"(?:https://|git@|ssh://git@){re.escape(host)}[/:]", done.stdout.strip()) is None:
+        return ""
     return found.group(1) if found and codehost.REPO.fullmatch(found.group(1)) else ""
 
 
@@ -1494,7 +1504,7 @@ def drafted(home, target):
         return [f"refused: no survey of {name} is kept: run nyx survey {shlex.quote(str(application.path))} first"]
     newest = kept[-1]   # the record gives the oldest first
     repo = origin_repo(application.path)
-    files, wrong = draft_files(name, repo, newest["content"]["tests"], newest["content"]["commit"])
+    files, wrong = draft_files(name, repo, newest["content"]["tests"], newest["content"]["commit"], github=bool(origin_repo(application.path, "github.com")))
     if files is None:
         return [f"refused: {wrong[0]}", *(f"  - {line}" for line in wrong[1:])]
     commit, why = draft_branch(application.path, application.ref, files)
