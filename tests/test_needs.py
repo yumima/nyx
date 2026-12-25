@@ -140,6 +140,7 @@ class Need(Kept):
         found = self.need(item); self.assertTrue(found["note"].startswith("Look closely: it changes tests, dependencies, the build")); self.assertIn("requirements.txt", found["note"])
         for body in (self.ask("GET", "/?view=needs")[1], self.ask("GET", "/?item=2")[1]): self.assertIn('<p class="closely">Look closely: it changes tests', body)
         self.assertTrue(service.answer_lines(found)[0].startswith("Look closely"))
+        self.settings('purpose = "a job of the test"\nreads = ["code"]\nmakes = ["pull-request"]\nmode = "draft"', 'purpose = "a job of the test"\nreads = ["code"]\nmakes = ["pull-request"]\nmode = "shadow"'); self.assertIn("requirements.txt", self.need(item)["note"])
         self.git("branch", "-D", "nyx/fix-2"); self.assertIn("can't tell what it touches", self.need(item)["note"])
     def test_who_may_not_answer_is_offered_no_answer(self):
         item, pull = self.keep("e1", "outbox", {"text": "Hello"}, run.WAITING), self.pull("1", ref=PULL)

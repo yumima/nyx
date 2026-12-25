@@ -715,7 +715,8 @@ def closely(home, st, application, item):
     """What the owner is to look at closely before this change is merged, by the guard's own rule: that it touches tests,
     dependencies, the build or what the application marked, or that this can't be told. "" when it touches none."""
     action, now = run.question(home, st, application, item)
-    found = guard.decide(action, application.config, now | {"approved_by": application.config["authority"]["people"], "stop": None, "open_pull_requests": 0, "coding_tasks_a_day": 0})   # as if nothing else stood in its way
+    now = guard.Situation.read(now | {"open_pull_requests": 0, "coding_tasks_a_day": 0})
+    found = guard.pull_request(guard.Action.read(action), application.config, now, application.config["jobs"].get(item["job"], {}))   # the rule of a change alone: what became of its job since says nothing about what it touches
     if found.allowed and not found.to_authority:
         return ""
     return ("Look closely: it " + found.reason.removeprefix("for the authority: ") if found.allowed else f"Look closely: Nyx can't tell what it touches: {found.reason}")[:400] + "."
