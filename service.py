@@ -1105,9 +1105,11 @@ def edit(home, id, content, who, fingerprint=None):
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
             if not isinstance(content, dict) or not content:
                 return answer(run.REFUSED, "an item's content is a set of named fields")
+            if found["kind"] == "item" and "files" in content and run.planned(config, found["job"]) and not run.plain_files(content["files"]):
+                return answer(run.REFUSED, run.NO_FILES)
             if fingerprint is not None and fingerprint != state.digest(found["content"]):
                 return answer(run.REFUSED, "the content is not the one you were shown; look at the item again")
-            title = lambda words: " ".join(words.split()) if isinstance(words, str) else None
+            title =lambda words: " ".join(words.split()) if isinstance(words, str) else None
             made = st.made_from(found["id"])
             if found["kind"] == "item" and title(content.get("title")) != title(found["content"].get("title")) and any(
                     title((st.item(other) or {"content": {}})["content"].get("after")) == title(found["content"].get("title")) for other in (made[1] if made else []) if other != found["id"]):

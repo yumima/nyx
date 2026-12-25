@@ -678,6 +678,24 @@ def work(home, st, application, job_name, engines, host, again=False):
 UNORDERED = "its after names no other item made with it that is itself kept"
 
 
+NO_FILES = "its files is not a list of plain relative paths"
+
+
+def plain_files(files):
+    """Is this a list of plain paths or globs within the application, with at least one?"""
+    return isinstance(files, list) and bool(files) and all(isinstance(one, str) and one == one.strip() and one.isprintable() and one != "." and guard.clean(one) == one for one in files)
+
+
+def strayed(changed, added, files):
+    """The changed paths that a task's `files` doesn't name, added test files aside."""
+    return [path for path in changed if path not in files and not guard.matches(path, files) and not (path in added and guard.matches(path, guard.TESTS))]
+
+
+def listed(paths):
+    """Paths as words, each in quotes: at most twenty, and how many more."""
+    return ", ".join(json.dumps(path) for path in paths[:20]) + (f" and {len(paths) - 20} more" if len(paths) > 20 else "")
+
+
 def ordered(proposals):
     """The proposals of one answer without the items whose `after` can't be kept to, and how many those were. An item's
     `after` is the title of another item of the same answer, which must be in the main branch first. An item is kept when
@@ -1046,6 +1064,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             git(application.path, "worktree", "add", "--quiet", "--force", "-B", branch, str(folder), application.ref)
         with contextlib.suppress(OSError):
             pathlib.Path(str(folder) + ".log").unlink()   # what an earlier task of this name left: this one's words start clean
+        plan = {} if proof or not isinstance(one.get("item"), str) else (keep(lambda st: st.item(one["item"])) or {}).get("content", {})
+        files = plan["files"] if plain_files(plan.get("files")) else None
         try:
             again, seen = "", []
             for attempt in range(TRIES):
@@ -1081,14 +1101,17 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 lacking = "" if not proof or not changed else "it changed or removed a file that was there" if changed != added_paths(folder, application.ref) \
                     else "its tests didn't all finish" if not after["whole"] else "the tests still pass with it" if not after["failed"] \
                     else next((f"what the tests said holds {word!r}, which this application counts as a test that failed by its own mistake" for word in config["jobs"][job_name].get("unproven", ()) if word in after["text"]), "")
-                why = lacking or (f"it breaks tests that pass without it, {broke}" if broke else unsure)
+                beyond = strayed(changed, added_paths(folder, application.ref), files) if files else []
+                wrong = lacking or (f"it breaks tests that pass without it, {broke}" if broke else unsure)
+                why = "; ".join(part for part in (f"it changed files its task doesn't name: {listed(beyond)}" if beyond else "", wrong) if part)
                 if not why or attempt + 1 == TRIES or (most is not None and keep(lambda st: st.starts_since(app, "coding", day)) >= most):
                     break
                 # Told why, once, with its change still in its folder: what Nyx measured is worth more to it than starting over.
                 record(home, app=app, job=job_name, stage="decide", result="tried again", reason=why[:400])
-                seen = [{"id": "tests", "text": after["text"][-TAIL // 2:]}] if after and not lacking.startswith("it changed") else []   # what the tests said is data like the rest: it may hold a stranger's words
+                seen = [{"id": "tests", "text": after["text"][-TAIL // 2:]}] if after and wrong and not lacking.startswith("it changed") else []   # what the tests said is data like the rest: it may hold a stranger's words
                 again = (f"\n\nYou did this task once already, and your change is still in this folder. It was not taken: {why}.\n"
-                         + ("The end of what the tests said with it is among what you are given, under the id `tests`.\n" if seen else "") + "Put it right in this folder, by the same rules.")
+                         + ("The end of what the tests said with it is among what you are given, under the id `tests`.\n" if seen else "") + "Put it right in this folder, by the same rules."
+                         + (" Take back what you changed in the files the task doesn't name, unless the task can't be done without it." if beyond else ""))
             if lacking:
                 record(home, app=app, job=job_name, stage="decide", result="no proof", reason=lacking)
                 changed = []
@@ -1104,7 +1127,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         said_kept(home, app, folder)
         with checkout:
             git(application.path, "worktree", "remove", "--force", str(folder))
-        return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone}
+        return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone,
+                "first": f"Changed beyond the files its task names: {listed(beyond)}.\n\n" if beyond else "The files its task names can't be read as a list of paths, so what it changed was not compared with them.\n\n" if "files" in plan and files is None else ""}
 
     def beside(one):
         try:
@@ -1137,7 +1161,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""))
                 made.append("made nothing")
             else:
-                content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": ended_with(str(said)) or "The engine said nothing about its change.", "tests": checked,
+                content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": outcome["first"] + (ended_with(str(said)) or "The engine said nothing about its change."), "tests": checked,
                            "commit": git(application.path, "rev-parse", branch), **({"for": one["item"]} if "item" in one else {}),
                            **({"proof": "Nyx saw the tests pass without these files and fail with them. Whether they fail for the right reason is the reviewer's to judge.", "failure": shown, **({"alone": alone} if alone else {})} if proof else {}),
                            "paths": guard.changed_paths(application.path, application.ref, branch)}
@@ -1545,6 +1569,9 @@ def propose(home, st, application, job_name, proposal, source=""):
     if kind not in (*nyx.INSIDE, *nyx.PROPOSALS, *config.get("outputs", {})) or not isinstance(content, dict):
         record(home, app=app, job=job_name, stage="decide", result="dropped", reason="a proposal needs a kind this application has, and a content")
         return "dropped"   # the kind itself is not recorded: it is whatever the engine wrote
+    if kind == "item" and "files" in content and planned(config, job_name) and not plain_files(content["files"]):
+        record(home, app=app, job=job_name, stage="decide", kind="item", result=REFUSED, reason=NO_FILES)
+        return REFUSED
     # An item keeps the marks of what it was made from: its job's reading, and the item it came from.
     parent = st.item(proposal["from"]) if isinstance(proposal.get("from"), str) else None
     marks = nyx.risks(job, config) | (set(parent["marks"]) if parent else set("UP") if "from" in proposal else set())
@@ -1576,6 +1603,11 @@ def propose(home, st, application, job_name, proposal, source=""):
     if key:
         st.found(app, job_name, key, id, source)
     return carry(home, st, application, st.item(id))[0]
+
+
+def planned(config, job_name):
+    """Is what this job makes given to a job that makes pull requests?"""
+    return any(job_name in job["reads"] and "pull-request" in job["makes"] for job in config["jobs"].values())
 
 
 def standing(lesson, written, now=None):
