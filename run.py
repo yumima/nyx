@@ -216,6 +216,15 @@ def stopped_alone(home, app):
     return guard.stop_reason(None, home.stop_of(app))
 
 
+WAY = ("connector", "location", "secret", "tool", "arguments", "disclosure")   # what of an output's settings says where an effect goes, as whom, and what is put to it
+
+
+def agreed(config, item):
+    """What a yes to this item is to: its content and, for an effect, the way it goes out. When its output's settings change after the yes, it is asked for again."""
+    output = config.get("outputs", {}).get(item["kind"])
+    return item["content"] if output is None else {"content": item["content"], "way": {name: output[name] for name in WAY if name in output}}
+
+
 def situation(home, st, config, item):
     """What only this computer knows, for the guard."""
     app, day = config["name"], datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
@@ -225,7 +234,7 @@ def situation(home, st, config, item):
         "plans": (home.host() or {}).get("applications", {}).get(app, {}).get("plans"),
         "stop": stopped(home, app),
         "demoted": st.demoted(app),
-        "approved_by": st.approved_by(item["id"], item["content"]),
+        "approved_by": st.approved_by(item["id"], agreed(config, item)),
         "marks": list(item["marks"]),
         "issues_a_day": st.started_since("issue", day, app),
         "effects_today": {name: st.started_since(name, day, app) for name in config.get("outputs", {})},
@@ -338,8 +347,8 @@ def carry(home, st, application, item):
                 status, reason = UNKNOWN, f"it can't be told whether it was opened: {type(error).__name__}"
         if status in (UNKNOWN, HELD) and st.news(f"act/{id}", reason):
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason)
-    elif decision.allowed and output and st.not_before(id, item["content"]) > time.time():   # a yes that names a time: each cycle asks the guard again, and the first one after that time carries it out
-        status, reason = HELD, f"approved for {datetime.datetime.fromtimestamp(st.not_before(id, item['content'])):%Y-%m-%d %H:%M}: it is carried out then, if the stop and the limits allow it then"
+    elif decision.allowed and output and st.not_before(id, agreed(config, item)) > time.time():   # a yes that names a time: each cycle asks the guard again, and the first one after that time carries it out
+        status, reason = HELD, f"approved for {datetime.datetime.fromtimestamp(st.not_before(id, agreed(config, item))):%Y-%m-%d %H:%M}: it is carried out then, if the stop and the limits allow it then"
     elif decision.allowed and output and output["connector"] == nyx.BY_HAND:   # a person carries it out: handed over, and nothing is sent
         st.once(id, app, job, kind, lambda: {"ref": "", "undo": None, "by_hand": True}, lambda id: state.ABSENT)   # the daily limit counts it from now. It does nothing outside, so one that was cut short is done again
         status, reason = YOURS, f"post it yourself at {output['location']}, then say so: nyx posted {id[:8]} [address], or nyx posted {id[:8]} --not \"<why>\""
@@ -832,16 +841,14 @@ def end(process):
                 return False
             time.sleep(0.01)
     asked = False
-    with contextlib.suppress(ProcessLookupError, PermissionError, subprocess.TimeoutExpired):   # what is left may be another account's, started through sudo: it can't be ended from here. Asked first, so each can finish what it is writing
+    with contextlib.suppress(ProcessLookupError, PermissionError):   # what is left may be another account's, started through sudo: it can't be ended from here. Asked first, so each can finish what it is writing
         os.killpg(process.pid, signal.SIGTERM)
-        process.wait(timeout=20)
-        asked = True
+        asked = engines_module.awaited(process, 20)
     if asked and emptied(LEAVING):   # the process ended and so did what it started, in the time they were given
         return
     with contextlib.suppress(ProcessLookupError, PermissionError):   # then whatever of its group is left, the process itself or something it started that didn't listen
         os.killpg(process.pid, signal.SIGKILL)
-    with contextlib.suppress(subprocess.TimeoutExpired):
-        process.wait(timeout=20)
+    engines_module.awaited(process, 20)
     emptied(5)
 
 

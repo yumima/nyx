@@ -88,6 +88,5 @@ The template's cases pass, three runs each, which shows the plumbing and little 
 - Holding posts while an address is down.
 - A new ledger file each month; quiet hours.
 - Short work before long work in the engines' line: it is one line, first come, first served.
-- A connector that carries out an effect through a server that speaks MCP: the `mcp` connector only reads.
 - Converting the state when a column's meaning changes, which a person does.
 - In the session and at the workbench: an answer to a task already under way, a no to one part of a change, and more than one task at a time.

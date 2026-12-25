@@ -37,6 +37,7 @@
   nyx demote <app> <job> <mode> [why] | nyx restore <app> <job>   put a job in a stricter mode on this computer; lift that again
   nyx log [application] [--refused]   the ledger's latest lines; with a name, that application's alone
   nyx report [application] [days]   what was done, held back and skipped, and what waits; with a name, for that application alone
+  --json                    after the name of inbox, show, status, log, report, lessons or check: its answer as one JSON document and nothing else, for a script
   nyx run                   keep running: each minute, the jobs that are due, each application's by a program of its own
 
   nyx install               make nyx a command of this account, in ~/.local/bin; the first time, run it as: python3 nyx.py install
@@ -67,6 +68,7 @@
 Once, from Nyx's folder: python3 nyx.py install. It makes nyx a command of this account.
 """
 import contextlib
+import io
 import json
 import pathlib
 import posixpath
@@ -98,7 +100,7 @@ SECRETS = {
 # here; a connector an application brings (./connectors/...) counts as both.
 SOURCE_CONNECTORS = {"folder": "U", "web": "U", "feed": "U", "github-issues": "U", "github-runs": "U", "mastodon": "U", "bluesky": "U", "facebook": "U", "mail": "U", "mcp": "U"}   # folder: files in a folder on this computer; the others: network/<name>.py
 BY_HAND = "by-hand"   # the output a person carries out; Nyx hands the finished text over and sends nothing
-OUTPUT_CONNECTORS = ("file", "mastodon", "bluesky", "mail", BY_HAND)   # Nyx's own connectors for effects. file: one line per effect, in a file on this computer; by-hand: no program; the others: network/<name>.py
+OUTPUT_CONNECTORS = ("file", "mastodon", "bluesky", "mail", "mcp", BY_HAND)   # Nyx's own connectors for effects. file: one line per effect, in a file on this computer; by-hand: no program; the others: network/<name>.py
 REACHES = {"https": 443, "imaps": 993, "smtps": 465}   # how a connector's location may begin, and the port it reaches when the location names none
 LOCAL = ("folder", "file")                   # connectors that touch this computer's own files
 OWN = "./connectors/"
@@ -131,8 +133,8 @@ OPTIONAL = {
     "code_host": {"connector": str, "secret": str, "summary": bool, "app": int},   # where a proposed pull request is opened; absent, it stays a local branch. summary: one issue there that Nyx keeps current with what it is doing
 }
 TABLES = {   # sections that hold one table per name
-    "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str, "tool": str, "arguments": dict}),   # tool and arguments: what an mcp source calls
-    "outputs": ({"connector": str, "location": str, "max_a_day": int}, {"secret": str, "approvals": int, "disclosure": str, "alone": bool}),
+    "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str, "tool": str, "arguments": dict}),   # tool and arguments: what an mcp source or output calls
+    "outputs": ({"connector": str, "location": str, "max_a_day": int}, {"secret": str, "approvals": int, "disclosure": str, "alone": bool, "tool": str, "arguments": dict}),
     "notes": ({"when": list}, {}),   # what is known about the application, in .nyx/notes/<name>.md: told to a job only when what it reads holds one of these words
     "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list, "verify": bool, "refused": list, "proof": bool, "unproven": list, "strong": bool, "label": str}),   # label: one plain word of the application's own that its jobs stand under where the owner is shown them; Nyx has no list of them
 }
@@ -238,13 +240,13 @@ def shape(config):
             # A local connector works only inside the folder Nyx keeps for this application, so no plug-in can point it elsewhere.
             if table["connector"] in LOCAL and (not re.fullmatch(r"[\w.-]+(/[\w.-]+)*", table["location"]) or ".." in table["location"].split("/")):
                 found.append(f"{section}.{name}.location must be a plain path inside the application's folder on the Nyx computer, such as inbox or out/posts.jsonl")
-    for name, table in sources.items():   # a server that speaks MCP is read by calling one tool of it, named here and nowhere else
+    for section, name, table in [(section, name, table) for section, tables in (("sources", sources), ("outputs", outputs)) for name, table in tables.items()]:   # a server that speaks MCP is asked by calling one tool of it, named here and nowhere else
         if (table["connector"] == "mcp") != ("tool" in table) or "arguments" in table and "tool" not in table:
-            found.append(f"sources.{name}: tool, and arguments with it, go with connector mcp, which needs a tool to call")
+            found.append(f"{section}.{name}: tool, and arguments with it, go with connector mcp, which needs a tool to call")
         try:
             json.dumps(table.get("arguments", {}))
         except (TypeError, ValueError):
-            found.append(f"sources.{name}.arguments must be plain values: text, numbers, true or false, lists and tables of them")
+            found.append(f"{section}.{name}.arguments must be plain values: text, numbers, true or false, lists and tables of them")
     for name in sources:
         if name in OWN_READINGS:
             found.append(f"sources.{name}: this name is Nyx's own; a job reads it without a source")
@@ -269,6 +271,8 @@ def shape(config):
                 found.append(f"outputs.{name}.secret: connector 'by-hand' needs no key: a person posts it with their own sign-in")
             if table.get("alone"):
                 found.append(f"outputs.{name}.alone: connector 'by-hand' is carried out by a person, never alone")
+        if table["connector"] == "mcp" and "disclosure" in table:
+            found.append(f"outputs.{name}.disclosure: connector 'mcp' gives a tool its arguments and puts no line under them")
         if not 1 <= table["max_a_day"] <= EFFECTS_A_DAY:
             found.append(f"outputs.{name}.max_a_day must be from 1 to {EFFECTS_A_DAY}")
         if table.get("approvals", 1) not in (1, 2):
@@ -424,7 +428,10 @@ def way_on(home, folder):
 
 def problems(app, need_checkout=True):
     """What is wrong with the .nyx folder in one application's checkout; empty when it can be used."""
-    files = read_folder(app)
+    try:
+        files = read_folder(app)
+    except OSError as error:
+        return [f"its .nyx can't be read: {error.strerror or type(error).__name__}"]
     config, found = load(files)
     if need_checkout and "app.toml" not in files:   # the folder is read as it lies on disk
         if not (app / ".git").exists():
@@ -524,21 +531,29 @@ def host_problems(host):
     return found
 
 
-def check(args, home):
+def checked(args, home):
+    """What `nyx check` finds: {"applications": [{"name", "path", "usable", "problems"}], "next": the lines that say what to do next}."""
     apps = [pathlib.Path(args[0]).expanduser().resolve()] if args else app_paths()
     if not apps:
-        print(f"No applications listed in {apps_file()}. Copy examples/template/.nyx into your repository to start.")
-        return 1
-    failed = False
-    for app in apps:
-        found = problems(app)
-        failed = failed or bool(found)
-        print(f"{app.name}: {'ok' if not found else 'NOT USABLE'}")
-        for line in found:
+        return {"applications": [], "next": [f"No applications listed in {apps_file()}. Copy examples/template/.nyx into your repository to start."]}
+    found = [{"name": app.name, "path": str(app), "usable": not wrong, "problems": wrong} for app, wrong in ((app, problems(app)) for app in apps)]
+    return {"applications": found, "next": way_on(home, args[0]) if args else []}
+
+
+def check_code(found):
+    """What `nyx check` exits with: 0 only when there is an application and every one is usable."""
+    return 0 if found["applications"] and all(app["usable"] for app in found["applications"]) else 1
+
+
+def check(args, home):
+    found = checked(args, home)
+    for app in found["applications"]:
+        print(f"{app['name']}: {'ok' if app['usable'] else 'NOT USABLE'}")
+        for line in app["problems"]:
             print(f"  - {line}")
-    for line in way_on(home, args[0]) if args else []:
+    for line in found["next"]:
         print(line)
-    return 1 if failed else 0
+    return check_code(found)
 
 
 def changing(home, app, config, files, job, engine, host):
@@ -857,6 +872,67 @@ def show(home, item):
     print(f"  fingerprint {item['fingerprint'][:16]}")
 
 
+QUERIES = ("inbox", "show", "status", "log", "report", "lessons", "check")   # the commands that take --json
+
+
+def report_asked(home, rest, run):
+    """[application] [days] as `nyx report` takes them: (the application or None, the days), or None when it is not written so. One word of digits alone is the days."""
+    if len(rest) > 2 or len(rest) == 2 and not rest[1].isdigit():
+        return None
+    days = rest[-1] if rest and rest[-1].isdigit() else "7"
+    app = rest[0] if rest and (len(rest) == 2 or not rest[0].isdigit()) else None
+    if len(rest) == 1 and rest[0].isdigit() and rest[0] in run.applications(home):   # an application named in digits: its name, not a number of days
+        days, app = "7", rest[0]
+    return (app, int(days)) if int(days) > 0 else None
+
+
+def log_asked(rest):
+    """[application] [--refused] as `nyx log` takes them: (the application or None, whether only refusals), or None when it is not written so."""
+    if len(rest) > 2 or rest[1:] not in ([], ["--refused"]) or len(rest) == 2 and rest[0] == "--refused":
+        return None
+    return (rest[0] if rest and rest[0] != "--refused" else None), "--refused" in rest
+
+
+def queried(home, name, rest):
+    """What a query answers with --json, and the code it exits with: (found, code). Made by the function that answers `nyx api`, but for check, which that has no path for."""
+    import api, run, service   # here, not at the top: they import this module
+    if name not in QUERIES:
+        return {"refused": f"only {', '.join(QUERIES)} take --json; nothing was done. Where it is among your own words, put the words in quotes"}, 2
+    if name == "check" and len(rest) <= 1:
+        found = checked(rest, home)
+        return found, check_code(found)
+    if name in ("inbox", "status", "lessons") and len(rest) <= 1:
+        return api.answer(home, f"/{name}", {"app": rest} if rest else {}), 0
+    if name == "show" and len(rest) == 1:
+        found = api.answer(home, f"/items/{rest[0]}", {})
+        return (found, 0) if found is not None else ({"refused": f"no single item begins with {rest[0]!r}"}, CODES["refused"])
+    if name == "report" and (asked := report_asked(home, rest, run)):
+        app, days = asked
+        return service.report(home, days, app), 0   # as many days as were asked for: the interface has a most
+    if name == "log" and (asked := log_asked(rest)):
+        app, refused = asked
+        if unread := service.unread(home):
+            print(service.left_out(unread), file=sys.stderr)   # beside the document, which stays the lines alone
+        return api.answer(home, "/log", ({"refused": ["yes"]} if refused else {}) | ({"app": [app]} if app is not None else {})), 0
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said):
+        code = usage(name, rest)
+    return {"refused": said.getvalue().strip()}, code
+
+
+def as_json(home, name, rest):
+    """A command typed with --json: one JSON document is printed and nothing else, a refusal too."""
+    import api, ledger, service, state   # here, not at the top: they import this module
+    try:
+        found, code = queried(home, name, rest)
+    except state.Busy:
+        found, code = {"refused": "the record is in use on this computer; try again in a moment"}, CODES["held"]
+    except (service.Unlisted, ledger.Broken) as error:
+        found, code = {"refused": str(error)}, CODES["refused"]
+    print(json.dumps(api.named(found), default=str), flush=True)
+    return code
+
+
 def main(args):
     """The plain commands. Each calls one function of the service, prints once and exits with a code that says what happened."""
     import ledger, run, service, state   # here, not at the top: they import this module
@@ -864,6 +940,8 @@ def main(args):
         print(get_git_tag())
         return 0
     home, name, rest = run.Home.default(), args[0] if args else "", args[1:]
+    if "--json" in rest:
+        return as_json(home, name, [one for one in rest if one != "--json"])
     try:
         if not args and sys.stdin.isatty():
             import ops, session
@@ -1084,14 +1162,10 @@ def command(home, name, rest, run, service):
         return 0
     if name in ("demo", "init", "add", "backup", "recover", "ledger", "update", "uninstall", "key", "connect"):
         return operate(home, name, rest)
-    if name == "report" and len(rest) <= 2 and (len(rest) < 2 or rest[1].isdigit()):   # [application] [days]: one word of digits alone is the days
-        days = rest[-1] if rest and rest[-1].isdigit() else "7"
-        app = rest[0] if rest and (len(rest) == 2 or not rest[0].isdigit()) else None
-        if len(rest) == 1 and rest[0].isdigit() and rest[0] in run.applications(home):   # an application named in digits: its name, not a number of days
-            days, app = "7", rest[0]
-        if int(days) > 0:
-            print("\n".join(service.report_lines(home, int(days), app)))
-            return 0
+    if name == "report" and (asked := report_asked(home, rest, run)):
+        app, days = asked
+        print("\n".join(service.report_lines(home, days, app)))
+        return 0
     if name == "status" and len(rest) <= 1:
         now = service.status(home, rest[0] if rest else None)
         print(f"stop        {now['stop'] or 'off'}")
@@ -1166,9 +1240,9 @@ def command(home, name, rest, run, service):
         for line in service.timeline(home, item["id"]):
             print(f"  {line['stage']:<7} {line.get('result', '')} {line.get('reason', '')}")
         return 0
-    if name == "log" and len(rest) <= 2 and rest[1:] in ([], ["--refused"]) and (len(rest) < 2 or rest[0] != "--refused"):   # [application] [--refused]
-        app = rest[0] if rest and (len(rest) == 2 or rest[0] != "--refused") else None
-        for line in service.log(home, refused="--refused" in rest[-1:], app=app):
+    if name == "log" and (asked := log_asked(rest)):
+        app, refused = asked
+        for line in service.log(home, refused=refused, app=app):
             print("  ".join(f"{str(line.get(key, ''))[:width]:<{width}}" for key, width in (("item", 8), ("app", 14), ("job", 12), ("stage", 6), ("kind", 12), ("result", 8), ("reason", 200))).rstrip())
         unread = service.unread(home)
         if unread:
@@ -1212,6 +1286,12 @@ def command(home, name, rest, run, service):
         if rest[1] == "files":   # a task's list of paths is written as JSON; anything else typed there is taken as text
             with contextlib.suppress(ValueError):
                 value = read if isinstance(read := json.loads(value), list) else value
+        elif item and service.calling(home, item) and not isinstance(item["content"].get(rest[1], ""), str):   # what a tool is given keeps its type
+            try:
+                value = json.loads(value)
+            except ValueError:
+                print(f"refused: {rest[1]} is no text now, so its new value is written as JSON: 3, true or [\"a\", \"b\"]")
+                return CODES["refused"]
         result = service.edit(home, rest[0], {**item["content"], rest[1]: value}, who) if item else {"result": "refused", "reason": f"no single item begins with {rest[0]!r}"}
     elif name == "demote" and len(rest) >= 3:
         result = service.demote(home, rest[0], rest[1], rest[2], " ".join(rest[3:]) or "the owner's command", who)

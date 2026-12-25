@@ -360,7 +360,10 @@ def change(home, item):
     application, branch = run.applications(home).get(item["app"]), item["content"].get("branch")
     if item["kind"] != "pull-request" or application is None or not application.config or not isinstance(branch, str) or not guard.BRANCH.fullmatch(branch):
         return None
-    done = subprocess.run(["git", "-C", str(application.path), "diff", "--no-color", "--no-ext-diff", "--ignore-submodules=none", f"{application.ref}...{branch}", "--"], capture_output=True, timeout=30)
+    try:
+        done = subprocess.run(["git", "-C", str(application.path), "diff", "--no-color", "--no-ext-diff", "--ignore-submodules=none", f"{application.ref}...{branch}", "--"], capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return "(the change can't be read now: git gave no answer)"
     if done.returncode:
         return None
     text = done.stdout.decode("utf-8", "replace")
@@ -810,7 +813,7 @@ def needed(home, st, item, apps, known):
     if stop is not None:
         return wants(False, f"It goes on by itself once you let Nyx run again: {resume}", [no])
     if output:
-        later = st.not_before(id, content)
+        later = st.not_before(id, run.agreed(config, item))
         if later > time.time():
             return wants(False, f"It is {by_itself} at {datetime.datetime.fromtimestamp(later):%Y-%m-%d %H:%M}.", [no])
         if done >= most:
@@ -849,9 +852,9 @@ def needed(home, st, item, apps, known):
 
 def effect_waits(home, st, item, apps, output, no, known):
     """The question of an effect that waits for a yes, with what each answer does as things stand now."""
-    sent, application = sending(home, item, apps), apps[item["app"]]
+    sent, call, application = sending(home, item, apps), calling(home, item, apps), apps[item["app"]]
     config, after = application.config, ruling(home, st, application, item, owner(home))
-    said = set(st.approved_by(item["id"], item["content"])) & set(config["authority"]["people"])
+    said = set(st.approved_by(item["id"], run.agreed(config, item))) & set(config["authority"]["people"])
     by_hand = output["connector"] == nyx.BY_HAND
     sends = "it is handed to you to post" if by_hand else "it is sent"
     if output.get("approvals", 1) == 2 and owner(home) in said:
@@ -859,7 +862,7 @@ def effect_waits(home, st, item, apps, output, no, known):
     reword = [(REWORD, "it waits again with the new words")] if sent else []
     if sent and sent["problem"]:
         return wants(True, f"This can't be sent as it is: {sent['problem']}.", [*reword, no])
-    ask = (f"Is this right for you to post yourself at {host_of(output['location'])}?" if by_hand else f"Carry this out through {item['kind']}?" if sent is None else f"Send this letter to {sent['to']}?" if output["connector"] == "mail"
+    ask = (f"Is this right for you to post yourself at {host_of(output['location'])}?" if by_hand else f"Call the tool {call['tool']} at {call['at']}?" if call else f"Carry this out through {item['kind']}?" if sent is None else f"Send this letter to {sent['to']}?" if output["connector"] == "mail"
            else f"Send this reply to {answered_name(st, item, output, sent['reply_to'])}?" if sent["reply_to"] else f"Send this post to {host_of(sent['to'])}?")
     if not after.allowed and after.waits in ("", "draft"):   # a yes would send nothing, so none is asked for
         return wants(True, f"This is not sent, whatever you answer: {after.reason}.", [no])
@@ -1086,7 +1089,7 @@ def sending(home, item, apps=None):
     the other fields, `whole` whether the connector is given those too, and `more` what the connector does beyond the words, or "". None for an item that is no effect or has no text."""
     config = settings(run.applications(home) if apps is None else apps, item["app"])
     output, text = (config or {}).get("outputs", {}).get(item["kind"]), item["content"].get("text")
-    if output is None or not isinstance(text, str) or not text.strip():
+    if output is None or output["connector"] == "mcp" or not isinstance(text, str) or not text.strip():   # a tool is given each field by itself: see `calling`
         return None
     (content, words, told), mail, plain = disclosed(output, item["content"]), output["connector"] == "mail", lambda value: " ".join(str(value or "").split())
     most = WORDS_ALONE.get(output["connector"])
@@ -1099,12 +1102,26 @@ def sending(home, item, apps=None):
             "more": NAMES_WHOM if output["connector"] == "mastodon" and content.get("reply_to") else ""}
 
 
+def calling(home, item, apps=None):
+    """The call an effect through a server that speaks MCP makes: {"tool", "at": the server, "fixed": the arguments the
+    settings give beside the item's content}. None for any other item."""
+    config = settings(run.applications(home) if apps is None else apps, item["app"])
+    output = (config or {}).get("outputs", {}).get(item["kind"])
+    if output is None or output["connector"] != "mcp":
+        return None
+    return {"tool": output["tool"], "at": host_of(output["location"]), "fixed": output.get("arguments", {})}
+
+
 def as_sent(home, item):
     """The same for a terminal, in lines: a yes there is to what is sent, with the line its output adds, as at the page. [] for an item that sends nothing."""
-    sent = sending(home, item) if item["status"] in (*OPEN, run.DRAFT) else None
+    is_open = item["status"] in (*OPEN, run.DRAFT)
+    sent, call = (sending(home, item), calling(home, item)) if is_open else (None, None)
+    plain = lambda text: "".join(mark if mark.isprintable() else " " for mark in text)   # what a terminal would act on is not shown to it
+    if call:
+        return [f"what is called: the tool {plain(call['tool'])} at {plain(call['at'])}, given each field of the content" + (", and these that the settings fix:" if call["fixed"] else ""),
+                *(f"│ {plain(name)}: {plain(json.dumps(value, ensure_ascii=False, sort_keys=True))}" for name, value in sorted(call["fixed"].items()))]
     if sent is None:
         return []
-    plain = lambda text: "".join(mark if mark.isprintable() else " " for mark in text)   # what a terminal would act on is not shown to it
     whom = "".join(f", {word} {plain(sent[name])}" for word, name in (("an answer to", "reply_to"), ("subject:", "subject")) if sent[name])
     size = f"{sent['length']} characters" if sent["most"] is None else f"{sent['length']} of {sent['most']} characters"
     return [f"what is sent, to {plain(sent['to'])}{whom} ({size}):", *(f"│ {plain(line)}" for line in sent["words"].splitlines()), *([sent["more"]] if sent["more"] else []), *([sent["problem"]] if sent["problem"] else [])]
@@ -1138,10 +1155,10 @@ def approve(home, id, fingerprint, who, later=None):
                 return answer(run.REFUSED, f"the settings of {found['app']} are not usable")
             if not who or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
-            if who not in st.approved_by(found["id"], found["content"]) or later is not None:   # one person's yes to one content is recorded once, and said again with a time it takes that time; the guard is asked each time
+            if who not in st.approved_by(found["id"], run.agreed(config, found)) or later is not None:   # one person's yes to one content is recorded once, and said again with a time it takes that time; the guard is asked each time
                 if later is not None and found["kind"] not in config.get("outputs", {}):
                     return answer(run.REFUSED, "a yes names a time only for an effect: this item takes effect nowhere outside")
-                st.approve(found["id"], found["content"], who, later or 0)
+                st.approve(found["id"], run.agreed(config, found), who, later or 0)
                 run.record(home, app=found["app"], job=found["job"], stage="yes", item=found["id"], kind=found["kind"], by=who, content=fingerprint, **({"reason": f"for {datetime.datetime.fromtimestamp(later):%Y-%m-%d %H:%M}"} if later is not None else {}))
             return answer(*run.carry(home, st, apps[found["app"]], found))
         finally:
