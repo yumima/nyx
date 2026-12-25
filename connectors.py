@@ -16,10 +16,14 @@ An application's own, named ./connectors/<file> in its .nyx: one program, taken 
 A program of either kind is run sealed, with the one key its table names and the network limited to the host of its location.
 
 Every connector answers the same four requests: read, act, find, undo. One that can also answers `figures`: what
-became of effects it carried out, in numbers, and `check`: which account its key signs in as, with nothing read or sent. An answer to `read` may carry
+became of effects it carried out, in numbers, and `check`: which account its key signs in as, with nothing read or sent. One of Nyx's own that is named
+in `RENEWS` may put `key`, a renewed value of its one key, beside its result: it is kept encrypted in the old one's place
+before anything else is done with the answer, and with `again` true the same request is asked once more with the new key.
+From any other connector a `key` is refused, and so is the whole answer. An answer to `read` may carry
 `more`: what was left unread, in a few words. Whatever a source returns counts as a stranger's text. `act` leaves the action's id where `find` can see it, so an action sent twice
 happens once. Any answer that doesn't fit counts as unknown.
 """
+import contextlib
 import dataclasses
 import base64
 import hashlib
@@ -38,6 +42,8 @@ import state
 LOCAL = nyx.LOCAL
 NETWORK = pathlib.Path(__file__).resolve().with_name("network")   # Nyx's own connectors that reach a network, and what they share
 CHECKS = ("mastodon", "bluesky", "facebook", "mail")   # those of them that say who a key signs in as
+RENEWS = ()   # those of Nyx's own, by name, that may answer with a renewed key; an application's own never may
+LONGEST_KEY = 4000
 
 
 class NotReady(Exception):
@@ -114,8 +120,8 @@ def last_words(said, secret=""):
     return line[:200]
 
 
-def call(where, table, request):
-    """One request to a connector that is a program, an application's own or one of Nyx's, sealed. Returns its answer, which must be a JSON object."""
+def once(where, table, request):
+    """One request to a connector that is a program, sealed, and its answer as it came; `call` is what others use."""
     reason = "a person carries this out by hand: Nyx sends nothing there" if table["connector"] == nyx.BY_HAND else not_ready(where, table)
     if reason:
         raise NotReady(reason)
@@ -133,11 +139,50 @@ def call(where, table, request):
         try:
             said = seal.run(command, asked, folder, env=env, host=host)
         except subprocess.CalledProcessError as error:
-            raise Ended(last_words(error.stderr or b"", env.get("NYX_SECRET") or "") or f"its connector ended with {error.returncode} and said nothing") from None
+            secret = env.get("NYX_SECRET") or ""
+            if table["connector"] in RENEWS:   # a key of several words: each is taken out by itself
+                secret = "\n".join(secret.split())
+            raise Ended(last_words(error.stderr or b"", secret) or f"its connector ended with {error.returncode} and said nothing") from None
     answer = json.loads(said)
     if not isinstance(answer, dict):
         raise ValueError("a connector answers with one JSON object")
     return answer
+
+
+def call(where, table, request):
+    """One request to a connector that is a program, an application's own or one of Nyx's, sealed. Returns its answer, a
+    JSON object without any key: a renewed one is kept first, and only from a connector named in RENEWS."""
+    if table["connector"] not in RENEWS:
+        answer = once(where, table, request)
+        if "key" in answer:
+            raise ValueError("a connector that may not renew its key answered with one")
+        return answer
+    with contextlib.ExitStack() as held:   # reading the key, asking and keeping are one step: no two programs renew one key at once
+        try:
+            held.enter_context(state.locked(where.home.data))
+        except state.Busy:
+            raise NotReady("another Nyx command is at work: try again in a moment") from None
+        for _ in range(2):
+            answer = once(where, table, request)
+            again = answer.get("again") is True
+            if "key" in answer:
+                renewed(where, table, request, answer.pop("key"), again)
+            if not again:
+                return answer
+    raise (NotNow if request.get("do") == "act" else Ended)("its connector renewed its key twice and did nothing else")
+
+
+def renewed(where, table, request, fresh, again):
+    """Keep a renewed key in the old one's place. Where it can't be kept the answer is not used: the old key may be dead
+    at the network. The value is told nowhere."""
+    if isinstance(fresh, str) and fresh.strip() and fresh.isprintable() and len(fresh) <= LONGEST_KEY and "secret" in table:
+        try:
+            keys.put(where.home, where.app, table["secret"], fresh)
+            return
+        except (keys.Unavailable, OSError, ValueError):
+            pass
+    words = f"its renewed key could not be kept on this computer: nyx key set {where.app} {table.get('secret', '<name>')}"
+    raise (NotNow if request.get("do") == "act" and again else Ended)(words) from None   # with `again` nothing was sent; else an effect may have been
 
 
 def read(where, source):

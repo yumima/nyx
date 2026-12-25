@@ -130,6 +130,17 @@ def away(folder):
 
 
 @contextlib.contextmanager
+def locked(folder):
+    """The one lock, for whoever may hold it already: taken only where this thread doesn't hold it now."""
+    mine = (str(folder), threading.get_ident())
+    if mine in HELD and mine not in AWAY:
+        yield
+        return
+    with TURN, lock(folder, patient=True):
+        yield
+
+
+@contextlib.contextmanager
 def keeping(st):
     """The record, to write to from wherever the caller is: in the middle of long work, away from the one lock, or in a
     task beside others. Whoever holds the lock now writes as they are; anyone else takes it for that moment, and a
@@ -137,11 +148,8 @@ def keeping(st):
     if not isinstance(st, State):   # a record that is no file of this computer has no lock to take
         yield st
         return
-    folder, mine = st.path.parent, (str(st.path.parent), threading.get_ident())
     with contextlib.ExitStack() as held:
-        if mine not in HELD or mine in AWAY:
-            held.enter_context(TURN)
-            held.enter_context(lock(folder, patient=True))
+        held.enter_context(locked(st.path.parent))
         if st.thread == threading.get_ident():
             yield st
         else:
