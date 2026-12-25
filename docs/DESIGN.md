@@ -520,10 +520,14 @@ Feedback comes from the app stores' reviews, support mail, the application's own
 
 **Production**
 
-- Sources: the live addresses, the error tracker, crash reports from the mobile apps, and the stores' ratings.
-- Before it says a site is down, Nyx checks an address that has nothing to do with the application. If that fails too, the report is that this computer is offline.
-- A site that is down, a new crash, or an error rate that jumps becomes an item at the top of the inbox, and the owner is told at once, through the same outside channel as the heartbeat.
-- While such an item is open, everything scheduled to be published is held. A cheerful post during an outage does harm.
+- While `nyx run` runs, Nyx's monitor asks each address in `[monitor]` `urls` every 5 minutes, beside the jobs and outside the lock on working on an application, so a long job holds it up in nothing. `nyx run --once` asks them once. It starts no engine and uses no key; an address is plain `http` or `https`, with no sign-in in it.
+- An address is up when it answers within 10 seconds with anything but 404, 410 or a status from 500 on. A redirect is followed within its own host, 5 at most, and one that goes on after that is down; one to another host is itself the answer, and that host is not asked.
+- When any address fails, all of them are asked again a minute later, and one that failed both times is down. When an address is silent and no other was reached, the fault may be this computer's network: that is unknown, never down, and it neither opens nor closes an item. A refusal, a connection that was dropped, a certificate that is not valid and an answer such as 503 all came from the address itself: it was reached, and it is down, also where it is the only one. A second address on another server lets a silent one be called down; one on this computer or its own network shows nothing of the way out.
+- Each address that is down has one item, at the top of the inbox, which says since when and why. Found down again it is the same item; it is closed when the address answers again, or is no longer in `urls` of a listed application, and an outage after that is a new item. `nyx status` names the address, and lists its application first among those that need the owner.
+- A certificate that ends within 14 days, or in the last third of its life where that is shorter, is an item of its own, below the addresses that are down and above everything a job made. It is closed when the certificate is replaced.
+- These items take no answer: a yes, a no, a change and a verdict are each refused with that reason, and they count in no job's record. They stand under the name `monitor`, which no job can have, and are left out of the summary issue, which may be public.
+- Nothing is asked for an application while a stop is on for it.
+- `nyx report` says for each address the share of its tries that answered, rounded down. Tries of which it can't be told are counted apart, and an address with no other tries is said as unknown. Tries are kept for 90 days.
 - Nyx never restarts, rolls back or changes the live system. It reports, and it can propose a fix like any other.
 
 **Around these**
@@ -606,6 +610,8 @@ From its first day a job in shadow writes a daily report of what it would have d
 **One record, and no application waits for another.** The record is changed by one program at a time: that is the one lock. It is held for the length of some record-keeping and let go while an engine works, tests run or a network is asked, so a yes, a no and a query are answered during a long job; whoever finds it held waits a few seconds before being told so. The loop gives each application a program of its own each minute, `nyx run --due <application>`, and each application has a lock of its own, so no job of it is done twice at once and a long task of one holds up no other. When the loop ends, however that went, it ends those programs, and each stops the engine or the tests it started.
 
 **One computer, one model.** The work of the engines that run on this computer waits in one line, whichever application it is for, and a coding task never holds the line for more than its 45 minutes. An engine outside this computer is asked without waiting in it, and a coding engine there may be given several tasks of one job at the same time, `at_once` in its table in `host.toml`, 8 at most: each in a copy of the main branch and on a branch of its own, their tests one after another. When one of them fails, the job ends as it does for a task alone, and nothing of the others is kept.
+
+**A test run is told truly.** A command passes only when every part of it did, also within a pipe; so a test's output is not cut with `head` or `grep -q`, which end the test before it is done. One that was killed or ran out of time didn't finish, one that is missing or can't be started is skipped, and neither is ever a pass or a failure. A command is over when it ends itself: what it left running is ended with it, also when Nyx is ended; what a `prepare` command left running is ended when the tests are over.
 
 **The limits are one file.** `limits.py` holds every number and word Nyx fixes for all applications: the modes, what no job may do, the most effects and proposals, what acting alone takes, and how long the notes may be. Nyx's own agents are refused a change to it, as to the guard, `.nyx/` and what grades their cases.
 

@@ -46,7 +46,10 @@ def owner(home):
 
 def rank(item, config):
     """Where an item stands in the inbox, lowest first. Fixed here, from the item's kind alone, so nothing an engine
-    or a stranger wrote can move it up. 4 effects, which reach customers or the public · 5 proposals · 6 everything else."""
+    or a stranger wrote can move it up. 1 an address that is down · 2 anything else Nyx itself found, under a name no job
+    can have · 4 effects, which reach customers or the public · 5 proposals · 6 everything else."""
+    if item["job"] == nyx.MONITOR:
+        return 1 if item["content"].get("what") == "down" else 2
     if config and item["kind"] in config.get("outputs", {}):
         return 4
     return 5 if item["kind"] in nyx.PROPOSALS else 6
@@ -102,6 +105,18 @@ def unrecorded(home, **entry):
         return f"; not recorded: {error}"
 
 
+OWN = "Nyx itself found this and no answer is taken: it closes by itself when what was found is over"
+
+
+def down(st, app=None):
+    """The addresses that are down now, from the monitor's items that wait: {application: [address]}. With `app`, that application's alone."""
+    found = {}
+    for item in st.items(run.WAITING, app=app):
+        if item["job"] == nyx.MONITOR and item["content"].get("what") == "down":
+            found.setdefault(item["app"], []).append(item["content"]["address"])
+    return found
+
+
 # Queries
 
 class Unlisted(ValueError):
@@ -129,13 +144,14 @@ def chosen(home, app=None, apps=None):
 
 
 def status(home, app=None):
-    """Where things stand: the stop, the ledger, the owner, how many items are in each state, and each application's jobs.
-    With `app`, the items and the applications are that application's alone."""
+    """Where things stand: the stop, the ledger, the owner, how many items are in each state, the addresses that are
+    down, and each application's jobs. With `app`, the items and the applications are that application's alone."""
     apps = chosen(home, app)
     st = home.state()
     counts = {name: len(st.items(name, app=app)) for name in (run.WAITING, run.HELD, run.DRAFT, run.DONE, run.UNDONE, run.REFUSED, run.REJECTED, run.UNKNOWN)}
+    fallen = down(st, app)
     st.db.close()
-    return {"stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home, apps).items() if app in (None, name)}, "ledger": ledger.verify(home.ledger), "owner": owner(home), "items": counts,
+    return {"down": fallen, "stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home, apps).items() if app in (None, name)}, "ledger": ledger.verify(home.ledger), "owner": owner(home), "items": counts,
             "applications": {name: {"usable": config is not None, "problems": wrong,
                                     "jobs": {job: values["mode"] for job, values in config["jobs"].items() if values["enabled"]} if config else {}}
                              for name, (config, wrong) in ((name, (one.config, one.problems)) for name, one in apps.items())}}
@@ -151,7 +167,8 @@ def projects(home):
     State is exactly one of STATES, the first that holds: needs you (something waits in its inbox), working (a job of it
     runs now), halted (stopped alone, or everything is), not usable (its settings), idle. `waiting` counts what waits,
     `doing` is {"job", "since"} or None, `ran` is when a job of it last ran or None, `stop` is why it is halted or "".
-    Those that need the owner come first, then in the order of STATES; within one state, as listed."""
+    Those that need the owner come first, then in the order of STATES; within one state, those with an address that is
+    down first, then as listed."""
     apps = run.applications(home)
     everything, alone, now, found = guard.stop_reason(None, home.stop_file), stopped_alone(home, apps), doing(home), []
     st = home.state()
@@ -169,9 +186,10 @@ def projects(home):
         for name in dict.fromkeys(gone):   # what waits is not lost from sight with its application
             found.append({"name": name, "usable": False, "problem": "no application is listed by this name now; what it made still waits", "state": "needs you",
                           "waiting": gone.count(name), "doing": None, "ran": None, "stop": everything or alone.get(name) or ""})
+        fallen = down(st)
     finally:
         st.db.close()
-    return sorted(found, key=lambda one: STATES.index(one["state"]))
+    return sorted(found, key=lambda one: (STATES.index(one["state"]), one["name"] not in fallen))
 
 
 def jobs(home, apps=None, lines=None, app=None):
@@ -744,6 +762,8 @@ def approve(home, id, fingerprint, who, later=None):
             found = st.find_item(id)
             if found is None:
                 return answer(run.REFUSED, f"no single item begins with {id!r}")
+            if found["job"] == nyx.MONITOR:
+                return answer(run.REFUSED, OWN)
             if found["status"] not in OPEN:
                 return answer(run.REFUSED, f"the item is {found['status']}, and no longer waits")
             if found["status"] == run.HELD:   # a yes is not what it waits for, so none is taken or recorded
@@ -772,6 +792,8 @@ def reject(home, id, who):
         st = home.state()
         try:
             found = st.find_item(id)
+            if found is not None and found["job"] == nyx.MONITOR:
+                return answer(run.REFUSED, OWN)
             if found is None or found["status"] not in OPEN and not (found["status"] == run.UNKNOWN and found["kind"] in nyx.PROPOSALS):
                 return answer(run.REFUSED, f"no waiting item begins with {id!r}")
             apps = run.applications(home)
@@ -842,6 +864,8 @@ def judge(home, id, verdict, why, who):
             found = st.find_item(id)
             if found is None:
                 return answer(run.REFUSED, f"no single item begins with {id!r}")
+            if found["job"] == nyx.MONITOR:
+                return answer(run.REFUSED, OWN)
             if verdict not in VERDICTS:
                 return answer(run.REFUSED, f"a verdict is one of: {', '.join(VERDICTS)}")
             config = settings(run.applications(home), found["app"])
@@ -1022,9 +1046,12 @@ def tally(items, verdicts):
     """What became of each job's work: {(app, job): {"right": n, "wrong": n, "refused": n, "open": n, "unjudged": n}}.
     A person's verdict counts first. Without one, only what a person already decided counts: a pull request that was
     merged and an effect a person approved were right; what a person rejected or took back was wrong. What the guard
-    refused is counted as refused, what still waits as open, and everything else is not judged, which is neither."""
+    refused is counted as refused, what still waits as open, and everything else is not judged, which is neither. What
+    Nyx itself found is no job's work, and is passed over."""
     found = {}
     for item in items:
+        if item["job"] == nyx.MONITOR:
+            continue
         counts = found.setdefault((item["app"], item["job"]), dict.fromkeys(("right", "wrong", "refused", "open", "unjudged"), 0))
         word = run.outcome(item, verdicts)
         if word:
@@ -1056,6 +1083,8 @@ def edit(home, id, content, who, fingerprint=None):
         st = home.state()
         try:
             found = st.find_item(id)
+            if found is not None and found["job"] == nyx.MONITOR:
+                return answer(run.REFUSED, OWN)
             if found is None or found["status"] != run.WAITING:
                 return answer(run.REFUSED, f"no waiting item begins with {id!r}")
             config = settings(run.applications(home), found["app"])
@@ -1156,17 +1185,40 @@ def sent(home, days=7, app=None):
         st.db.close()
 
 
+def addresses(home, days=7, app=None):
+    """How the monitor's tries of each address of each usable application went in the last days: {"app", "address",
+    "answered", "failed", "unknown", "down"}, down being whether it is now. With `app`, of that application alone."""
+    apps, since, found = chosen(home, app), time.time() - days * 86400, []
+    st = home.state()
+    try:
+        fallen = down(st)
+        for name, one in apps.items():
+            for address in dict.fromkeys(one.config["monitor"]["urls"]) if one.config else ():
+                answered, failed, unknown = st.tries(name, address, since)
+                found.append({"app": name, "address": address, "answered": answered, "failed": failed, "unknown": unknown, "down": address in fallen.get(name, [])})
+    finally:
+        st.db.close()
+    return found
+
+
+def uptime(one):
+    """One of those in words. The share is of the tries of which it can be told, rounded down: 100% is said only when every one answered."""
+    known = one["answered"] + one["failed"]
+    words = f"{one['answered'] * 1000 // known / 10:g}% of {known} tries answered" if known else "unknown" if one["unknown"] else "unknown: it was not asked in that time"
+    return ("DOWN now; " if one["down"] else "") + words + (f"; of {one['unknown']} more it can't be told, since no address answered at all" if one["unknown"] else "")
+
+
 def report(home, days=7, app=None):
     """What happened in the last days, counted from the ledger: {(app, job): {result: count}}, what was sent and what it
-    brought, what still waits, and how many lines of the ledger can't be read. With `app`, of that application alone;
-    the ledger's check and that number stay this computer's."""
+    brought, how the monitored addresses answered, what still waits, and how many lines of the ledger can't be read.
+    With `app`, of that application alone; the ledger's check and that number stay this computer's."""
     since, counted = time.time() - days * 86400, {}
     for line in log(home, limit=None, app=app):
         if line.get("ts", 0) >= since and line.get("stage") in ("guard", "act", "decide", "load", "undo") and "result" in line:
             key = (line.get("app", ""), line.get("job", ""))
             name = f"{line['stage']} {line['result']}" if line["stage"] != "guard" else str(line["result"])
             counted.setdefault(key, {})[name] = counted.setdefault(key, {}).get(name, 0) + 1
-    return {"days": days, "ledger": ledger.verify(home.ledger), "unread": unread(home), "counted": counted, "sent": sent(home, days, app), "waiting": len(inbox(home, app))}
+    return {"days": days, "ledger": ledger.verify(home.ledger), "unread": unread(home), "counted": counted, "sent": sent(home, days, app), "addresses": addresses(home, days, app), "waiting": len(inbox(home, app))}
 
 
 def report_lines(home, days=7, app=None):
@@ -1175,6 +1227,7 @@ def report_lines(home, days=7, app=None):
     lines = [f"{app or 'Nyx'}, the last {days} days. Ledger: {'verified' if not told['ledger'] else 'BROKEN: ' + told['ledger'][0]}. Waiting for you: {told['waiting']}."]
     if told["unread"]:
         lines.append(left_out(told["unread"]) + ".")
+    lines += [f"{one['app']} · {one['address']}: {uptime(one)}" for one in sorted(told["addresses"], key=lambda one: not one["down"])]
     for (which, job), counts in sorted(told["counted"].items()):
         lines.append(f"{which or 'this computer'}{' · ' + job if job else ''}: " + ", ".join(f"{count} {name}" for name, count in sorted(counts.items())))
     lines = lines if told["counted"] else [*lines, "Nothing was recorded in that time."]

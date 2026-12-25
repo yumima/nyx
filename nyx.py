@@ -11,7 +11,7 @@
   nyx study <application> <job>         a local model proposes one lesson from what people called wrong; it and every lesson told are tested on the job's cases
   nyx survey <application>  a model reads the main branch's files and one report is kept: what the application is, how it is built and tested, who uses it, what is automated, and what is not known; a checkout's path does for one whose .nyx is not usable yet
   nyx draft <checkout>      for an application with no .nyx on its main branch, after a survey: Nyx's template as a .nyx at rest, committed on the branch nyx/draft-nyx of the checkout; nothing is pushed, and only your merge makes it count
-  nyx run --once            one cycle: every enabled job of every application, once
+  nyx run --once            one cycle: every address in [monitor] urls is asked first, then every enabled job of every application, once
   nyx run --due <app>       one application's due jobs, once: what the loop starts for each application, each minute
   nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
   nyx ask <app> <job> <words>   ask a job that reads owner for work, in your own words; it is done now and what it makes waits like any proposal
@@ -69,6 +69,7 @@ import subprocess
 import sys
 import time
 import tomllib
+import urllib.parse
 
 from limits import ALONE_AFTER, ALONE_A_DAY, ALONE_CONNECTORS, APP_NOTES, EFFECTS_A_DAY, LIMITS, MODES, NEVER, OWNER_NOTES, OWN_LIMITS, TASKS_AT_ONCE   # what Nyx fixes for every application, kept where no agent may change it
 
@@ -102,6 +103,8 @@ PROPOSALS = ("issue", "pull-request")        # waits for the authority, outside 
 OFTEN = ("every_5_minutes", "on_new")   # the schedules that look at a source more than once an hour
 SCHEDULES = ("every_5_minutes", "hourly", "nightly", "weekly", "on_commit", "on_new")   # on_new: when a source the job reads has something new
 ENGINE_KINDS = ("model", "coding")
+MONITOR = "monitor"   # the name Nyx's own findings stand under, in place of a job's
+ADDRESS = re.compile(r"https?://[A-Za-z0-9.\[\]:-]+(?:[/?][!-~]*)?")   # what the monitor asks: a plain address, with no sign-in in it
 
 REQUIRED = {
     "": {"name": str, "repo": str, "visibility": str, "about": str},   # repo: the repository that holds this .nyx folder
@@ -171,6 +174,15 @@ def app_paths(apps=None):
     apps = apps or apps_file()
     lines = apps.read_text(encoding="utf-8").splitlines() if apps.is_file() else []
     return [pathlib.Path(line.strip()).expanduser() for line in lines if line.strip() and not line.startswith("#")]
+
+
+def askable_address(url):
+    """Is this an address the monitor can ask: http or https, with a host, a port that exists and no sign-in?"""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        return bool(ADDRESS.fullmatch(url) and parts.hostname and parts.port != 0)
+    except ValueError:   # a port or a host that can't be one
+        return False
 
 
 def shape(config):
@@ -257,6 +269,9 @@ def shape(config):
     for which in ("refused", "to_authority"):   # a pattern that leaves the repository guards nothing in it
         found += [f"paths.{which}: {pattern!r} must be a path inside the repository"
                   for pattern in config["paths"][which] if pattern.startswith("/") or ".." in pattern.split("/")]
+    if MONITOR in config["jobs"]:
+        found.append(f"jobs.{MONITOR}: this name is Nyx's own: what its monitor finds stands under it")
+    found += [f"monitor.urls: {url!r} must be an http or https address, with no sign-in in it" for url in config["monitor"]["urls"] if not askable_address(url)]
     for name, job in config["jobs"].items():
         where = f"jobs.{name}: "
         for source in job["reads"]:
@@ -839,8 +854,14 @@ def command(home, name, rest, run, service):
         print("\n".join(said))
         return CODES["refused"] if said[0].startswith("refused") else 0
     if name == "run":   # ended from outside, Nyx still stops what it started: an engine or a test is not left running on its own
-        import signal
-        def ended(number, frame): raise SystemExit(128 + number)
+        import engines, signal
+        def ended(number, frame):
+            for one in (signal.SIGTERM, signal.SIGHUP):   # asked once is enough: a second ask would break off the stopping. A function and not SIG_IGN, which programs started later would inherit
+                signal.signal(one, lambda number, frame: None)
+            try:
+                engines.over()   # also what is worked on beside this thread, which would otherwise be waited for
+            finally:
+                raise SystemExit(128 + number)
         for number in (signal.SIGTERM, signal.SIGHUP):
             signal.signal(number, ended)
         import desktop
@@ -871,14 +892,20 @@ def command(home, name, rest, run, service):
             return 1
         return 0
     if name == "run" and rest == ["--once"]:
-        import engines
+        import engines, monitor
+        try:
+            for app, address, stands, why in monitor.watch(home):
+                print(f"{app:<16} {MONITOR:<14} {address}: {stands}" + (f": {why}" if why else ""), flush=True)
+        except Exception as error:   # the jobs don't wait for it
+            print(f"monitor: this round failed: {type(error).__name__}", flush=True)
         for app, job, what in run.cycle(home, engines.available(home.host(), home)):
             print(f"{app:<16} {job:<14} {what}", flush=True)
         return 0
     if name == "run" and not rest:   # keep running: each minute, each application's due jobs, by a program of its own
-        import ops
+        import monitor, ops
         say = lambda line: print(line, flush=True)
         ops.beating(home, say)
+        monitor.beside(home, say)
         return ops.loop(home, say)
     if name == "ui" and (not rest or len(rest) == 1 and rest[0].isdigit()):
         import ui
@@ -969,7 +996,7 @@ def command(home, name, rest, run, service):
         print(f"ledger      {'verified' if not now['ledger'] else 'BROKEN: ' + now['ledger'][0]}")
         print("owner       " + (now["owner"] or 'not named: put owner = "your account" in host.toml'))
         print("items       " + (" · ".join(f"{count} {state}" for state, count in now["items"].items() if count) or "none"))
-        said = lambda app, about: f"{app:<16} " + ((f"STOPPED: {now['alone'][app]}. nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode}" for job, mode in about["jobs"].items())) if about["usable"] else f"NOT USABLE: {about['problems'][0]}")
+        said = lambda app, about: f"{app:<16} " + ((f"STOPPED: {now['alone'][app]}. nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode}" for job, mode in about["jobs"].items())) if about["usable"] else f"NOT USABLE: {about['problems'][0]}") + (f" · DOWN: {', '.join(now['down'][app])}" if app in now["down"] else "")
         if rest:
             for app, about in now["applications"].items():
                 print(said(app, about))
