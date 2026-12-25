@@ -88,11 +88,14 @@ A public repository exposes `.nyx/` to everyone: it must not contain secrets or 
 
 Requires Linux or macOS, and Python 3.11 or later. No dependencies.
 
+You start Nyx: open it from its icon, or with `nyx desktop`. Its agents work while it is open and stop when it is closed; what fell due meanwhile is done at the next start.
+
 ```sh
 python3 -m unittest discover tests             # run the test suite
 python3 nyx.py install                         # once: make nyx a command of this account, in ~/.local/bin
 nyx demo                                       # a cycle, a yes, the ledger and a lesson on a made-up application; no model needed
 nyx init <account>                             # write this computer's settings
+nyx desktop --install                          # list Nyx among this account's applications, with its icon
 nyx connect                                    # every engine, key, code host and watcher this computer names or could name, and what each still needs
 nyx connect engine claude-code                 # an installed coding agent, or a model with its key (claude, grok, gemini, openai): tried once, then listed
 nyx connect engine claude-code-strong          # the same program asked as a strong model, for the jobs that plan or decide: no key
@@ -109,7 +112,7 @@ nyx run --once                                 # one cycle: every enabled job of
 nyx inbox                                      # what waits for a person; then show, approve, reject <id>
 nyx status                                     # stop, ledger, applications; also stop, resume, log, report
 nyx ui                                         # the admin page, on this computer only
-nyx desktop                                    # the same page in a window of its own, with the loop behind it
+nyx desktop                                    # open Nyx: the same page in a window of its own, its agents at work while it is open
 nyx ask <app> <job> <words>                    # ask a job that reads owner for work, in your own words
 nyx remember "<words>"                         # a note for every application, told to engines on this computer; nyx forget <number> removes one
 nyx start my-app                               # its survey in a few lines, the jobs you can ask under their labels, and the command that asks one
