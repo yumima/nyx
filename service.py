@@ -488,7 +488,7 @@ def topology(home, port=None, app=None):
                               "repo": one.config["repo"] if one.config else "", "jobs": sum(1 for values in one.config["jobs"].values() if values["enabled"]) if one.config else 0,
                               "host": one.config["code_host"]["connector"] if one.config and "code_host" in one.config else "",
                               "proposals": host.get("applications", {}).get(name, {}).get("proposals") == "open",
-                              "tests": host.get("applications", {}).get(name, {}).get("tests") in ("open", "sealed")} for name, one in apps.items()],
+                              "tests": host.get("applications", {}).get(name, {}).get("tests") in ("open", "sealed") and not (one.config is not None and run.live(host, one.config))} for name, one in apps.items()],
             "engines": [{"name": name, "kind": setting["kind"], "runs": setting["runs"], "where": where(setting), "model": setting.get("model", ""), "ready": name in ready,
                          "jobs": uses.get(name, [])} for name, setting in host.get("engines", {}).items()]}
 

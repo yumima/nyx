@@ -273,6 +273,32 @@ class Flow(Fixture):
         (self.app / ".nyx/app.toml").write_text((self.app / ".nyx/app.toml").read_text().replace('"echo all good"', '"touch ran-anyway"')); self.commit("x")
         self.assertIn("the owner hasn't let this application's tests run", self.happened({"plain": analyst})["finder"]); self.assertFalse((self.app / "ran-anyway").exists())
         self.assertIn("may hold only tests", " ".join(nyx.host_problems({"owner": "o", "applications": {"example": {"tests": "open", "anything": True}}})))
+    def test_tests_run_only_sealed_where_the_application_names_live_hosts(self):
+        import contextlib
+        none, named, ran = 'blocked_hosts = []', 'blocked_hosts = ["shop.example.com"]', self.app / "ran-anyway"
+        shown = lambda: service.topology(self.home)["applications"][0]["tests"]
+        self.assertTrue(shown())
+        self.settings(none, named); self.settings('"echo all good"', '"touch ran-anyway"')
+        self.assertEqual(self.happened({"plain": analyst, "coder": coder})["finder"], "skipped: " + run.LIVE); self.assertFalse(ran.exists())
+        self.assertIn(("skipped", run.LIVE), [(line.get("result"), line.get("reason")) for line in service.log(self.home, limit=None) if line.get("job") == "finder"])
+        self.assertFalse(shown())
+        @contextlib.contextmanager
+        def room(words, *told, **more): yield words
+        (self.home.config / "host.toml").write_text(HOST.replace('tests = "open"', 'tests = "sealed"'))
+        with unittest.mock.patch.object(run.seal, "available", lambda: True), unittest.mock.patch.object(run.seal, "room", room):
+            ((app, job, what),) = run.cycle(self.home, {"plain": lambda *told: []}, only=("example", "finder"))
+        self.assertFalse(what.startswith("skipped"), what); self.assertTrue(ran.exists()); self.assertTrue(shown())   # in a room they run
+        (self.home.config / "host.toml").write_text(HOST)
+        (self.app / ".nyx/cases/fix.toml").write_text('[[case]]\ninput = "fixed.txt is missing"\nmakes = 1\npasses = true\n'); self.commit("a case that runs the tests")
+        self.assertEqual(run.trying(self.home, run.applications(self.home)["example"], "fix", coder, self.home.host()), (None, run.LIVE))
+        self.settings(named, none); run.cycle(self.home, {"plain": analyst}, only=("example", "finder"))        # its item is kept
+        self.settings(none, named); run.cycle(self.home, {"coder": coder}, only=("example", "fix"))
+        (pr,) = [one for one in self.state_items() if one["kind"] == "pull-request"]
+        self.assertEqual(pr["content"]["tests"], "not run on this change: " + run.LIVE)                          # proposed all the same, and said
+        config = lambda hosts: {"name": "example", "build": {"blocked_hosts": hosts}}
+        host = lambda way: {"applications": {"example": {"tests": way}}}
+        self.assertEqual(run.live(host("open"), config(["shop.example.com"])), run.LIVE)
+        for given, hosts in ((host("open"), []), (host("sealed"), ["shop.example.com"]), ({}, ["shop.example.com"]), (None, ["shop.example.com"])): self.assertEqual(run.live(given, config(hosts)), "")
 
     def test_a_test_that_fails_by_its_own_mistake_is_no_proof_where_the_application_says_how_to_tell(self):
         self.settings('on_commit = ["test -f fixed.txt", "echo all good"]', """on_commit = ["sh -c '! grep -rs BROKEN tests'"]""")

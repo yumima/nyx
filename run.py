@@ -591,7 +591,7 @@ def work(home, st, application, job_name, engines, host, again=False):
     if "files" in job["reads"] and "pull-request" not in job["makes"] and hasattr(engine, "ask"):   # it looks before it answers, and changes nothing
         # A program is started where the files are only in a room, where it can change nothing of the repository, and only
         # where the owner lets this application's tests run open on this computer: there it will run them. Else it is shown the files as text.
-        roomed_in = (host or {}).get("engines", {}).get(chosen, {}).get("sealed") is True and (host or {}).get("applications", {}).get(app, {}).get("tests") == "open"   # tests the owner keeps in a room of their own are not run in the engine's, which may reach a network
+        roomed_in = (host or {}).get("engines", {}).get(chosen, {}).get("sealed") is True and (host or {}).get("applications", {}).get(app, {}).get("tests") == "open" and not live(host, config)   # tests the owner keeps in a room of their own are not run in the engine's, which may reach a network
         engine = looking(home, application, job_name, engine) if roomed_in and getattr(engine.ask, "looks", False) else coder.reader(engine, *coder.at(application.path, application.ref))
     engine = cases.verifying(engine, job)
     unread = []
@@ -609,6 +609,8 @@ def work(home, st, application, job_name, engines, host, again=False):
             new.remove(one)
     if not new:
         return "; ".join(["nothing new", *unread])
+    if any("tests" in one for one in new) and live(host, config):
+        raise connectors.NotReady(LIVE)
     if any("tests" in one for one in new) and not allowed(host, app):
         raise connectors.NotReady(f"the owner hasn't let this application's tests run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml")
     commits = [one["id"] for one in new if "commit" in one]   # a commit is seen once every file of it was handed on, not before
@@ -775,6 +777,16 @@ def leaves(process):
         return True
     except OSError:
         return False
+
+
+LIVE = "blocked_hosts names live hosts, and only sealed tests are kept from them: tests = \"sealed\" in host.toml"
+
+
+def live(host, config):
+    """Why this application's tests may not run open, or "": it names live hosts, and a test that runs open reaches
+    whatever this computer reaches, while a room has no network."""
+    way = (host or {}).get("applications", {}).get(config["name"], {}).get("tests")
+    return LIVE if config["build"]["blocked_hosts"] and way == "open" else ""
 
 
 def allowed(host, app):
@@ -976,7 +988,10 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
     app, day = config["name"], datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
     most = config.get("limits", {}).get("coding_tasks_a_day")   # the application's own; without one, the day has no limit
     proof = config["jobs"][job_name].get("proof")
-    tests = allowed(host, app)   # asked before any task starts: tests that are to run sealed where nothing can be sealed stop the job here, not after an engine's work
+    barred = live(host, config)
+    if proof and barred:
+        raise connectors.NotReady(barred)
+    tests = None if barred else allowed(host, app)   # asked before any task starts: tests that are to run sealed where nothing can be sealed stop the job here, not after an engine's work
     if proof and not tests:   # a proof is a test Nyx itself saw fail
         raise connectors.NotReady(f"a proof needs the application's tests run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml")
     before = None   # the main branch's own tests, run once when something is to be measured against them
@@ -1030,7 +1045,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 if git(folder, "status", "--porcelain"):
                     git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit", "--quiet", "--no-verify", "-m", f"nyx: {job_name} for {one['id'][:60]}")
                 changed = guard.changed_paths(folder, application.ref, "HEAD")   # read with git, whether the engine committed or Nyx did
-                checked, broke, unsure, alone, after = "not run on this change", "", "", "", None
+                checked, broke, unsure, alone, after = "not run on this change" + (f": {barred}" if barred else ""), "", "", "", None
                 if changed:
                     if tests:   # the application's own tests, on the change itself
                         after = measure(folder)
@@ -1127,6 +1142,8 @@ def trying(home, application, job_name, engine, host):
         listed = tomllib.loads(application.files.get(f"cases/{job_name}.toml", b"").decode("utf-8")).get("case", [])
     except (tomllib.TOMLDecodeError, UnicodeDecodeError):
         listed = []
+    if any(isinstance(case.get("passes"), bool) for case in listed) and live(host, config):
+        return None, LIVE
     if any(isinstance(case.get("passes"), bool) for case in listed) and not allowed(host, app):
         return None, f"its cases run the application's tests, and the owner hasn't let them run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml"
     calm = {"stop": None, "demoted": {}, "approved_by": [], "marks": [], "effects_today": {}, **dict.fromkeys((*nyx.LIMITS, *nyx.OWN_LIMITS), 0)}
