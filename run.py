@@ -823,16 +823,14 @@ def end(process):
                 return False
             time.sleep(0.01)
     asked = False
-    with contextlib.suppress(ProcessLookupError, PermissionError, subprocess.TimeoutExpired):   # what is left may be another account's, started through sudo: it can't be ended from here. Asked first, so each can finish what it is writing
+    with contextlib.suppress(ProcessLookupError, PermissionError):   # what is left may be another account's, started through sudo: it can't be ended from here. Asked first, so each can finish what it is writing
         os.killpg(process.pid, signal.SIGTERM)
-        process.wait(timeout=20)
-        asked = True
+        asked = engines_module.awaited(process, 20)
     if asked and emptied(LEAVING):   # the process ended and so did what it started, in the time they were given
         return
     with contextlib.suppress(ProcessLookupError, PermissionError):   # then whatever of its group is left, the process itself or something it started that didn't listen
         os.killpg(process.pid, signal.SIGKILL)
-    with contextlib.suppress(subprocess.TimeoutExpired):
-        process.wait(timeout=20)
+    engines_module.awaited(process, 20)
     emptied(5)
 
 
