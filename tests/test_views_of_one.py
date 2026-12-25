@@ -46,7 +46,7 @@ class Views(Two):
         self.assertIn('<a class="tab on" href="/?only=another">another</a>', self.ask("/?only=another")[1])
         body = self.ask("/?view=agents")[1]; self.assertIn('<a class="tab" href="/?view=pipeline">Pipeline</a>', body); self.assertIn('<a class="tab" href="/">Applications</a>', body); self.assertNotIn("only", body)
         body = self.ask("/?view=pipeline&only=another")[1]
-        self.assertIn(f'href="/?only=another&amp;item={service.inbox(self.home, "another")[0]["id"]}"', body); self.assertNotIn(service.inbox(self.home, "example")[0]["id"], body); self.assertIn("2 for your yes", body)   # the header counts this computer's
+        self.assertIn(f'href="/?only=another&amp;item={service.inbox(self.home, "another")[0]["id"]}"', body); self.assertNotIn(service.inbox(self.home, "example")[0]["id"], body); self.assertIn("1 for your yes", body)   # as many as the link leads to
         both = self.ask("/?view=pipeline&app=another&box=job%2Fpost")[1].split("</header>")[1]; self.assertIn("example", both)   # a box opened from all applications narrows nothing
         self.assertEqual(self.ask("/?only=" + "x" * 300)[0], 404); self.assertEqual(self.ask("/?view=agents&only=" + urllib.parse.quote("/" * 100))[0], 404)   # a name too long to ask a file for is not a known one
         self.assertEqual((self.home.data / "ledger.jsonl").read_bytes(), before)
