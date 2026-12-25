@@ -56,6 +56,14 @@ class Check(unittest.TestCase):
         self.assertIn("must be an address that begins with https://", self.found(TEMPLATE + mcp.replace("https://", "http://") + 'tool = "list_errors"\n'))
         self.assertIn("code_host.summary must be a bool", self.found(TEMPLATE + '[code_host]\nconnector = "github"\nsummary = "daily"\n'))
         self.assertIn("no other setting applies", self.found(TEMPLATE + '[code_host]\nconnector = "git"\nsummary = true\n'))   # a plain remote has no issues
+    def test_a_server_that_speaks_mcp_is_an_output_with_one_tool_to_call(self):
+        output = '[outputs.ticket]\nconnector = "mcp"\nlocation = "https://tickets.example.com/mcp"\nmax_a_day = 2\n'
+        self.assertEqual(self.found(TEMPLATE + output + 'tool = "open_ticket"\narguments = { project = "example" }\n'), "")
+        self.assertIn("outputs.ticket: tool, and arguments with it, go with connector mcp", self.found(TEMPLATE + output))
+        self.assertIn("go with connector mcp", self.found(TEMPLATE + SOCIAL + 'tool = "open_ticket"\n'))
+        self.assertIn("outputs.ticket.arguments must be plain values", self.found(TEMPLATE + output + 'tool = "open_ticket"\narguments = { since = 2030-01-01 }\n'))
+        self.assertIn("puts no line under them", self.found(TEMPLATE + output + 'tool = "open_ticket"\ndisclosure = "Drafted with AI."\n'))
+        self.assertIn("must be an address that begins with https://", self.found(TEMPLATE + output.replace("https://", "http://") + 'tool = "open_ticket"\n'))
     def test_a_list_holds_text_only(self):
         self.assertIn("jobs.x.reads must be a list of text", self.found(TEMPLATE + job(reads='[["code"]]')))
         self.assertIn("paths.refused must be a list of text", self.change("refused = []", "refused = [5]"))
