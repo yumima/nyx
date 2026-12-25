@@ -42,7 +42,7 @@ class Signed(Fixture):
     def setUp(self):
         Fixture.setUp(self)
         self.kept = {}   # in the place of this computer's own keeping of keys
-        for name, stand_in in (("put", lambda home, app, name, value: self.kept.__setitem__((app, name), value)), ("get", lambda home, app, name: self.kept.get((app, name))),
+        for name, stand_in in (("put", lambda home, app, name, value: self.kept.__setitem__((app, name), value)), ("get", lambda home, app, name, renewed=False: self.kept.get((app, name))),
                                ("held", lambda home, app: sorted(name for owner, name in self.kept if owner == app)), ("drop", lambda home, app, name: self.kept.pop((app, name), None) is not None)):
             self.stand_in(keys, name, stand_in)
         (self.app / ".nyx/jobs/sort.md").write_text("x"); (self.app / ".nyx/cases/sort.toml").write_text("")

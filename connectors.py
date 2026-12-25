@@ -18,10 +18,9 @@ A program of either kind is run sealed, with the one key its table names and the
 one of Nyx's own may have one further host, named in FURTHER and nowhere else.
 
 Every connector answers the same four requests: read, act, find, undo. One that can also answers `figures`: what
-became of effects it carried out, in numbers, and `check`: which account its key signs in as, with nothing read or sent. One of Nyx's own that is named
-in `RENEWS` may answer any of them with `{"key": …, "again": true}`, a renewed value of its one key, and then has done nothing
-else: it is kept encrypted in the old one's place, and the same request is asked once more with it.
-From any other connector a `key` is refused, and so is the whole answer. An answer to `read` may carry
+became of effects it carried out, in numbers, and `check`: which account its key signs in as, with nothing read or sent.
+An answer that holds a `key` is refused, whole. The key of one listed in `renewal.SERVICES` is
+renewed by Nyx itself, outside the seal, and the connector is given its access token alone. An answer to `read` may carry
 `more`: what was left unread, in a few words. Whatever a source returns counts as a stranger's text. `act` leaves the action's id where `find` can see it, so an action sent twice
 happens once. Any answer that doesn't fit counts as unknown.
 """
@@ -38,6 +37,7 @@ import urllib.parse
 
 import keys
 import nyx
+import renewal
 import seal
 import state
 
@@ -45,12 +45,14 @@ LOCAL = nyx.LOCAL
 NETWORK = pathlib.Path(__file__).resolve().with_name("network")   # Nyx's own connectors that reach a network, and what they share
 FURTHER = {"reddit": "www.reddit.com"}   # the one further host a connector of Nyx's own may reach, over https, by the connector's name: where its sign-in is asked for. Fixed here, and no setting names one
 CHECKS = ("mastodon", "bluesky", "facebook", "mail")   # those of them that say who a key signs in as
-RENEWS = ()   # those of Nyx's own, by name, that may answer with a renewed key; an application's own never may
-LONGEST_KEY = 4000
 
 
 class NotReady(Exception):
     """A connector can't be used now, and nothing was started."""
+
+
+class Unsigned(NotReady):
+    """A key could not be renewed, and nothing was started."""
 
 
 class Ended(NotReady):
@@ -84,7 +86,21 @@ def own(table): return table["connector"].startswith(nyx.OWN)
 
 
 def not_ready(where, table):
-    """Why this connector can't be used now, or "" when it can. Asked before anything is started."""
+    """Why this connector can't be used now, or "" when it can. Asked before anything is started, and asks no network."""
+    reason = unusable(where, table)
+    if reason or table["connector"] in (*LOCAL, nyx.BY_HAND):
+        return reason
+    if table["connector"] in renewal.SERVICES:
+        return renewal.lacks(where.home, where.app, table)
+    if "secret" in table and keys.get(where.home, where.app, table["secret"]) is None:
+        if keys.get(where.home, where.app, table["secret"], renewed=True) is not None:
+            return f"the key {table['secret']!r} is a sign-in Nyx renews for another connector, and is handed to that one alone"
+        return f"the key {table['secret']!r} is not on this computer: nyx key set {where.app} {table['secret']}"
+    return ""
+
+
+def unusable(where, table):
+    """The same, with its key left out."""
     if table["connector"] in (*LOCAL, nyx.BY_HAND):
         return ""
     if not own(table) and not (NETWORK / f"{table['connector']}.py").is_file():
@@ -95,8 +111,6 @@ def not_ready(where, table):
         urllib.parse.urlsplit(table["location"]).port
     except ValueError:
         return f"the location of {table['connector']!r} is not an address"
-    if "secret" in table and keys.get(where.home, where.app, table["secret"]) is None:
-        return f"the key {table['secret']!r} is not on this computer: nyx key set {where.app} {table['secret']}"
     return ""
 
 
@@ -118,12 +132,12 @@ def pieces(secret):
     return {secret, *(part for where, part in runs.items() if where not in told)}
 
 
-def last_words(said, secret="", words=False):
+def last_words(said, secret=""):
     """The last line a program wrote to its error output: printable, 200 characters at most, and without the key it was
-    given, as it is or as a program may have written it; with `words`, a key of several words, each of which is sent alone. Nor does it hold anything the ledger would refuse."""
+    given, as it is or as a program may have written it. Nor does it hold anything the ledger would refuse."""
     plain = lambda text: "".join(letter for letter in text if letter.isprintable()).strip()
     line = next((line for line in map(plain, reversed(said.decode("utf-8", "replace").splitlines())) if line), "")
-    parts = {*secret.splitlines(), *pieces(secret), *(piece for word in (secret.split() if words else ()) for piece in (word, *pieces(word)))}
+    parts = {*secret.splitlines(), *pieces(secret)}
     forms = {plain(form) for part in parts if part for form in (
         part, repr(part)[1:-1], json.dumps(part)[1:-1], urllib.parse.quote(part), urllib.parse.quote(part, safe=""), urllib.parse.quote_plus(part),
         base64.b64encode(part.encode()).decode().rstrip("="), base64.urlsafe_b64encode(part.encode()).decode().rstrip("="))} - {""}
@@ -137,11 +151,17 @@ def last_words(said, secret="", words=False):
     return line[:200]
 
 
-def once(where, table, request, key=None):
-    """One request to a connector that is a program, sealed, and its answer as it came; `call` is what others use. `key` is the value it is given, read here when none is named."""
-    reason = "a person carries this out by hand: Nyx sends nothing there" if table["connector"] == nyx.BY_HAND else not_ready(where, table)
+def once(where, table, request):
+    """One request to a connector that is a program, sealed, and its answer as it came; `call` is what others use."""
+    key, renews = None, table["connector"] in renewal.SERVICES   # its key is looked at under the key's own lock, in `access`: while another program renews it, it looks spent
+    reason = "a person carries this out by hand: Nyx sends nothing there" if table["connector"] == nyx.BY_HAND else (unusable if renews else not_ready)(where, table)
     if reason:
         raise NotReady(reason)
+    if renews:
+        try:
+            key = renewal.access(where.home, where.app, table)
+        except (renewal.SignIn, renewal.Later) as error:
+            raise Unsigned(str(error)) from None
     name = table["connector"][len(nyx.OWN):] if own(table) else table["connector"] + ".py"
     location = urllib.parse.urlsplit(table["location"])
     host = (location.hostname, location.port or nyx.REACHES[location.scheme]) if location.scheme in nyx.REACHES and location.hostname else None   # no address, no network
@@ -159,7 +179,7 @@ def once(where, table, request, key=None):
             said = seal.run(command, asked, folder, env=env, host=host, **({"further": (further, 443)} if further else {}))
         except subprocess.CalledProcessError as error:
             secret = env.get("NYX_SECRET") or ""
-            raise Ended(last_words(error.stderr or b"", secret, words=table["connector"] in RENEWS) or f"its connector ended with {error.returncode} and said nothing") from None
+            raise Ended(last_words(error.stderr or b"", secret) or f"its connector ended with {error.returncode} and said nothing") from None
     answer = json.loads(said)
     if not isinstance(answer, dict):
         raise ValueError("a connector answers with one JSON object")
@@ -168,48 +188,11 @@ def once(where, table, request, key=None):
 
 def call(where, table, request):
     """One request to a connector that is a program, an application's own or one of Nyx's, sealed. Returns its answer, a
-    JSON object without any key. One named in RENEWS may first answer with a renewed key and nothing else done; it is
-    kept, and the same is asked again."""
-    if table["connector"] not in RENEWS or "secret" not in table:
-        answer = once(where, table, request)
-        if "key" in answer:
-            raise ValueError("a connector that may not renew its key answered with one")
-        return answer
-    early = NotNow if request.get("do") == "act" else NotReady   # what is said while it is certain that nothing was sent
-    held = where.home, where.app, table["secret"]
-    with contextlib.ExitStack() as stack:
-        try:
-            stack.enter_context(keys.turn(*held))
-        except keys.Unavailable as error:
-            raise early(f"{error}: it is tried again") from None
-        except OSError as error:
-            raise early(f"the folder of its key can't be opened: {type(error).__name__}") from None
-        for renewals in range(2):
-            old = keys.get(*held)   # read once: what is renewed is the very value the connector was given
-            if old is None:
-                raise early(not_ready(where, table) or "its key can't be read now")
-            try:
-                answer = once(where, table, request, old)
-            except Ended:
-                raise
-            except NotReady as error:   # nothing was started
-                raise early(str(error)) from None
-            if "key" not in answer:
-                return answer
-            fresh = answer["key"]
-            if set(answer) != {"key", "again"} or answer["again"] is not True:
-                raise ValueError("a connector that renews its key does nothing else in the same answer")
-            renewed(where, table, old, fresh, early)
-    raise early("its connector renewed its key twice, and did nothing else")
-
-
-def renewed(where, table, old, fresh, early):
-    """Keep a renewed key in the old one's place, unless the owner changed it meanwhile. The value is told nowhere."""
-    if isinstance(fresh, str) and fresh.strip() and fresh.isprintable() and len(fresh) <= LONGEST_KEY:
-        with contextlib.suppress(keys.Unavailable, OSError, ValueError):
-            keys.replace(where.home, where.app, table["secret"], old, fresh)
-            return
-    raise early(f"its network renewed its key, and the new one could not be kept on this computer; if it is refused from now on: nyx key set {where.app} {table['secret']}")
+    JSON object without any key."""
+    answer = once(where, table, request)
+    if "key" in answer:
+        raise ValueError("a connector may not hand Nyx a key, and answered with one")
+    return answer
 
 
 def read(where, source):
@@ -292,7 +275,10 @@ def act(where, output, id, content):
         with open(path, "a", encoding="utf-8") as handle:
             handle.write(json.dumps({"id": id, "content": content}, sort_keys=True, ensure_ascii=False) + "\n")
         return {"ref": f"{path}#{id}", "undo": {"id": id}}
-    answer = call(where, output, {"do": "act", "id": id, "content": content})
+    try:
+        answer = call(where, output, {"do": "act", "id": id, "content": content})
+    except Unsigned as error:   # certain: nothing was started
+        raise NotNow(str(error)) from None
     if answer.get("done") is False and isinstance(answer.get("why"), str):   # found unfit before anything was sent
         raise (NotNow if answer.get("later") is True else NotSent)(answer["why"][:300])
     if answer.get("done") is not True or not isinstance(answer.get("ref"), str):
