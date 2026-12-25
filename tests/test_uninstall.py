@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Removing Nyx: the plan that is said first, the typed word, what is refused, and what a step that failed leaves."""
-import contextlib, hashlib, os, pathlib, shutil, subprocess, sys, unittest, unittest.mock
+import contextlib, hashlib, os, pathlib, plistlib, shutil, subprocess, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import desktop, keys, nyx, ops, run, service
 import test_path
@@ -42,7 +42,9 @@ class Uninstall(Fixture):
     def installed(self):
         """Everything Nyx puts on this account: the command, the entry, the service, a record and a key."""
         run.cycle(self.home, test_path.ENGINES); ops.command(); desktop.install()
-        unit, text, _ = ops.service(self.home); unit.write_text(text)
+        unit, script = self.home.config / ("io.github.yumima.nyx.plist" if ops.MAC else "nyx.service"), self.program / "nyx.py"
+        text = plistlib.dumps({"Label": ops.AGENT, "ProgramArguments": [sys.executable, str(script), "run"]}).decode() if ops.MAC else test_path.UNIT.format(python=sys.executable, nyx=script)
+        unit.write_text(text)
         loop = ops.loop_file(); loop.parent.mkdir(parents=True)
         if ops.MAC: loop.write_text(text)
         else:
@@ -65,7 +67,7 @@ class Uninstall(Fixture):
     def files_left(self): return [path for path in self.user.rglob("*") if path.is_symlink() or path.is_file()]
     def elsewhere(self):
         """The service of this account runs another Nyx."""
-        loop = ops.loop_file(); loop.unlink(); loop.write_text(ops.UNIT.format(python="/usr/bin/python3", nyx="/opt/other/nyx.py", path=""))
+        loop = ops.loop_file(); loop.unlink(); loop.write_text(test_path.UNIT.format(python="/usr/bin/python3", nyx="/opt/other/nyx.py"))
         return loop
 
     def test_the_typed_word_removes_what_makes_it_run_and_leaves_settings_record_and_application(self):

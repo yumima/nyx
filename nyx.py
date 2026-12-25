@@ -717,13 +717,8 @@ def operate(home, name, rest):
             print(f"wrote {path}")
         for line in wrong:
             print(f"nyx: {line}")
-        for line in ops.dated(home):
-            print(line)
         if not wrong:
-            print(f"Next: nyx connect, which lists the engines to connect, then nyx add <folder | owner/name>.\n"
-                  f"To keep Nyx running: {ops.service(home)[2]}")
-            if ops.waits_for_login():
-                print("It starts when you log in. To start it with the computer: loginctl enable-linger")
+            print("Next: nyx desktop, or the Nyx icon, opens it; then nyx connect, which lists the engines to connect, and nyx add <folder | owner/name>.")
         return 1 if wrong else 0
     if name == "add" and len(rest) == 1:
         there = pathlib.Path(rest[0]).expanduser()
@@ -761,6 +756,8 @@ def operate(home, name, rest):
         said, ok = ops.moved(here, home) if rest else ops.update(here, home, lambda line: print(line, flush=True))
         if said:
             print(said)
+        for line in ops.at_login(here / "nyx.py"):
+            print(line)
         return 0 if ok else 1
     if name == "uninstall" and set(rest) <= {"--purge", "--yes"} and len(set(rest)) == len(rest):
         return ops.uninstall(home, purge="--purge" in rest, yes="--yes" in rest, ask=input if sys.stdin.isatty() else None)
@@ -979,6 +976,9 @@ def command(home, name, rest, run, service):
                 print("Quitting the window's browser ends Nyx; closing its window alone does not." if any(desktop.found_browsers()) else
                       "No browser of the Chrome family is here: the page opens in the default browser, and Nyx runs until this account logs out or its program is ended: pkill -f 'nyx.py desktop'")
             return 0
+        import ops
+        for line in ops.at_login(pathlib.Path(__file__).resolve()):
+            print(line, flush=True)
         return desktop.run(home, loop=not rest)
     if name == "start" and len(rest) == 1:   # a guided start: read from Nyx's own record and the settings; no engine is started and nothing changes
         found = service.start(home, rest[0])
