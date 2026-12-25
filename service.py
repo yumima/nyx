@@ -162,7 +162,8 @@ STATES = ("needs you", "working", "halted", "not usable", "idle")   # how an app
 
 def projects(home):
     """Every listed application, and every one no longer listed that something still waits for, one entry each:
-    {"name", "usable", "problem", "state", "waiting", "doing", "ran", "stop"}. `waiting` is None, not known, for one whose
+    {"name", "usable", "on", "problem", "state", "waiting", "doing", "ran", "stop"}. `on` counts its jobs that are
+    switched on, None where that is not known. `waiting` is None, not known, for one whose
     settings can't be read and for whose folder's name nothing waits: its items carry the name its settings gave it.
     State is exactly one of STATES, the first that holds: needs you (something waits in its inbox), working (a job of it
     runs now), halted (stopped alone, or everything is), not usable (its settings), idle. `waiting` counts what waits,
@@ -179,12 +180,12 @@ def projects(home):
             stop = everything or alone.get(name) or ""
             state = "needs you" if waiting else "working" if at_it else "halted" if stop else "not usable" if one.config is None else "idle"
             ran = max((st.last_ran(name, job)[0] or 0 for job in (one.config["jobs"] if one.config else {})), default=0) or None
-            found.append({"name": name, "usable": one.config is not None, "problem": "" if one.config else (one.problems or ["its settings are not usable"])[0],
+            found.append({"name": name, "usable": one.config is not None, "on": sum(job["enabled"] for job in one.config["jobs"].values()) if one.config else None, "problem": "" if one.config else (one.problems or ["its settings are not usable"])[0],
                           "state": state, "waiting": waiting, "doing": at_it, "ran": ran, "stop": stop})
         names = {(one.config or {}).get("name", key) for key, one in apps.items()} | set(apps)
         gone = [item["app"] for item in st.items(*OPEN) if item["app"] not in names]
         for name in dict.fromkeys(gone):   # what waits is not lost from sight with its application
-            found.append({"name": name, "usable": False, "problem": "no application is listed by this name now; what it made still waits", "state": "needs you",
+            found.append({"name": name, "usable": False, "on": None, "problem": "no application is listed by this name now; what it made still waits", "state": "needs you",
                           "waiting": gone.count(name), "doing": None, "ran": None, "stop": everything or alone.get(name) or ""})
         fallen = down(st)
     finally:
@@ -732,9 +733,12 @@ WORDS_ALONE = {"mastodon": None, "bluesky": 300, "mail": None}   # Nyx's own con
 NAMES_WHOM = "The network tells only those a reply names. Where these words don't name whom they answer, “@” and that account's name is put before them; a reply to a private or direct post is sent as private or direct."
 
 
+ONE = re.compile(r"""[ \t]*(?:(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|[^"@<>,;\r\n]*)[ \t]*<[^\s"@<>,;]+@[^\s"@<>,;]+>|[^\s"@<>,;]+@[^\s"@<>,;]+)[ \t]*""")   # as in network/mail.py, which runs sealed and by itself
+
+
 def one_address(to):
-    """What network/mail.py asks of whom a letter goes to."""
-    return isinstance(to, str) and "@" in to and not any(mark in to for mark in ",;\r\n")
+    """What network/mail.py asks of whom a letter goes to: one address, alone or after a name."""
+    return isinstance(to, str) and ONE.fullmatch(to) is not None
 
 
 def sending(home, item):
