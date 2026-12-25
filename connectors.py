@@ -186,7 +186,7 @@ SAID = (   # what the last line of a connector that ended with an error shows, a
     (r"HTTP Error (\d{3})", "it answered {}"),
     (r"CERTIFICATE_VERIFY_FAILED", "its certificate is not valid"),
     (r"timed out|TimeoutError", "it gave no answer in time"),
-    (r"AUTHENTICATIONFAILED|(?i:login failed|invalid credentials|authentication failed)", "it refused the sign-in"),
+    (r"AUTHENTICATIONFAILED|(?i:login failed|invalid credentials|authentication failed)|^smtplib\.SMTPAuthenticationError", "it refused the sign-in"),
     (r"the network answered \d{3}, number 190\b|^Refusal: the token\b", "it refused the sign-in"),   # as network/facebook.py says it
     (r"the network answered (\d{3})", "it answered {}"),
     (r"^imaplib\.", "its mailbox could not be read"),
@@ -197,8 +197,8 @@ SAID = (   # what the last line of a connector that ended with an error shows, a
 
 
 def key_refused(why):
-    """Whether what `why` said of a source or an output means that its key was not taken."""
-    return why in ("it refused the sign-in", "it answered 401", "it answered 403")
+    """Whether what `why` said of a source or an output means that its key was not taken. A 403 alone doesn't: networks answer it for too many requests too."""
+    return why in ("it refused the sign-in", "it answered 401")
 
 
 def why(source, error):

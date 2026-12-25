@@ -566,6 +566,14 @@ class State:
         """Keep how the last sign-in tried with a source's or an output's key ended: as whom, or with an empty `who` why it failed, in Nyx's own words."""
         self.db.execute("insert or replace into signed values (?, ?, ?, ?, ?, ?, ?)", (app, table["connector"], account_of(table), table.get("secret", ""), who, why, time.time()))
 
+    def forget_sign_in(self, app, table):
+        """What was kept of a sign-in is over."""
+        self.db.execute("delete from signed where app = ? and connector = ? and location = ? and key = ?", (app, table["connector"], account_of(table), table.get("secret", "")))
+
+    def key_changed(self, app, key):
+        """A key was set or dropped: how the earlier one signed in says nothing of it."""
+        self.db.execute("delete from signed where app = ? and key = ?", (app, key))
+
     def sign_in(self, app, table):
         """How the last sign-in tried with this table's key ended: (as whom, why not, when); None when none was tried."""
         return self.db.execute("select who, why, at from signed where app = ? and connector = ? and location = ? and key = ?",

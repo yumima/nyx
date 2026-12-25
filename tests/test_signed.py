@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Nyx's record of how each sign-in ended and of when each source was last read: in Nyx's own words, and on this computer alone."""
-import pathlib, sys, time, unittest, unittest.mock
+import contextlib, io, pathlib, sys, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connect, connectors, keys, run, state
+import connect, connectors, keys, nyx, run, state
 import test_path
 from test_path import APP
 
@@ -70,6 +70,25 @@ class Signed(Fixture):
         row = self.record("sign_in", TABLE)
         self.assertEqual(row[:2], ("", "it answered 401")); self.assertTrue(connectors.key_refused(row[1]))
         self.assertNotIn("secret words", repr(row) + (self.home.ledger.read_text() if self.home.ledger.exists() else ""))
+    def test_a_source_that_is_read_again_has_no_refused_sign_in(self):
+        def refuses(where, table): raise connectors.NotReady("no") from connectors.Ended("urllib.error.HTTPError: HTTP Error 401: x")
+        self.reached(None); self.stand_in(connectors, "check", refuses); self.connect()
+        self.assertEqual(self.record("sign_in", TABLE)[1], "it answered 401")
+        self.stand_in(connectors, "check", lambda where, table: None); self.stand_in(connectors, "read", lambda where, source: []); self.connect()
+        self.assertIsNone(self.record("sign_in", TABLE))
+    def test_another_key_has_not_signed_in_yet(self):
+        self.reached(lambda where, table, request: {"as": "me"})
+        for change in (["key", "drop", "example", "post_key"], ["key", "set", "example", "post_key"]):
+            self.connect(); self.assertEqual(self.record("sign_in", TABLE)[0], "me")
+            with unittest.mock.patch.object(nyx.sys, "stdin", io.StringIO("another\n")), contextlib.redirect_stdout(io.StringIO()), unittest.mock.patch.object(run.Home, "default", lambda *_: self.home): self.assertEqual(nyx.main(change), 0)
+            self.assertIsNone(self.record("sign_in", TABLE)); self.kept[("example", "post_key")] = "the-key"
+    def test_a_source_without_a_key_signs_in_nowhere(self):
+        def refuses(where, source): raise connectors.Ended("urllib.error.HTTPError: HTTP Error 401: x")
+        self.stand_in(connectors, "read", refuses); self.connect()
+        self.assertIsNone(self.record("sign_in", {"connector": "folder", "location": "inbox"}))
+    def test_a_page_s_own_words_are_not_kept_with_its_name(self):
+        self.reached(lambda where, table, request: {"as": "1000", "note": "A name; its token runs out"}); self.stand_in(connectors, "CHECKS", ("mastodon",)); self.connect()
+        self.assertEqual(self.record("sign_in", TABLE)[0], "1000")
     def test_a_missing_key_is_not_a_refused_one(self):
         self.assertEqual(self.connect(), 3)
         self.assertIsNone(self.record("sign_in", TABLE))
@@ -87,7 +106,8 @@ class Signed(Fixture):
         for line in ("Refusal: the network answered 400, number 190: x", "Refusal: the token lacks pages_read_engagement"):
             said = connectors.why({}, connectors.Ended(line))
             self.assertEqual(said, "it refused the sign-in"); self.assertTrue(connectors.key_refused(said))
-        self.assertFalse(connectors.key_refused("it answered 503"))
+        for other in ("it answered 503", "it answered 403"): self.assertFalse(connectors.key_refused(other))   # a 403 is said for too many requests too
+        self.assertTrue(connectors.key_refused(connectors.why({}, connectors.Ended("smtplib.SMTPAuthenticationError: (535, b'not accepted')"))))
     def test_a_record_in_use_stops_no_trial(self):
         self.reached(lambda where, table, request: {"as": "me"})
         with unittest.mock.patch.object(state, "lock", side_effect=state.Busy("in use")): self.assertEqual(self.connect(), 0)
