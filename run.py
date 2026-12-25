@@ -1060,7 +1060,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                     said = f"The engine did not finish: {error}. What it left was measured all the same."
                 git(folder, "add", "--all")
                 if git(folder, "status", "--porcelain"):
-                    git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit", "--quiet", "--no-verify", "-m", f"nyx: {job_name} for {one['id'][:60]}")
+                    git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit", "--no-gpg-sign", "--quiet", "--no-verify", "-m", f"nyx: {job_name} for {one['id'][:60]}")
                 changed = guard.changed_paths(folder, application.ref, "HEAD")   # read with git, whether the engine committed or Nyx did
                 checked, broke, unsure, alone, after = "not run on this change" + (f": {barred}" if barred else ""), "", "", "", None
                 if changed:
@@ -1178,7 +1178,7 @@ def trying(home, application, job_name, engine, host):
             engine(app, job_name, text + cases.known(config, application.files, given), given, folder)
             git(folder, "add", "--all")
             if git(folder, "status", "--porcelain"):
-                git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit", "--quiet", "--no-verify", "-m", f"nyx: {job_name} for a case")
+                git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit", "--no-gpg-sign", "--quiet", "--no-verify", "-m", f"nyx: {job_name} for a case")
             paths = guard.changed_paths(folder, base, "HEAD")   # read with git, whether the engine committed or Nyx did
             taken = guard.pull_request(guard.Action.read({"job": job_name, "kind": "pull-request", "id": f"case-{number}", "branch": "nyx/case", "paths": paths}), config, guard.Situation.read(calm), job)
             if not paths or not taken.allowed:   # no change, or one the guard would refuse: nothing was made
