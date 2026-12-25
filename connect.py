@@ -13,6 +13,7 @@ import os
 import pathlib
 import re
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import tomllib
@@ -276,6 +277,18 @@ def given(home, name=None):
     return lines
 
 
+def noted(home, name, found_out):
+    """Keep in Nyx's record what trying an application's connections showed, each a method of the record and what it is given.
+    What was tried is done and is told whatever becomes of this note: a record in use or a full disk stops nothing, nor does Ctrl-C while it waits."""
+    with contextlib.suppress(state.Busy, sqlite3.Error, OSError, KeyboardInterrupt), state.lock(home.data):
+        st = home.state()
+        try:
+            for method, *given_ in found_out:
+                getattr(st, method)(name, *given_)
+        finally:
+            st.db.close()
+
+
 def application(home, name, say=print, secret=None):
     """Connect one application: each key its .nyx names that this computer doesn't hold is asked for and kept, then
     every source, output and its code host is asked once, with nothing sent. Returns how many of them are not connected."""
@@ -285,6 +298,7 @@ def application(home, name, say=print, secret=None):
     if found.config is None:
         raise Refused(f"its .nyx is not usable: {found.problems[0]}" + (f" (and {len(found.problems) - 1} more: nyx check {found.path})" if len(found.problems) > 1 else ""))
     config, where, open_ = found.config, found.where(home), 0
+    found_out = []   # what each trial showed, for Nyx's record
     app_key = config.get("code_host", {}).get("secret") if "app" in config.get("code_host", {}) else None
     for key, what in config.get("secrets", {}).items():
         if key in keys.held(home, name):
@@ -298,6 +312,7 @@ def application(home, name, say=print, secret=None):
             continue
         try:
             keys.put(home, name, key, value)
+            found_out.append(("key_changed", key))
             say(f"  key {key}: kept, encrypted for this computer and this account")
         except keys.Unavailable as error:
             say(f"  key {key}: can't be kept on this computer: {error}")
@@ -313,15 +328,22 @@ def application(home, name, say=print, secret=None):
                 who = connectors.check(where, settings_)
                 if who:
                     said = f"signs in as {who}"
+                    found_out.append(("signed_in", settings_, "its account" if connectors.own(settings_) else who.partition(" (")[0]))   # without the note, which grows old; what an application's own calls it may be anything
                 elif kind == "source":
                     said = f"read: {len(connectors.read(where, settings_))} item(s)"
+                    found_out += [("was_read", one, settings_["location"]), ("forget_sign_in", settings_)]   # read, so an earlier refusal is over
                 else:
                     said = "not tried: its connector can't say who it signs in as without sending something, so the first effect will show"   # unknown, and said so
             except connectors.NotReady as error:
                 said, open_ = f"not connected: {error}", open_ + 1
+                if "secret" in settings_ and not connectors.not_ready(where, settings_):   # a key that is missing was not tried
+                    found_out.append(("signed_in", settings_, "", connectors.why(settings_, error)))
             except Exception as error:
                 said, open_ = f"not connected: it could not be read ({type(error).__name__}); the address, or the key, is not taken", open_ + 1
+                if "secret" in settings_:
+                    found_out.append(("signed_in", settings_, "", connectors.why(settings_, error)))
             say(f"  {kind} {one}: {said}")
+    noted(home, name, found_out)
     if "code_host" in config:
         wrong = codehost.not_ready(home, found, home.host())
         if not wrong and config["code_host"]["connector"] == "github":
@@ -468,6 +490,7 @@ def account(home, name, address, say=print, secret=None, open=None):
         if not done:
             with contextlib.suppress(keys.Unavailable, OSError, ValueError):
                 keys.drop(home, name, key)
+    noted(home, name, [("key_changed", key), ("signed_in", {"connector": network, "location": address, "secret": key}, signed)])
     return [f"connected: it signs in as {signed}; its key is kept, encrypted for this computer and this account",
             f"  its settings are on the branch {branch} of {found.path}, one commit on its main branch; nothing was pushed and no pull request is opened",
             *service.branch_steps(found.path, branch, service.origin_repo(found.path)),
