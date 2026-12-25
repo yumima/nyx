@@ -17,6 +17,8 @@ import time
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 AGAIN = 0.5   # seconds before the key store is asked once more
+BUSY = (1, 2, 4)   # and then again, while it turns askers away
+TURNED_AWAY = b"varlink call"   # systemd's key store takes only so many askers at once, and its program says this of a call that didn't get through; of a value it can't read it says something else
 MAC = sys.platform == "darwin"
 NEEDS = "security" if MAC else "systemd-creds"   # the program that is this computer's key store
 KEYCHAIN = None   # on macOS, the keychain file that holds the values; None is the account's own
@@ -37,15 +39,17 @@ def place(home, app, name):
 
 
 def asked(words, value=None):
-    """What the key store answers. A busy computer makes it fail now and then: it is asked once more before a key counts as not there."""
+    """What the key store answers. A busy computer makes it fail now and then: it is asked once more before a key
+    counts as not there, and a few times more while it turned this asker away and so said nothing about the key."""
     if shutil.which(words[0]) is None:
         raise Unavailable(f"{words[0]} is not installed")
-    for again in (True, False):
+    waits = [AGAIN, *BUSY]
+    while True:
         try:
             return subprocess.run(words, input=value, capture_output=True, check=True, timeout=30).stdout
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-            if again:
-                time.sleep(AGAIN)
+            if len(waits) > len(BUSY) or waits and TURNED_AWAY in (error.stderr or b""):
+                time.sleep(waits.pop(0))
                 continue
             failed = Unavailable(f"{words[0]} failed: {type(error).__name__}")   # never its output: it may hold the value
             failed.code = getattr(error, "returncode", None)
