@@ -339,9 +339,10 @@ def application(home, name, say=print, secret=None):
                 who = connectors.tool(where, settings_) if looked_up else connectors.check(where, settings_)
                 if looked_up:
                     said = f"its server has the tool {settings_['tool']}, and nothing was called"
+                    found_out.append(("signed_in", settings_, "its account", "", one))
                 elif who:
                     said = f"signs in as {who}"
-                    found_out.append(("signed_in", settings_, "its account" if connectors.own(settings_) else who.partition(" (")[0]))   # without the note, which grows old; what an application's own calls it may be anything
+                    found_out.append(("signed_in", settings_, "its account" if connectors.own(settings_) else who.partition(" (")[0], "", one if kind == "output" else ""))   # without the note, which grows old; what an application's own calls it may be anything
                 elif kind == "source":
                     said = f"read: {len(connectors.read(where, settings_))} item(s)"
                     found_out += [("was_read", one, settings_["location"]), ("forget_sign_in", settings_)]   # read, so an earlier refusal is over
@@ -349,12 +350,12 @@ def application(home, name, say=print, secret=None):
                     said = "not tried: its connector can't say who it signs in as without sending something, so the first effect will show"   # unknown, and said so
             except connectors.NotReady as error:
                 said, open_ = f"not connected: {error}", open_ + 1
-                if "secret" in settings_ and not connectors.not_ready(where, settings_):   # a key that is missing was not tried
-                    found_out.append(("signed_in", settings_, "", connectors.why(settings_, error)))
+                if ("secret" in settings_ or kind == "output") and not connectors.not_ready(where, settings_):   # a key that is missing was not tried
+                    found_out.append(("signed_in", settings_, "", connectors.why(settings_, error), one if kind == "output" else ""))
             except Exception as error:
                 said, open_ = f"not connected: it could not be read ({type(error).__name__}); the address, or the key, is not taken", open_ + 1
-                if "secret" in settings_:
-                    found_out.append(("signed_in", settings_, "", connectors.why(settings_, error)))
+                if "secret" in settings_ or kind == "output":
+                    found_out.append(("signed_in", settings_, "", connectors.why(settings_, error), one if kind == "output" else ""))
             say(f"  {kind} {one}: {said}")
     noted(home, name, found_out)
     if "code_host" in config:
@@ -375,17 +376,18 @@ def application(home, name, say=print, secret=None):
 
 HOST = r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"   # a server's name, or a Bluesky handle: words with dots between them
 NAME = r"[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?"
-FORMS = "https://<server>/@<name>, or in short @<name>@<instance> for Mastodon and @<name.example.com> for Bluesky at bsky.social"
+FORMS = "https://<server>/@<name>, or in short @<name>@<instance> for Mastodon and @<name.example.com> for Bluesky at bsky.social; https://graph.facebook.com/<page id> for a Facebook Page, by its number"
 # the accounts that can be connected, in the order they are listed: for nyx connect account, and for the page. A network is here once its connector is
 NETWORKS = {
     "mastodon": {"title": "Mastodon", "connector": "mastodon", "does": ("read", "post", "figures"), "terms": "",
                  "needs": "https://{server}/settings/applications, New application, with read:accounts read:statuses read:notifications write:statuses, then Your access token"},
     "bluesky": {"title": "Bluesky", "connector": "bluesky", "does": ("read", "post", "figures"), "terms": "",
                 "needs": "an app password: https://bsky.app/settings/app-passwords, never the account's own password"},
-    "facebook": {"title": "a Facebook Page", "connector": "facebook", "does": ("read", "figures"),
-                 "needs": "a Page access token with pages_read_engagement and pages_read_user_content, from https://developers.facebook.com/tools/explorer, with an app of your own from https://developers.facebook.com/apps",
-                 "terms": "Meta lets an app read for people with a role on it without App Review; for anyone else Meta must approve it",
-                 "asks": (("page", "The Page's number: ", r"[0-9]+"),), "key": "a Page access token of the Page", "tables": """[sources.{name}-mentions]
+    "facebook": {"title": "a Facebook Page", "connector": "facebook", "does": ("read", "post", "figures"),
+                 "needs": "a Page access token of your own app at https://developers.facebook.com/apps, for this Page, with pages_read_engagement, pages_read_user_content, pages_manage_posts and pages_manage_engagement; one made from a long-lived user token does not run out within hours",
+                 "terms": "Meta lets an app work for people with a role on it without App Review; for anyone else Meta must approve it",
+                 "asks": (("page", "The Page's number: ", r"[0-9]+"),), "address": "https://graph.facebook.com/{page}",   # one no table names yet is connected by `account`; the tables are for a part that is missing
+                 "key": "a Page access token of the Page", "tables": """[sources.{name}-mentions]
 connector = "facebook"
 location = "https://graph.facebook.com/{page}"
 secret = "{name}-key"
@@ -394,6 +396,13 @@ personal_data = true
 [sources.{name}-figures]
 connector = "facebook"
 location = "https://graph.facebook.com/{page}/figures"
+secret = "{name}-key"
+
+[outputs.{name}]
+connector = "facebook"
+location = "https://graph.facebook.com/{page}"
+max_a_day = 3
+disclosure = "Drafted with AI, approved by a person."
 secret = "{name}-key"
 """},
     "mail": {"title": "a mailbox", "connector": "mail", "does": ("read", "post"), "terms": "",
@@ -442,6 +451,8 @@ def account_at(address):
         return "bluesky", "bsky.social", found[1]
     if found := re.fullmatch(f"https://({HOST})/@({NAME})/?", address):
         return None, found[1].lower(), found[2]
+    if found := re.fullmatch(r"https://graph\.facebook\.com/([0-9]+)/?", address):
+        return "facebook", "graph.facebook.com", found[1]
     raise Refused(f"{address[:200]!r} is no account's address: {FORMS}")
 
 
@@ -472,10 +483,12 @@ def same_account(location, address):
 
 
 def signed_in(where, table):
-    """Who the key signs in as, by the connector's own check, sealed; Refused with the network's own words when it is not
-    taken. The one request is made here and not by connectors.check, which may cut the name."""
+    """Who the key signs in as and what else the check notes of it, or "", by the connector's own check, sealed; Refused
+    with the network's own words when it is not taken. The one request is made here and not by connectors.check, which
+    may cut the name."""
     try:
-        who = connectors.call(where, table, {"do": "check"}).get("as")
+        answer = connectors.call(where, table, {"do": "check"})
+        who, note = answer.get("as"), answer.get("note")
     except connectors.Ended as error:   # its program's last words, already without the key
         said = re.sub(r"^[\w.]+: ", "", str(error))
         raise Refused(f"the sign-in failed: {said}") from None
@@ -485,13 +498,14 @@ def signed_in(where, table):
         raise Refused(f"the sign-in failed: {type(error).__name__}") from None
     if not isinstance(who, str) or not who.strip():
         raise Refused("the sign-in failed: the network did not say which account it is")
-    return "".join(letter for letter in who.strip() if letter.isprintable())[:300]
+    plain = lambda text: "".join(letter for letter in text.strip() if letter.isprintable())[:300]
+    return plain(who), plain(note) if isinstance(note, str) else ""
 
 
 def account(home, name, address, say=print, secret=None, open=None):
-    """Connect one account at Mastodon or Bluesky: its key is kept once it signed in as that account, and its settings
-    are committed on a branch of the application's checkout, which only the owner pushes and merges. Returns what was
-    done and what comes next, in lines; raises Refused when nothing was."""
+    """Connect one account at Mastodon or Bluesky, or one Facebook Page: its key is kept once it signed in as that
+    account, and its settings are committed on a branch of the application's checkout, which only the owner pushes and
+    merges. Returns what was done and what comes next, in lines; raises Refused when nothing was."""
     import service   # here, not at the top: it reads this module's neighbours
     def halted():
         stop = run.stopped(home, name)
@@ -505,10 +519,13 @@ def account(home, name, address, say=print, secret=None, open=None):
     found = run.applications(home, fetch=True, only=name).get(name)   # as its remote has it now; where that doesn't answer, as last fetched
     if found is None or found.config is None:
         raise Refused(f"its .nyx is not usable: {found.problems[0] if found else 'it has another name now'}")
-    address = f"https://{server}/@{who}"
+    address = f"https://{server}/{'' if network == 'facebook' else '@'}{who}"
     there = next((one for one, table_ in found.config.get("outputs", {}).items() if same_account(table_["location"], address)), None)
     if there:
         raise Refused(f"the output {there} names {address} already: nyx connect app {name} asks for its key and tries it")
+    read = next((one for one, table_ in found.config.get("sources", {}).items() if same_account(state.account_of(table_), address)), None)
+    if read and "address" in NETWORKS.get(network, {}):   # the list adds the part that is missing
+        raise Refused(f"the source {read} reads {address} already. To post there too: nyx connect account, with no address, and choose {NETWORKS[network]['title']} from the list; it shows what to add")
     network = network or network_of(server, open)
     waiting = service.account_waiting(found.path, found.ref, found.config.get("outputs", {}))
     if waiting:   # two made from one main branch would change the same places of app.toml
@@ -539,7 +556,7 @@ def account(home, name, address, say=print, secret=None, open=None):
             keys.put(home, name, key, value)
         except (keys.Unavailable, OSError, ValueError) as error:
             raise Refused(f"the key can't be kept on this computer: {error}") from None
-        signed = signed_in(found.where(home), {"connector": network, "location": address, "secret": key})
+        signed, note = signed_in(found.where(home), {"connector": network, "location": address, "secret": key, "max_a_day": 1})   # tried as the output it will be: the key must have the rights to post too
         if signed.lstrip("@").lower() != who.lower():
             raise Refused(f"the key signs in as {signed}, not as {who}")
         try:
@@ -555,7 +572,7 @@ def account(home, name, address, say=print, secret=None, open=None):
             with contextlib.suppress(keys.Unavailable, OSError, ValueError):
                 keys.drop(home, name, key)
     noted(home, name, [("key_changed", key), ("signed_in", {"connector": network, "location": address, "secret": key}, signed)])
-    return [f"connected: it signs in as {signed}; its key is kept, encrypted for this computer and this account",
+    return [f"connected: it signs in as {signed}{f' ({note})' if note else ''}; its key is kept, encrypted for this computer and this account",
             f"  its settings are on the branch {branch} of {found.path}, one commit on its main branch; nothing was pushed and no pull request is opened",
             *service.branch_steps(found.path, branch, service.origin_repo(found.path)),
             f"  only your merge into the main branch makes it count: then the jobs {called}-posts and {called}-replies run in shadow, and keep what they write on this computer",
@@ -575,13 +592,15 @@ def picked(question, names, ask, say):
 def place(location):
     """A location in one spelling, so that two ways of writing the same place are found to be one."""
     parts = urllib.parse.urlsplit(location)
-    path = parts.path.rstrip("/") or ("/INBOX" if parts.scheme == "imaps" else "")
+    path = parts.path.rstrip("/")
+    if parts.scheme == "imaps" and path.lower() in ("", "/inbox"):   # the one mailbox whose name counts in any case (RFC 3501, 5.1), and the one meant when none is named
+        path = "/INBOX"
     return parts.scheme, parts.hostname, parts.port or nyx.REACHES.get(parts.scheme), path, parts.query
 
 
 def guided(home, ask, secret, say=print):
-    """Let the person choose what to connect, by number, and take them through it. An account at Mastodon or Bluesky is
-    connected as `account` does it; for any other the lines for .nyx/app.toml are shown, and no file is written. Returns
+    """Let the person choose what to connect, by number, and take them through it. An account at Mastodon or Bluesky, or a
+    Facebook Page no table names yet, is connected as `account` does it; for any other the lines for .nyx/app.toml are shown, and no file is written. Returns
     how many connections are not connected; raises Refused when an answer doesn't fit."""
     import service   # here, not at the top: it reads this module's neighbours
     listed = run.applications(home)
@@ -624,6 +643,10 @@ def guided(home, ask, secret, say=print):
         if ask(f"{name} names a mailbox at that server already. Is it the same mailbox? [y/N] ").strip().lower() not in ("y", "yes"):
             there = {}
     missing = [block for block, table in wanted if known(table) is None]
+    if "address" in row and len(missing) == len(wanted):
+        for line in account(home, name, row["address"].format(**answers), say, secret):
+            say(line)
+        return 0
     if not missing:
         say(f"{name} names it already. What it needs: {row['needs']}.")
         for key in sorted({known(table).get("secret") for _, table in wanted} & set(held)):
@@ -638,7 +661,9 @@ def guided(home, ask, secret, say=print):
         say("under [secrets], which is written once in the file:")
         say(f'{called}-key = "{row["key"]}"')
     say("\n\n".join(block.strip() for block in missing) + "\n")
-    say(f"3. Then: nyx connect app {name}" + (", which asks for the key and tries it" if "key" in row else ", which says how it stands"))
+    if kept in held:   # `nyx connect app` asks only for a key that is not here, and the one that is may lack a right the new part needs
+        say(f"3. Its key {kept} is kept on this computer. If step 1 gave you another: nyx key set {name} {kept}")
+    say(f"{4 if kept in held else 3}. Then: nyx connect app {name}" + (", which tries it" if kept in held else ", which asks for the key and tries it" if "key" in row else ", which says how it stands"))
     say("A job reads or writes there once its reads or makes names it. Nothing was changed.")
     return 0
 
@@ -669,6 +694,145 @@ def watched(text, address):
     return "\n".join(lines)
 
 
+def lacking(home, name, setting, ready):
+    """What a listed engine still needs before it can be asked, or "". Its key is looked for by its name and not read."""
+    if name in ready and ("key" not in setting or setting["key"] in keys.held(home, engines.OWNERS)):
+        return ""
+    return ("its program is not installed" if setting["kind"] != "model" or setting.get("command") else "its table names no address or no model: they are written in host.toml" if name not in ready else "its key is not kept")
+
+
+def shown(location, path=False):
+    """The host an address names, with its path where that is asked for, and never more: an address can carry a password or a token."""
+    try:
+        parts = urllib.parse.urlsplit(location)
+        return (parts.hostname or "") + (parts.path if path else "")
+    except ValueError:
+        return ""
+
+
+def found_of(st, app, section, name, table, since):
+    """What Nyx's record says of one source or output since a time: (True, as whom or ""), (False, why not), or (None, "") when nothing tells."""
+    shared = st.sign_in(app, table) if section == "sources" or (kept := st.sign_in(app, table, name)) is None else None
+    who, why, at = (shared if section == "sources" else kept or (shared if shared and shared[0] else None)) or ("", "", 0)   # that a source was refused says nothing of an output; that its account signed in does, until the output itself was tried
+    good, wrong = (at if who else 0, who), (0 if who else at, why)
+    if section == "sources":
+        good = max(good, (st.last_read(app, name, table["location"]) or 0, ""))
+        wrong = max(wrong, st.last_failed(app, name, table["location"]) or (0, ""))
+        if good[0] >= since and who and at >= since:
+            good = (good[0], who)   # read since, and it is known as whom
+    last = max((*good, True), (*wrong, False), key=lambda one: one[0])
+    return (last[2], last[1]) if last[0] and last[0] >= since else (None, "")
+
+
+def standing(home, st, app, tables, held):
+    """How the sources and outputs that sign in at one place with one key stand, from Nyx's record alone: {"ok": True,
+    False, or None when nothing tells, "said": in words, "read": when one of them was last read, or None}. `tables` lists
+    them, each as (sources or outputs, its name, its table). All stand well only when each does, and one that failed is
+    said first. What was found before the key was last kept says nothing of the key that is there now."""
+    key = tables[0][2].get("secret")
+    reads = [at for section, name, table in tables if section == "sources" and (at := st.last_read(app, name, table["location"]))]
+    told = lambda ok, said: {"ok": ok, "said": said, "read": max(reads, default=None)}
+    if key is not None and key not in held:
+        return told(False, f"its key {key} is missing")
+    since, found = keys.kept_at(home, app, key) if key is not None else 0, {}
+    for section, name, table in tables:
+        ok, said = found_of(st, app, section, name, table, since)
+        found.setdefault(ok, []).append((section, name, said))
+    if False in found:
+        section, name, why = found[False][0]
+        one = f"{'source' if section == 'sources' else 'output'} {name}: " if len(tables) > 1 else ""
+        return told(False, one + (f"its key was refused: {why}" if key is not None and connectors.key_refused(why) else f"it can't be used now: {why}"))
+    if None in found:
+        return told(None, "not tried yet" + (f": {', '.join(name for _, name, _ in found[None])}" if True in found else ""))
+    who = next((said for _, _, said in found[True] if said), "")
+    return told(True, f"connected as {who}" if who else "connected")
+
+
+def engine_rows(home, st, host):
+    """Each engine host.toml lists, then each one Nyx knows that is not listed there, and how it stands."""
+    ready, listed, rows = engines.available(host, home), host.get("engines", {}), []
+    for name, setting in [*listed.items(), *((name, setting) for name, setting in KNOWN.items() if name not in listed)]:
+        program = setting["kind"] == "coding" or bool(setting.get("command"))   # with its own sign-in
+        if name in listed:
+            lacks = lacking(home, name, setting, ready)
+            cap, spent = setting.get("monthly_cap", 0), st.asked_since(name, run.month())
+            if not lacks and setting["runs"] != "local" and spent >= cap:   # as the guard refuses it
+                ok, said = False, f"it was asked {spent} of {cap} times this month, and is not asked again before the next" if cap else "it has no monthly_cap in host.toml, and without one it is never asked"
+            else:
+                ok, said = (False, f"not connected: {lacks}") if lacks else (True, "ready")
+        else:
+            ok, said = None, "not listed" + ("; its program is installed" if program and shutil.which(setting["command"][0]) else "")
+        rows.append({"name": name, "listed": name in listed, "ok": ok, "said": said, "command": f"nyx connect engine {name}",
+                     "does": ("a model: it answers, plans and writes" if setting["kind"] == "model" else "a coding agent: it changes files") + (", on this computer" if setting["runs"] == "local" else ", outside this computer")
+                             + ("; strong: for the jobs that plan, design or decide" if setting.get("strong") else ""),
+                     "needs": HOW[name] if name in KNOWN and ("key" in KNOWN[name]) == ("key" in setting) else f"an API key, kept under the name {setting['key']}" if "key" in setting
+                              else f"its program, {(setting.get('command') or ['none named'])[0]}" if program else "no key",
+                     "terms": "its maker charges for what it is asked" if "key" in setting else "",
+                     "counted": setting["runs"] != "local", "asked": st.last_asked(name)})   # an asking of an engine on this computer is not noted: when it was is not known
+    return rows
+
+
+ELSEWHERE = "elsewhere"   # an output through a connector that has no row in NETWORKS
+
+
+def network_at(table):
+    """The row of NETWORKS a source or an output belongs to, or None. Those posted by hand have one connector, so they are told apart by the site their address is at."""
+    for network, row in NETWORKS.items():
+        if row["connector"] == nyx.BY_HAND:
+            site = ".".join(shown(tomllib.loads(row["tables"].format(name="one"))["outputs"]["one"]["location"]).split(".")[-2:])
+            if table["connector"] == nyx.BY_HAND and f".{shown(table['location'])}".endswith(f".{site}"):
+                return network
+        elif row["connector"] == table["connector"]:
+            return network
+    return None
+
+
+def connections(home, app=None):
+    """What can be connected and how each stands, as Nyx last recorded it: {"problem", "engines", "accounts", "reads"}.
+    With `app`, the accounts and what is read are that application's alone. No network is asked for it and no key's value is read."""
+    try:
+        _, _, host = settings(home)
+    except Refused as error:
+        return {"problem": str(error), "engines": [], "accounts": [], "reads": []}
+    applications = {name: found for name, found in run.applications(home).items() if app in (None, name)}
+    accounts, reads = {network: [] for network in (*NETWORKS, ELSEWHERE, None)}, []   # None: posted by hand at a place that has no row
+    st = home.state()
+    try:
+        rows = engine_rows(home, st, host)
+        for name, found in applications.items():
+            line = {"app": name, "name": None, "does": "", "needs": "", "terms": "", "place": "", "read": None}   # of the application as a whole, not of one source
+            if found.config is None:
+                reads.append(line | {"ok": False, "said": f"its .nyx is not usable: {found.problems[0]}", "command": f"nyx check {found.path}"})
+                continue
+            config, held, together = found.config, keys.held(home, name), {}
+            for section in ("sources", "outputs"):
+                for one, table_ in config.get(section, {}).items():
+                    network = network_at(table_)
+                    if network is None and section == "outputs" and table_["connector"] not in (nyx.BY_HAND, *connectors.LOCAL):
+                        network = ELSEWHERE
+                    if (network or table_["connector"] == nyx.BY_HAND) and (section == "outputs" or "secret" in table_):   # a source without a key signs in nowhere
+                        together.setdefault((network, state.account_of(table_), table_.get("secret")), []).append((section, one, table_))
+            for (network, account_, _), tables in together.items():
+                by_hand = tables[0][2]["connector"] == nyx.BY_HAND
+                stands = {"ok": None, "said": "you post it yourself, and it needs no key", "read": None} if by_hand else standing(home, st, name, tables, held)
+                accounts[network].append({"app": name, "place": shown(account_, path=True), "names": [one for _, one, _ in tables], **stands,
+                                          "command": "" if stands["ok"] or by_hand else f"nyx connect app {name}"})
+            for one, table_ in config.get("sources", {}).items():
+                stands, local, key = standing(home, st, name, [("sources", one, table_)], held), table_["connector"] in connectors.LOCAL, table_.get("secret")
+                reads.append({"app": name, "name": one, "does": f"read through {table_['connector']}", "needs": f"its key {key}: {config['secrets'][key]}" if key is not None else "no key", "terms": "",
+                              "place": table_["location"] if local else shown(table_["location"]), **stands, "command": "" if stands["ok"] or local else f"nyx connect app {name}"})
+            if not config.get("sources"):
+                reads.append(line | {"ok": None, "said": "it names no source", "command": ""})
+    finally:
+        st.db.close()
+    listed = [{"name": network, "title": row["title"], "does": row["does"], "needs": row["needs"].format(server="<server>"), "terms": row["terms"], "accounts": accounts[network]} for network, row in NETWORKS.items()]
+    if accounts[ELSEWHERE]:
+        listed.append({"name": ELSEWHERE, "title": "another service", "does": ("act",), "needs": "what its output's table names, a server that speaks MCP or a connector of the application's own", "terms": "", "accounts": accounts[ELSEWHERE]})
+    if accounts[None]:
+        listed.append({"name": nyx.BY_HAND, "title": "another place, by hand", "does": ("post",), "needs": "your own account there; Nyx takes no key for it", "terms": "", "accounts": accounts[None]})
+    return {"problem": "", "engines": rows, "accounts": listed, "reads": reads}
+
+
 def state_of(home):
     """Everything outside Nyx that this computer's settings name or could name, and what each still needs: lines to
     read, each with the one command that finishes it. Nothing is asked of any network for it."""
@@ -679,10 +843,10 @@ def state_of(home):
     ready, lines = engines.available(host, home), []
     for name, setting in host.get("engines", {}).items():
         about = f"{setting['kind']} · {setting['runs']}" + (" · strong" if setting.get("strong") else "")
-        if name in ready and ("key" not in setting or setting["key"] in keys.held(home, engines.OWNERS)):
+        why = lacking(home, name, setting, ready)
+        if not why:
             lines.append(f"engine     {name:<18} {about} · listed. To try it: nyx connect engine {name}")
         else:
-            why = ("its program is not installed" if setting["kind"] != "model" or setting.get("command") else "its table names no address or no model: they are written in host.toml" if name not in ready else "its key is not kept")
             lines.append(f"engine     {name:<18} {about} · NOT CONNECTED: {why}. nyx connect engine {name}")
     installed = [name for name, setting in KNOWN.items() if name not in host.get("engines", {}) and setting.get("command") and shutil.which(setting["command"][0])]
     for name in installed:
@@ -703,7 +867,7 @@ def state_of(home):
         lines.append(f"app        {name:<14} " + ("NOT CONNECTED: " + "; ".join(needs) + ". " if needs else "") + ("; ".join(has) + ". " if has else "") + f"To try each: nyx connect app {name}")
         lines += [f"by hand    {name:<14} {one}: you post it yourself at {table_['location']}; it needs no key" for one, table_ in config.get("outputs", {}).items() if table_["connector"] == nyx.BY_HAND]
         if not any(one["connector"] not in (*connectors.LOCAL, nyx.BY_HAND) for one in config.get("outputs", {}).values()):
-            lines.append(f"account    {name:<14} To post from an account at Mastodon or Bluesky: nyx connect account {name} <address>")
+            lines.append(f"account    {name:<14} To post from an account at Mastodon or Bluesky, or a Facebook Page: nyx connect account {name} <address>")
     import service   # here, not at the top: it reads this module's neighbours
     lines += [f"month      {line}" for line in service.cost_lines(home)]
     lines.append("watcher    " + (f"named: {urllib.parse.urlsplit(host['heartbeat']).hostname}" if "heartbeat" in host else "none named, so a silent Nyx is noticed by nobody. nyx connect watcher <https address>"))

@@ -2288,6 +2288,7 @@ ACCOUNT_BRANCH = "nyx/account-"   # and the account's name in the settings: the 
 ACCOUNTS = {   # per network: its name, what its key is, the most characters a post is told to have (room is left for the disclosure line), a post as a source shows it, and that post's name
     "bluesky": ("Bluesky", "an app password of the account", 240, "post at://did:plc:example/app.bsky.feed.post/3kexample by sam.example.com", "at://did:plc:example/app.bsky.feed.post/3kexample"),
     "mastodon": ("Mastodon", "an access token of the account, with the rights read and write", 420, "status 109876543210 by sam, https://social.example.com/@sam/109876543210", "109876543210"),
+    "facebook": ("Facebook", "a Page access token of the owner's own app", 420, "comment 122_456 on post 1000_122 by Sam, https://www.facebook.com/122_456", "122_456"),
 }
 ACCOUNT_TABLES = """
 # An account at {title}, written by nyx connect account: fixed text, and nothing a model chose.

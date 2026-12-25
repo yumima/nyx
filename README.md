@@ -109,7 +109,7 @@ nyx check ~/code/my-app                        # validate one application's plug
 nyx add ~/code/my-app                          # again, once its .nyx is merged: now it is listed
 nyx connect app my-app                         # its keys are asked for and kept; each source, output and its code host is asked once, with nothing sent
 nyx connect account                            # choose from the accounts that can be connected, by number, and be taken through it step by step
-nyx connect account my-app https://bsky.social/@name.example.com   # an account at Bluesky or Mastodon: its key is asked for and tried, its settings go on a branch only you push and merge
+nyx connect account my-app https://bsky.social/@name.example.com   # an account at Bluesky or Mastodon, or a Facebook Page as https://graph.facebook.com/<page id>: its key is asked for and tried, its settings go on a branch only you push and merge
 nyx check                                      # validate every path listed in ~/.config/nyx/apps
 nyx run --once                                 # one cycle: every enabled job of every application
 nyx inbox                                      # what needs you and what each answer does; then show, approve, reject <id>

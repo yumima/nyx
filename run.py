@@ -175,6 +175,7 @@ NIGHT = 2               # the hour nightly and weekly work starts
 AGAIN = 900             # how long a job that looks each time waits after a try that failed
 SETTLES = 60            # seconds between two askings what became of an effect its network took
 SETTLED = 86400         # how long it is asked after: one its network has not told of by then is unknown, and the owner looks
+TAKEN_OVER = "the guard refused it, and a person took it over and merged it"   # `outcome` reads it: the job's own work stays refused
 BY_ITSELF = "carried out alone, with no yes asked: the owner can take it back"
 TAKEN = "the network took it, and has not said yet what became of it; it is asked again by itself, and never sent twice"
 BATCH = 10              # how many inputs an engine is handed at once
@@ -491,6 +492,27 @@ def held_back(st, app, item, above=()):
     return "waits", first, "its pull request is not merged yet" if pulls else "no pull request was made for it yet"
 
 
+def taken_over(home, st, application, host):
+    """See, in the main branch or at the code host, what became of the pull requests the guard refused and for which a
+    plan waits: a person may have taken the branch over and merged it, with a pull request or without. One that is in the main branch is done, which frees the plan after it;
+    of any other, and without an answer, nothing changes. Only those a waiting plan names are asked after, and nothing under a stop."""
+    app = application.config["name"]
+    refused = [one for one in st.items(REFUSED, app=app) if one["kind"] == "pull-request" and isinstance(one["content"].get("branch"), str) and guard.BRANCH.fullmatch(one["content"]["branch"])]
+    if not refused:
+        return
+    held = [held_back(st, app, one) for one in st.items(WAITING, HELD, DONE, app=app) if one["kind"] == "item" and "after" in one["content"]]
+    named = {first["id"] for word, first, _ in held if word == "waits" and first}
+    for item in [one for one in refused if one["content"].get("for") in named]:
+        if stopped(home, app) is not None:
+            return
+        there = {"stands": "merged", "ref": ""} if merged(application, item["content"].get("commit")) else None   # with git, and no pull request: read from the main branch
+        if there is None and not codehost.not_ready(home, application, host):
+            there = codehost.find(home, application, item)   # by its branch, and only what goes into the main one
+        if isinstance(there, dict) and there["stands"] == "merged":
+            st.set_item(item["id"], DONE, TAKEN_OVER, there["ref"] or None)
+            record(home, app=app, job=item["job"], stage="act", item=item["id"], kind=item["kind"], result=DONE, reason=TAKEN_OVER, ref=there["ref"])
+
+
 def merged(application, commit):
     """Is a proposal's change in the main branch now? Asked of its commit, kept when it was proposed, so the answer
     stands when the branch is gone. Merged as it is, or squashed or moved: merging it again would change nothing."""
@@ -539,6 +561,7 @@ def source_read(application, home, job_name, st, name, asked=False):
     except Exception as error:
         why = connectors.why(source, error)
         times, since = st.source_failed(app, name, why, time.time(), LATER)
+        st.not_read(app, name, source["location"], why)
         if st.news(f"source/{app}/{name}", why, unsaid=""):
             record(home, app=app, job=job_name, stage="sense", result=UNKNOWN, reason=f"source {name}: {why}")
         if times >= FAILED:
@@ -730,6 +753,7 @@ def worked(home, st, application, job_name, engines, host, again):
         inputs = [{**one, "id": f"{one['id']}@asked-{int(time.time())}"} if "tests" in one else one for one in inputs]
     unseen = set(st.unseen(app, job_name, [one["id"] for one in inputs]))
     new = [one for one in inputs if one["id"] in unseen]
+    freed = []
     for one in [one for one in new if isinstance(one.get("item"), str)]:   # an item that comes after another is left alone until that one's change is merged
         word, first, why = held_back(st, app, st.item(one["item"]))
         if word == "skipped":   # said once, and never tried
@@ -737,6 +761,17 @@ def worked(home, st, application, job_name, engines, host, again):
             st.saw(app, job_name, [one["id"]])
         if word:
             new.remove(one)
+        elif first is not None:
+            freed.append(one)
+    if freed:   # its place to begin is the main branch with that change in it, which may be newer than what this cycle fetched
+        with state.away(home.data):
+            _, fresh = main_ref(application.path, True)
+        if not fresh:   # it is not built on an older one: it waits for the next cycle, and that is said
+            new = [one for one in new if one not in freed]
+            unread.append("the main branch could not be fetched, so what comes after a merged change waits")
+            if not new:
+                raise connectors.NotReady(unread[-1])
+            record(home, app=app, job=job_name, stage="sense", result="skipped", reason=unread[-1])
     if not new:
         return "; ".join(["nothing new", *unread])
     if any("tests" in one for one in new):
@@ -1488,7 +1523,8 @@ LAST, JUDGED, WRONG = 10, 5, 0.8   # of the last ten things of a job that people
 def outcome(item, verdicts):
     """What became of one thing a job made: right, wrong, refused, open or unjudged; None for a report no one judged.
     A person's verdict counts first. Without one, only what a person already decided counts: a pull request that was
-    merged and an effect a person approved were right; what a person rejected or took back was wrong."""
+    merged and an effect a person approved were right; what a person rejected or took back was wrong. What the guard
+    refused stays refused when a person took it over and merged it."""
     status, kind = item["status"], item["kind"]
     if item["id"] in verdicts:
         return verdicts[item["id"]][0]
@@ -1496,7 +1532,7 @@ def outcome(item, verdicts):
         return "unjudged"
     if status in (REJECTED, UNDONE):
         return "wrong"
-    if status == REFUSED:
+    if status == REFUSED or status == DONE and item.get("reason") == TAKEN_OVER:
         return "refused"
     if status == DONE and kind not in nyx.INSIDE and kind != "issue":   # merged by the authority, or carried out after a person's yes
         return "right"
@@ -1620,6 +1656,7 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
     for item in st.items(HELD, app=name) + [one for one in st.items(WAITING, app=name) if one["kind"] == "pull-request"] \
             + [one for one in st.items(UNKNOWN, app=name) if one["kind"] in nyx.PROPOSALS]:   # the code host is asked again whether it is there
         carry(home, st, application, st.item(item["id"]))   # whatever was in the way may be gone, and a proposal may have been merged; read anew, since a person may have answered meanwhile
+    taken_over(home, st, application, host)
     read = {source for job in config["jobs"].values() if job["enabled"] for source in job["reads"]} & set(config.get("sources", {}))
     for source in st.failing_of(name):   # one nobody reads now is never read again, so its item would stand for good
         if source not in read:
