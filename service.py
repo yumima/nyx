@@ -2383,12 +2383,13 @@ def account_files(files, network, address, kept=()):
     """What an account at a network adds to an application's .nyx, by fixed text: (its name there, {path: bytes} of the
     files that are new or changed, "") or (None, None, why not). The rest of app.toml is kept byte for byte. `address` is
     https://<server>/@<account>, checked by whoever calls; `kept` names the keys this computer holds for the application."""
+    import connect   # here, not at the top: it reads the modules this one does
     old, wrong = nyx.load(files)
     if old is None:
         return None, None, wrong[0]
     for section in ("sources", "outputs"):   # twice in the settings, one account would be answered for twice and have twice its limit
         for there, table in old.get(section, {}).items():
-            if table["connector"] == network and table["location"].removesuffix("/figures").rstrip("/").casefold() == address.rstrip("/").casefold():
+            if table["connector"] == network and connect.same_account(state.account_of(table), address):
                 return None, None, f"{address} is there already, as {section}.{there}"
     name, (title, what, most, shown, post) = account_name(old, files, network, kept), ACCOUNTS[network]
     words = {"name": name, "network": network, "address": address, "title": title, "most": most, "shown": shown, "post": post, "word": shown.split()[0]}
