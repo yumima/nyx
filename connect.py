@@ -310,8 +310,11 @@ def application(home, name, say=print, secret=None):
                 say(f"  output {one}: by hand, at {settings_['location']}: you post it yourself, and it needs no key")
                 continue
             try:
-                who = connectors.check(where, settings_)
-                if who:
+                looked_up = kind == "output" and settings_["connector"] == "mcp"
+                who = connectors.tool(where, settings_) if looked_up else connectors.check(where, settings_)
+                if looked_up:
+                    said = f"its server has the tool {settings_['tool']}, and nothing was called"
+                elif who:
                     said = f"signs in as {who}"
                 elif kind == "source":
                     said = f"read: {len(connectors.read(where, settings_))} item(s)"

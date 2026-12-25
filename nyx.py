@@ -98,7 +98,7 @@ SECRETS = {
 # here; a connector an application brings (./connectors/...) counts as both.
 SOURCE_CONNECTORS = {"folder": "U", "web": "U", "feed": "U", "github-issues": "U", "github-runs": "U", "mastodon": "U", "bluesky": "U", "facebook": "U", "mail": "U", "mcp": "U"}   # folder: files in a folder on this computer; the others: network/<name>.py
 BY_HAND = "by-hand"   # the output a person carries out; Nyx hands the finished text over and sends nothing
-OUTPUT_CONNECTORS = ("file", "mastodon", "bluesky", "mail", BY_HAND)   # Nyx's own connectors for effects. file: one line per effect, in a file on this computer; by-hand: no program; the others: network/<name>.py
+OUTPUT_CONNECTORS = ("file", "mastodon", "bluesky", "mail", "mcp", BY_HAND)   # Nyx's own connectors for effects. file: one line per effect, in a file on this computer; by-hand: no program; the others: network/<name>.py
 REACHES = {"https": 443, "imaps": 993, "smtps": 465}   # how a connector's location may begin, and the port it reaches when the location names none
 LOCAL = ("folder", "file")                   # connectors that touch this computer's own files
 OWN = "./connectors/"
@@ -131,8 +131,8 @@ OPTIONAL = {
     "code_host": {"connector": str, "secret": str, "summary": bool, "app": int},   # where a proposed pull request is opened; absent, it stays a local branch. summary: one issue there that Nyx keeps current with what it is doing
 }
 TABLES = {   # sections that hold one table per name
-    "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str, "tool": str, "arguments": dict}),   # tool and arguments: what an mcp source calls
-    "outputs": ({"connector": str, "location": str, "max_a_day": int}, {"secret": str, "approvals": int, "disclosure": str, "alone": bool}),
+    "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str, "tool": str, "arguments": dict}),   # tool and arguments: what an mcp source or output calls
+    "outputs": ({"connector": str, "location": str, "max_a_day": int}, {"secret": str, "approvals": int, "disclosure": str, "alone": bool, "tool": str, "arguments": dict}),
     "notes": ({"when": list}, {}),   # what is known about the application, in .nyx/notes/<name>.md: told to a job only when what it reads holds one of these words
     "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list, "verify": bool, "refused": list, "proof": bool, "unproven": list, "strong": bool, "label": str}),   # label: one plain word of the application's own that its jobs stand under where the owner is shown them; Nyx has no list of them
 }
@@ -238,13 +238,13 @@ def shape(config):
             # A local connector works only inside the folder Nyx keeps for this application, so no plug-in can point it elsewhere.
             if table["connector"] in LOCAL and (not re.fullmatch(r"[\w.-]+(/[\w.-]+)*", table["location"]) or ".." in table["location"].split("/")):
                 found.append(f"{section}.{name}.location must be a plain path inside the application's folder on the Nyx computer, such as inbox or out/posts.jsonl")
-    for name, table in sources.items():   # a server that speaks MCP is read by calling one tool of it, named here and nowhere else
+    for section, name, table in [(section, name, table) for section, tables in (("sources", sources), ("outputs", outputs)) for name, table in tables.items()]:   # a server that speaks MCP is asked by calling one tool of it, named here and nowhere else
         if (table["connector"] == "mcp") != ("tool" in table) or "arguments" in table and "tool" not in table:
-            found.append(f"sources.{name}: tool, and arguments with it, go with connector mcp, which needs a tool to call")
+            found.append(f"{section}.{name}: tool, and arguments with it, go with connector mcp, which needs a tool to call")
         try:
             json.dumps(table.get("arguments", {}))
         except (TypeError, ValueError):
-            found.append(f"sources.{name}.arguments must be plain values: text, numbers, true or false, lists and tables of them")
+            found.append(f"{section}.{name}.arguments must be plain values: text, numbers, true or false, lists and tables of them")
     for name in sources:
         if name in OWN_READINGS:
             found.append(f"sources.{name}: this name is Nyx's own; a job reads it without a source")
@@ -269,6 +269,8 @@ def shape(config):
                 found.append(f"outputs.{name}.secret: connector 'by-hand' needs no key: a person posts it with their own sign-in")
             if table.get("alone"):
                 found.append(f"outputs.{name}.alone: connector 'by-hand' is carried out by a person, never alone")
+        if table["connector"] == "mcp" and "disclosure" in table:
+            found.append(f"outputs.{name}.disclosure: connector 'mcp' gives a tool its arguments and puts no line under them")
         if not 1 <= table["max_a_day"] <= EFFECTS_A_DAY:
             found.append(f"outputs.{name}.max_a_day must be from 1 to {EFFECTS_A_DAY}")
         if table.get("approvals", 1) not in (1, 2):

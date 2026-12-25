@@ -6,8 +6,9 @@ Nyx's own, which need nothing but this computer:
   folder   a source: each file in a folder is one item
   file     an output: each effect is one line added to a file
 
-Nyx's own that reach a network, each one program in network/: web, feed, github-issues, github-runs, facebook and mcp, which are sources, and
-mastodon, bluesky and mail, an account that is read and written from.
+Nyx's own that reach a network, each one program in network/: web, feed, github-issues, github-runs and facebook, which are sources, and
+mastodon, bluesky and mail, an account that is read and written from. mcp is both: one tool is read, or one is called to
+carry out an effect.
 
 by-hand is an output with no program: a person carries it out, and every request to it is refused here.
 
@@ -290,6 +291,17 @@ def check(where, table):
     if knows:
         raise NotReady("the sign-in failed: its key was not taken, or the network was not reached")
     return None   # an application's own connector, or a source that signs in nowhere: it can't say
+
+
+def tool(where, output):
+    """Looks up, on a server that speaks MCP, the one tool an output calls, and calls none. Raises NotReady when the
+    server can't be asked, or has no such tool."""
+    try:
+        there = call(where, output, {"do": "check"}).get("there")
+    except NotReady as error:
+        raise NotReady(why(output, error)) from None
+    if there is not True:
+        raise NotReady(f"the server has no tool named {output['tool']}")
 
 
 def undo(where, output, how):

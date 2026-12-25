@@ -149,7 +149,7 @@ Nyx's own connectors:
 | `mastodon` | what mentions an account, or a hashtag's public posts | a post or a reply from the account; undoing deletes it |
 | `bluesky` | what mentions or answers an account | a post or a reply from the account; undoing deletes it |
 | `facebook` | the comments on one Page's posts of the last two weeks, but for the Page's own | |
-| `mcp` | what one tool of a server that speaks the Model Context Protocol answers: each part of the answer is an item, new when it changes | |
+| `mcp` | what one tool of a server that speaks the Model Context Protocol answers: each part of the answer is an item, new when it changes | one call of one tool, `tool`, with the effect's content as its arguments beside those `arguments` fixes, which a proposal can't give; a call that failed is unknown and never made again; it is not asked after and not taken back |
 | `mail` | a mailbox's letters of the last two weeks, changing and marking nothing | one letter to one address, from the account; a letter is not asked after and not taken back |
 | `by-hand` | nothing | nothing by Nyx: after the yes a person posts the finished text at the address, and says whether they did |
 
