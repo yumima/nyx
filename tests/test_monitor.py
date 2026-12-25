@@ -139,7 +139,8 @@ class Monitor(Fixture):
         with patch(monitor.time, "sleep"): code, said = command("run", "--once")
         self.assertEqual(code, 0); self.assertIn(f"{'example':<16} {nyx.MONITOR:<14} {self.a}: down: answered 503\n", said); self.assertIn(f"{self.b}: up\n", said)
         for words in (("status",), ("status", "example")): self.assertIn(f"DOWN: {self.a}", command(*words)[1])
-        self.assertIn("needs you:", command("status")[1]); self.assertEqual(service.status(self.home)["down"], {"example": [self.a]})
+        self.assertNotIn("needs you:", command("status")[1]); self.assertIn("1 goes on by itself", command("status")[1])   # it takes no answer, so it is not counted as the owner's
+        self.assertIn(f"{self.a} does not answer. This closes by itself when the address answers again.", command("inbox")[1]); self.assertEqual(service.status(self.home)["down"], {"example": [self.a]})
     def test_an_address_taken_out_closes_its_item_and_a_stop_asks_nothing(self):
         self.fails("/a"); self.round(); (item,) = service.inbox(self.home)
         self.monitored(self.b); self.assertEqual(self.round(300), [("example", self.b, "up", "")])
