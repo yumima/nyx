@@ -20,6 +20,7 @@ import threading
 import time
 import zlib
 
+import engines
 import ledger
 import nyx
 import state
@@ -80,7 +81,7 @@ def beat(home, send=None, cycle=None):
     if "heartbeat" not in host:
         return ""
     def post(url, body):
-        import engines, urllib.request
+        import urllib.request
         with engines.DIRECT.open(urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}), timeout=15):
             pass
     try:
@@ -199,12 +200,16 @@ def add(home, checkout):
     found = nyx.problems(checkout)
     if found:
         return None, found
-    apps = home.config / "apps"
+    apps, config = home.config / "apps", nyx.load(nyx.read_folder(checkout))[0]
     listed = apps.read_text(encoding="utf-8").splitlines() if apps.is_file() else []
     if str(checkout) not in listed:
+        for other in nyx.app_paths(apps):   # two of one name would each be judged by the other's settings, so neither would work any more
+            held = nyx.load(nyx.on_main(other) or {})[0]
+            if held and held["name"] == config["name"]:
+                return None, [f"an application named {config['name']} is listed already, at {other}; each needs its own name, so nothing was changed"]
         home.config.mkdir(parents=True, exist_ok=True)
         apps.write_text("".join(line + "\n" for line in [*listed, str(checkout)]), encoding="utf-8")
-    return nyx.load(nyx.read_folder(checkout))[0], []
+    return config, []
 
 
 REPOSITORY = re.compile(r"(?:https://([A-Za-z0-9][A-Za-z0-9.-]*)/)?([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9_][A-Za-z0-9_.-]*?)(?:\.git)?/?")
@@ -229,10 +234,18 @@ def clone(home, text):
     where = home.data / "checkouts" / folder
     def git(*args):
         try:
-            done = subprocess.run(["git", *args], capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
-        except (OSError, subprocess.TimeoutExpired) as error:
+            done = engines.started(["git", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", stdin=subprocess.DEVNULL, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})   # so it ends with Nyx, and not on its own hours later
+        except (OSError, engines.Failed) as error:
+            return "", str(error) if isinstance(error, engines.Failed) else type(error).__name__
+        try:
+            with done:
+                try:
+                    out, err = done.communicate(timeout=600)
+                finally:
+                    engines.ended(done)
+        except subprocess.TimeoutExpired as error:
             return "", type(error).__name__
-        return done.stdout.strip(), "" if done.returncode == 0 else next((line for line in done.stderr.splitlines() if line.startswith("fatal:")), "git failed")[:200]
+        return out.strip(), "" if done.returncode == 0 else next((line for line in err.splitlines() if line.startswith("fatal:")), "git failed")[:200]
     if os.path.lexists(where):
         if git("-C", str(where), "config", "--get", "remote.origin.url") != (address, ""):
             return None, [f"{where} is there and is not a clone of {address}; nothing was changed"]
