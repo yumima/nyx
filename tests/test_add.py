@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """An application is added straight from its repository. A bare repository on this computer stands in for the code host."""
-import contextlib, io, os, pathlib, subprocess, sys, unittest, unittest.mock
+import contextlib, io, os, pathlib, subprocess, sys, threading, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import nyx, ops, run
+import engines, nyx, ops, run
 import test_path
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})
@@ -19,6 +19,33 @@ class Hosted(Fixture):
         self.where = self.new.data / "checkouts" / "owner-example"
     def push(self, message):
         self.commit(message); self.git("push", "--quiet", str(self.bare), "HEAD:main")
+
+
+class Named(Hosted):
+    def test_a_second_checkout_of_a_listed_application_is_refused_and_the_first_goes_on_working(self):
+        self.assertEqual(ops.add_repository(self.new, "owner/example")[0]["name"], "example"); listed = (self.new.config / "apps").read_text()
+        config, wrong = ops.add(self.new, self.app); self.assertIsNone(config); self.assertIn(f"listed already, at {self.where}", wrong[0])
+        self.assertEqual((self.new.config / "apps").read_text(), listed); self.assertEqual(run.applications(self.new)["example"].problems, [])
+        self.assertEqual(ops.add(self.new, self.where)[0]["name"], "example")   # itself, once more: nothing new
+    def test_its_own_checkout_listed_in_another_spelling_is_known_and_never_removed(self):
+        ops.add_repository(self.new, "owner/example"); other = self.root / "elsewhere"; other.symlink_to(self.new.data); line = f"{other}/checkouts/owner-example\n"; (self.new.config / "apps").write_text(line)
+        self.assertEqual(ops.add_repository(self.new, "owner/example")[0]["name"], "example"); self.assertEqual((self.new.config / "apps").read_text(), line)
+        (self.where / ".nyx/app.toml").write_text("not settings"); self.git("rm", "-rq", ".nyx"); self.push("no settings any more")
+        self.assertIsNone(ops.add_repository(self.new, "owner/example")[0]); self.assertTrue(self.where.is_dir())
+    def test_in_a_terminal_git_stays_of_that_terminal(self):
+        with unittest.mock.patch.object(engines, "started", side_effect=AssertionError): self.assertEqual(ops.clone(self.new, "owner/example"), (self.where, []))
+    def test_a_folder_listed_that_can_no_longer_be_read_holds_up_no_other(self):
+        self.new.config.mkdir(parents=True); (self.new.config / "apps").write_text(f"{self.root}/gone\n"); self.assertEqual(ops.add(self.new, self.app)[0]["name"], "example")
+    def test_a_clone_ends_with_nyx_and_leaves_nothing(self):
+        slow = self.root / "slow"; slow.mkdir(); (slow / "git").write_text('#!/bin/sh\nfor last; do :; done\nmkdir -p "$last"\nexec sleep 60\n'); (slow / "git").chmod(0o755)
+        self.addCleanup(engines.OVER.clear); said = []
+        with unittest.mock.patch.dict(os.environ, {"PATH": f"{slow}:{os.environ['PATH']}"}):
+            work = threading.Thread(target=lambda: said.append(ops.clone(self.new, "owner/example"))); work.start()
+            for _ in range(200):
+                if self.where.is_dir(): break
+                time.sleep(0.02)
+            self.assertTrue(self.where.is_dir()); engines.over().cancel(); work.join(10)
+        self.assertFalse(work.is_alive()); self.assertIsNone(said[0][0]); self.assertFalse(self.where.exists())
 
 
 class Clone(Hosted):
@@ -92,7 +119,8 @@ class Add(Hosted):
         self.assertEqual(command("add", "owner/example"), (0, f"  cloned from https://github.com/owner/example into {self.where}\nadded example\n"))
         self.assertEqual((self.new.config / "apps").read_text(), f"{self.where.resolve()}\n")
         code, said = command("add", "--upload-pack=x/y"); self.assertEqual(code, 1); self.assertIn("is not a repository", said); self.assertIn("nothing was added", said)
-        self.assertEqual(command("add", str(self.app))[0], 0)   # a folder, as before
+        code, said = command("add", str(self.app)); self.assertEqual(code, 1); self.assertIn(f"example is listed already, at {self.where}", said); self.assertNotIn("Next:", said)
+        (self.new.config / "apps").write_text(""); self.assertEqual(command("add", str(self.app)), (0, "added example\n"))   # a folder
         root = pathlib.Path(nyx.__file__).resolve().parent
         for text in (nyx.__doc__, (root / "README.md").read_text(encoding="utf-8")):
             lines = [line for line in text.splitlines() if line.strip().startswith("nyx add ")]

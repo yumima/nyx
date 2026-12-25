@@ -8,13 +8,14 @@ words of an effect that waits, which then waits for a yes to the new ones. It ca
 the terminal's. No script runs in it, and everything a job or a stranger wrote is shown as text.
 
 On a computer with no application it shows three steps, one open at a time, each done by what is really there: the
-owner's name and an installed coding agent are set here, with buttons, and a project is added in a terminal. No key
-is ever typed into it.
+owner's name, an installed coding agent and a project are set here, with buttons. The form that adds a project is also
+at the list of applications, behind a link. No key is ever typed into it: a key is given in a terminal.
 """
 import contextlib
 import html
 import http.server
 import json
+import pathlib
 import re
 import secrets
 import threading
@@ -23,6 +24,7 @@ import typing
 import urllib.parse
 
 import engines
+import keys
 import ops
 import run
 import service
@@ -104,6 +106,7 @@ pre.sent { font: inherit; padding: .9rem 1.1rem; border: 2px solid var(--tint); 
 .ask button { align-self: flex-start; background: var(--tint); border-color: var(--tint); color: #fff; font-weight: 600; } .made { padding: .8rem 1rem; margin: .6rem 0; border: 1px solid var(--line); border-radius: .7rem; background: var(--card); } .made p { margin: .3rem 0; }
 .begin { padding: 1.25rem; border-bottom: 1px solid var(--line); } .begin > * { max-width: 46rem; } .begin li { margin: .4rem 0; } .begin li > form { margin: .6rem 0 1rem; } .begin .choices { display: flex; flex-wrap: wrap; gap: .5rem; } .begin li.later { display: list-item; color: var(--soft); } .begin .said { margin: .5rem 0; overflow-wrap: anywhere; } .begin .said p { margin: .2rem 0; } .said.failed { border-left: 4px solid #b3261e; }
 .begin input[type=text] { font: inherit; width: 100%; max-width: 30rem; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: .7rem; background: var(--card); color: inherit; } button.go { background: var(--tint); border-color: var(--tint); color: #fff; }
+.picks { display: flex; flex-wrap: wrap; gap: .4rem; max-height: 14rem; overflow-y: auto; } .ask .picks button { background: var(--card); color: inherit; border-color: var(--line); font-weight: normal; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
 header a.count { text-decoration: none; } .need p { margin: .1rem 0; font-size: .85rem; } .need code, .begin code { overflow-wrap: anywhere; } .scroll { overflow-x: auto; }
 .closing { max-width: 34rem; margin: 12vh auto 0; padding: 1.5rem; } .closing .choices { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.25rem; }
 @media (max-width: 720px) { header { flex-wrap: wrap; gap: .5rem; } header form { margin-left: 0; } .bench, main { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; } nav { border-right: 0; border-bottom: 1px solid var(--line); }
@@ -550,13 +553,15 @@ class Beside:
             self.go(work)
 
 
-def note(doing, step, done):
+def note(doing, step, done=None):
     """What is to be said at one step of the work under way, or of how it ended; "" when nothing is, or when it no longer
-    holds: a failure at a step that has since been done, or a success at one that has been undone, in a terminal perhaps."""
-    if doing.step != step or not (doing.working or doing.lines and doing.ok == done):
+    holds: a failure at a step that has since been done, or a success at one that has been undone, in a terminal perhaps.
+    Without `done` the step is one that can be done again and again, and how it ended is said either way."""
+    if doing.step != step or not (doing.working or doing.lines and done in (None, doing.ok)):
         return ""
     if doing.working:
-        return f'<p class="said"><span class="dot busy"></span>Working: {e(doing.what)}. <a href="/">The first page</a> keeps itself current.</p>'
+        current = '<a href="/?view=add">Its page</a>' if step == "project" else '<a href="/">The first page</a>'
+        return f'<p class="said"><span class="dot busy"></span>Working: {e(doing.what)}. {current} keeps itself current.</p>'
     return f'<div class="said{"" if doing.ok else " failed"}">{"".join(f"<p>{e(line)}</p>" for line in doing.lines)}</div>'
 
 
@@ -592,9 +597,18 @@ def engine_step(home, token, doing):
 
 
 def project_step(home, token, doing):
-    """Adding a project, with its plain commands."""
-    return ('<p class="meta">In a terminal on this computer:</p><p>Add a project: <code>nyx add &lt;folder | owner/name&gt;</code></p>'
-            '<p>Where the project has no <code>.nyx</code>, before it can be added: <code>nyx survey &lt;folder&gt;</code>, then <code>nyx draft &lt;folder&gt;</code>, then merge the branch it made. Without a model on this computer, copy its template instead: <code>nyx add</code> prints the command</p>')
+    """The form that adds a project: one field, or one press on a repository found on this computer. Its first button is the one that Enter presses."""
+    top = pathlib.Path.home().resolve()
+    near = ops.checkouts_near(listed=service.nyx.app_paths(home.config / "apps"))
+    picks = "".join(f'<button class="pick" name="chosen" value="{e(str(path))}" formnovalidate>{e(f"~/{path.relative_to(top)}" if top in path.parents else str(path))}</button>' for path in near)
+    return (f'<form class="ask" method="post" action="/add"><input type="hidden" name="token" value="{e(token)}"><label>A folder on this computer, owner/name, or an https address'
+            '<input type="text" name="project" maxlength="300" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="~/code/my-app"></label><button>Add this project</button>'
+            + (f'<p>Or one of the repositories found on this computer:</p><div class="picks">{picks}</div>' if picks else "") + "</form>")
+
+
+def adding(home, token, doing):
+    """The same form at the list of applications. While work is under way there is no form."""
+    return f'<section class="begin"><h2>Add a project</h2>{note(doing, "project")}{"" if doing.working else project_step(home, token, doing)}</section>'
 
 
 def begin(home, token, doing):
@@ -634,6 +648,7 @@ def unmet(line):
 SPOTS = {"needs you": "skip", "working": "busy", "halted": "wrong", "not usable": "wrong", "idle": "fine"}   # how an application stands, as a dot
 
 
+ADD = '<a class="chip" href="/?view=add">Add a project</a>'
 ALL_OFF = "no job is switched on: enabled = true for one in its .nyx/app.toml, merged into its main branch"
 
 
@@ -698,6 +713,7 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out=
 def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, doing):
     now, inbox = service.status(home), service.inbox(home)
     app = only or None   # the one application the views are about, or all of them
+    add = view == "add" and not app   # the list of applications with the form that adds one: this computer is looked through only when that is asked for
     view = view if view in ("work", "pipeline", "system", "agents", "changes") else ""
     front = view == "" and not chosen and not any(box) and not said   # nothing asked for but, at most, an application: the list of them, or that one's page. What a button answered is said in the pipeline, where the buttons are
     view = view or ("" if front else "pipeline")
@@ -717,7 +733,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
               + (f'<span class="count">{len(stuck)} held</span>' if stuck else ""))
     alone = not now["applications"] and not (app or said or ask) and (front or view == "work")   # the first steps are the page
     top = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nyx</title>'
-           + ('<meta http-equiv="refresh" content="10">' if view in ("system", "agents") and now["applications"] else '<meta http-equiv="refresh" content="5">' if moving or doing.working and alone else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them, but for the first steps where there is no application, whose own page is kept current while work is under way, when they hold no form
+           + ('<meta http-equiv="refresh" content="10">' if view in ("system", "agents") and now["applications"] else '<meta http-equiv="refresh" content="5">' if moving or doing.working and (alone or add and front) else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them, but for the first steps where there is no application, whose own page is kept current while work is under way, when they hold no form
            f'{FIGURES}<header><b>Nyx</b>{tabs}{standing}{ledger}{counts}{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>{"" if now["applications"] else begin(home, token, doing)}')
     if alone:   # only what still waits for an application no longer listed is under them
         found = service.projects(home)
@@ -725,7 +741,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
     if front:
         found = service.projects(home)
         if not app:
-            return top + f'<div class="wide">{listing(found)}</div></html>'
+            return top + (adding(home, token, doing) if add else "") + f'<div class="wide">{"" if add else ADD}{listing(found)}</div></html>'
         about = next((one for one in found if one["name"] == app), None)
         if about is None:   # known by what the record holds of it, and nothing of it waits
             stop = service.guard.stop_reason(None, home.stop_file) or service.run.stopped_alone(home, app) or ""
@@ -866,10 +882,17 @@ def handler(home, token, port, beside, window=None):
             if window and self.path == "/keep":
                 window.answer = "keep"
                 return self.send(303, "", location="/?view=work")
-            if window and self.path == "/close":   # answered first: the window is gone right after
+            if window and self.path == "/close":   # closed first, so that whoever hears the answer finds it done; the program stays until the answer is out
                 window.answer = "end"
-                self.send(200, '<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><link rel="stylesheet" href="/style.css"><section class="closing"><b>Nyx</b><p>Nyx is closing. If this window stays, close it.</p></section></html>')
-                return window.shut() if window.shut else None
+                window.heard.clear()
+                try:
+                    if window.shut:
+                        window.shut()
+                    with contextlib.suppress(OSError):   # the window may be gone before it hears
+                        self.send(200, '<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><link rel="stylesheet" href="/style.css"><section class="closing"><b>Nyx</b><p>Nyx is closing. If this window stays, close it.</p></section></html>')
+                finally:
+                    window.heard.set()
+                return None
             who, id, self.only = service.owner(home), form.get("id", ""), form.get("only", "")[:200]
             try:
                 with beside.answering():
@@ -962,6 +985,22 @@ def handler(home, token, port, beside, window=None):
                 else:
                     beside.start("engine", f"{name} is asked for one small try, which can take a few minutes", trial)
                 return self.back("/")
+            elif self.path == "/add":   # the same as `nyx add <folder | owner/name>`; the keys it names are asked for in a terminal
+                words = (form.get("chosen") or form.get("project", "")).strip()
+                def add():
+                    config, folder, problems = ops.add_named(home, words)
+                    if config is None:
+                        return False, ["Nothing was added.", *problems, *(service.nyx.way_on(home, folder) if folder else [])]
+                    name = config["name"]
+                    missing = [key for key in config.get("secrets", {}) if key not in keys.held(home, name)]
+                    return True, [f"{name} is added.", *([f"It names {len(missing)} key(s) this computer doesn't hold. In a terminal: nyx connect app {name}"] if missing else [])]
+                if home.host() is None:
+                    beside.tell("project", False, "This computer's settings come first; nothing was added.")
+                elif not words or len(words) > 300 or not words.isprintable():
+                    beside.tell("project", False, "No project was named; nothing was added.")
+                else:
+                    beside.start("project", f"{words} is looked at; a repository is fetched first, which can take some minutes", add)
+                return self.back("/?view=add")
             elif self.path == "/demote":
                 result = service.demote(home, form.get("app", ""), form.get("job", ""), "shadow", "from the admin page", who)
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"app": form.get("app", ""), "box": "job/" + form.get("job", ""), "said": f"{result['result']}: {result['reason']}"}))   # back at the job's box

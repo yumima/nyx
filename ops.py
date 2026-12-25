@@ -16,9 +16,11 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import zlib
 
+import engines
 import ledger
 import nyx
 import state
@@ -79,7 +81,7 @@ def beat(home, send=None, cycle=None):
     if "heartbeat" not in host:
         return ""
     def post(url, body):
-        import engines, urllib.request
+        import urllib.request
         with engines.DIRECT.open(urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}), timeout=15):
             pass
     try:
@@ -112,10 +114,9 @@ def pulse(home, send=None, started=0):
     return beat(home, send, None if cycle is None else since)
 
 
-def beating(home, say, every=60, beat=None):
+def beating(home, say, every=60, beat=None, sleep=time.sleep):
     """Tell the watcher each minute for as long as this program runs, beside the loop and not within it: a job that
     takes half an hour is not a silent Nyx. What stands in the way is said when it changes, not each minute."""
-    import threading
     beat = beat or functools.partial(pulse, started=int(time.time()))
     def keep():
         was = ""
@@ -124,7 +125,7 @@ def beating(home, say, every=60, beat=None):
             if missed != was:
                 say(f"heartbeat: {missed or 'the watcher is told again'}")
             was = missed
-            time.sleep(every)
+            sleep(every)   # bound when this file is read: replacing time.sleep to end the loop does not reach this thread
     made = threading.Thread(target=keep, daemon=True)
     made.start()
     return made
@@ -199,12 +200,16 @@ def add(home, checkout):
     found = nyx.problems(checkout)
     if found:
         return None, found
-    apps = home.config / "apps"
+    apps, config = home.config / "apps", nyx.load(nyx.read_folder(checkout))[0]
     listed = apps.read_text(encoding="utf-8").splitlines() if apps.is_file() else []
-    if str(checkout) not in listed:
+    if checkout not in [one.resolve() for one in nyx.app_paths(apps)]:   # however its line spells it
+        for other in nyx.app_paths(apps):   # two of one name would each be judged by the other's settings, so neither would work any more
+            held = nyx.load(nyx.on_main(other) or {})[0]
+            if held and held["name"] == config["name"]:
+                return None, [f"an application named {config['name']} is listed already, at {other}; each needs its own name, so nothing was changed"]
         home.config.mkdir(parents=True, exist_ok=True)
         apps.write_text("".join(line + "\n" for line in [*listed, str(checkout)]), encoding="utf-8")
-    return nyx.load(nyx.read_folder(checkout))[0], []
+    return config, []
 
 
 REPOSITORY = re.compile(r"(?:https://([A-Za-z0-9][A-Za-z0-9.-]*)/)?([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9_][A-Za-z0-9_.-]*?)(?:\.git)?/?")
@@ -228,11 +233,22 @@ def clone(home, text):
         return None, [wrong]
     where = home.data / "checkouts" / folder
     def git(*args):
+        # Beside the page it is started so that it ends with Nyx. In a terminal it stays of that terminal, which may ask for an ssh key's words and ends it.
+        start = subprocess.Popen if threading.current_thread() is threading.main_thread() else engines.started
         try:
-            done = subprocess.run(["git", *args], capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
-        except (OSError, subprocess.TimeoutExpired) as error:
+            done = start(["git", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", stdin=subprocess.DEVNULL, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+        except (OSError, engines.Failed) as error:
+            return "", str(error) if isinstance(error, engines.Failed) else type(error).__name__
+        try:
+            with done:
+                try:
+                    out, err = done.communicate(timeout=600)
+                except BaseException:   # its time is up, or the person ended it
+                    engines.ended(done) if start is engines.started else done.terminate()
+                    raise
+        except subprocess.TimeoutExpired as error:
             return "", type(error).__name__
-        return done.stdout.strip(), "" if done.returncode == 0 else next((line for line in done.stderr.splitlines() if line.startswith("fatal:")), "git failed")[:200]
+        return out.strip(), "" if done.returncode == 0 else next((line for line in err.splitlines() if line.startswith("fatal:")), "git failed")[:200]
     if os.path.lexists(where):
         if git("-C", str(where), "config", "--get", "remote.origin.url") != (address, ""):
             return None, [f"{where} is there and is not a clone of {address}; nothing was changed"]
@@ -248,17 +264,72 @@ def clone(home, text):
 
 def add_repository(home, text):
     """List one more application straight from its repository: cloned into Nyx's own folder, then added as a folder is.
-    Returns (its settings or None, problems). Nothing is listed, and the clone is removed, when its .nyx is not usable."""
+    Returns (its settings or None, problems). Nothing is listed, and a clone made for this is removed, when its .nyx is not usable."""
+    before = [one.name for one in (home.data / "checkouts").glob("*")]
     where, wrong = clone(home, text)
     if where is None:
         return None, wrong
     config, wrong = add(home, where)
-    if config is None:
-        apps = home.config / "apps"
-        listed = apps.read_text(encoding="utf-8").splitlines() if apps.is_file() else []
-        if str(where.resolve()) not in listed:
-            shutil.rmtree(where, ignore_errors=True)
+    if config is None and where.name not in before:   # one that was there may be an application that is listed
+        shutil.rmtree(where, ignore_errors=True)
     return config, wrong
+
+
+NEAR, NEAR_DEEP, NEAR_SECONDS = 50, 3, 2   # repositories offered at most, levels of folders looked through, and seconds that may take
+
+
+def checkouts_near(top=None, listed=(), most=NEAR, deep=NEAR_DEEP, seconds=NEAR_SECONDS):
+    """The repositories in the folders below the home folder, or `top`, but for those `listed`: the nearest level first, by
+    name within a folder. Only names are looked at: no git is started and no file is read. A disk that doesn't answer
+    holds up nobody: what was found when the time is over is returned."""
+    found, until = [], time.monotonic() + seconds
+    def over():
+        return len(found) >= most or time.monotonic() > until
+    def look():
+        level = [pathlib.Path(top or pathlib.Path.home()).resolve()]   # as the list of applications names them
+        for _ in range(deep):
+            below = []
+            for folder in level:
+                if over():
+                    return
+                try:
+                    with os.scandir(folder) as held:
+                        names = sorted(one.name for one in held if not one.name.startswith(".") and one.name.isprintable()
+                                       and not (MAC and one.name == "Library") and one.is_dir(follow_symlinks=False))
+                except OSError:   # not this account's to read
+                    continue
+                for name in names:
+                    if over():
+                        return
+                    path = folder / name
+                    if not os.path.lexists(path / ".git"):
+                        below.append(path)
+                    elif path not in listed:
+                        found.append(path)
+            level = below
+    looking = threading.Thread(target=look, daemon=True)
+    looking.start()
+    looking.join(seconds)
+    return found[:most]
+
+
+def add_named(home, words):
+    """List one more application by what its owner typed: a folder, from / or from ~, or else a repository.
+    Returns (its settings or None, the folder or None, problems)."""
+    if words.startswith(("/", "~")):
+        try:
+            folder = pathlib.Path(words).expanduser().resolve()
+            there = folder.is_dir()
+        except (OSError, RuntimeError, ValueError):   # RuntimeError: ~ of an account that is not here, or links in a ring
+            there = False
+        if not there:
+            return None, None, [f"{words[:200]} is not a folder on this computer"]
+        config, wrong = add(home, folder)
+        return config, folder, wrong
+    config, wrong = add_repository(home, words)
+    if config is None and wrong and wrong[0].startswith(nyx.NO_SETTINGS):   # its clone is gone again
+        wrong = [*wrong, f"Clone it into a folder of your own, then add that folder here: git clone {repository(words)[0]}"]
+    return config, None, wrong
 
 
 def backup(home, copy):
