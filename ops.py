@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import threading
 import time
 import zlib
 
@@ -115,7 +116,6 @@ def pulse(home, send=None, started=0):
 def beating(home, say, every=60, beat=None):
     """Tell the watcher each minute for as long as this program runs, beside the loop and not within it: a job that
     takes half an hour is not a silent Nyx. What stands in the way is said when it changes, not each minute."""
-    import threading
     beat = beat or functools.partial(pulse, started=int(time.time()))
     def keep():
         was = ""
@@ -259,6 +259,63 @@ def add_repository(home, text):
         if str(where.resolve()) not in listed:
             shutil.rmtree(where, ignore_errors=True)
     return config, wrong
+
+
+NEAR, NEAR_DEEP, NEAR_SECONDS = 50, 3, 2   # repositories offered at most, levels of folders looked through, and seconds that may take
+
+
+def checkouts_near(top=None, listed=(), most=NEAR, deep=NEAR_DEEP, seconds=NEAR_SECONDS):
+    """The repositories in the folders below the home folder, or `top`, but for those `listed`: the nearest level first, by
+    name within a folder. Only names are looked at: no git is started and no file is read. A disk that doesn't answer
+    holds up nobody: what was found when the time is over is returned."""
+    found, until = [], time.monotonic() + seconds
+    def over():
+        return len(found) >= most or time.monotonic() > until
+    def look():
+        level = [pathlib.Path(top or pathlib.Path.home()).resolve()]   # as the list of applications names them
+        for _ in range(deep):
+            below = []
+            for folder in level:
+                if over():
+                    return
+                try:
+                    with os.scandir(folder) as held:
+                        names = sorted(one.name for one in held if not one.name.startswith(".") and one.name.isprintable()
+                                       and not (MAC and one.name == "Library") and one.is_dir(follow_symlinks=False))
+                except OSError:   # not this account's to read
+                    continue
+                for name in names:
+                    if over():
+                        return
+                    path = folder / name
+                    if not os.path.lexists(path / ".git"):
+                        below.append(path)
+                    elif path not in listed:
+                        found.append(path)
+            level = below
+    looking = threading.Thread(target=look, daemon=True)
+    looking.start()
+    looking.join(seconds)
+    return found[:most]
+
+
+def add_named(home, words):
+    """List one more application by what its owner typed: a folder, from / or from ~, or else a repository.
+    Returns (its settings or None, the folder or None, problems)."""
+    if words.startswith(("/", "~")):
+        try:
+            folder = pathlib.Path(words).expanduser().resolve()
+            there = folder.is_dir()
+        except (OSError, RuntimeError, ValueError):   # RuntimeError: ~ of an account that is not here, or links in a ring
+            there = False
+        if not there:
+            return None, None, [f"{words[:200]} is not a folder on this computer"]
+        config, wrong = add(home, folder)
+        return config, folder, wrong
+    config, wrong = add_repository(home, words)
+    if config is None and wrong and wrong[0].startswith(nyx.NO_SETTINGS):   # its clone is gone again
+        wrong = [*wrong, f"Clone it into a folder of your own, then add that folder here: git clone {repository(words)[0]}"]
+    return config, None, wrong
 
 
 def backup(home, copy):

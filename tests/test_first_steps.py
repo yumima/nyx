@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The first steps at the page of a computer with no application: the owner's name and an installed coding agent, set with buttons."""
-import html, http.client, pathlib, re, sys, threading, time, tomllib, unittest, unittest.mock, urllib.parse
+"""The first steps at the page of a computer with no application: the owner's name, an installed coding agent and a project, set with buttons."""
+import html, http.client, os, pathlib, re, sys, tempfile, threading, time, tomllib, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connect, desktop, engines, keys, nyx, ui
-import test_path
+import connect, desktop, engines, keys, nyx, ops, ui
+import test_draft, test_path
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})   # its set-up, without its tests
 
@@ -18,6 +18,7 @@ def installed(there=True):
 class Steps(Fixture):
     def setUp(self):
         Fixture.setUp(self)
+        away = unittest.mock.patch.dict(os.environ, HOME=str(self.root)); away.start(); self.addCleanup(away.stop)   # the real home folder is never looked through
         (self.home.config / "apps").write_text(""); self.host = self.home.config / "host.toml"
         self.server = ui.server(self.home, 0); self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
@@ -34,12 +35,18 @@ class Steps(Fixture):
     def seen(self, path="/"):
         status, body, _ = self.ask("GET", path); self.assertEqual(status, 200)
         return html.unescape(body)
-    def settled(self):
+    def settled(self, path="/"):
         """The page once no work is under way."""
         until = time.monotonic() + 5
-        while "Working:" in (body := self.seen()):
+        while "Working:" in (body := self.seen(path)):
             self.assertLess(time.monotonic(), until, "the work did not end"); time.sleep(0.02)
         return body
+    def add(self, **form):
+        """Press a button of the project's form."""
+        status, _, where = self.ask("POST", "/add", {"token": self.token(), **form}); self.assertEqual((status, where), (303, "/?view=add"))
+    def added(self, **form):
+        self.add(**form); return self.settled("/?view=add")
+    def listed(self): return (self.home.config / "apps").read_text()
     def trial(self, wrong=""):
         """Press the button of claude-code with a stand-in for its program that waits: (what the page says meanwhile, and afterwards)."""
         go = threading.Event(); self.addCleanup(go.set)
@@ -178,7 +185,74 @@ class Steps(Fixture):
                 self.assertNotIn('type="password"', body, view); self.assertNotIn("<textarea", body, view); self.assertNotIn('http-equiv="refresh"', body, view)
                 yield re.findall(r'name="([^"]+)"', " ".join(re.findall(r'<input type="text"[^>]*>', body)))
         self.assertEqual(list(fields()), [[]] * len(VIEWS))   # the name is there already
+        with unittest.mock.patch.object(ui, "connected", return_value=["plain"]): self.assertEqual(list(fields()), [["project"]] * len(VIEWS))
         self.host.unlink(); self.assertEqual(list(fields()), [["owner"]] * len(VIEWS))
+
+    def test_a_project_is_added_with_one_press_and_the_form_stays_behind_a_link(self):
+        with unittest.mock.patch.object(ui, "connected", return_value=["plain"]): body = self.seen()
+        self.assertIn('name="project"', body); self.assertIn(f'<button class="pick" name="chosen" value="{self.app}" formnovalidate>~/example</button>', body)
+        self.assertLess(body.index("Add this project</button>"), body.index('class="pick"'))   # Enter presses the first button of a form
+        self.assertIn("example is added.", self.added(chosen=str(self.app))); self.assertEqual(self.listed(), f"{self.app}\n")
+        for view in VIEWS: self.assertNotIn("How to begin", self.seen(view), view)
+        with unittest.mock.patch.object(ops, "checkouts_near", side_effect=AssertionError("the home folder was looked through")): body = self.seen()
+        self.assertIn('href="/?view=add"', body); self.assertNotIn('action="/add"', body)
+        body = self.seen("/?view=add"); self.assertIn('action="/add"', body); self.assertNotIn('class="pick"', body)   # the only one here is listed
+
+    def test_a_project_that_cant_be_added_is_said_with_its_cause_and_nothing_is_listed(self):
+        bare = test_draft.checkout(self.root)
+        for listed in ("", f"{self.app}\n"):   # at the first steps, and at the list of applications
+            (self.home.config / "apps").write_text(listed)
+            for words, cause in (("/no/where", "/no/where is not a folder on this computer"), ("~nobodyx/x", "~nobodyx/x is not a folder on this computer"), ("word", "is not a repository"),
+                                 (str(bare), "there is no .nyx/app.toml on its main branch"), ("", "No project was named"), ("a" * 301, "No project was named")):
+                with self.subTest(listed=listed, words=words):
+                    body = self.added(project=words); self.assertIn(cause, body); self.assertIn('class="said failed"', body)
+                    (self.assertIn if words == str(bare) else self.assertNotIn)("<p>Next:", body); self.assertEqual(self.listed(), listed)
+        (self.home.config / "apps").write_text(""); self.host.unlink()
+        self.assertIn("settings come first", self.added(project=str(self.app))); self.assertEqual(self.listed(), "")
+
+    def test_a_repository_without_settings_is_said_with_the_clone_to_make(self):
+        with unittest.mock.patch.object(ops, "add_repository", return_value=(None, [nyx.NO_SETTINGS + " on its main branch, as last fetched"])):
+            self.assertIn("git clone https://github.com/owner/name<", self.added(project="owner/name"))
+
+    def test_while_a_project_is_looked_at_there_is_no_form_and_a_second_press_starts_nothing(self):
+        for listed in ("", f"{self.app}\n"):
+            (self.home.config / "apps").write_text(listed); go = threading.Event(); self.addCleanup(go.set)
+            with self.subTest(listed=listed), unittest.mock.patch.object(ops, "add_named", side_effect=lambda home, words: (go.wait(5), (None, None, ["no such thing"]))[1]) as named:
+                self.add(project="owner/name"); self.add(project="owner/other"); body = self.seen("/?view=add")
+                self.assertIn("Working: owner/name", body); self.assertIn('http-equiv="refresh" content="5"', body); self.assertNotIn('<input type="text"', body)
+                go.set(); body = self.settled("/?view=add"); self.assertIn("no such thing", body); self.assertNotIn('http-equiv="refresh"', body)
+                self.assertEqual(named.call_count, 1)
+
+    def test_a_project_is_not_added_without_the_pages_token_or_under_another_name(self):
+        token, form = self.token(), {"project": str(self.app)}
+        self.assertEqual(self.ask("POST", "/add", form)[0], 403); self.assertEqual(self.ask("POST", "/add", {**form, "token": "guess"})[0], 403)
+        self.assertEqual(self.ask("POST", "/add", {**form, "token": token}, host="evil.example.com")[0], 403); self.assertEqual(self.listed(), "")
+
+    def test_a_key_the_project_names_is_the_terminals_to_ask_for(self):
+        settings = self.app / ".nyx/app.toml"; settings.write_text(settings.read_text() + '[secrets]\nposting = "the account\'s key"\n'); self.commit("a key")
+        body = self.added(project=str(self.app))
+        self.assertIn("example is added.", body); self.assertIn("1 key(s)", body); self.assertIn("nyx connect app example", body); self.assertNotIn('type="password"', body)
+        self.assertEqual(self.listed(), f"{self.app}\n")
+
+
+class Near(unittest.TestCase):
+    def setUp(self):
+        made = tempfile.TemporaryDirectory(); self.addCleanup(made.cleanup); self.top = pathlib.Path(made.name).resolve()
+    def repository(self, where):
+        path = self.top / where; (path / ".git").mkdir(parents=True); return path
+    def test_repositories_are_found_three_levels_deep_and_nowhere_else(self):
+        third, first, listed = self.repository("a/b/three"), self.repository("one"), self.repository("listed")
+        for where in ("a/b/c/four", ".hidden/x", "one/inside"): self.repository(where)
+        with tempfile.TemporaryDirectory() as other:
+            (pathlib.Path(other) / "behind/.git").mkdir(parents=True); (self.top / "link").symlink_to(other)
+            self.assertEqual(ops.checkouts_near(self.top, [listed], seconds=30), [first, third])
+    def test_no_more_than_fifty_are_offered(self):
+        for number in range(60): self.repository(f"r{number:02}")
+        self.assertEqual([path.name for path in ops.checkouts_near(self.top, seconds=30)], [f"r{number:02}" for number in range(50)])
+    def test_a_disk_that_doesnt_answer_holds_up_nothing(self):
+        real = os.scandir
+        with unittest.mock.patch.object(os, "scandir", lambda *asked: time.sleep(1) or real(*asked)):
+            began = time.monotonic(); self.assertEqual(ops.checkouts_near(self.top, seconds=0.1), []); self.assertLess(time.monotonic() - began, 0.5)
 
 
 if __name__ == "__main__":
