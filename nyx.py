@@ -49,6 +49,7 @@
   nyx key set|drop engines <name> the same for an engine's key, the one its [engines] table names as key
   nyx backup <file>         copy the record away; nyx recover <file> [ledger head] brings it back onto an empty computer
   nyx update                move to the newest tagged version, if its own tests pass
+  nyx uninstall [--purge] [--yes]   remove what makes Nyx run; with --purge its keys, record and settings too. It lists each path, then asks; --yes doesn't ask
   nyx --version             the newest tag of this checkout, or `untagged`
 
   nyx                       with nothing after it, in a terminal: the session
@@ -714,6 +715,8 @@ def operate(home, name, rest):
         said, ok = ops.update(pathlib.Path(__file__).resolve().parent, home, lambda line: print(line, flush=True))
         print(said)
         return 0 if ok else 1
+    if name == "uninstall" and set(rest) <= {"--purge", "--yes"} and len(set(rest)) == len(rest):
+        return ops.uninstall(home, purge="--purge" in rest, yes="--yes" in rest, ask=input if sys.stdin.isatty() else None)
     if name == "connect":
         import connect
         asks = sys.stdin.isatty()
@@ -946,7 +949,7 @@ def command(home, name, rest, run, service):
             print("kept: a cycle is working on this application, and your asking is taken up next")
             return CODES["held"]
         return 0
-    if name in ("demo", "init", "add", "backup", "recover", "update", "key", "connect"):
+    if name in ("demo", "init", "add", "backup", "recover", "update", "uninstall", "key", "connect"):
         return operate(home, name, rest)
     if name == "report" and len(rest) <= 2 and (len(rest) < 2 or rest[1].isdigit()):   # [application] [days]: one word of digits alone is the days
         days = rest[-1] if rest and rest[-1].isdigit() else "7"

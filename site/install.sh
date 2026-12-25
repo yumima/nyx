@@ -93,6 +93,7 @@ say ""
 say "Next:  nyx demo             a cycle, a yes and the record, on a made-up application"
 say "       nyx init <account>   this computer's settings, then name a model in ~/.config/nyx/host.toml"
 say "       nyx help             every command"
+say "To remove it: nyx uninstall"
 if [ "$system" = Linux ] && ! command -v bwrap > /dev/null; then   # macOS seals with a tool of its own
     say ""
     say "Without bubblewrap (bwrap), connectors and sealed engines are skipped."

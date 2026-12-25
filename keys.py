@@ -79,6 +79,15 @@ def forget(accounts):
             pass   # the keychain held none under this mark: the file alone opens nothing
 
 
+def remains(account):
+    """Does the keychain still hold a value under this name?"""
+    try:
+        keychain("find-generic-password", "-a", account, "-s", SERVICE)   # without -w: the value is never asked for
+        return True
+    except Unavailable:
+        return False
+
+
 def read(accounts):
     return bytes.fromhex("".join(keychain("find-generic-password", "-a", one, "-s", SERVICE, "-w").decode("ascii").strip() for one in accounts)[2:]).decode("utf-8")
 
@@ -127,11 +136,15 @@ def get(home, app, name):
         return None
 
 
-def drop(home, app, name):
+def drop(home, app, name, sure=False):
+    """Drop a key's value; whether there was one. With `sure`, one the keychain still holds is said, and its file stays to name it."""
     path = place(home, app, name)
     held = path.is_file()
     if MAC and held:
-        forget(kept(path, app, name))
+        accounts = kept(path, app, name)
+        forget(accounts)
+        if sure and any(remains(one) for one in accounts):
+            raise Unavailable("the keychain still holds it")
     path.unlink(missing_ok=True)
     return held
 
@@ -139,3 +152,9 @@ def drop(home, app, name):
 def held(home, app):
     folder = home.config / "keys" / app
     return sorted(path.stem for path in folder.glob("*.cred")) if NAME.fullmatch(app) and folder.is_dir() else []
+
+
+def every(home):
+    """Every key this computer holds, as (application, name)."""
+    folder = home.config / "keys"
+    return [(one.name, name) for one in sorted(folder.iterdir()) if one.is_dir() for name in held(home, one.name)] if folder.is_dir() else []

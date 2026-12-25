@@ -1,0 +1,179 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Removing Nyx: the plan that is said first, the typed word, what is refused, and what a step that failed leaves."""
+import contextlib, hashlib, os, pathlib, shutil, subprocess, sys, unittest, unittest.mock
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+import desktop, keys, nyx, ops, run, service
+import test_path
+
+Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+FAKE = '''#!/bin/sh
+echo "$(basename "$0") $*" >> "$FAKE_LOG"
+case "$*" in
+    *is-active*) if [ -e "$FAKE_ON" ]; then echo active; else echo inactive; exit 3; fi ;;
+    print*) [ -e "$FAKE_ON" ] || { echo "Could not find service" >&2; exit 113; } ;;
+    *" stop "* | bootout*) [ -e "$FAKE_STUCK" ] || rm -f "$FAKE_ON" ;;
+esac
+'''
+
+
+def picture(folder):
+    """Every path under a folder with what it holds: two of them are equal only when nothing changed."""
+    return {str(path.relative_to(folder)): os.readlink(path) if path.is_symlink() else hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "folder" for path in sorted(folder.rglob("*"))}
+
+
+class Uninstall(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.user, tools = self.root / "user", self.root / "tools"
+        self.on, self.stuck, self.told = self.root / "on", self.root / "stuck", self.root / "told"
+        self.program = self.user / ".local/share/nyx"; self.program.mkdir(parents=True); tools.mkdir(); self.told.write_text("")
+        for name in ("systemctl", "launchctl"): (tools / name).write_text(FAKE); (tools / name).chmod(0o755)
+        for path in (*pathlib.Path(nyx.__file__).parent.glob("*.py"), pathlib.Path(nyx.__file__).with_name(".gitignore")): shutil.copy(path, self.program)
+        self.at(self.program, "init", "-q", "-b", "main"); self.at(self.program, "remote", "add", "origin", "https://github.com/yumima/nyx"); self.at(self.program, "add", "-A"); self.at(self.program, "commit", "-qm", "v")
+        self.at(self.program, "update-ref", "refs/remotes/origin/main", "HEAD")
+        env = {"HOME": str(self.user), "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "FAKE_LOG": str(self.told), "FAKE_ON": str(self.on), "FAKE_STUCK": str(self.stuck), "NYX_HOME": "", "XDG_CONFIG_HOME": ""}
+        for one in (unittest.mock.patch.dict(os.environ, env), *(unittest.mock.patch.object(module, "MAC", False) for module in (ops, desktop)), unittest.mock.patch.object(ops, "ENDS", 0),
+                    *(unittest.mock.patch.object(module, "__file__", str(self.program / f"{module.__name__}.py")) for module in (ops, desktop, nyx))):
+            one.start(); self.addCleanup(one.stop)
+    def at(self, folder, *args): return subprocess.run(["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True, text=True).stdout
+    def installed(self):
+        """Everything Nyx puts on this account: the command, the entry, the service, a record and a key."""
+        run.cycle(self.home, test_path.ENGINES); ops.command(); desktop.install()
+        unit, text, _ = ops.service(self.home); unit.write_text(text)
+        loop = ops.loop_file(); loop.parent.mkdir(parents=True)
+        if ops.MAC: loop.write_text(text)
+        else:
+            (loop.parent / "default.target.wants").mkdir(); loop.symlink_to(unit); (loop.parent / "default.target.wants/nyx.service").symlink_to(unit)
+        self.on.write_text("")
+        if not keys.MAC: self.key()
+    def key(self, text="held"):
+        path = keys.place(self.home, "example", "post"); path.parent.mkdir(parents=True, exist_ok=True); path.write_text(text)
+        return path
+    def leave(self, *flags, typed=None):
+        said, asks = [], []
+        def ask(words): asks.append(words); return typed
+        code = ops.uninstall(self.home, purge="purge" in flags, yes="yes" in flags, ask=None if typed is None else ask, say=said.append)
+        self.asks = asks
+        return code, "\n".join(said)
+    def refuses(self, why, *flags):
+        before = picture(self.root); code, said = self.leave(*(flags or ("purge", "yes")))
+        self.assertEqual(code, 4, said); self.assertIn(why, said); self.assertIn("nothing was removed", said)
+        self.told.write_text(""); after = picture(self.root); before["told"] = after["told"]; self.assertEqual(before, after)
+    def files_left(self): return [path for path in self.user.rglob("*") if path.is_symlink() or path.is_file()]
+    def elsewhere(self):
+        """The service of this account runs another Nyx."""
+        loop = ops.loop_file(); loop.unlink(); loop.write_text(ops.UNIT.format(python="/usr/bin/python3", nyx="/opt/other/nyx.py"))
+        return loop
+
+    def test_the_typed_word_removes_what_makes_it_run_and_leaves_settings_record_and_application(self):
+        self.installed()
+        kept = lambda: [picture(folder) for folder in (self.home.config, self.home.data, self.app)]
+        before = kept(); self.assertIn("nyx.service", before[0]); del before[0]["nyx.service"]
+        code, said = self.leave(typed="uninstall")
+        self.assertEqual(code, 0, said); self.assertEqual(len(self.asks), 1); self.assertEqual(kept(), before)
+        self.assertEqual(self.files_left(), []); self.assertFalse(self.program.exists())
+        told = self.told.read_text(); self.assertLess(told.index(" stop "), told.index(" disable ")); self.assertLess(told.index(" disable "), told.index("daemon-reload"))
+    def test_a_purge_removes_keys_record_and_settings_too_and_no_application(self):
+        self.installed(); self.git("branch", "nyx/builder-1")
+        clone = self.home.data / "checkouts/owner-other"; self.at(self.root, "clone", "-q", str(self.app), str(clone)); self.at(clone, "branch", "nyx/builder-2")
+        shut = self.home.data / "work/shut"; shut.mkdir(parents=True); shut.chmod(0)
+        before = picture(self.app)
+        with unittest.mock.patch.object(keys, "drop", wraps=keys.drop) as drop: code, said = self.leave("purge", typed="purge")
+        self.assertEqual(code, 0, said)
+        for folder in (self.home.config, self.home.data, self.program): self.assertFalse(folder.exists(), folder)
+        self.assertEqual(self.files_left(), []); self.assertEqual(picture(self.app), before)
+        if not keys.MAC: drop.assert_called_once_with(self.home, "example", "post", sure=True)
+        for words in ("the record: 2 items; the ledger verifies", "to keep a copy first: nyx backup <file>", f"1 nyx/* branch(es) in {self.app}", f"1 nyx/* branch(es) in Nyx's own clone {clone}"): self.assertIn(words, said)
+    def test_a_purge_ends_only_the_working_copies_that_lay_in_the_record(self):
+        self.installed(); inside, own = self.home.data / "work/one", self.root / "own"
+        for place in (inside, own): self.git("worktree", "add", "-q", "--detach", str(place))
+        shutil.rmtree(own)   # the owner's, on a disk that is not there now
+        code, said = self.leave("purge", "yes"); self.assertEqual(code, 0, said)
+        listed = [line for line in self.at(self.app, "worktree", "list", "--porcelain").splitlines() if line.startswith("worktree ")]
+        self.assertEqual(listed, [f"worktree {self.app}", f"worktree {own}"])
+    def test_any_other_word_and_no_terminal_remove_nothing(self):
+        self.installed()
+        def everything(): found = picture(self.root); del found["told"]; return found
+        before = everything()
+        for flags, typed in ((), "no"), ((), "y"), ((), "purge"), ((), None), (("purge",), "uninstall"), (("purge",), ""), (("purge",), None):
+            with self.subTest(flags=flags, typed=typed):
+                code, said = self.leave(*flags, typed=typed)
+                self.assertEqual(code, 4, said); self.assertIn("nothing was removed", said); self.assertEqual(everything(), before); self.assertNotIn(" stop ", self.told.read_text())
+    def test_a_command_an_entry_and_a_service_of_another_are_left(self):
+        self.installed(); command, entry, loop = self.user / ".local/bin/nyx", self.user / ".local/share/applications/nyx.desktop", self.elsewhere()
+        command.write_text("#!/bin/sh\necho another\n"); entry.write_text("[Desktop Entry]\nExec=/usr/bin/python3 /opt/other/nyx.py desktop\n")
+        before = [path.read_text() for path in (command, entry, loop)]
+        code, said = self.leave("yes"); self.assertEqual(code, 0, said)
+        self.assertEqual([path.read_text() for path in (command, entry, loop)], before); self.assertNotIn(" stop ", self.told.read_text())
+    def test_a_programs_folder_that_is_not_the_installers_alone_stays_and_it_is_said_why(self):
+        self.installed(); own, listed = self.program / "own.txt", self.home.config / "apps"
+        def stays(why):
+            code, said = self.leave("yes"); self.assertEqual(code, 0, said); self.assertIn(f"the program's folder {self.program}: {why}", said); self.assertTrue((self.program / "nyx.py").exists())
+        own.write_text("mine"); stays("it has changes or files of its own"); own.unlink()
+        self.at(self.program, "commit", "-qm", "mine", "--allow-empty"); stays("it has commits that are on no remote"); self.at(self.program, "update-ref", "refs/remotes/origin/main", "HEAD")
+        apps = listed.read_text(); listed.write_text(f"{apps}{self.program}\n"); stays("it is an application here"); listed.write_text(apps)
+        self.at(self.program, "remote", "set-url", "origin", "https://github.com/owner/other"); stays("it is not a clone of Nyx's repository"); self.at(self.program, "remote", "set-url", "origin", "https://github.com/yumima/nyx")
+        with unittest.mock.patch.dict(os.environ, {"NYX_HOME": str(self.root / "elsewhere")}): stays("it is not the installer's folder")
+        code, said = self.leave("yes"); self.assertEqual(code, 0, said); self.assertFalse(self.program.exists())   # with none of these it goes
+    def test_a_folder_that_must_not_be_deleted_refuses_the_whole_purge(self):
+        self.installed(); home, photos = self.home, self.root / "photos"; photos.mkdir(); (photos / "photo").write_text("a picture")
+        links = {"data": self.root / "data-link", "config": self.root / "config-link"}
+        links["data"].symlink_to(home.data); links["config"].symlink_to(home.config)
+        for which in ("data", "config"):
+            for folder, why in ((links[which], "is a link to another folder"), (self.user, "is your home folder or one above it"), (self.root, "is your home folder or one above it"),
+                                (self.program.parent, "holds the program that is running"), (photos, "does not look like Nyx's own"), *([(self.app, "lie one in the other")] if which == "data" else [])):
+                with self.subTest(which=which, folder=folder.name):
+                    self.home = run.Home(home.config, folder) if which == "data" else run.Home(folder, home.data)
+                    self.refuses(f"refused: {folder} {why}" if why != "lie one in the other" else why)
+    def test_a_job_at_work_an_open_window_and_another_nyx_stand_in_the_way(self):
+        self.installed()
+        with unittest.mock.patch.object(desktop, "opened", return_value=True): self.refuses("a window of Nyx is open", "yes")
+        with unittest.mock.patch.object(service, "doing", return_value=[{"app": "example", "job": "notes", "since": 0.0}]):
+            self.refuses("a job is at work (example · notes)")
+            code, said = self.leave("purge", typed="purge")
+        self.assertEqual(code, 1, said); self.assertIn("Nyx is still at work", said)
+        for path in (self.home.ledger, self.home.data / "state.db", self.home.config / "host.toml", self.program / "nyx.py"): self.assertTrue(path.exists(), path)
+    def test_a_service_of_another_nyx_refuses_a_purge(self):
+        self.installed(); self.elsewhere(); self.refuses("runs another Nyx")
+    def test_a_service_that_does_not_stop_keeps_the_record_and_the_program_and_a_second_run_finishes(self):
+        self.installed(); self.stuck.write_text("")
+        code, said = self.leave("purge", "yes")
+        self.assertEqual(code, 1, said); self.assertIn("not removed: service", said); self.assertFalse((self.user / ".local/bin/nyx").exists())
+        for path in (self.home.ledger, self.home.config / "host.toml", self.program / "nyx.py"): self.assertTrue(path.exists(), path)
+        self.stuck.unlink(); code, said = self.leave("purge", "yes"); self.assertEqual(code, 0, said)
+        for folder in (self.home.config, self.home.data, self.program): self.assertFalse(folder.exists(), folder)
+        self.assertEqual(self.files_left(), [])
+    def test_a_key_that_is_not_dropped_keeps_the_file_that_names_it_and_a_second_run_finishes(self):
+        self.installed(); held = self.key()
+        with unittest.mock.patch.object(keys, "drop", side_effect=keys.Unavailable("no answer")): code, said = self.leave("purge", "yes")
+        self.assertEqual(code, 1, said); self.assertIn("not removed: keys", said); self.assertTrue(held.exists()); self.assertFalse(self.home.data.exists())
+        code, said = self.leave("purge", "yes"); self.assertEqual(code, 0, said); self.assertFalse(self.home.config.exists()); self.assertFalse(self.program.exists())
+    def test_a_key_is_dropped_for_sure_only_when_the_keychain_holds_it_no_more(self):
+        held = self.key("a" * 32 + " 1")
+        with unittest.mock.patch.object(keys, "MAC", True):
+            with unittest.mock.patch.object(keys, "keychain", return_value=b""), self.assertRaises(keys.Unavailable): keys.drop(self.home, "example", "post", sure=True)
+            self.assertTrue(held.exists())
+            with unittest.mock.patch.object(keys, "keychain", side_effect=keys.Unavailable("none")): self.assertTrue(keys.drop(self.home, "example", "post", sure=True))
+        self.assertFalse(held.exists())
+    def test_on_macos_the_agent_and_the_application_are_removed(self):
+        with contextlib.ExitStack() as held:
+            for module in (ops, desktop): held.enter_context(unittest.mock.patch.object(module, "MAC", True))
+            self.installed(); app, loop = self.user / "Applications/Nyx.app", ops.loop_file(); self.assertTrue(app.is_dir()); self.assertTrue(loop.is_file())
+            code, said = self.leave("yes")
+        self.assertEqual(code, 0, said); self.assertFalse(loop.exists()); self.assertFalse(app.exists()); self.assertIn("launchctl bootout gui/", self.told.read_text())
+    @unittest.skipIf(sys.platform == "darwin", "the program itself would ask this account's own launchd")
+    def test_the_command_itself_removes_the_folder_it_runs_from(self):
+        self.installed()
+        done = subprocess.run([str(self.user / ".local/bin/nyx"), "uninstall", "--purge", "--yes"], cwd=self.program, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120,
+                              env={**os.environ, "NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)})
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr); self.assertFalse(self.program.exists()); self.assertFalse(self.home.data.exists())
+    def test_it_is_named_where_the_update_is(self):
+        for text in (nyx.__doc__, *((ROOT / name).read_text(encoding="utf-8") for name in ("README.md", "docs/DESIGN.md"))):
+            self.assertIn("nyx update", text); self.assertIn("nyx uninstall", text)
+        self.assertIn('say "To remove it: nyx uninstall"\n', (ROOT / "site/install.sh").read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()

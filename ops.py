@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Operating Nyx itself: set it up, add an application, copy its record away and bring it back, update it. See docs/DESIGN.md, section 15."""
+import contextlib
 import io
 import json
 import os
@@ -437,6 +438,242 @@ def update(repo, home, say=print):
         return f"{newest} passed, and switching to it failed", False
     lines, ok = restarted(home, pathlib.Path(repo).resolve() / "nyx.py")
     return "\n".join([f"now at {newest}", *lines]), ok
+
+
+class Left(Exception):
+    """A step of the removal that could not be done; what it was to remove is still there."""
+
+
+ENDS = 60   # seconds the service is given to end after it was told to
+OWN_REPOSITORY = re.compile(r"(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)yumima/nyx(?:\.git)?/?")
+
+
+def emptied(folder, last=()):
+    """Remove a folder and all in it; what is named in `last` goes last, so a removal cut short is still known for what it is."""
+    if not os.path.lexists(folder):
+        return
+    for top, folders, _ in os.walk(folder):   # a folder left without the right to change it can't be emptied; a link's rights are not Nyx's
+        for name in (top, *(os.path.join(top, one) for one in folders)):
+            if not os.path.islink(name):
+                os.chmod(name, 0o700)
+    for one in sorted(folder.iterdir(), key=lambda one: one.name in last):
+        shutil.rmtree(one) if one.is_dir() and not one.is_symlink() else one.unlink()
+    folder.rmdir()
+
+
+def unfit(folder, marks, apps, program=False):
+    """Why this folder must not be deleted, or ""."""
+    if folder.is_symlink():
+        return f"{folder} is a link to another folder"
+    real, home, here = folder.resolve(), pathlib.Path.home().resolve(), pathlib.Path(__file__).resolve().parent
+    if real == home or real in home.parents:
+        return f"{folder} is your home folder or one above it"
+    if not program and (real == here or real in here.parents):
+        return f"{folder} holds the program that is running"
+    for app in apps:
+        if real == app or real in app.parents or app in real.parents:
+            return f"{folder} and the application's checkout {app} lie one in the other"
+    if marks and (not folder.is_dir() or any(folder.iterdir()) and not any((folder / one).exists() for one in marks)):
+        return f"{folder} does not look like Nyx's own: it holds no {' or '.join(marks)}"
+    return ""
+
+
+def own_checkout(here, home, apps):
+    """Why the program's folder is not the installer's to remove, or "" when it is."""
+    place = pathlib.Path(os.environ.get("NYX_HOME") or pathlib.Path.home() / ".local/share/nyx").expanduser()
+    def git(*args): return asked("git", "--no-optional-locks", "-C", here, *args)
+    if place.is_symlink() or place.resolve() != here:
+        return f"it is not the installer's folder, {place}"
+    if not (here / ".git").is_dir() or not OWN_REPOSITORY.fullmatch(git("config", "--get", "remote.origin.url")[1].strip()):
+        return "it is not a clone of Nyx's repository"
+    if any(one == here or here in one.parents or one in here.parents for one in (*apps, home.config.resolve(), home.data.resolve())):
+        return "it is an application here, or holds one, or your settings or record"
+    code, said, _ = git("status", "--porcelain", "--ignored")
+    if code != 0 or any(not line.endswith(("__pycache__/", ".pyc")) for line in said.splitlines()):
+        return "it has changes or files of its own"
+    code, said, _ = git("rev-list", "--max-count=1", "--all", "HEAD", "--not", "--remotes")
+    if code != 0 or said.strip():
+        return "it has commits that are on no remote"
+    code, said, _ = git("worktree", "list", "--porcelain")
+    return "other working copies are made from it" if code != 0 or said.count("worktree ") != 1 else ""
+
+
+def leaving(home, purge):
+    """The plan of a removal, made without changing anything: what refuses it, each step as (its name, the paths it removes,
+    what does it), what stays, and what is lost."""
+    import desktop, keys
+    from service import doing
+    here = pathlib.Path(__file__).resolve().parent
+    script, unit, loop, command = here / "nyx.py", service(home)[0], loop_file(), pathlib.Path.home() / ".local/bin/nyx"
+    data, clones = home.data.resolve(), home.data.resolve() / "checkouts"
+    listed = list(dict.fromkeys(path.resolve() for path in nyx.app_paths(home.config / "apps")))
+    apps = [path for path in listed if clones not in path.parents]   # the owner's own; the others are Nyx's clones
+    refused, steps, stays, lost = [], [], [], []
+    if desktop.opened(home):
+        refused.append("a window of Nyx is open; close it first")
+
+    links = [loop] if MAC else [loop, loop.parent / "default.target.wants/nyx.service"]
+    mine = [path for path in links if starts(path, script) or path.is_symlink() and not path.exists() and pathlib.Path(os.readlink(path)) == unit]
+    if os.path.lexists(loop) and loop not in mine:
+        mine = []   # nor is what else is linked under that name stopped
+        stays.append(f"{loop}: it runs another Nyx")
+        if purge:
+            refused.append(f"the service of this account, {loop}, runs another Nyx; remove that one first")
+    def end_service():
+        if mine and (MAC or shutil.which("systemctl")):   # without systemctl no service of it can run
+            if MAC:
+                told = asked("launchctl", "bootout", f"gui/{os.getuid()}/{AGENT}", wait=180)
+            else:
+                told = asked("systemctl", "--user", "stop", "nyx.service", wait=180)
+                asked("systemctl", "--user", "disable", "nyx.service")
+            until = time.monotonic() + ENDS
+            while (now := loop_state()) == "on" and time.monotonic() < until:
+                time.sleep(0.5)
+            if now != "off":
+                raise Left(f"the service was not seen to stop: {told[2]}")
+        for path in (*mine, *([unit] if starts(unit, script) else [])):
+            path.unlink(missing_ok=True)
+        if mine and not MAC and shutil.which("systemctl"):
+            asked("systemctl", "--user", "daemon-reload")
+    found = [*mine, *([unit] if starts(unit, script) else [])]
+    if found:
+        steps.append(("service", found, end_service))
+
+    entry = desktop.listed()
+    if entry:
+        steps.append(("window's entry", entry, lambda: [emptied(path) if path.is_dir() else path.unlink(missing_ok=True) for path in entry]))
+    if os.path.lexists(command):
+        if command.is_file() and not command.is_symlink() and COMMAND in command.read_text(errors="replace"):
+            steps.append(("command", [command], lambda: command.unlink(missing_ok=True)))
+        else:
+            stays.append(f"{command}: it is not Nyx's own")
+
+    held, records = keys.every(home), [path for path in (home.config, home.data) if os.path.lexists(path)]
+    trees = {}   # the owner's checkouts: the working copies of them that lie in Nyx's record
+    for path in dict.fromkeys([*listed, *(one.resolve() for one in clones.glob("*"))]):
+        count = len(asked("git", "-C", path, "for-each-ref", "--format=%(refname)", "refs/heads/nyx/")[1].split())
+        if path in apps:
+            under = [pathlib.Path(line[9:]) for line in asked("git", "-C", path, "worktree", "list", "--porcelain")[1].splitlines() if line.startswith("worktree ")]
+            trees[path] = [one for one in under if data in one.resolve().parents]
+            if count:
+                stays.append(f"{count} nyx/* branch(es) in {path}: an application's repository is not touched")
+        elif count and purge:
+            lost.append(f"{count} nyx/* branch(es) in Nyx's own clone {path}: proposals not pushed live only there")
+    def drop_keys():
+        wrong = []
+        for app, name in held:
+            try:
+                keys.drop(home, app, name, sure=True)
+            except (keys.Unavailable, OSError) as error:
+                wrong.append(f"{app} {name}: {error}")
+        if wrong:
+            raise Left("; ".join(wrong))
+    def drop_data():
+        emptied(home.data, ("state.db", "ledger.jsonl"))
+        wrong = [f"git -C {path} worktree remove --force --force {one}" for path, under in trees.items() for one in under
+                 if asked("git", "-C", path, "worktree", "remove", "--force", "--force", one)[0] != 0]
+        if wrong:
+            raise Left("a working copy is still listed in an application's checkout; to end that: " + "; ".join(wrong))
+    if purge:
+        for folder, marks in ((home.data, ("state.db", "ledger.jsonl")), (home.config, ("host.toml", "apps"))):
+            why = unfit(folder, marks, apps) if folder in records else ""
+            if why:
+                refused.append(why)
+        if held:
+            steps.append(("keys", [keys.place(home, app, name) for app, name in held], drop_keys))
+        if home.data in records:
+            steps.append(("data", [home.data], drop_data))
+            try:
+                with contextlib.closing(sqlite3.connect(f"{(home.data / 'state.db').resolve().as_uri()}?mode=ro", uri=True)) as db:
+                    items = str(db.execute("select count(*) from items").fetchone()[0])
+            except sqlite3.Error:
+                items = "not known how many" if (home.data / "state.db").exists() else "no"
+            wrong = ledger.verify(home.ledger)
+            lost.insert(0, f"the record: {items} items; the ledger {'is not there' if not home.ledger.exists() else 'verifies' if not wrong else 'does NOT verify: ' + wrong[0]}")
+        if home.config in records:
+            steps.append(("config", [home.config], lambda: emptied(home.config, ("host.toml", "apps"))))
+    elif records:
+        stays.append(f"your settings, keys and record: {', '.join(map(str, records))}. To remove them too, now: nyx uninstall --purge")
+
+    why = own_checkout(here, home, apps)
+    if why:
+        stays.append(f"the program's folder {here}: {why}")
+    else:
+        why = unfit(here, (), apps, program=True)
+        if why:
+            refused.append(why)
+        steps.append(("program", [here], lambda: emptied(here, (".git", "nyx.py", "ops.py"))))
+    return {"refused": refused, "steps": steps, "stays": stays, "lost": lost, "busy": doing(home), "records": records, "keys": held}
+
+
+def uninstall(home, purge=False, yes=False, ask=None, say=print):
+    """Remove Nyx from this account: what makes it run, and with `purge` its keys, record and settings too. The plan is made
+    and said first; nothing is removed before the word is typed (`ask`), or `yes` was given. Returns the exit code."""
+    import shlex, desktop, keys, service   # now: the program's own files are removed at the end
+    plan, word = leaving(home, purge), "purge" if purge else "uninstall"
+    steps, busy = plan["steps"], plan["busy"]
+    if purge and yes and busy:
+        plan["refused"].append(f"a job is at work ({busy[0]['app']} · {busy[0]['job']}); --yes alone does not purge under it")
+    if plan["refused"]:
+        for why in plan["refused"]:
+            say(f"refused: {why}")
+        say("nothing was removed")
+        return 4
+    if steps:
+        say("This removes:")
+        for name, paths, _ in steps:
+            for path in paths:
+                say(f"  {name:<15} {path}")
+    for title, lines in (("This stays:", plan["stays"]), ("This is lost:", plan["lost"])):
+        if lines:
+            say(title)
+        for line in lines:
+            say(f"  {line}")
+    if not steps:
+        say("nothing of Nyx is here to remove")
+        return 0
+    if busy:
+        say(f"A job is at work: {busy[0]['app']} · {busy[0]['job']}. The service ends it; one started another way goes on.")
+    if purge:
+        say("to keep a copy first: nyx backup <file>")
+    if not yes:
+        if ask is None:
+            say("nothing was removed: there is no terminal to ask on; --yes goes on without asking")
+            return 4
+        try:
+            answer = ask(f'Type "{word}" to go on: ').strip()
+        except (EOFError, KeyboardInterrupt):
+            answer = ""
+        if answer != word:
+            say("nothing was removed")
+            return 4
+    failed = set()
+    for name, paths, act in steps:
+        why = ""
+        if name in ("keys", "data", "config") and (service.doing(home) or "service" in failed and loop_state() == "on"):
+            why = "Nyx is still at work and would write it again"
+        elif name == "config" and "keys" in failed:
+            why = "it still names a key that was not dropped"
+        elif name == "program" and failed:
+            why = "it is kept to finish the rest"
+        else:
+            try:
+                act()
+            except (Left, OSError) as error:
+                why = str(error)
+        if why:
+            failed.add(name)
+        say(f"not removed: {name}: {why}" if why else f"removed: {name}")
+    again = f"{shlex.quote(sys.executable)} {shlex.quote(str(pathlib.Path(__file__).resolve().with_name('nyx.py')))} uninstall"
+    if failed:
+        say(f"Not all of it is removed. To finish: {again}{' --purge' if purge else ''}")
+        return 1
+    if not purge and plan["records"]:
+        say("Your settings, keys and record are still here. To remove them: "
+            + ("sh the installer again, then nyx uninstall --purge, which empties the keychain too" if MAC and plan["keys"] and steps[-1][0] == "program"
+               else f"rm -r {' '.join(shlex.quote(str(path)) for path in plan['records'])}" if steps[-1][0] == "program" else f"{again} --purge"))
+    say("Nyx is removed.")
+    return 0
 
 
 DEMO = '''name = "demo"
