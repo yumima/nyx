@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """An effect through a server that speaks MCP: whoever says yes sees the tool, each argument by itself, and those the settings fix."""
-import contextlib, io, pathlib, sys, unittest, unittest.mock
+import contextlib, io, pathlib, sys, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import connectors, nyx, run, service, ui
 import test_path
@@ -42,6 +42,14 @@ class Calls(Fixture):
         for shown in (ui.card(self.home, "t", {**item, "need": need}, apps), ui.whole(self.home, "t", item), self.nyx("show", "ab12cd34")[1]):
             for word in ("open_ticket", "tickets.example.com", "project", "shop", "tell", "everyone", "disclosure", "a note", "It fails"): self.assertIn(word, shown)
             self.assertNotIn("It fails\n\na note", shown)
+    def test_a_yes_counts_no_more_once_what_would_be_called_changed(self):
+        later = time.time() + 3600; self.assertEqual(service.approve(self.home, "ab12cd34", self.item()["fingerprint"], "the-owner", later)["result"], "held")
+        with unittest.mock.patch.object(connectors, "act", side_effect=AssertionError("called")), unittest.mock.patch.object(run.time, "time", lambda: later + 60):
+            for name, changed in (("tool", SETTINGS.replace("open_ticket", "close_all")), ("arguments", SETTINGS.replace("everyone", "nobody")), ("location", SETTINGS.replace("tickets.example", "other.example"))):
+                (self.app / ".nyx/app.toml").write_text(changed); self.commit(name); st = self.home.state()
+                try: status, reason = run.carry(self.home, st, run.applications(self.home)["example"], st.item("ab12cd34ef"))
+                finally: st.db.close()
+                self.assertEqual(status, "waiting", name); self.assertIn("waits for a yes", reason)
     def test_a_field_that_is_no_text_keeps_its_type_when_it_is_edited(self):
         self.assertEqual(self.nyx("edit", "ab12cd34", "priority", "high")[0], 4); self.assertEqual(self.item()["content"]["priority"], 2)
         self.nyx("edit", "ab12cd34", "priority", "3"); self.assertEqual(self.item()["content"]["priority"], 3)

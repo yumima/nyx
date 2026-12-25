@@ -806,7 +806,7 @@ def needed(home, st, item, apps, known):
     if stop is not None:
         return wants(False, f"It goes on by itself once you let Nyx run again: {resume}", [no])
     if output:
-        later = st.not_before(id, content)
+        later = st.not_before(id, run.agreed(config, item))
         if later > time.time():
             return wants(False, f"It is {by_itself} at {datetime.datetime.fromtimestamp(later):%Y-%m-%d %H:%M}.", [no])
         if done >= most:
@@ -847,7 +847,7 @@ def effect_waits(home, st, item, apps, output, no, known):
     """The question of an effect that waits for a yes, with what each answer does as things stand now."""
     sent, call, application = sending(home, item, apps), calling(home, item, apps), apps[item["app"]]
     config, after = application.config, ruling(home, st, application, item, owner(home))
-    said = set(st.approved_by(item["id"], item["content"])) & set(config["authority"]["people"])
+    said = set(st.approved_by(item["id"], run.agreed(config, item))) & set(config["authority"]["people"])
     by_hand = output["connector"] == nyx.BY_HAND
     sends = "it is handed to you to post" if by_hand else "it is sent"
     if output.get("approvals", 1) == 2 and owner(home) in said:
@@ -1148,10 +1148,10 @@ def approve(home, id, fingerprint, who, later=None):
                 return answer(run.REFUSED, f"the settings of {found['app']} are not usable")
             if not who or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
-            if who not in st.approved_by(found["id"], found["content"]) or later is not None:   # one person's yes to one content is recorded once, and said again with a time it takes that time; the guard is asked each time
+            if who not in st.approved_by(found["id"], run.agreed(config, found)) or later is not None:   # one person's yes to one content is recorded once, and said again with a time it takes that time; the guard is asked each time
                 if later is not None and found["kind"] not in config.get("outputs", {}):
                     return answer(run.REFUSED, "a yes names a time only for an effect: this item takes effect nowhere outside")
-                st.approve(found["id"], found["content"], who, later or 0)
+                st.approve(found["id"], run.agreed(config, found), who, later or 0)
                 run.record(home, app=found["app"], job=found["job"], stage="yes", item=found["id"], kind=found["kind"], by=who, content=fingerprint, **({"reason": f"for {datetime.datetime.fromtimestamp(later):%Y-%m-%d %H:%M}"} if later is not None else {}))
             return answer(*run.carry(home, st, apps[found["app"]], found))
         finally:

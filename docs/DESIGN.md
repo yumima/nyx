@@ -233,7 +233,7 @@ An engine is whatever does the model work for a stage. The owner chooses engines
 | a reply or a post, as a draft | uses, edits or drops it | sends it only after a yes, and records which of these happened |
 | a change to its own prompts or lessons | approves or refuses | applies it only after a yes |
 
-**A yes** is accepted in one place, the Nyx computer, and it belongs to the exact content the person saw:
+**A yes** is accepted in one place, the Nyx computer, and it belongs to the exact content the person saw, and for an effect to the way it goes out (its output's connector, address, key, tool, fixed arguments and disclosure line): when either changes, it is asked for again:
 
 - it comes through the service's `approve`, from the owner or another person the application names, each signed in on this computer;
 - from a phone or another machine, that person reaches the same page through a private tunnel;
