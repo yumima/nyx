@@ -2,7 +2,7 @@
 """A connector of Nyx's own that is named in code may answer with a renewed key: it is kept first, by one program at a time, and told nowhere."""
 import json, pathlib, shutil, subprocess, sys, tempfile, types, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connectors, keys, nyx, run, seal, state
+import connectors, keys, nyx, run, seal, service, state
 import test_path
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})   # its set-up, without its tests
@@ -119,7 +119,9 @@ class Renewed(Fixture):
             with unittest.mock.patch.object(keys, "turn", side_effect=keys.Unavailable("another Nyx program is using this key")):
                 status, reason = run.carry(self.home, st, application, st.item("e1"))
             self.assertEqual(status, "held"); self.assertIn("may have been sent", reason); self.assertIsNotNone(st.started("e1")); self.assertEqual(self.ran(), [])
-            st.say("later/e1", "0"); self.answers({"any": {"found": True, "ref": "there"}}, "mastodon")
+            with unittest.mock.patch.object(service, "settings", lambda apps, name: config): said = service.reject(self.home, "e1", config["authority"]["people"][0])
+            self.assertEqual(said["result"], "unknown"); self.assertIn("https://social.example/@me", said["reason"]); self.assertIsNotNone(st.started("e1"))   # a no takes nothing back that may be there
+            st.set_item("e1", "held", ""); st.say("later/e1", "0"); self.answers({"any": {"found": True, "ref": "there"}}, "mastodon")
             self.assertEqual(run.carry(self.home, st, application, st.item("e1"))[0], "done"); self.assertEqual([do for do, _ in self.ran()], ["find"])
         finally: st.db.close()
     def test_one_that_only_renews_is_asked_twice_and_no_more(self):
