@@ -53,7 +53,7 @@ class ByHand(Fixture):
         last = service.timeline(self.home, id)[-1]; self.assertEqual([last[name] for name in ("stage", "result", "by", "ref")], ["by-hand", "posted", "the-owner", where])
         self.assertEqual(ledger.verify(self.home.ledger), []); self.assertEqual(self.command("posted", id[:8])[0], 4)   # it was answered
         other = self.handed(title="Another"); self.assertEqual(self.command("posted", other[:8])[0], 0); self.assertEqual(self.now(other)["status"], "done")
-        said = "\n".join(service.report_lines(self.home)); self.assertIn(where + ":", said); self.assertIn("no address was given:", said)
+        said = "\n".join(service.report_lines(self.home)); self.assertIn(where + ":", said); self.assertIn("no address given:", said)
     def test_an_address_that_is_none_or_holds_too_much_is_refused(self):
         id = self.handed()
         for address in ("http://post.example.com/1", "https://me:pw" + "@post.example.com/1", "javascript:1", "https://post.example.com/" + "x" * 200, "https://post.example.com/?to=sam" + "@corp.com"):

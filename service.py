@@ -1702,19 +1702,34 @@ def causes(lines):
     return [[cause, count] for cause, count in sorted(counted.items(), key=lambda one: (-one[1], one[0]))]
 
 
+UNPOSTED = 7   # days an item that is yours to post may stay open before the report says so
+
+
+def unposted(home, app=None):
+    """The items handed to a person to post and not answered for UNPOSTED days or more, the oldest first: {"id", "app",
+    "kind", "days"}, days being the whole days since it was handed over. With `app`, of that application alone."""
+    st, now = home.state(), time.time()
+    try:
+        return [{"id": item["id"], "app": item["app"], "kind": item["kind"], "days": int((now - item["changed"]) // 86400)}
+                for item in sorted(st.items(run.YOURS, app=app), key=lambda item: item["changed"]) if item["changed"] <= now - UNPOSTED * 86400]
+    finally:
+        st.db.close()
+
+
 def report(home, days=7, app=None):
     """What happened in the last days, counted from the ledger: {(app, job): {result: count}}, why coding tasks came to
-    nothing, {(app, job): [[cause, count]]}, what was sent and what it brought, how the monitored addresses answered, what still waits, and how many lines of the ledger can't be read.
+    nothing, {(app, job): [[cause, count]]}, what was sent and what it brought, how the monitored addresses answered, what still waits, what a person was
+    to post and left open, however many days the report covers, and how many lines of the ledger can't be read.
     With `app`, of that application alone; the ledger's check and that number stay this computer's."""
     since, counted, idle = time.time() - days * 86400, {}, {}
     for line in log(home, limit=None, app=app):
-        if line.get("ts", 0) >= since and line.get("stage") in ("guard", "act", "decide", "load", "undo") and "result" in line:
+        if line.get("ts", 0) >= since and line.get("stage") in ("guard", "act", "decide", "load", "undo", "by-hand") and "result" in line:
             key = (line.get("app", ""), line.get("job", ""))
             name = f"{line['stage']} {line['result']}" if line["stage"] != "guard" else str(line["result"])
             counted.setdefault(key, {})[name] = counted.setdefault(key, {}).get(name, 0) + 1
             if line["result"] == "made nothing":
                 idle.setdefault(key, []).append(line)
-    return {"days": days, "ledger": ledger.verify(home.ledger), "unread": unread(home), "counted": counted, "nothing": {key: causes(lines) for key, lines in idle.items()}, "sent": sent(home, days, app), "addresses": addresses(home, days, app), "waiting": len(inbox(home, app))}
+    return {"days": days, "ledger": ledger.verify(home.ledger), "unread": unread(home), "counted": counted, "nothing": {key: causes(lines) for key, lines in idle.items()}, "sent": sent(home, days, app), "addresses": addresses(home, days, app), "unposted": unposted(home, app), "waiting": len(inbox(home, app))}
 
 
 def report_lines(home, days=7, app=None):
@@ -1724,13 +1739,14 @@ def report_lines(home, days=7, app=None):
     if told["unread"]:
         lines.append(left_out(told["unread"]) + ".")
     lines += [f"{one['app']} · {one['address']}: {uptime(one)}" for one in sorted(told["addresses"], key=lambda one: not one["down"])]
+    lines += [f"{one['app']} · {one['kind']} · {one['id'][:8]}: yours to post for {one['days']} days, and not answered: nyx posted {one['id'][:8]} [address], or nyx posted {one['id'][:8]} --not \"<why>\"" for one in told["unposted"]]
     for (which, job), counts in sorted(told["counted"].items()):
         lines.append(f"{which or 'this computer'}{' · ' + job if job else ''}: " + ", ".join(f"{count} {name}" for name, count in sorted(counts.items())))
         if told["nothing"].get((which, job)):
             lines.append("  made nothing: " + "; ".join(f"{count} {cause}" for cause, count in told["nothing"][(which, job)]))
     lines = lines if told["counted"] else [*lines, "Nothing was recorded in that time."]
     day = lambda at: time.strftime("%b %d", time.localtime(at))
-    posted = [f"{one['app']} · {one['kind']} · {day(one['at'])} · {one['ref'] or 'no address was given'}: " + (", ".join(f"{count} {name.replace('_', ' ')}" for name, count in sorted(one["brought"].items())) + f", as of {day(one['told'])}"
+    posted = [f"{one['app']} · {one['kind']} · {day(one['at'])} · {one['ref'] or 'no address given'}: " + (", ".join(f"{count} {name.replace('_', ' ')}" for name, count in sorted(one["brought"].items())) + f", as of {day(one['told'])}"
                                                                                   if one["brought"] else "what it brought is not known") for one in told["sent"]]
     lines += ["What was sent in that time, and what it brought:", *posted] if posted else []
     judged = [f"{which} · {said(counts, job)}" for (which, job), counts in sorted(records(home).items()) if app in (None, which) and any(counts[name] for name in ("right", "wrong", "refused", "unjudged"))]
