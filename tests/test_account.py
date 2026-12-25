@@ -59,6 +59,8 @@ class Account(Fixture):
                 self.assertEqual(self.asked[-1], (network, location, {"do": "check"}))
                 self.assertEqual((self.branches(), self.kept), ([f"nyx/account-{network}"], {("example", f"{network}-key"): "the-key"}))
                 self.assertEqual(self.settings(f"nyx/account-{network}")["outputs"][network]["location"], location)
+                st = self.home.state(); self.addCleanup(st.db.close)
+                self.assertEqual(st.sign_in("example", {"connector": network, "location": location, "secret": f"{network}-key"})[0], self.signs[network])   # and Nyx's record says as whom
             self.kept.clear(); self.asked.clear()
             for branch in self.branches(): self.git("branch", "-D", branch)
     def test_what_is_no_address_is_refused_before_anything_is_asked(self):

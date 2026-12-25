@@ -6,8 +6,9 @@ Nyx's own, which need nothing but this computer:
   folder   a source: each file in a folder is one item
   file     an output: each effect is one line added to a file
 
-Nyx's own that reach a network, each one program in network/: web, feed, github-issues, github-runs, facebook and mcp, which are sources, and
-mastodon, bluesky and mail, an account that is read and written from.
+Nyx's own that reach a network, each one program in network/: web, feed, github-issues, github-runs and facebook, which are sources, and
+mastodon, bluesky and mail, an account that is read and written from. mcp is both: one tool is read, or one is called to
+carry out an effect.
 
 by-hand is an output with no program: a person carries it out, and every request to it is refused here.
 
@@ -248,7 +249,8 @@ SAID = (   # what the last line of a connector that ended with an error shows, a
     (r"HTTP Error (\d{3})", "it answered {}"),
     (r"CERTIFICATE_VERIFY_FAILED", "its certificate is not valid"),
     (r"timed out|TimeoutError", "it gave no answer in time"),
-    (r"AUTHENTICATIONFAILED|(?i:login failed|invalid credentials|authentication failed)", "it refused the sign-in"),
+    (r"AUTHENTICATIONFAILED|(?i:login failed|invalid credentials|authentication failed)|^smtplib\.SMTPAuthenticationError", "it refused the sign-in"),
+    (r"the network answered \d{3}, number 190\b|^Refusal: the token\b", "it refused the sign-in"),   # as network/facebook.py says it
     (r"the network answered (\d{3})", "it answered {}"),
     (r"^imaplib\.", "its mailbox could not be read"),
     (r"^the tool answered with an error", "its tool answered with an error"),
@@ -257,8 +259,15 @@ SAID = (   # what the last line of a connector that ended with an error shows, a
 )
 
 
+def key_refused(why):
+    """Whether what `why` said of a source or an output means that its key was not taken. A 403 alone doesn't: networks answer it for too many requests too."""
+    return why in ("it refused the sign-in", "it answered 401")
+
+
 def why(source, error):
     """Why a source could not be read, in Nyx's own words. What its connector wrote is never repeated: it may hold a stranger's words or a key."""
+    if isinstance(error.__cause__, Ended):   # as check raises it
+        error = error.__cause__
     if isinstance(error, (Ended, subprocess.CalledProcessError)):   # Ended carries the program's last line, so it is not told as another NotReady is
         said = str(error) if isinstance(error, Ended) else error.stderr or b""
         lines = (said.decode("utf-8", "replace") if isinstance(said, bytes) else said).strip().splitlines()
@@ -345,7 +354,7 @@ def check(where, table):
         name, note = answer.get("as"), answer.get("note")
     except Ended as error:   # one with no answer to this request ends with an error too: only Nyx's own that do answer it are known not to be connected
         if knows:
-            raise NotReady(f"the sign-in failed: {error}") from None
+            raise NotReady(f"the sign-in failed: {error}") from error   # the cause, for why
         name = None
     except NotReady:
         raise
@@ -356,6 +365,20 @@ def check(where, table):
     if knows:
         raise NotReady("the sign-in failed: its key was not taken, or the network was not reached")
     return None   # an application's own connector, or a source that signs in nowhere: it can't say
+
+
+def tool(where, output):
+    """Looks up, on a server that speaks MCP, the one tool an output calls, and calls none. Raises NotReady when the
+    server can't be asked, or has no such tool."""
+    try:
+        answer = call(where, output, {"do": "check"})
+    except NotReady as error:
+        raise NotReady(why(output, error)) from None
+    if answer.get("there") is False:
+        raise NotReady(f"the server has no tool named {output['tool']}")
+    if answer.get("there") is not True:
+        said = answer.get("why")
+        raise NotReady(" ".join(said.split())[:200] if isinstance(said, str) and said.strip() else "it can't be told whether the server has the tool")
 
 
 def undo(where, output, how):
