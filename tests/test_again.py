@@ -76,6 +76,9 @@ class Again(Base):
         path = self.app / ".nyx/app.toml"; head, rest = path.read_text().split("[jobs.build]")
         def renamed(): path.write_text(head + "[jobs.maker]" + rest); [(self.app / f".nyx/{one}/maker.{end}").write_text("") for one, end in (("jobs", "md"), ("cases", "toml"))]; self.commit("another name")
         (self.app / ".nyx/jobs/maker.md").write_text("x"); self.assertEqual(after(renamed), {"forgotten": True}); st.db.close()   # the job whose reason it is is gone
+    def test_one_asked_for_again_of_a_job_that_is_switched_off_can_still_be_withdrawn(self):
+        plan = self.came_to_nothing(); path = self.app / ".nyx/app.toml"; head, rest = path.read_text().split("[jobs.build]"); path.write_text(head + "[jobs.build]" + rest.replace("enabled = true", "enabled = false", 1)); self.commit("off")
+        said = self.again(plan); self.assertEqual(said["result"], "done"); self.assertIn("once it is switched on again", said["reason"]); self.assertEqual(self.no(plan)["result"], "rejected")
     def test_a_job_that_no_longer_reads_plans_is_not_promised(self):
         plan = self.came_to_nothing(); path = self.app / ".nyx/app.toml"; head, _, rest = path.read_text().partition("[jobs.build]"); path.write_text(head + "[jobs.build]" + re.sub(r"reads = \[.*?\]", 'reads = ["code"]', rest, count=1)); self.commit("it reads something else")
         self.refused(plan, "build no longer reads what plan makes"); self.assertEqual([one["label"] for one in self.entry(plan)["need"]["options"]], ["Withdraw this plan"]); self.assertEqual(self.no(plan)["result"], "rejected")

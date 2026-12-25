@@ -1303,7 +1303,7 @@ def withdrawable(home, st, config, item):
     """Why a plan that is kept can't be withdrawn; "" when it can."""
     if taker(home, st, config, item)[0] in ("nothing", "to come"):   # nothing was built from it, so there is nothing a no would leave behind
         return ""
-    if not any(values["enabled"] and item["job"] in values["reads"] for values in config["jobs"].values()):
+    if not any(item["job"] in values["reads"] for values in config["jobs"].values()):   # one that is switched off takes it up once it is on again
         return "no job reads it, so nothing is built from it"
     taken = taken_by(home, st, config, item)
     return f"it was taken up already: {taken}" if taken else ""
