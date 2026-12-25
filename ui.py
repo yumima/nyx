@@ -149,7 +149,7 @@ def answers(token, item, need):
                     f'<button aria-label="{e(spoken)}">{e(label)}</button></form>')
         elif label == service.REWORD:
             form = rewording(token, item)
-        elif label == service.REJECT:
+        elif label in (service.REJECT, service.LET_GO):
             form = button("reject", token, label, css, spoken, id=item["id"])
         elif label == service.THERE:
             form = f'<a class="go" href="{e(need["place"])}" rel="noreferrer noopener" aria-label="{e(spoken)}">{e(label)}</a>'
@@ -173,8 +173,8 @@ def judging(token, item, asks="Was this right?"):
 
 
 def judged(item, effect):
-    """Is a verdict asked for now? Not of what Nyx itself found or said, nor of an effect whose yes or no is what is asked for."""
-    return item["kind"] != "report" and item["job"] != service.nyx.MONITOR and not (effect and item["status"] == run.WAITING)
+    """Is a verdict asked for now? Not of what Nyx itself found or said, nor of what was let go, nor of an effect whose yes or no is what is asked for."""
+    return item["kind"] != "report" and item["job"] != service.nyx.MONITOR and not (effect and item["status"] == run.WAITING) and item["status"] != run.LET_GO
 
 
 def two_lines(item):
