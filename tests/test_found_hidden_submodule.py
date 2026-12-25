@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """guard.changed_paths says it gives the paths a change touches, but it leaves out a submodule that the change's own
 .gitmodules asks git to ignore: a change can put one on a guarded path and the guard never hears of that path."""
-import pathlib, subprocess, sys, tempfile, unittest
+import pathlib, subprocess, sys, tempfile, types, unittest, unittest.mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-import guard
+import guard, run, service
 
 
 class HiddenSubmodule(unittest.TestCase):
@@ -47,6 +47,13 @@ class HiddenSubmodule(unittest.TestCase):
                 decision = guard.pull_request(action, {"repo": "example/app", "paths": {"refused": [], "to_authority": []}}, None, {})
                 self.assertFalse(decision.allowed)
                 self.assertIn(".github/shared", decision.reason)
+                # Whoever judges the change is shown the link too: at the page, and in what a job that reads code is given.
+                application = types.SimpleNamespace(path=pathlib.Path(d), ref="main", config={"name": "example"})
+                with unittest.mock.patch.object(run, "applications", return_value={"example": application}):
+                    self.assertIn("+Subproject commit", service.change(None, {"app": "example", "kind": "pull-request", "content": {"branch": "nyx/x"}}))
+                    self.assertIn("+Subproject commit", service.commit(None, "example", git("rev-parse", "nyx/x"))["text"])
+                never = types.SimpleNamespace(last_seen=lambda *asked: None)
+                self.assertIn("+Subproject commit", run.changed(application, never, "reviewer", {"commit": git("rev-parse", "nyx/x")})[1])
 
 
 if __name__ == "__main__":
