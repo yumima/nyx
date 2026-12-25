@@ -600,6 +600,10 @@ class State:
         """Everyone who said yes to this action with this content; nobody when the content changed since."""
         return [row[0] for row in self.db.execute("select who from approvals where id = ? and content = ? order by who", (id, digest(content)))]
 
+    def unapprove(self, id):
+        """Every yes to this item counts no longer: what it was given to has changed around it, so a person is asked anew."""
+        self.db.execute("delete from approvals where id = ?", (id,))
+
     def forget(self, before):
         """Delete saved steps older than a time, and with them any customer's words they hold. Returns how many. What
         engines said when nothing came of a task is deleted with them, and not counted."""

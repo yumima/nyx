@@ -408,7 +408,8 @@ def held_back(st, app, item, above=()):
     """Whether an item must wait for another, from Nyx's own record: (word, the item it comes after, why). The word is ""
     when nothing holds it back, "waits" while the item its `after` names has no merged pull request, and "skipped" when
     that item was itself rejected or skipped, or its pull requests were all rejected or closed without a merge. What became of one that was let go is not known, so it is waited for. The named item is looked for by its title
-    among what the same run made; a pull request made for it is merged when it is done."""
+    among what the same run made; a pull request made for it is merged when it is done. Nor does a rejected one hold back
+    an item of which a person is asked, or has said, whether it is built without that one."""
     after = item["content"].get("after") if item else None
     if not isinstance(after, str):
         return "", None, ""
@@ -417,6 +418,8 @@ def held_back(st, app, item, above=()):
     first = next((one for one in others if one and one["kind"] == "item" and isinstance(one["content"].get("title"), str) and " ".join(one["content"]["title"].split()) == " ".join(after.split())), None)
     if first is None:
         return "waits", None, "the item it comes after is not in Nyx's record"
+    if first["status"] == REJECTED and st.said_of(f"alone/{item['id']}") == first["id"]:   # a person is asked, or has said, whether it is built without that one
+        return "", first, ""
     if first["status"] == REJECTED:   # a plan that waited for a yes and got a no: nothing is ever built for it
         return "skipped", first, "it was rejected"
     if first["status"] == LET_GO:
@@ -702,7 +705,10 @@ def work(home, st, application, job_name, engines, host, again=False):
             return engine(app, job_name, brief + wish(batch[0]), [given(one) for one in batch])
     own = git(application.path, "rev-parse", "HEAD") in (application.began, git(application.path, "rev-parse", application.ref)) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
     for batch in [*([one] for one in new if "asked" in one), *batches([one for one in new if "asked" not in one], room)]:   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
-        ids = [one["id"] for one in batch]
+        batch = taking(st, app, job_name, batch)
+        if not batch:
+            continue
+        ids =[one["id"] for one in batch]
         # The engine's answer is saved before anything is made from it. After a crash the same inputs give the same run,
         # the saved answer is used again, and every proposal is taken up where it was left.
         # What it is shown is kept first, and as long as its answer: a wrong answer and its input make a case.
@@ -756,6 +762,13 @@ def unfit(config, job_name, proposal):
     """Is this an item for a job that makes pull requests, whose `files` can't be compared with a change?"""
     content = proposal.get("content") if isinstance(proposal, dict) and proposal.get("kind") == "item" else None
     return isinstance(content, dict) and "files" in content and planned(config, job_name) and not plain_files(content["files"])
+
+
+def taking(st, app, job_name, batch):
+    """Of these inputs, those to work on now, noted as this job's: a plan that was withdrawn since the job looked is left out."""
+    still = [one for one in batch if not isinstance(one.get("item"), str) or (st.item(one["item"]) or {}).get("status") == DONE]
+    st.say(f"taken/{app}/{job_name}", json.dumps([one["item"] for one in still if isinstance(one.get("item"), str)]))
+    return still
 
 
 def strayed(changed, added, files):
@@ -1275,6 +1288,9 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             break
         wave = left[:width if most is None else min(width, most - started)]
         left = left[len(wave):]
+        wave = taking(st, app, job_name, wave)
+        if not wave:
+            continue
         if len(wave) == 1:
             outcomes = [task(wave[0])]
         else:   # each in a copy and on a branch of its own; the record is free meanwhile
