@@ -231,7 +231,7 @@ def detail(home, app, node):
     config, st = application.config, home.state()
     items, verdicts, told = st.items(app=app), st.verdicts(), st.told()
     taught = [one for one in lessons(home, app, st) if one["job"] == found["name"]] if found["kind"] == "job" else []
-    mark = run.marked(st, application, found["name"]) if found["kind"] == "job" else ""
+    mark = run.marked(home, st, application, found["name"]) if found["kind"] == "job" else ""
     told_before = versions(st.versions(app, found["name"]), [item for item in items if item["job"] == found["name"]], verdicts, told, mark) if found["kind"] == "job" else []
     st.db.close()
     judged = lambda item: item | ({"verdict": dict(zip(("verdict", "who", "why"), verdicts[item["id"]]))} if item["id"] in verdicts else {})
@@ -830,7 +830,7 @@ def studied(home, name, job, asked, unasked):
             return []   # studied within the week, or nothing was called wrong since it was last studied
         st.start(name, f"study {job}")
         now, written = run.lessons(st, application, job), run.instructed(application, job)
-        taught = lambda found: run.taught(found[:run.LESSONS])
+        taught = lambda found: run.own_notes(application.files) + run.remembered(home, host, chosen) + run.taught(found[:run.LESSONS])
         if not wrong:
             said.append("no lesson proposed: no one has said why anything it made was wrong")
         else:
@@ -1095,6 +1095,64 @@ def resume(home, who, app=None):
     run.record(home, stage="stop", result="running", by=who or "")
     alone = stopped_alone(home)
     return answer("running", f"{home.stop_file} removed; held items are tried again at the next cycle" + (f"; still halted alone: {', '.join(alone)}. nyx resume <application> lifts each" if alone else ""))
+
+
+def notes(home):
+    """The owner's notes for every application, as they are kept: {"notes": each in its order, "problem": why no job is told
+    them or '', "told": lines that say which engines are told them and which are not}."""
+    found, problem = run.owner_notes(home)
+    host = home.host()
+    listed = (host or {}).get("engines", {})
+    local, outside = sorted(name for name, one in listed.items() if one.get("runs") == "local"), sorted(name for name, one in listed.items() if one.get("runs") != "local")
+    told = ([] if not found else [f"told to no job: {problem}"] if problem else ["told to no job: host.toml is missing or not usable"] if host is None
+            else [f"told to every job that {', '.join(local)} does" if local else "told to no job: no engine here runs on this computer",
+                  *([f"not told to {', '.join(outside)}: an engine outside this computer is told none of the owner's notes"] if outside else [])])
+    return {"notes": found, "problem": problem, "told": told}
+
+
+def keep_notes(home, found):
+    """Write the owner's notes, one to a line, beside the file and moved into its place, so no reader sees half of it; with none left the file is removed."""
+    if not found:
+        home.notes_file.unlink(missing_ok=True)
+        return
+    home.config.mkdir(parents=True, exist_ok=True)
+    beside = home.notes_file.with_name("notes.md.new")
+    beside.write_text("".join(f"{note}\n" for note in found), encoding="utf-8")
+    os.replace(beside, home.notes_file)
+
+
+def remember(home, words, who):
+    """Keep one more note of the owner's for every application. Accepted from the terminal only: no page and no job can call this."""
+    text = " ".join(words.split()) if isinstance(words, str) else ""
+    if not text:
+        return answer("refused", "a note needs words")
+    held = next((what for what, pattern in nyx.SECRETS.items() if pattern.search(text)), "")
+    if held:
+        return answer("refused", f"the note holds {held}, and is not kept")
+    found, problem = run.owner_notes(home)
+    if problem:
+        return answer("refused", problem)
+    if text in found:
+        return answer("refused", f"it is kept already, as note {found.index(text) + 1}")
+    size = sum(len(note.encode("utf-8")) + 1 for note in [*found, text])
+    if size > nyx.OWNER_NOTES:
+        return answer("refused", f"with it the notes would be {size} bytes, more than the {nyx.OWNER_NOTES} they may be: shorten it, or nyx forget <number> removes one")
+    keep_notes(home, [*found, text])
+    run.record(home, stage="notes", result="remembered", by=who or "", count=len(found) + 1)
+    return answer("remembered", f"note {len(found) + 1} kept in {home.notes_file}")
+
+
+def forget(home, number, who):
+    """Remove one of the owner's notes, by the number nyx remember lists it with. Accepted from the terminal only."""
+    found, problem = run.owner_notes(home)
+    if problem and not found:
+        return answer("refused", problem)
+    if not (isinstance(number, str) and number.isascii() and number.isdigit() and 1 <= int(number) <= len(found)):
+        return answer("refused", f"no note has the number {str(number)[:20]!r}: " + (f"they are numbered 1 to {len(found)}" if found else "there are no notes"))
+    gone = found.pop(int(number) - 1)
+    keep_notes(home, found)
+    run.record(home, stage="notes", result="forgot", by=who or "", count=len(found))
+    return answer("forgot", f"note {int(number)} removed: {gone[:80]}")
 
 
 SURVEY = "nyx-survey"   # the name a survey's report is kept under: Nyx's own work, and no job of any application

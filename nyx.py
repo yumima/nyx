@@ -23,6 +23,8 @@
   nyx judge <id> right|wrong [why]   say whether what a job made was right; a job's record is counted from this
   nyx lessons [app]         the reasons given with verdicts, each a lesson for its job: waiting for you, told, retired or expired
   nyx lesson <id> tell|retire   let a job be told one lesson from now on, or take it away again
+  nyx remember ["<words>"]  keep one note for every application on this computer, in Nyx's own config folder; with no words, list the notes, each with its number
+  nyx forget <number>       remove one of those notes
   nyx case <id>             a judged item as a case for its job's .nyx/cases file: the input it was made from and what was right
   nyx edit <id> <field> <text>   change one field of a waiting item; it then waits for a yes to the new content
   nyx undo <id>             take back one effect that was carried out, where its connector can
@@ -64,7 +66,7 @@ import sys
 import time
 import tomllib
 
-from limits import ALONE_AFTER, ALONE_A_DAY, ALONE_CONNECTORS, EFFECTS_A_DAY, LIMITS, MODES, NEVER, OWN_LIMITS, TASKS_AT_ONCE   # what Nyx fixes for every application, kept where no agent may change it
+from limits import ALONE_AFTER, ALONE_A_DAY, ALONE_CONNECTORS, APP_NOTES, EFFECTS_A_DAY, LIMITS, MODES, NEVER, OWNER_NOTES, OWN_LIMITS, TASKS_AT_ONCE   # what Nyx fixes for every application, kept where no agent may change it
 
 def apps_file():
     """Where this computer lists its applications, one checkout per line: with the owner's settings, wherever those are kept."""
@@ -345,6 +347,8 @@ def load(files):
             found.append(f"notes.{name}: its text, .nyx/notes/{name}.md, is missing")
         elif len(files[f"notes/{name}.md"]) > INSTRUCTIONS:
             found.append(f"notes.{name}: it is {len(files[f'notes/{name}.md'])} bytes, more than the {INSTRUCTIONS} a note may be")
+    if len(files.get("notes.md", b"")) > APP_NOTES:   # told to every job of the application on every run
+        found.append(f"notes.md: it is {len(files['notes.md'])} bytes, more than the {APP_NOTES} an application's notes may be")
     return (None, found) if found else (config, [])
 
 
@@ -545,6 +549,7 @@ def compare(home, args):
                 print(f"nyx: {args[2]} can't be read: {type(error).__name__}")
                 return 4
             taught = (run.taught(now),) * 2 if local else ("", "")
+        taught = tuple(run.own_notes(files) + run.remembered(home, host, chosen) + one for one in taught)   # compared as it runs: both sides are told the application's notes and the owner's
         with contextlib.ExitStack() as held:   # like a cycle: no other works on this application meanwhile, and the engine is waited for in its line
             if make:
                 held.enter_context(state.working(home.data, config["name"]))
@@ -585,10 +590,10 @@ def grade(home, args):
         if engine and "pull-request" in config["jobs"][job]["makes"] and graded.get(f"cases/{job}.toml", b"").strip():   # graded on the change it makes, on a copy of the main branch
             make, why = changing(home, app, config, graded, job, engine, host)
             engine, chosen = (engine, chosen) if make else (None, why)
-        told = ""   # graded as it runs: with the lessons it has on this computer, where the checkout is one of its applications
+        told = run.own_notes(files)   # graded as it runs: with its application's notes, and with the owner's notes and the lessons it has on this computer, where the checkout is one of its applications
         application = next((one for one in run.applications(home).values() if one.path == app and one.config["name"] == config["name"]), None)
         if application and engine and job in application.config["jobs"]:
-            told = run.told(st, application, job, host, chosen)
+            told += run.remembered(home, host, chosen) + run.told(st, application, job, host, chosen)
         with contextlib.ExitStack() as held:   # like a cycle: no other works on this application meanwhile, and the engine is waited for in its line
             if make:
                 held.enter_context(state.working(home.data, config["name"]))
@@ -697,7 +702,7 @@ def operate(home, name, rest):
     return 2
 
 
-CODES = {"right": 0, "wrong": 0, "done": 0, "running": 0, "stopped": 0, "rejected": 0, "undone": 0, "demoted": 0, "restored": 0, "waiting": 3, "held": 3, "refused": 4, "unknown": 5}   # what a command's result exits with
+CODES = {"right": 0, "wrong": 0, "done": 0, "running": 0, "stopped": 0, "rejected": 0, "undone": 0, "demoted": 0, "restored": 0, "remembered": 0, "forgot": 0, "waiting": 3, "held": 3, "refused": 4, "unknown": 5}   # what a command's result exits with
 
 
 def get_git_tag():
@@ -900,6 +905,15 @@ def command(home, name, rest, run, service):
         if not found:
             print("no lessons: a verdict with a reason makes one (nyx judge <id> right|wrong <why>)")
         return 0
+    if name == "remember" and not rest:
+        found = service.notes(home)
+        for number, note in enumerate(found["notes"], 1):
+            print(f"{number:>3}  {note}")
+        if not found["notes"]:
+            print('no notes: nyx remember "<words>" keeps one for every application on this computer')
+        for line in found["told"]:
+            print(line)
+        return 0
     if name == "show" and len(rest) == 1:
         item = service.item(home, rest[0])
         if item is None:
@@ -950,6 +964,10 @@ def command(home, name, rest, run, service):
         result = service.demote(home, rest[0], rest[1], rest[2], " ".join(rest[3:]) or "the owner's command", who)
     elif name == "lesson" and len(rest) == 2:
         result = service.lesson(home, rest[0], rest[1], who)
+    elif name == "remember":
+        result = service.remember(home, " ".join(rest), who)
+    elif name == "forget" and len(rest) == 1:
+        result = service.forget(home, rest[0], who)
     elif name == "restore" and len(rest) == 2:
         result = service.restore(home, rest[0], rest[1], who)
     elif name in ("stop", "resume") and len(rest) <= 1:

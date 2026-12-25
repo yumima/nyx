@@ -57,7 +57,7 @@ An application is connected from a folder or straight from its repository (`nyx 
 4. A survey of a connected application: what it is, how it is built and tested, who uses it, what is not known.
 5. The first page as a list of every application by its state, those that wait for the owner first; one page for each, with what its agents made, by kind.
 6. From the survey, a proposed `.nyx/` as one pull request that only the application's authority merges: no agent changes `.nyx/` without that merge.
-7. What is known in two places: an application's notes, proposed by its jobs as pull requests, and notes the owner keeps once on this computer for every application.
+7. What is known in two places: an application's notes in `.nyx/notes.md`, told to each of its jobs, and notes the owner keeps once on this computer for every application (`nyx remember`, `nyx forget`). A job that proposes a change to an application's notes waits for step 6: the guard refuses every pull request that changes `.nyx/`.
 8. A guided start: the owner says what they want, sees the application's jobs under the labels its settings give them, and the words go to the planner; where the owner asks for it, a plan waits for a yes before it is built.
 9. A model that proposes a change to a job's examples or settings, once its proposed lessons have been measured (step 9).
 10. The grader of the hidden cases as a separate Linux user (step 9).

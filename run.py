@@ -61,6 +61,8 @@ class Home:
         """The file that halts one application alone. Its name is the application's, written so that any name is one file in that folder."""
         return self.config / "stopped" / urllib.parse.quote(app, safe="").replace(".", "%2E")
     @property
+    def notes_file(self): return self.config / "notes.md"   # the owner's notes for every application, one to a line
+    @property
     def ledger(self): return self.data / "ledger.jsonl"
     def state(self): return state.State(self.data / "state.db")
     def files(self, app): return self.data / "files" / app
@@ -526,7 +528,7 @@ def work(home, st, application, job_name, engines, host, again=False):
     room = getattr(engine, "room", engines_module.ROOM)
     began, whole = time.time(), not any(isinstance(one.get("text"), str) and len(one["text"]) > room for one in new)   # an input that was cut was not looked at whole
     brief, made = cases.brief(config, job_name, files[f"jobs/{job_name}.md"].decode("utf-8", "replace")), []
-    brief += told(st, application, job_name, host, chosen) + cases.known(config, files, new)
+    brief += own_notes(files) + remembered(home, host, chosen) + told(st, application, job_name, host, chosen) + cases.known(config, files, new)
     if "pull-request" in job["makes"]:
         return coded(home, st, application, job_name, engine, brief, new, host, chosen)
     def answered(batch):
@@ -1151,7 +1153,7 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
             continue
         began, mark = time.time(), None
         try:
-            mark = marked(st, application, job_name)
+            mark = marked(home, st, application, job_name)
             st.version_seen(name, job_name, mark, git(application.path, "rev-parse", "--short", application.ref))
             with noted(home, name, job_name):
                 did = work(home, st, application, job_name, engines, host, again=bool(only))
@@ -1295,7 +1297,7 @@ def propose(home, st, application, job_name, proposal, source=""):
         st.step(source, f"made/{id}", lambda: True)   # which run made it, from Nyx's own record
     if not st.add_item(id, app, job_name, kind, content, marks) and st.item(id)["status"] != "new":
         return "seen before"
-    st.tell(id, marked(st, application, job_name))   # what its job was told then: a record is read by it, since a job with new instructions is not the job it was
+    st.tell(id, marked(home, st, application, job_name))   # what its job was told then: a record is read by it, since a job with new instructions is not the job it was
     if key:
         st.found(app, job_name, key, id, source)
     return carry(home, st, application, st.item(id))[0]
@@ -1329,15 +1331,53 @@ def told(st, application, job_name, host, engine):
     return taught(lessons(st, application, job_name)) if local else ""
 
 
+def own_notes(files):
+    """An application's own notes, .nyx/notes.md as the main branch has it, as the words every job of it is told after its
+    instructions; nothing when there are none. They are part of the repository, so every engine the job may use is told them."""
+    text = files.get("notes.md", b"").decode("utf-8", "replace").strip()
+    return f"\n\nThe application's own notes, kept in its repository for every job of it:\n{text}\n" if text else ""
+
+
+def remembered(home, host, engine):
+    """The owner's notes as the words this engine is told, after the application's own; nothing for an engine that runs
+    outside this computer, and nothing while the notes are too long or hold a key."""
+    notes, problem = owner_notes(home)
+    local = (host or {}).get("engines", {}).get(engine, {}).get("runs") == "local"
+    return "\n\nThe owner's notes for every application on this computer:\n" + "".join(f"- {note}\n" for note in notes) if local and notes and not problem else ""
+
+
+def owner_notes(home):
+    """The notes the owner keeps on this computer for every application, one to a line of a file in Nyx's own config
+    folder: (the notes in their order, why no job is told them or ''). They are held to their size and searched for a
+    key here, where they are read: the file may have been changed by hand."""
+    try:
+        text = home.notes_file.read_bytes().decode("utf-8")
+    except FileNotFoundError:
+        return [], ""
+    except (OSError, UnicodeDecodeError):
+        return [], f"{home.notes_file} can't be read"
+    notes = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
+    size = sum(len(note.encode("utf-8")) + 1 for note in notes)
+    if size > nyx.OWNER_NOTES:
+        return notes, f"the notes are {size} bytes, more than the {nyx.OWNER_NOTES} they may be: nyx forget <number> removes one"
+    for number, note in enumerate(notes, 1):
+        for what, pattern in nyx.SECRETS.items():
+            if pattern.search(note):
+                return notes, f"note {number} holds {what}: nyx forget {number} removes it"
+    return notes, ""
+
+
 def instructed(application, job_name):
     """A short mark of what the main branch tells a job, as it is now. It changes when a word of it does."""
     return state.digest(cases.brief(application.config, job_name, application.files.get(f"jobs/{job_name}.md", b"").decode("utf-8", "replace")))[:10]
 
 
-def marked(st, application, job_name):
-    """A short mark of everything a job is told: what the main branch says, the lessons it has, and the application's notes."""
+def marked(home, st, application, job_name):
+    """A short mark of everything a job is told: what the main branch says, the lessons it has, the application's notes and the owner's."""
+    kept, problem = owner_notes(home)
+    own = application.files.get("notes.md", b"").decode("utf-8", "replace").strip()
     notes = sorted((name, state.digest(application.files.get(f"notes/{name}.md", b"").decode("utf-8", "replace")), note["when"]) for name, note in application.config.get("notes", {}).items())
-    return state.digest([instructed(application, job_name), lessons(st, application, job_name), *([notes] if notes else [])])[:10]
+    return state.digest([instructed(application, job_name), lessons(st, application, job_name), *([notes] if notes else []), *([["owner", *kept]] if kept and not problem else []), *([["application", own]] if own else [])])[:10]
 
 
 def wish(one):
