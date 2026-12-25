@@ -354,7 +354,8 @@ def network_of(server, open=None):
             continue
         except (OSError, ValueError, http.client.HTTPException):
             continue
-        if isinstance(found, dict) and (network == "bluesky" or isinstance(found.get("version"), str)):
+        says = found.get("did" if network == "bluesky" else "version") if isinstance(found, dict) else None   # what each of the two always tells of itself
+        if isinstance(says, str) and (network != "bluesky" or says.startswith("did:")):
             return network
     raise Refused(f"{server} answers neither as Mastodon nor as Bluesky; where the server has another name than its accounts, give the https form: {FORMS}")
 
