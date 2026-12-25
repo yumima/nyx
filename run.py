@@ -216,6 +216,15 @@ def stopped_alone(home, app):
     return guard.stop_reason(None, home.stop_of(app))
 
 
+WAY = ("connector", "location", "secret", "tool", "arguments", "disclosure")   # what of an output's settings says where an effect goes, as whom, and what is put to it
+
+
+def agreed(config, item):
+    """What a yes to this item is to: its content and, for an effect, the way it goes out. When its output's settings change after the yes, it is asked for again."""
+    output = config.get("outputs", {}).get(item["kind"])
+    return item["content"] if output is None else {"content": item["content"], "way": {name: output[name] for name in WAY if name in output}}
+
+
 def situation(home, st, config, item):
     """What only this computer knows, for the guard."""
     app, day = config["name"], datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
@@ -225,7 +234,7 @@ def situation(home, st, config, item):
         "plans": (home.host() or {}).get("applications", {}).get(app, {}).get("plans"),
         "stop": stopped(home, app),
         "demoted": st.demoted(app),
-        "approved_by": st.approved_by(item["id"], item["content"]),
+        "approved_by": st.approved_by(item["id"], agreed(config, item)),
         "marks": list(item["marks"]),
         "issues_a_day": st.started_since("issue", day, app),
         "effects_today": {name: st.started_since(name, day, app) for name in config.get("outputs", {})},
@@ -254,13 +263,14 @@ def carry(home, st, application, item):
     """Ask the guard about one item and do what it allows. Returns the item's new state and the reason."""
     config, where = application.config, application.where(home)
     app, job, kind, id = item["app"], item["job"], item["kind"], item["id"]
+    there = None   # what the code host says of a proposal without a reference: asked once for each look
     if item["status"] == UNKNOWN and kind in nyx.PROPOSALS:   # it may be there: the code host is asked before anything else is decided
         there = codehost.find(home, application, item) if "code_host" in config and not codehost.not_ready(home, application, home.host()) else None
         if there is None:
             return UNKNOWN, item["reason"]
         st.not_started(id)
-        if there is not state.ABSENT:
-            status, reason = (HELD, f"open for the authority at {there['ref']}: review and merge are theirs") if kind == "pull-request" else (DONE, f"opened for the authority at {there['ref']}")
+        if there is not state.ABSENT and kind != "pull-request":   # how a pull request stands is looked at below
+            status, reason = DONE, f"opened for the authority at {there['ref']}"
             st.set_item(id, status, reason, there["ref"])
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result="opened", ref=there["ref"], reason="found at the code host")
             return status, reason
@@ -271,15 +281,33 @@ def carry(home, st, application, item):
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=DONE, reason="its change is in the main branch")
             drop_branch(application, branch)
             return DONE, "its change is in the main branch"
-        if item["ref"]:   # open at the code host: what became of it there is the authority's doing, and Nyx only reads it
-            there = codehost.standing(home, application, item)
-            if there in ("merged", "closed"):
-                status, reason = (DONE, "merged at the code host") if there == "merged" else (REJECTED, "closed at the code host without a merge")
+        if item["ref"] and there is None:   # open at the code host: what became of it there is the authority's doing, and Nyx only reads it
+            stands = codehost.standing(home, application, item)
+            if stands in ("merged", "closed"):
+                status, reason = (DONE, "merged at the code host") if stands == "merged" else (REJECTED, "closed at the code host without a merge")
                 st.set_item(id, status, reason, item["ref"])
                 record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason, ref=item["ref"])
                 drop_branch(application, branch)
                 return status, reason
             return item["status"], item["reason"]
+        ours = kind in config["jobs"].get(job, {}).get("makes", ()) and isinstance(branch, str) and guard.BRANCH.fullmatch(branch)   # any other the guard refuses, whatever is there under its name
+        if there is None and ours and "code_host" in config and not codehost.not_ready(home, application, home.host()):   # a person may have opened its branch themselves, and merged it with more in it
+            there = codehost.find(home, application, item)
+        if there is state.ABSENT:   # the one that was closed is no longer there
+            st.say(f"closed/{id}", "")
+        if isinstance(there, dict):
+            at, stands = there["ref"], there["stands"]
+            status, result, reason = {"merged": (DONE, DONE, f"merged at the code host: {at}"), "open": (HELD, "opened", f"open for the authority at {at}: review and merge are theirs"),
+                                      "closed": (HELD, HELD, f"{at} was closed at the code host without a merge, so it is not opened again: reopen it there, or reject it here")}[stands]
+            st.say(f"closed/{id}", at if stands == "closed" else "")
+            if st.news(f"act/{id}", reason):   # one that stays closed is said once
+                record(home, app=app, job=job, stage="act", item=id, kind=kind, result=result, ref=at, reason="found at the code host" if stands == "open" else reason)
+            if stands != "closed":
+                st.not_started(id)
+            if stands == "merged":
+                drop_branch(application, branch)
+            st.set_item(id, status, reason, None if stands == "closed" else at)   # without a reference it is looked for again, so one that is reopened is seen
+            return status, reason
     action, now = question(home, st, application, item)
     decision = guard.decide(action, config, now)
     status = DONE if decision.allowed else {"yes": WAITING, "later": HELD, "draft": DRAFT}.get(decision.waits, REFUSED)
@@ -291,9 +319,11 @@ def carry(home, st, application, item):
         status, note = HELD, f" ({decision.reason})" if decision.to_authority else ""
         lacks, why = codehost.lacking(home, application, home.host())
         st.say(f"lacks/{id}", lacks)   # so that it can be told, once it is there, that this no longer stands in the way
+        if not why and there is None and ours:   # it may be there, opened by a person: nothing is pushed or opened until the code host can tell
+            why = codehost.unsigned(home, config, codehost.token_of(home, config)) or "the code host can't tell now whether its branch was opened there already, so nothing is opened"
         if not why:
             try:
-                ref = st.once(id, app, job, kind, lambda: codehost.open(home, application, item, home.host()), lambda id: codehost.find(home, application, item))["ref"]
+                ref = st.once(id, app, job, kind, lambda: codehost.open(home, application, item, home.host()), lambda id: there)["ref"]
                 reason = f"open for the authority at {ref}{note}: review and merge are theirs"
                 record(home, app=app, job=job, stage="act", item=id, kind=kind, result="opened", ref=ref)
             except codehost.NotReady as error:   # certain: nothing was opened
@@ -320,8 +350,8 @@ def carry(home, st, application, item):
                 status, reason = UNKNOWN, f"it can't be told whether it was opened: {type(error).__name__}"
         if status in (UNKNOWN, HELD) and st.news(f"act/{id}", reason):
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason)
-    elif decision.allowed and output and st.not_before(id, item["content"]) > time.time():   # a yes that names a time: each cycle asks the guard again, and the first one after that time carries it out
-        status, reason = HELD, f"approved for {datetime.datetime.fromtimestamp(st.not_before(id, item['content'])):%Y-%m-%d %H:%M}: it is carried out then, if the stop and the limits allow it then"
+    elif decision.allowed and output and st.not_before(id, agreed(config, item)) > time.time():   # a yes that names a time: each cycle asks the guard again, and the first one after that time carries it out
+        status, reason = HELD, f"approved for {datetime.datetime.fromtimestamp(st.not_before(id, agreed(config, item))):%Y-%m-%d %H:%M}: it is carried out then, if the stop and the limits allow it then"
     elif decision.allowed and output and output["connector"] == nyx.BY_HAND:   # a person carries it out: handed over, and nothing is sent
         st.once(id, app, job, kind, lambda: {"ref": "", "undo": None, "by_hand": True}, lambda id: state.ABSENT)   # the daily limit counts it from now. It does nothing outside, so one that was cut short is done again
         status, reason = YOURS, f"post it yourself at {output['location']}, then say so: nyx posted {id[:8]} [address], or nyx posted {id[:8]} --not \"<why>\""
@@ -344,6 +374,10 @@ def carry(home, st, application, item):
             st.not_started(id)
             st.say(f"later/{id}", "0")   # never: noted for `earned`
             status, reason = REFUSED, f"its connector can't send it as it is, and sent nothing: {error}"
+        except connectors.NotLooked as error:   # an earlier start was cut short, and its network can't be asked now: what is noted of it stays, so it is looked for before anything is sent
+            st.say(f"later/{id}", str(time.time() + AGAIN))
+            status, reason = HELD, f"it was cut short, and may have been sent; that can't be looked up now: {error}; it is looked for again each {AGAIN // 60} minutes, and sent only if it is not there"
+            said = st.news(f"act/{id}", reason)
         except Exception as error:   # started, and it can't be told whether it happened: never repeated without a person
             status, reason = UNKNOWN, f"it can't be told whether it happened: {str(error) if isinstance(error, connectors.Ended) else type(error).__name__}"
         if said:
@@ -354,8 +388,9 @@ def carry(home, st, application, item):
 
 def ahead(st, item):
     """The proposed pull requests that take a place before this one: made before it and not yet closed. What was rejected
-    or refused is not open, one that may be open counts, and a later proposal never stands in the way of an earlier one."""
-    return [one for one in st.items(WAITING, HELD, UNKNOWN, app=item["app"]) if one["kind"] == "pull-request" and (one["made"], one["id"]) < (item["made"], item["id"])]
+    or refused is not open, nor is one a person closed without a merge; one that may be open counts, and a later proposal never stands in the way of an earlier one."""
+    return [one for one in st.items(WAITING, HELD, UNKNOWN, app=item["app"])
+            if one["kind"] == "pull-request" and (one["made"], one["id"]) < (item["made"], item["id"]) and not st.said_of(f"closed/{one['id']}")]
 
 
 def again(st, app, item):
@@ -452,6 +487,7 @@ def source_read(application, home, job_name, st, name, asked=False):
                    lambda content: f"source {name} can't be read since {content['since']}: {why}; {command} tries it{more}")
         return None, why
     st.source_read(app, name)
+    st.was_read(app, name, source["location"])
     settled(home, st, app, key, "it is read again")
     if st.news(f"source/{app}/{name}", "", unsaid=""):
         record(home, app=app, job=job_name, stage="sense", result="read again", reason=f"source {name}")
@@ -809,16 +845,14 @@ def end(process):
                 return False
             time.sleep(0.01)
     asked = False
-    with contextlib.suppress(ProcessLookupError, PermissionError, subprocess.TimeoutExpired):   # what is left may be another account's, started through sudo: it can't be ended from here. Asked first, so each can finish what it is writing
+    with contextlib.suppress(ProcessLookupError, PermissionError):   # what is left may be another account's, started through sudo: it can't be ended from here. Asked first, so each can finish what it is writing
         os.killpg(process.pid, signal.SIGTERM)
-        process.wait(timeout=20)
-        asked = True
+        asked = engines_module.awaited(process, 20)
     if asked and emptied(LEAVING):   # the process ended and so did what it started, in the time they were given
         return
     with contextlib.suppress(ProcessLookupError, PermissionError):   # then whatever of its group is left, the process itself or something it started that didn't listen
         os.killpg(process.pid, signal.SIGKILL)
-    with contextlib.suppress(subprocess.TimeoutExpired):
-        process.wait(timeout=20)
+    engines_module.awaited(process, 20)
     emptied(5)
 
 
