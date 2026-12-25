@@ -102,9 +102,17 @@ def fits(wanted, got):
     return any(got == one or isinstance(one, str) and isinstance(got, str) and got.lower().startswith(one.lower()) for one in accepted)
 
 
+def written(content):
+    """Every text within what a job made, as it stands there: JSON writes a quotation mark and a new line in another way."""
+    if isinstance(content, str):
+        return [content]
+    return [text for one in (content.values() if isinstance(content, dict) else content if isinstance(content, list) else ()) for text in written(one)]
+
+
 def problems(case, things):
     """What is wrong with what a job made for one case."""
-    found, everything = [], json.dumps([one["content"] for one in things], ensure_ascii=False).lower()
+    contents = [one["content"] for one in things]
+    found, everything = [], "\n".join([json.dumps(contents, ensure_ascii=False), *written(contents)]).lower()   # as JSON too: a case may name a field or a number
     if "makes" in case and len(things) != case["makes"]:
         found.append(f"made {len(things)}, expected {case['makes']}")
     for field, wanted in case.get("expect", {}).items():
