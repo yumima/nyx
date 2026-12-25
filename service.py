@@ -503,10 +503,34 @@ ASKED = 4000   # characters of one asking
 
 
 def askable(home, apps=None, app=None):
-    """The enabled jobs that take what the owner asks: [{"app", "job", "purpose", "makes"}]. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
+    """The enabled jobs that take what the owner asks: [{"app", "job", "purpose", "makes", "label"}]; label is "" for a job that carries none. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
     apps = chosen(home, app, apps)
-    return [{"app": name, "job": job, "purpose": values["purpose"], "makes": values["makes"]} for name, one in apps.items()
+    return [{"app": name, "job": job, "purpose": values["purpose"], "makes": values["makes"], "label": values.get("label", "")} for name, one in apps.items()
             for job, values in (one.config["jobs"] if one.config else {}).items() if values["enabled"] and "owner" in values["reads"]]
+
+
+def start(home, app):
+    """What a guided start says of one application, from Nyx's own record and its settings: {"app", "survey", "groups"}.
+    problem says why its settings are not usable, or "": then its jobs are not known. survey is None when no survey of it is kept, else {"id", "at", "lines"} of the newest one, lines being (field, text)
+    for each of SURVEYED. groups is [{"label", "jobs": [{"job", "purpose", "makes"}]}]: the jobs that can be asked, under
+    their labels in the order the settings first name each, those with no label last under "". It starts no engine and
+    changes nothing. A name nothing is known by raises Unlisted."""
+    takes = askable(home, app=app)
+    st = home.state()
+    try:
+        kept = [item for item in st.items(run.DONE, app=app) if item["job"] == SURVEY and item["kind"] == "report"]
+    finally:
+        st.db.close()
+    newest = max(kept, key=lambda item: item["made"], default=None)
+    plain = lambda words: "".join(letter for letter in " ".join(str(words).split()) if letter.isprintable())[:160]   # one line of a terminal, and nothing that moves its cursor
+    survey = None if newest is None else {"id": newest["id"], "at": newest["made"], "lines": [(field, plain(newest["content"].get(field, "not known"))) for field in SURVEYED]}
+    under = {}
+    for one in takes:
+        under.setdefault(one["label"], []).append({"job": one["job"], "purpose": plain(one["purpose"]), "makes": one["makes"]})
+    groups = [{"label": label, "jobs": under[label]} for label in (*(label for label in under if label != ""), *([""] if "" in under else []))]
+    listed = run.applications(home).get(app)
+    problem = "" if listed is None or listed.config is not None else plain(next(iter(listed.problems), "its settings can't be read"))   # not usable: its jobs are not known, which is not none
+    return {"app": app, "survey": survey, "groups": groups, "problem": problem}
 
 
 def ask(home, app, job, text, who):

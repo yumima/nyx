@@ -441,8 +441,22 @@ def listing(found):
     return groups or "<p class=meta>No application is set up yet.</p>"
 
 
-def project(about, waits, drafts, made=()):
-    """One application's page: how it stands, what waits for it, what it only showed and what its agents made, by kind."""
+def project(about, waits, drafts, made=(), start=None, token=""):
+    """One application's page: how it stands, what waits for it, what it only showed and what its agents made, by kind.
+    With `start`, what service.start says of it, between the drafts and what was made: its newest survey in a few lines,
+    the jobs that can be asked under their labels, and the form that asks one."""
+    def asking():
+        named = lambda group: e(group["label"] or "no label")
+        survey = (f'<p class="meta">survey of {e(moment(start["survey"]["at"]))}{"".join(f"<br>{e(field)}: {e(text)}" for field, text in start["survey"]["lines"])}</p>' if start["survey"]
+                  else f'<p class="meta">No survey of it is kept. In a terminal: nyx survey {e(about["name"])}</p>')
+        if start["problem"]:
+            return f'<h2>Ask its agents</h2>{survey}<p class="meta">NOT USABLE: {e(start["problem"])}. Its jobs are not known.</p>'
+        if not start["groups"]:
+            return f'<h2>Ask its agents</h2>{survey}<p class="meta">No job of it takes what you ask: a job does once it lists owner in what it reads.</p>'
+        tables = "".join(f'<h3>{named(group)}</h3><table>' + "".join(f'<tr><td>{e(one["job"])}</td><td>{e(one["purpose"])}</td><td>makes {e(", ".join(one["makes"]))}</td></tr>' for one in group["jobs"]) + "</table>" for group in start["groups"])
+        options = "".join(f'<optgroup label="{named(group)}">' + "".join(f'<option value="{e(start["app"])}/{e(one["job"])}">{e(one["job"])}: {e(one["purpose"])}</option>' for one in group["jobs"]) + "</optgroup>" for group in start["groups"])
+        return (f'<h2>Ask its agents</h2>{survey}{tables}<form class="ask" method="post" action="/ask"><input type="hidden" name="token" value="{e(token)}"><select name="to" aria-label="agent">{options}</select>'
+                f'<textarea name="text" maxlength="{service.ASKED}" required placeholder="Describe the work" aria-label="the work"></textarea><button>Ask</button></form>')
     def listed(group):
         def row(one):
             link = f'<a href="{e(one["ref"])}" rel="noreferrer noopener">{e(one["ref"])}</a>' if one["ref"].startswith("https://") else e(one["ref"])
@@ -455,6 +469,7 @@ def project(about, waits, drafts, made=()):
     return (f'<h2><span class="dot {SPOTS[about["state"]]}"></span>{e(about["name"])}</h2><p class="meta">{facts}</p>'
             + (f'<p class="stopped">Halted: {e(about["stop"])}</p>' if about["stop"] else "") + (f'<p>{e(about["problem"])}</p>' if about["problem"] else "")
             + f'<h3>Waits for you</h3>{rows(waits) if waits else "<p class=meta>Nothing waits for you.</p>"}' + (f'<h3>Drafts: nothing happens with these</h3>{rows(drafts)}' if drafts else "")
+            + (asking() if start is not None else "")
             + (f'<h2>What its agents made</h2>{"".join(listed(group) for group in made)}' if made else ""))
 
 
@@ -497,7 +512,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only):
         if about is None:   # known by what the record holds of it, and nothing of it waits
             stop = service.guard.stop_reason(None, home.stop_file) or service.run.stopped_alone(home, app) or ""
             about = {"name": app, "usable": False, "problem": "no application is listed by this name now", "state": "halted" if stop else "idle", "waiting": 0, "doing": None, "ran": None, "stop": stop}
-        return top + f'<div class="wide">{project(about, service.inbox(home, app), service.drafts(home, app), service.made(home, app))}</div></html>'
+        return top + f'<div class="wide">{project(about, service.inbox(home, app), service.drafts(home, app), service.made(home, app), service.start(home, app), token)}</div></html>'
     if view == "work":
         return top + bench(home, token, ask, said, app or "") + "</html>"
     if view == "system":   # these two are asked for again and again, so nothing of the pipeline is read for them

@@ -15,6 +15,7 @@
   nyx run --due <app>       one application's due jobs, once: what the loop starts for each application, each minute
   nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
   nyx ask <app> <job> <words>   ask a job that reads owner for work, in your own words; it is done now and what it makes waits like any proposal
+  nyx start <application>   what its newest survey says, the jobs that can be asked under their labels, and the command that asks one; it starts no engine and changes nothing
   nyx status [application]  the stop, the ledger and the applications grouped by how they stand (needs you, working, halted, not usable, idle); with a name, that application alone
   nyx inbox [application]   what waits for you, the most important first; with a name, for that application alone
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
@@ -51,6 +52,7 @@
   nyx --version             the newest tag of this checkout, or `untagged`
 
   nyx                       with nothing after it, in a terminal: the session
+  nyx session <application>   the session with that application chosen: its status, inbox, log, askings and agents alone
   nyx ui [port]             the admin page, served to this computer only
   nyx api [port]            the queries as JSON over HTTP, read-only, to this computer only and to whoever names its token
   nyx desktop               the page in a window of its own with the loop behind it; --install lists it among your applications
@@ -121,7 +123,7 @@ TABLES = {   # sections that hold one table per name
     "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str, "tool": str, "arguments": dict}),   # tool and arguments: what an mcp source calls
     "outputs": ({"connector": str, "location": str, "max_a_day": int}, {"secret": str, "approvals": int, "disclosure": str, "alone": bool}),
     "notes": ({"when": list}, {}),   # what is known about the application, in .nyx/notes/<name>.md: told to a job only when what it reads holds one of these words
-    "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list, "verify": bool, "refused": list, "proof": bool, "unproven": list, "strong": bool}),
+    "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list, "verify": bool, "refused": list, "proof": bool, "unproven": list, "strong": bool, "label": str}),   # label: one plain word of the application's own that its jobs stand under where the owner is shown them; Nyx has no list of them
 }
 SECTIONS = set(REQUIRED) | set(OPTIONAL) | set(TABLES) | {"secrets"}
 
@@ -283,6 +285,8 @@ def shape(config):
             found.append(f"{where}mode is {job['mode']}, but the job only proposes: draft is as far as it goes")
         if job["schedule"] not in SCHEDULES:
             found.append(f"{where}schedule must be one of {', '.join(SCHEDULES)}")
+        if "label" in job and not re.fullmatch(r"[a-z][a-z0-9-]{0,31}", job["label"]):
+            found.append(f"{where}label must be one plain word: a lowercase letter, then lowercase letters, digits or dashes, 32 at most")
     return found
 
 
@@ -850,6 +854,31 @@ def command(home, name, rest, run, service):
                       "No browser of the Chrome family is here: the page opens in the default browser, and Nyx runs until this account logs out or its program is ended: pkill -f 'nyx.py desktop'")
             return 0
         return desktop.run(home, loop=not rest)
+    if name == "start" and len(rest) == 1:   # a guided start: read from Nyx's own record and the settings; no engine is started and nothing changes
+        found = service.start(home, rest[0])
+        survey = found["survey"]
+        if survey:
+            print(f"survey of {time.strftime('%Y-%m-%d', time.localtime(survey['at']))}, in full: nyx show {survey['id'][:8]}")
+            for field, text in survey["lines"]:
+                print(f"  {field}: {text}")
+        else:
+            print(f"no survey of {rest[0]} is kept; to make one: nyx survey {rest[0]}")
+        if found["problem"]:
+            print(f"NOT USABLE: {found['problem']}; its jobs are not known until nyx check passes")
+            return 4
+        if not found["groups"]:
+            print(f"no job of {rest[0]} takes what you ask: a job does once it lists owner in what it reads")
+            return 0
+        print("jobs you can ask:")
+        for group in found["groups"]:
+            print(f"{group['label'] or 'no label'}:")
+            for one in group["jobs"]:
+                print(f"  {one['job']:<14} {one['purpose']}")
+        print(f'to ask one: nyx ask {rest[0]} <job> "<words>"')
+        return 0
+    if name == "session" and len(rest) == 1:   # the session with one application chosen
+        import session
+        return session.run(home, app=rest[0])
     if name == "ask" and len(rest) >= 3:   # kept, and its job run now, as `nyx run <app> <job>` would
         import engines
         result = service.ask(home, rest[0], rest[1], " ".join(rest[2:]), service.owner(home))

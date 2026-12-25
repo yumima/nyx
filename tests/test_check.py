@@ -36,6 +36,12 @@ class Check(unittest.TestCase):
         return self.found(TEMPLATE.replace(old, new))
 
     def test_the_template_is_valid(self): self.assertEqual(self.found(TEMPLATE), "")
+    def test_a_job_may_carry_a_label_of_one_plain_word(self):
+        labelled = lambda value: self.found(TEMPLATE + job().replace("enabled = true", f"enabled = true\nlabel = {value}"))
+        self.assertEqual(labelled('"engineering"'), ""); self.assertEqual(labelled('"ops-2"'), "")
+        for wrong in ('"Engineering"', '"two words"', '""', '"a/b"', '"-a"', '"' + "a" * 33 + '"'):
+            self.assertIn("jobs.x: label must be one plain word", labelled(wrong))
+        self.assertIn("jobs.x.label must be a str", labelled("3"))
     def test_a_misspelt_guard_is_refused(self): self.assertIn("unknown setting: paths.to_authorty", self.change("to_authority =", "to_authorty ="))
     def test_an_app_cannot_add_its_own_powers(self): self.assertIn("unknown setting: paths.may_merge", self.change("refused = []", "refused = []\nmay_merge = true"))
     def test_an_unknown_section_is_refused(self): self.assertIn("unknown setting: release", self.found(TEMPLATE + '\n[release]\ncommand = "make release"\n'))
