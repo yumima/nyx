@@ -43,7 +43,7 @@ class Monitor(Fixture):
         self.assertEqual(self.round(), [("example", self.a, "down", "answered 503"), ("example", self.b, "up", "")]); self.assertEqual(self.waited, [60])
         self.round(300); self.round(600)
         (item,) = service.inbox(self.home)
-        self.assertEqual((item["kind"], item["job"], item["rank"]), ("item", "monitor", 1)); self.assertEqual(service.item(self.home, item["id"])["times"], 3)
+        self.assertEqual((item["kind"], item["job"], item["rank"]), ("item", nyx.MONITOR, 1)); self.assertEqual(service.item(self.home, item["id"])["times"], 3)
         self.assertIn(f"{self.a} is down since ", item["reason"])
         self.assertTrue(any(line.startswith(f"example · {self.a}: DOWN now; 0% of 6 tries answered") for line in service.report_lines(self.home)))
         self.answers.clear(); self.round(900)
@@ -121,7 +121,7 @@ class Monitor(Fixture):
         (item,) = service.inbox(self.home); own = {"result": "refused", "reason": service.OWN}
         self.assertEqual(self.yes(item), own); self.assertEqual(service.reject(self.home, item["id"], "the-owner"), own)
         self.assertEqual(service.edit(self.home, item["id"], {"title": "x"}, "the-owner"), own); self.assertEqual(service.judge(self.home, item["id"], "wrong", "", "the-owner"), own)
-        self.assertNotIn(("example", "monitor"), service.records(self.home))
+        self.assertNotIn(("example", nyx.MONITOR), service.records(self.home))
         import ui; body = ui.page(self.home, "t", chosen=item["id"]); self.assertIn(service.OWN, body.replace("&#x27;", "'"))
         for path in ("/approve", "/reject", "/judge", "/edit"): self.assertNotIn(f'action="{path}"', body)
         st = self.home.state(); text = run.summary(st, run.applications(self.home)["example"], self.now); st.db.close()
@@ -136,7 +136,7 @@ class Monitor(Fixture):
         with patch(monitor, "watch", side_effect=KeyError): code, said = command("run", "--once")
         self.assertEqual(code, 0); self.assertIn("monitor: this round failed: KeyError", said); self.assertIn("notes", said)   # and the jobs were done
         with patch(monitor.time, "sleep"): code, said = command("run", "--once")
-        self.assertEqual(code, 0); self.assertIn(f"{'example':<16} {'monitor':<14} {self.a}: down: answered 503\n", said); self.assertIn(f"{self.b}: up\n", said)
+        self.assertEqual(code, 0); self.assertIn(f"{'example':<16} {nyx.MONITOR:<14} {self.a}: down: answered 503\n", said); self.assertIn(f"{self.b}: up\n", said)
         for words in (("status",), ("status", "example")): self.assertIn(f"DOWN: {self.a}", command(*words)[1])
         self.assertIn("needs you:", command("status")[1]); self.assertEqual(service.status(self.home)["down"], {"example": [self.a]})
     def test_an_address_taken_out_closes_its_item_and_a_stop_asks_nothing(self):
@@ -155,7 +155,7 @@ class Monitor(Fixture):
         for url in ("ftp://x.example.com", "https://", "https://a b", "https://me:pw@example.com/", "https://x:99999/", "example.com"):
             config, wrong = load(url); self.assertIsNone(config, url); self.assertIn("monitor.urls", " ".join(wrong), url)
         for url in ("https://example.com", "http://[::1]:80/a?b=c"): self.assertEqual(load(url)[1], [], url)
-        self.assertIn("jobs.monitor: this name is Nyx's own", " ".join(nyx.shape(tomllib.loads(APP.replace("[jobs.notes]", "[jobs.monitor]")))))
+        self.assertIn("jobs.nyx monitor: this name is Nyx's own", " ".join(nyx.shape(tomllib.loads(APP.replace("[jobs.notes]", '[jobs."nyx monitor"]'))))); self.assertNotIn("Nyx's own", " ".join(nyx.shape(tomllib.loads(APP.replace("[jobs.notes]", "[jobs.monitor]")))))
     def test_a_round_that_fails_is_said_when_that_changes_and_the_next_one_comes(self):
         over, lines, rounds = threading.Event(), [], iter([None, OSError, OSError, None])
         def watch(home, due_only):
