@@ -113,7 +113,7 @@ header a.count { text-decoration: none; } .need p { margin: .1rem 0; font-size: 
 .ways { display: flex; flex-wrap: wrap; gap: .9rem 1.4rem; align-items: flex-start; margin: .9rem 0; } .way { max-width: 100%; } .way > small { display: block; max-width: 15rem; margin-top: .3rem; color: var(--soft); } .way code { display: block; margin-top: .2rem; overflow-wrap: anywhere; } .way details { margin: 0; } .way summary { padding: .45rem 0; cursor: pointer; } .way .later { margin: 0; }
 a.go { display: inline-block; padding: .45rem 1rem; border-radius: .5rem; background: var(--tint); color: #fff; text-decoration: none; }
 .came { border-left-width: 5px; } .came.good { border-color: #30a46c; background: color-mix(in srgb, #30a46c 14%, var(--card)); } .came.soon { border-color: #ff9f0a; background: color-mix(in srgb, #ff9f0a 14%, var(--card)); } .came.bad { border-color: #e5484d; background: color-mix(in srgb, #e5484d 14%, var(--card)); }
-.whole { max-width: 52rem; padding: 0; } .tile { display: flex; flex-direction: column; gap: .4rem; } a.yours { align-self: flex-start; padding: .2rem .8rem; border-radius: 1rem; background: #ff9f0a; color: #1c1c1e; font-weight: 600; text-decoration: none; } .queue li { margin: .5rem 0; }
+.whole { max-width: 52rem; padding: 0; } .tile { position: relative; } a.yours { position: absolute; top: .8rem; right: .9rem; font-size: .85rem; padding: .2rem .8rem; border-radius: 1rem; background: #ff9f0a; color: #1c1c1e; font-weight: 600; text-decoration: none; } .queue li { margin: .5rem 0; }
 .closing { max-width: 34rem; margin: 12vh auto 0; padding: 1.5rem; } .closing .choices { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.25rem; }
 @media (max-width: 720px) { header { flex-wrap: wrap; gap: .5rem; } header form { margin-left: 0; } .bench, main { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; } nav { border-right: 0; border-bottom: 1px solid var(--line); }
   article { padding: 1rem; } .scroll svg { max-width: none; } .agents { grid-template-columns: minmax(0, 1fr); } td, td:last-child { white-space: normal; overflow-wrap: anywhere; } a, code, p { overflow-wrap: anywhere; }
@@ -226,7 +226,7 @@ def outcome(token, told, did):
             f'{undoing(token, item) if told["undo"] else ""}{judging(token, item) if asked else ""}</div>')
 
 
-TECHNICAL = ("branch", "commit", "paths", "for")   # what of a proposal's content is for whoever looks closer
+TECHNICAL = ("branch", "commit", "paths", "for", "failure", "alone")   # what of a proposal's content is for whoever looks closer
 
 
 def whole(home, token, item):
@@ -780,7 +780,8 @@ def listing(found):
     def card(one):
         where, due = ("/?" + urllib.parse.urlencode({"only": one["name"], **more}) for more in ({}, {"view": "needs"}))
         yours = f'<a class="yours" href="{e(due)}" aria-label="{e(one["name"])}: {need_you(one["waiting"])}">{need_you(one["waiting"])}</a>' if one["waiting"] else ""
-        return (f'<div class="tile"><a class="agent" href="{e(where)}"><span class="state"><span class="dot {SPOTS[one["state"]]}"></span>{e(one["state"])}</span>{figure("window", "app")}<b>{e(one["name"])}</b>'
+        stands = "" if yours else f'<span class="state"><span class="dot {SPOTS[one["state"]]}"></span>{e(one["state"])}</span>'   # what needs the owner says it itself
+        return (f'<div class="tile"><a class="agent" href="{e(where)}">{stands}{figure("window", "app")}<b>{e(one["name"])}</b>'
                 + ("<p>what waits for you is not known</p>" if one["waiting"] is None else "") + (f'<p>{service.on_their_own(one["queued"])}</p>' if one["queued"] else "")
                 + (f'<p>working on {e(one["doing"]["job"])} since {e(moment(one["doing"]["since"], short=True))}</p>' if one["doing"] else "")
                 + (f'<p class="stopped">halted: {e(one["stop"])}</p>' if one["stop"] else "") + (f'<p>{e(one["problem"])}</p>' if one["problem"] else "") + (f"<p>{e(ALL_OFF)}</p>" if one["on"] == 0 else "")
