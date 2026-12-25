@@ -332,7 +332,7 @@ PROBES = (("mastodon", "/api/v2/instance"), ("mastodon", "/api/v1/instance"), ("
 def account_at(address):
     """An account's address as it is typed: (its network, or None when only its server can say, the server, the name)."""
     if found := re.fullmatch(f"@({NAME})@({HOST})", address):
-        return "mastodon", found[2].lower(), found[1]
+        return None, found[2].lower(), found[1]   # often no more than the end of its accounts' names, and the server is elsewhere: it is asked
     if found := re.fullmatch(f"@({HOST})", address):
         return "bluesky", "bsky.social", found[1]
     if found := re.fullmatch(f"https://({HOST})/@({NAME})/?", address):
@@ -345,15 +345,17 @@ def network_of(server, open=None):
     for network, path in PROBES:
         try:
             with (open or engines.DIRECT.open)(urllib.request.Request(f"https://{server}{path}", headers={"Accept": "application/json", "User-Agent": "nyx"}), timeout=30) as answer:
-                found = json.loads(answer.read(2_000_000))
+                found, there = json.loads(answer.read(2_000_000)), urllib.parse.urlsplit(getattr(answer, "url", None) or f"https://{server}").hostname
         except urllib.error.HTTPError as error:
             error.close()
             continue
         except (OSError, ValueError, http.client.HTTPException):
             continue
         if isinstance(found, dict) and (network == "bluesky" or isinstance(found.get("version"), str)):
+            if there != server:   # the key goes to the server that is named, and to no other
+                raise Refused(f"{server} leads on to {there}: name the account there, https://{there}/@<name>")
             return network
-    raise Refused(f"{server} answers neither as Mastodon nor as Bluesky: {FORMS}")
+    raise Refused(f"{server} answers neither as Mastodon nor as Bluesky; where the server has another name than its accounts, give the https form: {FORMS}")
 
 
 def same_account(location, address):
@@ -362,7 +364,7 @@ def same_account(location, address):
     return plain(location) == plain(address)
 
 
-def signed_in(where, table, value):
+def signed_in(where, table):
     """Who the key signs in as, by the connector's own check, sealed; Refused with the network's own words when it is not
     taken. The one request is made here and not by connectors.check, which may cut the name."""
     try:
@@ -372,11 +374,6 @@ def signed_in(where, table, value):
         raise Refused(f"the sign-in failed: {said}") from None
     except connectors.NotReady as error:
         raise Refused(str(error)) from None
-    except subprocess.CalledProcessError as error:   # the last line a connector wrote is the network's answer
-        lines = (error.stderr or b"").decode("utf-8", "replace").strip().splitlines()
-        said = re.sub(r"^[\w.]+: ", "", lines[-1]) if lines else "no answer"
-        said = "".join(letter for letter in said.replace(value, "(the key)") if letter.isprintable())[:200]
-        raise Refused(f"the sign-in failed: {said}") from None
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         raise Refused(f"the sign-in failed: {type(error).__name__}") from None
     if not isinstance(who, str) or not who.strip():
@@ -405,16 +402,17 @@ def account(home, name, address, say=print, secret=None, open=None):
     if there:
         raise Refused(f"the output {there} names {address} already: nyx connect app {name} asks for its key and tries it")
     network = network or network_of(server, open)
-    called, files, wrong = service.account_files(found.files, network, address)
-    if files is None:
-        raise Refused(wrong)
-    branch, key = service.ACCOUNT_BRANCH + called, f"{called}-key"
-    try:
-        wrong = service.branch_there(found.path, branch)
-    except (OSError, subprocess.SubprocessError) as error:
-        raise Refused(f"git did not answer: {type(error).__name__}") from None
-    if wrong:
-        raise Refused(wrong)
+    for kept in ((), keys.held(home, name)):   # first the name it has by its settings alone, whose branch may wait for a merge; then one whose key is no other's
+        called, files, wrong = service.account_files(found.files, network, address, kept)
+        if files is None:
+            raise Refused(wrong)
+        branch, key = service.ACCOUNT_BRANCH + called, f"{called}-key"
+        try:
+            wrong = service.branch_there(found.path, branch)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise Refused(f"git did not answer: {type(error).__name__}") from None
+        if wrong:
+            raise Refused(wrong)
     if secret is None:
         raise Refused(f"its key is asked for in a terminal: nyx connect account {name} {address}")
     say(TOKENS[network].format(server=server))
@@ -422,13 +420,15 @@ def account(home, name, address, say=print, secret=None, open=None):
     if not value:
         raise Refused("no key was given")
     halted()   # one put on while the key was typed
-    earlier, done = keys.get(home, name, key), False
+    if key in keys.held(home, name) or service.branch_there(found.path, branch):
+        raise Refused(f"another run connected {called} while the key was typed; run this again for one more account")
+    done = False
     try:   # the connector reads its key from where keys are kept: it is there for the sign-in, and stays only when everything went well
         try:
             keys.put(home, name, key, value)
-        except (keys.Unavailable, ValueError) as error:
+        except (keys.Unavailable, OSError, ValueError) as error:
             raise Refused(f"the key can't be kept on this computer: {error}") from None
-        signed = signed_in(found.where(home), {"connector": network, "location": address, "secret": key}, value)
+        signed = signed_in(found.where(home), {"connector": network, "location": address, "secret": key})
         if signed.lstrip("@").lower() != who.lower():
             raise Refused(f"the key signs in as {signed}, not as {who}")
         try:
@@ -441,8 +441,8 @@ def account(home, name, address, say=print, secret=None, open=None):
         done = True
     finally:
         if not done:
-            with contextlib.suppress(keys.Unavailable, ValueError):
-                keys.drop(home, name, key) if earlier is None else keys.put(home, name, key, earlier)
+            with contextlib.suppress(keys.Unavailable, OSError, ValueError):
+                keys.drop(home, name, key)
     return [f"connected: it signs in as {signed}; its key is kept, encrypted for this computer and this account",
             f"  its settings are on the branch {branch} of {found.path}, one commit on its main branch; nothing was pushed and no pull request is opened",
             *service.branch_steps(found.path, branch, service.origin_repo(found.path)),
@@ -502,8 +502,9 @@ def state_of(home):
         wrong = codehost.not_ready(home, found, host) if "code_host" in config else ""
         needs = ([f"{len(missing)} key(s) not kept ({', '.join(missing)})"] if missing else []) + ([f"code host: {wrong}"] if wrong else [])
         has = ([f"{len(reaches)} source(s) and output(s) at a network"] if reaches else []) + ([] if wrong else ["code host ready" if "code_host" in config else "no code host named"])
-        lines.append(f"app        {name:<14} " + ("NOT CONNECTED: " + "; ".join(needs) + ". " if needs else "") + ("; ".join(has) + ". " if has else "") + f"To try each: nyx connect app {name}"
-                     + ("" if any(one["connector"] not in connectors.LOCAL for one in config.get("outputs", {}).values()) else f". To post from an account at Mastodon or Bluesky: nyx connect account {name} <address>"))
+        lines.append(f"app        {name:<14} " + ("NOT CONNECTED: " + "; ".join(needs) + ". " if needs else "") + ("; ".join(has) + ". " if has else "") + f"To try each: nyx connect app {name}")
+        if not any(one["connector"] not in connectors.LOCAL for one in config.get("outputs", {}).values()):
+            lines.append(f"account    {name:<14} To post from an account at Mastodon or Bluesky: nyx connect account {name} <address>")
     import service   # here, not at the top: it reads this module's neighbours
     lines += [f"month      {line}" for line in service.cost_lines(home)]
     lines.append("watcher    " + (f"named: {urllib.parse.urlsplit(host['heartbeat']).hostname}" if "heartbeat" in host else "none named, so a silent Nyx is noticed by nobody. nyx connect watcher <https address>"))

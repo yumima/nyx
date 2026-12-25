@@ -32,7 +32,7 @@ class Account(Fixture):
     def call(self, where, table, request):
         self.asked.append((table["connector"], table["location"], request))
         if keys.get(where.home, where.app, table["secret"]) != "the-key":
-            raise subprocess.CalledProcessError(1, ["python3"], b"", b"Traceback (most recent call last):\nurllib.error.HTTPError: HTTP Error 401: Unauthorized\n")
+            raise connectors.Ended("urllib.error.HTTPError: HTTP Error 401: Unauthorized")   # as connectors.call says it of a program that ended without an answer
         return {"as": self.signs[table["connector"]]}
     def open(self, request, timeout):
         self.asked.append(request.full_url)
@@ -79,9 +79,9 @@ class Account(Fixture):
     def test_a_key_that_is_not_taken_is_not_kept(self):
         self.assertEqual(self.refused(SKY, "wrong"), "the sign-in failed: HTTP Error 401: Unauthorized"); self.assertEqual(self.kept, {})
         self.kept[("example", "bluesky-key")] = "earlier"
-        self.refused(SKY, "wrong"); self.assertEqual(self.kept, {("example", "bluesky-key"): "earlier"}); self.kept.clear()   # one that was there stands as it was
-        ended = connectors.Ended("urllib.error.HTTPError: HTTP Error 401: Unauthorized")   # as connectors.call says it of a program that ended without an answer
-        with unittest.mock.patch.object(connectors, "call", side_effect=ended): self.assertEqual(self.refused(SKY), "the sign-in failed: HTTP Error 401: Unauthorized")
+        self.refused(SKY, "wrong"); self.assertEqual(self.kept, {("example", "bluesky-key"): "earlier"})
+        self.account(SKY); self.assertEqual(self.kept, {("example", "bluesky-key"): "earlier", ("example", "bluesky-2-key"): "the-key"})   # one that was there stands as it was, also when it went well
+        self.git("branch", "-D", "nyx/account-bluesky-2"); self.kept.clear()
         self.assertIn("no key was given", self.refused(SKY, "")); self.assertIn("in a terminal", self.refused(SKY, secret=None))
         self.signs["bluesky"] = "another.example.com"
         self.assertEqual(self.refused(SKY), "the key signs in as another.example.com, not as name.example.com")
