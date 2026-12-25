@@ -508,7 +508,7 @@ class State:
             self.db.execute("insert or replace into lessons values (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', '', '', '')", (source, app, job, verdict, text, who, time.time(), written))
 
     def lesson_dropped(self, source):
-        """A verdict that has no reason any more leaves no lesson."""
+        """Forget a lesson that no longer stands, as when its verdict has no reason any more, so the same words can be proposed anew."""
         self.db.execute("delete from lessons where source = ?", (source,))
 
     def lesson_tested(self, source, result):
@@ -518,10 +518,6 @@ class State:
     def lesson_without(self, source, result):
         """What came of holding the job without this lesson, which it is told, against the job with it; in words."""
         self.db.execute("update lessons set without = ? where source = ?", (result, source))
-
-    def lesson_dropped(self, source):
-        """Forget a lesson that no longer stands, so the same words can be proposed anew."""
-        self.db.execute("delete from lessons where source = ?", (source,))
 
     def lesson_decided(self, source, status, who):
         self.db.execute("update lessons set status = ?, decided = ? where source = ?", (status, who, source))
