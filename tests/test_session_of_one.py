@@ -35,6 +35,12 @@ class SessionOfOne(Two):
         with unittest.mock.patch.object(service, "judge", side_effect=AssertionError("judged")), unittest.mock.patch.object(service, "undo", side_effect=AssertionError("undone")):
             said, worked = self.play("another", f"/judge {theirs} wrong no", f"/undo {theirs}", f"/judge {theirs[:8]} right")
         self.assertEqual(said.count("This session is of another alone: that item is of example."), 3)
+    def test_a_stop_and_a_resume_in_it_are_of_that_application_alone(self):
+        said, worked = self.play("another", "/stop")
+        self.assertIn("another alone is halted", said); self.assertFalse(self.home.stop_file.exists()); self.assertIsNone(run.stopped(self.home, "example")); self.assertIsNotNone(run.stopped(self.home, "another"))
+        self.home.stop_file.touch()
+        self.play("another", "/resume")
+        self.assertIsNone(run.stopped_alone(self.home, "another")); self.assertTrue(self.home.stop_file.exists())   # the stop of everything is not lifted from here
     def test_a_name_nothing_is_known_by_is_refused_and_the_command_opens_the_session_of_that_one(self):
         with self.assertRaises(service.Unlisted): self.play("nothing")
         code, said = self.command("session", "nothing"); self.assertEqual(code, 4); self.assertIn("example", said); self.assertIn("another", said)

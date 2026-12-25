@@ -449,6 +449,8 @@ def project(about, waits, drafts, made=(), start=None, token=""):
         named = lambda group: e(group["label"] or "no label")
         survey = (f'<p class="meta">survey of {e(moment(start["survey"]["at"]))}{"".join(f"<br>{e(field)}: {e(text)}" for field, text in start["survey"]["lines"])}</p>' if start["survey"]
                   else f'<p class="meta">No survey of it is kept. In a terminal: nyx survey {e(about["name"])}</p>')
+        if start["problem"]:
+            return f'<h2>Ask its agents</h2>{survey}<p class="meta">NOT USABLE: {e(start["problem"])}. Its jobs are not known.</p>'
         if not start["groups"]:
             return f'<h2>Ask its agents</h2>{survey}<p class="meta">No job of it takes what you ask: a job does once it lists owner in what it reads.</p>'
         tables = "".join(f'<h3>{named(group)}</h3><table>' + "".join(f'<tr><td>{e(one["job"])}</td><td>{e(one["purpose"])}</td><td>makes {e(", ".join(one["makes"]))}</td></tr>' for one in group["jobs"]) + "</table>" for group in start["groups"])

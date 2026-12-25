@@ -38,6 +38,12 @@ class Start(Two):
             code, said = self.command("start", "nothing"); self.assertEqual(code, 4); self.assertIn("another", said)
             self.assertEqual(self.command("start")[0], 2)
         self.assertEqual((self.home.data / "ledger.jsonl").read_bytes(), before); self.assertEqual(self.count(), items + 2)   # only the two surveys the test kept
+    def test_an_application_whose_settings_cant_be_read_is_said_as_not_usable_never_as_having_no_jobs(self):
+        self.settings(lambda text: text + "\nnot toml [\n")
+        name = next(name for name, one in run.applications(self.home).items() if one.config is None)
+        code, said = self.command("start", name)
+        self.assertEqual(code, 4); self.assertIn("NOT USABLE: ", said); self.assertIn("its jobs are not known", said); self.assertNotIn("no job of", said)
+        page = ui.page(self.home, "token", only=name); self.assertIn("Its jobs are not known.", page); self.assertNotIn("No job of it takes", page)
     def test_the_page_of_one_application_shows_the_same_groups_with_the_form_that_asks(self):
         self.survey("s-one", "a shop")
         page = ui.page(self.home, "token", only="another")

@@ -863,6 +863,9 @@ def command(home, name, rest, run, service):
                 print(f"  {field}: {text}")
         else:
             print(f"no survey of {rest[0]} is kept; to make one: nyx survey {rest[0]}")
+        if found["problem"]:
+            print(f"NOT USABLE: {found['problem']}; its jobs are not known until nyx check passes")
+            return 4
         if not found["groups"]:
             print(f"no job of {rest[0]} takes what you ask: a job does once it lists owner in what it reads")
             return 0

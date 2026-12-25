@@ -511,7 +511,7 @@ def askable(home, apps=None, app=None):
 
 def start(home, app):
     """What a guided start says of one application, from Nyx's own record and its settings: {"app", "survey", "groups"}.
-    survey is None when no survey of it is kept, else {"id", "at", "lines"} of the newest one, lines being (field, text)
+    problem says why its settings are not usable, or "": then its jobs are not known. survey is None when no survey of it is kept, else {"id", "at", "lines"} of the newest one, lines being (field, text)
     for each of SURVEYED. groups is [{"label", "jobs": [{"job", "purpose", "makes"}]}]: the jobs that can be asked, under
     their labels in the order the settings first name each, those with no label last under "". It starts no engine and
     changes nothing. A name nothing is known by raises Unlisted."""
@@ -528,7 +528,9 @@ def start(home, app):
     for one in takes:
         under.setdefault(one["label"], []).append({"job": one["job"], "purpose": plain(one["purpose"]), "makes": one["makes"]})
     groups = [{"label": label, "jobs": under[label]} for label in (*(label for label in under if label != ""), *([""] if "" in under else []))]
-    return {"app": app, "survey": survey, "groups": groups}
+    listed = run.applications(home).get(app)
+    problem = "" if listed is None or listed.config is not None else plain(next(iter(listed.problems), "its settings can't be read"))   # not usable: its jobs are not known, which is not none
+    return {"app": app, "survey": survey, "groups": groups, "problem": problem}
 
 
 def ask(home, app, job, text, who):

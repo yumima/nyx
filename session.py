@@ -284,7 +284,7 @@ class Session:
             if self.ours(rest[0]):
                 self.answer(service.undo(home, rest[0], self.who))
         elif name in ("stop", "resume") and not rest:
-            self.answer(getattr(service, name)(home, self.who))
+            self.answer(getattr(service, name)(home, self.who, self.app))   # in a session of one application, that application alone
         elif name == "status" and not rest:
             now = service.status(home, self.app)
             for app, about in now["applications"].items():
