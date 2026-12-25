@@ -54,6 +54,12 @@ class ToldTruly(Fixture):
         while not any(one.returncode is None for one in engines.STARTED) and time.time() < started + 5: time.sleep(0.01)
         engines.over().cancel(); beside.join(15); self.assertEqual([run.ending(code) for code, output in done], ["didn't finish"])
         with self.assertRaises(engines.Failed): run.shell("true", self.root, 5)
+    def test_what_is_made_to_end_later_is_only_what_was_running_when_the_end_was_asked(self):
+        self.addCleanup(engines.OVER.clear); deaf = engines.started(["bash", "-c", "trap '' TERM; echo; while :; do sleep 0.1; done"], stdout=subprocess.PIPE); self.addCleanup(deaf.stdout.close)
+        deaf.stdout.readline(); last = engines.over(); last.cancel(); engines.OVER.clear()   # deaf to being asked, once it has said that it runs
+        later = engines.started(["sleep", "60"]); self.addCleanup(later.wait); self.addCleanup(later.kill)
+        self.assertIsNone(deaf.poll()); last.function(*last.args, **last.kwargs)
+        self.assertEqual(deaf.wait(10), -signal.SIGKILL); time.sleep(0.2); self.assertIsNone(later.poll())
     def test_being_ended_while_ending_leaves_nothing_running(self):
         both = [subprocess.Popen(["sleep", "60"], start_new_session=True) for _ in range(2)]; real, first = run.end, []
         def broken(process):
