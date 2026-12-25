@@ -2,7 +2,7 @@
 """What can be connected and how each stands, told from Nyx's record alone: in every test here a network that is asked, or a key that is read, fails it."""
 import os, pathlib, sys, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import codehost, connect, connectors, engines, keys, ui
+import codehost, connect, connectors, engines, keys, run, ui
 import test_connect
 from test_path import APP, HOST
 
@@ -51,7 +51,7 @@ class Connections(Fixture):
         st = self.home.state()
         try: return getattr(st, method)(*given)
         finally: st.db.close()
-    def failed(self, why): self.note("source_failed", "example", "mentions", why, time.time())
+    def failed(self, why): self.note("source_failed", "example", "mentions", why, time.time(), run.LATER); self.note("not_read", "example", "mentions", SOCIAL["location"], why)   # as run.source_read does
     def read(self): self.note("source_read", "example", "mentions"); self.note("was_read", "example", "mentions", SOCIAL["location"])
     def row(self, name): return next(one for one in connect.connections(self.home)["accounts"] if one["name"] == name)
     def account(self): (one,) = self.row("mastodon")["accounts"]; return one
@@ -72,14 +72,33 @@ class Connections(Fixture):
         self.assertEqual((one["app"], one["place"], one["names"]), ("example", "social.example/@me", ["mentions", "numbers", "social"]))   # two sources and an output of one account
         self.assertEqual((one["ok"], one["said"], one["command"]), (True, "connected as me", ""))
         self.failed("it answered 401"); one = self.account()
-        self.assertEqual((one["ok"], one["said"], one["command"]), (False, "its key was refused: it answered 401", "nyx connect app example"))
+        self.assertEqual((one["ok"], one["said"], one["command"]), (False, "source mentions: its key was refused: it answered 401", "nyx connect app example"))
         self.failed("it answered 503"); one = self.account()
-        self.assertEqual((one["ok"], one["said"]), (False, "it can't be used now: it answered 503"))
+        self.assertEqual((one["ok"], one["said"]), (False, "source mentions: it can't be used now: it answered 503"))
         self.assertEqual((self.source("mentions")["ok"], self.source("numbers")["said"]), (False, "connected as me"))   # each source by itself
         self.read(); one = self.account()
         self.assertEqual((one["ok"], one["said"]), (True, "connected as me")); self.assertAlmostEqual(one["read"], time.time(), delta=60)
-        self.note("signed_in", "example", SOCIAL, "", "it refused the sign-in"); self.assertEqual(self.account()["said"], "its key was refused: it refused the sign-in")
-        self.read(); self.assertEqual((self.account()["ok"], self.account()["said"]), (True, "connected"))   # read since, though not known as whom
+        self.note("signed_in", "example", SOCIAL, "", "it refused the sign-in"); self.assertEqual(self.account()["said"], "source mentions: its key was refused: it refused the sign-in")
+        self.read(); self.assertEqual((self.source("mentions")["ok"], self.source("mentions")["said"]), (True, "connected"))   # read since, though not known as whom
+    def test_reading_says_nothing_of_the_right_to_post_nor_an_output_of_reading(self):
+        self.kept[("example", "social_key")] = "the-value"
+        self.note("signed_in", "example", SOCIAL, "me"); self.note("signed_in", "example", SOCIAL, "", "it refused the sign-in", "social"); self.read()
+        self.assertEqual((self.account()["ok"], self.account()["said"]), (False, "output social: its key was refused: it refused the sign-in"))
+        for name in ("mentions", "numbers"): self.assertEqual(self.source(name)["said"], "connected as me")
+        self.note("signed_in", "example", SOCIAL, "me", "", "social"); self.assertEqual((self.account()["ok"], self.account()["said"]), (True, "connected as me"))
+    def test_a_failure_so_soon_after_another_is_the_last_one_and_one_at_an_earlier_address_is_none(self):
+        self.kept[("example", "social_key")] = "the-value"
+        self.failed("it answered 503"); self.note("signed_in", "example", SOCIAL, "me"); self.failed("it answered 401")   # it counts as the one before
+        self.assertEqual(self.source("mentions")["said"], "its key was refused: it answered 401")
+        self.settings(SETTINGS.replace("social.example/@me", "social.example/@other")); self.assertEqual(self.source("mentions")["said"], "not tried yet")
+    def test_an_output_through_another_connector_is_shown_and_one_on_this_computer_is_not(self):
+        self.settings(SETTINGS + '[outputs.tickets]\nconnector = "mcp"\nlocation = "https://tickets.example/mcp"\ntool = "open"\nmax_a_day = 1\nsecret = "social_key"\n')
+        (one,) = self.row("elsewhere")["accounts"]; self.assertEqual((one["names"], one["said"]), (["tickets"], "its key social_key is missing"))
+    def test_an_engine_the_guard_would_refuse_is_not_said_to_be_ready(self):
+        self.kept[("engines", "grok")] = "the-value"; far = {**connect.KNOWN["grok"], "model": "m", "monthly_cap": 1}
+        self.host.write_text(self.first + connect.table("far", far)); self.assertEqual(self.engine("far")["said"], "ready")
+        self.note("start", "example", "asked far"); self.assertFalse(self.engine("far")["ok"]); self.assertIn("1 of 1 times this month", self.engine("far")["said"])
+        del far["monthly_cap"]; self.host.write_text(self.first + connect.table("far", far)); self.assertIn("no monthly_cap", self.engine("far")["said"])
     def test_what_was_found_with_an_earlier_key_says_nothing_of_a_newer_one(self):
         self.assertEqual((keys.kept_at(self.home, "example", "social_key"), keys.kept_at(self.home, "no plain word", "x")), (0, 0))
         self.kept[("example", "social_key")] = "the-value"
@@ -119,6 +138,11 @@ class Connections(Fixture):
                      "<code>nyx connect app example</code>", "<code>nyx connect engine grok</code>", "<code>nyx connect account</code>", "https://&lt;server&gt;/settings/applications"): self.assertIn(text, body)
         for text in ("hidden-word", "pages.example/", "feeds.example/", "the-value", "<b>x</b>", "<form", "<button", "<input", "<script"): self.assertNotIn(text, body)
         self.assertIn('<a class="tab on" href="/?view=connections">Connections</a>', ui.page(self.home, "token", view="connections")); self.assertIn("code { user-select: all; }", ui.STYLE)
+    def test_what_is_there_comes_first_and_what_else_could_be_is_folded(self):
+        body = self.page(); engines_, accounts = body.split("<h3>Accounts</h3>")[0], body.split("<h3>Accounts</h3>")[1].split("<h3>")[0]
+        for part, there, other in ((engines_, "<b>plain</b>", "<b>grok</b>"), (accounts, "<b>Mastodon</b>", "<b>Bluesky</b>")):
+            first, folded = part.split("<details>"); self.assertIn(there, first); self.assertNotIn(other, first); self.assertIn(other, folded); self.assertNotIn(there, folded); self.assertIn("<th>What it needs</th>", first)
+        self.settings(APP); self.assertIn("No application names an account yet.", self.page())
     def test_with_settings_that_cant_be_used_the_page_says_so_and_holds_no_table(self):
         self.host.write_text(HOST + "odd = 1\n")
         found = connect.connections(self.home); self.assertIn("is not usable", found["problem"]); self.assertEqual((found["engines"], found["accounts"], found["reads"]), ([], [], []))

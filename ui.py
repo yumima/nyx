@@ -117,7 +117,7 @@ header a.count { text-decoration: none; } .need p { margin: .1rem 0; font-size: 
 a.go { display: inline-block; padding: .45rem 1rem; border-radius: .5rem; background: var(--tint); color: #fff; text-decoration: none; }
 .came { border-left-width: 5px; } .came.good { border-color: #30a46c; background: color-mix(in srgb, #30a46c 14%, var(--card)); } .came.soon { border-color: #ff9f0a; background: color-mix(in srgb, #ff9f0a 14%, var(--card)); } .came.bad { border-color: #e5484d; background: color-mix(in srgb, #e5484d 14%, var(--card)); }
 .whole { max-width: 52rem; padding: 0; } .tile { position: relative; } a.yours { position: absolute; top: .8rem; right: .9rem; font-size: .85rem; padding: .2rem .8rem; border-radius: 1rem; background: #ff9f0a; color: #1c1c1e; font-weight: 600; text-decoration: none; } .queue li { margin: .5rem 0; }
-.ties td, .ties td:last-child { white-space: normal; overflow-wrap: anywhere; width: 33%; } .ties p { margin: .1rem 0; } .ties code { user-select: all; }
+.ties th { text-align: left; font-size: .8rem; color: var(--soft); } .ties td, .ties td:last-child { white-space: normal; overflow-wrap: anywhere; width: 33%; } .ties p { margin: .1rem 0; } .ties code { user-select: all; }
 .closing { max-width: 34rem; margin: 12vh auto 0; padding: 1.5rem; } .closing .choices { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.25rem; }
 @media (max-width: 720px) { header { flex-wrap: wrap; gap: .5rem; } header form { margin-left: 0; } .bench, main { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; } nav { border-right: 0; border-bottom: 1px solid var(--line); }
   article { padding: 1rem; } .scroll svg { max-width: none; } .agents { grid-template-columns: minmax(0, 1fr); } td, td:last-child { white-space: normal; overflow-wrap: anywhere; } a, code, p { overflow-wrap: anywhere; }
@@ -851,26 +851,31 @@ def unmet(line):
 
 
 def connections(found):
-    """What can be connected and how each stands, as connect.connections tells it, in three tables. It takes nothing: each is finished by its command, in a terminal."""
+    """What can be connected and how each stands, as connect.connections tells it, in three tables. What is there comes first, and what else
+    could be is folded under it. It takes nothing: each is finished by its command, in a terminal."""
     if found["problem"]:
         return f'<p class="stopped">{e(found["problem"])}</p>'
     words = lambda text: re.sub("`(.+?)`", r"<code>\1</code>", e(text))
     def stands(one, *facts):
         more = " · ".join(e(fact) for fact in facts if fact)
         return (f'<p><span class="dot {"fine" if one["ok"] else "wrong" if one["ok"] is False else ""}"></span>{e(one["said"])}</p>' + (f'<p class="meta">{more}</p>' if more else "")
-                + (f'<p><code>{e(one["command"])}</code></p>' if one["command"] else ""))
+                + (f'<p>{"To try it: " if one["ok"] else "Next: "}<code>{e(one["command"])}</code></p>' if one["command"] else ""))
     def row(name, does, needs, terms, state):
         return f'<tr><td><b>{e(name)}</b><p class="meta">{e(does)}</p></td><td>{words(needs)}' + (f'<p class="meta">{e(terms)}</p>' if terms else "") + f"</td><td>{state}</td></tr>"
-    def table(rows): return f'<table class="ties">{"".join(rows)}</table>'
+    def table(rows): return f'<table class="ties"><tr><th>What it is</th><th>What it needs</th><th>How it stands</th></tr>{"".join(rows)}</table>'
+    def folded(there, others, none):
+        """What is there, then what else could be connected, closed until it is asked for."""
+        return (table(there) if there else f'<p class="meta">{none}</p>') + (f"<details><summary>What else can be connected ({len(others)})</summary>{table(others)}</details>" if others else "")
     def read(one): return f'last read {moment(one["read"])}' if one["read"] else ""
-    def asked(one): return f'last asked {moment(one["asked"])}' if one["asked"] else "never asked" if one["counted"] else "when it was last asked is not noted: it runs on this computer"
-    engines_ = [row(one["name"], one["does"], one["needs"], one["terms"], stands(one, asked(one))) for one in found["engines"]]
-    accounts = [row(one["title"][:1].upper() + one["title"][1:], ", ".join(one["does"]), one["needs"], one["terms"],
-                    "".join(stands(each, each["app"], each["place"], read(each)) for each in one["accounts"]) or '<p class="meta">no application names one</p>') for one in found["accounts"]]
+    def asked(one): return f'last asked {moment(one["asked"])}' if one["asked"] else "never asked" if one["counted"] and one["listed"] else ""   # when one on this computer was last asked is not noted, so nothing is said of it
+    engines_ = [(one["listed"], row(one["name"], one["does"], one["needs"], one["terms"], stands(one, asked(one)))) for one in found["engines"]]
+    accounts = [(one["accounts"], row(one["title"][:1].upper() + one["title"][1:], ", ".join(one["does"]), one["needs"], one["terms"],
+                    "".join(stands(each, each["app"], each["place"], read(each)) for each in one["accounts"]) or '<p class="meta">no application names one</p>')) for one in found["accounts"]]
+    split = lambda rows: ([shown for there, shown in rows if there], [shown for there, shown in rows if not there])
     reads = [f'<tr><td colspan="3"><b>{e(one["app"])}</b>{stands(one)}</td></tr>' if one["name"] is None
              else row(one["name"], one["does"], one["needs"], one["terms"], stands(one, one["app"], one["place"], read(one))) for one in found["reads"]]
     return ('<p class="meta">This is as Nyx last recorded it: nothing is asked of a network for this page. A key is typed in a terminal, and never here.</p>'
-            f'<h3>Engines</h3>{table(engines_)}<h3>Accounts</h3>{table(accounts)}<p class="ties">To connect an account, in a terminal: <code>nyx connect account</code></p>'
+            f'<h3>Engines</h3>{folded(*split(engines_), "No engine is listed yet, so no job can work.")}<h3>Accounts</h3>{folded(*split(accounts), "No application names an account yet.")}<p class="ties">To connect an account, in a terminal: <code>nyx connect account</code></p>'
             f'<h3>What each application reads</h3>{table(reads) if reads else "<p class=meta>No application is listed.</p>"}')
 
 

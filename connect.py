@@ -339,9 +339,10 @@ def application(home, name, say=print, secret=None):
                 who = connectors.tool(where, settings_) if looked_up else connectors.check(where, settings_)
                 if looked_up:
                     said = f"its server has the tool {settings_['tool']}, and nothing was called"
+                    found_out.append(("signed_in", settings_, "its account", "", one))
                 elif who:
                     said = f"signs in as {who}"
-                    found_out.append(("signed_in", settings_, "its account" if connectors.own(settings_) else who.partition(" (")[0]))   # without the note, which grows old; what an application's own calls it may be anything
+                    found_out.append(("signed_in", settings_, "its account" if connectors.own(settings_) else who.partition(" (")[0], "", one if kind == "output" else ""))   # without the note, which grows old; what an application's own calls it may be anything
                 elif kind == "source":
                     said = f"read: {len(connectors.read(where, settings_))} item(s)"
                     found_out += [("was_read", one, settings_["location"]), ("forget_sign_in", settings_)]   # read, so an earlier refusal is over
@@ -350,11 +351,11 @@ def application(home, name, say=print, secret=None):
             except connectors.NotReady as error:
                 said, open_ = f"not connected: {error}", open_ + 1
                 if "secret" in settings_ and not connectors.not_ready(where, settings_):   # a key that is missing was not tried
-                    found_out.append(("signed_in", settings_, "", connectors.why(settings_, error)))
+                    found_out.append(("signed_in", settings_, "", connectors.why(settings_, error), one if kind == "output" else ""))
             except Exception as error:
                 said, open_ = f"not connected: it could not be read ({type(error).__name__}); the address, or the key, is not taken", open_ + 1
                 if "secret" in settings_:
-                    found_out.append(("signed_in", settings_, "", connectors.why(settings_, error)))
+                    found_out.append(("signed_in", settings_, "", connectors.why(settings_, error), one if kind == "output" else ""))
             say(f"  {kind} {one}: {said}")
     noted(home, name, found_out)
     if "code_host" in config:
@@ -685,24 +686,42 @@ def shown(location, path=False):
         return ""
 
 
+def found_of(st, app, section, name, table, since):
+    """What Nyx's record says of one source or output since a time: (True, as whom or ""), (False, why not), or (None, "") when nothing tells."""
+    shared = st.sign_in(app, table) if section == "sources" or (kept := st.sign_in(app, table, name)) is None else None
+    who, why, at = (shared if section == "sources" else kept or (shared if shared and shared[0] else None)) or ("", "", 0)   # that a source was refused says nothing of an output; that its account signed in does, until the output itself was tried
+    good, wrong = (at if who else 0, who), (0 if who else at, why)
+    if section == "sources":
+        good = max(good, (st.last_read(app, name, table["location"]) or 0, ""))
+        wrong = max(wrong, st.last_failed(app, name, table["location"]) or (0, ""))
+        if good[0] >= since and who and at >= since:
+            good = (good[0], who)   # read since, and it is known as whom
+    last = max((*good, True), (*wrong, False), key=lambda one: one[0])
+    return (last[2], last[1]) if last[0] and last[0] >= since else (None, "")
+
+
 def standing(home, st, app, tables, held):
     """How the sources and outputs that sign in at one place with one key stand, from Nyx's record alone: {"ok": True,
     False, or None when nothing tells, "said": in words, "read": when one of them was last read, or None}. `tables` lists
-    them, each as (sources or outputs, its name, its table). What was found before the key was last kept says nothing of the key that is there now."""
-    key, sources = tables[0][2].get("secret"), [(name, table) for section, name, table in tables if section == "sources"]
-    reads = [at for name, table in sources if (at := st.last_read(app, name, table["location"]))]
+    them, each as (sources or outputs, its name, its table). All stand well only when each does, and one that failed is
+    said first. What was found before the key was last kept says nothing of the key that is there now."""
+    key = tables[0][2].get("secret")
+    reads = [at for section, name, table in tables if section == "sources" and (at := st.last_read(app, name, table["location"]))]
     told = lambda ok, said: {"ok": ok, "said": said, "read": max(reads, default=None)}
     if key is not None and key not in held:
         return told(False, f"its key {key} is missing")
-    since = keys.kept_at(home, app, key) if key is not None else 0
-    signed = st.sign_in(app, tables[0][2])
-    who, why, at = signed if signed and signed[2] >= since else ("", "", 0)
-    good = max(at if who else 0, *(one for one in reads if one >= since), 0)
-    wrong = [(found[2], found[3]) for name, _ in sources if (found := st.failing(app, name)) and found[2] >= since] + ([(at, why)] if at and not who else [])
-    last, why = max(wrong, default=(0, ""))
-    if last > good:
-        return told(False, f"its key was refused: {why}" if key is not None and connectors.key_refused(why) else f"it can't be used now: {why}")
-    return told(True, f"connected as {who}") if who else told(True, "connected") if good else told(None, "not tried yet")
+    since, found = keys.kept_at(home, app, key) if key is not None else 0, {}
+    for section, name, table in tables:
+        ok, said = found_of(st, app, section, name, table, since)
+        found.setdefault(ok, []).append((section, name, said))
+    if False in found:
+        section, name, why = found[False][0]
+        one = f"{'source' if section == 'sources' else 'output'} {name}: " if len(tables) > 1 else ""
+        return told(False, one + (f"its key was refused: {why}" if key is not None and connectors.key_refused(why) else f"it can't be used now: {why}"))
+    if None in found:
+        return told(None, "not tried yet" + (f": {', '.join(name for _, name, _ in found[None])}" if True in found else ""))
+    who = next((said for _, _, said in found[True] if said), "")
+    return told(True, f"connected as {who}" if who else "connected")
 
 
 def engine_rows(home, st, host):
@@ -712,10 +731,14 @@ def engine_rows(home, st, host):
         program = setting["kind"] == "coding" or bool(setting.get("command"))   # with its own sign-in
         if name in listed:
             lacks = lacking(home, name, setting, ready)
-            ok, said = (False, f"not connected: {lacks}") if lacks else (True, "ready")
+            cap, spent = setting.get("monthly_cap", 0), st.asked_since(name, run.month())
+            if not lacks and setting["runs"] != "local" and spent >= cap:   # as the guard refuses it
+                ok, said = False, f"it was asked {spent} of {cap} times this month, and is not asked again before the next" if cap else "it has no monthly_cap in host.toml, and without one it is never asked"
+            else:
+                ok, said = (False, f"not connected: {lacks}") if lacks else (True, "ready")
         else:
             ok, said = None, "not listed" + ("; its program is installed" if program and shutil.which(setting["command"][0]) else "")
-        rows.append({"name": name, "ok": ok, "said": said, "command": f"nyx connect engine {name}",
+        rows.append({"name": name, "listed": name in listed, "ok": ok, "said": said, "command": f"nyx connect engine {name}",
                      "does": ("a model: it answers, plans and writes" if setting["kind"] == "model" else "a coding agent: it changes files") + (", on this computer" if setting["runs"] == "local" else ", outside this computer")
                              + ("; strong: for the jobs that plan, design or decide" if setting.get("strong") else ""),
                      "needs": HOW[name] if name in KNOWN and ("key" in KNOWN[name]) == ("key" in setting) else f"an API key, kept under the name {setting['key']}" if "key" in setting
@@ -723,6 +746,9 @@ def engine_rows(home, st, host):
                      "terms": "its maker charges for what it is asked" if "key" in setting else "",
                      "counted": setting["runs"] != "local", "asked": st.last_asked(name)})   # an asking of an engine on this computer is not noted: when it was is not known
     return rows
+
+
+ELSEWHERE = "elsewhere"   # an output through a connector that has no row in NETWORKS
 
 
 def network_at(table):
@@ -745,7 +771,7 @@ def connections(home, app=None):
     except Refused as error:
         return {"problem": str(error), "engines": [], "accounts": [], "reads": []}
     applications = {name: found for name, found in run.applications(home).items() if app in (None, name)}
-    accounts, reads = {network: [] for network in (*NETWORKS, None)}, []   # None: posted by hand at a place that has no row
+    accounts, reads = {network: [] for network in (*NETWORKS, ELSEWHERE, None)}, []   # None: posted by hand at a place that has no row
     st = home.state()
     try:
         rows = engine_rows(home, st, host)
@@ -758,6 +784,8 @@ def connections(home, app=None):
             for section in ("sources", "outputs"):
                 for one, table_ in config.get(section, {}).items():
                     network = network_at(table_)
+                    if network is None and section == "outputs" and table_["connector"] not in (nyx.BY_HAND, *connectors.LOCAL):
+                        network = ELSEWHERE
                     if (network or table_["connector"] == nyx.BY_HAND) and (section == "outputs" or "secret" in table_):   # a source without a key signs in nowhere
                         together.setdefault((network, state.account_of(table_), table_.get("secret")), []).append((section, one, table_))
             for (network, account_, _), tables in together.items():
@@ -774,6 +802,8 @@ def connections(home, app=None):
     finally:
         st.db.close()
     listed = [{"name": network, "title": row["title"], "does": row["does"], "needs": row["needs"].format(server="<server>"), "terms": row["terms"], "accounts": accounts[network]} for network, row in NETWORKS.items()]
+    if accounts[ELSEWHERE]:
+        listed.append({"name": ELSEWHERE, "title": "another service", "does": ("act",), "needs": "what its output's table names, a server that speaks MCP or a connector of the application's own", "terms": "", "accounts": accounts[ELSEWHERE]})
     if accounts[None]:
         listed.append({"name": nyx.BY_HAND, "title": "another place, by hand", "does": ("post",), "needs": "your own account there; Nyx takes no key for it", "terms": "", "accounts": accounts[None]})
     return {"problem": "", "engines": rows, "accounts": listed, "reads": reads}
