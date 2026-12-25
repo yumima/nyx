@@ -7,7 +7,7 @@ charges for each post read. Each is one item, and its first line names the post,
 https://api.x.com/@<name>/figures reads the account's figures, one item a day: how many follow it, and for each of its
 latest posts how many answered, reposted, quoted and liked it.
 As an output an effect is {"text": ..., "reply_to": "<the post's id>"}; reply_to may be left out. A text is at most 280
-characters as X counts them: an address is 23, and most letters outside the European scripts are 2. Undoing a post deletes it.
+characters as X counts them: an address is 23, and an emoji and most letters outside the European scripts are 2. Undoing a post deletes it.
 Each request but `figures` and `undo` asks first whose sign-in it is, and one for another account than the location's ends there.
 `check` asks that alone, and changes nothing.
 """
@@ -21,9 +21,9 @@ import common
 
 SEEN = 50       # posts looked at, at most
 DAYS = 14       # as far back as a mention is new work
-LONGEST = 280   # characters of one post, as `length` counts them
+LONGEST = 280   # characters of one post, as common.weighed counts them
 ANOTHER = "the sign-in is for another account"
-ADDRESS = re.compile(r"https?://\S+")
+PASSING = ("missing-scopes", "client-forbidden", "unsupported-authentication", "credits-depleted", "spend-cap-reached", "usage-capped", "user-suspended")   # what X names a 403 that is of the app or the account, and not of the post
 NAME = re.compile(r"(?<!\w)@\w+")
 REWRITTEN = re.compile(r"https?://|\w\.[^\W\d_]{2}|@\w")   # what X may write its own way in a text: an address, also one without its https://, and a name
 
@@ -79,45 +79,41 @@ def read(request):
     root, account = me(request)
     if common.figures_of(request["location"])[0]:
         about, name = account.get("public_metrics") or {}, account["username"]
-        posts = listed(root, account, "tweets", exclude="retweets", post_fields="created_at,public_metrics").get("data") or []
+        posts = listed(root, account, "tweets", exclude="retweets", post_fields="created_at,entities,note_post,public_metrics").get("data") or []
         lines = [f"figures of {name} on {common.today()}", common.said(common.counts(followers=about.get("followers_count"), following=about.get("following_count"), posts=about.get("tweet_count"))),
-                 *(f"\npost {one['id']} of {str(one.get('created_at', ''))[:10]}, {address(name, one['id'])}: {common.said(brought(one.get('public_metrics') or {}))}\n{words(one)[:200]}" for one in posts)]
+                 *(f"\npost {one['id']} of {str(one.get('created_at', ''))[:10]}, {address(name, one['id'])}: {common.said(brought(one.get('public_metrics') or {}))}\n{as_written(one)[:200]}" for one in posts)]
         return {"items": [{"id": f"figures@{common.today()}", "at": common.today(), "text": "\n".join(lines)[:20_000]}]}
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - DAYS * 86400))
-    answer = listed(root, account, "mentions", start_time=since, post_fields="created_at,note_post", expansions="author_id", user_fields="username")
+    answer = listed(root, account, "mentions", start_time=since, post_fields="created_at,entities,note_post", expansions="author_id", user_fields="username")
     names = {str(one["id"]): one["username"] for one in (answer.get("includes") or {}).get("users") or []}
     items = []
     for one in answer.get("data") or []:
         author = str(one.get("author_id") or "")
         if author != str(account["id"]):   # what the account wrote itself is nothing to answer
             items.append({"id": str(one["id"]), "at": one.get("created_at", ""),
-                          "text": f"post {one['id']} by {names.get(author, 'someone')}, {address(names.get(author, 'i'), one['id'])}\n\n{words(one)}"[:20_000]})   # x.com/i/ leads to a post without its author's name
+                          "text": f"post {one['id']} by {names.get(author, 'someone')}, {address(names.get(author, 'i'), one['id'])}\n\n{as_written(one)}"[:20_000]})   # x.com/i/ leads to a post without its author's name
     return {**({"more": f"mentions older than the newest {SEEN} were not read"} if unread(answer) else {}), "items": items}   # no second page: each post read costs money
 
 
-def length(text):
-    """How long a text is as X counts it: 23 for each address, 1 for a letter of the scripts it counts whole, 2 for any other."""
-    rest, addresses = ADDRESS.subn("", text)
-    single = lambda at: at <= 0x10FF or 0x2000 <= at <= 0x200D or 0x2010 <= at <= 0x201F or 0x2032 <= at <= 0x2037
-    return 23 * addresses + sum(1 if single(ord(letter)) else 2 for letter in rest)
-
-
 def sent(url, body, headers):
-    """The one request that sends an effect, as common.send makes it, but for two answers: 402, the credits ran out, says
-    nothing of the effect, and 409, the same request is still under way, leaves unknown what becomes of it."""
+    """The one request that sends an effect. A refusal is certain, but for one that says a request may be under way or done
+    already, which leaves unknown what became of it. A 403 that names neither the app nor what it may do is of the post
+    itself, such as words said before or a post that takes no answer: it is final, for the same one would be refused each time."""
     try:
         return common.told(url, "POST", body, headers)
     except urllib.error.HTTPError as error:
-        if 400 <= error.code < 500 and error.code not in (408, 409) and error.url == url:
-            raise common.Unfit(common.refused(error, headers), error.code in (*common.PASSING, 402)) from None
+        said = common.body(error)
+        kind = str(said.get("type") or "").rpartition("/")[2] if isinstance(said, dict) else ""
+        if 400 <= error.code < 500 and error.code not in (408, 409) and error.url == url and not kind.startswith("idempotency-"):
+            raise common.Unfit(common.refused(error, headers, said or {}), kind in PASSING if error.code == 403 else error.code in (*common.PASSING, 402)) from None
         raise
 
 
 def act(request):
     content = request["content"]
     text = common.words(content)
-    if length(text) > LONGEST:
-        raise common.Unfit(f"a post there is at most {LONGEST} characters as X counts them, and this one has {length(text)} with its disclosure line")
+    if common.weighed(text) > LONGEST:
+        raise common.Unfit(f"a post there is at most {LONGEST} characters as X counts them, and this one has {common.weighed(text)} with its disclosure line")
     with common.before(common.bearer()):
         try:
             root, account = me(request, lambda why: common.Unfit(why, True))
@@ -126,7 +122,7 @@ def act(request):
                 raise common.Unfit(common.refused(error, common.bearer()), True) from None
             raise
     body = {"text": text, **({"reply": {"in_reply_to_tweet_id": str(content["reply_to"])}} if content.get("reply_to") else {})}
-    made = sent(f"{root}/2/tweets", body, {**common.bearer(), "Idempotency-Key": request["id"]})["data"]   # sent twice, it is one post
+    made = sent(f"{root}/2/tweets", body, {**common.bearer(), "Idempotency-Key": request["id"]})["data"]   # where X takes the key for this app, and within a day, a second one makes no second post; Nyx looks for the first before it sends again
     return {"done": True, **where(account, made["id"])}
 
 

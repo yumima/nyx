@@ -45,7 +45,7 @@ class X(Fixture):
         self.assertEqual(second["text"], "post 3 by someone, https://x.com/i/status/3\n\nhello")
         self.assertEqual(told["more"], "mentions older than the newest 50 were not read"); self.assertEqual(len(self.asked), 2)   # whose sign-in it is, and one page
         asked = self.query(MENTIONS); since = calendar.timegm(time.strptime(asked.pop("start_time"), "%Y-%m-%dT%H:%M:%SZ")); self.assertAlmostEqual(since, time.time() - 14 * 86400, delta=60)
-        self.assertEqual(asked, {"max_results": "50", "post.fields": "created_at,note_post", "expansions": "author_id", "user.fields": "username"})
+        self.assertEqual(asked, {"max_results": "50", "post.fields": "created_at,entities,note_post", "expansions": "author_id", "user.fields": "username"})
         self.answers[MENTIONS] = {**page, "meta": {}}; self.assertNotIn("more", self.x("read"))
         self.answers[MENTIONS] = {"meta": {"result_count": 0}}; self.assertEqual(self.x("read"), {"items": []})
         self.answers[MENTIONS] = {"errors": [{"title": "Not Found Error"}]}; self.assertIn("errors and no posts", self.x("read", fails=True))   # never said to be none
@@ -54,7 +54,7 @@ class X(Fixture):
         (one,) = self.x("read", at="/@acme/figures")["items"]
         self.assertRegex(one["id"], r"^figures@\d{4}-\d\d-\d\d$"); self.assertIn("12 followers, 3 following, 40 posts", one["text"])
         self.assertIn("post 500 of 2030-01-02, https://x.com/Acme/status/500: 1 replies, 2 reposts, 0 quotes, 7 likes\nVersion 2 is out", one["text"])
-        self.assertEqual(self.query(POSTS), {"max_results": "50", "exclude": "retweets", "post.fields": "created_at,public_metrics"})
+        self.assertEqual(self.query(POSTS), {"max_results": "50", "exclude": "retweets", "post.fields": "created_at,entities,note_post,public_metrics"})
     def test_a_post_and_a_reply_are_sent_as_they_were_approved(self):
         self.assertEqual(self.act(text="Out now.", disclosure="Drafted with AI."), {"done": True, "ref": "https://x.com/Acme/status/500", "undo": {"post": "500"}})
         self.assertTrue(self.act(text="Yes.", reply_to="1890000000000000000")["done"])
@@ -68,11 +68,24 @@ class X(Fixture):
         self.assertEqual(self.asked, [])
         for text in ("x" * 280, f"{link} " + "x" * 256, "\u6c49" * 140, "\u201c" * 280): self.assertTrue(self.act(text=text)["done"], text[:30])
     def test_a_refusal_is_certain_and_one_that_may_pass_is_taken_later(self):
-        for status, later in ((400, False), (401, True), (402, True), (403, True), (429, True)):
+        for status, later in ((400, False), (401, True), (402, True), (403, False), (429, True)):
             with self.subTest(status):
                 self.answers[SEND] = no(status, "not now"); self.assertEqual(self.act(text="x"), {"done": False, "why": f"the network answered {status}: not now", **({"later": True} if later else {})})
         for count, status in enumerate((408, 409, 500, 503), 6):   # it may be there, or still come: unknown, and sent once
             with self.subTest(status): self.answers[SEND] = no(status); self.act(fails=True, text="x"); self.assertEqual(len(self.sent()), count)
+    def test_a_403_is_of_the_post_unless_x_names_the_app_or_the_account(self):
+        for kind, later in (("missing-scopes", True), ("client-forbidden", True), ("spend-cap-reached", True), ("not-authorized-for-resource", False), ("about:blank", False)):
+            with self.subTest(kind): self.answers[SEND] = 403, {"type": f"https://api.x.com/2/problems/{kind}", "status": 403, "detail": "no"}, {}; self.assertEqual(self.act(text="x"), {"done": False, "why": "the network answered 403: no", **({"later": True} if later else {})})
+        for kind in ("idempotency-conflict", "idempotency-key-mismatch", "idempotency-response-unavailable"):   # it may be there already
+            with self.subTest(kind): self.answers[SEND] = 422, {"type": f"https://api.x.com/2/problems/{kind}", "detail": "no"}, {}; self.act(fails=True, text="x")
+    def test_a_text_is_as_long_as_x_says(self):
+        family, link = "\U0001F468\u200D\U0001F469\u200D\U0001F467\u200D\U0001F466", "https://example.com/a?b=c"
+        for text, long in ((family, 2), ("\U0001F44D\U0001F3FD", 2), ("\U0001F1E9\U0001F1EA\U0001F1EB\U0001F1F7", 4), ("\u2764\uFE0F", 2), ("1\uFE0F\u20E3", 2), ("123 #1", 6), ("cafe\u0301", 4), ("\u6c49\u5b57", 4), (link, 23), (f"({link}).", 26), (f"{link}\uff0c" + "\u6c49" * 10, 45), (f"{link}\u6c49", 25),
+                           ("see example.com/new now", 31), ("example.com", 23), ("Node.js and main.py", 19), ("a@example.com", 13), ("x" * 270 + family, 272)):
+            with self.subTest(text): self.assertEqual(service.shared().weighed(text), long)
+    def test_what_is_read_is_what_was_written(self):
+        self.answers[MENTIONS] = {"data": [{"id": "1", "author_id": "7", "created_at": stamp(60), "text": "is a &lt; b &amp;&amp; c? https://t.co/a", "entities": {"urls": [{"url": "https://t.co/a", "expanded_url": "https://example.com/12"}]}}]}
+        self.assertTrue(self.x("read")["items"][0]["text"].endswith("\n\nis a < b && c? https://example.com/12"))
     def test_what_fails_before_the_post_is_sent_is_certain(self):
         for status in (401, 402, 429, 500):
             with self.subTest(status): self.answers[ME] = no(status); told = self.act(text="x"); self.assertEqual((told["done"], told["later"]), (False, True))
@@ -91,6 +104,7 @@ class X(Fixture):
         self.assertEqual(self.query(POSTS), {"max_results": "50", "exclude": "retweets", "post.fields": "created_at,entities,note_post", "expansions": "referenced_posts"})
         for text in ("Another: https://example.com/other", "See example.com for more", "Thanks @kim"): self.assertEqual(self.find(text=text), {}, text)   # X may write these its own way
         self.assertEqual(self.find(text="never sent"), {"found": False})
+        there("caf\u00e9"); self.assertEqual(self.find(text="cafe\u0301"), FOUND)   # X joins an accent to its letter
         under = [{"type": "replied_to", "id": "1"}]
         there("@sam @kim Yes, @sam it does.", referenced_posts=under); self.assertEqual(self.find(text="Yes, @sam it does.", reply_to="1"), FOUND)
         self.assertEqual(self.find(text="Yes, @sam it does.", reply_to="2"), {})
@@ -117,7 +131,7 @@ class Settings(unittest.TestCase):
     def test_an_account_has_usable_settings_made_for_it(self):
         self.assertEqual((self.name, self.why), ("x", "")); self.assertEqual(nyx.shape(self.config), [])
         self.assertEqual((self.config["outputs"]["x"]["location"], self.config["sources"]["x-figures"]["location"], self.config["jobs"]["x-replies"]["schedule"]), ("https://api.x.com/@acme", "https://api.x.com/@acme/figures", "hourly"))
-        self.assertIn("at most 230 characters", self.made["jobs/x-posts.md"].decode()); self.assertIn("x", connectors.CHECKS); self.assertIn("x", service.WORDS_ALONE)
+        self.assertIn("at most 230 (each Chinese, Japanese or Korean letter and each emoji counts as two) characters", self.made["jobs/x-posts.md"].decode()); self.assertIn("x", connectors.CHECKS); self.assertIn("x", service.WORDS_ALONE)
     def test_it_is_read_hourly_at_most_and_at_its_own_host_alone(self):
         for schedule in ("on_new", "every_5_minutes"):
             config = copy.deepcopy(self.config); config["jobs"]["x-replies"]["schedule"] = schedule
@@ -130,6 +144,10 @@ class Settings(unittest.TestCase):
             with self.subTest(address): self.assertEqual(connect.account_at(address), ("x", "api.x.com", "acme"))
         for address in ("http://x.com/acme", "https://x.com/acme/status/1", "https://x.com/a-name", "https://x.com/" + "a" * 16):
             with self.subTest(address), self.assertRaisesRegex(connect.Refused, "https://x.com/<name> for X"): connect.account_at(address)
+    def test_the_owner_sees_before_the_yes_what_x_will_count(self):
+        item = lambda text: {"id": "a", "app": "example", "kind": "x", "content": {"text": text}}; apps = {"example": unittest.mock.Mock(config=self.config)}
+        line = len(self.config["outputs"]["x"]["disclosure"]) + 2; sent = service.sending(None, item("\u6c49" * 130), apps); self.assertEqual((sent["length"], sent["most"]), (260 + line, 280)); self.assertIn("as X counts them", sent["problem"])
+        self.assertEqual(service.sending(None, item("\u6c49" * 100), apps)["problem"], "")
     def test_whom_a_reply_goes_to_is_named(self):
         st = unittest.mock.Mock(); st.made_from.return_value = (["post 1 by sam, https://x.com/sam/status/1\n\nhello"], [])
         self.assertEqual(service.answered_name(st, {"id": "a"}, {"connector": "x"}, "1"), "sam")

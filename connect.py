@@ -415,6 +415,28 @@ max_a_day = 3
 disclosure = "Drafted with AI, approved by a person."
 secret = "{name}-key"
 """},
+    "x": {"title": "X", "connector": "x", "does": ("read", "post", "figures"),
+          "needs": "an app of your own at https://console.x.com, with OAuth 2.0 for reading and writing; you then sign in in your browser",
+          "terms": "X charges your app for each use, more for a post with a link than for one without: see https://docs.x.com/x-api/getting-started/pricing; it allows an answer only to who wrote to you first, one for each",
+          "asks": (("handle", "The account's name, without the @: ", r"[A-Za-z0-9_]{1,15}"),), "address": "https://api.x.com/@{handle}",
+          "key": "the sign-in of the account at X, renewed by Nyx", "tables": """[sources.{name}-mentions]
+connector = "x"
+location = "https://api.x.com/@{handle}"
+secret = "{name}-key"
+personal_data = true
+
+[sources.{name}-figures]
+connector = "x"
+location = "https://api.x.com/@{handle}/figures"
+secret = "{name}-key"
+
+[outputs.{name}]
+connector = "x"
+location = "https://api.x.com/@{handle}"
+max_a_day = 3
+disclosure = "Drafted with AI, approved by a person."
+secret = "{name}-key"
+"""},
     "mail": {"title": "a mailbox", "connector": "mail", "does": ("read", "post"), "terms": "",
              "needs": "the mailbox's address and its password as one value, <address>:<password>; where the provider wants an app password, one from its own page, such as https://myaccount.google.com/apppasswords",
              "asks": (("reads", "The server letters are read from, such as imap.example.com: ", HOST), ("sends", "The server letters are sent through, such as smtp.example.com: ", HOST)),
@@ -754,6 +776,8 @@ def guided(home, ask, secret, say=print):
         if ask(f"{name} names a mailbox at that server already. Is it the same mailbox? [y/N] ").strip().lower() not in ("y", "yes"):
             there = {}
     missing = [block for block, table in wanted if known(table) is None]
+    renews = row["connector"] in renewal.SERVICES   # its key is made by signing in, and never typed
+    anew = lambda key: f"nyx connect account {name} {row['address'].format(**answers)}" if renews else f"nyx key set {name} {key}"
     if "address" in row and len(missing) == len(wanted):
         for line in account(home, name, row["address"].format(**answers), say, secret, ask=ask):
             say(line)
@@ -761,7 +785,7 @@ def guided(home, ask, secret, say=print):
     if not missing:
         say(f"{name} names it already. What it needs: {row['needs']}.")
         for key in sorted({known(table).get("secret") for _, table in wanted} & set(held)):
-            say(f"Its key is kept on this computer. To give a new one: nyx key set {name} {key}")
+            say(f"Its key is kept on this computer. To give a new one: {anew(key)}")
         say(f"Each connection of {name}, tried once with nothing sent:")
         return application(home, name, say, secret)
     kept = next((table["secret"] for table in (known(one) for _, one in wanted) if table and "secret" in table), None)   # the part that is there has its key, and the rest signs in with it
@@ -773,8 +797,8 @@ def guided(home, ask, secret, say=print):
         say(f'{called}-key = "{row["key"]}"')
     say("\n\n".join(block.strip() for block in missing) + "\n")
     if kept in held:   # `nyx connect app` asks only for a key that is not here, and the one that is may lack a right the new part needs
-        say(f"3. Its key {kept} is kept on this computer. If step 1 gave you another: nyx key set {name} {kept}")
-    say(f"{4 if kept in held else 3}. Then: nyx connect app {name}" + (", which tries it" if kept in held else ", which asks for the key and tries it" if "key" in row else ", which says how it stands"))
+        say(f"3. Its key {kept} is kept on this computer. If step 1 gave you another: {anew(kept)}")
+    say(f"{4 if kept in held else 3}. Then: nyx connect app {name}" + (", which tries it" if kept in held else ", which says how to sign in" if renews else ", which asks for the key and tries it" if "key" in row else ", which says how it stands"))
     say("A job reads or writes there once its reads or makes names it. Nothing was changed.")
     return 0
 
@@ -863,6 +887,11 @@ def standing(home, st, app, tables, held):
     return told(True, f"connected as {who}" if who else "connected")
 
 
+def mends(app, table, stands):
+    """The command that goes on with a connection that doesn't stand well: for a sign-in that Nyx renews and that is missing or was refused, signing in."""
+    return f"nyx connect account {app} {state.account_of(table)}" if table["connector"] in renewal.SERVICES and stands["ok"] is False else f"nyx connect app {app}"
+
+
 def engine_rows(home, st, host):
     """Each engine host.toml lists, then each one Nyx knows that is not listed there, and how it stands."""
     ready, listed, rows = engines.available(host, home), host.get("engines", {}), []
@@ -931,11 +960,11 @@ def connections(home, app=None):
                 by_hand = tables[0][2]["connector"] == nyx.BY_HAND
                 stands = {"ok": None, "said": "you post it yourself, and it needs no key", "read": None} if by_hand else standing(home, st, name, tables, held)
                 accounts[network].append({"app": name, "place": shown(account_, path=True), "names": [one for _, one, _ in tables], **stands,
-                                          "command": "" if stands["ok"] or by_hand else f"nyx connect app {name}"})
+                                          "command": "" if stands["ok"] or by_hand else mends(name, tables[0][2], stands)})
             for one, table_ in config.get("sources", {}).items():
                 stands, local, key = standing(home, st, name, [("sources", one, table_)], held), table_["connector"] in connectors.LOCAL, table_.get("secret")
                 reads.append({"app": name, "name": one, "does": f"read through {table_['connector']}", "needs": f"its key {key}: {config['secrets'][key]}" if key is not None else "no key", "terms": "",
-                              "place": table_["location"] if local else shown(table_["location"]), **stands, "command": "" if stands["ok"] or local else f"nyx connect app {name}"})
+                              "place": table_["location"] if local else shown(table_["location"]), **stands, "command": "" if stands["ok"] or local else mends(name, table_, stands)})
             if not config.get("sources"):
                 reads.append(line | {"ok": None, "said": "it names no source", "command": ""})
     finally:
