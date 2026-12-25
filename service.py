@@ -102,7 +102,7 @@ def chosen(home, app=None, apps=None):
         finally:
             st.db.close()
         if not held:
-            raise Unlisted(f"no application is named {str(app)[:80]!r} here; the applications are: {', '.join(apps) or 'none'}")
+            raise Unlisted(f"no application is named {str(app)[:80]!r} here; the applications are: {', '.join(apps) or 'none'}. To list one: nyx add <folder | owner/name>")
     return mine
 
 
@@ -1247,7 +1247,7 @@ def surveyor(st, name, config, host, ready):
     Each is asked the guard's own question, as for a job that reads `files`: the application may have narrowed the engines,
     and one outside is held to what may leave and counted against its month. Without usable settings a model on this
     computer may, and none outside: nothing says that the code may leave."""
-    reason = "no model engine is set up"
+    reason = "no model engine is set up: nyx connect lists the engines to connect"
     for chosen, setting in sorted(host.get("engines", {}).items(), key=lambda one: one[1].get("strong", False) is True):
         if chosen not in ready or setting["kind"] != "model" or not hasattr(ready[chosen], "ask"):
             continue
