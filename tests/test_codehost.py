@@ -232,6 +232,12 @@ class CodeHost(Fixture):
         self.assertTrue(any("not the main branch's own commit" in line.get("reason", "") for line in service.log(self.home, limit=None)))
         self.git("checkout", "-q", "--", ".nyx/app.toml"); (self.app / "c.txt").write_text("c\n"); self.commit("c"); run.cycle(self.home, engines)
         self.assertEqual(len(opened), 1)                                                                            # back, under the issue it has: that one is still open
+        refused = lambda: sum("not the main branch's own commit" in line.get("reason", "") for line in service.log(self.home, limit=None))
+        (self.app / "d.txt").write_text("d\n"); self.commit("d"); before, tests, looked = refused(), run.tested, []
+        def merged_meanwhile(*given, **named):   # the main branch is fetched anew in the middle of a cycle: the checkout still stands at the commit it began with
+            new = run.git(self.app, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "merged meanwhile"); self.git("update-ref", "refs/remotes/origin/main", new); looked.append(1); return tests(*given, **named)
+        with unittest.mock.patch.object(run, "tested", merged_meanwhile): run.cycle(self.home, engines)
+        self.assertTrue(looked); self.assertEqual(refused(), before)
         self.assertEqual([line["result"] for line in service.timeline(self.home, item["id"])][-1], "seen again")
         application = run.applications(self.home)["example"]
         leaky = {"id": "x" * 40, "job": "finder", "content": {"title": "t", "evidence": "write to someone" + "@" + "customer.example"}}
