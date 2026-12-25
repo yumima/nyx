@@ -114,6 +114,14 @@ class Taken(unittest.TestCase):
         self.assertEqual(self.after(run.AGAIN, {"taken": "p-1"})["reason"], run.TAKEN)
         self.assertEqual(self.after(run.SETTLES, {"found": True, "ref": "there"})["status"], "done"); self.assertEqual(self.asked, [("act", None), ("find", None), ("find", "p-1")])
 
+    def test_it_is_held_even_when_nyx_is_cut_off_before_it_is_recorded(self):
+        st = self.home.state(); st.not_started(self.item["id"]); st.set_item(self.item["id"], "waiting", "a yes")
+        self.answers.append({"taken": "p-9"})
+        with unittest.mock.patch.object(run, "record", side_effect=lambda *a, **k: (_ for _ in ()).throw(OSError("the disk is full")) if k.get("stage") == "act" else None), self.assertRaises(OSError):
+            run.carry(self.home, st, run.applications(self.home)["example"], st.item(self.item["id"]))
+        self.assertEqual((st.item(self.item["id"])["status"], st.taken_as(self.item["id"])["taken"]), ("held", "p-9")); st.db.close()
+        self.assertEqual(self.after(run.SETTLES, {"found": True, "ref": "there"})["status"], "done"); self.assertEqual(self.asked[-1], ("find", "p-9"))
+
     def test_only_a_plain_name_alone_is_taken_for_one(self):
         self.assertEqual(connectors.mark_in({"taken": "p-1"}), "p-1")
         for mark in ("", "a b", "a" * 201, 5, None):

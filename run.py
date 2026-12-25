@@ -318,7 +318,7 @@ def carry(home, st, application, item):
             st.set_item(id, status, reason, there["ref"])
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result="opened", ref=there["ref"], reason="found at the code host")
             return status, reason
-    if item["status"] == HELD and (took := st.taken_as(id)) is not None:   # before the guard: a look is no effect, and the day's limit, which this effect itself may have used up, would hold it back until tomorrow
+    if item["status"] in (HELD, WAITING) and (took := st.taken_as(id)) is not None:   # before the guard: a look is no effect, and the day's limit, which this effect itself may have used up, would hold it back until tomorrow
         return looked(home, st, application, item, took)
     if kind == "pull-request":
         branch = item["content"].get("branch")
@@ -412,9 +412,11 @@ def carry(home, st, application, item):
             ref = st.once(id, app, job, kind, lambda: connectors.act(where, output, id, content), lambda id: connectors.find(where, output, id, content, st.started(id)))["ref"]
             reason = BY_ITSELF if decision.reason.startswith("alone: ") else "carried out"
         except connectors.Taken as error:   # its name is kept first: from then on it is only asked after, see `looked`
-            st.taken(id, {"taken": error.mark, "way": agreed(config, item)["way"], "alone": decision.reason.startswith("alone: ")})
-            st.say(f"look/{id}", str(time.time() + SETTLES))
             status, reason = HELD, TAKEN
+            with st.whole():   # held in the same step: one that still waited would be put to a person again, and no cycle would ask after it
+                st.taken(id, {"taken": error.mark, "way": agreed(config, item)["way"], "alone": decision.reason.startswith("alone: ")})
+                st.say(f"look/{id}", str(time.time() + SETTLES))
+                st.set_item(id, status, reason)
             st.say(f"act/{id}", reason)
         except connectors.NotNow as error:   # certain: nothing was sent, and the effect is not at fault: the yes stands
             st.not_started(id)
