@@ -197,7 +197,7 @@ def graph(home, apps=None, listed=None, app=None):
             continue
         enabled = {job: values for job, values in config["jobs"].items() if values["enabled"]}
         def depth(job, seen=()):
-            return 0 if job in seen else 1 + max([depth(read, (*seen, job)) for read in enabled[job]["reads"] if read in enabled and read not in config.get("sources", {})] or [0])
+            return 0 if job in seen else 1 + max([depth(read, (*seen, job)) for read in enabled[job]["reads"] if read in enabled and read not in nyx.OWN_READINGS and read not in config.get("sources", {})] or [0])
         nodes, edges, host_table = [], [], config.get("code_host")
         for job, values in enabled.items():
             engine, picked = run.choose(ready, job, config, host)
@@ -208,7 +208,7 @@ def graph(home, apps=None, listed=None, app=None):
                           "open": sum(1 for item in open_items if item["app"] == name and item["job"] == job),
                           "right": record.get((name, job), {}).get("right", 0), "wrong": record.get((name, job), {}).get("wrong", 0)})
             for read in values["reads"]:
-                if read in enabled and read not in config.get("sources", {}):
+                if read in enabled and read not in nyx.OWN_READINGS and read not in config.get("sources", {}):   # a reading of Nyx's own stays that, whatever a job is called
                     edges.append((f"job/{read}", f"job/{job}"))
                 else:
                     source = config.get("sources", {}).get(read)
@@ -662,6 +662,29 @@ def effect(home, item):
     return bool(config) and item["kind"] in config.get("outputs", {})
 
 
+WORDS_ALONE = {"mastodon": None, "bluesky": 300, "mail": None}   # Nyx's own connectors that send words and nothing else of an effect, each with the most characters it takes; None where Nyx knows no number
+
+
+def sending(home, item):
+    """An effect as its output sends it: {"to", "reply_to", "subject", "words", "length", "most", "problem", "rest", "whole"}.
+    `words` is its text with the output's disclosure line after it, as network/common.py puts them together, and `length`
+    counts both. `most` is None where no number is known; `problem` says why it can't be sent as it is, or "". `rest` is
+    the other fields, `whole` whether the connector is given those too. None for an item that is no effect or has no text."""
+    config = settings(run.applications(home), item["app"])
+    output, text = (config or {}).get("outputs", {}).get(item["kind"]), item["content"].get("text")
+    if output is None or not isinstance(text, str) or not text.strip():
+        return None
+    content = {**item["content"], **({"disclosure": output["disclosure"]} if "disclosure" in output else {})}
+    line, mail, plain = content.get("disclosure"), output["connector"] == "mail", lambda value: " ".join(str(value or "").split())
+    words = text.strip() + (f"\n\n{line}" if isinstance(line, str) and line.strip() else "")
+    most = WORDS_ALONE.get(output["connector"])
+    apart = {"text", "reply_to"} | ({"disclosure"} if "disclosure" in output or isinstance(line, str) and line.strip() else set()) | ({"to", "subject"} if mail else set())
+    return {"to": plain(content.get("to")) or "nobody" if mail else re.sub(r"//[^/@]*@", "//", output["location"]).split("?")[0],   # an address can carry a name and a password
+            "reply_to": plain(content.get("reply_to")), "subject": plain(content.get("subject")) or "(no subject)" if mail else "", "words": words, "length": len(words), "most": most,
+            "problem": f"a post there is at most {most} characters, and this one has {len(words)} with its disclosure line" if most and len(words) > most else "",
+            "rest": {name: value for name, value in item["content"].items() if name not in apart}, "whole": output["connector"] not in WORDS_ALONE}
+
+
 def approve(home, id, fingerprint, who, later=None):
     """Record one person's yes to one item's exact content, then let the guard decide what happens. With `later`, a time
     in seconds, an effect is carried out by the first cycle after it, which asks the guard again."""
@@ -973,8 +996,9 @@ def records(home):
     return found
 
 
-def edit(home, id, content, who):
-    """Change what a waiting item says. It then waits for a yes to the new content; a yes given before was for the old."""
+def edit(home, id, content, who, fingerprint=None):
+    """Change what a waiting item says. It then waits for a yes to the new content; a yes given before was for the old.
+    With `fingerprint`, only while the content is still the one it names."""
     with state.lock(home.data):
         st = home.state()
         try:
@@ -986,6 +1010,8 @@ def edit(home, id, content, who):
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
             if not isinstance(content, dict) or not content:
                 return answer(run.REFUSED, "an item's content is a set of named fields")
+            if fingerprint is not None and fingerprint != state.digest(found["content"]):
+                return answer(run.REFUSED, "the content is not the one you were shown; look at the item again")
             title = lambda words: " ".join(words.split()) if isinstance(words, str) else None
             made = st.made_from(found["id"])
             if found["kind"] == "item" and title(content.get("title")) != title(found["content"].get("title")) and any(
