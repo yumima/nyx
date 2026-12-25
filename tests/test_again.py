@@ -59,14 +59,16 @@ class Again(Base):
     def test_one_that_waits_for_its_answer_keeps_its_words(self):
         plan = self.came_to_nothing(); st = self.home.state(); st.db.execute("update items set marks = 'P'"); st.db.execute("update items set changed = 1"); st.db.close()
         run.cycle(self.home, {}, only=("example", "build")); self.assertIsNotNone(self.entry(plan))
-    def test_one_that_waits_for_nobody_any_more_is_emptied_like_the_rest(self):
-        plan = self.came_to_nothing(); st = self.home.state(); st.db.execute("update items set marks = 'P'"); words = st.item(plan)["content"]
-        st.forget_items(9e12, (), ["example"]); self.assertEqual(st.item(plan)["content"], words)
-        for over, asked in ((True, ["example"]), (False, ["another"]), (False, [])):   # what it stands for is over; its application is not listed any more
-            st.db.execute("update items set content = ? where id = ?", (json.dumps(words), plan)); st.db.execute("delete from same where item = ?", (plan,))
-            if over: st.found("example", "plan", "a key", plan, ""); st.db.execute("update same set over = 1 where item = ?", (plan,))
-            st.forget_items(9e12, (), asked); self.assertEqual(st.item(plan)["content"], {"forgotten": True})
-        st.db.close()
+    def test_one_that_is_shown_to_nobody_any_more_is_emptied_like_the_rest(self):
+        plan = self.came_to_nothing(); st = self.home.state(); words = st.item(plan)["content"]
+        def after(change):
+            st.db.execute("update items set marks = 'P', changed = 1, content = ? where id = ?", (json.dumps(words), plan)); change()
+            run.cycle(self.home, {}, only=("example", "plan")); return st.item(plan)["content"]
+        self.assertEqual(after(lambda: None), words)
+        with unittest.mock.patch.object(state.State, "seen_times", return_value=(1, 0, 1)): self.assertEqual(after(lambda: None), {"forgotten": True})   # what it stands for is over
+        path = self.app / ".nyx/app.toml"; head, rest = path.read_text().split("[jobs.build]")
+        def renamed(): path.write_text(head + "[jobs.maker]" + rest); [(self.app / f".nyx/{one}/maker.{end}").write_text("") for one, end in (("jobs", "md"), ("cases", "toml"))]; self.commit("another name")
+        (self.app / ".nyx/jobs/maker.md").write_text("x"); self.assertEqual(after(renamed), {"forgotten": True}); st.db.close()   # the job whose reason it is is gone
     def test_a_job_that_no_longer_reads_plans_is_not_promised(self):
         plan = self.came_to_nothing(); path = self.app / ".nyx/app.toml"; head, _, rest = path.read_text().partition("[jobs.build]"); path.write_text(head + "[jobs.build]" + re.sub(r"reads = \[.*?\]", 'reads = ["code"]', rest, count=1)); self.commit("it reads something else")
         self.refused(plan, "build no longer reads what plan makes"); self.assertEqual([one["label"] for one in self.entry(plan)["need"]["options"]], ["Withdraw this plan"]); self.assertEqual(self.no(plan)["result"], "rejected")
