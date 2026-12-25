@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The first steps at the page of a computer with no application: the owner's name, an installed coding agent and a project, set with buttons."""
-import html, http.client, os, pathlib, re, sys, tempfile, threading, time, tomllib, unittest, unittest.mock, urllib.parse
+import html, http.client, os, pathlib, re, subprocess, sys, tempfile, threading, time, tomllib, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connect, desktop, engines, keys, nyx, ops, ui
-import test_draft, test_path
+import connect, desktop, engines, keys, nyx, ops, service, ui
+import test_draft, test_path, test_survey
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})   # its set-up, without its tests
 
@@ -199,14 +199,14 @@ class Steps(Fixture):
         body = self.seen("/?view=add"); self.assertIn('action="/add"', body); self.assertNotIn('class="pick"', body)   # the only one here is listed
 
     def test_a_project_that_cant_be_added_is_said_with_its_cause_and_nothing_is_listed(self):
-        bare = test_draft.checkout(self.root)
+        bare = self.bare(); left_open = (str(bare), "", "a" * 301)   # a press that names no project leaves the step of the one before open
         for listed in ("", f"{self.app}\n"):   # at the first steps, and at the list of applications
             (self.home.config / "apps").write_text(listed)
             for words, cause in (("/no/where", "/no/where is not a folder on this computer"), ("~nobodyx/x", "~nobodyx/x is not a folder on this computer"), ("word", "is not a repository"),
                                  (str(bare), "there is no .nyx/app.toml on its main branch"), ("", "No project was named"), ("a" * 301, "No project was named")):
                 with self.subTest(listed=listed, words=words):
                     body = self.added(project=words); self.assertIn(cause, body); self.assertIn('class="said failed"', body)
-                    (self.assertIn if words == str(bare) else self.assertNotIn)("<p>Next:", body); self.assertEqual(self.listed(), listed)
+                    (self.assertIn if words in left_open else self.assertNotIn)("<pre>Next: cp -r", body); self.assertEqual(self.listed(), listed)
         (self.home.config / "apps").write_text(""); self.host.unlink()
         self.assertIn("settings come first", self.added(project=str(self.app))); self.assertEqual(self.listed(), "")
 
@@ -233,6 +233,92 @@ class Steps(Fixture):
         body = self.added(project=str(self.app))
         self.assertIn("example is added.", body); self.assertIn("1 key(s)", body); self.assertIn("nyx connect app example", body); self.assertNotIn('type="password"', body)
         self.assertEqual(self.listed(), f"{self.app}\n")
+
+    # A project with no .nyx: looked at, drafted, merged by its owner, added.
+
+    def bare(self):
+        """A checkout with no .nyx, on a computer whose engine is connected."""
+        there = unittest.mock.patch.object(ui, "connected", return_value=["plain"]); there.start(); self.addCleanup(there.stop)
+        return test_draft.checkout(self.root)
+    def model(self, report=test_survey.REPORT, kind="report"):
+        """A model on this computer that reads one file and answers with this."""
+        model = test_survey.scripted({"read": [{"path": "README.md", "from": 1, "to": 1}]}, {"proposals": [{"kind": kind, "content": report}]})
+        return unittest.mock.patch.object(engines, "available", return_value={"plain": model})
+    def post(self, path, folder):
+        status, _, where = self.ask("POST", path, {"token": self.token(), "folder": str(folder)}); self.assertEqual((status, where), (303, "/?view=add"))
+    def went(self, path, folder):
+        self.post(path, folder); return self.settled("/?view=add")
+    def git_in(self, folder, *args): return subprocess.run(["git", "-C", str(folder), *args], check=True, capture_output=True, text=True).stdout
+    def surveys(self):
+        st = self.home.state()
+        try: return [one for one in st.items() if one["job"] == service.SURVEY]
+        finally: st.db.close()
+
+    def test_a_project_without_settings_is_looked_at_drafted_and_added_once_merged(self):
+        bare = self.bare(); before = self.git_in(bare,"rev-parse", "main"), self.git_in(bare,"status", "--porcelain")
+        with self.model():
+            body = self.added(project=str(bare)); self.assertIn("Look at this project</button>", body); self.assertNotIn("Write a draft", body)
+            body = self.went("/survey", bare); self.assertEqual([one["kind"] for one in self.surveys()], ["report"])
+            self.assertIn("what: a shop", body); self.assertIn("Write a draft</button>", body)
+            body = self.went("/draft", bare)
+        self.assertEqual(self.git_in(bare,"branch", "--list", "--format=%(refname:short)", "nyx/*").split(), ["nyx/draft-nyx"])
+        for words in ("The draft is written.", "The branch nyx/draft-nyx waits for your merge", "push origin nyx/draft-nyx", "It is merged and pulled: add it</button>"): self.assertIn(words, body)
+        self.assertEqual((self.git_in(bare,"rev-parse", "main"), self.git_in(bare,"status", "--porcelain")), before); self.assertEqual(self.listed(), "")
+        self.git_in(bare,"merge", "-q", "nyx/draft-nyx")
+        self.assertIn("bare is added.", self.added(chosen=str(bare))); self.assertEqual(self.listed(), f"{bare}\n"); self.assertNotIn("How to begin", self.seen())
+
+    def test_a_step_that_is_not_open_starts_nothing(self):
+        bare = self.bare()
+        with unittest.mock.patch.object(service, "survey", side_effect=AssertionError("it was started")) as survey, unittest.mock.patch.object(service, "draft", side_effect=AssertionError("it was started")) as draft:
+            body = self.added(project=str(bare)); self.assertIn("cp -r", body); self.assertNotIn("Look at this project", body)   # no model can be asked
+            self.assertIn("That step is not open", self.went("/survey", bare))
+            with self.model():
+                self.assertIn("Look at this project", self.added(project=str(bare)))
+                self.assertIn("That step is not open", self.went("/draft", bare))   # before a survey
+                for other in (self.app, self.root, ""):
+                    body = self.went("/survey", other); self.assertIn("That step is not open", body); self.assertIn("Look at this project", body)
+            survey.assert_not_called(); draft.assert_not_called()
+
+    def test_a_step_that_fails_says_its_cause_and_stays_open(self):
+        bare = self.bare()
+        with self.model(kind="item"):
+            self.added(project=str(bare)); body = self.went("/survey", bare)
+            self.assertIn("the engine made no report", body); self.assertIn('class="said failed"', body); self.assertIn("Look at this project</button>", body)
+        with self.model():
+            self.assertIn("Write a draft</button>", self.went("/survey", bare))
+            with unittest.mock.patch.object(service, "draft", return_value=["refused: nothing was committed: OSError"]): body = self.went("/draft", bare)
+            self.assertIn("refused: nothing was committed: OSError", body); self.assertIn("Write a draft</button>", body)
+        self.home.stop_file.write_text("")
+        with unittest.mock.patch.object(service, "surveyable", side_effect=AssertionError("its remote was asked")) as asked:
+            step, (line,) = service.way_in(self.home, bare); self.assertEqual(step, ""); self.assertTrue(line.startswith("stopped: "), line); asked.assert_not_called()
+
+    def test_the_step_is_read_from_what_is_there_and_not_from_memory(self):
+        bare = self.bare()
+        def anew():
+            server = ui.server(self.home, 0); self.port = server.server_address[1]
+            threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start(); self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
+        with self.model():
+            self.added(project=str(bare)); self.went("/survey", bare)
+            anew(); self.assertNotIn("Write a draft", self.seen("/?view=add")); self.assertIn("Write a draft</button>", self.added(project=str(bare)))
+            self.went("/draft", bare)
+            anew(); self.assertIn("The branch nyx/draft-nyx waits for your merge", self.added(project=str(bare)))
+
+    def test_looking_and_drafting_need_the_pages_token_and_hold_no_form_meanwhile(self):
+        bare = self.bare(); go = threading.Event(); self.addCleanup(go.set)
+        with self.model({**test_survey.REPORT, "what": "<b>bold</b>"}):
+            self.added(project=str(bare)); token = self.token()
+            for path in ("/survey", "/draft"):
+                form = {"folder": str(bare)}
+                self.assertEqual(self.ask("POST", path, form)[0], 403); self.assertEqual(self.ask("POST", path, {**form, "token": "guess"})[0], 403)
+                self.assertEqual(self.ask("POST", path, {**form, "token": token}, host="evil.example.com")[0], 403)
+            self.assertEqual(self.surveys(), [])
+            with unittest.mock.patch.object(service, "survey", side_effect=lambda home, folder: (go.wait(5), ["skipped: a stand-in"])[1]):
+                self.post("/survey", bare); body = self.seen("/?view=add")
+                self.assertIn("Working:", body); self.assertIn('http-equiv="refresh" content="5"', body)
+                self.assertNotIn("<form", re.search(r'<section class="begin">.*?</section>', body, re.S).group())
+                go.set(); self.assertIn("skipped: a stand-in", self.settled("/?view=add"))
+            self.went("/survey", bare); raw = self.ask("GET", "/?view=add")[1]
+            self.assertIn("&lt;b&gt;bold&lt;/b&gt;", raw); self.assertNotIn("<b>bold", raw); self.assertNotIn('type="password"', raw)
 
 
 class Near(unittest.TestCase):

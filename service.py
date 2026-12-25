@@ -2408,6 +2408,37 @@ def draft(home, target):
         return [f"refused: nothing was committed: {type(error).__name__}"]
 
 
+def surveys_kept(home, name, application):
+    """The surveys of this very checkout that a draft can be made from, the oldest first."""
+    st = home.state()
+    try:
+        kept = [one for one in st.items(run.DONE, app=name) if one["job"] == SURVEY and one["kind"] == "report" and isinstance(one["content"].get("tests"), str)
+                and isinstance(one["content"].get("commit"), str) and re.fullmatch(r"[0-9a-f]{40,64}", one["content"]["commit"])]
+    finally:
+        st.db.close()
+    # Without settings an application is known by its folder's name alone, and two folders can share one: a survey counts only where its commit is in this checkout's main branch.
+    return [one for one in kept if subprocess.run(["git", "-C", str(application.path), "merge-base", "--is-ancestor", one["content"]["commit"], application.ref], capture_output=True, timeout=60).returncode == 0]
+
+
+def way_in(home, folder):
+    """The next step for a folder whose main branch holds no .nyx, told from what is really there: (step, lines to say).
+    The step is look (a survey), draft, merge (the draft waits for that by the person), copy (no model here may look, so the
+    template is copied by hand) or "" for none. It starts no engine and changes nothing."""
+    stop = run.stopped(home)   # first: under a stop of everything not even its remote is asked
+    if stop is not None:
+        return "", [f"stopped: {stop}"]
+    if not nyx.way_on(home, folder):
+        return "", []
+    if branch_there(folder, DRAFT_BRANCH):
+        return "merge", []
+    name, application = surveyable(home, str(folder))
+    if name is None:
+        return "", [application]
+    if surveys_kept(home, name, application):
+        return "draft", []
+    return ("look" if local_model(home) else "copy"), []
+
+
 def drafted(home, target):
     name, application = surveyable(home, target)
     if name is None:
@@ -2419,14 +2450,7 @@ def drafted(home, target):
     stop = run.stopped(home, name)
     if stop is not None:
         return [f"refused: stopped: {stop}"]
-    st = home.state()
-    try:
-        kept = [one for one in st.items(run.DONE, app=name) if one["job"] == SURVEY and one["kind"] == "report" and isinstance(one["content"].get("tests"), str)
-                and isinstance(one["content"].get("commit"), str) and re.fullmatch(r"[0-9a-f]{40,64}", one["content"]["commit"])]
-    finally:
-        st.db.close()
-    # Without settings an application is known by its folder's name alone, and two folders can share one: a survey counts only where its commit is in this checkout's main branch.
-    kept = [one for one in kept if subprocess.run(["git", "-C", str(application.path), "merge-base", "--is-ancestor", one["content"]["commit"], application.ref], capture_output=True, timeout=60).returncode == 0]
+    kept = surveys_kept(home, name, application)
     if not kept:
         return [f"refused: no survey of {name} is kept: run nyx survey {shlex.quote(str(application.path))} first"]
     newest = kept[-1]   # the record gives the oldest first
