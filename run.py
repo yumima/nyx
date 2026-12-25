@@ -173,6 +173,10 @@ NIGHT = 2               # the hour nightly and weekly work starts
 
 
 AGAIN = 900             # how long a job that looks each time waits after a try that failed
+SETTLES = 60            # seconds between two askings what became of an effect its network took
+SETTLED = 86400         # how long it is asked after: one its network has not told of by then is unknown, and the owner looks
+BY_ITSELF = "carried out alone, with no yes asked: the owner can take it back"
+TAKEN = "the network took it, and has not said yet what became of it; it is asked again by itself, and never sent twice"
 BATCH = 10              # how many inputs an engine is handed at once
 MOST = 30000            # how many characters of one file's change a job that reads code is shown at most
 
@@ -260,6 +264,45 @@ def question(home, st, application, item):
     return action, now
 
 
+def put_to(content, way):
+    """An effect's content with the disclosure line its output puts to it."""
+    return {**content, "disclosure": way["disclosure"]} if "disclosure" in way else content
+
+
+def looked(home, st, application, item, took):
+    """Ask what became of an effect its network took, when it is time to; nothing is ever sent here. `took` is what was
+    kept then: the network's name for it, the way it went out and whether it went alone. Returns the item's new state and the reason."""
+    app, job, kind, id = item["app"], item["job"], item["kind"], item["id"]
+    if stopped(home, app) is not None or time.time() < float(st.said_of(f"look/{id}") or 0):
+        return item["status"], item["reason"]
+    output, ref, wait = application.config.get("outputs", {}).get(kind), None, SETTLES
+    where_to = lambda way: {name: value for name, value in way.items() if name != "disclosure"}
+    late = time.time() - (st.started(id) or 0) > SETTLED
+    try:
+        if output is None or where_to(agreed(application.config, item)["way"]) != where_to(took["way"]):   # another place or another account knows nothing of it
+            raise ValueError("its output's settings changed since")
+        ref = st.once(id, app, job, kind, None, lambda id: connectors.look(application.where(home), output, id, put_to(item["content"], took["way"]), st.started(id), took["taken"]))["ref"]
+        status, reason = DONE, BY_ITSELF if took["alone"] else "carried out"
+    except connectors.Taken:
+        status, reason = (UNKNOWN, f"the network took it, and has not said within {SETTLED // 3600} hours what became of it") if late else (HELD, TAKEN)
+    except connectors.NotLooked as error:
+        status, reason, wait = (UNKNOWN, f"the network took it, and what became of it could not be asked within {SETTLED // 3600} hours: {error}", 0) if late else (HELD, f"{TAKEN}; that can't be asked now: {error}", AGAIN)
+    except connectors.NotSent as error:   # certain: it was not carried out, and as it is it can't be
+        status, reason = REFUSED, f"the network took it, and then did not carry it out: {error}"
+    except Exception as error:
+        status, reason = UNKNOWN, f"the network took it, and it can't be told what became of it: {error if type(error) is ValueError else type(error).__name__}"
+    with st.whole():   # one that failed is refused and no longer started in one step: between the two it would be sent again
+        if status == HELD:
+            st.say(f"look/{id}", str(time.time() + wait))   # never later/: `earned` reads that as not taken by the network
+        if status == REFUSED:
+            st.not_started(id)
+            st.say(f"later/{id}", "0")   # noted for `earned`: a person is asked before more is tried
+        st.set_item(id, status, reason, ref)
+    if st.news(f"act/{id}", reason):   # said once, and again when it changes
+        record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, ref=ref or "", **({} if ref else {"reason": reason}), **({"by": "nyx, alone"} if took["alone"] else {}))
+    return status, reason
+
+
 def carry(home, st, application, item):
     """Ask the guard about one item and do what it allows. Returns the item's new state and the reason."""
     config, where = application.config, application.where(home)
@@ -275,6 +318,8 @@ def carry(home, st, application, item):
             st.set_item(id, status, reason, there["ref"])
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result="opened", ref=there["ref"], reason="found at the code host")
             return status, reason
+    if item["status"] in (HELD, WAITING) and (took := st.taken_as(id)) is not None:   # before the guard: a look is no effect, and the day's limit, which this effect itself may have used up, would hold it back until tomorrow
+        return looked(home, st, application, item, took)
     if kind == "pull-request":
         branch = item["content"].get("branch")
         if merged(application, item["content"].get("commit")):   # someone with the right to merged it: read from git, and the proposal is over
@@ -362,10 +407,17 @@ def carry(home, st, application, item):
     elif decision.allowed and output and time.time() < float(st.said_of(f"later/{id}") or 0):   # the network did not take it a moment ago
         status, reason = HELD, item["reason"]
     elif decision.allowed and output:
-        content, said = {**item["content"], "disclosure": output["disclosure"]} if "disclosure" in output else item["content"], True
+        content, said = put_to(item["content"], output), True
         try:
             ref = st.once(id, app, job, kind, lambda: connectors.act(where, output, id, content), lambda id: connectors.find(where, output, id, content, st.started(id)))["ref"]
-            reason = "carried out alone, with no yes asked: the owner can take it back" if decision.reason.startswith("alone: ") else "carried out"
+            reason = BY_ITSELF if decision.reason.startswith("alone: ") else "carried out"
+        except connectors.Taken as error:   # its name is kept first: from then on it is only asked after, see `looked`
+            status, reason = HELD, TAKEN
+            with st.whole():   # held in the same step: one that still waited would be put to a person again, and no cycle would ask after it
+                st.taken(id, {"taken": error.mark, "way": agreed(config, item)["way"], "alone": decision.reason.startswith("alone: ")})
+                st.say(f"look/{id}", str(time.time() + SETTLES))
+                st.set_item(id, status, reason)
+            st.say(f"act/{id}", reason)
         except connectors.NotNow as error:   # certain: nothing was sent, and the effect is not at fault: the yes stands
             st.not_started(id)
             st.say(f"later/{id}", str(time.time() + AGAIN))

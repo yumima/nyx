@@ -286,6 +286,7 @@ class State:
         row = self.db.execute("select status, result from actions where id = ?", (id,)).fetchone()
         if row and row[0] == "done":
             return json.loads(row[1])
+        began = None
         if row:   # intended, and then a crash: did it happen?
             if find is None:
                 raise Unknown(f"action {id} was started, and there is no way to look whether it happened")
@@ -294,10 +295,12 @@ class State:
                 raise Unknown(f"action {id} was started, and looking outside couldn't tell whether it happened")
             if result is ABSENT:
                 result = do()
+            else:
+                began = self.started(id)   # it happened then, and not now: a day's limit counts by it
         else:
             self.db.execute("insert into actions values (?, ?, ?, ?, 'intended', null, ?)", (id, app, job, kind, time.time()))
             result = do()
-        self.db.execute("update actions set status = 'done', result = ?, at = ? where id = ?", (json.dumps(result), time.time(), id))
+        self.db.execute("update actions set status = 'done', result = ?, at = ? where id = ?", (json.dumps(result), began or time.time(), id))
         return result
 
     def unknown(self):
@@ -406,6 +409,15 @@ class State:
         """When an action that is not finished was started; None for any other."""
         row = self.db.execute("select at from actions where id = ? and status = 'intended'", (id,)).fetchone()
         return row[0] if row else None
+
+    def taken(self, id, took):
+        """Keep of an action that its network took it and has not finished it: {"taken": the network's name for it, …}. When it was started stays as it is: the daily limit counts by it."""
+        self.db.execute("update actions set result = ? where id = ? and status = 'intended'", (json.dumps(took), id))
+
+    def taken_as(self, id):
+        """What `taken` kept of an action that is not finished; None when its network took none."""
+        row = self.db.execute("select result from actions where id = ? and status = 'intended'", (id,)).fetchone()
+        return json.loads(row[0]) if row and row[0] else None
 
     def not_started(self, id):
         """Take back the note that an action was started, when it is certain that nothing happened."""
