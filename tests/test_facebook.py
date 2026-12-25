@@ -2,7 +2,7 @@
 """A Facebook Page: its comments and figures are read, posts and answers are sent, found again and undone, its token is checked, and the token stands in no address."""
 import json, pathlib, re, sys, time, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connectors, nyx
+import connectors, nyx, service
 import test_network
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_network.Network).items() if not name.startswith("test_")})
@@ -209,6 +209,11 @@ class Facebook(Fixture):
         self.asked.clear(); told = self.page("figures", of=[{"post": "1000_122"}] * 120)["figures"]; self.assertEqual((len(told), told.count(None), len(self.asked)), (120, 0, 3))   # many in one request
         for broken in ({"error": "x"}, [], no(2, 500)): self.answers[("POST", "/")] = broken; self.assertEqual(self.page("figures", of=[{"post": "1000_122"}]), {"figures": [None]})
         self.assertIn("facebook", nyx.OUTPUT_CONNECTORS)
+    def test_whom_an_answer_goes_to_is_named_only_when_it_can_be_told(self):
+        line = lambda who: f"comment 122_2 on post 1000_122 by {who}, https://www.facebook.com/122_2\n\nhello"
+        for shown, told in (([line("Sam Smith")], "Sam Smith"), ([line("Sam Smith"), line("Kim")], "122_2"), ([], "122_2")):
+            st = unittest.mock.Mock(); st.made_from.return_value = (shown, [])
+            self.assertEqual(service.answered_name(st, {"id": "a"}, {"connector": "facebook"}, "122_2"), told)
     def test_an_answer_itself_is_not_answered(self):
         self.answers[("GET", f"{V}/122_3")] = {"id": "122_3", "can_comment": True, "parent": {"id": "122_2"}}
         told = self.act(text="x", reply_to="122_3"); self.refused(told); self.assertIn("the comment it stands under is 122_2", told["why"]); self.assertEqual(self.posts(), [])
