@@ -37,6 +37,7 @@ def ready(path):
     """Raises Incomplete when nothing can be added to the ledger: asked before something is changed that is to be recorded."""
     try:
         with open(path, "rb") as handle:
+            fcntl.flock(handle, fcntl.LOCK_SH)   # a line another program is writing just now is not a cut one
             if handle.seek(0, os.SEEK_END):
                 handle.seek(-1, os.SEEK_END)
                 if handle.read(1) != b"\n":
@@ -66,6 +67,15 @@ def last_line(handle):
 
 def append(path, entry):
     """Add one line and return its hash, the new head. Refuses an entry that holds a key or an address."""
+    fit(entry)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a+b") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        return added(handle, entry)
+
+
+def fit(entry):
+    """Raises ValueError for an entry the ledger doesn't take."""
     if not isinstance(entry, dict) or "prev" in entry or "ts" in entry:
         raise ValueError("an entry is a dict, and the ledger sets its ts and prev")
     for field, value in entry.items():
@@ -75,36 +85,40 @@ def append(path, entry):
     found = [what for what, pattern in nyx.SECRETS.items() if pattern.search(text)]
     if found:
         raise ValueError(f"refused: the entry holds {' and '.join(found)}; record a reference instead")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a+b") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        last = last_line(handle)
-        if last is not None and handle.seek(-1, os.SEEK_END) and handle.read(1) != b"\n":
-            raise Incomplete(CUT)
-        line = json.dumps({**entry, "ts": round(time.time(), 3), "prev": digest(last) if last is not None else START},
-                          sort_keys=True, ensure_ascii=False).encode()
-        # Written past the handle's own buffer, which would otherwise be written again when the handle closes.
-        size, left = os.fstat(handle.fileno()).st_size, line + b"\n"
-        try:
-            while left:
-                left = left[os.write(handle.fileno(), left):]
-            os.fsync(handle.fileno())
-        except BaseException:   # a full disk: the line is whole in the ledger, or nothing of it is
-            os.ftruncate(handle.fileno(), size)
-            raise
+
+
+def added(handle, entry):
+    """Add a fit entry to the ledger, opened to be added to and locked by who calls; the new head."""
+    last = last_line(handle)
+    if last is not None and handle.seek(-1, os.SEEK_END) and handle.read(1) != b"\n":
+        raise Incomplete(CUT)
+    line = json.dumps({**entry, "ts": round(time.time(), 3), "prev": digest(last) if last is not None else START},
+                      sort_keys=True, ensure_ascii=False).encode()
+    # Written past the handle's own buffer, which would otherwise be written again when the handle closes.
+    size, left = os.fstat(handle.fileno()).st_size, line + b"\n"
+    try:
+        while left:
+            left = left[os.write(handle.fileno(), left):]
+        os.fsync(handle.fileno())
+    except BaseException:   # a full disk: the line is whole in the ledger, or nothing of it is
+        os.ftruncate(handle.fileno(), size)
+        raise
     return digest(line)
 
 
 def repair(path):
     """Make a ledger whose last line was cut, by a power loss for instance, one that can be added to again, and record that.
-    Only an incomplete last line is moved, into a file beside the ledger; no whole line is touched. Returns in words what was done."""
+    Only an incomplete last line is moved, into a file beside the ledger; no whole line is touched. A repair that can't be
+    recorded is taken back. Returns in words what was done."""
     aside = path.with_name(path.name + ".cut")
     try:
-        handle = open(path, "r+b")
+        open(path, "rb").close()   # never made here
+        handle = open(path, "a+b")
     except FileNotFoundError:
         return "there is no ledger; nothing was changed"
     with handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
+        handle.seek(0)
         data = handle.read()
         start = data.rfind(b"\n") + 1
         last = data[start:]
@@ -115,21 +129,33 @@ def repair(path):
         except ValueError:
             entry = None
         whole = isinstance(entry, dict) and entry.get("prev") == (digest(data[:start].split(b"\n")[-2]) if start else START)
-        if whole:
-            handle.seek(0, os.SEEK_END)
-            handle.write(b"\n")
-        else:
+        if not whole:
             with open(aside, "ab") as kept:   # kept safely before it is taken out of the ledger
                 kept.write(last + b"\n")
                 kept.flush()
                 os.fsync(kept.fileno())
-            handle.truncate(start)
-        handle.flush()
-        os.fsync(handle.fileno())
-    # Only now, with the lock let go: append takes it too, and would wait forever.
-    append(path, {"stage": "ledger", "result": "repaired", "bytes": 0 if whole else len(last),
-                  "reason": "the last line lacked only its end" if whole else f"an incomplete last line was moved to {aside.name}"})
+        try:
+            if whole:
+                os.write(handle.fileno(), b"\n")
+            else:
+                os.ftruncate(handle.fileno(), start)
+            added(handle, {"stage": "ledger", "result": "repaired", "bytes": 0 if whole else len(last),
+                           "reason": "the last line lacked only its end" if whole else f"an incomplete last line was moved to {aside.name}"})
+        except BaseException:   # as it was, so the next repair does it and says so
+            os.ftruncate(handle.fileno(), start)
+            os.write(handle.fileno(), last)
+            raise
     return "the last line was whole and lacked only its end, which was added" if whole else f"an incomplete last line of {len(last)} bytes was moved to {aside}"
+
+
+def whole(path):
+    """What the ledger holds, read while nothing is added to it; b"" when there is none."""
+    try:
+        with open(path, "rb") as handle:
+            fcntl.flock(handle, fcntl.LOCK_SH)
+            return handle.read()
+    except FileNotFoundError:
+        return b""
 
 
 def head(path):

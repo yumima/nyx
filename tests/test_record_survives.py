@@ -53,11 +53,35 @@ class Survives(test_ops.Fixture):
     def test_with_a_cut_last_line_nothing_is_changed_but_a_stop_and_a_demotion_hold(self):
         item = self.waiting(); service.stop(self.home, "the-owner")
         with open(self.home.ledger, "ab") as handle: handle.write(b'{"app": "exa')
-        for change in (lambda: service.resume(self.home, "the-owner"), lambda: self.yes(item), lambda: service.reject(self.home, item["id"], "the-owner"), lambda: service.remember(self.home, "x", "the-owner"), lambda: run.cycle(self.home, {})):
+        for change in (lambda: service.resume(self.home, "the-owner"), lambda: self.yes(item), lambda: service.reject(self.home, item["id"], "the-owner"), lambda: service.remember(self.home, "x", "the-owner"), lambda: service.ask(self.home, "example", "notes", "x", "the-owner"), lambda: service.survey(self.home, "example"), lambda: service.study(self.home, "example", "notes"), lambda: run.cycle(self.home, {})):
             with self.assertRaises(ledger.Incomplete): change()
         self.assertTrue(self.home.stop_file.exists()); self.assertEqual(service.item(self.home, item["id"])["status"], "waiting"); self.assertEqual(service.notes(self.home)["notes"], [])
         self.home.stop_file.unlink(); told = service.stop(self.home, "the-owner"); self.assertEqual(told["result"], "stopped"); self.assertIn("not recorded", told["reason"]); self.assertTrue(self.home.stop_file.exists())
         told = service.demote(self.home, "example", "post", "shadow", "x", "the-owner"); self.assertEqual(told["result"], "demoted"); self.assertIn("not recorded", told["reason"])
+    def test_a_repair_that_cant_be_recorded_is_taken_back_and_made_by_the_next(self):
+        whole = self.home.ledger.read_bytes()
+        for broken in (whole + CUT, whole[:-1]):
+            self.home.ledger.write_bytes(broken)
+            with unittest.mock.patch.object(ledger, "added", side_effect=OSError(28, "No space left on device")), self.assertRaises(OSError): ledger.repair(self.home.ledger)
+            self.assertEqual(self.home.ledger.read_bytes(), broken)
+            self.assertNotIn("nothing was changed", ledger.repair(self.home.ledger)); self.assertIn(b"repaired", self.home.ledger.read_bytes()); self.assertEqual(ledger.verify(self.home.ledger), [])
+    def test_the_head_that_is_said_is_the_head_of_the_copy(self):
+        real = os.replace
+        def late(*names): service.stop(self.home, "the-owner"); real(*names)   # a stop adds its line whoever holds the record
+        with unittest.mock.patch.object(ops.os, "replace", late): head = ops.backup(self.home, self.root / "copy.tgz")
+        self.assertNotEqual(head, ledger.head(self.home.ledger)); self.assertEqual(ops.recover(self.new, self.root / "copy.tgz", head), [])
+    def test_a_line_being_written_is_not_a_cut_one(self):
+        import fcntl, threading
+        with open(self.home.ledger, "ab") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX); handle.write(b'{"half'); handle.flush(); size = len(b'{"half')
+            wrong = []
+            def look():
+                try: ledger.ready(self.home.ledger)
+                except ledger.Incomplete as error: wrong.append(error)
+            looking = threading.Thread(target=look); looking.start(); looking.join(0.2); self.assertTrue(looking.is_alive())
+            os.ftruncate(handle.fileno(), os.fstat(handle.fileno()).st_size - size); fcntl.flock(handle, fcntl.LOCK_UN)
+            looking.join(5)
+        self.assertEqual(wrong, [])
     def test_a_ledger_that_doesnt_hold_is_never_copied_over_a_good_copy(self):
         self.waiting(); copy = self.root / "copy.tgz"; ops.backup(self.home, copy); good = copy.read_bytes()
         with open(self.home.ledger, "ab") as handle: handle.write(b'{"app": "exa')

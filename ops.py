@@ -244,34 +244,38 @@ def backup(home, copy):
     made, beside = tempfile.mkstemp(prefix=f".{copy.name}.", dir=copy.parent)   # never readable by another account, even while it is written
     try:
         with os.fdopen(made, "wb") as opened:
-            packed(home, opened)
+            head = packed(home, opened)
             opened.flush()
             os.fsync(opened.fileno())
         os.replace(beside, copy)
     except BaseException:
         os.unlink(beside)
         raise
-    return ledger.head(home.ledger)
+    return head
 
 
 def packed(home, opened):
-    """Write the record into an open file, as a copy holds it. One whose ledger doesn't hold could never be brought back, so none is made."""
+    """Write the record into an open file, as a copy holds it, and return the head of the ledger in it. One whose ledger
+    doesn't hold could never be brought back, so none is made."""
     with state.lock(home.data), tempfile.TemporaryDirectory() as folder, tarfile.open(fileobj=opened, mode="w:gz") as tar:
-        wrong = ledger.verify(home.ledger)
+        chain = pathlib.Path(folder) / "ledger.jsonl"   # read once: a stop adds its line whoever holds the record
+        chain.write_bytes(ledger.whole(home.ledger))
+        wrong = ledger.verify(chain)
         if wrong:
-            raise ledger.Broken(f"{wrong[0]}. No copy was made, and an earlier one is as it was")
+            raise ledger.Broken(f"{wrong[0]}. No copy was made, and an earlier one is as it was; to keep what is here all the same, copy the folder {home.data} yourself")
         if (home.data / "state.db").exists():   # sqlite's own copy, so a half-written page is never copied
             source, target = sqlite3.connect(home.data / "state.db"), sqlite3.connect(pathlib.Path(folder) / "state.db")
             source.backup(target)
             source.close(); target.close()
             tar.add(pathlib.Path(folder) / "state.db", "data/state.db")
-        for path, name in ((home.ledger, "data/ledger.jsonl"), (home.config / "host.toml", "config/host.toml"), (home.config / "apps", "config/apps"), (home.notes_file, "config/notes.md")):
+        for path, name in (*([(chain, "data/ledger.jsonl")] if home.ledger.exists() else []), (home.config / "host.toml", "config/host.toml"), (home.config / "apps", "config/apps"), (home.notes_file, "config/notes.md")):
             if path.exists():
                 tar.add(path, name)
         alone = home.config / "stopped"
         for path, name in ((home.stop_file, "config/STOP"), *((one, f"config/stopped/{one.name}") for one in (sorted(alone.iterdir()) if alone.is_dir() else ()))):
             if os.path.lexists(path) and STOPS.fullmatch(name):   # that it is there is the stop, so an empty file is kept
                 tar.addfile(tarfile.TarInfo(name))
+        return ledger.head(chain)
 
 
 NAMES = {"data/state.db", "data/ledger.jsonl", "config/host.toml", "config/apps", "config/notes.md"}

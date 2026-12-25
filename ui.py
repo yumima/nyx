@@ -742,6 +742,7 @@ def handler(home, token, port):
                 else:
                     with state.lock(home.data), state.working(home.data, only[0]):   # Busy here means a cycle is working on this application, and the page says so
                         pass
+                    service.ledger.ready(home.ledger)   # said now, where it is seen: nothing is started that could not be recorded
                     def later():
                         try:
                             run.cycle(home, engines.available(home.host(), home), only=only)

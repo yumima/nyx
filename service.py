@@ -555,6 +555,7 @@ def start(home, app):
     return {"app": app, "survey": survey, "groups": groups, "problem": problem}
 
 
+@recorded
 def ask(home, app, job, text, who):
     """Keep what the owner asks of a job, in their own words. The job takes it up on its next run, like anything else it reads:
     what it makes of it goes to the guard and waits where every proposal waits. Only the owner of this computer asks."""
@@ -903,6 +904,7 @@ Make at most one thing: {"kind": "item", "content": {"text": "<the lesson>"}}"""
 LESSON, STUDIED, WEEK = 400, 8, 7 * 86400   # letters in a lesson a model writes; mistakes it is shown; how often a job is studied without being asked
 
 
+@recorded
 def study(home, name, job, asked=None, unasked=False):
     with state.working(home.data, name), state.line(home.data):   # like a cycle, it has an engine work: no cycle works on this application meanwhile, and it waits in the engines' line
         return studied(home, name, job, asked, unasked)
@@ -1363,6 +1365,7 @@ def surveyor(st, name, config, host, ready):
     return None, reason
 
 
+@recorded
 def survey(home, target, asked=None):
     """Have a model read one application's main branch and keep what it found as one item of kind report: what the
     application is, how it is built and tested, who uses it, what is already automated, and what it could not find
