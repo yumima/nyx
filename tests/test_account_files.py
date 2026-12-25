@@ -53,6 +53,11 @@ class Files(unittest.TestCase):
         name, made, why = service.account_files(files, "bluesky", "https://bsky.social/@second.example.com")
         self.assertEqual((name, why), ("bluesky-2", "")); self.assertEqual(set(nyx.load({**files, **made})[0]["outputs"]), {"outbox", "bluesky", "bluesky-2"})
         self.assertEqual(service.account_files(files, "mastodon", TOOT)[0], "mastodon")
+    def test_an_account_that_is_there_is_refused_and_a_key_left_behind_is_never_used_again(self):
+        files = files_of(APP); files |= service.account_files(files, "bluesky", SKY)[1]
+        for address in (SKY, SKY.upper().replace("HTTPS", "https")):
+            name, made, why = service.account_files(files, "bluesky", address); self.assertIsNone(made); self.assertIn("is there already, as sources.bluesky-mentions", why)
+        self.assertEqual(service.account_files(files_of(APP), "mastodon", TOOT, kept=("mastodon-key",))[0], "mastodon-2")
     def test_settings_it_cant_be_added_to_are_refused(self):
         inline = 'secrets = { other = "x" }\n' + APP
         self.assertIsNotNone(nyx.load(files_of(inline))[0])   # usable as it is

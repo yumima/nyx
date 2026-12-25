@@ -1508,23 +1508,28 @@ expect = {{ reply_to = "{post}" }}
 SECRETS_HEAD = re.compile(r"^[ \t]*\[[ \t]*secrets[ \t]*\][ \t]*(?:#[^\n]*)?\r?(?:\n|\Z)", re.M)   # the line that begins [secrets] in app.toml
 
 
-def account_name(config, files, network):
-    """The first of <network>, <network>-2, <network>-3 ... under which nothing of an application's settings stands."""
-    held = {one for section in ("secrets", "sources", "outputs", "jobs") for one in config.get(section, {})}
+def account_name(config, files, network, kept=()):
+    """The first of <network>, <network>-2, <network>-3 ... under which nothing of an application's settings stands, and
+    of whose key this computer holds none: an account that is gone leaves its key, and another must never post with it."""
+    held = {*kept} | {one for section in ("secrets", "sources", "outputs", "jobs") for one in config.get(section, {})}
     for number in itertools.count(1):
         name = network if number == 1 else f"{network}-{number}"
         if not held & {name, f"{name}-key", f"{name}-mentions", f"{name}-figures", f"{name}-posts", f"{name}-replies"} and not any(f"{kind}/{name}-{job}.{ending}" in files for kind, ending in (("jobs", "md"), ("cases", "toml")) for job in ("posts", "replies")):
             return name
 
 
-def account_files(files, network, address):
+def account_files(files, network, address, kept=()):
     """What an account at a network adds to an application's .nyx, by fixed text: (its name there, {path: bytes} of the
     files that are new or changed, "") or (None, None, why not). The rest of app.toml is kept byte for byte. `address` is
-    https://<server>/@<account>, checked by whoever calls."""
+    https://<server>/@<account>, checked by whoever calls; `kept` names the keys this computer holds for the application."""
     old, wrong = nyx.load(files)
     if old is None:
         return None, None, wrong[0]
-    name, (title, what, most, shown, post) = account_name(old, files, network), ACCOUNTS[network]
+    for section in ("sources", "outputs"):   # twice in the settings, one account would be answered for twice and have twice its limit
+        for there, table in old.get(section, {}).items():
+            if table["connector"] == network and table["location"].removesuffix("/figures").rstrip("/").casefold() == address.rstrip("/").casefold():
+                return None, None, f"{address} is there already, as {section}.{there}"
+    name, (title, what, most, shown, post) = account_name(old, files, network, kept), ACCOUNTS[network]
     words = {"name": name, "network": network, "address": address, "title": title, "most": most, "shown": shown, "post": post, "word": shown.split()[0]}
     secret, tables = f'{name}-key = "{what} at {title}, which reads what is written to it and posts"\n', ACCOUNT_TABLES.format(**words)
     text = files["app.toml"].decode("utf-8")
