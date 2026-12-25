@@ -134,7 +134,7 @@ Every job runs the same five stages. Each stage is its own process with only wha
 - It runs sealed like an engine: no home folder, an empty environment, one folder to write in, and the network limited to the host of its location.
 - It gets the one key its source or output names, and nothing else.
 - `act` leaves the action's id where `find` can see it, so an action sent twice happens once.
-- `act` may answer `{"done": false, "why": "…"}` when it sent nothing and is certain of it. Any other answer, a failure or a timeout is unknown, and an unknown action is never repeated.
+- `act` may answer `{"done": false, "why": "…"}` when it sent nothing and is certain of it. With `"later": true` beside it the effect itself was not at fault, such as a key that ran out or too many requests: it is held with its yes and tried again every 15 minutes. Any other answer, a failure or a timeout is unknown, and an unknown action is never repeated.
 - An application's connector is read from the main branch like the rest of `.nyx/`, and whatever it returns counts as a stranger's text and as private data.
 
 Nyx's own connectors:
