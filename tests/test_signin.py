@@ -2,7 +2,7 @@
 """Signing in to a service in a browser: one answer is taken, at 127.0.0.1, and what fails keeps nothing."""
 import base64, hashlib, http.client, http.server, json, pathlib, socket, sys, threading, time, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connect, connectors, keys, renewal, signin
+import connect, connectors, keys, renewal, service, signin
 import test_account
 from test_path import APP
 
@@ -106,9 +106,13 @@ class SignIn(Service, unittest.TestCase):
         with unittest.mock.patch.object(signin, "Server", Seen):
             self.sign_in(); self.closed()
             self.brings = {"error": "access_denied"}; self.failed()
-            with self.assertRaises(KeyboardInterrupt): self.sign_in(open=unittest.mock.Mock(side_effect=KeyboardInterrupt))
+            with self.assertRaises(KeyboardInterrupt): self.sign_in(say=unittest.mock.Mock(side_effect=KeyboardInterrupt))
             self.closed()
         self.assertEqual(bound, [("127.0.0.1", signin.PORT)] * 3)
+    def test_a_browser_that_returns_only_when_it_is_closed_holds_nothing_up(self):
+        closed = threading.Event(); self.addCleanup(closed.set)
+        def stays(page): self.browser(page); closed.wait(60); return True
+        began = time.monotonic(); self.assertEqual(self.sign_in(open=stays)["access"], "access-new"); self.assertLess(time.monotonic() - began, 15)
     def test_a_port_that_is_in_use_is_said(self):
         with socket.socket() as other, unittest.mock.patch.object(signin, "BUSY", 0):
             other.bind(("127.0.0.1", signin.PORT)); other.listen()
@@ -167,11 +171,34 @@ class Account(Service, Fixture):
         for address in (TYPED, TOOT):
             with self.subTest(address):
                 self.merged(); self.asked.clear()
-                self.assertEqual(self.account(address), ["connected: it signs in as name; its key is kept, encrypted for this computer and this account"])
-                self.assertEqual((self.branches(), list(self.kept), self.asked), ([], [("example", "social-key")], [("social-key-new", TOOT)]))
+                self.assertEqual(self.account(address), ["connected: it signs in as name; its key social-key is kept, encrypted for this computer and this account"])
+                self.assertEqual((self.branches(), list(self.kept), self.tried()), ([], [("example", "social-key")], [("social-key-new-", TOOT)]))
                 self.assertEqual((self.now()["refresh"], self.now()["why"]), ("refresh-new", ""))
         self.merged("[sources.social]\n", TOOT + "/figures"); self.asked.clear(); self.account()   # one that is only read
-        self.assertEqual((self.branches(), self.asked, self.now()["why"]), ([], [("social-key-new", TOOT)], ""))
+        self.assertEqual((self.branches(), self.tried(), self.now()["why"]), ([], [("social-key-new-", TOOT)], ""))
+    def tried(self): return [(name[:-16], place) for name, place in self.asked]   # without the part that is made for one run
+    def test_each_key_of_one_account_is_signed_in_and_first_the_one_that_needs_it(self):
+        self.merged(); path = self.app / ".nyx/app.toml"; path.write_text(path.read_text().replace('[secrets]\n', '[secrets]\nread-key = "to read"\n') + f'[sources.mentions]\nconnector = "mastodon"\nlocation = "{TOOT}"\nsecret = "read-key"\n'); self.commit("read with a key of its own")
+        self.kept[("example", "social-key")] = renewal.wrapped(self.record(why="", ends=time.time() + 9999)); self.kept[("example", "read-key")] = renewal.wrapped(self.record())
+        self.assertIn("its key read-key is kept", self.account()[0]); self.assertEqual((self.now("read-key")["why"], self.now()["refresh"]), ("", "refresh-old"))
+        for name in ("read-key", "social-key"): self.kept[("example", name)] = renewal.wrapped(self.record())
+        lines = self.account(); self.assertIn("its key social-key is kept", lines[0]); self.assertIn("its key read-key is not signed in: run the same command again", lines[1])
+        self.assertEqual(len(self.account()), 1); self.assertEqual((self.now()["why"], self.now("read-key")["why"]), ("", ""))
+    def test_two_sign_ins_at_once_never_take_each_others_token_and_no_kept_key_is_touched(self):
+        self.merged(); self.kept[("example", "social-key-new")] = "the owner's own"
+        def another(name): self.meanwhile = None; self.belongs = "name"; self.account()
+        self.meanwhile = another; self.account(); self.assertEqual(len({name for name, _ in self.asked}), 2)
+        self.assertEqual(self.kept[("example", "social-key-new")], "the owner's own"); self.assertEqual(len(self.kept), 2)
+    def test_a_stop_put_on_at_the_page_asks_the_service_for_nothing(self):
+        self.merged(); real = self.browser
+        def stopping(page): service.stop(self.home, "the-owner", "example"); return real(page)
+        self.browser = stopping; self.assertIn("stopped", self.refused()); self.assertEqual((self.forms, self.asked, self.now()), ([], [], self.record()))
+    def test_the_command_nyx_prints_works_however_the_settings_name_the_place(self):
+        self.merged(location=TYPED); self.assertEqual(len(self.account(TYPED)), 1); self.assertEqual((self.branches(), self.now()["why"]), ([], ""))
+        tag = "https://social.example.com/tags/news"; self.merged("[sources.social]\n", tag)   # a place that is no account: the owner says whose key it is
+        self.assertIn("not confirmed", self.refused(address=tag)); self.assertEqual(self.now(), self.record())
+        self.account(tag, ask=lambda question: "y" if "signs in as name" in question else "n"); self.assertEqual((self.branches(), self.now()["why"]), ([], ""))
+        self.assertIn("name no such place", self.refused(address=tag + "/other"))
     def test_a_token_renewed_while_it_was_tried_is_the_one_that_is_kept(self):
         self.merged()
         self.meanwhile = lambda name: self.kept.__setitem__(("example", name), renewal.wrapped(self.record(refresh="refresh-newer", why="")))

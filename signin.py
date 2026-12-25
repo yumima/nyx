@@ -146,8 +146,9 @@ def exchanged(service, client, secret, code, verifier):
     return new
 
 
-def sign_in(name, service, client, secret, ask, say, open=webbrowser.open):
-    """Take the owner through one sign-in: a record for renewal.wrapped. Raises Failed when it came to nothing."""
+def sign_in(name, service, client, secret, ask, say, open=webbrowser.open, before=lambda: None):
+    """Take the owner through one sign-in: a record for renewal.wrapped. Raises Failed when it came to nothing. `before` is
+    called once the answer is there and before the service is asked for anything: what it raises ends the sign-in."""
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
     page = address(service, client, state, verifier)
     wanted = ask("Open the sign-in page in your browser? [y/N] ").strip().lower() in ("y", "yes")
@@ -156,18 +157,21 @@ def sign_in(name, service, client, secret, ask, say, open=webbrowser.open):
         say("The sign-in page, to be opened in a browser on this computer:")
         say(page)
         say("Nyx waits 5 minutes for the answer.")
-        if wanted:
+        def show():
             try:
                 shown = open(page)
             except Exception:   # whatever a browser's program raises
                 shown = False
             if not shown:
                 say("No browser could be opened: open the address by hand.")
+        if wanted:   # beside the wait: some browsers' programs return only when they are closed
+            threading.Thread(target=show, daemon=True).start()
         try:
             kind, value = answers.get(timeout=max(0, until - time.monotonic()))
         except queue.Empty:
             raise Failed("no answer came within 5 minutes") from None
     if kind == "error":
         raise Failed("the sign-in was not allowed at the service")
+    before()
     access, refresh, ends = exchanged(service, client, secret, value, verifier)
     return {"service": name, "client": client, "secret": secret, "access": access, "refresh": refresh, "ends": ends, "why": ""}

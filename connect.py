@@ -29,6 +29,7 @@ import keys
 import nyx
 import renewal
 import run
+import secrets
 import signin
 import state
 
@@ -516,8 +517,9 @@ def signed_in(where, table):
     return plain(who), plain(note) if isinstance(note, str) else ""
 
 
-def browsed(network, ask, secret, say):
-    """Sign in to a service whose key Nyx renews, in a browser: the value to keep as its key."""
+def browsed(network, ask, secret, say, halted):
+    """Sign in to a service whose key Nyx renews, in a browser: the value to keep as its key. Under a stop, also one put on
+    while the owner is at the page, the service is asked for nothing."""
     service = renewal.SERVICES[network]
     say(service["app"].replace("{redirect}", signin.redirect()))
     client = secret("client id (not shown): ").strip()
@@ -527,25 +529,48 @@ def browsed(network, ask, secret, say):
     if not own and service["needs_secret"]:
         raise Refused("no client secret was given, and an app there has one")
     try:
-        return renewal.wrapped(signin.sign_in(network, service, client, own, ask, say))
+        return renewal.wrapped(signin.sign_in(network, service, client, own, ask, say, before=halted))
     except signin.Failed as error:
         raise Refused(str(error)) from None
 
 
-def signed_in_again(home, name, found, table_, who, halted, ask, secret, say):
-    """Sign in anew to an account the settings name already. The earlier key stands until the new one is known to be of
-    the same account: until then the new one is kept beside it, under a name of its own."""
+def place_of(location):
+    """A location as account_at names its account, or as it stands when it names none."""
+    try:
+        _, server, who = account_at(location)
+        return f"https://{server}/@{who}"
+    except Refused:
+        return location
+
+
+def to_sign_in(home, name, config, network, address):
+    """The tables whose key signs in at this place, one for each key, those that need it first: an account that is posted
+    to with one key and read with another needs both."""
+    keyed = {}
+    for table_ in (*config.get("outputs", {}).values(), *config.get("sources", {}).values()):   # an output first: its trial asks for the right to post too
+        if table_["connector"] == network and "secret" in table_ and same_account(place_of(state.account_of(table_)), address):
+            keyed.setdefault(table_["secret"], table_)
+    return sorted(keyed.values(), key=lambda table_: not renewal.lacks(home, name, table_))
+
+
+def signed_in_again(home, name, found, tables, who, halted, ask, secret, say):
+    """Sign in anew to an account the settings name already, for the first of its tables. The earlier key stands until the
+    new one is known to be of the same account: until then the new one is kept beside it, under a name nobody else uses."""
+    table_ = tables[0]
     key = table_["secret"]
-    fresh = f"{key}-new"
-    if fresh in found.config["secrets"]:
-        raise Refused(f"its .nyx names a key {fresh}, which is the name a new sign-in is tried under: give that key another name")
-    value = browsed(table_["connector"], ask, secret, say)
-    halted()   # one put on while the owner signed in
+    every_ = (*found.config.get("outputs", {}).values(), *found.config.get("sources", {}).values())
+    if who is None:   # a place that is no account, such as a search: another table of the same key may name the account
+        who = next((place_of(state.account_of(one)).rpartition("/@")[2] for one in every_ if one.get("secret") == key and "/@" in place_of(state.account_of(one))), None)
+    value = browsed(table_["connector"], ask, secret, say, halted)
+    halted()   # one put on while the service finished the sign-in
+    fresh = f"{key}-new-{secrets.token_hex(8)}"   # a name of this run alone, so what is tried is what is kept
     try:
         keys.put(home, name, fresh, value)
         signed, _ = signed_in(found.where(home), {**table_, "location": state.account_of(table_), "secret": fresh})
-        if signed.lstrip("@").lower() != who.lower():
+        if who is not None and signed.lstrip("@").lower() != who.lower():
             raise Refused(f"the key signs in as {signed}, not as {who}")
+        if who is None and ask(f"It signs in as {signed}. Is that the account {key} is for? [y/N] ").strip().lower() not in ("y", "yes"):
+            raise Refused("it was not confirmed as the right account")
         value = keys.fetch(home, name, fresh)   # as it is now: a token that ends soon was renewed when it was tried
         if value is None:
             raise Refused("the key was dropped while it was tried")
@@ -559,7 +584,9 @@ def signed_in_again(home, name, found, table_, who, halted, ask, secret, say):
         with contextlib.suppress(keys.Unavailable, OSError, ValueError):
             keys.drop(home, name, fresh)
     noted(home, name, [("key_changed", key), ("signed_in", table_, signed)])
-    return [f"connected: it signs in as {signed}; its key is kept, encrypted for this computer and this account"]
+    left = [one["secret"] for one in tables[1:] if renewal.lacks(home, name, one)]
+    return [f"connected: it signs in as {signed}; its key {key} is kept, encrypted for this computer and this account",
+            *(f"  its key {one} is not signed in: run the same command again for it" for one in left)]
 
 
 def account(home, name, address, say=print, secret=None, open=None, ask=None):
@@ -574,7 +601,12 @@ def account(home, name, address, say=print, secret=None, open=None, ask=None):
             raise Refused(f"stopped: {stop}")
     halted()
     service.ledger.ready(home.ledger)
-    network, server, who = account_at(address)
+    try:
+        network, server, who = account_at(address)
+    except Refused:   # `sign in again` names a place as the settings do, which may be no account: whether they do is looked up below
+        network, server, who = next(((one, renewed_["api"], None) for one, renewed_ in renewal.SERVICES.items() if address.lower().startswith(f"https://{renewed_['api']}/")), (None, None, None))
+        if network is None:
+            raise
     network = network or next((one for one, renewed_ in renewal.SERVICES.items() if renewed_["api"] == server), None)   # the short form, at a service's one host
     if network in renewal.SERVICES and (ask is None or secret is None):
         raise Refused(f"it signs in in a terminal: nyx connect account {name} {address}")
@@ -583,11 +615,14 @@ def account(home, name, address, say=print, secret=None, open=None, ask=None):
     found = run.applications(home, fetch=True, only=name).get(name)   # as its remote has it now; where that doesn't answer, as last fetched
     if found is None or found.config is None:
         raise Refused(f"its .nyx is not usable: {found.problems[0] if found else 'it has another name now'}")
-    address = f"https://{server}/{'' if network == 'facebook' else '@'}{who}"
+    if who is not None:
+        address = f"https://{server}/{'' if network == 'facebook' else '@'}{who}"
     if network in renewal.SERVICES:
-        for table_ in (*found.config.get("outputs", {}).values(), *found.config.get("sources", {}).values()):
-            if table_["connector"] == network and same_account(state.account_of(table_), address):
-                return signed_in_again(home, name, found, table_, who, halted, ask, secret, say)
+        tables = to_sign_in(home, name, found.config, network, address)
+        if tables:
+            return signed_in_again(home, name, found, tables, who, halted, ask, secret, say)
+        if who is None:
+            raise Refused(f"{address[:200]!r} is no account's address, and the settings of {name} name no such place: {FORMS}")
     there = next((one for one, table_ in found.config.get("outputs", {}).items() if same_account(table_["location"], address)), None)
     if there:
         raise Refused(f"the output {there} names {address} already: nyx connect app {name} asks for its key and tries it")
@@ -612,7 +647,7 @@ def account(home, name, address, say=print, secret=None, open=None, ask=None):
     if secret is None:
         raise Refused(f"its key is asked for in a terminal: nyx connect account {name} {address}")
     if network in renewal.SERVICES:
-        value = browsed(network, ask, secret, say)
+        value = browsed(network, ask, secret, say, halted)
     else:
         say(NETWORKS[network]["needs"].format(server=server))
         value = secret(f"{key}, for {address} (not shown): ")
