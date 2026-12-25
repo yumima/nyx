@@ -4,11 +4,12 @@ The same tests as `python3 -m unittest discover tests`, in a fifth of the time. 
 import concurrent.futures, os, pathlib, re, subprocess, sys, time
 HERE = pathlib.Path(__file__).resolve().parent
 LONGEST = 600   # seconds the tests of one file may take
+PLAIN = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}   # the person's own git settings, a name or a signature on each commit, are no part of a test: what test_0_plain_git.py says where all run in one program
 BESIDE = 6      # files at once: tests that send signals and wait for clocks need room beside them
 
 
 def one(path):
-    try: done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(HERE), "-p", path.name], cwd=HERE.parent, capture_output=True, text=True, errors="replace", timeout=LONGEST)
+    try: done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(HERE), "-p", path.name], cwd=HERE.parent, env={**os.environ, **PLAIN}, capture_output=True, text=True, errors="replace", timeout=LONGEST)
     except subprocess.TimeoutExpired: return path.name, None, f"ERROR: {path.name}\nit didn't end in {LONGEST} seconds\n"
     return path.name, done.returncode, done.stderr
 
