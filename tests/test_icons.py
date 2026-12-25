@@ -1,26 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Nyx's icon on the desktop and in the dock: put there by one command, and by the installer once, and taken away by the removal."""
-import ast, contextlib, io, os, pathlib, plistlib, subprocess, sys, unittest, unittest.mock
+"""Nyx's icon on the desktop and in the dock: put there by one command, and taken away by the removal."""
+import ast, contextlib, io, os, pathlib, plistlib, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import desktop, nyx, ops
 import test_path
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})
-ROOT = pathlib.Path(__file__).resolve().parents[1]
 OTHERS = ["é.desktop", "it's.desktop", "files.desktop"]
 TILE = {"GUID": 1234567890, "tile-data": {"book": b"\x00\x01\xff", "file-label": "Café & more", "file-data": {"_CFURLString": "file:///Applications/Other.app/", "_CFURLStringType": 15}}, "tile-type": "file-tile"}
 ICON = "Nyx's icon in the dock"
-
-GIT = '''#!/bin/sh
-case "$*" in
-    *"config nyx.icon yes") touch "$2/.git/icon" ;;
-    *"config nyx.icon") [ -f "$2/.git/icon" ] && echo yes ;;
-    clone*) for last; do :; done; mkdir -p "$last/.git"; cp "$FAKE_NYX" "$last/nyx.py" ;;
-    *rev-parse*) echo 1234567 ;;
-    *" tag "*) echo v1.0.0 ;;
-esac
-'''
-NYX = 'import os, sys\nwith open(os.environ["FAKE_LOG"], "a") as log: log.write(" ".join(sys.argv[1:]) + "\\n")\n'
 
 
 class Programs:
@@ -168,23 +156,6 @@ class Icons(Fixture):
         except ImportError:
             return   # GNOME's own reading is asked where it is here
         self.assertEqual(GLib.Variant.parse(GLib.VariantType("as"), desktop.names(held), None, None).unpack(), held)
-    def test_the_installer_puts_it_there_at_the_first_install_that_gets_so_far(self):
-        tools, fake, log = self.root / "tools", self.root / "fake.py", self.root / "log"; tools.mkdir(); fake.write_text(NYX)
-        for name, text in (("uname", "#!/bin/sh\necho Linux\n"), ("bwrap", "#!/bin/sh\n"), ("git", GIT)): (tools / name).write_text(text); (tools / name).chmod(0o755)
-        (tools / "python3").symlink_to(sys.executable)
-        def run(home, code=0, **more):
-            log.write_text(""); (self.root / home).mkdir(exist_ok=True)
-            done = subprocess.run(["sh", str(ROOT / "site/install.sh")], env={"PATH": f"{tools}:/usr/bin:/bin", "HOME": str(self.root / home), "FAKE_NYX": str(fake), "FAKE_LOG": str(log), **more},
-                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, start_new_session=True)
-            self.assertEqual(done.returncode, code, done.stdout + done.stderr)
-            return log.read_text().splitlines(), "Open Nyx from its icon." in done.stdout.splitlines()
-        self.assertEqual(run("one", DISPLAY=":0"), (["install", "desktop --install"], True))
-        self.assertEqual(run("one", DISPLAY=":0"), (["install"], False))
-        self.assertEqual(run("two"), (["install"], False))
-        broken = NYX + 'sys.exit(1 if sys.argv[1] == "install" else 0)\n'
-        fake.write_text(broken); self.assertEqual(run("four", 1, DISPLAY=":0"), (["install"], False))          # it stopped before the icon
-        (self.root / "four/.local/share/nyx/nyx.py").write_text(NYX); self.assertEqual(run("four", DISPLAY=":0"), (["install", "desktop --install"], True)); fake.write_text(NYX)
-        self.assertEqual(run("three", WAYLAND_DISPLAY="wayland-0"), (["install", "desktop --install"], True))
 
 
 if __name__ == "__main__":
