@@ -558,6 +558,10 @@ class State:
         """Remember that a job has worked through these inputs, so it is never handed them again."""
         self.db.executemany("insert or ignore into seen values (?, ?, ?, ?)", [(app, job, one, time.time()) for one in inputs])
 
+    def unsaw(self, app, job, input):
+        """Forget that a job worked through this input, also where it came back to the job under a mark, so it is handed it once more."""
+        self.db.execute("delete from seen where app = ? and job = ? and (input = ? or substr(input, 1, ?) = ?)", (app, job, input, len(input) + 1, input + "#"))
+
     def read_as(self, app, job, source, thing, input, apart=0):
         """The id under which a job is handed what it read of one thing of a source: the input's own the first time, and
         one with a count when the thing came back to it after it was something else, so that it is new once more, but not within `apart` seconds of the last time."""

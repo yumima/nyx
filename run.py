@@ -1404,6 +1404,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 git(application.path, "branch", "--quiet", "-D", branch)
                 record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""), reason=outcome["cause"])
                 st.made_nothing(app, job_name, one["id"], outcome["cause"], ended_with(str(said or ""), REASON))
+                if isinstance(one.get("item"), str):
+                    st.say(f"nothing/{one['item']}", outcome["cause"])   # kept with the item, for the owner: a plan that came to nothing is not lost without a word
                 made.append("made nothing")
             else:
                 content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": outcome["first"] + (ended_with(str(said)) or "The engine said nothing about its change."), "tests": checked,
@@ -1411,6 +1413,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                            **({"proof": "Nyx saw the tests pass without these files and fail with them. Whether they fail for the right reason is the reviewer's to judge.", "failure": shown, **({"alone": alone} if alone else {})} if proof else {}),
                            "paths": guard.changed_paths(application.path, application.ref, branch)}
                 made.append(propose(home, st, application, job_name, {"kind": "pull-request", "content": content, **({"from": one["item"]} if "item" in one else {})}))
+                if isinstance(one.get("item"), str) and st.said_of(f"nothing/{one['item']}"):
+                    st.say(f"nothing/{one['item']}", "")
             st.saw(app, job_name, [one["id"]])
         if failed is not None:
             raise failed
