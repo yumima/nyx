@@ -38,7 +38,7 @@
   nyx log [application] [--refused]   the ledger's latest lines; with a name, that application's alone
   nyx report [application] [days]   what was done, held back and skipped, and what waits; with a name, for that application alone
   --json                    after the name of inbox, show, status, log, report, lessons or check: its answer as one JSON document and nothing else, for a script
-  nyx run             keep running: each minute, the jobs that are due, each application's by a program of its own
+  nyx run                   keep running: each minute, the jobs that are due, each application's by a program of its own
 
   nyx install               make nyx a command of this account, in ~/.local/bin; the first time, run it as: python3 nyx.py install
   nyx init <account>        write this computer's settings
