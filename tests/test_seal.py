@@ -45,7 +45,7 @@ class Seal(unittest.TestCase):
         for server in self.servers: threading.Thread(target=greet, args=(server,), daemon=True).start()
         self.ports = [server.getsockname()[1] for server in self.servers]
     def tearDown(self):
-        for server in self.servers: server.close()
+        for server in self.servers: seal.closed(server)
         self.dir.cleanup()
     def probe(self, **kwargs):
         import json
@@ -78,6 +78,12 @@ class Seal(unittest.TestCase):
         self.assertIn(b" 200 ", through()); self.assertEqual(len(shut.held), 1)      # open: through, and the way out is noted for whoever shuts it
         shut.set(); self.assertEqual(through(), b"")                                 # shut: closed without an answer, and nothing more is opened
         self.assertEqual(len(shut.held), 1)
+    def test_no_door_is_left_waiting_when_the_program_has_ended(self):
+        waiting = []
+        def door(*given): waiting.append(threading.current_thread()); real(*given)
+        real = seal.door
+        with unittest.mock.patch.object(seal, "door", door): self.probe(host=("127.0.0.1", self.ports[0]))
+        (one,) = waiting; one.join(5); self.assertFalse(one.is_alive())
     def test_a_failing_program_raises(self):
         (self.folder / "fail.py").write_text("raise SystemExit(3)")
         with self.assertRaises(subprocess.CalledProcessError): seal.run(["python3", "fail.py"], b"", self.folder)
