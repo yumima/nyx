@@ -18,7 +18,7 @@ class TwoAddresses(unittest.TestCase):
         for to in ("reader@example.com", "A Reader <reader@example.com>"):   # one address, also with a name before it
             self.assertEqual((self.refused(to), service.one_address(to)), (False, True), to)
         self.assertEqual(mail.ONE, service.ONE)
-        for to in ('"Reader, A" <reader@example.com>', '"reader@example.com" <reader@example.com>', " <reader@example.com> "): self.assertEqual((self.refused(to), service.one_address(to)), (False, True), to)
+        for to in ('"Reader, A" <reader@example.com>', '"reader@example.com" <reader@example.com>', " <reader@example.com> ", '"Jo \\"Bo\\" Doe" <reader@example.com>'): self.assertEqual((self.refused(to), service.one_address(to)), (False, True), to)
         for to in ("one@example.com <two@example.com>", "<one@example.com> <two@example.com>", '"a" one@example.com', "reader@example.com\n", "@", "a@", None): self.assertEqual((self.refused(to), service.one_address(to)), (True, False), to)
         self.assertEqual((self.refused("one@example.com, two@example.com"), service.one_address("one@example.com, two@example.com")), (True, False))
         two = "one@example.com two@example.com"

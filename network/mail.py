@@ -102,7 +102,7 @@ def read(request, connect=Mailbox):
         box.logout()
 
 
-ONE = re.compile(r"""[ \t]*(?:(?:"[^"\r\n]*"|[^"@<>,;\r\n]*)[ \t]*<[^\s"@<>,;]+@[^\s"@<>,;]+>|[^\s"@<>,;]+@[^\s"@<>,;]+)[ \t]*""")   # one address, alone or after a name
+ONE = re.compile(r"""[ \t]*(?:(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|[^"@<>,;\r\n]*)[ \t]*<[^\s"@<>,;]+@[^\s"@<>,;]+>|[^\s"@<>,;]+@[^\s"@<>,;]+)[ \t]*""")   # one address, alone or after a name
 
 
 def written(request, sender):

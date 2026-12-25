@@ -732,7 +732,7 @@ WORDS_ALONE = {"mastodon": None, "bluesky": 300, "mail": None}   # Nyx's own con
 NAMES_WHOM = "The network tells only those a reply names. Where these words don't name whom they answer, “@” and that account's name is put before them; a reply to a private or direct post is sent as private or direct."
 
 
-ONE = re.compile(r"""[ \t]*(?:(?:"[^"\r\n]*"|[^"@<>,;\r\n]*)[ \t]*<[^\s"@<>,;]+@[^\s"@<>,;]+>|[^\s"@<>,;]+@[^\s"@<>,;]+)[ \t]*""")   # as in network/mail.py, which runs sealed and by itself
+ONE = re.compile(r"""[ \t]*(?:(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|[^"@<>,;\r\n]*)[ \t]*<[^\s"@<>,;]+@[^\s"@<>,;]+>|[^\s"@<>,;]+@[^\s"@<>,;]+)[ \t]*""")   # as in network/mail.py, which runs sealed and by itself
 
 
 def one_address(to):
