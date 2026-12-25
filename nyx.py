@@ -44,6 +44,8 @@
                             coding agent, with its own sign-in), claude-code-strong, grok-build-strong (the same program asked as a model, for the jobs
                             that plan or decide; no key), or one already listed. It is tried with one small piece of work; only then is its key kept and its table written
   nyx connect app <application>   each key its .nyx names is asked for and kept; then every source, output and its code host is asked once, with nothing sent
+  nyx connect account <application> <address>   an account at Mastodon or Bluesky, as https://<server>/@<name>, @<name>@<instance> or @<name.example.com>: its key is asked for,
+                            kept once it signed in, and its settings are committed on the branch nyx/account-<network> of the checkout; nothing is pushed, and only your merge makes it count
   nyx connect watcher <https address>   name your watcher for the heartbeat, once it took one
   nyx key set|drop <app> <name>   keep or drop a key's value; it is typed in, never passed as an argument
   nyx key set|drop engines <name> the same for an engine's key, the one its [engines] table names as key
@@ -758,6 +760,9 @@ def operate(home, name, rest):
                 missing = connect.application(home, rest[1], secret=getpass.getpass if asks else None)
                 print(f"{missing} of them not connected" if missing else "all that was tried is connected")
                 return 3 if missing else 0
+            if rest[0] == "account" and len(rest) == 3:
+                print("\n".join(connect.account(home, rest[1], rest[2], secret=getpass.getpass if asks else None)))
+                return 0
             if rest[0] == "watcher" and len(rest) == 2:
                 print(connect.watcher(home, rest[1]))
                 return 0
