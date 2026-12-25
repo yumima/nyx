@@ -282,8 +282,8 @@ def coding(setting, longest=None):
         if done.returncode:   # its own last words say why, and are worth more than a number
             with contextlib.suppress(OSError), open(log, "a", encoding="utf-8") as told:
                 told.write(f"\n--- it ended with {done.returncode} ---\n")
-            said = (err.strip() or out.strip()).splitlines()
-            raise Failed(f"the coding engine ended with {done.returncode}" + (f": {said[-1][:300]}" if said else ""))
+            last = lambda words: (words.strip().splitlines() or [""])[-1].strip()[:200]
+            raise Failed(f"the coding engine ended with {done.returncode}" + (f": {last(out)}" if last(out) else "") + (f"; aside: {last(err)}" if last(err) else ""))
         return out
     engine.say = say
     return engine

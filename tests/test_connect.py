@@ -180,7 +180,7 @@ class Connect(Fixture):
         does = {"kind": "coding", "runs": "local", "command": ["sh", "-c", "echo ok > ok.txt"]}
         self.assertEqual(connect.tried(self.home, does), ""); self.assertEqual(list(self.home.data.glob("trial.*")), [])   # its folder is gone afterwards
         self.assertIn("left no change", connect.tried(self.home, {**does, "command": ["true"]}))
-        self.assertIn("ended with 3: not signed in", connect.tried(self.home, {**does, "command": ["sh", "-c", "echo not signed in >&2; exit 3"]}))
+        self.assertIn("ended with 3; aside: not signed in", connect.tried(self.home, {**does, "command": ["sh", "-c", "echo not signed in >&2; exit 3"]}))
 
 
 class Command(Fixture):
