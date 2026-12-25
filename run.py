@@ -1279,7 +1279,8 @@ def summary(st, application, now):
     Names from the application's own settings, numbers, and addresses at the code host: nothing a job read or wrote."""
     config = application.config
     app, items, verdicts, demoted = config["name"], st.items(app=config["name"]), st.verdicts(), st.demoted(config["name"])
-    cell = lambda text: " ".join(str(text).replace("|", "/").split())
+    items = [item for item in items if item["job"] != nyx.MONITOR]   # that issue may be public, and what the monitor found waits for no yes
+    cell =lambda text: " ".join(str(text).replace("|", "/").split())
     lines = [f"What Nyx is doing for {cell(app)}, as of {datetime.datetime.fromtimestamp(now):%Y-%m-%d}. Nyx keeps this text current from its own record. "
              "It is read-only: nothing written here changes anything in Nyx.", "", "| Job | Mode | Last run | Right | Wrong | Not judged | Open |", "|---|---|---|---|---|---|---|"]
     for name, job in config["jobs"].items():
@@ -1331,6 +1332,49 @@ def summarised(home, st, application, host, now):
         result, reason = "written", ref
     if st.news(f"summary-said/{app}", f"{result}/{reason}") or result == "written":   # what stands in the way is said once
         record(home, app=app, stage="summary", result=result, **({"ref": reason} if result == "written" else {"reason": reason}))
+
+
+def lasted(seconds):
+    """A length of time in words, to the minute and at least one: '2 days 4 hours'. A part that is 0 is left out."""
+    minutes = max(1, int(seconds // 60))
+    parts = ((minutes // 1440, "day"), (minutes // 60 % 24, "hour"), (minutes % 60, "minute"))
+    return " ".join(f"{count} {name}{'' if count == 1 else 's'}" for count, name in parts if count)
+
+
+def raised(home, st, app, key, content, reason, now=None):
+    """Keep one waiting item for something Nyx itself found, told apart by its key, and return its id. Found again, it is
+    the item it has, seen once more. `reason` makes the item's present words from the content it was kept with. The
+    caller holds the one lock."""
+    now = time.time() if now is None else now
+    standing = st.standing(app, nyx.MONITOR, key)
+    if standing and (st.item(standing[0]) or {}).get("status") != WAITING:   # Nyx ended between closing it and noting that it is over
+        st.let_go(standing[0])
+        standing = None
+    id = standing[0] if standing else state.action_id(app, nyx.MONITOR, "item", [key, st.occurrences(app, nyx.MONITOR, key)])
+    if not standing:
+        st.add_item(id, app, nyx.MONITOR, "item", content, ())
+    st.found(app, nyx.MONITOR, key, id, repr(now))
+    st.set_item(id, WAITING, reason(st.item(id)["content"]))
+    if not standing:
+        record(home, app=app, job=nyx.MONITOR, stage="monitor", item=id, kind="item", result=WAITING, reason=reason(content))
+    return id
+
+
+def settled(home, st, app, key, why, now=None):
+    """Close the item that stands for something Nyx itself found, now that it is over; nothing when none stands. Where
+    the item says since when, how long it lasted is said too. The caller holds the one lock."""
+    now = time.time() if now is None else now
+    standing = st.standing(app, nyx.MONITOR, key)
+    if not standing:
+        return
+    id = standing[0]
+    item = st.item(id)
+    if item and item["status"] == WAITING:
+        if "since" in item["content"]:
+            why = f"{why}, after {lasted(now - datetime.datetime.fromisoformat(item['content']['since']).timestamp())}"
+        st.set_item(id, DONE, why)
+        record(home, app=app, job=nyx.MONITOR, stage="monitor", item=id, kind="item", result="over", reason=why)
+    st.let_go(id)   # last: ended before this, the next round finds a closed item standing and lets it go
 
 
 def propose(home, st, application, job_name, proposal, source=""):
