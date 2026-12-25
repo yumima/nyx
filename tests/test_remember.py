@@ -129,6 +129,32 @@ class Told(Fixture):
         (self.app / ".nyx/notes.md").write_text("Prices are in euro.\n"); self.commit("notes")
         self.assertNotEqual(mark(), first)
 
+    def test_where_no_engine_runs_on_this_computer_a_note_changes_no_jobs_mark(self):
+        (self.home.config / "host.toml").write_text(test_path.HOST.replace('runs = "local"', 'runs = "outside"\nmonthly_cap = 5'))
+        def mark():
+            st = self.home.state()
+            try: return run.marked(self.home, st, run.applications(self.home)["example"], "notes")
+            finally: st.db.close()
+        first = mark()
+        service.remember(self.home, "answer in plain words", "the-owner")
+        self.assertEqual(mark(), first)   # no job is told it, so no job is another job for it
+
+    def test_notes_that_cant_be_read_are_said_and_never_shown_as_none(self):
+        (self.home.config / "notes.md").write_bytes(b"caf\xe9\n")
+        self.assertEqual(service.notes(self.home)["told"], [f"told to no job: {self.home.config / 'notes.md'} can't be read"])
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            self.assertEqual(nyx.command(self.home, "remember", [], run, service), 0)
+        self.assertIn("told to no job", said.getvalue()); self.assertNotIn("no notes", said.getvalue())
+
+    def test_a_coding_engine_is_never_started_with_no_room_for_its_work(self):
+        import engines
+        mark = self.root / "started"
+        engine = engines.coding({"command": ["touch", str(mark)], "room": 3000})
+        with self.assertRaises(engines.Failed) as refused:
+            engine("example", "notes", "x" * 2500, [{"id": "1", "text": "y" * 900}], self.root)
+        self.assertIn("leaves no room for its work in the 3,000", str(refused.exception)); self.assertFalse(mark.exists())
+
     def test_every_job_is_told_its_applications_notes_from_the_main_branch_before_the_owners(self):
         service.remember(self.home, "answer in plain words", "the-owner")
         (self.app / ".nyx/notes.md").write_text("Prices are in euro.\n"); self.commit("notes")
@@ -160,6 +186,15 @@ class Told(Fixture):
         with unittest.mock.patch.object(run.engines_module, "available", lambda host, home=None: {"plain": engine}), contextlib.redirect_stdout(io.StringIO()):
             nyx.grade(self.home, [str(self.app)])
         self.assertIn("Prices are in euro.", heard[0]); self.assertNotIn("plain words", heard[0])   # graded by an engine outside: none of the owner's notes
+
+    def test_a_checkout_that_is_no_listed_application_is_graded_with_the_owners_notes_too(self):
+        (self.app / ".nyx/cases/notes.toml").write_bytes(b'[[case]]\ninput = "a change"\nmakes = 0\n')
+        service.remember(self.home, "answer in plain words", "the-owner"); (self.home.config / "apps").write_text("")
+        heard = []
+        def engine(app, job, text, inputs): heard.append(text); return []
+        with unittest.mock.patch.object(run.engines_module, "available", lambda host, home=None: {"plain": engine}), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(nyx.grade(self.home, [str(self.app)]), 0)
+        self.assertIn("answer in plain words", heard[0])
 
 
 class Said(Fixture):

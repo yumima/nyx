@@ -1126,7 +1126,7 @@ def notes(home):
     host = home.host()
     listed = (host or {}).get("engines", {})
     local, outside = sorted(name for name, one in listed.items() if one.get("runs") == "local"), sorted(name for name, one in listed.items() if one.get("runs") != "local")
-    told = ([] if not found else [f"told to no job: {problem}"] if problem else ["told to no job: host.toml is missing or not usable"] if host is None
+    told = ([f"told to no job: {problem}"] if problem else [] if not found else ["told to no job: host.toml is missing or not usable"] if host is None
             else [f"told to every job that {', '.join(local)} does" if local else "told to no job: no engine here runs on this computer",
                   *([f"not told to {', '.join(outside)}: an engine outside this computer is told none of the owner's notes"] if outside else [])])
     return {"notes": found, "problem": problem, "told": told}

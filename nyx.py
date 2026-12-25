@@ -593,8 +593,10 @@ def grade(home, args):
             engine, chosen = (engine, chosen) if make else (None, why)
         told = run.own_notes(files)   # graded as it runs: with its application's notes, and with the owner's notes and the lessons it has on this computer, where the checkout is one of its applications
         application = next((one for one in run.applications(home).values() if one.path == app and one.config["name"] == config["name"]), None)
+        if engine:
+            told += run.remembered(home, host, chosen)
         if application and engine and job in application.config["jobs"]:
-            told += run.remembered(home, host, chosen) + run.told(st, application, job, host, chosen)
+            told += run.told(st, application, job, host, chosen)
         with contextlib.ExitStack() as held:   # like a cycle: no other works on this application meanwhile, and the engine is waited for in its line
             if make:
                 held.enter_context(state.working(home.data, config["name"]))
@@ -920,7 +922,7 @@ def command(home, name, rest, run, service):
         found = service.notes(home)
         for number, note in enumerate(found["notes"], 1):
             print(f"{number:>3}  {note}")
-        if not found["notes"]:
+        if not found["notes"] and not found["problem"]:
             print('no notes: nyx remember "<words>" keeps one for every application on this computer')
         for line in found["told"]:
             print(line)

@@ -1423,8 +1423,12 @@ def instructed(application, job_name):
 
 
 def marked(home, st, application, job_name):
-    """A short mark of everything a job is told: what the main branch says, the lessons it has, the application's notes and the owner's."""
+    """A short mark of everything a job is told: what the main branch says, the lessons it has, the application's notes and the owner's.
+    The owner's notes count only where an engine on this computer is listed: where none is, no job is told them, and
+    keeping or forgetting one changes nothing any job is told."""
     kept, problem = owner_notes(home)
+    if not any(one.get("runs") == "local" for one in ((home.host() or {}).get("engines") or {}).values() if isinstance(one, dict)):
+        kept = []
     own = application.files.get("notes.md", b"").decode("utf-8", "replace").strip()
     notes = sorted((name, state.digest(application.files.get(f"notes/{name}.md", b"").decode("utf-8", "replace")), note["when"]) for name, note in application.config.get("notes", {}).items())
     return state.digest([instructed(application, job_name), lessons(st, application, job_name), *([notes] if notes else []), *([["owner", *kept]] if kept and not problem else []), *([["application", own]] if own else [])])[:10]
