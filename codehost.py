@@ -194,6 +194,16 @@ def ask(table, token, method, path, body=None):
         return 0, None
 
 
+def unsigned(home, config, token):
+    """Why there is nothing to sign in to the code host with; "" when there is."""
+    table = config["code_host"]
+    if token != "":
+        return ""
+    if "app" in table and keys.get(home, app_name(config), table["secret"]):
+        return f"the App's token could not be made: {UNMADE.get((config['repo'], table['app']), 'the code host made none')}"
+    return f"the key {table['secret']!r} is not kept on this computer"
+
+
 def main_branch(application):
     """The main branch's own name at the code host."""
     if application.ref.endswith("/HEAD"):   # a clone's pointer to the main branch, not a branch itself
@@ -232,12 +242,17 @@ def pulls(table, token, repo, branch):
 
 
 def find(home, application, item):
-    """Was this proposal opened before? Its result, state.ABSENT when it certainly was not, None when it can't be told."""
+    """Was this proposal opened before, by Nyx or by a person? Its result, state.ABSENT when it certainly was not, None
+    when it can't be told. A pull request's result also says how it `stands`: "merged", "open" or "closed". Of several
+    for one branch a merged one counts first, then an open one, then the newest."""
     config, branch = application.config, item["content"].get("branch", "")
     table = table_of(home, config)
     if table["connector"] == "git":
-        there = run_git(application.path, "ls-remote", "--heads", "origin", branch)
-        return None if there.returncode else {"ref": f"{branch} at the checkout's remote"} if there.stdout.strip() else state.ABSENT
+        try:
+            there = run_git(application.path, "ls-remote", "--heads", "origin", f"refs/heads/{branch}")
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return None if there.returncode else {"ref": f"{branch} at the checkout's remote", "stands": "open"} if there.stdout.strip() else state.ABSENT
     if item["kind"] == "issue":   # looked for by the mark Nyx leaves in everything it opens
         since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(item["made"] - 60))
         for page in range(1, 51):
@@ -251,7 +266,10 @@ def find(home, application, item):
                 return state.ABSENT
         return None
     found = pulls(table, token_of(home, config), config["repo"], branch)
-    return None if found is None else {"ref": found[0]["html_url"]} if found else state.ABSENT
+    if not found:
+        return None if found is None else state.ABSENT
+    one = next((one for one in found if one.get("merged_at")), None) or next((one for one in found if one.get("state") == "open"), found[0])
+    return {"ref": one["html_url"], "stands": "merged" if one.get("merged_at") else "open" if one.get("state") == "open" else "closed"}
 
 
 def words(content):
@@ -324,8 +342,7 @@ def open(home, application, item, host=None):
         raise NotReady("the branch is not one of Nyx's own")
     token, repo = token_of(home, config), config["repo"]
     if token == "":
-        raise NotReady(f"the App's token could not be made: {UNMADE.get((repo, table.get('app')), 'the code host made none')}" if "app" in table and keys.get(home, app_name(config), table["secret"])
-                       else f"the key {table['secret']!r} is not kept on this computer")
+        raise NotReady(unsigned(home, config, token))
     # What signs Nyx in can push, so the line against merging unreviewed is the code host's own rule. Without it nothing
     # is pushed, unless the owner has written on this computer that they accept a main branch with no such rule. A plain
     # remote can't be asked, so it always needs the owner's word.

@@ -254,6 +254,7 @@ def carry(home, st, application, item):
     """Ask the guard about one item and do what it allows. Returns the item's new state and the reason."""
     config, where = application.config, application.where(home)
     app, job, kind, id = item["app"], item["job"], item["kind"], item["id"]
+    there = None   # what the code host says of a proposal without a reference: asked once for each look
     if item["status"] == UNKNOWN and kind in nyx.PROPOSALS:   # it may be there: the code host is asked before anything else is decided
         there = codehost.find(home, application, item) if "code_host" in config and not codehost.not_ready(home, application, home.host()) else None
         if there is None:
@@ -272,14 +273,29 @@ def carry(home, st, application, item):
             drop_branch(application, branch)
             return DONE, "its change is in the main branch"
         if item["ref"]:   # open at the code host: what became of it there is the authority's doing, and Nyx only reads it
-            there = codehost.standing(home, application, item)
-            if there in ("merged", "closed"):
-                status, reason = (DONE, "merged at the code host") if there == "merged" else (REJECTED, "closed at the code host without a merge")
+            stands = codehost.standing(home, application, item)
+            if stands in ("merged", "closed"):
+                status, reason = (DONE, "merged at the code host") if stands == "merged" else (REJECTED, "closed at the code host without a merge")
                 st.set_item(id, status, reason, item["ref"])
                 record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason, ref=item["ref"])
                 drop_branch(application, branch)
                 return status, reason
             return item["status"], item["reason"]
+        if there is None and "code_host" in config and not codehost.not_ready(home, application, home.host()):   # a person may have opened its branch themselves, and merged it with more in it
+            there = codehost.find(home, application, item)
+        if isinstance(there, dict):
+            at, stands = there["ref"], there["stands"]
+            status, result, reason = {"merged": (DONE, DONE, f"merged at the code host: {at}"), "open": (HELD, "opened", f"open for the authority at {at}: review and merge are theirs"),
+                                      "closed": (HELD, HELD, f"{at} was closed at the code host without a merge, so it is not opened again: reopen it there, or reject it here")}[stands]
+            st.say(f"closed/{id}", at if stands == "closed" else "")
+            if st.news(f"act/{id}", reason):   # one that stays closed is said once
+                record(home, app=app, job=job, stage="act", item=id, kind=kind, result=result, ref=at, reason="found at the code host" if stands == "open" else reason)
+            if stands != "closed":
+                st.not_started(id)
+            if stands == "merged":
+                drop_branch(application, branch)
+            st.set_item(id, status, reason, None if stands == "closed" else at)   # without a reference it is looked for again, so one that is reopened is seen
+            return status, reason
     action, now = question(home, st, application, item)
     decision = guard.decide(action, config, now)
     status = DONE if decision.allowed else {"yes": WAITING, "later": HELD, "draft": DRAFT}.get(decision.waits, REFUSED)
@@ -291,9 +307,11 @@ def carry(home, st, application, item):
         status, note = HELD, f" ({decision.reason})" if decision.to_authority else ""
         lacks, why = codehost.lacking(home, application, home.host())
         st.say(f"lacks/{id}", lacks)   # so that it can be told, once it is there, that this no longer stands in the way
+        if not why and there is None:   # it may be there, opened by a person: nothing is pushed or opened until the code host can tell
+            why = codehost.unsigned(home, config, codehost.token_of(home, config)) or "the code host can't tell now whether its branch was opened there already, so nothing is opened"
         if not why:
             try:
-                ref = st.once(id, app, job, kind, lambda: codehost.open(home, application, item, home.host()), lambda id: codehost.find(home, application, item))["ref"]
+                ref = st.once(id, app, job, kind, lambda: codehost.open(home, application, item, home.host()), lambda id: there)["ref"]
                 reason = f"open for the authority at {ref}{note}: review and merge are theirs"
                 record(home, app=app, job=job, stage="act", item=id, kind=kind, result="opened", ref=ref)
             except codehost.NotReady as error:   # certain: nothing was opened
