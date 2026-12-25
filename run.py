@@ -981,13 +981,12 @@ def with_only(home, application, at, commit, paths, copy, testing, checkout):
             cleared(application.path, copy)
 
 
-def new_tests(before, without, left_out):
-    """What a change's new tests show, from the tests on the main branch and on it with only the new tests put in. `before`
-    is a function: it is asked only when it matters. `left_out` is why a pass without the change shows nothing, "" when it does."""
+def new_tests(before, without):
+    """What a change's new tests show, from the tests on the main branch and on it with only the new tests put in. `before` is a function: it is asked only when it matters."""
     if without is None:
         return UNTOLD + "they could not be put on a copy of the main branch and run"
     if without["whole"] and not without["failed"]:
-        return UNTOLD + left_out if left_out else VACUOUS
+        return VACUOUS
     main = before()
     if len(main["each"]) == len(without["each"]) and any(was == "passed" and now == "failed" for was, now in zip(main["each"], without["each"])):
         return SHOWN
@@ -1082,10 +1081,12 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         named = [one for one in guard.TESTS if not one.endswith("/**")]   # a test by its own name, not by the folder it is in: data and helpers lie there too
         left_out = "it changes tests that were there too" if any(path not in added and guard.matches(path, guard.TESTS) for path in changed) \
             else "" if any(guard.matches(pathlib.PurePosixPath(path).name, named) for path in fresh) else "no file it adds is named as a test"
+        if left_out:   # the added files alone are then not its new tests: neither a pass nor a failure with them shows anything
+            return UNTOLD + left_out
         try:
             at = git(folder, "merge-base", application.ref, "HEAD")   # where the change began: the main branch may have moved since
             without = with_only(home, application, at, git(folder, "rev-parse", "HEAD"), fresh, folder.with_name(folder.name + "-without"), testing, checkout)
-            return new_tests(lambda: main_branch(at), without, left_out)
+            return new_tests(lambda: main_branch(at), without)
         except Exception as error:
             return f"{UNTOLD}measuring it failed ({type(error).__name__})"
 
