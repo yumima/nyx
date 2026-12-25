@@ -14,6 +14,7 @@ import dataclasses
 import hashlib
 import json
 import datetime
+import fnmatch
 import functools
 import os
 import pathlib
@@ -700,8 +701,9 @@ def unfit(config, job_name, proposal):
 
 def strayed(changed, added, files):
     """The changed paths that a task's `files` doesn't name, added test files aside."""
-    files = [one.replace("[", "[[]") for one in files]   # a folder may be called [id]: a bracket is a letter of the name, never a pattern
-    return [path for path in changed if not guard.matches(path, files) and not (path in added and guard.matches(path, guard.TESTS))]
+    files = [name for one in files for name in (one.replace("[", "[[]"), one.replace("[", "[[]").removeprefix("**/"))]   # a folder may be called [id]: a bracket is a letter of the name, never a pattern
+    named = lambda path: any(fnmatch.fnmatchcase(path, one) for one in files)   # with its capitals, as git keeps them: the guard's own match lets them go, to refuse more
+    return [path for path in changed if not named(path) and not (path in added and guard.matches(path, guard.TESTS))]
 
 
 def listed(paths):
