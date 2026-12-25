@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Choosing an account to connect from a list: what is listed can be connected, and what is shown to be added is usable."""
+import contextlib, io, pathlib, sys, unittest, unittest.mock
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+import connect, connectors, nyx
+import test_account
+from test_path import APP
+
+Fixture = type("Fixture", test_account.Account.__bases__, {name: value for name, value in vars(test_account.Account).items() if not name.startswith("test_")})
+
+
+class Guided(Fixture):
+    def setUp(self): Fixture.setUp(self)
+
+    def guided(self, *answers, key="the-key"):
+        """Go through it with these answers, each given when it next asks; what was said and asked is kept in self.said."""
+        left = list(answers)
+        def ask(question): self.said.append(question); return left.pop(0)
+        def secret(question): self.said.append(question); return key
+        found = connect.guided(self.home, ask, secret, say=self.said.append)
+        self.assertEqual(left, [])   # it asked for all of them
+        return found
+    def shown(self): return "\n".join(self.said)
+
+    def test_every_row_has_its_connector_and_says_what_it_needs(self):
+        for network, row in connect.NETWORKS.items():
+            with self.subTest(network):
+                self.assertTrue(row["connector"] == nyx.BY_HAND or (connectors.NETWORK / (row["connector"] + ".py")).is_file())
+                self.assertLessEqual({"title", "does", "needs", "terms"}, set(row)); self.assertIn("https://", row["needs"])
+    def test_an_account_at_bluesky_ends_with_its_key_and_a_branch(self):
+        self.assertEqual(self.guided("2", "@name.example.com"), 0)
+        self.assertEqual((self.kept, self.branches()), ({("example", "bluesky-key"): "the-key"}, ["nyx/account-bluesky"]))
+        self.assertIn("connected: it signs in as name.example.com", self.shown()); self.assertNotIn("the-key", self.shown())
+    def test_the_lines_shown_for_any_other_are_usable_and_nothing_is_changed(self):
+        for network, answers, places in (("facebook", ("3", "1000"), (("sources", "facebook-mentions"), ("sources", "facebook-figures"))),
+                                         ("mail", ("4", "imap.example.com", "smtp.example.com"), (("sources", "mail-mentions"), ("outputs", "mail"))),
+                                         ("rednote", ("5",), (("outputs", "rednote"),))):
+            with self.subTest(network):
+                self.said.clear()
+                self.assertEqual(self.guided(*answers), 0)
+                self.assertEqual((self.kept, self.branches(), self.asked, (self.app / ".nyx/app.toml").read_text()), ({}, [], [], APP))
+                key = [line for line in self.said if line.startswith(f"{network}-key = ")]; self.assertEqual(len(key), "key" in connect.NETWORKS[network])
+                tables, = (line for line in self.said if line.startswith("["))
+                text = APP + "".join(f"[secrets]\n{line}\n" for line in key) + tables
+                config, wrong = nyx.load({**nyx.read_folder(self.app), "app.toml": text.encode()}); self.assertEqual(wrong, [])
+                for section, name in places: self.assertEqual(config[section][name]["connector"], connect.NETWORKS[network]["connector"])
+                self.assertIn("3. Then: nyx connect app example", self.shown())
+    def test_an_answer_that_does_not_fit_is_refused(self):
+        for answers in (("3", "my page"), ("4", "no server")):
+            with self.subTest(answers), self.assertRaisesRegex(connect.Refused, "is not what was asked for"): self.guided(*answers)
+    def test_a_choice_that_is_not_in_the_list_is_refused(self):
+        for choice in ("0", "9", "x", ""):
+            with self.subTest(choice), self.assertRaisesRegex(connect.Refused, "no number of the list"): self.guided(choice)
+        self.assertEqual(self.asked, [])
+    def test_one_that_is_named_already_has_its_key_asked_for_and_tried(self):
+        text = APP + '[secrets]\nfacebook-key = "a token"\n[sources.facebook-mentions]\nconnector = "facebook"\nlocation = "https://graph.facebook.com/1000"\nsecret = "facebook-key"\n'
+        (self.app / ".nyx/app.toml").write_text(text); self.commit("a page")
+        with unittest.mock.patch.object(connectors, "check", return_value="1000 (Example)"): self.assertEqual(self.guided("3"), 0)
+        self.assertIn("signs in as 1000 (Example)", self.shown()); self.assertEqual(self.kept, {("example", "facebook-key"): "the-key"}); self.assertNotIn("the-key", self.shown())
+    def test_without_an_application_the_way_to_add_one_is_named(self):
+        (self.home.config / "apps").write_text("")
+        with self.assertRaisesRegex(connect.Refused, "nyx add"): self.guided()
+    def test_without_a_terminal_the_command_for_a_script_is_named(self):
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), unittest.mock.patch.object(sys, "stdin", io.StringIO("")): self.assertEqual(nyx.operate(self.home, "connect", ["account"]), 4)
+        self.assertIn("it asks in a terminal", said.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

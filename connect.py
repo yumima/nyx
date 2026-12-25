@@ -341,9 +341,51 @@ def application(home, name, say=print, secret=None):
 HOST = r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"   # a server's name, or a Bluesky handle: words with dots between them
 NAME = r"[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?"
 FORMS = "https://<server>/@<name>, or in short @<name>@<instance> for Mastodon and @<name.example.com> for Bluesky at bsky.social"
-TOKENS = {   # where each network gives the key: said in one line before it is asked for
-    "bluesky": "an app password: https://bsky.app/settings/app-passwords, never the account's own password",
-    "mastodon": "https://{server}/settings/applications, New application, with read:accounts read:statuses read:notifications write:statuses, then Your access token",
+# the accounts that can be connected, in the order they are listed: for nyx connect account, and for the page. A network is here once its connector is
+NETWORKS = {
+    "mastodon": {"title": "Mastodon", "connector": "mastodon", "does": ("read", "post", "figures"), "terms": "",
+                 "needs": "https://{server}/settings/applications, New application, with read:accounts read:statuses read:notifications write:statuses, then Your access token"},
+    "bluesky": {"title": "Bluesky", "connector": "bluesky", "does": ("read", "post", "figures"), "terms": "",
+                "needs": "an app password: https://bsky.app/settings/app-passwords, never the account's own password"},
+    "facebook": {"title": "a Facebook Page", "connector": "facebook", "does": ("read", "figures"),
+                 "needs": "a Page access token with pages_read_engagement and pages_read_user_content, from https://developers.facebook.com/tools/explorer, with an app of your own from https://developers.facebook.com/apps",
+                 "terms": "Meta lets an app read for people with a role on it without App Review; for anyone else Meta must approve it",
+                 "asks": (("page", "The Page's number: ", r"[0-9]+"),), "key": "a Page access token of the Page", "tables": """[sources.{name}-mentions]
+connector = "facebook"
+location = "https://graph.facebook.com/{page}"
+secret = "{name}-key"
+personal_data = true
+
+[sources.{name}-figures]
+connector = "facebook"
+location = "https://graph.facebook.com/{page}/figures"
+secret = "{name}-key"
+"""},
+    "mail": {"title": "a mailbox", "connector": "mail", "does": ("read", "post"), "terms": "",
+             "needs": "the mailbox's address and its password as one value, <address>:<password>; where the provider wants an app password, one from its own page, such as https://myaccount.google.com/apppasswords",
+             "asks": (("reads", "The server letters are read from, such as imap.example.com: ", HOST), ("sends", "The server letters are sent through, such as smtp.example.com: ", HOST)),
+             "key": "the mailbox's address and password, as <address>:<password>", "tables": """[sources.{name}-mentions]
+connector = "mail"
+location = "imaps://{reads}/INBOX"
+secret = "{name}-key"
+personal_data = true
+
+[outputs.{name}]
+connector = "mail"
+location = "smtps://{sends}"
+max_a_day = 3
+disclosure = "Drafted with AI, approved by a person."
+secret = "{name}-key"
+"""},
+    "rednote": {"title": "RedNote, by hand", "connector": nyx.BY_HAND, "does": ("post",),
+                "needs": "your own account there, signed in at https://creator.xiaohongshu.com; Nyx takes no key for it",
+                "terms": "it has no interface a program may use: you post each text yourself, after your yes",
+                "asks": (), "tables": """[outputs.{name}]
+connector = "by-hand"
+location = "https://creator.xiaohongshu.com/publish/publish"
+max_a_day = 3
+disclosure = "Drafted with AI, approved by a person."
+"""},
 }
 PROBES = (("mastodon", "/api/v2/instance"), ("mastodon", "/api/v1/instance"), ("bluesky", "/xrpc/com.atproto.server.describeServer"))   # what each network's server answers to anyone
 
@@ -440,7 +482,7 @@ def account(home, name, address, say=print, secret=None, open=None):
             raise Refused(wrong)
     if secret is None:
         raise Refused(f"its key is asked for in a terminal: nyx connect account {name} {address}")
-    say(TOKENS[network].format(server=server))
+    say(NETWORKS[network]["needs"].format(server=server))
     value = secret(f"{key}, for {address} (not shown): ")
     if not value:
         raise Refused("no key was given")
@@ -473,6 +515,59 @@ def account(home, name, address, say=print, secret=None, open=None):
             *service.branch_steps(found.path, branch, service.origin_repo(found.path)),
             f"  only your merge into the main branch makes it count: then the jobs {called}-posts and {called}-replies run in shadow, and keep what they write on this computer",
             '  mode = "approve" for a job in app.toml, merged like any change, then lets each post wait for your yes']
+
+
+def picked(question, names, ask, say):
+    """One of several names, chosen by its number: its place in the list. Refused when the answer is no number of the list."""
+    for number, one in enumerate(names, 1):
+        say(f"  {number:>2}  {one}")
+    chosen = ask(question).strip()
+    if not (chosen.isascii() and chosen.isdigit() and 0 < int(chosen) <= len(names)):
+        raise Refused(f"{chosen[:40]!r} is no number of the list")
+    return int(chosen) - 1
+
+
+def guided(home, ask, secret, say=print):
+    """Let the person choose what to connect, by number, and take them through it. An account at Mastodon or Bluesky is
+    connected as `account` does it; for any other the lines for .nyx/app.toml are shown, and no file is written. Returns
+    how many connections are not connected; raises Refused when an answer doesn't fit."""
+    import service   # here, not at the top: it reads this module's neighbours
+    usable = {name: found for name, found in run.applications(home).items() if found.config is not None}
+    if not usable:
+        raise Refused("no application that can be used is listed: nyx add <folder | owner/name>")
+    question = "Which one, by number? "
+    say("What can be connected:")
+    network = list(NETWORKS)[picked(question, [f"{row['title']}: {', '.join(row['does'])}" for row in NETWORKS.values()], ask, say)]
+    row, names = NETWORKS[network], list(usable)
+    if len(names) > 1:
+        say("For which application:")
+    name = names[picked(question, names, ask, say)] if len(names) > 1 else names[0]
+    if row["terms"]:
+        say(f"To know: {row['terms']}.")
+    if "tables" not in row:   # the address decides which of the two networks it is
+        for line in account(home, name, ask(f"The account's address, {FORMS}: ").strip(), say, secret):
+            say(line)
+        return 0
+    config = usable[name].config
+    if any(table_["connector"] == row["connector"] for section in ("sources", "outputs") for table_ in config.get(section, {}).values()):
+        say(f"What it needs: {row['needs']}.")
+        say(f"{name} names it already. Each connection of {name}, tried once with nothing sent:")
+        return application(home, name, say, secret)
+    answers = {}
+    for field, asked, pattern in row["asks"]:
+        answers[field] = ask(asked).strip()
+        if not re.fullmatch(pattern, answers[field]):
+            raise Refused(f"{answers[field][:80]!r} is not what was asked for")
+    called = service.account_name(config, usable[name].files, network, keys.held(home, name))
+    say(f"1. Get what it needs: {row['needs']}.")
+    say(f"2. Add this to .nyx/app.toml of {name}, and merge it into its main branch:")
+    if "key" in row:
+        say("under [secrets], which is written once in the file:")
+        say(f'{called}-key = "{row["key"]}"')
+    say(row["tables"].format(name=called, **answers))
+    say(f"3. Then: nyx connect app {name}" + (", which asks for the key and tries it" if "key" in row else ", which says how it stands"))
+    say("A job reads or writes there once its reads or makes names it. Nothing was changed.")
+    return 0
 
 
 def watcher(home, address, beat=None):
