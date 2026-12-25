@@ -137,7 +137,7 @@
 
   <section aria-labelledby="leave">
     <h2 id="leave">Update and uninstall</h2>
-    <p>Update: run the install command again. Uninstall: delete <code>~/.local/share/nyx</code> and <code>~/.local/bin/nyx</code>. Settings are in <code>~/.config/nyx</code>, the record in <code>~/.local/state/nyx</code>.</p>
+    <p><code>nyx update</code> moves to the newest version, once its own tests pass here. <code>nyx uninstall</code> removes what makes Nyx run; with <code>--purge</code> its keys, its record in <code>~/.local/state/nyx</code> and its settings in <code>~/.config/nyx</code> too. It lists every path, then asks. Your projects are not touched.</p>
     <p><a href="https://github.com/yumima/nyx">Source</a> · <a href="https://github.com/yumima/nyx/blob/main/docs/DESIGN.md">Design</a> · <a href="https://github.com/yumima/nyx/blob/main/docs/ROADMAP.md">Roadmap</a> · AGPL-3.0</p>
   </section>
 </main>
