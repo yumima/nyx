@@ -113,7 +113,7 @@ class Renewed(Fixture):
         patch = unittest.mock.patch.object(connectors, "RENEWS", ("mastodon",)); patch.start(); self.addCleanup(patch.stop); application = types.SimpleNamespace(config=config, where=lambda home: self.where(), path=self.app)
         st, content = self.home.state(), {"text": "words"}
         try:
-            st.add_item("e1", "example", "post", "outbox", content, ()); st.set_item("e1", "held", ""); st.approve("e1", content, "the-owner")
+            st.add_item("e1", "example", "post", "outbox", content, ()); st.set_item("e1", "held", ""); st.approve("e1", run.agreed(config, st.item("e1")), "the-owner")
             with self.assertRaises(KeyboardInterrupt): st.once("e1", "example", "post", "outbox", unittest.mock.Mock(side_effect=KeyboardInterrupt))
             self.answers({"any": DONE}, "mastodon")
             with unittest.mock.patch.object(keys, "turn", side_effect=keys.Unavailable("another Nyx program is using this key")):

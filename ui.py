@@ -187,13 +187,21 @@ def two_lines(item):
 def noted(need): return f'<p class="closely">{e(need["note"])}</p>' if need["note"] else ""
 
 
+def calls(call):
+    """The tool an effect calls, and what the settings give it beside the item's own fields: a yes is to these too."""
+    return (f'<p class="meta">{e("The tool " + call["tool"] + " at " + call["at"] + " is given each of these fields" + (", and what the settings fix:" if call["fixed"] else "."))}</p>'
+            + (fields(call["fixed"]) if call["fixed"] else "")) if call else ""
+
+
 def card(home, token, item, apps):
     """One item that is the owner's to answer: its application, the question, what it is about, and the answers. A yes is
     to the exact content, so all of that is there: an effect's words in full, anything else folded."""
-    need, sent = item["need"], service.sending(home, item, apps)
+    need, sent, call = item["need"], service.sending(home, item, apps), service.calling(home, item, apps)
     if sent:
         about = (f'<p class="meta">{e(bound(sent))}</p><pre class="sent">{e(sent["words"])}</pre>' + (f'<p class="meta">{e(sent["more"])}</p>' if sent["more"] else "")
                  + (f'<p class="meta">These fields are sent too:</p>{fields(sent["rest"])}' if sent["whole"] and sent["rest"] else ""))
+    elif call:
+        about = fields(item["content"]) + calls(call)
     else:
         yes = any(option["label"] in (service.APPROVE, service.NOW) for option in need["options"])
         about = two_lines(item) + (f"<details><summary>All of it</summary>{fields(item['content'])}</details>" if yes else "")
@@ -248,7 +256,8 @@ def whole(home, token, item):
     where = f'<p><a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a></p>' if service.linked(item["ref"]) else ""
     seen = f" · found {item['times']} time(s){', and no longer' if item['over'] else ''}" if "times" in item else ""
     named = f"<p><b>{e(service.title(item)[:120])}</b></p>" if need and not sent and service.title(item) else ""
-    what = letter(item, sent) if sent else named + fields({name: value for name, value in item["content"].items() if name not in TECHNICAL and not (name == "title" and isinstance(value, str) and len(value) <= 120)})
+    call = service.calling(home, item, apps) if is_open or item["status"] == run.DRAFT else None
+    what = letter(item, sent) if sent else fields(item["content"]) + calls(call) if call else named + fields({name: value for name, value in item["content"].items() if name not in TECHNICAL and not (name == "title" and isinstance(value, str) and len(value) <= 120)})
     technical = fields({"kind": item["kind"], "job": item["job"], "state": item["status"], "why": item["reason"], "fingerprint": f'{item["fingerprint"][:16]}: a yes is for this content only',
                         **({"reference": item["ref"]} if item["ref"] else {}), **{name: item["content"][name] for name in TECHNICAL if name in item["content"]}})
     lines = "".join(f"<tr><td>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('stage', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td>"
@@ -590,7 +599,8 @@ def bench(home, token, chosen="", said="", app=""):
         way = f'<p><b>{e(need["ask"])}</b></p>{noted(need)}{answers(token, item, need)}' if need else undoing(token, item) if service.undoable(home, item, apps) else ""
         where = f' · <a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a>' if str(item["ref"] or "").startswith("https://") else ""
         words = (f"<p>{e(str(content.get('summary', '')))}</p>" if item["kind"] == "pull-request"   # a change is shown beside it, an effect as it is sent; anything else is its fields, each in full
-                 else letter(item, sent) if sent else fields({name: value for name, value in content.items() if name != "title"}))
+                 else letter(item, sent) if sent else fields(content) + calls(call) if (call := service.calling(home, item, apps)) and need
+                 else fields({name: value for name, value in content.items() if name != "title"}))
         made += (f'<div class="made"><b>{e(service.title(item)[:120] or item["kind"])}</b><p class="meta">{e(item["kind"])} · <b>{e(item["status"])}</b>{where}</p><p>{e(item["reason"])}</p>{"<p><b>" + e(item["waits"]) + "</b></p>" if item.get("waits") else ""}{words}'
                  f'{"<p class=meta>Tests on this change: " + e(str(content["tests"])) + "</p>" if "tests" in content else ""}{way}<p><a href="/?item={e(item["id"])}">everything about it</a></p></div>')
     told = service.output(home, ask["app"], ask["log"]) if ask["log"] else None

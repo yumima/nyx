@@ -20,7 +20,8 @@ class Kept(Fixture):
         if "[jobs.fix]" not in (self.app / ".nyx/app.toml").read_text(): self.settings(more=JOBS)
     def branch(self, name):
         new = run.git(self.app, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit-tree", run.git(self.app, "rev-parse", "HEAD~1^{tree}"), "-p", "HEAD", "-m", name); self.git("branch", "-f", name, new)
-    def yes(self, id): self.record(lambda st: st.approve(id, st.item(id)["content"], "the-owner")); return service.item(self.home, id)
+    def agreed(self, st, id): return run.agreed(run.applications(self.home)["example"].config, st.item(id))
+    def yes(self, id): self.record(lambda st: st.approve(id, self.agreed(st, id), "the-owner")); return service.item(self.home, id)
     def record(self, do):
         st = self.home.state()
         try: return do(st)
@@ -89,9 +90,9 @@ class Need(Kept):
         found = self.need(self.pull("1", reason="open pull requests: 0 of 0")); self.assertEqual((found["yours"], found["ask"]), (True, "open pull requests: 0 of 0"))
     def test_an_effect_with_its_yes_says_until_when_or_why(self):
         item, later = self.keep("e1", "outbox", {"text": "Hello"}, run.HELD), time.time() + 7200
-        self.record(lambda st: st.approve("e1", {"text": "Hello"}, "the-owner", later))
+        self.record(lambda st: st.approve("e1", self.agreed(st, "e1"), "the-owner", later))
         found = self.need(item); self.assertFalse(found["yours"]); self.assertEqual(found["ask"], f"It is sent by itself at {time.strftime('%Y-%m-%d %H:%M', time.localtime(later))}.")
-        self.record(lambda st: st.approve("e1", {"text": "Hello"}, "the-owner"))
+        self.record(lambda st: st.approve("e1", self.agreed(st, "e1"), "the-owner"))
         self.assertEqual(self.need(item)["ask"], "Nothing to do. It is sent by itself at Nyx's next look.")
         self.record(lambda st: [st.once(id, "example", "post", "outbox", dict) for id in ("a1", "a2")])
         found = self.need(item); self.assertFalse(found["yours"]); self.assertIn("2 of 2 were sent today", found["ask"])
@@ -168,7 +169,7 @@ class Shown(Kept):
     def three(self):
         """One that is the owner's, and two that go on by themselves."""
         self.keep("m1", "item", {"what": "down", "address": "https://shop.example.com"}, run.WAITING, job=nyx.MONITOR)
-        self.keep("e2", "outbox", {"text": "Later words"}, run.HELD); self.record(lambda st: st.approve("e2", {"text": "Later words"}, "the-owner", time.time() + 7200))
+        self.keep("e2", "outbox", {"text": "Later words"}, run.HELD); self.record(lambda st: st.approve("e2", self.agreed(st, "e2"), "the-owner", time.time() + 7200))
         self.keep("e1", "outbox", {"text": "Hello"}, run.WAITING)
     def answered(self, path, id, **more):
         """Press a button: (the address it leads to, the page there)."""

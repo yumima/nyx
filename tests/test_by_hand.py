@@ -110,7 +110,7 @@ class ByHand(Fixture):
     def test_a_hand_over_that_was_cut_short_is_done_again(self):
         item = self.made(); st = self.home.state()
         try:
-            st.approve(item["id"], item["content"], "the-owner")
+            st.approve(item["id"], run.agreed(run.applications(self.home)["example"].config, item), "the-owner")
             with self.assertRaises(KeyboardInterrupt): st.once(item["id"], "example", "post", "outbox", unittest.mock.Mock(side_effect=KeyboardInterrupt))
             self.assertEqual(run.carry(self.home, st, run.applications(self.home)["example"], st.item(item["id"]))[0], "yours to post")
         finally: st.db.close()

@@ -61,7 +61,7 @@ class First(Fixture):
         self.assertIn('href="/?view=needs" aria-label="Needs you: nothing">Needs you</a>', bar()); self.assertNotIn("count due", bar())
         item = self.waiting()
         self.assertIn('href="/?view=needs" aria-label="Needs you: 1">Needs you <span class="count due">1</span></a>', bar())
-        st = self.home.state(); st.approve(item["id"], item["content"], "the-owner"); st.set_item(item["id"], run.HELD, "held for a test"); st.db.close()
+        st = self.home.state(); st.approve(item["id"], run.agreed(run.applications(self.home)["example"].config, item), "the-owner"); st.set_item(item["id"], run.HELD, "held for a test"); st.db.close()
         self.assertNotIn("count due", bar()); self.assertIn("1 goes on by itself", self.shown())   # it has its yes: it is said, and not counted as the owner's
 
     def test_a_job_named_as_a_reading_has_no_line_to_itself_and_no_line_crosses_a_card(self):
