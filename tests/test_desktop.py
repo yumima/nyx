@@ -149,6 +149,10 @@ class Desktop(Fixture):
         shown = desktop.Shown(self.home)
         with run.noted(self.home, "example", "notes"): self.assertEqual(shown.work(), "a job is at work (example · notes)")   # begun from the page itself, with no loop
         self.assertEqual(shown.work(), "")
+        page = ui.server(self.home, 0, window=shown); self.addCleanup(page.server_close); done = threading.Event()   # a job asked for at the page, before it is noted, and a yes being carried out
+        page.beside.go(done.wait); self.assertEqual(shown.work(), "what you asked for here is still being done"); done.set(); page.beside.started[0].join(); self.assertEqual(shown.work(), "")
+        with page.beside.answering(): self.assertTrue(shown.work())
+        self.assertEqual(shown.work(), "")
         other = subprocess.Popen(["sleep", "60"], start_new_session=True); self.addCleanup(other.wait); self.addCleanup(other.kill)
         self.assertTrue(desktop.within(other.pid)); self.assertFalse(desktop.within(1)); self.assertFalse(desktop.within(os.getppid()))
         shown.cycles = object()

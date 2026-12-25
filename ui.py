@@ -491,12 +491,27 @@ class Beside:
     """What the page's buttons started and left to work beside the page: jobs, and the one piece of long work of the first
     steps, whose standing is kept in memory only. All of it ends with the page's server."""
     def __init__(self):
+        self.pressed = 0   # how many buttons are being answered right now: a yes is carried out within its answer
         self.turn, self.now, self.started = threading.Lock(), Doing(), []   # `now` is replaced whole, never changed in place: it is read without the lock
 
     def go(self, work):
         """Do this in a thread of its own."""
         self.started = [one for one in self.started if one.is_alive()] + [threading.Thread(target=work, daemon=True)]
         self.started[-1].start()
+
+    @contextlib.contextmanager
+    def answering(self):
+        with self.turn:
+            self.pressed += 1
+        try:
+            yield
+        finally:
+            with self.turn:
+                self.pressed -= 1
+
+    def busy(self):
+        """Is anything that was asked for at the page still being done?"""
+        return self.pressed > 0 or any(one.is_alive() for one in self.started)
 
     def end(self, wait=12):
         """The page's server is over: end the engines at work here, which would otherwise go on by themselves, and give the work a moment to clean up."""
@@ -854,7 +869,8 @@ def handler(home, token, port, beside, window=None):
                 return window.shut() if window.shut else None
             who, id, self.only = service.owner(home), form.get("id", ""), form.get("only", "")[:200]
             try:
-                self.carry_out(who, id, form)
+                with beside.answering():
+                    self.carry_out(who, id, form)
             except service.ledger.Broken as error:
                 self.send(303, "", location="/?" + urllib.parse.urlencode({"item": id, "said": f"refused: {error}"}))
             except state.Busy:
@@ -956,5 +972,7 @@ def server(home, port=8717, window=None):
     """The page's server, bound to this computer only. `port` 0 picks a free one; `window` is what the page may ask of the window of `nyx desktop` it is shown in."""
     made = http.server.ThreadingHTTPServer(("127.0.0.1", port), http.server.BaseHTTPRequestHandler)
     made.beside = Beside()   # whoever ends the server ends this too
+    if window:
+        window.beside = made.beside
     made.RequestHandlerClass = handler(home, secrets.token_urlsafe(32), made.server_address[1], made.beside, window)
     return made
