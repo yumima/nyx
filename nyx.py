@@ -319,7 +319,7 @@ def read_main(app, ref="origin/main"):
     return {name[len(".nyx/"):]: found[name] for name in names}
 
 
-NO_SETTINGS = "there is no .nyx/app.toml on its main branch"
+NO_SETTINGS = "there is no .nyx/app.toml"
 
 
 def load(files):
@@ -375,13 +375,21 @@ def on_main(app):
 
 def way_on(home, folder):
     """The next step for a folder whose main branch holds no .nyx at all, as lines to print; none for any other folder."""
-    import engines, shlex
+    import run, service, shlex
     app = pathlib.Path(folder).expanduser().resolve()
     if not (app / ".git").exists() or (app / ".nyx").exists() or on_main(app) != {}:
         return []
-    host, named = home.host() or {}, shlex.quote(str(folder))
-    first = [] if any(host["engines"][name]["kind"] == "model" for name in engines.available(host, home)) else ["First: nyx connect, which lists the engines to connect"]   # only a model does the survey
-    return [*first, f"Next: nyx survey {named}, then nyx draft {named}, which writes one on a branch for you to merge"]
+    named = shlex.quote(str(folder))
+    try:
+        run.git(app, "rev-parse", "--verify", "--quiet", f"refs/heads/{service.DRAFT_BRANCH}")
+        return [f"Next: its draft is on the branch {service.DRAFT_BRANCH}: fill it in, push it and merge it; once it is merged, pull the main branch into this folder"]
+    except (OSError, subprocess.SubprocessError):
+        pass   # no draft yet
+    if service.local_model(home):   # without settings nothing says that the code may leave this computer: only a model here does the survey
+        return [f"Next: nyx survey {named}, then nyx draft {named}, which writes one on a branch for you to merge"]
+    template = pathlib.Path(__file__).resolve().parent / "examples/template/.nyx"
+    return [f"Next: cp -r {shlex.quote(str(template))} {named}/, fill in its app.toml, and commit it to the main branch",
+            f"  or, with a model that runs on this computer listed in {home.config / 'host.toml'}: nyx survey {named}, then nyx draft {named}"]
 
 
 def problems(app, need_checkout=True):
@@ -391,7 +399,12 @@ def problems(app, need_checkout=True):
     if need_checkout and "app.toml" not in files:   # the folder is read as it lies on disk
         if not (app / ".git").exists():
             return [f"{app} is not a git checkout"]
-        if "app.toml" in (on_main(app) or {}):
+        held = on_main(app)
+        if held is None:
+            return [f"{NO_SETTINGS} in this folder, and its main branch can't be read"]
+        if "app.toml" not in held:
+            return [f"{NO_SETTINGS} on its main branch, as last fetched"]
+        if held:
             return ["its .nyx/app.toml is on its main branch and not in this folder: check out the main branch here, or pull it"]
     if config is None or not need_checkout:
         return found
@@ -684,6 +697,8 @@ def operate(home, name, rest):
             print("NOT USABLE; nothing was added")
             for line in way_on(home, rest[0]) if there.is_dir() else []:
                 print(line)
+            if not there.is_dir() and wrong[0].startswith(NO_SETTINGS):   # its clone is gone again
+                print(f"Next: git clone {ops.repository(rest[0])[0]} into a folder of your own, then nyx add that folder, which names the steps from there")
             return 1
         missing = [key for key in config.get("secrets", {}) if key not in keys.held(home, config["name"])]
         print(f"added {config['name']}" + (f"\n  it names {len(missing)} key(s) this computer doesn't hold ({', '.join(missing)}): nyx connect app {config['name']}" if missing else ""))

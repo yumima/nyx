@@ -6,7 +6,6 @@ import nyx, run
 import test_draft
 
 ROOT = pathlib.Path(nyx.__file__).resolve().parent
-FIRST = "First: nyx connect, which lists the engines to connect"
 
 
 class FirstMinutes(unittest.TestCase):
@@ -22,12 +21,25 @@ class FirstMinutes(unittest.TestCase):
         return code, out.getvalue()
     def commit(self):
         for words in (("add", "-A"), ("commit", "-qm", "x")): subprocess.run(["git", "-C", str(self.bare), "-c", "user.name=t", "-c", "user.email=t@example.com", *words], check=True, capture_output=True)
+    def model(self, runs, url):
+        with open(self.config / "host.toml", "a") as host: host.write(f'\n[engines.{runs}]\nkind = "model"\nruns = "{runs}"\nurl = "{url}"\nmodel = "m"\n')
     def test_a_folder_with_no_plug_in_is_told_the_way_on(self):
-        self.assertEqual(self.command("add", str(self.bare)), (1, f"  - there is no .nyx/app.toml on its main branch\nNOT USABLE; nothing was added\n{FIRST}\n{self.next}\n"))
-        self.assertEqual(self.command("check", str(self.bare)), (1, f"{self.bare.name}: NOT USABLE\n  - there is no .nyx/app.toml on its main branch\n{FIRST}\n{self.next}\n"))
-        self.assertEqual(self.command("survey", str(self.bare)), (3, "skipped: no model engine is set up: nyx connect lists the engines to connect\n"))
-        with open(self.config / "host.toml", "a") as host: host.write('\n[engines.plain]\nkind = "model"\nruns = "local"\nurl = "http://127.0.0.1:1"\nmodel = "m"\n')
-        said = self.command("add", str(self.bare))[1]; self.assertIn(self.next, said); self.assertNotIn("First:", said)
+        why = "there is no .nyx/app.toml on its main branch, as last fetched"
+        for words, before, after in (("add", "", "NOT USABLE; nothing was added\n"), ("check", f"{self.bare.name}: NOT USABLE\n", "")):
+            code, said = self.command(words, str(self.bare)); self.assertEqual(code, 1)
+            self.assertTrue(said.startswith(f"{before}  - {why}\n{after}Next: cp -r {ROOT}/examples/template/.nyx {self.bare}/"), said)
+        self.model("outside", "https://model.example/v1"); self.assertIn("Next: cp -r", self.command("add", str(self.bare))[1])   # one that may not survey it is no way on
+        code, said = self.command("survey", str(self.bare)); self.assertEqual(code, 3); self.assertIn("nothing says that the application's code may leave", said)
+        self.model("local", "http://127.0.0.1:1"); said = self.command("add", str(self.bare))[1]; self.assertTrue(said.endswith(f"{self.next}\n"), said); self.assertNotIn("cp -r", said)
+        subprocess.run(["git", "-C", str(self.bare), "branch", "nyx/draft-nyx"], check=True)
+        said = self.command("add", str(self.bare))[1]; self.assertIn("its draft is on the branch nyx/draft-nyx", said); self.assertNotIn("nyx survey", said)
+    def test_a_repository_with_no_plug_in_and_a_main_branch_that_cant_be_read_say_so(self):
+        import ops
+        with unittest.mock.patch.object(ops, "add_repository", lambda home, text: (None, nyx.problems(self.bare))):
+            code, said = self.command("add", "owner/name")
+        self.assertEqual(code, 1); self.assertIn("Next: git clone https://github.com/owner/name into a folder of your own, then nyx add", said)
+        empty = self.bare.parent / "empty"; subprocess.run(["git", "init", "-q", "-b", "trunk", str(empty)], check=True)
+        self.assertEqual(self.command("check", str(empty))[1], "empty: NOT USABLE\n  - there is no .nyx/app.toml in this folder, and its main branch can't be read\n")
     def test_one_that_is_there_and_wrong_is_told_what_is_wrong_and_not_to_draft(self):
         (self.bare / ".nyx").mkdir(); (self.bare / ".nyx/app.toml").write_text("name = \n"); self.commit()
         code, said = self.command("add", str(self.bare))
