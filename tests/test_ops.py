@@ -509,11 +509,9 @@ class Commands(Fixture):
             self.assertIn("undo undone", command("report")[1]); self.assertEqual(command("report", "0")[0], 2)
             self.assertEqual(command("key", "set", "example", "../x", typed="v\n")[0], 4); self.assertEqual(command("key", "set", "example", "social", typed="\n")[0], 4)
             class Over(Exception): pass
-            sleep, slept = time.sleep, []
-            def ends(seconds):   # the loop's own sleep, the first of this thread; the heartbeat beside it, and what waits for the program it started, sleep as ever
-                if threading.current_thread() is threading.main_thread():
-                    slept.append(seconds)
-                    if len(slept) == 1: raise Over
+            sleep = time.sleep
+            def ends(seconds):   # the loop's own minute; the heartbeat beside it, and what waits for a program to end, sleep as ever
+                if seconds == 60 and threading.current_thread() is threading.main_thread(): raise Over
                 sleep(seconds)
             time.sleep = ends
             try:
