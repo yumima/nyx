@@ -56,6 +56,10 @@ class Ended(NotReady):
     """A connector's program was started and ended without an answer. What it did before that can't be told: for an effect it is unknown, never "nothing was started"."""
 
 
+class NotLooked(NotReady):
+    """Whether an effect that was started happened could not be looked for now: it stays started, is looked for again, and is never sent again before that."""
+
+
 class NotSent(Exception):
     """A connector says an effect can't be sent as it is, and that nothing was sent."""
 
@@ -132,8 +136,8 @@ def last_words(said, secret="", words=False):
     return line[:200]
 
 
-def once(where, table, request):
-    """One request to a connector that is a program, sealed, and its answer as it came; `call` is what others use."""
+def once(where, table, request, key=None):
+    """One request to a connector that is a program, sealed, and its answer as it came; `call` is what others use. `key` is the value it is given, read here when none is named."""
     reason = "a person carries this out by hand: Nyx sends nothing there" if table["connector"] == nyx.BY_HAND else not_ready(where, table)
     if reason:
         raise NotReady(reason)
@@ -148,7 +152,7 @@ def once(where, table, request):
         if not own(table):
             (pathlib.Path(folder) / "common.py").write_bytes((NETWORK / "common.py").read_bytes())
         (pathlib.Path(folder) / "connector").chmod(0o755)
-        env = {"NYX_SECRET": keys.get(where.home, where.app, table["secret"])} if "secret" in table else {}
+        env = {"NYX_SECRET": key or keys.get(where.home, where.app, table["secret"])} if "secret" in table else {}
         command = ["python3", "connector"] if name.endswith(".py") else ["./connector"]
         try:
             said = seal.run(command, asked, folder, env=env, host=host, **({"further": (further, 443)} if further else {}))
@@ -177,10 +181,14 @@ def call(where, table, request):
             stack.enter_context(keys.turn(*held))
         except keys.Unavailable as error:
             raise early(f"{error}: it is tried again") from None
+        except OSError as error:
+            raise early(f"the folder of its key can't be opened: {type(error).__name__}") from None
         for renewals in range(2):
-            old = keys.get(*held)
+            old = keys.get(*held)   # read once: what is renewed is the very value the connector was given
+            if old is None:
+                raise early(not_ready(where, table) or "its key can't be read now")
             try:
-                answer = once(where, table, request)
+                answer = once(where, table, request, old)
             except Ended:
                 raise
             except NotReady as error:   # nothing was started
@@ -286,7 +294,7 @@ def act(where, output, id, content):
 def find(where, output, id, content=None, since=None):
     """After a crash: the earlier result, state.ABSENT when it certainly didn't happen, None when that can't be told.
     A connector is told the content and when the action was started: where a network keeps no id of ours, the effect
-    is known by its words, among what was sent since then."""
+    is known by its words, among what was sent since then. Raises NotLooked when the connector could not be asked at all."""
     try:
         if output["connector"] == "file":
             path = place(where.base, output)
@@ -296,6 +304,10 @@ def find(where, output, id, content=None, since=None):
         if answer.get("found") is True and isinstance(answer.get("ref"), str):
             return {"ref": answer["ref"], "undo": answer.get("undo")}
         return state.ABSENT if answer.get("found") is False else None
+    except Ended:
+        return None
+    except NotReady as error:
+        raise NotLooked(str(error)) from None
     except Exception:
         return None
 

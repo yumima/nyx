@@ -2,7 +2,7 @@
 """A connector of Nyx's own that is named in code may answer with a renewed key: it is kept first, by one program at a time, and told nowhere."""
 import json, pathlib, shutil, subprocess, sys, tempfile, types, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connectors, keys, nyx, seal, state
+import connectors, keys, nyx, run, seal, state
 import test_path
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})   # its set-up, without its tests
@@ -21,7 +21,7 @@ DONE, RENEWS = {"done": True, "ref": "r"}, {"key": NEW, "again": True}
 class Renewed(Fixture):
     def setUp(self):
         Fixture.setUp(self)
-        self.named, self.asked, self.store, self.unkept, self.meanwhile = connectors.RENEWS, self.root / "asked", {("example", "post_key"): OLD}, None, None
+        self.named, self.asked, self.store, self.unkept, self.meanwhile, self.unread = connectors.RENEWS, self.root / "asked", {("example", "post_key"): OLD}, None, None, False
         self.network = self.root / "network"; self.network.mkdir()
         shutil.copy(connectors.NETWORK / "common.py", self.network / "common.py")
         def unsealed(command, request, folder, env=None, host=None, timeout=120):   # in the seal's place, so that this runs where nothing can be sealed
@@ -31,8 +31,11 @@ class Renewed(Fixture):
         def write(home, app, name, value):   # in the key store's place
             if self.unkept: raise self.unkept
             self.store[app, name] = value
+        def fetch(home, app, name):
+            if self.unread: raise keys.Unavailable("busy")
+            return self.store.get((app, name))
         for module, name, stand_in in ((connectors, "NETWORK", self.network), (connectors, "RENEWS", ("renewing",)), (seal, "available", lambda: True), (seal, "run", unsealed),
-                                       (keys, "write", write), (keys, "get", lambda home, app, name: self.store.get((app, name)))):
+                                       (keys, "write", write), (keys, "fetch", fetch)):
             patch = unittest.mock.patch.object(module, name, stand_in); patch.start(); self.addCleanup(patch.stop)
     def program(self, answers): return f"ASKED, ANSWERS = {str(self.asked)!r}, {answers!r}\n{PROGRAM}"
     def answers(self, answers, name="renewing"): (self.network / f"{name}.py").write_text(self.program(answers))
@@ -95,6 +98,30 @@ class Renewed(Fixture):
         self.assertIn("nyx key set example post_key", str(raised.exception)); self.assertNotIn(NEW, str(raised.exception)); self.assertEqual(self.ran(), [["act", OLD]]); self.unlogged(NEW)
         with self.assertRaises(connectors.NotReady) as raised: self.call("read")
         self.assertIn("nyx key set example post_key", connectors.why({}, raised.exception))
+    def test_a_key_store_that_fails_for_a_moment_loses_no_renewed_key_in_silence(self):
+        def busy(): self.unread, self.meanwhile = True, None
+        self.meanwhile = busy; self.answers({OLD: RENEWS, NEW: DONE})
+        with self.assertRaises(connectors.NotNow) as raised: self.act()
+        self.assertIn("nyx key set example post_key", str(raised.exception)); self.assertEqual(self.ran(), [["act", OLD]])
+        with self.assertRaises(connectors.NotNow): self.act()   # and one that can't be read at first starts nothing
+        self.assertEqual(len(self.ran()), 1)
+    def test_without_its_folder_nothing_is_sent_and_the_yes_stands(self):
+        with unittest.mock.patch.object(keys, "turn", side_effect=PermissionError), self.assertRaises(connectors.NotNow): self.act()
+        self.assertEqual(self.ran(), [])
+    def test_an_effect_that_was_cut_short_is_looked_for_again_and_never_sent_before(self):
+        config = run.applications(self.home)["example"].config; config["outputs"]["outbox"] |= self.table("mastodon") | {"location": "https://social.example/@me"}; config["secrets"] = {"post_key": "a key"}   # a name the guard knows
+        patch = unittest.mock.patch.object(connectors, "RENEWS", ("mastodon",)); patch.start(); self.addCleanup(patch.stop); application = types.SimpleNamespace(config=config, where=lambda home: self.where(), path=self.app)
+        st, content = self.home.state(), {"text": "words"}
+        try:
+            st.add_item("e1", "example", "post", "outbox", content, ()); st.set_item("e1", "held", ""); st.approve("e1", content, "the-owner")
+            with self.assertRaises(KeyboardInterrupt): st.once("e1", "example", "post", "outbox", unittest.mock.Mock(side_effect=KeyboardInterrupt))
+            self.answers({"any": DONE}, "mastodon")
+            with unittest.mock.patch.object(keys, "turn", side_effect=keys.Unavailable("another Nyx program is using this key")):
+                status, reason = run.carry(self.home, st, application, st.item("e1"))
+            self.assertEqual(status, "held"); self.assertIn("may have been sent", reason); self.assertIsNotNone(st.started("e1")); self.assertEqual(self.ran(), [])
+            st.say("later/e1", "0"); self.answers({"any": {"found": True, "ref": "there"}}, "mastodon")
+            self.assertEqual(run.carry(self.home, st, application, st.item("e1"))[0], "done"); self.assertEqual([do for do, _ in self.ran()], ["find"])
+        finally: st.db.close()
     def test_one_that_only_renews_is_asked_twice_and_no_more(self):
         self.answers({"any": RENEWS})
         with self.assertRaises(connectors.NotNow): self.act()

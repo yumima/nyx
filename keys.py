@@ -132,9 +132,9 @@ def turn(home, app, name, wait=10):
 
 
 def replace(home, app, name, old, value):
-    """Keep a renewed value in the old one's place; False when the owner kept another or dropped it since, which then stands."""
+    """Keep a renewed value in the old one's place; False when the owner kept another or dropped it since, which then stands. Raises when that can't be told, or the value not kept."""
     with writing(home):
-        if get(home, app, name) != old:
+        if fetch(home, app, name) != old:
             return False
         write(home, app, name, value)
         return True
@@ -179,14 +179,19 @@ def write(home, app, name, value):
         os.replace(fresh, path)
 
 
+def fetch(home, app, name):
+    """The value, or None when this computer doesn't hold it. Raises when it is there and can't be read now."""
+    path = place(home, app, name)
+    if MAC:
+        accounts = kept(path, app, name)
+        return read(accounts) if accounts else None
+    return creds("decrypt", f"--name={app}.{name}", str(path), "-").decode("utf-8") if path.is_file() else None
+
+
 def get(home, app, name):
     """The value, or None when this computer doesn't hold it or can't read it."""
     try:
-        path = place(home, app, name)
-        if MAC:
-            accounts = kept(path, app, name)
-            return read(accounts) if accounts else None
-        return creds("decrypt", f"--name={app}.{name}", str(path), "-").decode("utf-8") if path.is_file() else None
+        return fetch(home, app, name)
     except (Unavailable, ValueError):
         return None
 
