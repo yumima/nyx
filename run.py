@@ -173,6 +173,8 @@ NIGHT = 2               # the hour nightly and weekly work starts
 
 
 AGAIN = 900             # how long a job that looks each time waits after a try that failed
+SETTLES = 60            # seconds between two askings what became of an effect its network took
+TAKEN = "the network took it, and has not said yet what became of it; it is asked again by itself, and never sent twice"
 BATCH = 10              # how many inputs an engine is handed at once
 MOST = 30000            # how many characters of one file's change a job that reads code is shown at most
 
@@ -260,6 +262,33 @@ def question(home, st, application, item):
     return action, now
 
 
+def looked(home, st, application, item, mark):
+    """Ask what became of an effect its network took under the name `mark`, when it is time to; nothing is ever sent
+    here. Returns the item's new state and the reason."""
+    app, job, kind, id = item["app"], item["job"], item["kind"], item["id"]
+    if stopped(home, app) is not None or time.time() < float(st.said_of(f"look/{id}") or 0):
+        return item["status"], item["reason"]
+    output, ref, wait = application.config["outputs"][kind], None, SETTLES
+    try:
+        ref = st.once(id, app, job, kind, None, lambda id: connectors.look(application.where(home), output, id, item["content"], mark))["ref"]
+        status, reason = DONE, "carried out"
+    except connectors.Taken:
+        status, reason = HELD, TAKEN
+    except connectors.NotLooked as error:
+        status, reason, wait = HELD, f"{TAKEN}; that can't be asked now: {error}", AGAIN
+    except connectors.NotSent as error:   # certain: it was not carried out, and as it is it can't be
+        st.not_started(id)
+        status, reason = REFUSED, f"the network took it, and then did not carry it out: {error}"
+    except Exception:
+        status, reason = UNKNOWN, "the network took it, and it can't be told what became of it"
+    if status == HELD:
+        st.say(f"look/{id}", str(time.time() + wait))   # never later/: `earned` reads that as not taken by the network
+    if st.news(f"act/{id}", reason):   # said once, and again when it changes
+        record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, ref=ref or "", **({} if ref else {"reason": reason}))
+    st.set_item(id, status, reason, ref)
+    return status, reason
+
+
 def carry(home, st, application, item):
     """Ask the guard about one item and do what it allows. Returns the item's new state and the reason."""
     config, where = application.config, application.where(home)
@@ -275,6 +304,8 @@ def carry(home, st, application, item):
             st.set_item(id, status, reason, there["ref"])
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result="opened", ref=there["ref"], reason="found at the code host")
             return status, reason
+    if item["status"] == HELD and kind in config.get("outputs", {}) and (mark := st.taken_as(id)) is not None:   # before the guard: a look is no effect, and the day's limit, which this effect itself may have used up, would hold it back until tomorrow
+        return looked(home, st, application, item, mark)
     if kind == "pull-request":
         branch = item["content"].get("branch")
         if merged(application, item["content"].get("commit")):   # someone with the right to merged it: read from git, and the proposal is over
@@ -366,6 +397,11 @@ def carry(home, st, application, item):
         try:
             ref = st.once(id, app, job, kind, lambda: connectors.act(where, output, id, content), lambda id: connectors.find(where, output, id, content, st.started(id)))["ref"]
             reason = "carried out alone, with no yes asked: the owner can take it back" if decision.reason.startswith("alone: ") else "carried out"
+        except connectors.Taken as error:   # its name is kept first: from then on it is only asked after, see `looked`
+            st.taken(id, error.mark)
+            st.say(f"look/{id}", str(time.time() + SETTLES))
+            status, reason = HELD, TAKEN
+            st.say(f"act/{id}", reason)
         except connectors.NotNow as error:   # certain: nothing was sent, and the effect is not at fault: the yes stands
             st.not_started(id)
             st.say(f"later/{id}", str(time.time() + AGAIN))

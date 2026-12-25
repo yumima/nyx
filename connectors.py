@@ -22,7 +22,8 @@ became of effects it carried out, in numbers, and `check`: which account its key
 An answer that holds a `key` is refused, whole. The key of one listed in `renewal.SERVICES` is
 renewed by Nyx itself, outside the seal, and the connector is given its access token alone. An answer to `read` may carry
 `more`: what was left unread, in a few words. Whatever a source returns counts as a stranger's text. `act` leaves the action's id where `find` can see it, so an action sent twice
-happens once. Any answer that doesn't fit counts as unknown.
+happens once. Where a network takes an effect and says only later whether it arrived, `act` may answer {"taken": "<name>"},
+the network's own name for it, and `find` is then given that name as `taken`. Any answer that doesn't fit counts as unknown.
 """
 import contextlib
 import dataclasses
@@ -69,6 +70,20 @@ class NotSent(Exception):
 
 class NotNow(NotSent):
     """The same, but what stood in the way may pass: the effect itself was not at fault."""
+
+
+class Taken(Exception):
+    """The network took an effect and has not said yet what became of it. `mark` is its own name for it."""
+    def __init__(self, mark):
+        super().__init__("the network took it, and has not said yet what became of it")
+        self.mark = mark
+
+
+def mark_in(answer):
+    """The name a network gave an effect it took and has not finished, from its connector's answer; None when the answer says anything else."""
+    mark = answer.get("taken")
+    fits = isinstance(mark, str) and re.fullmatch(r"[\w.~:-]{1,200}", mark) and "done" not in answer and "found" not in answer
+    return mark if fits else None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -281,6 +296,8 @@ def act(where, output, id, content):
         raise NotNow(str(error)) from None
     if answer.get("done") is False and isinstance(answer.get("why"), str):   # found unfit before anything was sent
         raise (NotNow if answer.get("later") is True else NotSent)(answer["why"][:300])
+    if mark_in(answer):
+        raise Taken(mark_in(answer))
     if answer.get("done") is not True or not isinstance(answer.get("ref"), str):
         raise ValueError("the connector didn't say it was done")
     return {"ref": answer["ref"], "undo": answer.get("undo")}
@@ -365,6 +382,23 @@ def tool(where, output):
     if answer.get("there") is not True:
         said = answer.get("why")
         raise NotReady(" ".join(said.split())[:200] if isinstance(said, str) and said.strip() else "it can't be told whether the server has the tool")
+
+
+def look(where, output, id, content, mark):
+    """What became of an effect its network took under the name `mark`: {"ref", "undo"} once it is there. Raises Taken
+    while the network has not said, NotLooked when it can't be asked now, NotSent when it is certain that it was not
+    carried out, and ValueError for any other answer, "not found" too: the network did take it."""
+    try:
+        answer = call(where, output, {"do": "find", "id": id, "content": content, "since": None, "taken": mark})
+    except Exception as error:
+        raise NotLooked(why(output, error)) from None
+    if answer.get("found") is True and isinstance(answer.get("ref"), str):
+        return {"ref": answer["ref"], "undo": answer.get("undo")}
+    if answer.get("done") is False and isinstance(answer.get("why"), str):
+        raise (NotLooked if answer.get("later") is True else NotSent)(answer["why"][:300])
+    if mark_in(answer) == mark:
+        raise Taken(mark)
+    raise ValueError("the connector didn't say what became of it")
 
 
 def undo(where, output, how):

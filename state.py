@@ -385,6 +385,15 @@ class State:
         row = self.db.execute("select at from actions where id = ? and status = 'intended'", (id,)).fetchone()
         return row[0] if row else None
 
+    def taken(self, id, mark):
+        """Keep the name a network gave an action it took and has not finished. When it was started stays as it is: the daily limit counts by it."""
+        self.db.execute("update actions set result = ? where id = ? and status = 'intended'", (json.dumps({"taken": mark}), id))
+
+    def taken_as(self, id):
+        """The name its network gave an action that is not finished; None when none is kept."""
+        row = self.db.execute("select result from actions where id = ? and status = 'intended'", (id,)).fetchone()
+        return json.loads(row[0])["taken"] if row and row[0] else None
+
     def not_started(self, id):
         """Take back the note that an action was started, when it is certain that nothing happened."""
         self.db.execute("delete from actions where id = ? and status = 'intended'", (id,))

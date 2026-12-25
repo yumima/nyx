@@ -807,6 +807,12 @@ def needed(home, st, item, apps, known):
         return wants(False, "Its change is in the main branch. Nyx closes this by itself at its next look.")
     if item["status"] == run.WAITING:
         return effect_waits(home, st, item, apps, output, no, known) if output else proposal_waits(home, st, item, application, no, known)
+    if output and st.taken_as(id) is not None:   # its network has it: nothing is sent any more, only asked after
+        taker, over = host_of(output["location"]), (REJECT, "Nyx no longer asks what became of it; it may be there already")
+        why = told_once(known, (app, kind), lambda: connectors.not_ready(application.where(home), output))
+        if why:
+            return wants(True, f"{taker} took this, and what became of it can't be asked: {why}.", [over])
+        return wants(False, f"Nothing to do. {taker} took this, and Nyx asks by itself what became of it" + (", once you let it run again." if stop is not None else "."), [over])
     place = linked(item["ref"])
     if st.said_of(f"no/{id}") is not None:
         return wants(True, "You said no to this, and the code host did not hear it yet.", [(REJECT, "Nyx tries again to close it and to remove its branch")], place)
@@ -1183,6 +1189,12 @@ def approve(home, id, fingerprint, who, later=None):
             st.db.close()
 
 
+def left_open(st, id):
+    """How an effect that was started and never finished stands when a person's no ends it, in a few words."""
+    return ("its network had taken it, and Nyx no longer asks what became of it" if st.taken_as(id) is not None
+            else "an earlier start was cut short, and it can't be told whether it was sent")
+
+
 @recorded
 def reject(home, id, who, letting=False):
     """A person's no to one item. What an application no longer listed left behind is let go instead: by the owner of this
@@ -1201,7 +1213,7 @@ def reject(home, id, who, letting=False):
                 if not who or who != owner(home):
                     return answer(run.REFUSED, f"{who!r} is not the owner of this computer, who alone may let go of what {found['app']} left behind")
                 if found["kind"] not in nyx.PROPOSALS and st.started(found["id"]):   # as for any other no: what may be there is not said to be over
-                    why = "an earlier start was cut short, and it can't be told whether it was sent; Nyx never sends it again"
+                    why = f"{left_open(st, found['id'])}; Nyx never sends it again"
                     st.set_item(found["id"], run.UNKNOWN, f"let go by {who}: {why}")
                     run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.UNKNOWN)
                     return answer(run.UNKNOWN, why)
@@ -1226,7 +1238,7 @@ def reject(home, id, who, letting=False):
                     return answer(run.HELD, left)
                 run.drop_branch(apps[found["app"]], found["content"].get("branch"))
             if found["kind"] not in nyx.PROPOSALS and st.started(found["id"]):   # it was cut short: a no can't take back what may be there, and what is noted of the start stays
-                why = f"{who} said no, so it is never sent again; an earlier start was cut short, and it can't be told whether it was sent: look at {config['outputs'].get(found['kind'], {}).get('location', 'its place')}"
+                why = f"{who} said no, so it is never sent again; {left_open(st, found['id'])}: look at {config['outputs'].get(found['kind'], {}).get('location', 'its place')}"
                 st.set_item(found["id"], run.UNKNOWN, why, found["ref"])
                 run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.UNKNOWN)
                 return answer(run.UNKNOWN, why)
