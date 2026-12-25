@@ -13,11 +13,12 @@ class CutShort(Fixture):
     def test_an_effect_that_was_cut_short_is_looked_for_again_and_never_sent_before(self):
         config, asked = run.applications(self.home)["example"].config, []
         config["outputs"]["outbox"] |= {"connector": "mastodon", "location": PLACE, "secret": "post_key"}; config["secrets"] = {"post_key": "a key"}
-        application = types.SimpleNamespace(config=config, where=lambda home: None, path=self.app)
+        application = types.SimpleNamespace(config=config, where=lambda home: types.SimpleNamespace(home=self.home, app="example"), path=self.app)
         def answers(do):
             def call(where, table, request): asked.append(request["do"]); return do()
             return unittest.mock.patch.object(connectors, "call", call)
         def not_now(): raise connectors.NotReady("its key can't be read now")
+        patch = unittest.mock.patch.object(connectors, "not_ready", lambda where, table: ""); patch.start(); self.addCleanup(patch.stop)
         st, content = self.home.state(), {"text": "words"}
         try:
             st.add_item("e1", "example", "post", "outbox", content, ()); st.set_item("e1", "held", ""); st.approve("e1", run.agreed(config, st.item("e1")), "the-owner")
