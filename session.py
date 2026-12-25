@@ -22,7 +22,7 @@ COMMANDS = (
     ("Agents", "run", (), "<app> <job>", "Run one job now"),
     ("Agents", "engines", ("model", "models"), "", "The engines this computer names, and which is strong"),
     ("Agents", "lessons", ("memory",), "", "What each agent was told, and what waits for your word"),
-    ("Decide", "inbox", ("home",), "", "What waits for you"),
+    ("Decide", "inbox", ("home",), "", "What needs you, and what goes on by itself"),
     ("Decide", "show", (), "<number>", "One waiting item in full"),
     ("Decide", "approve", ("a",), "<number> [<date> <hour>]", "Say yes to one item's exact content, at once or for a time"),
     ("Decide", "reject", ("r",), "<number>", "Say no; nothing happens"),
@@ -84,14 +84,21 @@ def card(home, item, say):
 
 
 def overview(home, say, app=None):
-    now, waiting = service.status(home, app), service.inbox(home, app)
+    now, waiting = service.status(home, app), service.needs(home, app)   # what is the owner's first, so the numbers begin with it
+    yours = sum(item["need"]["yours"] for item in waiting)
+    count = f"{yours} waiting for you" + (f"  ·  {service.on_their_own(len(waiting) - yours)}" if len(waiting) > yours else "")
     broken = f"  ·  LEDGER BROKEN: {now['ledger'][0]}" if now["ledger"] else ""
-    say(f"Nyx{'  ·  ' + app if app else ''}  ·  {'STOPPED: ' + now['stop'] if now['stop'] else 'halted alone: ' + ', '.join(now['alone']) if now['alone'] else 'running'}  ·  {len(waiting)} waiting{broken}")
+    say(f"Nyx{'  ·  ' + app if app else ''}  ·  {'STOPPED: ' + now['stop'] if now['stop'] else 'halted alone: ' + ', '.join(now['alone']) if now['alone'] else 'running'}  ·  {count}{broken}")
+    if not yours:
+        say("  Nothing waits for you.")
     for number, item in enumerate(waiting, 1):
+        if number == yours + 1:
+            say("  Goes on by itself; nothing to answer:")
         text = service.title(item)
         say(f"  {number}  {item['status']:<8} {item['app']} · {item['job']} · {item['kind']:<10} {text[:60]}")
-    if not waiting:
-        say("  Nothing waits for you.")
+        say(f"       {item['need']['ask']}")
+        for line in service.answer_lines(item["need"]):
+            say(f"         {line}")
     return waiting
 
 

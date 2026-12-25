@@ -29,6 +29,7 @@ import coder
 import connectors
 import engines
 import guard
+import keys
 import ledger
 import nyx
 import run
@@ -162,31 +163,36 @@ STATES = ("needs you", "working", "halted", "not usable", "idle")   # how an app
 
 def projects(home):
     """Every listed application, and every one no longer listed that something still waits for, one entry each:
-    {"name", "usable", "on", "problem", "state", "waiting", "doing", "ran", "stop"}. `on` counts its jobs that are
-    switched on, None where that is not known. `waiting` is None, not known, for one whose
+    {"name", "usable", "on", "problem", "state", "waiting", "queued", "doing", "ran", "stop"}. `on` counts its jobs that are
+    switched on, None where that is not known. `waiting` and `queued` are None, not known, for one whose
     settings can't be read and for whose folder's name nothing waits: its items carry the name its settings gave it.
-    State is exactly one of STATES, the first that holds: needs you (something waits in its inbox), working (a job of it
-    runs now), halted (stopped alone, or everything is), not usable (its settings), idle. `waiting` counts what waits,
+    State is exactly one of STATES, the first that holds: needs you (something in its inbox is yours to answer), working (a job of it
+    runs now), halted (stopped alone, or everything is), not usable (its settings), idle. `waiting` counts what is yours, as
+    `need` says it, and `queued` the rest of its inbox, which goes on by itself;
     `doing` is {"job", "since"} or None, `ran` is when a job of it last ran or None, `stop` is why it is halted or "".
     Those that need the owner come first, then in the order of STATES; within one state, those with an address that is
     down first, then as listed."""
     apps = run.applications(home)
     everything, alone, now, found = guard.stop_reason(None, home.stop_file), stopped_alone(home, apps), doing(home), []
+    open_items = needs(home, apps=apps)
+    def counted(name):
+        yours = [one["need"]["yours"] for one in open_items if one["app"] == name]
+        return sum(yours), len(yours) - sum(yours)
     st = home.state()
     try:
         for name, one in apps.items():
-            waiting = len(st.items(*OPEN, app=name)) or (0 if one.config else None)
+            waiting, queued = counted(name) if one.config or any(item["app"] == name for item in open_items) else (None, None)
             at_it = next(({"job": each["job"], "since": each["since"]} for each in now if each["app"] == name), None)
             stop = everything or alone.get(name) or ""
             state = "needs you" if waiting else "working" if at_it else "halted" if stop else "not usable" if one.config is None else "idle"
             ran = max((st.last_ran(name, job)[0] or 0 for job in (one.config["jobs"] if one.config else {})), default=0) or None
             found.append({"name": name, "usable": one.config is not None, "on": sum(job["enabled"] for job in one.config["jobs"].values()) if one.config else None, "problem": "" if one.config else (one.problems or ["its settings are not usable"])[0],
-                          "state": state, "waiting": waiting, "doing": at_it, "ran": ran, "stop": stop})
+                          "state": state, "waiting": waiting, "queued": queued, "doing": at_it, "ran": ran, "stop": stop})
         names = {(one.config or {}).get("name", key) for key, one in apps.items()} | set(apps)
-        gone = [item["app"] for item in st.items(*OPEN) if item["app"] not in names]
-        for name in dict.fromkeys(gone):   # what waits is not lost from sight with its application
-            found.append({"name": name, "usable": False, "on": None, "problem": "no application is listed by this name now; what it made still waits", "state": "needs you",
-                          "waiting": gone.count(name), "doing": None, "ran": None, "stop": everything or alone.get(name) or ""})
+        for name in dict.fromkeys(item["app"] for item in open_items if item["app"] not in names):   # what waits is not lost from sight with its application
+            (waiting, queued), stop = counted(name), everything or alone.get(name) or ""
+            found.append({"name": name, "usable": False, "on": None, "problem": "no application is listed by this name now; what it made still waits", "state": "needs you" if waiting else "halted" if stop else "not usable",
+                          "waiting": waiting, "queued": queued, "doing": None, "ran": None, "stop": stop})
         fallen = down(st)
     finally:
         st.db.close()
@@ -618,14 +624,251 @@ def asks(home, most=30, app=None):
     return found
 
 
-def inbox(home, app=None):
-    """Everything that waits, the most important first and the oldest first within one rank. With `app`, what waits for that application alone."""
-    apps = run.applications(home)
+def inbox(home, app=None, apps=None):
+    """Everything that waits, the most important first and the oldest first within one rank. With `app`, what waits for that application alone. `apps` are the applications when the caller has just read them."""
+    apps = run.applications(home) if apps is None else apps
     chosen(home, app, apps)
     st = home.state()
     items = [shown(item) | {"rank": rank(item, settings(apps, item["app"])), "listed": item["app"] in apps} for item in st.items(*OPEN, app=app)]
     st.db.close()
     return sorted(items, key=lambda item: (item["rank"], item["made"]))
+
+
+# What can be answered to an open item. An interface knows each answer by these words, and gives it its own form.
+APPROVE, NOW, LATER, REWORD, REJECT, THERE = "Approve", "Approve now", "Approve for a time", "Change the words", "Reject", "Open it there"
+COMMAND, SETTING = "In a terminal", "In host.toml"   # what the owner types or writes themselves: what it `does` is that line
+ENDS = {   # how each limit that holds a proposal back comes to an end
+    "open_pull_requests": "Nothing to do. It opens by itself when one of the open ones is merged or closed.",
+    "coding_tasks_a_day": "Nothing to do. It opens by itself tomorrow: today's coding tasks are used up.",
+    "issues_a_day": "Nothing to do. It opens by itself tomorrow: today's issues are all opened.",
+}
+
+
+def need(home, item, apps):
+    """What one open item needs of the owner: {"yours", "ask", "options", "place", "there"}. `yours` is whether it waits
+    for them, `ask` one plain sentence, `options` what can be answered, each {"label", "does"}, the main one first,
+    `place` the address where it is answered or "", and `there` the addresses of what it waits for. It is told from the
+    item's state, kind and reference, the settings and Nyx's own record, never from the words of its reason. What fits
+    nothing known is the owner's, with its reason as it stands: that nothing is needed is never guessed."""
+    st = home.state()
+    try:
+        found = needed(home, st, item, apps)
+    finally:
+        st.db.close()
+    return found | {"ask": plain_line(found["ask"])}
+
+
+def needs(home, app=None, apps=None):
+    """The inbox with what `need` says of each item under "need": what is the owner's first, each part in the inbox's own order. With `app`, of that application alone."""
+    apps = run.applications(home) if apps is None else apps
+    return sorted((item | {"need": need(home, item, apps)} for item in inbox(home, app, apps)), key=lambda item: not item["need"]["yours"])
+
+
+def plain_line(text): return "".join(letter for letter in " ".join(str(text).split()) if letter.isprintable())   # one line, and nothing a terminal would act on
+
+
+def on_their_own(count): return f"{count} goes on by itself" if count == 1 else f"{count} go on by themselves"
+
+
+def asked_of(item):
+    """An open item in one line of a terminal: what is asked, and of which one."""
+    words = plain_line(title(item))[:60]
+    return item["need"]["ask"] + (f" “{words}”" if words else "")
+
+
+def answer_lines(need):
+    """What each answer to it does, one line each, and the addresses it names, for a terminal."""
+    return ([f"{option['label']}: {plain_line(option['does'])}" for option in need["options"]] if need["yours"] else []) + [plain_line(address) for address in (need["place"], *need["there"]) if address]
+
+
+def wants(yours, ask, options=(), place="", there=()):
+    return {"yours": yours, "ask": ask, "options": [{"label": label, "does": does} for label, does in options], "place": place, "there": list(there)}
+
+
+def linked(ref): return ref if isinstance(ref, str) and ref.startswith("https://") else ""
+
+
+def host_of(address):
+    """The host an address names, and nothing else of it: it can carry a name and a password. What is no address is returned as it is."""
+    try:
+        return urllib.parse.urlsplit(address).hostname or address
+    except ValueError:
+        return "no address that can be read"
+
+
+def at_host(home, config):
+    """The code host an application names, as a person knows it."""
+    return host_of(codehost.table_of(home, config).get("web", codehost.WEB)) if config["code_host"]["connector"] == "github" else "the checkout's remote"
+
+
+def answered_name(st, item, output, reply_to):
+    """Who wrote the post a reply answers, from the line Nyx's own connector put above it; else the post's own name."""
+    kept = st.made_from(item["id"]) if output["connector"] in ("mastodon", "bluesky") else None
+    names = (re.match(rf"(?:status|post) {re.escape(reply_to)} by ([^\s,]+)", text) for text in (kept[0] if kept else ()))
+    return next((found.group(1) for found in names if found), reply_to)[:80]
+
+
+def merging(application, branch):
+    """The command that merges one of Nyx's branches in the application's checkout, for a person to type."""
+    if not isinstance(branch, str) or not guard.BRANCH.fullmatch(branch):
+        return "git merge <its branch>"
+    there, main, far = f"git -C {shlex.quote(str(application.path))}", shlex.quote(codehost.main_branch(application)), application.ref.startswith("origin/")
+    return " && ".join([f"{there} checkout {main}", *([f"{there} pull --ff-only origin {main}"] if far else []), f"{there} merge --no-edit {branch}", *([f"{there} push origin {main}"] if far else [])])
+
+
+def needed(home, st, item, apps):
+    """What `need` says, with the record open."""
+    app, kind, id, content, application = item["app"], item["kind"], item["id"], item["content"], apps.get(item["app"])
+    if item["job"] == nyx.MONITOR:
+        what = content.get("what")
+        return wants(False, f"{content.get('address')} does not answer. This closes by itself when the address answers again." if what == "down"
+                     else f"The certificate of {content.get('address')} ends on {content.get('ends')}. This closes by itself when it is replaced." if what == "certificate"
+                     else f"The source {content.get('source')} can't be read. This closes by itself when it is read again; {content.get('command')} tries it now." if what == "source"
+                     else "This closes by itself when what was found is over.")
+    if application is None:
+        return wants(True, f"{app} is no longer listed on this computer, and what it made is answered only once it is again.", [(COMMAND, "nyx add <its folder>")])
+    config = application.config
+    if config is None:
+        return wants(True, f"The settings of {app} can't be used now, and what it made is answered only once they can: {(application.problems or ['no reason is known'])[0]}", [(COMMAND, f"nyx check {shlex.quote(str(application.path))}")])
+    output, stop = config.get("outputs", {}).get(kind), run.stopped(home, app)
+    day = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
+    no = (REJECT, "nothing is sent" if output else {"pull-request": "Nyx closes it and removes its branch", "item": "it is not built, and neither is what comes after it"}.get(kind, "nothing is opened" if kind == "issue" else "nothing happens with it"))
+    if output:
+        done, most = st.started_since(kind, day, app), min(output["max_a_day"], nyx.EFFECTS_A_DAY)
+    if item["status"] == run.WAITING:
+        return effect_waits(home, st, item, apps, output, stop, done >= most, no) if output else proposal_waits(home, item, application, no)
+    place = linked(item["ref"])
+    if st.said_of(f"no/{id}") is not None:
+        return wants(True, "You said no to this, and the code host did not hear it yet.", [(REJECT, "Nyx tries again to close it and to remove its branch")], place)
+    if kind == "pull-request" and item["ref"]:
+        goes_on = "once merged, Nyx sees it by itself and goes on with what waited for it"
+        return (wants(True, f"Review this change and merge it at {host_of(place)}.", [(THERE, goes_on), no], place) if place
+                else wants(True, "Review this change and merge it: its branch is at the checkout's remote.", [(COMMAND, merging(application, content.get("branch"))), no]))
+    if stop is not None:
+        return wants(False, "It goes on by itself once you let Nyx run again: nyx resume" + ("" if run.stopped(home) else f" {shlex.quote(app)}"), [no])
+    if output:
+        later = st.not_before(id, content)
+        if later > time.time():
+            return wants(False, f"It is sent by itself at {datetime.datetime.fromtimestamp(later):%Y-%m-%d %H:%M}.", [no])
+        if done >= most:
+            return wants(False, f"It is sent by itself tomorrow: {done} of {most} were sent today.", [no])
+        why = connectors.not_ready(application.where(home), output)
+        if why and "secret" in output and output["secret"] not in keys.held(home, app):
+            return wants(True, f"The key {output['secret']} is missing, so this can't be sent.", [(COMMAND, f"nyx key set {app} {output['secret']}"), no])
+        if why:
+            return wants(True, f"This can't be sent yet: {why}.", [no])
+        if st.said_of(f"later/{id}") is None:   # it has its yes, nothing is in its way now, and the network never turned it down
+            return wants(False, "Nothing to do. It is sent by itself at Nyx's next look.", [no])
+    counts = {"pull-request": lambda: {"open_pull_requests": len(run.ahead(st, item)), "coding_tasks_a_day": max(st.starts_since(app, "coding", day) - 1, 0)},
+              "issue": lambda: {"issues_a_day": st.started_since("issue", day, app)}}.get(kind, dict)()
+    reached = next((limit for limit, count in counts.items() if guard.over(limit, config, guard.Situation.read({limit: count}))), None)
+    if reached and config.get("limits", {}).get(reached) != 0:   # a limit of 0 never ends by itself
+        return wants(False, ENDS[reached], [no], there=[linked(one["ref"]) for one in run.ahead(st, item) if linked(one["ref"])] if reached == "open_pull_requests" else ())
+    if counts and not reached:
+        missing, _ = codehost.lacking(home, application, home.host())
+        if missing == "code_host" and kind == "pull-request":
+            return wants(True, "Review this change and merge it yourself: it is a branch of the checkout, and no code host is named for it. Once it is merged, Nyx sees it by itself.", [(COMMAND, merging(application, content.get("branch"))), no])
+        if missing == "proposals":
+            return wants(True, "This can't be opened at the code host until you let Nyx open things there.", [(SETTING, f'proposals = "open" under [applications.{app}]'), no])
+        if missing == "key":
+            table = config["code_host"]
+            return wants(True, f"The key {table['secret']} is missing, so this can't be opened at the code host.", [(COMMAND, f"nyx key set {app} {table['secret']}" + (" < <the key's file>" if "app" in table else "")), no])
+        if missing == "remote":
+            return wants(True, "The checkout has no remote, so this can't be opened there.", [(COMMAND, f"git -C {shlex.quote(str(application.path))} remote add origin <address>"), no])
+        if missing == "program":
+            return wants(True, "This can't be opened at the code host: its own program, gh, is not installed. Install it, then sign in.", [(COMMAND, "gh auth login"), no])
+    if not reached and (st.said_of(f"guard/{id}") or "").startswith("False/"):   # what it was last kept back by is over: a limit or a stop, and nothing was tried since
+        return wants(False, "Nothing to do. It goes on by itself at Nyx's next look.", [no])
+    return wants(True, item["reason"] or "This waits for you, and no reason is known.", [no], place)
+
+
+def effect_waits(home, st, item, apps, output, stop, full, no):
+    """The question of an effect that waits for a yes, with what each answer does as things stand now."""
+    sent, config = sending(home, item, apps), apps[item["app"]].config
+    said = set(st.approved_by(item["id"], item["content"])) & set(config["authority"]["people"])
+    if output.get("approvals", 1) == 2 and owner(home) in said:
+        return wants(False, "Your yes is kept. It is sent by itself once a second person says yes too.", [no])
+    reword = [(REWORD, "it waits again with the new words")] if sent else []
+    if sent and sent["problem"]:
+        return wants(True, f"This can't be sent as it is: {sent['problem']}.", [*reword, no])
+    ask = (f"Carry this out through {item['kind']}?" if sent is None else f"Send this letter to {sent['to']}?" if output["connector"] == "mail"
+           else f"Send this reply to {answered_name(st, item, output, sent['reply_to'])}?" if sent["reply_to"] else f"Send this post to {host_of(sent['to'])}?")
+    goes = ("it is sent once a second person says yes too" if output.get("approvals", 1) - len(said) > 1 else "it is sent once you let Nyx run again" if stop is not None
+            else "it is sent tomorrow: today's limit is reached" if full else "it is sent at once, exactly as shown")
+    return wants(True, ask, [(NOW, goes), (LATER, "it is sent by the first cycle after it"), *reword, no])
+
+
+def proposal_waits(home, item, application, no):
+    """The question of a proposal or a plan that waits for a yes: what a yes makes happen for its kind."""
+    config, kind = application.config, item["kind"]
+    if kind == "item":
+        takers = [job for job, values in config["jobs"].items() if values["enabled"] and item["job"] in values["reads"]]
+        goes = (f"{', '.join(takers)} takes it up by itself" if takers else "it is kept, and no job takes it up") + (", once what it comes after is merged" if takers and "after" in item["content"] else "")
+        return wants(True, "Build this task?", [(APPROVE, goes), no])
+    if kind in nyx.PROPOSALS:
+        thing = "change" if kind == "pull-request" else "issue"
+        if "code_host" not in config:
+            return wants(True, f"Go on with this {thing}? No code host is named for it.", [(APPROVE, "it stays a branch of the checkout, and you are shown the command that merges it" if thing == "change" else "it can be opened once a code host is named"), no])
+        where = at_host(home, config)
+        return wants(True, f"Open this {thing} at {where}?", [(APPROVE, f"Nyx opens it at {where}" + (", and you review and merge it there" if thing == "change" else "")), no])
+    return wants(True, item["reason"] or "Go on with this?", [(APPROVE, "Nyx goes on with it"), no])
+
+
+def undoable(home, item, apps=None):
+    """Can this be taken back with `undo`: was it carried out through an output, and is it known how?"""
+    if item["status"] != run.DONE or item["kind"] not in (settings(run.applications(home) if apps is None else apps, item["app"]) or {}).get("outputs", {}):
+        return False
+    st = home.state()
+    try:
+        result = st.result(item["id"])
+    finally:
+        st.db.close()
+    return isinstance(result, dict) and result.get("undo") is not None
+
+
+def came(home, did, id, said):
+    """What came of an answer to one item, for the person who gave it: {"tone", "done", "title", "next", "place", "undo",
+    "item"}. `did` is approve, reject, edit, undo or judge, or busy when the record was in use; `said` is what the
+    command answered, "<result>: <reason>". What was done is told from the record as it is now; `said` gives only the
+    words of a refusal. Tone is good, soon (kept, and not over) or bad (refused, failed or not known)."""
+    result, _, reason = said.partition(": ")
+    reason, found, apps = plain_line(reason), item(home, id) if id else None, run.applications(home)
+    stops = reason + ("" if reason.endswith((".", "?", "!")) or not reason else ".")
+    def told(tone, done, then, place="", undo=False):
+        return {"tone": tone, "done": done, "next": then, "title": title(found)[:80] if found else "", "place": place, "undo": undo, "item": found}
+    if found is None:
+        return told("bad", "Nothing was changed.", stops)
+    status, config = found["status"], settings(apps, found["app"])
+    output, about = (config or {}).get("outputs", {}).get(found["kind"]), need(home, found, apps) if found["status"] in OPEN else None
+    place = linked(found["ref"])
+    where = host_of(place) if place else host_of(output["location"]) if output else "the code host"
+    if did == "busy" or result == run.REFUSED and not (did == "approve" and status == run.REFUSED):
+        return told("bad", "Nothing was changed.", f"{stops} " + ("It still waits for you: look at it, then answer again." if about and about["yours"] else "There is nothing to answer here now."), place)
+    if did == "judge" and "verdict" in found:
+        return told("good", f"Kept: you called this {found['verdict']['verdict']}.", stops, place)
+    if did == "undo" and status == run.DONE:
+        return told("bad", "It was not taken back.", f"{stops} It is still at {where}: try again later.", place, undoable(home, found, apps))
+    if did == "edit" and status == run.WAITING:
+        return told("good", "The new words are kept.", "They wait for your yes: the card is below.")
+    if status == run.DONE:
+        if output:
+            return told("good", f"Sent to {where}.", "Nothing more is to be done.", place, undoable(home, found, apps))
+        if found["kind"] == "item":
+            return told("good", "Approved.", f"What happens next: {proposal_waits(home, found, apps[found['app']], (REJECT, ''))['options'][0]['does']}." if config else "It is kept.")
+        return told("good", f"Opened at {where}." if found["kind"] == "issue" else "Its change is in the main branch.", "It is followed there from now on." if found["kind"] == "issue" else "Nothing more is to be done.", place)
+    if about:
+        if status == run.WAITING and about["yours"]:   # whatever was answered, it still asks the same
+            return told("bad", "Nothing was changed.", "It still waits for you: look at it, then answer again.", place)
+        if did == "reject":
+            return told("bad", "Your no is kept, and it is not over yet.", f"{about['ask']} Say no again in a moment.", place)
+        return told("good" if about["place"] else "bad" if about["yours"] else "soon", f"Approved, and opened at {where}." if about["place"] else "Your yes is kept." if did == "approve" else "It waits.", about["ask"], place)
+    if status == run.REJECTED:
+        return told("good", "Rejected.", "Nothing is sent." if output else "Its branch is removed, and nothing more happens with it." if found["kind"] == "pull-request" else "Nothing more happens with it.")
+    if status == run.UNDONE:
+        return told("good", "Taken back.", f"It is gone from {where}.")
+    if status == run.UNKNOWN:
+        return told("bad", "It can't be told whether it was taken back." if did == "undo" else "It can't be told whether it went through.", f"Look at {where} yourself: Nyx does not try it again by itself.", place)
+    return told("bad", "It was not sent." if output else "It did not go through.", f"{plain_line(found['reason'])}. Nothing more happens with it.")
 
 
 def waits(home, app=None):
@@ -741,12 +984,12 @@ def one_address(to):
     return isinstance(to, str) and ONE.fullmatch(to) is not None
 
 
-def sending(home, item):
+def sending(home, item, apps=None):
     """An effect as its output sends it: {"to", "reply_to", "subject", "words", "length", "most", "problem", "rest", "whole", "more"}.
     `words` is its text with the output's disclosure line after it, as network/common.py puts them together, and `length`
     counts both. `most` is None where no number is known; `problem` says why it can't be sent as it is, or "". `rest` is
     the other fields, `whole` whether the connector is given those too, and `more` what the connector does beyond the words, or "". None for an item that is no effect or has no text."""
-    config = settings(run.applications(home), item["app"])
+    config = settings(run.applications(home) if apps is None else apps, item["app"])
     output, text = (config or {}).get("outputs", {}).get(item["kind"]), item["content"].get("text")
     if output is None or not isinstance(text, str) or not text.strip():
         return None
@@ -827,6 +1070,7 @@ def reject(home, id, who):
             if found["kind"] == "pull-request":   # what Nyx opened and the branch it made go with it
                 left = codehost.withdraw(home, apps[found["app"]], found) if found["ref"] or found["status"] == run.UNKNOWN else ""   # one that may be there is looked for by its branch
                 if left:   # still open there, so it is not over here: the no is given again when the code host answers
+                    st.say(f"no/{found['id']}", who)   # what it waits for now is that, and no longer a merge
                     st.set_item(found["id"], run.HELD, f"{who} said no, but {left}; say no again later", found["ref"])
                     return answer(run.HELD, left)
                 run.drop_branch(apps[found["app"]], found["content"].get("branch"))

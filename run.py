@@ -267,11 +267,8 @@ def carry(home, st, application, item):
                 return status, reason
             return item["status"], item["reason"]
         day = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
-        # Open means proposed before this one and not yet closed: what was rejected or refused is not open, and a later
-        # proposal never stands in the way of an earlier one.
-        waiting = [one for one in st.items(WAITING, HELD, UNKNOWN, app=app) if one["kind"] == "pull-request" and (one["made"], one["id"]) < (item["made"], id)]   # one that may be open counts
         action |= {"branch": branch, "paths": paths}
-        now |= {"open_pull_requests": len(waiting), "coding_tasks_a_day": max(st.starts_since(app, "coding", day) - 1, 0)}
+        now |= {"open_pull_requests": len(ahead(st, item)), "coding_tasks_a_day": max(st.starts_since(app, "coding", day) - 1, 0)}
     decision = guard.decide(action, config, now)
     status = DONE if decision.allowed else {"yes": WAITING, "later": HELD, "draft": DRAFT}.get(decision.waits, REFUSED)
     reason, ref = decision.reason, None
@@ -335,6 +332,12 @@ def carry(home, st, application, item):
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, ref=ref or "", **({} if ref else {"reason": reason}), **({"by": "nyx, alone"} if decision.reason.startswith("alone: ") else {}))
     st.set_item(id, status, reason, ref)
     return status, reason
+
+
+def ahead(st, item):
+    """The proposed pull requests that take a place before this one: made before it and not yet closed. What was rejected
+    or refused is not open, one that may be open counts, and a later proposal never stands in the way of an earlier one."""
+    return [one for one in st.items(WAITING, HELD, UNKNOWN, app=item["app"]) if one["kind"] == "pull-request" and (one["made"], one["id"]) < (item["made"], item["id"])]
 
 
 def again(st, app, item):

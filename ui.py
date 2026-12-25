@@ -2,10 +2,11 @@
 """The admin page: `nyx ui`. See docs/DESIGN.md, section 6.
 
 One page, served only to this computer, over the same service the commands use, opening on the list of every
-application, each with a page of its own, and five views: the workbench, the pipeline with what waits and one item
-in full, the system, the agents and the changes. It can approve, reject, judge, stop and demote, and change the
-words of an effect that waits, which then waits for a yes to the new ones. It can't resume or restore: those are
-the terminal's. No script runs in it, and everything a job or a stranger wrote is shown as text.
+application, each with a page of its own, and six views: what needs the owner, the workbench, the pipeline with what
+waits and one item in full, the system, the agents and the changes; an item has a page of its own, its question and
+its answers first. It can approve, reject, undo, judge, stop and demote, and change the words of an effect that waits,
+which then waits for a yes to the new ones. It can't resume or restore: those are the terminal's. No script runs in
+it, and everything a job or a stranger wrote is shown as text.
 
 On a computer with no application it shows three steps, one open at a time, each done by what is really there: the
 owner's name and an installed coding agent are set here, with buttons, and a project is added in a terminal. No key
@@ -105,6 +106,11 @@ pre.sent { font: inherit; padding: .9rem 1.1rem; border: 2px solid var(--tint); 
 .begin { padding: 1.25rem; border-bottom: 1px solid var(--line); } .begin > * { max-width: 46rem; } .begin li { margin: .4rem 0; } .begin li > form { margin: .6rem 0 1rem; } .begin .choices { display: flex; flex-wrap: wrap; gap: .5rem; } .begin li.later { display: list-item; color: var(--soft); } .begin .said { margin: .5rem 0; overflow-wrap: anywhere; } .begin .said p { margin: .2rem 0; } .said.failed { border-left: 4px solid #b3261e; }
 .begin input[type=text] { font: inherit; width: 100%; max-width: 30rem; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: .7rem; background: var(--card); color: inherit; } button.go { background: var(--tint); border-color: var(--tint); color: #fff; }
 header a.count { text-decoration: none; } .need p { margin: .1rem 0; font-size: .85rem; } .need code, .begin code { overflow-wrap: anywhere; } .scroll { overflow-x: auto; }
+.wanted, .came { max-width: 46rem; margin: 0 0 1rem; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow-wrap: anywhere; } .wanted p, .came p { margin: .3rem 0; }
+.ways { display: flex; flex-wrap: wrap; gap: .9rem 1.4rem; align-items: flex-start; margin: .9rem 0; } .way { max-width: 100%; } .way > small { display: block; max-width: 15rem; margin-top: .3rem; color: var(--soft); } .way code { display: block; margin-top: .2rem; overflow-wrap: anywhere; } .way details { margin: 0; } .way summary { padding: .45rem 0; cursor: pointer; } .way .later { margin: 0; }
+a.go { display: inline-block; padding: .45rem 1rem; border-radius: .5rem; background: var(--tint); color: #fff; text-decoration: none; }
+.came { border-left-width: 5px; } .came.good { border-color: #30a46c; background: color-mix(in srgb, #30a46c 14%, var(--card)); } .came.soon { border-color: #ff9f0a; background: color-mix(in srgb, #ff9f0a 14%, var(--card)); } .came.bad { border-color: #e5484d; background: color-mix(in srgb, #e5484d 14%, var(--card)); }
+.whole { max-width: 52rem; padding: 0; } .tile { display: flex; flex-direction: column; gap: .4rem; } a.yours { align-self: flex-start; padding: .2rem .8rem; border-radius: 1rem; background: #ff9f0a; color: #1c1c1e; font-weight: 600; text-decoration: none; } .queue li { margin: .5rem 0; }
 .closing { max-width: 34rem; margin: 12vh auto 0; padding: 1.5rem; } .closing .choices { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.25rem; }
 @media (max-width: 720px) { header { flex-wrap: wrap; gap: .5rem; } header form { margin-left: 0; } .bench, main { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; } nav { border-right: 0; border-bottom: 1px solid var(--line); }
   article { padding: 1rem; } .scroll svg { max-width: none; } .agents { grid-template-columns: minmax(0, 1fr); } td, td:last-child { white-space: normal; overflow-wrap: anywhere; } a, code, p { overflow-wrap: anywhere; }
@@ -121,30 +127,142 @@ def button(action, token, label, css="", spoken="", **fields):
     return f'<form method="post" action="/{action}">{hidden}<button class="{css}"{aria}>{e(label)}</button></form>'
 
 
-def answers(home, token, item, sent):
-    """What the owner can answer to one item: a yes to its exact content, for an effect also a yes for a time, and a no.
-    `sent` is what service.sending says of it: what can't be sent as it is has no yes, and the reason is said."""
-    if item["status"] not in service.OPEN:
-        return ""
-    if item["job"] == service.nyx.MONITOR:
-        return f'<div class="answers"><small>{e(service.OWN)}.</small></div>'
-    no = button("reject", token, "Reject", id=item["id"])
-    if item["status"] == run.HELD:
-        return f'<div class="answers"><small>Held: a yes changes nothing now.</small> {no}</div>'
-    if sent and sent["problem"]:
-        return f'<div class="answers"><p class="stopped">It can\'t be approved: {e(sent["problem"])}.</p>{no}</div>'
-    effect, later = service.effect(home, item), ""
-    if effect:
-        hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("id", item["id"]), ("fingerprint", item["fingerprint"]), ("timed", "yes")))
-        later = f'<form class="later" method="post" action="/approve">{hidden}<label>or at <input type="datetime-local" name="at" required></label> <button>Approve for this time</button></form>'
-    yes = button("approve", token, "Approve now" if effect else "Approve", "yes", id=item["id"], fingerprint=item["fingerprint"])
-    return f'<div class="answers">{yes} {no}{later}</div>'
+def called(item):
+    """What a screen reader is told a button is about."""
+    return service.title(item)[:80] or item["kind"]
+
+
+def answers(token, item, need):
+    """The answers to one open item side by side, each with what it does in small words under it, the main one filled.
+    `need` is what service.need says of it: what it doesn't offer has no button."""
+    def way(option, first):
+        label, does = option["label"], option["does"]
+        spoken, css = f"{label}: {called(item)}", "small" if not need["yours"] else "go" if first else ""
+        if label in (service.APPROVE, service.NOW):
+            form = button("approve", token, label, css, spoken, id=item["id"], fingerprint=item["fingerprint"])
+        elif label == service.LATER:
+            hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("id", item["id"]), ("fingerprint", item["fingerprint"]), ("timed", "yes")))
+            form = (f'<form class="later" method="post" action="/approve">{hidden}<input type="datetime-local" name="at" required aria-label="{e("The time to send it at: " + called(item))}">'
+                    f'<button aria-label="{e(spoken)}">{e(label)}</button></form>')
+        elif label == service.REWORD:
+            form = rewording(token, item)
+        elif label == service.REJECT:
+            form = button("reject", token, label, css, spoken, id=item["id"])
+        elif label == service.THERE:
+            form = f'<a class="go" href="{e(need["place"])}" rel="noreferrer noopener" aria-label="{e(spoken)}">{e(label)}</a>'
+        else:   # a line the owner types or writes: no button does it
+            return f'<div class="way"><b>{e(label)}</b><code>{e(does)}</code></div>'
+        return f'<div class="way">{form}<small>{e(does)}</small></div>'
+    return f'<div class="ways">{"".join(way(option, at == 0) for at, option in enumerate(need["options"]))}</div>' if need["options"] else ""
+
+
+def undoing(token, item):
+    return button("undo", token, "Undo", "", f"Undo: {called(item)}", id=item["id"])
+
+
+def judging(token, item, asks="Was this right?"):
+    """The form that says whether what a job made was right."""
+    return (f'<form class="judge" method="post" action="/judge"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="id" value="{e(item["id"])}">'
+            f'<small>{e(asks)}</small>'
+            '<label><input type="radio" name="verdict" value="right" required> right</label> <label><input type="radio" name="verdict" value="wrong" required> wrong</label>'
+            '<label class="why">why, in a line <input type="text" name="why" maxlength="300"></label>'
+            f'<button class="small" aria-label="{e("Keep this verdict: " + called(item))}">Keep this verdict</button></form>')
+
+
+def judged(item, effect):
+    """Is a verdict asked for now? Not of what Nyx itself found or said, nor of an effect whose yes or no is what is asked for."""
+    return item["kind"] != "report" and item["job"] != service.nyx.MONITOR and not (effect and item["status"] == run.WAITING)
+
+
+def two_lines(item):
+    """What an item that sends nothing is about: its title and the first of what is said of it."""
+    title, more = service.title(item), next((value for name in ("summary", "spec", "text") if isinstance(value := item["content"].get(name), str)), "")
+    more = " ".join(more.split())
+    return f"<p><b>{e(title[:120]) or e(item['kind'])}</b></p>" + (f"<p>{e(more[:160])}{'…' if len(more) > 160 else ''}</p>" if more and more != " ".join(title.split()) else "")
+
+
+def card(home, token, item, apps):
+    """One item that is the owner's to answer: its application, the question, what it is about, and the answers. A yes is
+    to the exact content, so all of that is there: an effect's words in full, anything else folded."""
+    need, sent = item["need"], service.sending(home, item, apps)
+    if sent:
+        about = (f'<p class="meta">{e(bound(sent))}</p><pre class="sent">{e(sent["words"])}</pre>' + (f'<p class="meta">{e(sent["more"])}</p>' if sent["more"] else "")
+                 + (f'<p class="meta">These fields are sent too:</p>{fields(sent["rest"])}' if sent["whole"] and sent["rest"] else ""))
+    else:
+        yes = any(option["label"] in (service.APPROVE, service.NOW) for option in need["options"])
+        about = two_lines(item) + (f"<details><summary>All of it</summary>{fields(item['content'])}</details>" if yes else "")
+    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p><h2>{e(need["ask"])}</h2>{about}{answers(token, item, need)}'
+            f'<p><a href="/?item={e(item["id"])}" aria-label="{e("Details: " + called(item))}">Details</a></p></section>')
+
+
+def queue(token, items):
+    """What goes on by itself, folded: each with the one line that says why, and a small no where one is taken."""
+    def row(item):
+        there = "".join(f' <a href="{e(address)}" rel="noreferrer noopener">{e(address)}</a>' for address in item["need"]["there"])
+        return f'<li><a href="/?item={e(item["id"])}">{e(called(item))}</a> <small>{e(item["app"])}</small><br>{e(item["need"]["ask"])}{there}{answers(token, item, item["need"])}</li>'
+    return f'<details class="queue"><summary>Goes on by itself ({len(items)})</summary><ul>{"".join(row(item) for item in items)}</ul></details>' if items else ""
+
+
+def needing(home, token, items, app=""):
+    """What needs the owner, as cards, the most important first, and under them what goes on by itself. With nothing to answer, what is at work now."""
+    apps = run.applications(home)
+    cards = "".join(card(home, token, item, apps) for item in items if item["need"]["yours"])
+    if not cards:
+        work = ", ".join(f'{one["job"]} of {one["app"]} since {moment(one["since"], short=True)}' for one in service.doing(home) if not app or one["app"] == app)
+        cards = f'<h2>Nothing needs you</h2><p class="meta">{e("At work now: " + work if work else "Nothing is at work now")}.</p>'
+    return cards + queue(token, [item for item in items if not item["need"]["yours"]])
+
+
+def outcome(token, told, did):
+    """What came of the last answer, in a box coloured by how it went: what was done and to which item, what happens
+    next, where it can be seen, a way back where there is one, and in one line whether it was right."""
+    item, link = told["item"], f' <a href="{e(told["place"])}" rel="noreferrer noopener">See it</a>' if told["place"] else ""
+    asked = item is not None and did in ("approve", "reject") and told["tone"] != "bad" and "verdict" not in item and item["status"] not in service.OPEN and judged(item, False)
+    title = f' <a href="/?item={e(item["id"])}">{e(told["title"] or item["kind"])}</a>' if item else ""
+    return (f'<div class="came {told["tone"]}" role="status"><p><b>{e(told["done"])}</b>{title}</p><p>{e(told["next"])}{link}</p>'
+            f'{undoing(token, item) if told["undo"] else ""}{judging(token, item) if asked else ""}</div>')
+
+
+TECHNICAL = ("branch", "commit", "paths", "for")   # what of a proposal's content is for whoever looks closer
+
+
+def whole(home, token, item):
+    """One item in full: its question and its answers first, then what it is, then folded its technical details, the
+    change and how Nyx got here."""
+    apps, is_open = run.applications(home), item["status"] in service.OPEN
+    sent, change, verdict = service.sending(home, item, apps), service.change(home, item), item.get("verdict")
+    need = service.need(home, item, apps) if is_open else None
+    if need:
+        there = "".join(f' <a href="{e(address)}" rel="noreferrer noopener">{e(address)}</a>' for address in need["there"])
+        head = f'<h2>{e(need["ask"])}{there}</h2>{answers(token, item, need)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR else "")
+    else:
+        head = f'<h2>{e(service.title(item)[:120] or item["kind"])}</h2><p>{e(item["reason"])}</p>{undoing(token, item) if service.undoable(home, item, apps) else ""}'
+    told = "Judged " + verdict["verdict"] + " by " + verdict["who"] + (": " + verdict["why"] if verdict["why"] else "") + "." if verdict else ""
+    asks = judging(token, item, told + " Say again:" if told else "Was this right?") if judged(item, sent is not None or service.effect(home, item)) else f"<p><small>{e(told)}</small></p>" if told else ""
+    where = f'<p><a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a></p>' if service.linked(item["ref"]) else ""
+    seen = f" · found {item['times']} time(s){', and no longer' if item['over'] else ''}" if "times" in item else ""
+    named = f"<p><b>{e(service.title(item)[:120])}</b></p>" if need and not sent and service.title(item) else ""
+    what = letter(item, sent) if sent else named + fields({name: value for name, value in item["content"].items() if name not in TECHNICAL and not (name == "title" and isinstance(value, str) and len(value) <= 120)})
+    technical = fields({"kind": item["kind"], "job": item["job"], "state": item["status"], "why": item["reason"], "fingerprint": f'{item["fingerprint"][:16]}: a yes is for this content only',
+                        **({"reference": item["ref"]} if item["ref"] else {}), **{name: item["content"][name] for name in TECHNICAL if name in item["content"]}})
+    lines = "".join(f"<tr><td>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('stage', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td>"
+                    f"<td>{e(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in service.timeline(home, item["id"]))
+    as_case = service.case(home, item["id"])[0] if verdict else None
+    fold = lambda name, body: f"<details><summary>{e(name)}</summary>{body}</details>" if body else ""
+    return (f'{head}{asks}<p class="meta">{e(item["app"])} · {e(item["job"])} · {e(moment(item["made"]))}{seen}</p>{where}{what}'
+            f'{fold("Technical details", technical)}{fold("The change", changed(change) if change else "")}{fold("How Nyx got here", f"<table>{lines}</table>" if lines else "")}'
+            f'{fold("As a case for .nyx/cases/" + item["job"] + ".toml", "<pre>" + e(as_case) + "</pre>" if as_case else "")}')
+
+
+def bound(sent):
+    """Where an effect goes, what it answers and its subject, in one line."""
+    return " · ".join(part for part in (f'to {sent["to"]}', f'an answer to {sent["reply_to"]}' if sent["reply_to"] else "", f'subject: {sent["subject"]}' if sent["subject"] else "") if part)
 
 
 def letter(item, sent):
     """An effect as it is sent: where it goes, its words with the disclosure line in a box, how long it is, then its other fields."""
     head = "What is sent" if item["status"] in (*service.OPEN, run.DRAFT) else "Its words, with the output's disclosure line as it is now"
-    where = " · ".join(part for part in (f'to {sent["to"]}', f'an answer to {sent["reply_to"]}' if sent["reply_to"] else "", f'subject: {sent["subject"]}' if sent["subject"] else "") if part)
+    where = bound(sent)
     size = f'{sent["length"]} characters' if sent["most"] is None else f'{sent["length"]} of {sent["most"]} characters'
     given = "<p class=meta>This connector is given these fields too.</p>" if sent["whole"] else ""
     return (f'<h3>{e(head)}</h3><p class="meta">{e(where)}</p><pre class="sent">{e(sent["words"])}</pre><p class="meta">{size}</p>'
@@ -156,7 +274,7 @@ def rewording(token, item):
     """The form that changes an effect's words. A browser drops the first line break of a textarea, so one stands before the words."""
     hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("id", item["id"]), ("fingerprint", item["fingerprint"])))
     return (f'<details><summary>Change the words</summary><form class="ask" method="post" action="/edit">{hidden}'
-            f'<label>The words, without the disclosure line<textarea name="text" required>\n{e(item["content"]["text"])}</textarea></label><button>Keep these words</button></form></details>')
+            f'<label>The words, without the disclosure line<textarea name="text" required>\n{e(item["content"]["text"])}</textarea></label><button aria-label="{e("Keep these words: " + called(item))}">Keep these words</button></form></details>')
 
 
 def moment(at, short=False):
@@ -455,16 +573,18 @@ def bench(home, token, chosen="", said="", app=""):
                   f'<label>The work<textarea name="text" maxlength="{service.ASKED}" required placeholder="Describe the work" autofocus></textarea></label><button>Ask this agent</button></form>'
                   if askable else '<h2>No agent takes requests yet</h2><p class="meta">An application lets one of its jobs be asked by listing <code>owner</code> in what the job reads, in its <code>.nyx/app.toml</code>.</p>')
         return f'<div class="bench">{left}<article>{note}{middle}</article><aside><h3>The change</h3><p class="meta">Nothing is chosen.</p></aside></div>'
-    made, change = "", None
+    made, change, apps = "", None, run.applications(home)
     for item in ask["items"]:
         content = item["content"]
         change = change or service.change(home, item)
-        sent = service.sending(home, item)
+        sent = service.sending(home, item, apps)
+        need = service.need(home, item, apps) if item["status"] in service.OPEN else None
+        way = f'<p><b>{e(need["ask"])}</b></p>{answers(token, item, need)}' if need else undoing(token, item) if service.undoable(home, item, apps) else ""
         where = f' · <a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a>' if str(item["ref"] or "").startswith("https://") else ""
         words = (f"<p>{e(str(content.get('summary', '')))}</p>" if item["kind"] == "pull-request"   # a change is shown beside it, an effect as it is sent; anything else is its fields, each in full
                  else letter(item, sent) if sent else fields({name: value for name, value in content.items() if name != "title"}))
         made += (f'<div class="made"><b>{e(service.title(item)[:120] or item["kind"])}</b><p class="meta">{e(item["kind"])} · <b>{e(item["status"])}</b>{where}</p><p>{e(item["reason"])}</p>{"<p><b>" + e(item["waits"]) + "</b></p>" if item.get("waits") else ""}{words}'
-                 f'{"<p class=meta>Tests on this change: " + e(str(content["tests"])) + "</p>" if "tests" in content else ""}{answers(home, token, item, sent)}<p><a href="/?item={e(item["id"])}">everything about it</a></p></div>')
+                 f'{"<p class=meta>Tests on this change: " + e(str(content["tests"])) + "</p>" if "tests" in content else ""}{way}<p><a href="/?item={e(item["id"])}">everything about it</a></p></div>')
     told = service.output(home, ask["app"], ask["log"]) if ask["log"] else None
     waits = {"waiting": "It waits for its agent: within a minute, or when the work now running is done.", "working": "Its agent is working on it now. This page keeps itself current."}.get(ask["state"], "")
     middle = (f'<h2>{e(ask["text"].splitlines()[0][:120])}</h2><p class="meta">asked of {e(ask["job"])} of {e(ask["app"])} by {e(ask["who"])} · {e(moment(ask["at"]))} · <b>{e(ask["state"])}</b></p>'
@@ -637,21 +757,25 @@ SPOTS = {"needs you": "skip", "working": "busy", "halted": "wrong", "not usable"
 ALL_OFF = "no job is switched on: enabled = true for one in its .nyx/app.toml, merged into its main branch"
 
 
+def need_you(count): return f"{count} need{'s' if count == 1 else ''} you"
+
+
 def listing(found):
-    """Every application as a card, grouped by how it stands; a card leads to that application's page."""
+    """Every application as a card, grouped by how it stands; a card leads to that application's page, and what needs the owner there to that."""
     def card(one):
-        where = "/?" + urllib.parse.urlencode({"only": one["name"]})
-        return (f'<a class="agent" href="{e(where)}"><span class="state"><span class="dot {SPOTS[one["state"]]}"></span>{e(one["state"])}</span>{figure("window", "app")}<b>{e(one["name"])}</b>'
-                + (f'<p>{one["waiting"]} waiting for you</p>' if one["waiting"] else "<p>what waits for you is not known</p>" if one["waiting"] is None else "")
+        where, due = ("/?" + urllib.parse.urlencode({"only": one["name"], **more}) for more in ({}, {"view": "needs"}))
+        yours = f'<a class="yours" href="{e(due)}" aria-label="{e(one["name"])}: {need_you(one["waiting"])}">{need_you(one["waiting"])}</a>' if one["waiting"] else ""
+        return (f'<div class="tile"><a class="agent" href="{e(where)}"><span class="state"><span class="dot {SPOTS[one["state"]]}"></span>{e(one["state"])}</span>{figure("window", "app")}<b>{e(one["name"])}</b>'
+                + ("<p>what waits for you is not known</p>" if one["waiting"] is None else "") + (f'<p>{service.on_their_own(one["queued"])}</p>' if one["queued"] else "")
                 + (f'<p>working on {e(one["doing"]["job"])} since {e(moment(one["doing"]["since"], short=True))}</p>' if one["doing"] else "")
                 + (f'<p class="stopped">halted: {e(one["stop"])}</p>' if one["stop"] else "") + (f'<p>{e(one["problem"])}</p>' if one["problem"] else "") + (f"<p>{e(ALL_OFF)}</p>" if one["on"] == 0 else "")
-                + f'<p><small>last ran</small> {e(moment(one["ran"]) or ("never" if one["usable"] else "not known"))}</p></a>')
+                + f'<p><small>last ran</small> {e(moment(one["ran"]) or ("never" if one["usable"] else "not known"))}</p></a>{yours}</div>')
     groups = "".join(f'<h3>{e(state)}</h3><div class="agents">{"".join(card(one) for one in found if one["state"] == state)}</div>' for state in service.STATES if any(one["state"] == state for one in found))
     return groups
 
 
-def project(about, waits, drafts, made=(), start=None, token=""):
-    """One application's page: how it stands, what waits for it, what it only showed and what its agents made, by kind.
+def project(about, needs, drafts, made=(), start=None, token=""):
+    """One application's page: how it stands, what needs the owner there (`needs`, the cards as `needing` draws them), what it only showed and what its agents made, by kind.
     With `start`, what service.start says of it, between the drafts and what was made: its newest survey in a few lines,
     the jobs that can be asked under their labels, and the form that asks one."""
     def asking():
@@ -677,48 +801,47 @@ def project(about, waits, drafts, made=(), start=None, token=""):
                                          "last ran " + e(moment(about["ran"]) or ("never" if about["usable"] else "not known"))) if part)
     return (f'<h2><span class="dot {SPOTS[about["state"]]}"></span>{e(about["name"])}</h2><p class="meta">{facts}</p>'
             + (f'<p class="stopped">Halted: {e(about["stop"])}</p>' if about["stop"] else "") + (f'<p>{e(about["problem"])}</p>' if about["problem"] else "") + (f"<p>{e(ALL_OFF)}</p>" if about["on"] == 0 else "")
-            + f'<h3>Waits for you</h3>{rows(waits) if waits else "<p class=meta>Nothing waits for you.</p>"}' + (f'<h3>Drafts: nothing happens with these</h3>{rows(drafts)}' if drafts else "")
+            + f'<h3>Needs you</h3>{needs or "<p class=meta>Nothing needs you.</p>"}' + (f'<h3>Drafts: nothing happens with these</h3>{rows(drafts)}' if drafts else "")
             + (asking() if start is not None else "")
             + (f'<h2>What its agents made</h2>{"".join(listed(group) for group in made)}' if made else ""))
 
 
-def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask="", only="", beside=None):
-    """The whole page. With `only`, an application's name, every view shows that application alone, and every link and
+def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask="", only="", beside=None, did="", about=""):
+    """The whole page. `did` and `about` name the last answer given and the item it was given to, and `said` is what came of it. With `only`, an application's name, every view shows that application alone, and every link and
     form of the page carries the name on, so it stays chosen until the owner goes back to all of them. `beside` is the
     work the first steps started."""
     doing = beside.now if beside else Doing()   # read before anything else: what a step that is said to be over made is there when the page looks
-    whole = sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, doing)
+    drawn = sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, doing, did, about)
     if not only:
-        return whole
+        return drawn
     carried = e(urllib.parse.urlencode({"only": only}))
-    whole = re.sub(r'href="/\?(?!only=)', lambda found: f'href="/?{carried}&amp;', whole)
-    return whole.replace("</form>", f'<input type="hidden" name="only" value="{e(only)}"></form>')
+    drawn = re.sub(r'href="/\?(?!only=)', lambda found: f'href="/?{carried}&amp;', drawn)
+    return drawn.replace("</form>", f'<input type="hidden" name="only" value="{e(only)}"></form>')
 
 
-def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, doing):
-    now, inbox = service.status(home), service.inbox(home)
+def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, doing, did="", about=""):
+    now, inbox = service.status(home), service.needs(home)
     app = only or None   # the one application the views are about, or all of them
-    view = view if view in ("work", "pipeline", "system", "agents", "changes") else ""
-    front = view == "" and not chosen and not any(box) and not said   # nothing asked for but, at most, an application: the list of them, or that one's page. What a button answered is said in the pipeline, where the buttons are
-    view = view or ("" if front else "pipeline")
+    view = view if view in ("needs", "work", "pipeline", "system", "agents", "changes") else ""
+    front = view == "" and not chosen and not any(box) and not said   # nothing asked for but, at most, an application: the list of them, or that one's page. What a button of the pipeline answered is said there
+    view = view or ("" if front else "item" if chosen and not any(box) else "pipeline")   # an item has a page of its own
     if app:
         service.chosen(home, app)   # a name nothing is known by is refused here, before anything is read for it
     moving = view == "work" and any(one["id"] == ask and one["state"] in ("waiting", "working") for one in service.asks(home, app=app))   # an asking still under way keeps its page current; where something is typed, nothing reloads
     def tab(label, on, **query):
         return f'<a class="tab{" on" if on else ""}" href="{e("/" + ("?" + urllib.parse.urlencode(query) if query else ""))}">{e(label)}</a>'
-    tabs = ((tab("All applications", False) + tab(app, front, only=app) if app else tab("Applications", front))   # the one link that leaves the chosen application; `page` adds its name to every other
+    here = [one for one in inbox if not app or one["app"] == app]   # with one application chosen, what is its own
+    due = sum(one["need"]["yours"] for one in here)
+    first = (f'<a class="tab{" on" if view == "needs" else ""}" href="/?view=needs" aria-label="{"Needs you: " + str(due) if due else "Needs you: nothing"}">Needs you'
+             + (f' <span class="count due">{due}</span>' if due else "") + "</a>")
+    tabs = (first + (tab("All applications", False) + tab(app, front, only=app) if app else tab("Applications", front))   # the one link that leaves the chosen application; `page` adds its name to every other
             + "".join(tab(label, view == name, view=name) for name, label in (("work", "Work"), ("pipeline", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes"))))
-    waiting, held = [one for one in inbox if one["status"] != "held" and one["listed"]], [one for one in inbox if one["status"] == "held" and one["listed"]]
-    gone = [one for one in inbox if not one["listed"]]
     standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else (f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else "<span>stop off</span>")
     ledger = "" if not now["ledger"] else f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>'
-    due, stuck = ([one for one in group if not app or one["app"] == app] for group in (waiting, held))   # with one application chosen, what the link leads to
-    counts = ((f'<a class="count due" href="/?view=pipeline">{len(due)} for your yes</a>' if due else "")
-              + (f'<span class="count">{len(stuck)} held</span>' if stuck else ""))
     alone = not now["applications"] and not (app or said or ask) and (front or view == "work")   # the first steps are the page
     top = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nyx</title>'
            + ('<meta http-equiv="refresh" content="10">' if view in ("system", "agents") and now["applications"] else '<meta http-equiv="refresh" content="5">' if moving or doing.working and alone else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them, but for the first steps where there is no application, whose own page is kept current while work is under way, when they hold no form
-           f'{FIGURES}<header><b>Nyx</b>{tabs}{standing}{ledger}{counts}{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>{"" if now["applications"] else begin(home, token, doing)}')
+           f'{FIGURES}<header><b>Nyx</b>{tabs}{standing}{ledger}{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>{"" if now["applications"] else begin(home, token, doing)}')
     if alone:   # only what still waits for an application no longer listed is under them
         found = service.projects(home)
         return top + (f'<div class="wide">{listing(found)}</div>' if found else "") + "</html>"
@@ -729,8 +852,15 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
         about = next((one for one in found if one["name"] == app), None)
         if about is None:   # known by what the record holds of it, and nothing of it waits
             stop = service.guard.stop_reason(None, home.stop_file) or service.run.stopped_alone(home, app) or ""
-            about = {"name": app, "usable": False, "on": None, "problem": "no application is listed by this name now", "state": "halted" if stop else "idle", "waiting": 0, "doing": None, "ran": None, "stop": stop}
-        return top + f'<div class="wide">{project(about, service.inbox(home, app), service.drafts(home, app), service.made(home, app), service.start(home, app), token)}</div></html>'
+            about = {"name": app, "usable": False, "on": None, "problem": "no application is listed by this name now", "state": "halted" if stop else "idle", "waiting": 0, "queued": 0, "doing": None, "ran": None, "stop": stop}
+        return top + f'<div class="wide">{project(about, needing(home, token, here, app), service.drafts(home, app), service.made(home, app), service.start(home, app), token)}</div></html>'
+    if view == "needs":   # what came of the last answer stands on top, then the next card
+        box_said = outcome(token, service.came(home, did, about, said), did) if said else ""
+        return top + f'<div class="wide">{box_said}{needing(home, token, here, app or "")}</div></html>'
+    if view == "item":
+        item = service.item(home, chosen)
+        note = f'<div class="said">{e(said)}</div>' if said else ""
+        return top + f'<div class="wide"><article class="whole">{note}{whole(home, token, item) if item else "<p class=meta>No single item is known by this.</p>"}</article></div></html>'
     if view == "work":
         return top + bench(home, token, ask, said, app or "") + "</html>"
     if view == "system":   # these two are asked for again and again, so nothing of the pipeline is read for them
@@ -740,16 +870,14 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
         return top + f'<div class="wide">{crew(service.agents(home, lines, app), [line for line in lines if line.get("job") and app in (None, line.get("app"))][-25:][::-1], service.output(home, box[0], out) if out else None)}</div></html>'
     if view == "changes":
         return top + f'<div class="wide">{commits(service.commits(home, app=app), service.commit(home, box[0], commit) if commit else None)}</div></html>'
-    if app:   # from here on, what waits is the chosen application's; the header above counts this computer's
-        inbox = service.inbox(home, app)
-        waiting, held, gone = [one for one in inbox if one["status"] != "held" and one["listed"]], [one for one in inbox if one["status"] == "held" and one["listed"]], [one for one in inbox if not one["listed"]]
+    waiting, held, gone = [one for one in here if one["status"] != "held" and one["listed"]], [one for one in here if one["status"] == "held" and one["listed"]], [one for one in here if not one["listed"]]
     drafts, pictures = service.drafts(home, app), service.graph(home, app=app)
     drawable, off = [one for one in pictures if one.get("nodes")], [one for one in pictures if not one.get("nodes")]
     spot = {"idle": "fine", "not yet run": "", "skipped": "skip", "working": "busy"}   # folded, the picture is still one dot for each agent
     chips = "".join(f'<span class="chip"><span class="dot {spot.get(node["state"], "wrong")}"></span>{e(node["name"])}</span>' for one in drawable for node in one["nodes"] if node["kind"] == "job")
     opened = service.detail(home, *box) if all(box) else None
     lit = f"{box[0]}/{box[1]}" if opened else ""   # the box that is shown in full
-    mine = [one for one in inbox if one["listed"]]   # what waits for an application that is no longer listed is shown apart, and is never what the page opens on
+    mine = [one for one in here if one["listed"]]   # what waits for an application that is no longer listed is shown apart, and is never what the page opens on
     item = service.item(home, chosen) if chosen else (mine[0] if mine and not opened else None)
     def link(one):
         text = service.title(one)
@@ -765,31 +893,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
     if opened and opened["kind"] == "job" and opened["mode"] != "shadow":
         body += f'<h3>Its freedom</h3><p>{button("demote", token, "Put " + opened["name"] + " in shadow", app=opened["app"], job=opened["name"])}</p>'
     if item:
-        lines = "".join(f"<tr><td>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('stage', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td>"
-                        f"<td>{e(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in service.timeline(home, item["id"]))
-        sent = service.sending(home, item)
-        judged = item.get("verdict")
-        told = "Judged " + judged["verdict"] + " by " + judged["who"] + (": " + judged["why"] if judged["why"] else "") + "." if judged else ""
-        if item["kind"] == "report" or item["job"] == service.nyx.MONITOR:
-            verdict = ""
-        elif item["status"] == run.WAITING and service.effect(home, item):   # its yes or no is what is asked for now, not a verdict beside it
-            verdict = f"<p><small>{e(told)}</small></p>" if told else ""
-        else:
-            verdict = (f'<form class="judge" method="post" action="/judge"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="id" value="{e(item["id"])}">'
-                       f'<small>{e(told + " Say again:") if told else "Was this right?"}</small>'
-                       '<label><input type="radio" name="verdict" value="right" required> right</label> <label><input type="radio" name="verdict" value="wrong" required> wrong</label>'
-                       '<label class="why">why, in a line <input type="text" name="why" maxlength="300"></label>'
-                       '<button class="small">Keep this verdict</button></form>')
-        change = service.change(home, item)
-        as_case = service.case(home, item["id"])[0] if judged else None
-        where = f'<p><a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a></p>' if str(item["ref"] or "").startswith("https://") else ""
-        seen = f" · found {item['times']} time(s){', and no longer' if item['over'] else ''}" if "times" in item else ""
-        body = (f'<h2>{e(item["kind"] if sent else service.title(item)[:120] or item["kind"])}</h2><p class="meta">{e(item["kind"])} · {e(item["app"])} · {e(item["job"])} · <b>{e(item["status"])}</b> · {e(moment(item["made"]))}'
-                f'{seen}</p>{letter(item, sent) if sent else ""}<p>{e(item["reason"])}</p>{where}'
-                f'{"" if sent else fields(item["content"])}{"<h3>The change</h3>" + changed(change) if change else ""}{answers(home, token, item, sent)}'
-                f'{rewording(token, item) if sent and item["status"] == run.WAITING else ""}{verdict}'
-                f'{"<details><summary>As a case for .nyx/cases/" + e(item["job"]) + ".toml</summary><pre>" + e(as_case) + "</pre></details>" if as_case else ""}'
-                f'<p class="meta">fingerprint {e(item["fingerprint"][:16])} · a yes is for this content only</p><h3>How Nyx got here</h3><table>{lines}</table>')
+        body = whole(home, token, item)
     return (top +
             f'<details class="flows"{"" if chosen else " open"}><summary>Pipeline{chips}</summary>{"".join(drawn(one, token, lit) for one in drawable)}'
             f'{"<div class=offs>Not running: " + "".join(drawn(one, token) for one in off) + "</div>" if off else ""}</details>'
@@ -845,7 +949,7 @@ def handler(home, token, port, beside, window=None):
                 if query.get("view") == ["closing"]:
                     return self.send(200, closing(token, window.work()))
             try:
-                whole = page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40], query.get("only", [""])[0][:200], beside)
+                whole = page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40], query.get("only", [""])[0][:200], beside, query.get("did", [""])[0][:20], query.get("about", [""])[0][:80])
                 self.send(200, whole.replace("</header>", f'</header><p class="said">{NEWER}</p>', 1) if window and window.changed() else whole)
             except service.Unlisted as error:
                 self.send(404, f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><p>{e(str(error))}</p></html>')
@@ -875,9 +979,14 @@ def handler(home, token, port, beside, window=None):
                 with beside.answering():
                     self.carry_out(who, id, form)
             except service.ledger.Broken as error:
-                self.send(303, "", location="/?" + urllib.parse.urlencode({"item": id, "said": f"refused: {error}"}))
+                self.answered(id, f"refused: {error}")
             except state.Busy:
-                self.send(303, "", location="/?" + urllib.parse.urlencode({"item": id, "said": "held: the record is in use on this computer; try again in a moment"}))
+                self.answered(id, "held: the record is in use on this computer; try again in a moment", "busy")
+
+        def answered(self, id, said, did=""):
+            """After a button: an answer to an item leads back to what needs the owner, where what came of it stands on top; anything else to the pipeline."""
+            did = (did or self.path[1:]) if self.path in ("/approve", "/edit", "/reject", "/undo", "/judge") else ""
+            self.send(303, "", location="/?" + urllib.parse.urlencode({"view": "needs", "did": did, "about": id, "said": said} if did else {"item": id, "said": said}))
 
         def back(self, where):
             """After a button of the first steps: to a page of its own address, with no application chosen."""
@@ -905,6 +1014,8 @@ def handler(home, token, port, beside, window=None):
                     result = service.edit(home, id, {**item["content"], "text": words}, who, item["fingerprint"])
             elif self.path == "/reject":
                 result = service.reject(home, id, who)
+            elif self.path == "/undo":   # the same as `nyx undo <id>`
+                result = service.undo(home, id, who)
             elif self.path == "/judge":
                 result = service.judge(home, id, form.get("verdict", ""), " ".join(form.get("why", "").split())[:300], who)
             elif self.path == "/stop":
@@ -967,7 +1078,7 @@ def handler(home, token, port, beside, window=None):
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"app": form.get("app", ""), "box": "job/" + form.get("job", ""), "said": f"{result['result']}: {result['reason']}"}))   # back at the job's box
             else:
                 return self.send(404, "not found")   # resume and restore are not here: they are the terminal's
-            self.send(303, "", location="/?" + urllib.parse.urlencode({"item": id, "said": f"{result['result']}: {result['reason']}"}))
+            self.answered(id, f"{result['result']}: {result['reason']}")
     return Handler
 
 
