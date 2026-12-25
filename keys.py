@@ -7,12 +7,15 @@ A value is read only to hand it to the one sealed program that needs it. It is n
 passed as an argument and never recorded.
 """
 import contextlib
+import fcntl
 import os
+import pathlib
 import re
 import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
@@ -101,7 +104,48 @@ def read(accounts):
     return bytes.fromhex("".join(keychain("find-generic-password", "-a", one, "-s", SERVICE, "-w").decode("ascii").strip() for one in accounts)[2:]).decode("utf-8")
 
 
+@contextlib.contextmanager
+def alone(folder, wait=None):
+    """Hold a folder for what only one program at a time may do there; it leaves no file behind. With `wait`, tried for that many seconds at most, and then Unavailable."""
+    folder.mkdir(parents=True, exist_ok=True)
+    until, handle = None if wait is None else time.monotonic() + wait, os.open(folder, os.O_RDONLY)
+    try:
+        while True:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | (0 if until is None else fcntl.LOCK_NB))
+                break
+            except BlockingIOError:
+                if time.monotonic() >= until:
+                    raise Unavailable("another Nyx program is using this key") from None
+                time.sleep(0.05)
+        yield
+    finally:
+        os.close(handle)   # and with it the hold ends
+
+
+def writing(home): return alone(home.config)   # around each change of what is kept: a moment, and never while a network is asked
+
+
+def turn(home, app, name, wait=10):
+    """The turn to use a key its network renews: two programs that renewed it at once would each be left with a dead one."""
+    return alone(place(home, app, name).parent, wait)
+
+
+def replace(home, app, name, old, value):
+    """Keep a renewed value in the old one's place; False when the owner kept another or dropped it since, which then stands. Raises when that can't be told, or the value not kept."""
+    with writing(home):
+        if fetch(home, app, name) != old:
+            return False
+        write(home, app, name, value)
+        return True
+
+
 def put(home, app, name, value):
+    with writing(home):
+        write(home, app, name, value)
+
+
+def write(home, app, name, value):
     path = place(home, app, name)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(0o700)
@@ -128,19 +172,26 @@ def put(home, app, name, value):
             raise Unavailable("the keychain did not keep the value") from None
         forget(earlier)
         return
-    path.unlink(missing_ok=True)
-    creds("encrypt", f"--name={app}.{name}", "-", str(path), value=value.encode("utf-8"))
-    path.chmod(0o600)
+    with tempfile.TemporaryDirectory(dir=path.parent) as beside:   # written beside it and moved over it: the earlier value is there until the new one is
+        fresh = pathlib.Path(beside) / "new"
+        creds("encrypt", f"--name={app}.{name}", "-", str(fresh), value=value.encode("utf-8"))
+        fresh.chmod(0o600)
+        os.replace(fresh, path)
+
+
+def fetch(home, app, name):
+    """The value, or None when this computer doesn't hold it. Raises when it is there and can't be read now."""
+    path = place(home, app, name)
+    if MAC:
+        accounts = kept(path, app, name)
+        return read(accounts) if accounts else None
+    return creds("decrypt", f"--name={app}.{name}", str(path), "-").decode("utf-8") if path.is_file() else None
 
 
 def get(home, app, name):
     """The value, or None when this computer doesn't hold it or can't read it."""
     try:
-        path = place(home, app, name)
-        if MAC:
-            accounts = kept(path, app, name)
-            return read(accounts) if accounts else None
-        return creds("decrypt", f"--name={app}.{name}", str(path), "-").decode("utf-8") if path.is_file() else None
+        return fetch(home, app, name)
     except (Unavailable, ValueError):
         return None
 
@@ -148,13 +199,14 @@ def get(home, app, name):
 def drop(home, app, name, sure=False):
     """Drop a key's value; whether there was one. With `sure`, one the keychain still holds is said, and its file stays to name it."""
     path = place(home, app, name)
-    held = path.is_file()
-    if MAC and held:
-        accounts = kept(path, app, name)
-        forget(accounts)
-        if sure and any(remains(one) for one in accounts):
-            raise Unavailable("the keychain still holds it")
-    path.unlink(missing_ok=True)
+    with writing(home) if path.is_file() else contextlib.nullcontext():
+        held = path.is_file()
+        if MAC and held:
+            accounts = kept(path, app, name)
+            forget(accounts)
+            if sure and any(remains(one) for one in accounts):
+                raise Unavailable("the keychain still holds it")
+        path.unlink(missing_ok=True)
     return held
 
 
