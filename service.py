@@ -1405,11 +1405,88 @@ def local_model(home):
     return any(host["engines"][name]["kind"] == "model" and host["engines"][name]["runs"] == "local" for name in engines.available(host, home))
 
 
-def surveyor(st, name, config, host, ready):
+def goes(setting):
+    """Where what an outside model is sent goes, in words; "" when that can't be told. Of an address only the host is said: the whole can carry a name and a password."""
+    if setting.get("command"):
+        return f"the program {pathlib.PurePath(str(setting['command'][0])).name}"
+    try:
+        return urllib.parse.urlsplit(setting.get("url", "")).hostname or ""
+    except ValueError:
+        return ""
+
+
+def outside_refused(st, name, host, ready, outside):
+    """Why this engine may not read, on the person's yes, a project without usable settings; "" when it may."""
+    setting = host.get("engines", {}).get(outside)
+    if setting is None:
+        return f"engine {outside!r} is not listed in host.toml"
+    if setting["kind"] != "model":
+        return f"engine {outside!r} is a coding engine, and a survey is made by a model"
+    if setting["runs"] != "outside":
+        return f"engine {outside!r} runs on this computer and needs no yes: ask for the survey without naming it"
+    if outside not in ready or not hasattr(ready[outside], "ask") or not goes(setting):
+        return f"engine {outside!r} is not ready: it can't be started, or where it goes can't be told"
+    cap, spent = setting.get("monthly_cap", 0), st.asked_since(outside, run.month())
+    if type(spent) is not int:
+        return f"what engine {outside!r} has cost this month is unknown"
+    if spent >= cap:
+        return f"engine {outside!r}: {spent} of {cap} spent this month"
+    return run.over(st, name, outside, run.own_cap(host, name))
+
+
+def readers(st, name, host, ready):
+    """The engines outside this computer that may read a project without usable settings, once the person says yes to one: [{"name", "where"}]."""
+    return [{"name": one, "where": goes(setting)} for one, setting in host.get("engines", {}).items() if not outside_refused(st, name, host, ready, one)]
+
+
+def outside_readers(home):
+    """The same for the window, before a project is named. It starts no engine. One whose month is full is not in it: it could not be asked."""
+    host = home.host()
+    if host is None:
+        return []
+    st = home.state()
+    try:
+        return readers(st, "", host, engines.available(host, home))
+    finally:
+        st.db.close()
+
+
+def own_rules(name, outside):
+    """What is said where a yes was given for an application whose own settings decide."""
+    return f"  {name} has usable settings, and its own rules decide which engine reads it: the yes to {outside!r} changed nothing"
+
+
+def before_outside(home, target, outside):
+    """What an interface calls before it asks the person: (where the engine goes, "") when their yes is needed, else
+    ("", one line that says why not). It starts no engine and sends nothing."""
+    name, application = surveyable(home, target)
+    if name is None:
+        return "", f"skipped: {application}"
+    stop = run.stopped(home, name)
+    if stop:
+        return "", f"skipped: stopped: {stop}"
+    if application.config is not None:
+        return "", own_rules(name, outside)
+    host = home.host()
+    if host is None:
+        return "", "skipped: host.toml is missing or not usable"
+    st = home.state()
+    try:
+        why = outside_refused(st, name, host, engines.available(host, home), outside)
+    finally:
+        st.db.close()
+    return ("", f"skipped: {why}") if why else (goes(host["engines"][outside]), "")
+
+
+def surveyor(st, name, config, host, ready, outside=""):
     """The first model the owner listed that may read this application's files: (the engine, its name) or (None, why not).
     Each is asked the guard's own question, as for a job that reads `files`: the application may have narrowed the engines,
     and one outside is held to what may leave and counted against its month. Without usable settings a model on this
-    computer may, and none outside: nothing says that the code may leave."""
+    computer may, and none outside: nothing says that the code may leave. Without them an engine outside may read only
+    when `outside` names it, by the person's yes for this one survey."""
+    if config is None and outside:   # the person's yes to this one engine: never another in its place
+        why = outside_refused(st, name, host, ready, outside)
+        return (None, why) if why else (run.counted(st, name, outside, ready[outside], host["engines"][outside].get("monthly_cap", 0), run.own_cap(host, name)), outside)
     reason = "no model engine is set up: nyx connect lists the engines to connect" if config else "no model that runs on this computer is set up, and without usable settings nothing says that the application's code may leave it"
     for chosen, setting in sorted(host.get("engines", {}).items(), key=lambda one: one[1].get("strong", False) is True):
         if chosen not in ready or setting["kind"] != "model" or not hasattr(ready[chosen], "ask"):
@@ -1432,10 +1509,11 @@ def surveyor(st, name, config, host, ready):
 
 
 @recorded
-def survey(home, target, asked=None):
+def survey(home, target, asked=None, outside=""):
     """Have a model read one application's main branch and keep what it found as one item of kind report: what the
     application is, how it is built and tested, who uses it, what is already automated, and what it could not find
-    out. Nothing is changed and nothing is proposed. Returns what happened, in lines."""
+    out. Nothing is changed and nothing is proposed. `outside` is the engine outside this computer the person said yes
+    to for this survey alone; it is kept nowhere to be used again. Returns what happened, in lines."""
     name, application = surveyable(home, target)
     if name is None:
         return [f"skipped: {application}"]
@@ -1447,9 +1525,13 @@ def survey(home, target, asked=None):
         return ["skipped: host.toml is missing or not usable"]
     st = home.state()
     try:
-        engine, chosen = surveyor(st, name, application.config, host, engines.available(host, home) if asked is None else asked)
+        ready = engines.available(host, home) if asked is None else asked
+        engine, chosen = surveyor(st, name, application.config, host, ready, outside)
+        given = f"the person let engine {chosen!r}, outside this computer, read this project" if application.config is None and outside else ""
+        told = [own_rules(name, outside)] if application.config is not None and outside else []
         if engine is None:
-            return [f"skipped: {chosen}"]
+            offers = readers(st, name, host, ready) if application.config is None and not outside else []
+            return [f"skipped: {chosen}", *told, *(f"  or, on your yes, asked each time: nyx survey {shlex.quote(str(target))} --outside {shlex.quote(one['name'])}   (it goes to {one['where']})" for one in offers)]
         try:
             commit = run.git(application.path, "rev-parse", application.ref)
         except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
@@ -1461,15 +1543,17 @@ def survey(home, target, asked=None):
                 stop = run.stopped(home, name)
                 if stop:   # put on while this waited in the line
                     return [f"skipped: stopped: {stop}"]
+                if given:   # before anything is sent: a survey that then fails has sent the files all the same
+                    run.record(home, app=name, job=SURVEY, stage="survey", result="allowed", engine=chosen, ref=commit, reason=given)
                 try:
                     answer = coder.reader(engine, *coder.at(application.path, commit))(name, SURVEY, brief, [{"id": f"files@{commit}"}])
                 except Exception as error:
-                    return [f"skipped: the engine gave no answer ({str(error) if isinstance(error, (engines.Failed, connectors.NotReady)) else type(error).__name__})"]
+                    return [f"skipped: the engine gave no answer ({str(error) if isinstance(error, (engines.Failed, connectors.NotReady)) else type(error).__name__})", *told]
         except state.Busy:
             return ["skipped: a cycle is working on this application; try again when it is done"]
         made = next((one["content"] for one in answer if isinstance(one, dict) and one.get("kind") == "report" and isinstance(one.get("content"), dict)), None)
         if made is None:
-            return ["skipped: the engine made no report"]
+            return ["skipped: the engine made no report", *told]
         content = {"title": f"Survey of {name}", "commit": commit}
         gaps = [" ".join(one.split())[:300] for one in made.get("not_known", []) if isinstance(one, str) and one.strip()] if isinstance(made.get("not_known"), list) else []
         for field in SURVEYED:
@@ -1483,11 +1567,11 @@ def survey(home, target, asked=None):
             with state.keeping(st) as record:
                 record.add_item(id, name, SURVEY, "report", content, nyx.risks({"reads": ["files"]}, application.config or {}))
                 record.set_item(id, run.DONE, "kept: a survey changes nothing and proposes nothing")
-                run.record(home, app=name, job=SURVEY, stage="survey", item=id, kind="report", result="done", engine=chosen, ref=commit)
+                run.record(home, app=name, job=SURVEY, stage="survey", item=id, kind="report", result="done", engine=chosen, ref=commit, **({"reason": given} if given else {}))
         except state.Busy:
             return ["skipped: the record is in use on this computer, so the report was not kept; try again in a moment"]
         plain = lambda words: "".join(letter for letter in " ".join(words.split()) if letter.isprintable())[:160]   # a model's words reach the terminal without a control character
-        return [f"kept {id[:8]}: nyx show {id[:8]}", *(f"  {field}: {plain(content[field])}" for field in SURVEYED), *(f"  not known: {plain(one)}" for one in content["not_known"])]
+        return [f"kept {id[:8]}: nyx show {id[:8]}", *(f"  {field}: {plain(content[field])}" for field in SURVEYED), *(f"  not known: {plain(one)}" for one in content["not_known"]), *told]
     finally:
         st.db.close()
 
