@@ -1223,7 +1223,7 @@ def trying(home, application, job_name, engine, host):
             taken = guard.pull_request(guard.Action.read({"job": job_name, "kind": "pull-request", "id": f"case-{number}", "branch": "nyx/case", "paths": paths}), config, guard.Situation.read(calm), job)
             if not paths or not taken.allowed:   # no change, or one the guard would refuse: nothing was made
                 return []
-            content = {"paths": paths, "change": git(folder, "diff", "--no-color", "--no-ext-diff", f"{base}...HEAD")[:MOST]}
+            content = {"paths": paths, "change": git(folder, "diff", "--no-color", "--ignore-submodules=none", "--no-ext-diff", f"{base}...HEAD")[:MOST]}
             if isinstance(case.get("passes"), bool):
                 after = tested(home, application, {"tests": "on_commit"}, folder)
                 content["tests"] = "could not run" if "skipped" in after["each"] else "didn't finish" if not after["whole"] else "failed" if after["failed"] else "passed"
@@ -1237,7 +1237,7 @@ def trying(home, application, job_name, engine, host):
 
 def added_paths(folder, base):
     """The files a change adds, read with git."""
-    out = subprocess.run(["git", "-C", str(folder), "diff", "--no-renames", "--diff-filter=A", "--name-only", "-z", f"{base}...HEAD"], check=True, capture_output=True).stdout
+    out = subprocess.run(["git", "-C", str(folder), "diff", "--no-renames", "--ignore-submodules=none", "--diff-filter=A", "--name-only", "-z", f"{base}...HEAD"], check=True, capture_output=True).stdout
     return [path.decode("utf-8", "surrogateescape") for path in out.split(b"\0") if path]
 
 
@@ -1278,11 +1278,11 @@ def changed(application, st, job_name, one):
     last = st.last_seen(application.config["name"], job_name, "code@")
     try:
         since = last[len("code@"):] if last else git(application.path, "rev-parse", "--verify", "--quiet", f"{one['commit']}~1")
-        return (git(application.path, "log", "--no-color", "--format=%h %s%n%b", f"{since}..{one['commit']}") + "\n" + git(application.path, "diff", "--no-color", "--stat", since, one["commit"], "--", ".", ":(exclude).nyx"),
-                git(application.path, "diff", "--no-color", "--no-ext-diff", "--patch", since, one["commit"], "--", ".", ":(exclude).nyx"))
+        return (git(application.path, "log", "--no-color", "--format=%h %s%n%b", f"{since}..{one['commit']}") + "\n" + git(application.path, "diff", "--no-color", "--ignore-submodules=none", "--stat", since, one["commit"], "--", ".", ":(exclude).nyx"),
+                git(application.path, "diff", "--no-color", "--ignore-submodules=none", "--no-ext-diff", "--patch", since, one["commit"], "--", ".", ":(exclude).nyx"))
     except subprocess.CalledProcessError:   # the first commit of a repository: there is nothing before it
-        return (git(application.path, "show", "--no-color", "--stat", "--format=%h %s%n%b", one["commit"], "--", ".", ":(exclude).nyx"),
-                git(application.path, "show", "--no-color", "--no-ext-diff", "--patch", "--format=", one["commit"], "--", ".", ":(exclude).nyx"))
+        return (git(application.path, "show", "--no-color", "--ignore-submodules=none", "--stat", "--format=%h %s%n%b", one["commit"], "--", ".", ":(exclude).nyx"),
+                git(application.path, "show", "--no-color", "--ignore-submodules=none", "--no-ext-diff", "--patch", "--format=", one["commit"], "--", ".", ":(exclude).nyx"))
 
 
 LESSONS = 5   # how many lessons a job is told at most, the newest
