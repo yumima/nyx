@@ -26,6 +26,11 @@ class Connect(world.World):
                 said = self.nyx("connect", "account", "shop", address, typed=[stand.key]); self.assertIn(f"it signs in as", said); self.assertNotIn(stand.key, said); self.nowhere(stand.key)
                 self.assertEqual(stand.posts, {}); self.merge(self.git("branch", "--list", "nyx/*", "--format=%(refname:short)")); self.git("branch", "-D", *self.git("branch", "--list", "nyx/*", "--format=%(refname:short)").split())
         self.assertIn("ok", self.nyx("check"))
+    def test_an_account_is_chosen_from_the_list_by_its_number(self):
+        self.begin()
+        said = self.nyx("connect", "account", typed=["1", f"https://{self.mastodon.host}/@{self.mastodon.name}", self.mastodon.key])
+        self.assertIn("it signs in as", said); self.assertNotIn(self.mastodon.key, said); self.nowhere(self.mastodon.key)
+        self.assertEqual(self.git("branch", "--list", "nyx/*", "--format=%(refname:short)"), "nyx/account-mastodon")
 
 
 if __name__ == "__main__":
