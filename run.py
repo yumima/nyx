@@ -444,10 +444,16 @@ def held_back(st, app, item, above=()):
     """Whether an item must wait for another, from Nyx's own record: (word, the item it comes after, why). The word is ""
     when nothing holds it back, "waits" while the item its `after` names has no merged pull request, and "skipped" when
     that item was itself rejected or skipped, or its pull requests were all rejected or closed without a merge. What became of one that was let go is not known, so it is waited for. The named item is looked for by its title
-    among what the same run made; a pull request made for it is merged when it is done."""
+    among what the same run made; a pull request made for it is merged when it is done. Nor does a rejected one hold back
+    an item of which a person is asked, or has said, whether it is built without that one."""
     after = item["content"].get("after") if item else None
     if not isinstance(after, str):
         return "", None, ""
+    alone = st.said_of(f"alone/{item['id']}")   # a person is asked, or has said, whether it is built without this one, which got a no: found by its own number, for what a run made is forgotten in time
+    if alone is not None:
+        without = st.item(alone)
+        word, before, why = held_back(st, app, without, (*above, item["id"])) if without and alone not in above else ("", None, "")
+        return (word, before, why) if word == "waits" else ("", without, "")   # what that one came after must still be there
     made = st.made_from(item["id"])
     others = [st.item(id) for id in (made[1] if made else []) if id != item["id"]]
     first = next((one for one in others if one and one["kind"] == "item" and isinstance(one["content"].get("title"), str) and " ".join(one["content"]["title"].split()) == " ".join(after.split())), None)
@@ -681,6 +687,13 @@ def choose(engines, job_name, config, host, st=None, app=None):
 
 def work(home, st, application, job_name, engines, host, again=False):
     """One job, once: sense, decide, and take each proposal to the guard. Returns what happened, in a few words."""
+    try:
+        return worked(home, st, application, job_name, engines, host, again)
+    finally:
+        st.say(f"taken/{application.config['name']}/{job_name}", "[]")   # whatever became of it, it is at work on none of them now
+
+
+def worked(home, st, application, job_name, engines, host, again):
     config, files = application.config, application.files
     app, job = config["name"], config["jobs"][job_name]
     engine, chosen = choose(engines, job_name, config, host, st, app)
@@ -738,6 +751,9 @@ def work(home, st, application, job_name, engines, host, again=False):
             return engine(app, job_name, brief + wish(batch[0]), [given(one) for one in batch])
     own = git(application.path, "rev-parse", "HEAD") in (application.began, git(application.path, "rev-parse", application.ref)) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
     for batch in [*([one] for one in new if "asked" in one), *batches([one for one in new if "asked" not in one], room)]:   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
+        batch = taking(st, app, job_name, batch)
+        if not batch:
+            continue
         ids = [one["id"] for one in batch]
         # The engine's answer is saved before anything is made from it. After a crash the same inputs give the same run,
         # the saved answer is used again, and every proposal is taken up where it was left.
@@ -792,6 +808,13 @@ def unfit(config, job_name, proposal):
     """Is this an item for a job that makes pull requests, whose `files` can't be compared with a change?"""
     content = proposal.get("content") if isinstance(proposal, dict) and proposal.get("kind") == "item" else None
     return isinstance(content, dict) and "files" in content and planned(config, job_name) and not plain_files(content["files"])
+
+
+def taking(st, app, job_name, batch):
+    """Of these inputs, those to work on now, noted as this job's: a plan that was withdrawn since the job looked is left out."""
+    still = [one for one in batch if not isinstance(one.get("item"), str) or (st.item(one["item"]) or {}).get("status") == DONE]
+    st.say(f"taken/{app}/{job_name}", json.dumps([one["item"] for one in still if isinstance(one.get("item"), str)]))
+    return still
 
 
 def strayed(changed, added, files):
@@ -1311,6 +1334,9 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             break
         wave = left[:width if most is None else min(width, most - started)]
         left = left[len(wave):]
+        wave = taking(st, app, job_name, wave)
+        if not wave:
+            continue
         if len(wave) == 1:
             outcomes = [task(wave[0])]
         else:   # each in a copy and on a branch of its own; the record is free meanwhile
