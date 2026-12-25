@@ -110,6 +110,7 @@ class Situation:
     spent: dict                   # engine -> amount this month, in the engine's own unit; missing is unknown
     earned: int | None            # how many of the job's latest effects in a row a person approved exactly as it made them; None is unknown
     alone: bool                   # the owner of this computer lets this application's jobs act alone where they have earned it
+    plans_wait: bool              # the owner of this computer has this application's plans wait for a yes: plans = "ask" in host.toml
 
     @classmethod
     def read(cls, raw):
@@ -127,6 +128,7 @@ class Situation:
             {name: cost for name, cost in spent.items() if isinstance(cost, (int, float)) and not isinstance(cost, bool) and math.isfinite(cost) and cost >= 0} if isinstance(spent, dict) else {},
             whole(raw.get("earned")),
             raw.get("alone") is True,
+            raw.get("plans") == "ask",
         )
 
 
@@ -206,6 +208,8 @@ def decide(action, config, situation):
 
     if mode == "shadow" and kind != "report":
         return refuse(f"job {name!r} is in shadow: it records what it would do, and does nothing", waits="draft")
+    if kind == "item" and now.plans_wait and "owner" in job["reads"] and not yeses:   # every item of a job that can be asked, and a yes as for any item, from a person the application names; it can only tighten
+        return refuse("a plan waits for a yes before it is built: plans = \"ask\" in host.toml", waits="yes")
     if kind in outputs:
         if mode == "draft":
             return refuse(f"job {name!r} drafts: {kind!r} goes to the authority as a draft", waits="draft")
