@@ -19,7 +19,7 @@ def files_of(text):
 
 class Files(unittest.TestCase):
     def test_an_account_is_added_and_the_rest_stands(self):
-        for network, address in (("bluesky", SKY), ("mastodon", TOOT)):
+        for network, address in (("bluesky", SKY), ("mastodon", TOOT), ("facebook", "https://graph.facebook.com/1000")):
             with self.subTest(network):
                 name, made, why = service.account_files(files_of(APP), network, address)
                 self.assertEqual((name, why), (network, ""))

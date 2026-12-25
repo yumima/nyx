@@ -49,7 +49,7 @@
                             that plan or decide; no key), or one already listed. It is tried with one small piece of work; only then is its key kept and its table written
   nyx connect app <application>   each key its .nyx names is asked for and kept; then every source, output and its code host is asked once, with nothing sent
   nyx connect account       choose an account to connect from a list, by number, and be taken through it step by step
-  nyx connect account <application> <address>   an account at Mastodon or Bluesky, as https://<server>/@<name>, @<name>@<instance> or @<name.example.com>: its key is asked for,
+  nyx connect account <application> <address>   an account at Mastodon or Bluesky, as https://<server>/@<name>, @<name>@<instance> or @<name.example.com>, or a Facebook Page, as https://graph.facebook.com/<page id>: its key is asked for,
                             kept once it signed in, and its settings are committed on the branch nyx/account-<network> of the checkout; nothing is pushed, and only your merge makes it count
   nyx connect watcher <https address>   name your watcher for the heartbeat, once it took one
   nyx key set|drop <app> <name>   keep or drop a key's value; it is typed in, never passed as an argument

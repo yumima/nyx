@@ -24,16 +24,17 @@ class Account(Fixture):
         Fixture.setUp(self)
         self.kept, self.asked, self.said = {}, [], []   # kept: in the place of this computer's own keeping of keys
         self.signs = {"bluesky": "name.example.com", "mastodon": "name"}
+        self.notes = {}   # what a network's check says beside the name
         for name, stand_in in (("put", lambda home, app, name, value: self.kept.__setitem__((app, name), value)), ("get", lambda home, app, name: self.kept.get((app, name))),
                                ("held", lambda home, app: sorted(name for owner, name in self.kept if owner == app)), ("drop", lambda home, app, name: self.kept.pop((app, name), None) is not None)):
             patch = unittest.mock.patch.object(keys, name, stand_in); patch.start(); self.addCleanup(patch.stop)
         patch = unittest.mock.patch.object(connectors, "call", self.call); patch.start(); self.addCleanup(patch.stop)
 
     def call(self, where, table, request):
-        self.asked.append((table["connector"], table["location"], request))
+        self.asked.append((table["connector"], table["location"], request)); self.assertIn("max_a_day", table)   # tried as an output, so that the rights to post are looked at
         if keys.get(where.home, where.app, table["secret"]) != "the-key":
             raise connectors.Ended("urllib.error.HTTPError: HTTP Error 401: Unauthorized")   # as connectors.call says it of a program that ended without an answer
-        return {"as": self.signs[table["connector"]]}
+        return {"as": self.signs[table["connector"]], **({"note": self.notes[table["connector"]]} if table["connector"] in self.notes else {})}
     def open(self, request, timeout):
         self.asked.append(request.full_url)
         if request.full_url not in ANSWERS: raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, io.BytesIO(b""))
@@ -63,6 +64,26 @@ class Account(Fixture):
                 self.assertEqual(st.sign_in("example", {"connector": network, "location": location, "secret": f"{network}-key"})[0], self.signs[network])   # and Nyx's record says as whom
             self.kept.clear(); self.asked.clear()
             for branch in self.branches(): self.git("branch", "-D", branch)
+    def test_a_facebook_page_is_named_by_its_number_and_its_note_is_told(self):
+        page = "https://graph.facebook.com/1000"
+        self.signs["facebook"], self.notes["facebook"] = "1000", "Example Page; its token has no end date"
+        for address in (page, page + "/"):
+            with self.subTest(address):
+                lines = self.account(address)
+                self.assertEqual(self.asked, [("facebook", page, {"do": "check"})])   # no server was asked which network it is
+                self.assertIn("it signs in as 1000 (Example Page; its token has no end date); its key", lines[0])
+                self.assertIn("pages_manage_engagement", self.said[0])
+                config = self.settings("nyx/account-facebook")
+                self.assertEqual((config["outputs"]["facebook"]["location"], config["sources"]["facebook-figures"]["location"]), (page, page + "/figures"))
+                self.assertEqual(self.kept, {("example", "facebook-key"): "the-key"})
+            self.kept.clear(); self.asked.clear(); self.said.clear()
+            for branch in self.branches(): self.git("branch", "-D", branch)
+        self.signs["facebook"] = "2000"
+        self.assertEqual(self.refused(page), "the key signs in as 2000, not as 1000"); self.assertEqual((self.kept, self.branches()), ({}, []))
+        self.asked.clear()
+        for address in ("https://graph.facebook.com/example", "https://graph.facebook.com/groups/1000", "https://www.facebook.com/1000", "http://graph.facebook.com/1000"):
+            with self.subTest(address): self.assertIn("https://graph.facebook.com/<page id> for a Facebook Page", self.refused(address))
+        self.assertEqual(self.asked, [])
     def test_what_is_no_address_is_refused_before_anything_is_asked(self):
         for address in ("name", "@name", "http://bsky.social/@name.example.com", "https://bsky.social/name", "https://social.example.com/@name/109", 'https://social.example.com/@a"b'):
             with self.subTest(address): self.assertIn("is no account's address: https://<server>/@<name>", self.refused(address))
