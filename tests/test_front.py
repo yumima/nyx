@@ -22,14 +22,14 @@ class Shown(Two):
         before = (self.home.data / "ledger.jsonl").read_bytes()
         status, body = self.ask("/")
         self.assertEqual(status, 200); self.assertNotIn("<script", body)
-        for text in ('<a class="agent" href="/?only=another">', '<a class="agent" href="/?only=example">', "<h3>needs you</h3>", "<h3>idle</h3>", "1 waiting for you", '<a class="tab on" href="/">Applications</a>', '<a class="tab" href="/?view=pipeline">Pipeline</a>'): self.assertIn(text, body)
+        for text in ('<a class="agent" href="/?only=another">', '<a class="agent" href="/?only=example">', "<h3>needs you</h3>", "<h3>idle</h3>", 'href="/?only=another&amp;view=needs" aria-label="another: 1 needs you">1 needs you</a>', '<a class="tab on" href="/">Applications</a>', '<a class="tab" href="/?view=pipeline">Pipeline</a>'): self.assertIn(text, body)
         self.assertLess(body.index("<h3>needs you</h3>"), body.index("<h3>idle</h3>")); self.assertNotIn("<h3>halted</h3>", body); self.assertNotIn('class="flows"', body)
         self.assertIn('class="flows"', self.ask("/?view=pipeline")[1]); self.assertIn('<a class="tab on" href="/?view=pipeline">Pipeline</a>', self.ask("/?view=pipeline")[1])
         item = service.inbox(self.home, "another")[0]
         self.assertIn(item["fingerprint"], self.ask(f"/?item={item['id']}")[1])   # an item's link still opens it
         status, body = self.ask("/?only=another")
-        self.assertEqual(status, 200); self.assertIn(f'<a href="/?only=another&amp;item={item["id"]}">', body); self.assertIn("needs you", body); self.assertNotIn("example", body.split("</header>")[1])
-        self.assertIn("Nothing waits for you", self.ask("/?only=example")[1])
+        self.assertEqual(status, 200); self.assertIn(f'<a href="/?only=another&amp;item={item["id"]}" aria-label="Details: ', body); self.assertIn("needs you", body); self.assertNotIn("example", body.split("</header>")[1])
+        self.assertIn("Nothing needs you", self.ask("/?only=example")[1])
         status, body = self.ask("/?only=" + urllib.parse.quote("<b>nobody</b>"))
         self.assertEqual(status, 404); self.assertIn("another", body); self.assertIn("example", body); self.assertIn("&lt;b&gt;nobody", body); self.assertNotIn("<b>nobody", body)
         self.assertIn('class="flows"', self.ask("/?item=&said=started")[1])   # what a button of the pipeline answered is said there, not on the list

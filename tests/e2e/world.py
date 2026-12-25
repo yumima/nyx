@@ -52,8 +52,12 @@ print("done")
 
 
 def keeps():
-    """Does this computer keep a key for this account? An older systemd does so for the system alone."""
-    return shutil.which("systemd-creds") is not None and subprocess.run(["systemd-creds", "--user", "encrypt", "--name=e2e", "-", "-"], input=b"x", capture_output=True).returncode == 0
+    """Does this computer keep a key for this account? An older systemd does so for the system alone. Asked a few times: the
+    store turns some away when many ask at once, as these tests do, and a test must not be skipped for that."""
+    for wait in (0, 0.3, 0.7, 1.5, 3) if shutil.which("systemd-creds") else ():
+        time.sleep(wait)
+        if subprocess.run(["systemd-creds", "--user", "encrypt", "--name=e2e", "-", "-"], input=b"x", capture_output=True).returncode == 0: return True
+    return False
 
 
 @unittest.skipIf(sys.platform == "darwin", "the closed world is made for Linux's seal")

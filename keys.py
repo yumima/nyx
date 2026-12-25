@@ -7,20 +7,26 @@ A value is read only to hand it to the one sealed program that needs it. It is n
 passed as an argument and never recorded.
 """
 import contextlib
+import fcntl
 import os
+import pathlib
 import re
 import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 AGAIN = 0.5   # seconds before the key store is asked once more
+BUSY = (1, 2, 4)   # and then again, while it turns askers away
+TURNED_AWAY = b"varlink call"   # systemd's key store takes only so many askers at once, and its program says this of a call that didn't get through; of a value it can't read it says something else
 MAC = sys.platform == "darwin"
 NEEDS = "security" if MAC else "systemd-creds"   # the program that is this computer's key store
 KEYCHAIN = None   # on macOS, the keychain file that holds the values; None is the account's own
 SERVICE = "nyx"
+RENEWED = "nyx-renewed:"   # how a value begins that holds a sign-in Nyx renews: see renewal.py
 MARK = re.compile(r"[0-9a-f]{32}")
 PIECE, PIECES = 1000, 64   # characters of one piece of a value in the keychain, and how many pieces a value may have
 
@@ -37,15 +43,17 @@ def place(home, app, name):
 
 
 def asked(words, value=None):
-    """What the key store answers. A busy computer makes it fail now and then: it is asked once more before a key counts as not there."""
+    """What the key store answers. A busy computer makes it fail now and then: it is asked once more before a key
+    counts as not there, and a few times more while it turned this asker away and so said nothing about the key."""
     if shutil.which(words[0]) is None:
         raise Unavailable(f"{words[0]} is not installed")
-    for again in (True, False):
+    waits = [AGAIN, *BUSY]
+    while True:
         try:
             return subprocess.run(words, input=value, capture_output=True, check=True, timeout=30).stdout
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-            if again:
-                time.sleep(AGAIN)
+            if len(waits) > len(BUSY) or waits and TURNED_AWAY in (error.stderr or b""):
+                time.sleep(waits.pop(0))
                 continue
             failed = Unavailable(f"{words[0]} failed: {type(error).__name__}")   # never its output: it may hold the value
             failed.code = getattr(error, "returncode", None)
@@ -97,7 +105,33 @@ def read(accounts):
     return bytes.fromhex("".join(keychain("find-generic-password", "-a", one, "-s", SERVICE, "-w").decode("ascii").strip() for one in accounts)[2:]).decode("utf-8")
 
 
+@contextlib.contextmanager
+def writing(home):
+    """Around each change of what is kept, one program at a time: a moment, and never while a network is asked. It holds the settings' folder itself, so no file is left behind."""
+    home.config.mkdir(parents=True, exist_ok=True)
+    handle = os.open(home.config, os.O_RDONLY)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(handle)   # and with it the hold ends
+
+
+def replace(home, app, name, old, value):
+    """Keep a renewed value in the old one's place; False when the owner kept another or dropped it since, which then stands. Raises when that can't be told, or the value not kept."""
+    with writing(home):
+        if fetch(home, app, name) != old:
+            return False
+        write(home, app, name, value)
+        return True
+
+
 def put(home, app, name, value):
+    with writing(home):
+        write(home, app, name, value)
+
+
+def write(home, app, name, value):
     path = place(home, app, name)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(0o700)
@@ -124,33 +158,43 @@ def put(home, app, name, value):
             raise Unavailable("the keychain did not keep the value") from None
         forget(earlier)
         return
-    path.unlink(missing_ok=True)
-    creds("encrypt", f"--name={app}.{name}", "-", str(path), value=value.encode("utf-8"))
-    path.chmod(0o600)
+    with tempfile.TemporaryDirectory(dir=path.parent) as beside:   # written beside it and moved over it: the earlier value is there until the new one is
+        fresh = pathlib.Path(beside) / "new"
+        creds("encrypt", f"--name={app}.{name}", "-", str(fresh), value=value.encode("utf-8"))
+        fresh.chmod(0o600)
+        os.replace(fresh, path)
 
 
-def get(home, app, name):
-    """The value, or None when this computer doesn't hold it or can't read it."""
+def fetch(home, app, name):
+    """The value, or None when this computer doesn't hold it. Raises when it is there and can't be read now."""
+    path = place(home, app, name)
+    if MAC:
+        accounts = kept(path, app, name)
+        return read(accounts) if accounts else None
+    return creds("decrypt", f"--name={app}.{name}", str(path), "-").decode("utf-8") if path.is_file() else None
+
+
+def get(home, app, name, renewed=False):
+    """The value, or None when this computer doesn't hold it or can't read it. A sign-in Nyx renews is given only to who
+    asks with `renewed`: the code host, an engine or another connector is never handed a refresh token."""
     try:
-        path = place(home, app, name)
-        if MAC:
-            accounts = kept(path, app, name)
-            return read(accounts) if accounts else None
-        return creds("decrypt", f"--name={app}.{name}", str(path), "-").decode("utf-8") if path.is_file() else None
+        value = fetch(home, app, name)
     except (Unavailable, ValueError):
         return None
+    return None if value is not None and value.startswith(RENEWED) and not renewed else value
 
 
 def drop(home, app, name, sure=False):
     """Drop a key's value; whether there was one. With `sure`, one the keychain still holds is said, and its file stays to name it."""
     path = place(home, app, name)
-    held = path.is_file()
-    if MAC and held:
-        accounts = kept(path, app, name)
-        forget(accounts)
-        if sure and any(remains(one) for one in accounts):
-            raise Unavailable("the keychain still holds it")
-    path.unlink(missing_ok=True)
+    with writing(home) if path.is_file() else contextlib.nullcontext():
+        held = path.is_file()
+        if MAC and held:
+            accounts = kept(path, app, name)
+            forget(accounts)
+            if sure and any(remains(one) for one in accounts):
+                raise Unavailable("the keychain still holds it")
+        path.unlink(missing_ok=True)
     return held
 
 

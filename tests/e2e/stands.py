@@ -91,7 +91,7 @@ def serve(stands, certificate, key):
             stand.asked.append((self.command, parts.path, body))
             try: said = stand.answer(self.command, parts.path, urllib.parse.parse_qs(parts.query), self.headers, body)
             except Refused as no: code, said = no.code, no.answer
-            data = json.dumps(said).encode()
+            data = said if isinstance(said, bytes) else json.dumps(said).encode()   # a service that answers in no JSON gives its bytes
             self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
         do_GET = do_POST = do_DELETE = do_PUT = handle_one
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)

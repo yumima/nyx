@@ -24,7 +24,7 @@ class Host:
                 if self.path.endswith("/rulesets/7"): return self.answer(200, {"enforcement": "active", "current_user_can_bypass": host.bypass})
                 if self.path.endswith("/protection"): return self.answer(404, {"message": "Branch not protected" if host.review is not None else "Not Found"})
                 if host.refuse and method == "POST": return self.answer(host.refuse, {"message": "Resource not accessible"})
-                if method == "GET" and "/pulls?" in self.path: return self.answer(200, [one for one in host.pulls if one["head"] in self.path.replace("%3A", ":").replace("%2F", "/")])
+                if method == "GET" and "/pulls?" in self.path: return self.answer(200, [one for one in host.pulls if one["head"] in self.path.replace("%3A", ":").replace("%2F", "/") and ("&base=" not in self.path or self.path.endswith(f"&base={one['base']}"))])
                 if method == "POST" and self.path.endswith("/pulls"):
                     host.pulls.append({"number": len(host.pulls) + 1, "html_url": f"https://code.example/owner/example/pull/{len(host.pulls) + 1}", "state": "open", "merged_at": None, "head": body["head"], **body})
                     return self.answer(201, host.pulls[-1])
@@ -284,6 +284,75 @@ class CodeHost(Fixture):
         application = run.applications(self.home)["example"]
         with self.assertRaises(codehost.NotReady): codehost.summary(self.home, application, "x", "write to someone" + "@" + "customer.example")
         self.assertEqual(len(issues), 2)
+    def waiting(self):
+        """A proposal that waits for a place, whose branch a person pushed and opened themselves: (the item, their pull request)."""
+        self.settings("[jobs.finder]", "[limits]\nopen_pull_requests = 0\n[jobs.finder]")
+        item = self.proposal(); self.assertEqual((item["status"], item["ref"]), ("held", None))
+        self.host.pulls.append({"number": 1, "html_url": "https://code.example/owner/example/pull/1", "state": "open", "merged_at": None, "head": item["content"]["branch"], "base": "main"})
+        return item, self.host.pulls[0]
+    def look(self, item):
+        """One more look, with a place free: (the item after it, what was asked for its branch)."""
+        self.settings("open_pull_requests = 0", "open_pull_requests = 2"); self.host.asked.clear()
+        st = self.home.state()
+        try: run.carry(self.home, st, run.applications(self.home)["example"], st.item(item["id"]))
+        finally: st.db.close()
+        return service.item(self.home, item["id"]), [path for method, path, body, key in self.host.asked if method == "GET" and "/pulls?" in path]
+    def nothing_opened(self): self.assertEqual(self.host.made("POST"), []); self.assertEqual(self.there(), [])
+    def test_one_a_person_opened_and_merged_with_more_in_it_is_done_and_not_opened_again(self):
+        item, pull = self.waiting(); pull.update(state="closed", merged_at="2030-01-01T00:00:00Z")
+        found, asked = self.look(item)
+        self.assertEqual((found["status"], found["ref"]), ("done", pull["html_url"])); self.assertIn(pull["html_url"], found["reason"])
+        self.assertEqual(len(asked), 1); self.nothing_opened(); self.assertEqual(self.branches(), [])
+    def test_one_a_person_opened_is_taken_as_its_own(self):
+        item, pull = self.waiting(); found, asked = self.look(item)
+        self.assertEqual((found["status"], found["ref"]), ("held", pull["html_url"])); self.assertIn("open for the authority at", found["reason"]); self.assertEqual(len(asked), 1); self.nothing_opened()
+        pull.update(state="closed", merged_at="2030-01-01T00:00:00Z"); found, asked = self.look(item)
+        self.assertEqual(found["status"], "done"); self.assertEqual(len(asked), 1); self.nothing_opened()
+    def test_one_a_person_closed_without_a_merge_is_said_to_them_and_not_opened_again(self):
+        item, pull = self.waiting(); pull["state"] = "closed"
+        for _ in range(2):
+            found, asked = self.look(item)
+            self.assertEqual((found["status"], found["ref"]), ("held", None)); self.assertIn("closed at the code host without a merge", found["reason"]); self.assertEqual(len(asked), 1); self.nothing_opened()
+        self.assertEqual(len([line for line in service.timeline(self.home, item["id"]) if "without a merge" in line.get("reason", "")]), 1)
+        need = service.need(self.home, found, run.applications(self.home)); self.assertTrue(need["yours"]); self.assertIn("without a merge", need["ask"]); self.assertEqual(need["place"], pull["html_url"])
+        pull["state"] = "open"; found, _ = self.look(item)
+        self.assertEqual((found["status"], found["ref"]), ("held", pull["html_url"])); self.nothing_opened()
+    def test_one_merged_into_another_branch_is_not_done(self):
+        item, pull = self.waiting(); pull.update(state="closed", merged_at="2030-01-01T00:00:00Z", base="develop")
+        found, _ = self.look(item); self.assertEqual(found["status"], "held"); self.assertIn("/pull/2", found["ref"])   # proposed for the main branch, where it is not
+    def test_one_a_person_turned_to_another_branch_is_followed_there(self):
+        item, pull = self.waiting(); self.look(item); pull["base"] = "develop"
+        self.assertEqual(self.look(item)[0]["status"], "held"); pull.update(state="closed", merged_at="2030-01-01T00:00:00Z"); self.assertEqual(self.look(item)[0]["status"], "done")
+    def test_a_closed_one_turned_to_another_branch_leaves_no_mark(self):
+        item, pull = self.waiting(); pull["state"] = "closed"; self.look(item); pull["base"] = "develop"; found, _ = self.look(item); self.assertIn("/pull/2", found["ref"]); st = self.home.state()
+        try: self.assertEqual(len(run.ahead(st, {"app": "example", "made": item["made"] + 1, "id": "z"})), 1)
+        finally: st.db.close()
+    def test_one_made_before_the_proposal_is_an_earlier_changes(self):
+        item, pull = self.waiting(); pull.update(state="closed", merged_at="2020-01-02T00:00:00Z", created_at="2020-01-01T00:00:00Z")
+        found, _ = self.look(item); self.assertEqual(found["status"], "held"); self.assertIn("/pull/2", found["ref"]); self.assertEqual(self.branches(), [item["content"]["branch"]])
+        self.assertEqual(self.look(item)[0]["status"], "held")   # and the earlier one says nothing of it later
+    def test_one_reopened_beside_a_newer_closed_one_stays_open(self):
+        item, pull = self.waiting(); self.host.pulls.insert(0, {**pull, "number": 2, "html_url": pull["html_url"][:-1] + "2", "state": "closed"})
+        for _ in range(2): found, _ = self.look(item); self.assertEqual((found["status"], found["ref"]), ("held", pull["html_url"]))
+    def test_a_name_that_is_not_one_of_nyxs_is_never_looked_for(self):
+        item, _ = self.waiting(); st = self.home.state(); self.host.asked.clear()
+        try:
+            for job, branch in ((item["job"], "release"), (item["job"], "main"), ("finder", item["content"]["branch"])):
+                st.add_item(f"odd-{job}-{branch}", "example", job, "pull-request", {**item["content"], "branch": branch}, ()); one = st.item(f"odd-{job}-{branch}")
+                status, _ = run.carry(self.home, st, run.applications(self.home)["example"], one); self.assertNotIn(status, ("done",), branch); self.assertIsNone(st.item(one["id"])["ref"])
+        finally: st.db.close()
+        self.assertEqual([path for method, path, *_ in self.host.asked if "/pulls" in path], [])
+    def test_one_closed_takes_no_place_and_a_no_to_it_is_done_at_the_code_host_too(self):
+        item, pull = self.waiting(); pull["state"] = "closed"; self.look(item); st = self.home.state()
+        try: self.assertEqual(run.ahead(st, {"app": "example", "made": item["made"] + 1, "id": "z"}), [])
+        finally: st.db.close()
+        pull["state"] = "open"; self.assertEqual(service.reject(self.home, item["id"], "the-owner")["result"], "rejected"); self.assertEqual(pull["state"], "closed"); self.assertTrue(self.host.made("DELETE"))
+    def test_where_the_code_host_cant_tell_it_stays_held_and_nothing_is_opened(self):
+        item, _ = self.waiting(); self.host.pulls.clear()
+        with unittest.mock.patch.object(codehost, "pulls", return_value=None): found, _ = self.look(item)
+        self.assertEqual((found["status"], found["ref"]), ("held", None)); self.assertIn("can't tell", found["reason"]); self.nothing_opened()
+        found, asked = self.look(item)
+        self.assertIn("open for the authority", found["reason"]); self.assertEqual(len(asked), 1); self.assertEqual(len(self.host.made("POST")), 1)
     def test_settings_that_cant_work_are_refused(self):
         config = {"repo": "owner/example", "secrets": {"host_token": "x"}}
         good = {"connector": "github", "secret": "host_token"}

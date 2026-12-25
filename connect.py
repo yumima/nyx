@@ -13,6 +13,7 @@ import os
 import pathlib
 import re
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import tomllib
@@ -276,15 +277,36 @@ def given(home, name=None):
     return lines
 
 
+def noted(home, name, found_out):
+    """Keep in Nyx's record what trying an application's connections showed, each a method of the record and what it is given.
+    What was tried is done and is told whatever becomes of this note: a record in use or a full disk stops nothing, nor does Ctrl-C while it waits."""
+    with contextlib.suppress(state.Busy, sqlite3.Error, OSError, KeyboardInterrupt), state.lock(home.data):
+        st = home.state()
+        try:
+            for method, *given_ in found_out:
+                getattr(st, method)(name, *given_)
+        finally:
+            st.db.close()
+
+
+KEY_FORMS = {"s3": "<access key id>:<secret>, of a user that can only list and read the source's folder"}   # a connector whose key has a form of its own: said before the key is asked for
+
+
 def application(home, name, say=print, secret=None):
     """Connect one application: each key its .nyx names that this computer doesn't hold is asked for and kept, then
     every source, output and its code host is asked once, with nothing sent. Returns how many of them are not connected."""
-    found = run.applications(home).get(name)
-    if found is None:
+    if name not in run.applications(home):
         raise Refused(f"no application named {name!r} is listed: nyx add <folder | owner/name>")
+    stop = run.stopped(home, name)
+    if stop is not None:   # under a stop nothing is asked of a network
+        raise Refused(f"stopped: {stop}")
+    found = run.applications(home, fetch=True, only=name).get(name)   # as its remote has it now, for what was merged a moment ago; where that doesn't answer, as last fetched
+    if found is None:
+        raise Refused("its .nyx is not usable: it has another name now")
     if found.config is None:
         raise Refused(f"its .nyx is not usable: {found.problems[0]}" + (f" (and {len(found.problems) - 1} more: nyx check {found.path})" if len(found.problems) > 1 else ""))
     config, where, open_ = found.config, found.where(home), 0
+    found_out = []   # what each trial showed, for Nyx's record
     app_key = config.get("code_host", {}).get("secret") if "app" in config.get("code_host", {}) else None
     for key, what in config.get("secrets", {}).items():
         if key in keys.held(home, name):
@@ -292,12 +314,15 @@ def application(home, name, say=print, secret=None):
         if key == app_key:   # a private key has many lines, and a prompt takes one
             say(f"  key {key}: not kept. It is the App's private key, kept from its file: nyx key set {name} {key} < the key's file")
             continue
+        for form in sorted({KEY_FORMS[one["connector"]] for one in config.get("sources", {}).values() if one.get("secret") == key and one["connector"] in KEY_FORMS}):
+            say(f"  key {key}: {form}")
         value = secret(f"{key}, {what} (not shown; nothing typed leaves it out): ") if secret else ""
         if not value:
             say(f"  key {key}: not kept. {what}: nyx connect app {name}")
             continue
         try:
             keys.put(home, name, key, value)
+            found_out.append(("key_changed", key))
             say(f"  key {key}: kept, encrypted for this computer and this account")
         except keys.Unavailable as error:
             say(f"  key {key}: can't be kept on this computer: {error}")
@@ -306,19 +331,32 @@ def application(home, name, say=print, secret=None):
             if settings_["connector"] in connectors.LOCAL:
                 say(f"  {kind} {one}: on this computer")
                 continue
+            if settings_["connector"] == nyx.BY_HAND:
+                say(f"  output {one}: by hand, at {settings_['location']}: you post it yourself, and it needs no key")
+                continue
             try:
-                who = connectors.check(where, settings_)
-                if who:
+                looked_up = kind == "output" and settings_["connector"] == "mcp"
+                who = connectors.tool(where, settings_) if looked_up else connectors.check(where, settings_)
+                if looked_up:
+                    said = f"its server has the tool {settings_['tool']}, and nothing was called"
+                elif who:
                     said = f"signs in as {who}"
+                    found_out.append(("signed_in", settings_, "its account" if connectors.own(settings_) else who.partition(" (")[0]))   # without the note, which grows old; what an application's own calls it may be anything
                 elif kind == "source":
                     said = f"read: {len(connectors.read(where, settings_))} item(s)"
+                    found_out += [("was_read", one, settings_["location"]), ("forget_sign_in", settings_)]   # read, so an earlier refusal is over
                 else:
                     said = "not tried: its connector can't say who it signs in as without sending something, so the first effect will show"   # unknown, and said so
             except connectors.NotReady as error:
                 said, open_ = f"not connected: {error}", open_ + 1
+                if "secret" in settings_ and not connectors.not_ready(where, settings_):   # a key that is missing was not tried
+                    found_out.append(("signed_in", settings_, "", connectors.why(settings_, error)))
             except Exception as error:
                 said, open_ = f"not connected: it could not be read ({type(error).__name__}); the address, or the key, is not taken", open_ + 1
+                if "secret" in settings_:
+                    found_out.append(("signed_in", settings_, "", connectors.why(settings_, error)))
             say(f"  {kind} {one}: {said}")
+    noted(home, name, found_out)
     if "code_host" in config:
         wrong = codehost.not_ready(home, found, home.host())
         if not wrong and config["code_host"]["connector"] == "github":
@@ -338,9 +376,60 @@ def application(home, name, say=print, secret=None):
 HOST = r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"   # a server's name, or a Bluesky handle: words with dots between them
 NAME = r"[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?"
 FORMS = "https://<server>/@<name>, or in short @<name>@<instance> for Mastodon and @<name.example.com> for Bluesky at bsky.social"
-TOKENS = {   # where each network gives the key: said in one line before it is asked for
-    "bluesky": "an app password: https://bsky.app/settings/app-passwords, never the account's own password",
-    "mastodon": "https://{server}/settings/applications, New application, with read:accounts read:statuses read:notifications write:statuses, then Your access token",
+# the accounts that can be connected, in the order they are listed: for nyx connect account, and for the page. A network is here once its connector is
+NETWORKS = {
+    "mastodon": {"title": "Mastodon", "connector": "mastodon", "does": ("read", "post", "figures"), "terms": "",
+                 "needs": "https://{server}/settings/applications, New application, with read:accounts read:statuses read:notifications write:statuses, then Your access token"},
+    "bluesky": {"title": "Bluesky", "connector": "bluesky", "does": ("read", "post", "figures"), "terms": "",
+                "needs": "an app password: https://bsky.app/settings/app-passwords, never the account's own password"},
+    "facebook": {"title": "a Facebook Page", "connector": "facebook", "does": ("read", "figures"),
+                 "needs": "a Page access token with pages_read_engagement and pages_read_user_content, from https://developers.facebook.com/tools/explorer, with an app of your own from https://developers.facebook.com/apps",
+                 "terms": "Meta lets an app read for people with a role on it without App Review; for anyone else Meta must approve it",
+                 "asks": (("page", "The Page's number: ", r"[0-9]+"),), "key": "a Page access token of the Page", "tables": """[sources.{name}-mentions]
+connector = "facebook"
+location = "https://graph.facebook.com/{page}"
+secret = "{name}-key"
+personal_data = true
+
+[sources.{name}-figures]
+connector = "facebook"
+location = "https://graph.facebook.com/{page}/figures"
+secret = "{name}-key"
+"""},
+    "mail": {"title": "a mailbox", "connector": "mail", "does": ("read", "post"), "terms": "",
+             "needs": "the mailbox's address and its password as one value, <address>:<password>; where the provider wants an app password, one from its own page, such as https://myaccount.google.com/apppasswords",
+             "asks": (("reads", "The server letters are read from, such as imap.example.com: ", HOST), ("sends", "The server letters are sent through, such as smtp.example.com: ", HOST)),
+             "key": "the mailbox's address and password, as <address>:<password>", "tables": """[sources.{name}-mentions]
+connector = "mail"
+location = "imaps://{reads}/INBOX"
+secret = "{name}-key"
+personal_data = true
+
+[outputs.{name}]
+connector = "mail"
+location = "smtps://{sends}"
+max_a_day = 3
+disclosure = "Drafted with AI, approved by a person."
+secret = "{name}-key"
+"""},
+    "rednote": {"title": "RedNote, by hand", "connector": nyx.BY_HAND, "does": ("post",),
+                "needs": "your own account there, signed in at https://creator.xiaohongshu.com; Nyx takes no key for it",
+                "terms": "it has no interface a program may use: you post each text yourself, after your yes",
+                "asks": (), "tables": """[outputs.{name}]
+connector = "by-hand"
+location = "https://creator.xiaohongshu.com/publish/publish"
+max_a_day = 3
+disclosure = "Drafted with AI, approved by a person."
+"""},
+    "reddit": {"title": "Reddit, by hand", "connector": nyx.BY_HAND, "does": ("post",),
+               "needs": "your own account there, signed in at https://www.reddit.com; Nyx takes no key for it",
+               "terms": "it takes no new programs at its interface since 31 October 2026: you post each text yourself, after your yes; many subreddits have rules on promotion, so read them first",
+               "asks": (), "tables": """[outputs.{name}]
+connector = "by-hand"
+location = "https://www.reddit.com/submit"
+max_a_day = 1
+disclosure = "Drafted with AI, approved by a person."
+"""},
 }
 PROBES = (("mastodon", "/api/v2/instance"), ("mastodon", "/api/v1/instance"), ("bluesky", "/xrpc/com.atproto.server.describeServer"))   # what each network's server answers to anyone
 
@@ -437,7 +526,7 @@ def account(home, name, address, say=print, secret=None, open=None):
             raise Refused(wrong)
     if secret is None:
         raise Refused(f"its key is asked for in a terminal: nyx connect account {name} {address}")
-    say(TOKENS[network].format(server=server))
+    say(NETWORKS[network]["needs"].format(server=server))
     value = secret(f"{key}, for {address} (not shown): ")
     if not value:
         raise Refused("no key was given")
@@ -465,11 +554,93 @@ def account(home, name, address, say=print, secret=None, open=None):
         if not done:
             with contextlib.suppress(keys.Unavailable, OSError, ValueError):
                 keys.drop(home, name, key)
+    noted(home, name, [("key_changed", key), ("signed_in", {"connector": network, "location": address, "secret": key}, signed)])
     return [f"connected: it signs in as {signed}; its key is kept, encrypted for this computer and this account",
             f"  its settings are on the branch {branch} of {found.path}, one commit on its main branch; nothing was pushed and no pull request is opened",
             *service.branch_steps(found.path, branch, service.origin_repo(found.path)),
             f"  only your merge into the main branch makes it count: then the jobs {called}-posts and {called}-replies run in shadow, and keep what they write on this computer",
             '  mode = "approve" for a job in app.toml, merged like any change, then lets each post wait for your yes']
+
+
+def picked(question, names, ask, say):
+    """One of several names, chosen by its number: its place in the list. Refused when the answer is no number of the list."""
+    for number, one in enumerate(names, 1):
+        say(f"  {number:>2}  {one}")
+    chosen = ask(question).strip()
+    if not (chosen.isascii() and chosen.isdigit() and 0 < int(chosen) <= len(names)):
+        raise Refused(f"{chosen[:40]!r} is no number of the list")
+    return int(chosen) - 1
+
+
+def place(location):
+    """A location in one spelling, so that two ways of writing the same place are found to be one."""
+    parts = urllib.parse.urlsplit(location)
+    path = parts.path.rstrip("/") or ("/INBOX" if parts.scheme == "imaps" else "")
+    return parts.scheme, parts.hostname, parts.port or nyx.REACHES.get(parts.scheme), path, parts.query
+
+
+def guided(home, ask, secret, say=print):
+    """Let the person choose what to connect, by number, and take them through it. An account at Mastodon or Bluesky is
+    connected as `account` does it; for any other the lines for .nyx/app.toml are shown, and no file is written. Returns
+    how many connections are not connected; raises Refused when an answer doesn't fit."""
+    import service   # here, not at the top: it reads this module's neighbours
+    listed = run.applications(home)
+    usable = {name: found for name, found in listed.items() if found.config is not None}
+    for name in listed.keys() - usable.keys():
+        say(f"{name} is left out, for its .nyx can't be used: nyx check {listed[name].path}")
+    if not usable:
+        raise Refused("no application that can be used is listed: nyx add <folder | owner/name>")
+    question = "Which one, by number? "
+    say("What can be connected:")
+    network = list(NETWORKS)[picked(question, [f"{row['title']}: {', '.join(row['does'])}" for row in NETWORKS.values()], ask, say)]
+    row, names = NETWORKS[network], list(usable)
+    if len(names) > 1:
+        say("For which application:")
+    name = names[picked(question, names, ask, say)] if len(names) > 1 else names[0]
+    say(f"It is connected to {name}.")
+    stop = run.stopped(home, name)
+    if stop is not None:
+        raise Refused(f"stopped: {stop}")
+    if row["terms"]:
+        say(f"To know: {row['terms']}.")
+    if "tables" not in row:   # the address decides which of the two networks it is
+        for line in account(home, name, ask(f"The account's address, {FORMS}: ").strip(), say, secret):
+            say(line)
+        return 0
+    answers = {}
+    for field, asked, pattern in row["asks"]:
+        answers[field] = ask(asked).strip()
+        if not re.fullmatch(pattern, answers[field]):
+            raise Refused(f"{answers[field][:80]!r} is not what was asked for")
+    found = run.applications(home, fetch=True, only=name).get(name)   # with what was merged a moment ago
+    if found is None or found.config is None:
+        raise Refused(f"its .nyx is not usable: {found.problems[0] if found else 'it has another name now'}")
+    config, held = found.config, keys.held(home, name)
+    there = {(section, table_["connector"], place(table_["location"])): table_ for section in ("sources", "outputs") for table_ in config.get(section, {}).values()}
+    called = service.account_name(config, found.files, network, held)
+    wanted = [(block, tomllib.loads(block)) for block in row["tables"].format(name=called, **answers).split("\n\n")]
+    known = lambda table: next((there.get((section, one["connector"], place(one["location"]))) for section, named in table.items() for one in named.values()), None)
+    if row["connector"] == "mail" and any(known(table) for _, table in wanted):   # every mailbox of a provider has one address: only the person knows which this is
+        if ask(f"{name} names a mailbox at that server already. Is it the same mailbox? [y/N] ").strip().lower() not in ("y", "yes"):
+            there = {}
+    missing = [block for block, table in wanted if known(table) is None]
+    if not missing:
+        say(f"{name} names it already. What it needs: {row['needs']}.")
+        for key in sorted({known(table).get("secret") for _, table in wanted} & set(held)):
+            say(f"Its key is kept on this computer. To give a new one: nyx key set {name} {key}")
+        say(f"Each connection of {name}, tried once with nothing sent:")
+        return application(home, name, say, secret)
+    kept = next((table["secret"] for table in (known(one) for _, one in wanted) if table and "secret" in table), None)   # the part that is there has its key, and the rest signs in with it
+    missing = [block.replace(f'"{called}-key"', json.dumps(kept)) for block in missing] if kept else missing
+    say(f"1. Get what it needs: {row['needs']}.")
+    say(f"2. Add this to .nyx/app.toml of {name}, and merge it into its main branch:")
+    if "key" in row and not kept:
+        say("under [secrets], which is written once in the file:")
+        say(f'{called}-key = "{row["key"]}"')
+    say("\n\n".join(block.strip() for block in missing) + "\n")
+    say(f"3. Then: nyx connect app {name}" + (", which asks for the key and tries it" if "key" in row else ", which says how it stands"))
+    say("A job reads or writes there once its reads or makes names it. Nothing was changed.")
+    return 0
 
 
 def watcher(home, address, beat=None):
@@ -525,12 +696,13 @@ def state_of(home):
             continue
         config, held = found.config, keys.held(home, name)
         missing = [key for key in config.get("secrets", {}) if key not in held]
-        reaches = [one for tables in (config.get("sources", {}), config.get("outputs", {})) for one, table_ in tables.items() if table_["connector"] not in connectors.LOCAL]
+        reaches = [one for tables in (config.get("sources", {}), config.get("outputs", {})) for one, table_ in tables.items() if table_["connector"] not in (*connectors.LOCAL, nyx.BY_HAND)]
         wrong = codehost.not_ready(home, found, host) if "code_host" in config else ""
         needs = ([f"{len(missing)} key(s) not kept ({', '.join(missing)})"] if missing else []) + ([f"code host: {wrong}"] if wrong else [])
         has = ([f"{len(reaches)} source(s) and output(s) at a network"] if reaches else []) + ([] if wrong else ["code host ready" if "code_host" in config else "no code host named"])
         lines.append(f"app        {name:<14} " + ("NOT CONNECTED: " + "; ".join(needs) + ". " if needs else "") + ("; ".join(has) + ". " if has else "") + f"To try each: nyx connect app {name}")
-        if not any(one["connector"] not in connectors.LOCAL for one in config.get("outputs", {}).values()):
+        lines += [f"by hand    {name:<14} {one}: you post it yourself at {table_['location']}; it needs no key" for one, table_ in config.get("outputs", {}).items() if table_["connector"] == nyx.BY_HAND]
+        if not any(one["connector"] not in (*connectors.LOCAL, nyx.BY_HAND) for one in config.get("outputs", {}).values()):
             lines.append(f"account    {name:<14} To post from an account at Mastodon or Bluesky: nyx connect account {name} <address>")
     import service   # here, not at the top: it reads this module's neighbours
     lines += [f"month      {line}" for line in service.cost_lines(home)]

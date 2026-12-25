@@ -72,21 +72,27 @@ def table_of(home, config):
     return config["code_host"] | {name: grant[name] for name in ("web", "api") if name in grant}
 
 
-def not_ready(home, application, host):
-    """Why nothing can be opened for this application now; "" when it can."""
+def lacking(home, application, host):
+    """What is missing before anything can be opened for this application now: (one word for it, why in words). The word
+    is code_host, proposals, key, remote or program, and "" when nothing is missing."""
     config = application.config
     app, table = config["name"], config.get("code_host")
     if table is None:
-        return "the application names no code host, so the proposal stays a branch of the checkout"
+        return "code_host", "the application names no code host, so the proposal stays a branch of the checkout"
     if (host or {}).get("applications", {}).get(app, {}).get("proposals") != "open":
-        return f"the owner hasn't let Nyx push this application's proposals from this computer: [applications.{app}] proposals = \"open\" in host.toml"
+        return "proposals", f"the owner hasn't let Nyx push this application's proposals from this computer: [applications.{app}] proposals = \"open\" in host.toml"
     if "secret" in table and keys.get(home, app, table["secret"]) is None:
-        return f"the key {table['secret']!r} is not kept on this computer: nyx key set {app} {table['secret']}"
+        return "key", f"the key {table['secret']!r} is not kept on this computer: nyx key set {app} {table['secret']}"
     if table["connector"] == "git" and "origin" not in run_git(application.path, "remote").stdout.split():
-        return "the checkout has no remote to push to"
+        return "remote", "the checkout has no remote to push to"
     if table["connector"] == "github" and "secret" not in table and shutil.which("gh") is None:
-        return "gh, the code host's own program, is not installed, and no key is named to sign in with"
-    return ""
+        return "program", "gh, the code host's own program, is not installed, and no key is named to sign in with"
+    return "", ""
+
+
+def not_ready(home, application, host):
+    """Why nothing can be opened for this application now; "" when it can."""
+    return lacking(home, application, host)[1]
 
 
 def token_of(home, config):
@@ -188,6 +194,16 @@ def ask(table, token, method, path, body=None):
         return 0, None
 
 
+def unsigned(home, config, token):
+    """Why there is nothing to sign in to the code host with; "" when there is."""
+    table = config["code_host"]
+    if token != "":
+        return ""
+    if "app" in table and keys.get(home, app_name(config), table["secret"]):
+        return f"the App's token could not be made: {UNMADE.get((config['repo'], table['app']), 'the code host made none')}"
+    return f"the key {table['secret']!r} is not kept on this computer"
+
+
 def main_branch(application):
     """The main branch's own name at the code host."""
     if application.ref.endswith("/HEAD"):   # a clone's pointer to the main branch, not a branch itself
@@ -218,20 +234,37 @@ def reviewed(table, token, repo, branch):
     return False if status == 200 and not asked and unprotected else None   # anything else was not a clear answer
 
 
-def pulls(table, token, repo, branch):
-    """The pull requests for one of Nyx's branches, or None when the code host can't be read."""
+def pulls(table, token, repo, branch, into=""):
+    """The pull requests for one of Nyx's branches, or None when the code host can't be read. With `into`, those alone that go into that branch."""
     owner = repo.split("/")[0]
-    status, found = ask(table, token, "GET", f"/repos/{repo}/pulls?state=all&head={urllib.parse.quote(f'{owner}:{branch}', safe='')}")
+    status, found = ask(table, token, "GET", f"/repos/{repo}/pulls?state=all&head={urllib.parse.quote(f'{owner}:{branch}', safe='')}" + (f"&base={urllib.parse.quote(into, safe='')}" if into else ""))
     return found if status == 200 and isinstance(found, list) else None
 
 
+def its_own(found, item):
+    """Those of the pull requests for a branch that can be this item's: a branch's name comes again when the same input does, and one made before the item is an earlier change's."""
+    made = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(item["made"] - 60))
+    return [one for one in found if str(one.get("created_at") or "9") >= made]
+
+
+def one_of(found):
+    """Which of several pull requests for one branch tells how its proposal stands, and how: a merged one first, then an open one, then the newest."""
+    one = next((one for one in found if one.get("merged_at")), None) or next((one for one in found if one.get("state") == "open"), found[0])
+    return one, "merged" if one.get("merged_at") else "open" if one.get("state") == "open" else "closed"
+
+
 def find(home, application, item):
-    """Was this proposal opened before? Its result, state.ABSENT when it certainly was not, None when it can't be told."""
+    """Was this proposal opened before, by Nyx or by a person? Its result, state.ABSENT when it certainly was not, None
+    when it can't be told. A pull request's result also says how it `stands`: "merged", "open" or "closed". Of several
+    for one branch a merged one counts first, then an open one, then the newest."""
     config, branch = application.config, item["content"].get("branch", "")
     table = table_of(home, config)
     if table["connector"] == "git":
-        there = run_git(application.path, "ls-remote", "--heads", "origin", branch)
-        return None if there.returncode else {"ref": f"{branch} at the checkout's remote"} if there.stdout.strip() else state.ABSENT
+        try:
+            there = run_git(application.path, "ls-remote", "--heads", "origin", f"refs/heads/{branch}")
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return None if there.returncode else {"ref": f"{branch} at the checkout's remote", "stands": "open"} if there.stdout.strip() else state.ABSENT
     if item["kind"] == "issue":   # looked for by the mark Nyx leaves in everything it opens
         since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(item["made"] - 60))
         for page in range(1, 51):
@@ -244,8 +277,14 @@ def find(home, application, item):
             if len(found) < 100:
                 return state.ABSENT
         return None
-    found = pulls(table, token_of(home, config), config["repo"], branch)
-    return None if found is None else {"ref": found[0]["html_url"]} if found else state.ABSENT
+    found = pulls(table, token_of(home, config), config["repo"], branch, main_branch(application))   # merged into another branch, it is not in the main one
+    if found is None:
+        return None
+    found = its_own(found, item)
+    if not found:
+        return state.ABSENT
+    one, stands = one_of(found)
+    return {"ref": one["html_url"], "stands": stands}
 
 
 def words(content):
@@ -318,8 +357,7 @@ def open(home, application, item, host=None):
         raise NotReady("the branch is not one of Nyx's own")
     token, repo = token_of(home, config), config["repo"]
     if token == "":
-        raise NotReady(f"the App's token could not be made: {UNMADE.get((repo, table.get('app')), 'the code host made none')}" if "app" in table and keys.get(home, app_name(config), table["secret"])
-                       else f"the key {table['secret']!r} is not kept on this computer")
+        raise NotReady(unsigned(home, config, token))
     # What signs Nyx in can push, so the line against merging unreviewed is the code host's own rule. Without it nothing
     # is pushed, unless the owner has written on this computer that they accept a main branch with no such rule. A plain
     # remote can't be asked, so it always needs the owner's word.
@@ -362,10 +400,13 @@ def standing(home, application, item):
         except (OSError, subprocess.TimeoutExpired):
             return None
         return None if there.returncode else "open" if there.stdout.strip() else "closed"   # a remote that didn't answer says nothing
-    found = pulls(table, token_of(home, config), config["repo"], item["content"]["branch"])
-    if not found:
+    found = pulls(table, token_of(home, config), config["repo"], item["content"]["branch"], main_branch(application))
+    if found is None:
         return None
-    return "merged" if found[0].get("merged_at") else "open" if found[0].get("state") == "open" else "closed"
+    found = its_own(found, item)
+    if not found:   # opened, and since then turned to another branch by a person: what became of it there tells
+        found = its_own(pulls(table, token_of(home, config), config["repo"], item["content"]["branch"]) or [], item)
+    return one_of(found)[1] if found else None
 
 
 def issue_open(home, application, item):

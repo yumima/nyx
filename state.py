@@ -38,6 +38,7 @@ create table if not exists same (app text, job text, key text, item text not nul
 create table if not exists started (app text not null, what text not null, at real not null);
 create table if not exists verdicts (id text primary key, verdict text not null check (verdict in ('right', 'wrong')), who text not null, why text not null, at real not null);
 create table if not exists runs (app text not null, job text not null, at real not null, ok integer not null, took real, mark text, idle integer);
+create table if not exists idle (app text not null, job text not null, input text not null, cause text not null, said text not null, at real not null);   -- a coding task nothing came of: the cause as Nyx measured it, and the end of what the engine said
 create table if not exists versions (app text, job text, mark text, main text not null, at real not null, primary key (app, job, mark));
 create table if not exists told (id text primary key, brief text not null);
 create table if not exists lessons (source text primary key, app text not null, job text not null, verdict text not null, text text not null,
@@ -50,6 +51,8 @@ create table if not exists tries (app text not null, address text not null, at r
 create table if not exists readings (app text, job text, source text, thing text, input text, times integer not null, last integer not null, at real not null,
     primary key (app, job, source, thing, input));   -- what a job read of each thing of a source; last is 1 for what it was handed of it the last time, at when
 create table if not exists failing (app text, source text, times integer not null, since real not null, at real not null, why text not null, primary key (app, source));   -- a source that can't be read now
+create table if not exists signed (app text, connector text, location text, key text, who text not null, why text not null, at real not null, primary key (app, connector, location, key));   -- how the last sign-in tried with a key ended: as whom, or why not
+create table if not exists reads (app text, source text, location text not null, at real not null, primary key (app, source));   -- when a source was last read, and where it was then
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 """
 
@@ -74,6 +77,11 @@ class Unknown(Exception):
 def digest(content):
     """A fingerprint of what an action would do, whatever the order of its fields."""
     return hashlib.sha256(json.dumps(content, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def account_of(table):
+    """The place a key signs in at: a location without the ending that asks for an account's figures."""
+    return table["location"].rstrip("/").removesuffix("/figures")
 
 
 def action_id(app, job, kind, *inputs):
@@ -147,6 +155,17 @@ def keeping(st):
             own = State(st.path)
             held.callback(own.db.close)
             yield own
+
+
+def worked_on(folder, name):
+    """Does anyone hold the right to work on this application now? Asked of the lock itself, which ends with its holder."""
+    with contextlib.suppress(FileNotFoundError), open(folder / "working" / lock_of(name)) as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except OSError:
+            return True
+        fcntl.flock(handle, fcntl.LOCK_UN)
+    return False
 
 
 def lock_of(name):
@@ -267,6 +286,7 @@ class State:
         row = self.db.execute("select status, result from actions where id = ?", (id,)).fetchone()
         if row and row[0] == "done":
             return json.loads(row[1])
+        began = None
         if row:   # intended, and then a crash: did it happen?
             if find is None:
                 raise Unknown(f"action {id} was started, and there is no way to look whether it happened")
@@ -275,10 +295,12 @@ class State:
                 raise Unknown(f"action {id} was started, and looking outside couldn't tell whether it happened")
             if result is ABSENT:
                 result = do()
+            else:
+                began = self.started(id)   # it happened then, and not now: a day's limit counts by it
         else:
             self.db.execute("insert into actions values (?, ?, ?, ?, 'intended', null, ?)", (id, app, job, kind, time.time()))
             result = do()
-        self.db.execute("update actions set status = 'done', result = ?, at = ? where id = ?", (json.dumps(result), time.time(), id))
+        self.db.execute("update actions set status = 'done', result = ?, at = ? where id = ?", (json.dumps(result), began or time.time(), id))
         return result
 
     def unknown(self):
@@ -316,6 +338,17 @@ class State:
         """The one item whose id begins like this; None when there is none, or more than one."""
         rows = self.db.execute("select id from items where id like ? escape '!'", (start.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%",)).fetchall()
         return self.item(rows[0][0]) if len(rows) == 1 and start else None
+
+    @contextlib.contextmanager
+    def whole(self):
+        """Every change made within this is kept, or none is."""
+        self.db.execute("begin immediate")
+        try:
+            yield
+        except BaseException:
+            self.db.execute("rollback")
+            raise
+        self.db.execute("commit")
 
     def set_item(self, id, status, reason, ref=None):
         self.db.execute("update items set status = ?, reason = ?, ref = coalesce(?, ref), changed = ? where id = ?", (status, reason, ref, time.time(), id))
@@ -376,6 +409,15 @@ class State:
         """When an action that is not finished was started; None for any other."""
         row = self.db.execute("select at from actions where id = ? and status = 'intended'", (id,)).fetchone()
         return row[0] if row else None
+
+    def taken(self, id, took):
+        """Keep of an action that its network took it and has not finished it: {"taken": the network's name for it, …}. When it was started stays as it is: the daily limit counts by it."""
+        self.db.execute("update actions set result = ? where id = ? and status = 'intended'", (json.dumps(took), id))
+
+    def taken_as(self, id):
+        """What `taken` kept of an action that is not finished; None when its network took none."""
+        row = self.db.execute("select result from actions where id = ? and status = 'intended'", (id,)).fetchone()
+        return json.loads(row[0]) if row and row[0] else None
 
     def not_started(self, id):
         """Take back the note that an action was started, when it is certain that nothing happened."""
@@ -480,6 +522,14 @@ class State:
         self.db.execute("insert into runs values (?, ?, ?, ?, ?, ?, ?)", (app, job, time.time(), int(ok), took, mark, None if nothing is None else int(nothing)))
         self.db.execute("delete from runs where app = ? and job = ? and rowid not in (select rowid from runs where app = ? and job = ? order by rowid desc limit 50)", (app, job, app, job))
 
+    def made_nothing(self, app, job, input, cause, said):
+        """Note that nothing came of a coding task: the cause as Nyx measured it, and the end of what the engine said."""
+        self.db.execute("insert into idle values (?, ?, ?, ?, ?, ?)", (app, job, input, cause, said, time.time()))
+
+    def nothings(self, app, job, most=5):
+        """The last coding tasks of a job that nothing came of, newest first."""
+        return [dict(zip(("input", "cause", "said", "at"), row)) for row in self.db.execute("select input, cause, said, at from idle where app = ? and job = ? order by rowid desc limit ?", (app, job, most))]
+
     def last_runs(self, app, job, most=12):
         """A job's last runs, oldest first: when each ended, whether it did its work, and the seconds it took (None when that isn't known)."""
         return [{"at": at, "ok": bool(ok), "took": took} for at, ok, took in self.db.execute("select at, ok, took from runs where app = ? and job = ? order by rowid desc limit ?", (app, job, most))][::-1]
@@ -546,6 +596,32 @@ class State:
         """A source was read, or nobody reads it any more: it is not failing."""
         self.db.execute("delete from failing where app = ? and source = ?", (app, source))
 
+    def signed_in(self, app, table, who, why=""):
+        """Keep how the last sign-in tried with a source's or an output's key ended: as whom, or with an empty `who` why it failed, in Nyx's own words."""
+        self.db.execute("insert or replace into signed values (?, ?, ?, ?, ?, ?, ?)", (app, table["connector"], account_of(table), table.get("secret", ""), who, why, time.time()))
+
+    def forget_sign_in(self, app, table):
+        """What was kept of a sign-in is over."""
+        self.db.execute("delete from signed where app = ? and connector = ? and location = ? and key = ?", (app, table["connector"], account_of(table), table.get("secret", "")))
+
+    def key_changed(self, app, key):
+        """A key was set or dropped: how the earlier one signed in says nothing of it."""
+        self.db.execute("delete from signed where app = ? and key = ?", (app, key))
+
+    def sign_in(self, app, table):
+        """How the last sign-in tried with this table's key ended: (as whom, why not, when); None when none was tried."""
+        return self.db.execute("select who, why, at from signed where app = ? and connector = ? and location = ? and key = ?",
+                               (app, table["connector"], account_of(table), table.get("secret", ""))).fetchone()
+
+    def was_read(self, app, source, location):
+        """Keep that a source was read now, and where it was."""
+        self.db.execute("insert or replace into reads values (?, ?, ?, ?)", (app, source, location, time.time()))
+
+    def last_read(self, app, source, location):
+        """When a source was last read at this location; None when it never was, as for one whose location was changed since."""
+        row = self.db.execute("select at from reads where app = ? and source = ? and location = ?", (app, source, location)).fetchone()
+        return row[0] if row else None
+
     def approve(self, id, content, who, later=0):
         """Record a yes. It belongs to one action and to the exact content the person saw, and may name a time the effect is carried out at."""
         self.db.execute("insert or replace into approvals values (?, ?, ?, ?, ?)", (id, digest(content), who, time.time(), later))
@@ -558,8 +634,14 @@ class State:
         """Everyone who said yes to this action with this content; nobody when the content changed since."""
         return [row[0] for row in self.db.execute("select who from approvals where id = ? and content = ? order by who", (id, digest(content)))]
 
+    def unapprove(self, id):
+        """Every yes to this item counts no longer: what it was given to has changed around it, so a person is asked anew."""
+        self.db.execute("delete from approvals where id = ?", (id,))
+
     def forget(self, before):
-        """Delete saved steps older than a time, and with them any customer's words they hold. Returns how many."""
+        """Delete saved steps older than a time, and with them any customer's words they hold. Returns how many. What
+        engines said when nothing came of a task is deleted with them, and not counted."""
+        self.db.execute("delete from idle where at < ?", (before,))
         return self.db.execute("delete from steps where at < ?", (before,)).rowcount
 
     def demote(self, app, job, mode, reason):
