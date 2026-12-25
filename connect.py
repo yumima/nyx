@@ -27,7 +27,9 @@ import engines
 import guard
 import keys
 import nyx
+import renewal
 import run
+import signin
 import state
 
 # The engines the owner can connect by name. A model is asked at its maker's address with a key; a coding agent is the
@@ -308,8 +310,15 @@ def application(home, name, say=print, secret=None):
     config, where, open_ = found.config, found.where(home), 0
     found_out = []   # what each trial showed, for Nyx's record
     app_key = config.get("code_host", {}).get("secret") if "app" in config.get("code_host", {}) else None
+    signs = {}   # each key that is a sign-in Nyx renews, and the account it signs in to
+    for table_ in (*config.get("outputs", {}).values(), *config.get("sources", {}).values()):
+        if table_["connector"] in renewal.SERVICES:
+            signs.setdefault(table_["secret"], state.account_of(table_))
     for key, what in config.get("secrets", {}).items():
         if key in keys.held(home, name):
+            continue
+        if key in signs:   # it is made by signing in, and never typed
+            say(f"  key {key}: not kept. Sign in: nyx connect account {name} {signs[key]}")
             continue
         if key == app_key:   # a private key has many lines, and a prompt takes one
             say(f"  key {key}: not kept. It is the App's private key, kept from its file: nyx key set {name} {key} < the key's file")
@@ -349,7 +358,7 @@ def application(home, name, say=print, secret=None):
                 else:
                     said = "not tried: its connector can't say who it signs in as without sending something, so the first effect will show"   # unknown, and said so
             except connectors.NotReady as error:
-                said, open_ = f"not connected: {error}", open_ + 1
+                said, open_ = f"not connected: {str(error).removeprefix('not connected: ')}", open_ + 1
                 if ("secret" in settings_ or kind == "output") and not connectors.not_ready(where, settings_):   # a key that is missing was not tried
                     found_out.append(("signed_in", settings_, "", connectors.why(settings_, error), one if kind == "output" else ""))
             except Exception as error:
@@ -445,6 +454,11 @@ PROBES = (("mastodon", "/api/v2/instance"), ("mastodon", "/api/v1/instance"), ("
 
 def account_at(address):
     """An account's address as it is typed: (its network, or None when only its server can say, the server, the name)."""
+    for network, service in renewal.SERVICES.items():
+        if found := re.fullmatch(service["typed"], address):
+            return network, service["api"], found[1]
+        if (found := re.fullmatch(f"https://({HOST})/@({NAME})/?", address)) and found[1].lower() == service["api"]:   # as `sign in again` names it
+            return network, service["api"], found[2]
     if found := re.fullmatch(f"@({NAME})@({HOST})", address):
         return None, found[2].lower(), found[1]   # often no more than the end of its accounts' names, and the server is elsewhere: it is asked
     if found := re.fullmatch(f"@({HOST})", address):
@@ -502,10 +516,57 @@ def signed_in(where, table):
     return plain(who), plain(note) if isinstance(note, str) else ""
 
 
-def account(home, name, address, say=print, secret=None, open=None):
+def browsed(network, ask, secret, say):
+    """Sign in to a service whose key Nyx renews, in a browser: the value to keep as its key."""
+    service = renewal.SERVICES[network]
+    say(service["app"].replace("{redirect}", signin.redirect()))
+    client = secret("client id (not shown): ").strip()
+    if not client:
+        raise Refused("no client id was given")
+    own = secret("client secret (not shown; nothing typed where the app has none): ").strip()
+    if not own and service["needs_secret"]:
+        raise Refused("no client secret was given, and an app there has one")
+    try:
+        return renewal.wrapped(signin.sign_in(network, service, client, own, ask, say))
+    except signin.Failed as error:
+        raise Refused(str(error)) from None
+
+
+def signed_in_again(home, name, found, table_, who, halted, ask, secret, say):
+    """Sign in anew to an account the settings name already. The earlier key stands until the new one is known to be of
+    the same account: until then the new one is kept beside it, under a name of its own."""
+    key = table_["secret"]
+    fresh = f"{key}-new"
+    if fresh in found.config["secrets"]:
+        raise Refused(f"its .nyx names a key {fresh}, which is the name a new sign-in is tried under: give that key another name")
+    value = browsed(table_["connector"], ask, secret, say)
+    halted()   # one put on while the owner signed in
+    try:
+        keys.put(home, name, fresh, value)
+        signed, _ = signed_in(found.where(home), {**table_, "location": state.account_of(table_), "secret": fresh})
+        if signed.lstrip("@").lower() != who.lower():
+            raise Refused(f"the key signs in as {signed}, not as {who}")
+        value = keys.fetch(home, name, fresh)   # as it is now: a token that ends soon was renewed when it was tried
+        if value is None:
+            raise Refused("the key was dropped while it was tried")
+        with renewal.one(home, name, key):
+            keys.put(home, name, key, value)
+    except renewal.Later as error:
+        raise Refused(str(error)) from None
+    except (keys.Unavailable, OSError, ValueError) as error:
+        raise Refused(f"the key can't be kept on this computer: {error}") from None
+    finally:
+        with contextlib.suppress(keys.Unavailable, OSError, ValueError):
+            keys.drop(home, name, fresh)
+    noted(home, name, [("key_changed", key), ("signed_in", table_, signed)])
+    return [f"connected: it signs in as {signed}; its key is kept, encrypted for this computer and this account"]
+
+
+def account(home, name, address, say=print, secret=None, open=None, ask=None):
     """Connect one account at Mastodon or Bluesky, or one Facebook Page: its key is kept once it signed in as that
     account, and its settings are committed on a branch of the application's checkout, which only the owner pushes and
-    merges. Returns what was done and what comes next, in lines; raises Refused when nothing was."""
+    merges. At a service whose key Nyx renews the owner signs in in a browser, and signs in again with the same command.
+    Returns what was done and what comes next, in lines; raises Refused when nothing was."""
     import service   # here, not at the top: it reads this module's neighbours
     def halted():
         stop = run.stopped(home, name)
@@ -514,12 +575,19 @@ def account(home, name, address, say=print, secret=None, open=None):
     halted()
     service.ledger.ready(home.ledger)
     network, server, who = account_at(address)
+    network = network or next((one for one, renewed_ in renewal.SERVICES.items() if renewed_["api"] == server), None)   # the short form, at a service's one host
+    if network in renewal.SERVICES and (ask is None or secret is None):
+        raise Refused(f"it signs in in a terminal: nyx connect account {name} {address}")
     if name not in run.applications(home):
         raise Refused(f"no application named {name!r} is listed: nyx add <checkout>")
     found = run.applications(home, fetch=True, only=name).get(name)   # as its remote has it now; where that doesn't answer, as last fetched
     if found is None or found.config is None:
         raise Refused(f"its .nyx is not usable: {found.problems[0] if found else 'it has another name now'}")
     address = f"https://{server}/{'' if network == 'facebook' else '@'}{who}"
+    if network in renewal.SERVICES:
+        for table_ in (*found.config.get("outputs", {}).values(), *found.config.get("sources", {}).values()):
+            if table_["connector"] == network and same_account(state.account_of(table_), address):
+                return signed_in_again(home, name, found, table_, who, halted, ask, secret, say)
     there = next((one for one, table_ in found.config.get("outputs", {}).items() if same_account(table_["location"], address)), None)
     if there:
         raise Refused(f"the output {there} names {address} already: nyx connect app {name} asks for its key and tries it")
@@ -543,8 +611,11 @@ def account(home, name, address, say=print, secret=None, open=None):
             raise Refused(wrong)
     if secret is None:
         raise Refused(f"its key is asked for in a terminal: nyx connect account {name} {address}")
-    say(NETWORKS[network]["needs"].format(server=server))
-    value = secret(f"{key}, for {address} (not shown): ")
+    if network in renewal.SERVICES:
+        value = browsed(network, ask, secret, say)
+    else:
+        say(NETWORKS[network]["needs"].format(server=server))
+        value = secret(f"{key}, for {address} (not shown): ")
     if not value:
         raise Refused("no key was given")
     halted()   # one put on while the key was typed
@@ -623,7 +694,7 @@ def guided(home, ask, secret, say=print):
     if row["terms"]:
         say(f"To know: {row['terms']}.")
     if "tables" not in row:   # the address decides which of the two networks it is
-        for line in account(home, name, ask(f"The account's address, {FORMS}: ").strip(), say, secret):
+        for line in account(home, name, ask(f"The account's address, {FORMS}: ").strip(), say, secret, ask=ask):
             say(line)
         return 0
     answers = {}
@@ -644,7 +715,7 @@ def guided(home, ask, secret, say=print):
             there = {}
     missing = [block for block, table in wanted if known(table) is None]
     if "address" in row and len(missing) == len(wanted):
-        for line in account(home, name, row["address"].format(**answers), say, secret):
+        for line in account(home, name, row["address"].format(**answers), say, secret, ask=ask):
             say(line)
         return 0
     if not missing:

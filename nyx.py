@@ -850,7 +850,7 @@ def operate(home, name, rest):
                     raise connect.Refused("it asks in a terminal; in a script: nyx connect account <application> <address>")
                 return 3 if connect.guided(home, input, getpass.getpass) else 0
             if rest[0] == "account" and len(rest) == 3:
-                print("\n".join(connect.account(home, rest[1], rest[2], secret=getpass.getpass if asks else None)))
+                print("\n".join(connect.account(home, rest[1], rest[2], ask=input if asks else None, secret=getpass.getpass if asks else None)))
                 return 0
             if rest[0] == "watcher" and len(rest) == 2:
                 print(connect.watcher(home, rest[1]))
