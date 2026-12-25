@@ -704,15 +704,18 @@ def tested(home, application, one, folder=None):
     commands, folder = application.config["tests"].get(one["tests"], []), folder or application.path
     at = git(folder, "rev-parse", "--short", "HEAD") + (" with changes not committed" if git(folder, "status", "--porcelain") else "")
     lines, counts, each = [f"Checkout at {at}. {len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0, "skipped": 0}, []
+    host = home.host()   # read once, where they start: it may have changed since the job began, and every command of this run goes by the same
+    way = (host or {}).get("applications", {}).get(application.config["name"], {}).get("tests")
+    barred = live(host, application.config) or ("" if way in ("open", "sealed") else "host.toml doesn't say now that this application's tests may run")
+    room = roomed(host, application)
     with outside(home):   # tests take as long as they take: nothing waits for them but their own application
         served, left = None, []
         try:
-            barred = live(home.host(), application.config)   # asked where they start, by the settings as they are now: those may have changed since the job began
-            served, why = (None, barred) if barred and commands else serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application), room=roomed(home, application), left=left) if commands else (None, "")
+            served, why = (None, barred) if barred and commands else serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application), room=room, left=left) if commands else (None, "")
             if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure
                 counts["didn't finish"], each, commands = len(commands), ["didn't finish"] * len(commands), []
                 lines.append(f"\nThe application could not be made ready, so no command ran: {why}")
-            results(home, application, commands, folder, lines, counts, each)
+            results(home, application, commands, folder, lines, counts, each, room)
         finally:
             end_all(*([served] if served else []), *left)   # only what Nyx started is stopped, and it is gone before anything else starts
     skipped = f". {counts['skipped']} skipped: could not run." if counts["skipped"] else ". Nothing was skipped."
@@ -807,9 +810,9 @@ def allowed(host, app):
     return way if way in ("open", "sealed") else None
 
 
-def roomed(home, application):
+def roomed(host, application):
     """None when this application's commands run as they are; when they run in a room, what they may read there besides their checkout."""
-    grant = (home.host() or {}).get("applications", {}).get(application.config["name"], {})
+    grant = (host or {}).get("applications", {}).get(application.config["name"], {})
     return list(grant.get("reads", ())) if grant.get("tests") == "sealed" else None
 
 
@@ -903,10 +906,10 @@ def serve(build, folder, reuse=True, keeps=(), room=None, left=None):
     return started, ""
 
 
-def results(home, application, commands, folder, lines, counts, each):
+def results(home, application, commands, folder, lines, counts, each, room=None):
     for command in commands:
         started = time.time()
-        code, output = shell(command, folder, LONGEST_TEST, kept(home, application), roomed(home, application))
+        code, output = shell(command, folder, LONGEST_TEST, kept(home, application), room)
         how = ending(code)
         result = {"passed": "passed", "failed": f"failed (exit {code})", "skipped": f"could not run (exit {code}): {last_words(output)}",
                   "didn't finish": "didn't finish (stopped after its time)" if code is None else "didn't finish (a part of its pipe was cut off when the next one ended)" if code == 128 + signal.SIGPIPE else f"didn't finish (it was killed, exit {code})"}[how]

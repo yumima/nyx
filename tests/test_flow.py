@@ -302,6 +302,8 @@ class Flow(Fixture):
         for way in ("open", "sealed"): self.assertEqual(run.live(host(way), served), run.SERVED)                 # neither setting helps, and it doesn't send the owner from one to the other
         ran.unlink(); app = run.applications(self.home)["example"]
         self.assertIn(run.LIVE, run.tested(self.home, app, {"id": "t", "tests": "on_commit"})["text"]); self.assertFalse(ran.exists())   # refused where they start too
+        (self.home.config / "host.toml").write_text("owner = "); self.assertIn("host.toml doesn't say now", run.tested(self.home, app, {"id": "t", "tests": "on_commit"})["text"]); self.assertFalse(ran.exists())   # settings that can't be read allow nothing
+        (self.home.config / "host.toml").write_text(HOST)
         for given, hosts in ((host("open"), []), (host("sealed"), ["shop.example.com"]), ({}, ["shop.example.com"]), (None, ["shop.example.com"])): self.assertEqual(run.live(given, config(hosts)), "")
 
     def test_a_job_that_reads_more_than_the_tests_does_the_rest_where_they_may_not_run(self):

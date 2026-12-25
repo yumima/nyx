@@ -37,7 +37,7 @@ reviewers = []                         # accounts that review and merge pull req
 prepare = []                           # commands run before the tests, each time
 # serve = "…"                          # how to start the application for its tests; Nyx stops what it started
 # ready_url = "https://localhost:8443/health"   # answers once it is up; one that already answers is used as it is
-blocked_hosts = []                     # the application's live hosts, so tests can never reach them
+blocked_hosts = []                     # the application's live hosts. With one named here its tests run only sealed, with no network: tests = "sealed" in host.toml
 
 [tests]
 on_commit = ["make test"]
