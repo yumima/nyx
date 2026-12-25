@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A server that speaks MCP, end to end: one tool of it is read, and another is called once, after a yes to its exact arguments."""
-import pathlib, sys, unittest
+import json, pathlib, sys, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import world
 
@@ -50,6 +50,12 @@ class Mcp(world.World):
     def test_an_argument_the_settings_fix_is_refused_and_nothing_is_called(self):
         self.connected(); id = self.made(title="Mine", project="another"); self.nyx("approve", id, typed=["y"], code=4); self.assertEqual(self.mcp.opened, [])
         self.assertIn("the settings fix these arguments", self.nyx("show", id))
+    def test_what_a_tool_answers_reaches_a_job_once_and_a_tool_that_fails_is_said(self):
+        self.connected(); self.made(title="Export fails"); self.grok.asked.clear(); self.mcp.listed.append({"id": 8, "title": "Does it work offline?"})
+        self.nyx("run", "shop", "ticket-writer"); told = json.dumps([body for _, _, body in self.grok.asked]); self.assertIn("Does it work offline?", told); self.assertNotIn("The export button does nothing", told)
+        self.grok.asked.clear(); self.nyx("run", "shop", "ticket-writer", code=None); self.assertEqual(self.grok.asked, [])   # nothing new, so no model is asked
+        self.mcp.fails = True; self.assertIn("its tool answered with an error", self.nyx("run", "shop", "ticket-writer", code=None)); self.assertEqual(self.grok.asked, [])
+        self.assertEqual({json.dumps(given) for given in self.mcp.read}, {'{"project": "shop"}'}); self.assertEqual(self.mcp.opened, [])
     def test_a_call_that_failed_is_unknown_and_never_made_again(self):
         self.connected(); id = self.made(title="Export fails"); self.mcp.fails = True
         self.nyx("approve", id, typed=["y"], code=5); self.assertEqual(len(self.mcp.opened), 1); self.mcp.fails = False

@@ -6,7 +6,7 @@ import json, stands
 class Stand:
     host, name, key = "mcp.example.com", "tickets", "mcp-token-e2e"
     def __init__(self):
-        self.asked, self.opened, self.fails = [], [], False
+        self.asked, self.opened, self.read, self.fails = [], [], [], False
         self.listed = [{"id": 7, "title": "The export button does nothing"}]
         text = {"type": "string"}
         self.tools = [{"name": "list_tickets", "inputSchema": {"type": "object", "properties": {"project": text}, "required": ["project"]}},
@@ -20,7 +20,9 @@ class Stand:
         if body["method"] == "tools/list": return said(result={"tools": self.tools})
         if body["method"] == "tools/call":
             name, given = body["params"]["name"], body["params"]["arguments"]
-            if name == "list_tickets": return said(result={"content": [{"type": "text", "text": json.dumps(self.listed)}]})
+            if name == "list_tickets":
+                self.read.append(given)
+                return said(result={"content": [{"type": "text", "text": "the tool failed" if self.fails else json.dumps(self.listed)}], "isError": self.fails})
             if name == "open_ticket":
                 self.opened.append(given)
                 return said(result={"content": [{"type": "text", "text": "it broke afterwards" if self.fails else "opened"}], "isError": self.fails})
