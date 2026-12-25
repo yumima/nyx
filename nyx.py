@@ -99,7 +99,7 @@ SECRETS = {
 #
 # A source carries U (text written by strangers) and P (private data). Nyx's own connectors are listed
 # here; a connector an application brings (./connectors/...) counts as both.
-SOURCE_CONNECTORS = {"folder": "U", "web": "U", "feed": "U", "github-issues": "U", "github-runs": "U", "mastodon": "U", "bluesky": "U", "facebook": "U", "mail": "U", "mcp": "U", "s3": "U"}   # folder: files in a folder on this computer; the others: network/<name>.py
+SOURCE_CONNECTORS = {"folder": "U", "web": "U", "feed": "U", "github-issues": "U", "github-runs": "U", "mastodon": "U", "bluesky": "U", "reddit": "U", "facebook": "U", "mail": "U", "mcp": "U", "s3": "U"}   # folder: files in a folder on this computer; the others: network/<name>.py
 BY_HAND = "by-hand"   # the output a person carries out; Nyx hands the finished text over and sends nothing
 OUTPUT_CONNECTORS = ("file", "mastodon", "bluesky", "mail", "mcp", BY_HAND)   # Nyx's own connectors for effects. file: one line per effect, in a file on this computer; by-hand: no program; the others: network/<name>.py
 REACHES = {"https": 443, "imaps": 993, "smtps": 465}   # how a connector's location may begin, and the port it reaches when the location names none
@@ -254,7 +254,7 @@ def shape(config):
                 found.append(f"{section}.{name}.connector: Nyx has no connector {table['connector']!r}; put your own in .nyx/connectors/ and name it {OWN}<file>")
             if "secret" in table and table["secret"] not in secrets:
                 found.append(f"{section}.{name}.secret: {table['secret']!r} is not named in [secrets]")
-            begins = ("imaps://" if section == "sources" else "smtps://") if table["connector"] == "mail" else "https://"
+            begins = ("imaps://" if section == "sources" else "smtps://") if table["connector"] == "mail" else "https://oauth.reddit.com/" if table["connector"] == "reddit" else "https://"   # reddit: the account's token goes to no other host
             if table["connector"] in known and table["connector"] not in LOCAL and not table["location"].startswith(begins):   # it reaches that one host and no other
                 found.append(f"{section}.{name}.location must be an address that begins with {begins}: connector {table['connector']!r} reaches that one host")
             if table["connector"] in renewal.SERVICES:   # its access token goes to the one host fixed there

@@ -21,21 +21,22 @@ WAITS = {"act": 20}   # seconds one request waits, where it is not 60: the seal 
 wait = 60
 
 
-def ask(url, method="GET", body=None, headers=None):
+def ask(url, method="GET", body=None, headers=None, form=None):
     """One request; the answer's bytes. A refusal or a failure raises, and the program ends with it: unknown, to Nyx."""
-    return answered(url, method, body, headers)[0]
+    return answered(url, method, body, headers, form=form)[0]
 
 
-def answered(url, method="GET", body=None, headers=None, most=None):
-    """The same request: the answer's bytes, MOST of them or as many as `most` says, and its headers."""
+def answered(url, method="GET", body=None, headers=None, most=None, form=None):
+    """The same request: the answer's bytes, MOST of them or as many as `most` says, and its headers. `form` is sent as a web form, in place of a body in JSON."""
     sent = {"User-Agent": "nyx-connector", "Accept": "application/json", **({"Content-Type": "application/json"} if body is not None else {}), **(headers or {})}
-    request = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None, method=method, headers=sent)
+    data = urllib.parse.urlencode(form).encode() if form is not None else json.dumps(body).encode() if body is not None else None   # urllib names a form as one
+    request = urllib.request.Request(url, data=data, method=method, headers=sent)
     with urllib.request.urlopen(request, timeout=wait) as answer:
         return answer.read(most or MOST), answer.headers
 
 
-def told(url, method="GET", body=None, headers=None):
-    return json.loads(ask(url, method, body, headers))
+def told(url, method="GET", body=None, headers=None, form=None):
+    return json.loads(ask(url, method, body, headers, form))
 
 
 def key():
@@ -102,10 +103,10 @@ def before(headers=None):
         raise Unfit(f"the network could not be asked: {type(error).__name__}", True) from None
 
 
-def send(url, body, headers):
+def send(url, body, headers, form=None):
     """The one request that sends an effect; its answer. A 4xx answer to it is a certain refusal, but for 408. Any other failure raises as it is, and the effect stays unknown; so does a 4xx from an address it was led on to."""
     try:
-        return told(url, "POST", body, headers)
+        return told(url, "POST", body, headers, form)
     except urllib.error.HTTPError as error:
         if 400 <= error.code < 500 and error.code != 408 and error.url == url:
             raise Unfit(refused(error, headers), error.code in PASSING) from None

@@ -7,7 +7,8 @@ Nyx's own, which need nothing but this computer:
   file     an output: each effect is one line added to a file
 
 Nyx's own that reach a network, each one program in network/: web, feed, github-issues, github-runs, facebook and s3, which are sources, and
-mastodon, bluesky and mail, an account that is read and written from. mcp is both: one tool is read, or one is called to
+mastodon, bluesky and mail, an account that is read and written from. reddit is an account too, which settings can name
+as a source. mcp is both: one tool is read, or one is called to
 carry out an effect.
 
 by-hand is an output with no program: a person carries it out, and every request to it is refused here.
@@ -44,7 +45,7 @@ import state
 LOCAL = nyx.LOCAL
 NETWORK = pathlib.Path(__file__).resolve().with_name("network")   # Nyx's own connectors that reach a network, and what they share
 FURTHER = {"reddit": "www.reddit.com"}   # the one further host a connector of Nyx's own may reach, over https, by the connector's name: where its sign-in is asked for. Fixed here, and no setting names one
-CHECKS = ("mastodon", "bluesky", "facebook", "mail", "s3")   # those of them that say who a key signs in as, or what it opens
+CHECKS = ("mastodon", "bluesky", "reddit", "facebook", "mail", "s3")   # those of them that say who a key signs in as, or what it opens
 
 
 class NotReady(Exception):
