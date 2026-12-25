@@ -9,6 +9,8 @@ Nyx's own, which need nothing but this computer:
 Nyx's own that reach a network, each one program in network/: web, feed, github-issues, github-runs and mcp, which are sources, and
 mastodon, bluesky and mail, an account that is read and written from.
 
+by-hand is an output with no program: a person carries it out, and every request to it is refused here.
+
 An application's own, named ./connectors/<file> in its .nyx: one program, taken from the main branch.
 
 A program of either kind is run sealed, with the one key its table names and the network limited to the host of its location.
@@ -70,7 +72,7 @@ def own(table): return table["connector"].startswith(nyx.OWN)
 
 def not_ready(where, table):
     """Why this connector can't be used now, or "" when it can. Asked before anything is started."""
-    if table["connector"] in LOCAL:
+    if table["connector"] in (*LOCAL, nyx.BY_HAND):
         return ""
     if not own(table) and not (NETWORK / f"{table['connector']}.py").is_file():
         return f"connector {table['connector']!r} is not built"
@@ -114,7 +116,7 @@ def last_words(said, secret=""):
 
 def call(where, table, request):
     """One request to a connector that is a program, an application's own or one of Nyx's, sealed. Returns its answer, which must be a JSON object."""
-    reason = not_ready(where, table)
+    reason = "a person carries this out by hand: Nyx sends nothing there" if table["connector"] == nyx.BY_HAND else not_ready(where, table)
     if reason:
         raise NotReady(reason)
     name = table["connector"][len(nyx.OWN):] if own(table) else table["connector"] + ".py"
@@ -259,7 +261,7 @@ def check(where, table):
     name, or None when the connector has no answer to this request. Raises NotReady when the connector can't be
     asked at all, and when one of Nyx's own that does answer it gave no name: the key was not taken, or the network
     was not reached."""
-    if table["connector"] in LOCAL:
+    if table["connector"] in (*LOCAL, nyx.BY_HAND):
         return None
     knows = table["connector"] in CHECKS
     try:
