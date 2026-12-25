@@ -732,6 +732,11 @@ WORDS_ALONE = {"mastodon": None, "bluesky": 300, "mail": None}   # Nyx's own con
 NAMES_WHOM = "The network tells only those a reply names. Where these words don't name whom they answer, “@” and that account's name is put before them; a reply to a private or direct post is sent as private or direct."
 
 
+def one_address(to):
+    """What network/mail.py asks of whom a letter goes to."""
+    return isinstance(to, str) and "@" in to and not any(mark in to for mark in ",;\r\n")
+
+
 def sending(home, item):
     """An effect as its output sends it: {"to", "reply_to", "subject", "words", "length", "most", "problem", "rest", "whole", "more"}.
     `words` is its text with the output's disclosure line after it, as network/common.py puts them together, and `length`
@@ -748,7 +753,8 @@ def sending(home, item):
     apart = {"text", "reply_to"} | ({"disclosure"} if "disclosure" in output or isinstance(line, str) and line.strip() else set()) | ({"to", "subject"} if mail else set())
     return {"to": plain(content.get("to")) or "nobody" if mail else re.sub(r"//[^/@]*@", "//", output["location"]).split("?")[0],   # an address can carry a name and a password
             "reply_to": plain(content.get("reply_to")), "subject": plain(content.get("subject")) or "(no subject)" if mail else "", "words": words, "length": len(words), "most": most,
-            "problem": f"a post there is at most {most} characters, and this one has {len(words)} with its disclosure line" if most and len(words) > most else "",
+            "problem": f"a post there is at most {most} characters, and this one has {len(words)} with its disclosure line" if most and len(words) > most
+                       else "a letter goes to one address, and this one names none or more" if mail and not one_address(content.get("to")) else "",
             "rest": {name: value for name, value in item["content"].items() if name not in apart}, "whole": output["connector"] not in WORDS_ALONE,
             "more": NAMES_WHOM if output["connector"] == "mastodon" and content.get("reply_to") else ""}
 
@@ -1694,6 +1700,12 @@ def account_files(files, network, address, kept=()):
     return name, made, ""
 
 
+def account_waiting(path, ref, outputs):
+    """The first branch of an account's settings whose output the main branch doesn't have yet; "" when there is none."""
+    said = run.git(path, "for-each-ref", "--format=%(refname:short)", "--no-merged", ref, f"refs/heads/{ACCOUNT_BRANCH}*")
+    return next((one for one in said.split() if one.removeprefix(ACCOUNT_BRANCH) not in outputs), "")   # merged as one new commit, git doesn't know it for merged
+
+
 def branch_there(path, branch):
     """Why a branch can't be made: one of that name is there already. "" when there is none."""
     found = subprocess.run(["git", "-C", str(path), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], capture_output=True, timeout=60).returncode == 0
@@ -1739,9 +1751,11 @@ def draft_branch(path, ref, files, branch=DRAFT_BRANCH, message="nyx: a draft of
             if changed != sorted(f".nyx/{name}" for name in files) or ask("rev-list", "--count", f"{start}..{commit}").stdout.decode().strip() != "1":
                 raise ValueError("the commit changes something besides .nyx")
             return commit, ""
-        except (OSError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        except BaseException as error:   # Ctrl-C too
             if made:   # this call's own branch, removed only while it is still at this call's commit
                 ask("update-ref", "-d", branch, made, check=False)
+            if not isinstance(error, (OSError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired)):
+                raise
             return None, f"nothing was committed: {str(error)[:200] if isinstance(error, ValueError) else type(error).__name__}"
 
 
@@ -1753,8 +1767,10 @@ def recorded_branch(home, application, files, entry, branch=DRAFT_BRANCH, **how)
         return None, why
     try:
         ledger.append(home.ledger, {**entry, "result": "done", "ref": commit})   # this very line, or none: not one that says it was not recorded
-    except (OSError, ValueError) as error:
+    except BaseException as error:   # Ctrl-C too
         subprocess.run(["git", "-C", str(application.path), "-c", f"core.hooksPath={os.devnull}", "update-ref", "-d", f"refs/heads/{branch}", commit], capture_output=True, timeout=60)
+        if not isinstance(error, (OSError, ValueError)):
+            raise
         return None, f"the record could not be written, and the branch is not kept: {type(error).__name__}"
     return commit, ""
 
