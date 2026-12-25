@@ -312,6 +312,18 @@ class Keys(unittest.TestCase):
             with self.assertRaises(keys.Unavailable): keys.creds("decrypt", "x")          # twice in a row: not there
             self.assertEqual(len(calls), 2); calls.clear(); calls.append("one failure before")
             self.assertEqual(keys.creds("decrypt", "x"), b"the value"); self.assertEqual(len(calls), 3)   # once, then well: the value
+    def test_a_key_store_that_turns_its_askers_away_is_waited_for_and_not_for_ever(self):
+        import subprocess, unittest.mock
+        calls, said = [], []
+        def run_(words, **more):
+            calls.append(words); word = said[min(len(calls), len(said)) - 1]
+            if word is None: return subprocess.CompletedProcess(words, 0, b"the value", b"")
+            raise subprocess.CalledProcessError(1, words, b"", word)
+        away = b"Failed to call Decrypt() varlink call."
+        with unittest.mock.patch.object(keys.shutil, "which", lambda name: "/usr/bin/" + name), unittest.mock.patch.object(keys.subprocess, "run", run_), unittest.mock.patch.object(keys.time, "sleep") as slept:
+            said[:] = [away, away, away, None]; self.assertEqual(keys.creds("decrypt", "x"), b"the value"); self.assertEqual(slept.call_count, 3); calls.clear()
+            said[:] = [away]; self.assertRaises(keys.Unavailable, keys.creds, "decrypt", "x"); self.assertEqual(len(calls), 5); calls.clear()   # it ends
+            said[:] = [b"Bad credential format."]; self.assertRaises(keys.Unavailable, keys.creds, "decrypt", "x"); self.assertEqual(len(calls), 2)   # a value that can't be read is not waited for
     def test_a_name_cant_leave_the_keys_folder(self):
         for app, name in (("../x", "a"), ("example", "../../a"), ("example", "a/b"), ("", "a")):
             with self.assertRaises(ValueError): keys.put(self.home, app, name, "v")
