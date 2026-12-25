@@ -80,6 +80,16 @@ class Facebook(world.World):
         self.assertEqual({(method, path) for method, path, _ in self.facebook.asked if method != "GET"}, {("POST", "/")})   # the check of the token alone, and no post or answer
         self.assertIn("verified", self.nyx("status")); self.nowhere(good)
 
+    def test_a_page_is_connected_by_its_number_once_its_token_may_post(self):
+        self.begin(); page, good = "https://graph.facebook.com/1000", self.facebook.key
+        said = self.nyx("connect", "account", "shop", page, typed=[good], code=4); self.assertIn("lacks pages_manage_posts, pages_manage_engagement", said)   # a token that only reads is no connection
+        self.assertEqual(self.git("branch", "--list", "nyx/*"), "")
+        self.facebook.scopes += ["pages_manage_posts", "pages_manage_engagement"]
+        said = self.nyx("connect", "account", "shop", page, typed=[good]); self.assertIn("it signs in as 1000 (Example Page", said); self.assertNotIn(good, said); self.nowhere(good)
+        self.merge("nyx/account-facebook"); said = self.nyx("connect", "app", "shop", code=None)
+        self.assertIn("output facebook: signs in as 1000", said); self.assertIn("source facebook-mentions: signs in as 1000", said)
+        self.assertEqual({(method, path) for method, path, _ in self.facebook.asked if method != "GET"}, {("POST", "/")})   # nothing was posted
+
 
 if __name__ == "__main__":
     unittest.main()

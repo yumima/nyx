@@ -383,12 +383,11 @@ NETWORKS = {
                  "needs": "https://{server}/settings/applications, New application, with read:accounts read:statuses read:notifications write:statuses, then Your access token"},
     "bluesky": {"title": "Bluesky", "connector": "bluesky", "does": ("read", "post", "figures"), "terms": "",
                 "needs": "an app password: https://bsky.app/settings/app-passwords, never the account's own password"},
-    "facebook": {"title": "a Facebook Page", "connector": "facebook", "does": ("read", "figures"),
-                 "needs": "a Page access token with pages_read_engagement and pages_read_user_content, from https://developers.facebook.com/tools/explorer, with an app of your own from https://developers.facebook.com/apps",
-                 # said in place of needs by nyx connect account, whose settings post and answer too
-                 "posts": "a Page access token of your own app at https://developers.facebook.com/apps, for this Page, with pages_manage_posts, pages_manage_engagement, pages_read_engagement and pages_read_user_content; one made from a long-lived user token does not run out within hours",
-                 "terms": "Meta lets an app read for people with a role on it without App Review; for anyone else Meta must approve it",
-                 "asks": (("page", "The Page's number: ", r"[0-9]+"),), "key": "a Page access token of the Page", "tables": """[sources.{name}-mentions]
+    "facebook": {"title": "a Facebook Page", "connector": "facebook", "does": ("read", "post", "figures"),
+                 "needs": "a Page access token of your own app at https://developers.facebook.com/apps, for this Page, with pages_read_engagement, pages_read_user_content, pages_manage_posts and pages_manage_engagement; one made from a long-lived user token does not run out within hours",
+                 "terms": "Meta lets an app work for people with a role on it without App Review; for anyone else Meta must approve it",
+                 "asks": (("page", "The Page's number: ", r"[0-9]+"),), "address": "https://graph.facebook.com/{page}",   # one no table names yet is connected by `account`; the tables are for a part that is missing
+                 "key": "a Page access token of the Page", "tables": """[sources.{name}-mentions]
 connector = "facebook"
 location = "https://graph.facebook.com/{page}"
 secret = "{name}-key"
@@ -397,6 +396,13 @@ personal_data = true
 [sources.{name}-figures]
 connector = "facebook"
 location = "https://graph.facebook.com/{page}/figures"
+secret = "{name}-key"
+
+[outputs.{name}]
+connector = "facebook"
+location = "https://graph.facebook.com/{page}"
+max_a_day = 3
+disclosure = "Drafted with AI, approved by a person."
 secret = "{name}-key"
 """},
     "mail": {"title": "a mailbox", "connector": "mail", "does": ("read", "post"), "terms": "",
@@ -534,7 +540,7 @@ def account(home, name, address, say=print, secret=None, open=None):
             raise Refused(wrong)
     if secret is None:
         raise Refused(f"its key is asked for in a terminal: nyx connect account {name} {address}")
-    say(NETWORKS[network].get("posts", NETWORKS[network]["needs"]).format(server=server))
+    say(NETWORKS[network]["needs"].format(server=server))
     value = secret(f"{key}, for {address} (not shown): ")
     if not value:
         raise Refused("no key was given")
@@ -547,7 +553,7 @@ def account(home, name, address, say=print, secret=None, open=None):
             keys.put(home, name, key, value)
         except (keys.Unavailable, OSError, ValueError) as error:
             raise Refused(f"the key can't be kept on this computer: {error}") from None
-        signed, note = signed_in(found.where(home), {"connector": network, "location": address, "secret": key})
+        signed, note = signed_in(found.where(home), {"connector": network, "location": address, "secret": key, "max_a_day": 1})   # tried as the output it will be: the key must have the rights to post too
         if signed.lstrip("@").lower() != who.lower():
             raise Refused(f"the key signs in as {signed}, not as {who}")
         try:
@@ -590,8 +596,8 @@ def place(location):
 
 
 def guided(home, ask, secret, say=print):
-    """Let the person choose what to connect, by number, and take them through it. An account at Mastodon or Bluesky is
-    connected as `account` does it; for any other the lines for .nyx/app.toml are shown, and no file is written. Returns
+    """Let the person choose what to connect, by number, and take them through it. An account at Mastodon or Bluesky, or a
+    Facebook Page no table names yet, is connected as `account` does it; for any other the lines for .nyx/app.toml are shown, and no file is written. Returns
     how many connections are not connected; raises Refused when an answer doesn't fit."""
     import service   # here, not at the top: it reads this module's neighbours
     listed = run.applications(home)
@@ -634,6 +640,10 @@ def guided(home, ask, secret, say=print):
         if ask(f"{name} names a mailbox at that server already. Is it the same mailbox? [y/N] ").strip().lower() not in ("y", "yes"):
             there = {}
     missing = [block for block, table in wanted if known(table) is None]
+    if "address" in row and len(missing) == len(wanted):
+        for line in account(home, name, row["address"].format(**answers), say, secret):
+            say(line)
+        return 0
     if not missing:
         say(f"{name} names it already. What it needs: {row['needs']}.")
         for key in sorted({known(table).get("secret") for _, table in wanted} & set(held)):

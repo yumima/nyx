@@ -6,6 +6,7 @@ import connect, connectors, nyx, run
 import test_account
 from test_path import APP
 
+PAGE_OUTPUT = '[outputs.facebook]\nconnector = "facebook"\nlocation = "https://graph.facebook.com/1000"\nmax_a_day = 1\nsecret = "facebook-key"\n'
 Fixture = type("Fixture", test_account.Account.__bases__, {name: value for name, value in vars(test_account.Account).items() if not name.startswith("test_")})
 
 
@@ -32,8 +33,7 @@ class Guided(Fixture):
         self.assertEqual((self.kept, self.branches()), ({("example", "bluesky-key"): "the-key"}, ["nyx/account-bluesky"]))
         self.assertIn("connected: it signs in as name.example.com", self.shown()); self.assertNotIn("the-key", self.shown())
     def test_the_lines_shown_for_any_other_are_usable_and_nothing_is_changed(self):
-        for network, answers, places in (("facebook", ("3", "1000"), (("sources", "facebook-mentions"), ("sources", "facebook-figures"))),
-                                         ("mail", ("4", "imap.example.com", "smtp.example.com"), (("sources", "mail-mentions"), ("outputs", "mail"))),
+        for network, answers, places in (("mail", ("4", "imap.example.com", "smtp.example.com"), (("sources", "mail-mentions"), ("outputs", "mail"))),
                                          ("rednote", ("5",), (("outputs", "rednote"),)), ("reddit", ("6",), (("outputs", "reddit"),))):
             with self.subTest(network):
                 self.said.clear()
@@ -45,16 +45,23 @@ class Guided(Fixture):
                 config, wrong = nyx.load({**nyx.read_folder(self.app), "app.toml": text.encode()}); self.assertEqual(wrong, [])
                 for section, name in places: self.assertEqual(config[section][name]["connector"], connect.NETWORKS[network]["connector"])
                 self.assertIn("3. Then: nyx connect app example", self.shown())
+    def test_a_page_no_table_names_ends_with_its_key_and_a_branch(self):
+        self.signs["facebook"] = "1000"; self.assertEqual(self.guided("3", "1000"), 0)
+        self.assertEqual((self.kept, self.branches()), ({("example", "facebook-key"): "the-key"}, ["nyx/account-facebook"])); self.assertIn("pages_manage_posts", self.shown())
+    def test_a_page_that_is_read_is_shown_what_posting_needs_with_the_key_it_has(self):
+        (self.app / ".nyx/app.toml").write_text(APP + '[secrets]\nfacebook-key = "a token"\n' + "".join(f'[sources.{name}]\nconnector = "facebook"\nlocation = "https://graph.facebook.com/1000{end}"\nsecret = "facebook-key"\n' for name, end in (("a", ""), ("b", "/figures")))); self.commit("a page")
+        self.guided("3", "1000"); added = self.shown().split("2. Add")[1]
+        self.assertIn("[outputs.", added); self.assertNotIn("[sources.", added); self.assertIn('secret = "facebook-key"', added); self.assertEqual((self.kept, self.branches(), self.asked), ({}, [], []))
     def test_a_second_page_and_the_missing_half_of_a_mailbox_are_taken_through_it_too(self):
         page = '[sources.facebook-mentions]\nconnector = "facebook"\nlocation = "https://graph.facebook.com/1000"\nsecret = "facebook-key"\n'
         mail = '[outputs.mail]\nconnector = "mail"\nlocation = "smtps://smtp.example.com"\nmax_a_day = 1\nsecret = "mail-key"\n'
         (self.app / ".nyx/app.toml").write_text(APP + '[secrets]\nfacebook-key = "a token"\nmail-key = "a password"\n' + page + mail); self.commit("some")
-        self.guided("3", "2000"); self.assertIn("graph.facebook.com/2000", self.shown()); self.assertNotIn("names it already", self.shown()); self.assertIn("facebook-2-key", self.shown()); self.said.clear()
+        self.signs["facebook"] = "2000"; self.guided("3", "2000"); self.assertIn("graph.facebook.com/2000", self.shown()); self.assertNotIn("names it already", self.shown()); self.assertIn(("example", "facebook-2-key"), self.kept); self.said.clear()
         self.guided("4", "imap.example.com", "smtp.example.com", "n"); self.assertIn("smtps://smtp.example.com", self.shown().split("2. Add")[1]); self.assertIn("mail-2-key", self.shown()); self.said.clear()   # another mailbox there, with a key of its own
         self.guided("4", "imap.example.com", "smtp.example.com", "y"); self.assertIn("imaps://imap.example.com", self.shown()); self.assertNotIn("smtps://", self.shown().split("2. Add")[1]); self.assertIn('secret = "mail-key"', self.shown()); self.assertNotIn("[secrets]", self.shown())
     def test_a_key_that_is_kept_can_be_given_anew(self):
         self.kept[("example", "facebook-key")] = "old"
-        text = '[secrets]\nfacebook-key = "a token"\n' + "".join(f'[sources.{name}]\nconnector = "facebook"\nlocation = "https://graph.facebook.com/1000{end}"\nsecret = "facebook-key"\n' for name, end in (("a", ""), ("b", "/figures")))
+        text = '[secrets]\nfacebook-key = "a token"\n' + "".join(f'[sources.{name}]\nconnector = "facebook"\nlocation = "https://graph.facebook.com/1000{end}"\nsecret = "facebook-key"\n' for name, end in (("a", ""), ("b", "/figures"))) + PAGE_OUTPUT
         (self.app / ".nyx/app.toml").write_text(APP + text); self.commit("a page")
         with unittest.mock.patch.object(connectors, "check", return_value="1000 (Example)"): self.guided("3", "1000")
         self.assertIn("nyx key set example facebook-key", self.shown())
@@ -79,7 +86,7 @@ class Guided(Fixture):
             with self.subTest(choice), self.assertRaisesRegex(connect.Refused, "no number of the list"): self.guided(choice)
         self.assertEqual(self.asked, [])
     def test_one_that_is_named_already_has_its_key_asked_for_and_tried(self):
-        text = APP + '[secrets]\nfacebook-key = "a token"\n[sources.facebook-mentions]\nconnector = "facebook"\nlocation = "https://graph.facebook.com/1000"\nsecret = "facebook-key"\n[sources.facebook-figures]\nconnector = "facebook"\nlocation = "https://graph.facebook.com/1000/figures"\nsecret = "facebook-key"\n'
+        text = APP + '[secrets]\nfacebook-key = "a token"\n[sources.facebook-mentions]\nconnector = "facebook"\nlocation = "https://graph.facebook.com/1000"\nsecret = "facebook-key"\n[sources.facebook-figures]\nconnector = "facebook"\nlocation = "https://graph.facebook.com/1000/figures"\nsecret = "facebook-key"\n' + PAGE_OUTPUT
         (self.app / ".nyx/app.toml").write_text(text); self.commit("a page")
         with unittest.mock.patch.object(connectors, "check", return_value="1000 (Example)"): self.assertEqual(self.guided("3", "1000"), 0)
         self.assertIn("signs in as 1000 (Example)", self.shown()); self.assertEqual(self.kept, {("example", "facebook-key"): "the-key"}); self.assertNotIn("the-key", self.shown())

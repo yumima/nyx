@@ -31,7 +31,7 @@ class Account(Fixture):
         patch = unittest.mock.patch.object(connectors, "call", self.call); patch.start(); self.addCleanup(patch.stop)
 
     def call(self, where, table, request):
-        self.asked.append((table["connector"], table["location"], request))
+        self.asked.append((table["connector"], table["location"], request)); self.assertIn("max_a_day", table)   # tried as an output, so that the rights to post are looked at
         if keys.get(where.home, where.app, table["secret"]) != "the-key":
             raise connectors.Ended("urllib.error.HTTPError: HTTP Error 401: Unauthorized")   # as connectors.call says it of a program that ended without an answer
         return {"as": self.signs[table["connector"]], **({"note": self.notes[table["connector"]]} if table["connector"] in self.notes else {})}
