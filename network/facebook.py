@@ -7,10 +7,14 @@ As a source it reads the comments on the posts the Page published in the last 14
 not what the Page wrote itself. Each comment is one item, and its first line names the comment to answer and its post.
 https://graph.facebook.com/<page id>/figures reads the Page's figures, one item a day: how many follow it, and for each
 of its latest posts how many reacted, commented and shared it. A count the network leaves out is left out.
+As an output an effect is {"text": ..., "link": "<an address>", "reply_to": "<the comment's name>"}; link and reply_to may
+be left out, and an answer has no link of its own. Without reply_to it is a post of the Page, with it an answer to that
+comment. Undoing one deletes it.
 `check` says which Page the token is for and when it runs out, refuses one that is not for this Page, that lacks a right
 reading needs, naming each, or whose access to what people wrote is over, and changes nothing.
 The token goes in the Authorization header, and never in an address.
 """
+import contextlib
 import json
 import re
 import time
@@ -28,6 +32,9 @@ TOO_MUCH = 1        # the network's own number for a request that asks for too m
 COMMENTS, ANSWERS = 25, 10   # the newest comments read of one post, and the newest answers under one comment
 ENOUGH = 20         # seconds after which no further answer is asked for: the seal gives a whole call 120
 RIGHTS = ("pages_read_engagement", "pages_read_user_content")   # what reading needs, and no more: the last one shows what other people wrote
+SEEN = 50           # the newest posts or answers `find` looks at
+TROUBLE = (1, 2)    # its numbers for a failure of its own: whether what was sent is there can't be told
+LATER = (4, 17, 32, 190, 613, 80001)   # its numbers for what says nothing of the effect: too many requests, and a token that ran out (190)
 
 
 class Refusal(Exception):
@@ -167,4 +174,97 @@ def check(request):
     return {"as": me, "note": " ".join(str(whose.get("name") or "a Page").split())[:60] + "; " + note + (f"; it reads what people wrote until {day(reads)}" if isinstance(reads, int) and reads else "")}
 
 
-common.serve(read=read, check=check)
+def figures(request):
+    """What became of effects sent through this Page: for each, by what undoing it needs, its figures; None for one that can't be read."""
+    root, _, _ = page(request)
+    found = []
+    for how in request["of"]:
+        try:
+            if "comment" in how:
+                one = graph(root, f"{named(how['comment'])}?" + query(fields="like_count,comment_count"))
+                found.append(common.counts(likes=one.get("like_count"), replies=one.get("comment_count")))
+            else:
+                found.append(brought(graph(root, f"{named(how['post'])}?" + query(fields=BROUGHT))))
+        except Exception:   # deleted there, or not answered: unknown, and the others are still read
+            found.append(None)
+    return {"figures": found}
+
+
+def named(name):
+    """The name of a post or a comment, which is numbers joined by lines; anything else would be another address."""
+    if not re.fullmatch(r"[0-9]+(?:_[0-9]+)*", str(name)):
+        raise Refusal("a post or a comment there is named by numbers, such as 122_456")
+    return str(name)
+
+
+@contextlib.contextmanager
+def before():
+    """Around what `act` does before the request that sends its effect: whatever fails there, it is certain that nothing was sent."""
+    try:
+        yield
+    except common.Unfit:
+        raise
+    except Refusal as error:
+        raise common.Unfit(str(error), error.number in (*LATER, *TROUBLE) or error.status in (408, 429) or error.status >= 500) from None
+    except Exception as error:
+        raise common.Unfit(f"the network could not be asked: {type(error).__name__}", True) from None
+
+
+def act(request):
+    content = request["content"]
+    text, link, to = common.words(content), content.get("link"), content.get("reply_to")
+    if link and to:
+        raise common.Unfit("an answer has no link of its own: put the address in its text")
+    if link and not (isinstance(link, str) and re.fullmatch(r"https?://[^\s/]+\S*", link)):
+        raise common.Unfit("the link is no address that begins with https:// or http://")
+    with before():
+        root, me, _ = page(request)
+        if to:
+            if graph(root, f"{named(to)}?" + query(fields="id,can_comment")).get("can_comment") is not True:   # a post has no such field, and the network refuses the question
+                raise common.Unfit("the comment it answers can't be answered")
+    path = f"{named(to)}/comments" if to else f"{me}/feed"
+    try:
+        made = graph(root, path, "POST", {"message": text, **({"link": link} if link else {})})
+    except Refusal as error:
+        if error.number in LATER:
+            raise common.Unfit(str(error), True) from None
+        led = getattr(error.__context__, "url", None) != f"{root}/{VERSION}/{path}"   # the HTTP error it was made from: an address it was led on to says nothing of what was sent
+        if 400 <= error.status < 500 and error.status != 408 and not led and error.number not in TROUBLE:
+            raise common.Unfit(str(error), error.status == 429) from None
+        raise   # it may be there: unknown
+    return {"done": True, **where(named(made["id"]), to)}
+
+
+def where(name, to):
+    return {"ref": f"https://www.facebook.com/{name}", "undo": {"comment" if to else "post": name}}
+
+
+def find(request):
+    root, me, _ = page(request)
+    content = request["content"]
+    text, link, to = common.words(content), content.get("link"), content.get("reply_to")
+    if to:
+        answer = graph(root, f"{named(to)}/comments?" + query(order="reverse_chronological", limit=SEEN, fields="id,message,created_time,from{id}"))
+    else:
+        answer = graph(root, f"{me}/published_posts?" + query(limit=SEEN, fields="id,message,created_time,attachments{unshimmed_url}"))
+    posts = [{"at": common.when(one.get("created_time")), "post": one} for one in answer.get("data", [])]
+    author = lambda one: str((one.get("from") or {}).get("id") or "")
+    fits = lambda one: common.close(str(one["post"].get("message") or ""), text) and (not to or author(one["post"]) in ("", me))
+    whole = "next" not in (answer.get("paging") or {})   # the network may answer with fewer than were asked for and have more
+    found = common.sought(request, posts, fits, len(posts) + 1 if whole else len(posts))
+    if "post" not in found:
+        return found
+    one = found["post"]
+    leads = [part.get("unshimmed_url") for part in (one.get("attachments") or {}).get("data", [])]
+    if to and not author(one) or link and link not in leads:
+        return {}   # the same words, but whose they are or where they lead can't be told
+    return {"found": True, **where(named(one["id"]), to)}
+
+
+def undo(request):
+    root, _, _ = page(request)
+    how = request["undo"]
+    return {"done": graph(root, named(how.get("comment") or how.get("post")), "DELETE").get("success") is True}
+
+
+common.serve(read=read, act=act, find=find, undo=undo, figures=figures, check=check)
