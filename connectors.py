@@ -13,7 +13,8 @@ by-hand is an output with no program: a person carries it out, and every request
 
 An application's own, named ./connectors/<file> in its .nyx: one program, taken from the main branch.
 
-A program of either kind is run sealed, with the one key its table names and the network limited to the host of its location.
+A program of either kind is run sealed, with the one key its table names and the network limited to the host of its location;
+one of Nyx's own may have one further host, named in FURTHER and nowhere else.
 
 Every connector answers the same four requests: read, act, find, undo. One that can also answers `figures`: what
 became of effects it carried out, in numbers, and `check`: which account its key signs in as, with nothing read or sent. An answer to `read` may carry
@@ -37,6 +38,7 @@ import state
 
 LOCAL = nyx.LOCAL
 NETWORK = pathlib.Path(__file__).resolve().with_name("network")   # Nyx's own connectors that reach a network, and what they share
+FURTHER = {"reddit": "www.reddit.com"}   # the one further host a connector of Nyx's own may reach, over https, by the connector's name: where its sign-in is asked for. Fixed here, and no setting names one
 CHECKS = ("mastodon", "bluesky", "facebook", "mail")   # those of them that say who a key signs in as
 
 
@@ -100,7 +102,12 @@ def last_words(said, secret=""):
     given, as it is or as a program may have written it. Nor does it hold anything the ledger would refuse."""
     plain = lambda text: "".join(letter for letter in text if letter.isprintable()).strip()
     line = next((line for line in map(plain, reversed(said.decode("utf-8", "replace").splitlines())) if line), "")
-    parts = {secret, secret.partition(":")[2], *secret.splitlines()}   # whole, its password where it is <account>:<password>, and each line of one with many
+    split = secret.split(":", 8)
+    runs = {(start, end): ":".join(split[start:end]) for start in range(len(split)) for end in range(start + 1, len(split) + 1)}   # one with colons is sent by its parts, alone or some together: <account>:<password>, or an app's own two of three in a Basic sign-in
+    told = {where for where, part in runs.items() if len(part) < 4 and where != (1, len(split))}   # a letter or two of a password that has colons in it stands in every line, and says nothing
+    if len(runs[0, 1]) < 6:   # the first alone is an account's name or an app's, and a short one stands in too much
+        told.add((0, 1))
+    parts = {*(part for where, part in runs.items() if where not in told), *secret.splitlines()}
     forms = {plain(form) for part in parts if part for form in (
         part, repr(part)[1:-1], json.dumps(part)[1:-1], urllib.parse.quote(part), urllib.parse.quote(part, safe=""), urllib.parse.quote_plus(part),
         base64.b64encode(part.encode()).decode().rstrip("="), base64.urlsafe_b64encode(part.encode()).decode().rstrip("="))} - {""}
@@ -122,7 +129,9 @@ def call(where, table, request):
     name = table["connector"][len(nyx.OWN):] if own(table) else table["connector"] + ".py"
     location = urllib.parse.urlsplit(table["location"])
     host = (location.hostname, location.port or nyx.REACHES[location.scheme]) if location.scheme in nyx.REACHES and location.hostname else None   # no address, no network
-    asked = json.dumps({**request, "location": table["location"], **{name: table[name] for name in ("tool", "arguments") if name in table}}).encode()
+    further = None if own(table) or host is None else FURTHER.get(table["connector"])
+    asked = json.dumps({**request, "location": table["location"], **{name: table[name] for name in ("tool", "arguments") if name in table},
+                        **({"further": f"https://{further}", "version": nyx.get_git_tag()} if further else {})}).encode()   # last, so that nothing in the request or the table stands in its place
     with tempfile.TemporaryDirectory() as folder:
         (pathlib.Path(folder) / "connector").write_bytes(where.files[f"connectors/{name}"] if own(table) else (NETWORK / name).read_bytes())
         if not own(table):
@@ -131,7 +140,7 @@ def call(where, table, request):
         env = {"NYX_SECRET": keys.get(where.home, where.app, table["secret"])} if "secret" in table else {}
         command = ["python3", "connector"] if name.endswith(".py") else ["./connector"]
         try:
-            said = seal.run(command, asked, folder, env=env, host=host)
+            said = seal.run(command, asked, folder, env=env, host=host, **({"further": (further, 443)} if further else {}))
         except subprocess.CalledProcessError as error:
             raise Ended(last_words(error.stderr or b"", env.get("NYX_SECRET") or "") or f"its connector ended with {error.returncode} and said nothing") from None
     answer = json.loads(said)
