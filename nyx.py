@@ -817,15 +817,18 @@ def operate(home, name, rest):
             return 4
         return usage(name, rest)
     if name == "key" and len(rest) == 3 and rest[0] in ("set", "drop"):
+        import connect
         try:
             if rest[0] == "drop":
                 print("dropped" if keys.drop(home, rest[1], rest[2]) else "this computer held no such key")
+                connect.noted(home, rest[1], [("key_changed", rest[2])])
                 return 0
             value = getpass.getpass(f"value of {rest[2]} for {rest[1]} (not shown): ") if sys.stdin.isatty() else sys.stdin.read().rstrip("\n")   # from a file, all of it: a private key has many lines
             if not value:
                 print("nyx: no value was given; nothing was kept")
                 return 4
             keys.put(home, rest[1], rest[2], value)
+            connect.noted(home, rest[1], [("key_changed", rest[2])])
             print(f"kept {rest[2]} for {rest[1]}, encrypted for this computer and this account")
             return 0
         except (keys.Unavailable, ValueError) as error:
