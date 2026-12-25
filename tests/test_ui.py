@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-import http.client, json, os, pathlib, re, sys, threading, time, tomllib, unittest, urllib.parse
+import http.client, json, os, pathlib, re, sys, threading, time, tomllib, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import engines, run, service, state, ui
 import test_path
@@ -54,6 +54,14 @@ class Page(Fixture):
             time.sleep(0.05)
         body = self.ask("GET", where)[1]
         self.assertIn("&lt;b&gt;Plan&lt;/b&gt; the move", body); self.assertNotIn("<b>Plan</b>", body); self.assertIn("asked of plan of example by the-owner", body)
+    def test_the_workbench_says_what_a_waiting_item_waits_for(self):
+        asked = [{"id": "a1", "app": "example", "job": "plan", "text": "plan it", "who": "the-owner", "at": 0, "state": "done", "log": "",
+                  "items": [{"id": "i1", "app": "example", "job": "plan", "kind": "item", "status": "done", "reason": "", "ref": None, "content": {"title": "one"}, "waits": ""},
+                            {"id": "i2", "app": "example", "job": "plan", "kind": "item", "status": "done", "reason": "", "ref": None, "content": {"title": "two", "after": "one"}, "waits": "waits for 'one': <its> pull request is not merged yet"}]}]
+        with unittest.mock.patch.object(service, "asks", lambda home, app=None: asked):
+            body = ui.bench(self.home, "token", "a1")
+        self.assertEqual(body.count("waits for"), 1); self.assertIn("<p><b>waits for &#x27;one&#x27;: &lt;its&gt; pull request is not merged yet</b></p>", body)
+
     def test_a_verdict_is_given_on_the_page_and_shown_on_the_jobs_card(self):
         item = self.waiting()
         self.assertIn("Was this right?", self.ask("GET", f"/?item={item['id']}")[1])
