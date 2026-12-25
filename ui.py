@@ -170,10 +170,10 @@ def by_hand(token, item, need):
     commands = " · ".join(f'<code>{e(option["does"])}</code>' for option in need["options"])
     return (f'<div class="answers"><form class="judge" method="post" action="/posted">{hidden}'
             '<label class="why">address of the post, where there is one <input type="text" name="address" maxlength="200"></label>'
-            f'<button class="yes" aria-label="{e("Posted: " + called(item))}">Posted</button></form>'
+            f'<button class="yes" aria-label="{e("Posted: " + called(item))}">Posted</button></form><p class="meta">It is closed, and the address is kept with it.</p>'
             f'<form class="judge" method="post" action="/not-posted">{hidden}'
             '<label class="why">why not <input type="text" name="why" maxlength="300" required></label>'
-            f'<button aria-label="{e("Not posted: " + called(item))}">Not posted</button></form>'
+            f'<button aria-label="{e("Not posted: " + called(item))}">Not posted</button></form><p class="meta">It is closed with your reason, and nothing is posted.</p>'
             f'<p class="meta">In a terminal: {commands}</p></div>')
 
 
@@ -935,9 +935,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
     first = (f'<a class="tab{" on" if view == "needs" else ""}" href="/?view=needs" aria-label="{"Needs you: " + str(due) if due else "Needs you: nothing"}">Needs you'
              + (f' <span class="count due">{due}</span>' if due else "") + "</a>")
     unposted = [one for one in here if one["status"] == run.YOURS and one["listed"]]   # what a person is to post by hand
-    if unposted:
-        first += f'<a class="count due" href="/?view=pipeline">{len(unposted)} yours to post</a>'
-    tabs = (first+ (tab("All applications", False) + tab(app, front, only=app) if app else tab("Applications", front))   # the one link that leaves the chosen application; `page` adds its name to every other
+    tabs = (first + (tab("All applications", False) + tab(app, front, only=app) if app else tab("Applications", front))   # the one link that leaves the chosen application; `page` adds its name to every other
             + "".join(tab(label, view == name, view=name) for name, label in (("work", "Work"), ("pipeline", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes"))))
     standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else (f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else "<span>stop off</span>")
     ledger = "" if not now["ledger"] else f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>'
@@ -1095,7 +1093,7 @@ def handler(home, token, port, beside, window=None):
 
         def answered(self, id, said, did=""):
             """After a button: an answer to an item leads back to what needs the owner, where what came of it stands on top; anything else to the pipeline."""
-            did = (did or self.path[1:]) if self.path in ("/approve", "/edit", "/reject", "/undo", "/judge") else ""
+            did = (did or self.path[1:]) if self.path in ("/approve", "/edit", "/reject", "/undo", "/judge", "/posted", "/not-posted") else ""
             self.send(303, "", location="/?" + urllib.parse.urlencode({"view": "needs", "did": did, "about": id, "said": said} if did else {"item": id, "said": said}))
 
         def back(self, where):

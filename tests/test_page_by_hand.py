@@ -21,6 +21,12 @@ class PageByHand(Fixture):
     def handed(self):
         self.by_hand(); item = self.made(); self.assertEqual(self.yes(item)["result"], run.YOURS)
         return item["id"]
+    def given(self):
+        """One more item that is the person's to post, straight into the record."""
+        self.count = getattr(self, "count", 0) + 1; id = f"hand{self.count}"
+        if self.count == 1: self.by_hand()
+        st = self.home.state(); st.add_item(id, "example", "post", "outbox", {"title": "New", "text": f"{TEXT} {id}"}, []); st.set_item(id, run.YOURS, "post it yourself"); st.db.close()
+        return id
     def now(self, id): return service.item(self.home, id)
     def post(self, path, **form):
         """What a button answers: its status and the words the page then says."""
@@ -36,9 +42,9 @@ class PageByHand(Fixture):
     def test_the_bar_and_the_pipeline_tell_it_apart_from_what_waits_for_a_yes(self):
         self.by_hand(); item = self.made(); body = self.ask("GET", "/?view=pipeline")[1]
         self.assertIn("<h3>Waits for your yes</h3>", body)
-        for text in ("1 yours to post", "<h3>Yours to post</h3>"): self.assertNotIn(text, body)
+        self.assertNotIn("<h3>Yours to post</h3>", body)
         self.yes(item); body = self.ask("GET", "/?view=pipeline")[1]; bar = body.partition("</header>")[0]
-        self.assertIn('<a class="count due" href="/?view=pipeline">1 yours to post</a>', bar); self.assertIn("<h3>Nothing waits for your yes</h3>", body); self.assertNotIn("<h3>Waits for your yes</h3>", body)
+        self.assertIn('Needs you <span class="count due">1</span>', bar); self.assertNotIn("yours to post", bar); self.assertIn("<h3>Nothing waits for your yes</h3>", body); self.assertNotIn("<h3>Waits for your yes</h3>", body)
         self.assertIn("<h3>Yours to post</h3>", body.partition("<nav>")[2].partition("</nav>")[0])
     def test_no_answer_is_taken_without_the_pages_token(self):
         id = self.handed()
@@ -56,6 +62,13 @@ class PageByHand(Fixture):
         self.assertEqual(self.post("/posted", token=token, id=id, address=where)[0], 303)
         self.assertEqual((self.now(id)["status"], self.now(id)["ref"]), (run.DONE, where))
         last = service.timeline(self.home, id)[-1]; self.assertEqual((last["by"], last["result"]), ("the-owner", "posted"))
+    def test_what_came_of_each_answer_is_said_on_top_of_what_needs_the_owner(self):
+        for path, form, words in (("/posted", {"address": "https://post.example.com/1"}, ("Kept: you posted it.", 'href="https://post.example.com/1"')), ("/posted", {"address": ""}, ("Kept: you posted it.", "no address kept")),
+                                  ("/not-posted", {"why": "no time"}, ("Kept: you did not post it.",)), ("/not-posted", {}, ("Nothing was changed.", "say why it was not posted", "It still waits for you"))):
+            with self.subTest(path=path, form=form):
+                where = self.ask("POST", path, {"token": self.token(), "id": self.given(), **form})[2]; self.assertIn("view=needs", where); body = self.ask("GET", where)[1]
+                for text in words: self.assertIn(text, body)
+                self.assertNotIn("Sent to", body)
     def test_an_item_nyx_sends_itself_is_answered_as_before(self):
         item = self.made(); body = self.ask("GET", f"/?item={item['id']}")[1]
         for text in ('action="/approve"', 'action="/reject"'): self.assertIn(text, body)
