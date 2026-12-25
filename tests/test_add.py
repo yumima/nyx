@@ -27,6 +27,13 @@ class Named(Hosted):
         config, wrong = ops.add(self.new, self.app); self.assertIsNone(config); self.assertIn(f"listed already, at {self.where}", wrong[0])
         self.assertEqual((self.new.config / "apps").read_text(), listed); self.assertEqual(run.applications(self.new)["example"].problems, [])
         self.assertEqual(ops.add(self.new, self.where)[0]["name"], "example")   # itself, once more: nothing new
+    def test_its_own_checkout_listed_in_another_spelling_is_known_and_never_removed(self):
+        ops.add_repository(self.new, "owner/example"); other = self.root / "elsewhere"; other.symlink_to(self.new.data); line = f"{other}/checkouts/owner-example\n"; (self.new.config / "apps").write_text(line)
+        self.assertEqual(ops.add_repository(self.new, "owner/example")[0]["name"], "example"); self.assertEqual((self.new.config / "apps").read_text(), line)
+        (self.where / ".nyx/app.toml").write_text("not settings"); self.git("rm", "-rq", ".nyx"); self.push("no settings any more")
+        self.assertIsNone(ops.add_repository(self.new, "owner/example")[0]); self.assertTrue(self.where.is_dir())
+    def test_in_a_terminal_git_stays_of_that_terminal(self):
+        with unittest.mock.patch.object(engines, "started", side_effect=AssertionError): self.assertEqual(ops.clone(self.new, "owner/example"), (self.where, []))
     def test_a_folder_listed_that_can_no_longer_be_read_holds_up_no_other(self):
         self.new.config.mkdir(parents=True); (self.new.config / "apps").write_text(f"{self.root}/gone\n"); self.assertEqual(ops.add(self.new, self.app)[0]["name"], "example")
     def test_a_clone_ends_with_nyx_and_leaves_nothing(self):

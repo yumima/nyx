@@ -202,7 +202,7 @@ def add(home, checkout):
         return None, found
     apps, config = home.config / "apps", nyx.load(nyx.read_folder(checkout))[0]
     listed = apps.read_text(encoding="utf-8").splitlines() if apps.is_file() else []
-    if str(checkout) not in listed:
+    if checkout not in [one.resolve() for one in nyx.app_paths(apps)]:   # however its line spells it
         for other in nyx.app_paths(apps):   # two of one name would each be judged by the other's settings, so neither would work any more
             held = nyx.load(nyx.on_main(other) or {})[0]
             if held and held["name"] == config["name"]:
@@ -233,16 +233,19 @@ def clone(home, text):
         return None, [wrong]
     where = home.data / "checkouts" / folder
     def git(*args):
+        # Beside the page it is started so that it ends with Nyx. In a terminal it stays of that terminal, which may ask for an ssh key's words and ends it.
+        start = subprocess.Popen if threading.current_thread() is threading.main_thread() else engines.started
         try:
-            done = engines.started(["git", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", stdin=subprocess.DEVNULL, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})   # so it ends with Nyx, and not on its own hours later
+            done = start(["git", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", stdin=subprocess.DEVNULL, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
         except (OSError, engines.Failed) as error:
             return "", str(error) if isinstance(error, engines.Failed) else type(error).__name__
         try:
             with done:
                 try:
                     out, err = done.communicate(timeout=600)
-                finally:
-                    engines.ended(done)
+                except BaseException:   # its time is up, or the person ended it
+                    engines.ended(done) if start is engines.started else done.terminate()
+                    raise
         except subprocess.TimeoutExpired as error:
             return "", type(error).__name__
         return out.strip(), "" if done.returncode == 0 else next((line for line in err.splitlines() if line.startswith("fatal:")), "git failed")[:200]
@@ -261,16 +264,14 @@ def clone(home, text):
 
 def add_repository(home, text):
     """List one more application straight from its repository: cloned into Nyx's own folder, then added as a folder is.
-    Returns (its settings or None, problems). Nothing is listed, and the clone is removed, when its .nyx is not usable."""
+    Returns (its settings or None, problems). Nothing is listed, and a clone made for this is removed, when its .nyx is not usable."""
+    before = [one.name for one in (home.data / "checkouts").glob("*")]
     where, wrong = clone(home, text)
     if where is None:
         return None, wrong
     config, wrong = add(home, where)
-    if config is None:
-        apps = home.config / "apps"
-        listed = apps.read_text(encoding="utf-8").splitlines() if apps.is_file() else []
-        if str(where.resolve()) not in listed:
-            shutil.rmtree(where, ignore_errors=True)
+    if config is None and where.name not in before:   # one that was there may be an application that is listed
+        shutil.rmtree(where, ignore_errors=True)
     return config, wrong
 
 
