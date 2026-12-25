@@ -72,7 +72,11 @@ class Json(test_one_application.Two):
             code, told = self.json("check", "--json")
         self.assertEqual((code, [one["usable"] for one in told["applications"]]), (1, [False, True])); self.assertEqual(told["applications"][0]["problems"], ["its .nyx can't be read: Permission denied"])
         change = {"app": "example", "kind": "pull-request", "content": {"branch": "nyx/post-0123456789"}}
-        with unittest.mock.patch.object(service.subprocess, "run", side_effect=subprocess.TimeoutExpired("git", 30)): self.assertIn("can't be read now", service.change(self.home, change))
+        ran = subprocess.run
+        def slow(words, *more, **named):
+            if "diff" in words: raise subprocess.TimeoutExpired("git", 30)
+            return ran(words, *more, **named)
+        with unittest.mock.patch.object(service.subprocess, "run", slow): self.assertIn("can't be read now", service.change(self.home, change))
     def test_a_command_that_changes_something_refuses_it_and_does_nothing(self):
         item = self.of_another(); before = self.home.ledger.read_bytes()
         for typed in (("stop", "--json"), ("reject", item["id"], "--json"), ("approve", "--json", item["id"], "--content", item["fingerprint"]), ("remember", "a", "--json"), ("run", "--once", "--json")):
