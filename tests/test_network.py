@@ -298,7 +298,7 @@ class Network(unittest.TestCase):
         text = "@bob.example and @Bob.example"; before = len(self.asked); act(); self.assertEqual(len([1 for _, path, *_ in self.asked[before:] if "resolveHandle" in path]), 1)   # each name is asked for once
         def third(body): return pages[0] if len(queries()) == 1 else (502, "", {})
         del self.asked[:]; self.answers[("GET", listing)] = third
-        self.assertEqual(len(self.ask("bluesky", {"do": "read", "location": where})["items"]), 1)   # a later page that fails loses nothing that was read
+        told = self.ask("bluesky", {"do": "read", "location": where}); self.assertEqual((len(told["items"]), told["more"]), (1, "older notifications could not be read"))   # a later page that fails loses nothing that was read
 
 
 class Mail(unittest.TestCase):

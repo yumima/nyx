@@ -28,7 +28,7 @@ def ask(url, method="GET", body=None, headers=None):
 
 def answered(url, method="GET", body=None, headers=None, most=None):
     """The same request: the answer's bytes, MOST of them or as many as `most` says, and its headers."""
-    sent ={"User-Agent": "nyx-connector", "Accept": "application/json", **({"Content-Type": "application/json"} if body is not None else {}), **(headers or {})}
+    sent = {"User-Agent": "nyx-connector", "Accept": "application/json", **({"Content-Type": "application/json"} if body is not None else {}), **(headers or {})}
     request = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None, method=method, headers=sent)
     with urllib.request.urlopen(request, timeout=wait) as answer:
         return answer.read(most or MOST), answer.headers
