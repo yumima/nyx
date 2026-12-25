@@ -438,7 +438,7 @@ def bench(home, token, chosen="", said="", app=""):
         content = item["content"]
         change = change or service.change(home, item)
         sent = service.sending(home, item)
-        where =f' · <a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a>' if str(item["ref"] or "").startswith("https://") else ""
+        where = f' · <a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a>' if str(item["ref"] or "").startswith("https://") else ""
         words = (f"<p>{e(str(content.get('summary', '')))}</p>" if item["kind"] == "pull-request"   # a change is shown beside it, an effect as it is sent; anything else is its fields, each in full
                  else letter(item, sent) if sent else fields({name: value for name, value in content.items() if name != "title"}))
         made += (f'<div class="made"><b>{e(service.title(item)[:120] or item["kind"])}</b><p class="meta">{e(item["kind"])} · <b>{e(item["status"])}</b>{where}</p><p>{e(item["reason"])}</p>{"<p><b>" + e(item["waits"]) + "</b></p>" if item.get("waits") else ""}{words}'
@@ -648,7 +648,7 @@ def handler(home, token, port):
 
         def do_POST(self):
             try:
-                length = int(self.headers.get("Content-Length", 0))
+                length = max(0, int(self.headers.get("Content-Length", 0)))
                 given = self.rfile.read(min(length, 16 * LONGEST_FORM))   # read past the limit, so that the browser hears the answer
                 if length > LONGEST_FORM:   # never cut and then kept
                     return self.send(413, "too long: nothing was changed")
