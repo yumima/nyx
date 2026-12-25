@@ -173,9 +173,12 @@ def lacks(home, app, table, held=False):
         return 'it needs a key: secret = "<name>"'
     try:
         record = kept(home, app, table["secret"])
+        if record is not None and record["why"] == "unanswered" and not held and not renewing(home, app, table["secret"]):
+            record = kept(home, app, table["secret"])   # it may have been renewed between the two: only a mark that is still there was left
+            held = True
     except UNKEPT:
         return UNREAD
-    if record is not None and record["service"] == connector and (not record["why"] or record["why"] == "unanswered" and not held and renewing(home, app, table["secret"])):
+    if record is not None and record["service"] == connector and (not record["why"] or record["why"] == "unanswered" and not held):
         return ""
     why = record["why"] if record is not None and record["service"] == connector else ""
     return f"not connected: sign in again: nyx connect account {app} {state.account_of(table)}" + {

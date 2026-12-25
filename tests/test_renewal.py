@@ -123,6 +123,9 @@ class Renewal(Fixture):
     def test_a_renewal_under_way_is_no_lost_sign_in_and_a_mark_that_was_left_is(self):
         seen = []; self.meanwhile = lambda: seen.append(connectors.not_ready(self.where(), self.table())); self.act(); self.assertEqual(seen, [""])
         self.keep(why="unanswered"); self.assertIn(AGAIN, connectors.not_ready(self.where(), self.table()))
+    def test_one_renewed_just_as_it_is_looked_at_is_no_lost_sign_in(self):
+        self.keep(why="unanswered")
+        with unittest.mock.patch.object(renewal, "renewing", side_effect=lambda *_: self.keep() and False): self.assertEqual(renewal.lacks(self.home, "example", self.table()), "")
     def test_a_record_replaced_or_dropped_meanwhile_is_not_written_over(self):
         for answer in ((200, GIVEN), (400, {}), (429, {})):
             for theirs in (renewal.wrapped(self.record(access="theirs", ends=time.time() + 9999)), None):
