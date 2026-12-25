@@ -579,8 +579,7 @@ def compare(home, args):
     import cases, engines, run, service, state
     hidden, args = "--hidden" in args, [word for word in args if word != "--hidden"]
     if len(args) not in (3, 4) or (len(args) == 4) != (args[2] == "--lesson"):
-        print(__doc__)
-        return 2
+        return usage("compare")
     app, job = pathlib.Path(args[0]).expanduser().resolve(), args[1]
     files = read_folder(app)
     config, wrong = load(files)
@@ -645,8 +644,7 @@ def grade(home, args):
     hidden, args = "--hidden" in args, [word for word in args if word != "--hidden"]
     runs = int(args[2]) if len(args) == 3 and args[1] == "--runs" and args[2].isdigit() and int(args[2]) > 0 else 1 if len(args) == 1 else 0
     if not runs:
-        print(__doc__)
-        return 2
+        return usage("cases")
     app = pathlib.Path(args[0]).expanduser().resolve()
     files = read_folder(app)
     config, wrong = load(files)
@@ -682,6 +680,27 @@ def grade(home, args):
             print(f"  FAIL {text!r}: {'; '.join(found)}")
     st.db.close()
     return 1 if "failed" in results else 0 if "passed" in results else 3   # 3: nothing ran, which is not a pass
+
+
+NOTHING_ON = "nothing ran: no job is switched on. enabled = true for a job in an application's .nyx/app.toml, merged into its main branch, switches it on"
+
+
+def usage(name, rest=()):
+    """What is said to a command that can't be taken as it was typed: how that one is written, and the whole help only when it is asked for."""
+    if name in ("", "help", "--help", "-h"):
+        print(__doc__)
+        return 0 if name else 2
+    listed = re.findall(r"^  nyx .*(?:\n {6,}.*)*", __doc__, re.M)
+    forms = [one for one in listed if re.search(rf"\bnyx {re.escape(name)}(?![\w-])", one.partition("   ")[0])]   # the command itself, not where another's words name it
+    nearer = [one for one in forms if rest and one.lstrip().startswith(f"nyx {name} {rest[0]} ")]
+    if forms:
+        print("That is not how it is written:\n" + "\n".join(nearer or forms))
+    else:
+        import difflib
+        known = sorted(set(re.findall(r"^  nyx (\w+)", __doc__, re.M)))
+        near = difflib.get_close_matches(name, known, 1)
+        print(f"nyx has no command {name[:40]!r}{f'; did you mean nyx {near[0]}?' if near else '.'} nyx help lists every one")
+    return 2
 
 
 def operate(home, name, rest):
@@ -772,8 +791,7 @@ def operate(home, name, rest):
         except (KeyboardInterrupt, EOFError):
             print("\nleft as it was; nothing was changed")
             return 4
-        print(__doc__)
-        return 2
+        return usage(name, rest)
     if name == "key" and len(rest) == 3 and rest[0] in ("set", "drop"):
         try:
             if rest[0] == "drop":
@@ -789,8 +807,7 @@ def operate(home, name, rest):
         except (keys.Unavailable, ValueError) as error:
             print(f"nyx: {error}; nothing was kept")
             return 4
-    print(__doc__)
-    return 2
+    return usage(name, rest)
 
 
 CODES = {"right": 0, "wrong": 0, "done": 0, "running": 0, "stopped": 0, "rejected": 0, "undone": 0, "demoted": 0, "restored": 0, "remembered": 0, "forgot": 0, "waiting": 3, "held": 3, "refused": 4, "unknown": 5}   # what a command's result exits with
@@ -912,8 +929,11 @@ def command(home, name, rest, run, service):
                 print(f"{app:<16} {MONITOR:<14} {address}: {stands}" + (f": {why}" if why else ""), flush=True)
         except Exception as error:   # the jobs don't wait for it
             print(f"monitor: this round failed: {type(error).__name__}", flush=True)
-        for app, job, what in run.cycle(home, engines.available(home.host(), home)):
+        happened = run.cycle(home, engines.available(home.host(), home))
+        for app, job, what in happened:
             print(f"{app:<16} {job:<14} {what}", flush=True)
+        if not happened:
+            print(NOTHING_ON if app_paths(home.config / "apps") else "nothing ran: no application is listed. nyx add <folder | owner/name>")
         return 0
     if name == "run" and not rest:   # keep running: each minute, each application's due jobs, by a program of its own
         import monitor, ops
@@ -1120,8 +1140,7 @@ def command(home, name, rest, run, service):
     elif name in ("stop", "resume") and len(rest) <= 1:
         result = getattr(service, name)(home, who, *rest)
     else:
-        print(__doc__)
-        return 2
+        return usage(name, rest)
     print(f"{result['result']}: {result['reason']}")
     return CODES.get(result["result"], 4)
 
