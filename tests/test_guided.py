@@ -45,6 +45,24 @@ class Guided(Fixture):
                 config, wrong = nyx.load({**nyx.read_folder(self.app), "app.toml": text.encode()}); self.assertEqual(wrong, [])
                 for section, name in places: self.assertEqual(config[section][name]["connector"], connect.NETWORKS[network]["connector"])
                 self.assertIn("3. Then: nyx connect app example", self.shown())
+    def test_a_second_page_and_the_missing_half_of_a_mailbox_are_taken_through_it_too(self):
+        page = '[sources.facebook-mentions]\nconnector = "facebook"\nlocation = "https://graph.facebook.com/1000"\nsecret = "facebook-key"\n'
+        mail = '[outputs.mail]\nconnector = "mail"\nlocation = "smtps://smtp.example.com"\nmax_a_day = 1\nsecret = "mail-key"\n'
+        (self.app / ".nyx/app.toml").write_text(APP + '[secrets]\nfacebook-key = "a token"\nmail-key = "a password"\n' + page + mail); self.commit("some")
+        self.guided("3", "2000"); self.assertIn("graph.facebook.com/2000", self.shown()); self.assertNotIn("names it already", self.shown()); self.assertIn("facebook-2-key", self.shown()); self.said.clear()
+        self.guided("4", "imap.example.com", "smtp.example.com"); self.assertIn("imaps://imap.example.com", self.shown()); self.assertNotIn("smtps://", self.shown().split("2. Add")[1]); self.assertIn('secret = "mail-key"', self.shown()); self.assertNotIn("[secrets]", self.shown())
+    def test_a_key_that_is_kept_can_be_given_anew(self):
+        self.kept[("example", "facebook-key")] = "old"
+        text = '[secrets]\nfacebook-key = "a token"\n' + "".join(f'[sources.{name}]\nconnector = "facebook"\nlocation = "https://graph.facebook.com/1000{end}"\nsecret = "facebook-key"\n' for name, end in (("a", ""), ("b", "/figures")))
+        (self.app / ".nyx/app.toml").write_text(APP + text); self.commit("a page")
+        with unittest.mock.patch.object(connectors, "check", return_value="1000 (Example)"): self.guided("3", "1000")
+        self.assertIn("nyx key set example facebook-key", self.shown())
+    def test_under_a_stop_nothing_is_asked_of_a_network(self):
+        self.home.stop_file.parent.mkdir(parents=True, exist_ok=True); self.home.stop_file.write_text("a test")
+        with unittest.mock.patch.object(connectors, "check", side_effect=AssertionError("asked")), self.assertRaisesRegex(connect.Refused, "stopped"): connect.application(self.home, "example", lambda line: None)
+    def test_the_application_is_said_and_one_left_out_too(self):
+        broken = self.root / "broken"; (broken / ".nyx").mkdir(parents=True); apps = self.home.config / "apps"; apps.write_text(apps.read_text() + f"{broken}\n")
+        self.guided("5"); self.assertIn("It is connected to example.", self.shown()); self.assertIn("is left out", self.shown())
     def test_one_place_by_hand_is_not_another(self):
         (self.app / ".nyx/app.toml").write_text(APP + '[outputs.rednote]\nconnector = "by-hand"\nlocation = "https://creator.xiaohongshu.com/publish/publish"\nmax_a_day = 1\n'); self.commit("by hand")
         self.guided("6"); self.assertIn("[outputs.reddit]", self.shown()); self.said.clear(); self.guided("5"); self.assertIn("names it already", self.shown())
@@ -56,9 +74,9 @@ class Guided(Fixture):
             with self.subTest(choice), self.assertRaisesRegex(connect.Refused, "no number of the list"): self.guided(choice)
         self.assertEqual(self.asked, [])
     def test_one_that_is_named_already_has_its_key_asked_for_and_tried(self):
-        text = APP + '[secrets]\nfacebook-key = "a token"\n[sources.facebook-mentions]\nconnector = "facebook"\nlocation = "https://graph.facebook.com/1000"\nsecret = "facebook-key"\n'
+        text = APP + '[secrets]\nfacebook-key = "a token"\n[sources.facebook-mentions]\nconnector = "facebook"\nlocation = "https://graph.facebook.com/1000"\nsecret = "facebook-key"\n[sources.facebook-figures]\nconnector = "facebook"\nlocation = "https://graph.facebook.com/1000/figures"\nsecret = "facebook-key"\n'
         (self.app / ".nyx/app.toml").write_text(text); self.commit("a page")
-        with unittest.mock.patch.object(connectors, "check", return_value="1000 (Example)"): self.assertEqual(self.guided("3"), 0)
+        with unittest.mock.patch.object(connectors, "check", return_value="1000 (Example)"): self.assertEqual(self.guided("3", "1000"), 0)
         self.assertIn("signs in as 1000 (Example)", self.shown()); self.assertEqual(self.kept, {("example", "facebook-key"): "the-key"}); self.assertNotIn("the-key", self.shown())
     def test_without_an_application_the_way_to_add_one_is_named(self):
         (self.home.config / "apps").write_text("")

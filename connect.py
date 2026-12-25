@@ -292,9 +292,14 @@ def noted(home, name, found_out):
 def application(home, name, say=print, secret=None):
     """Connect one application: each key its .nyx names that this computer doesn't hold is asked for and kept, then
     every source, output and its code host is asked once, with nothing sent. Returns how many of them are not connected."""
-    found = run.applications(home).get(name)
-    if found is None:
+    if name not in run.applications(home):
         raise Refused(f"no application named {name!r} is listed: nyx add <folder | owner/name>")
+    stop = run.stopped(home, name)
+    if stop is not None:   # under a stop nothing is asked of a network
+        raise Refused(f"stopped: {stop}")
+    found = run.applications(home, fetch=True, only=name).get(name)   # as its remote has it now, for what was merged a moment ago; where that doesn't answer, as last fetched
+    if found is None:
+        raise Refused("its .nyx is not usable: it has another name now")
     if found.config is None:
         raise Refused(f"its .nyx is not usable: {found.problems[0]}" + (f" (and {len(found.problems) - 1} more: nyx check {found.path})" if len(found.problems) > 1 else ""))
     config, where, open_ = found.config, found.where(home), 0
@@ -567,7 +572,10 @@ def guided(home, ask, secret, say=print):
     connected as `account` does it; for any other the lines for .nyx/app.toml are shown, and no file is written. Returns
     how many connections are not connected; raises Refused when an answer doesn't fit."""
     import service   # here, not at the top: it reads this module's neighbours
-    usable = {name: found for name, found in run.applications(home).items() if found.config is not None}
+    listed = run.applications(home)
+    usable = {name: found for name, found in listed.items() if found.config is not None}
+    for name in listed.keys() - usable.keys():
+        say(f"{name} is left out, for its .nyx can't be used: nyx check {listed[name].path}")
     if not usable:
         raise Refused("no application that can be used is listed: nyx add <folder | owner/name>")
     question = "Which one, by number? "
@@ -577,29 +585,41 @@ def guided(home, ask, secret, say=print):
     if len(names) > 1:
         say("For which application:")
     name = names[picked(question, names, ask, say)] if len(names) > 1 else names[0]
+    say(f"It is connected to {name}.")
     if row["terms"]:
         say(f"To know: {row['terms']}.")
     if "tables" not in row:   # the address decides which of the two networks it is
         for line in account(home, name, ask(f"The account's address, {FORMS}: ").strip(), say, secret):
             say(line)
         return 0
-    config = usable[name].config
-    if any(table_["connector"] == row["connector"] and (row["connector"] != nyx.BY_HAND or f'"{table_["location"]}"' in row["tables"]) for section in ("sources", "outputs") for table_ in config.get(section, {}).values()):
-        say(f"What it needs: {row['needs']}.")
-        say(f"{name} names it already. Each connection of {name}, tried once with nothing sent:")
-        return application(home, name, say, secret)
     answers = {}
     for field, asked, pattern in row["asks"]:
         answers[field] = ask(asked).strip()
         if not re.fullmatch(pattern, answers[field]):
             raise Refused(f"{answers[field][:80]!r} is not what was asked for")
-    called = service.account_name(config, usable[name].files, network, keys.held(home, name))
+    found = run.applications(home, fetch=True, only=name).get(name)   # with what was merged a moment ago
+    if found is None or found.config is None:
+        raise Refused(f"its .nyx is not usable: {found.problems[0] if found else 'it has another name now'}")
+    config, held = found.config, keys.held(home, name)
+    there = {(section, table_["connector"], table_["location"]): table_ for section in ("sources", "outputs") for table_ in config.get(section, {}).values()}
+    called = service.account_name(config, found.files, network, held)
+    wanted = [(block, tomllib.loads(block)) for block in row["tables"].format(name=called, **answers).split("\n\n")]
+    known = lambda table: next((there.get((section, one["connector"], one["location"])) for section, named in table.items() for one in named.values()), None)
+    missing = [block for block, table in wanted if known(table) is None]
+    if not missing:
+        say(f"{name} names it already. What it needs: {row['needs']}.")
+        for key in sorted({known(table).get("secret") for _, table in wanted} & set(held)):
+            say(f"Its key is kept on this computer. To give a new one: nyx key set {name} {key}")
+        say(f"Each connection of {name}, tried once with nothing sent:")
+        return application(home, name, say, secret)
+    kept = next((table["secret"] for table in (known(one) for _, one in wanted) if table and "secret" in table), None)   # the part that is there has its key, and the rest signs in with it
+    missing = [block.replace(f'"{called}-key"', json.dumps(kept)) for block in missing] if kept else missing
     say(f"1. Get what it needs: {row['needs']}.")
     say(f"2. Add this to .nyx/app.toml of {name}, and merge it into its main branch:")
-    if "key" in row:
+    if "key" in row and not kept:
         say("under [secrets], which is written once in the file:")
         say(f'{called}-key = "{row["key"]}"')
-    say(row["tables"].format(name=called, **answers))
+    say("\n\n".join(block.strip() for block in missing) + "\n")
     say(f"3. Then: nyx connect app {name}" + (", which asks for the key and tries it" if "key" in row else ", which says how it stands"))
     say("A job reads or writes there once its reads or makes names it. Nothing was changed.")
     return 0
