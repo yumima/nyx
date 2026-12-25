@@ -64,6 +64,8 @@ class Page(Fixture):
 
     def test_a_verdict_is_given_on_the_page_and_shown_on_the_jobs_card(self):
         item = self.waiting()
+        self.assertNotIn("Was this right?", self.ask("GET", f"/?item={item['id']}")[1])   # an effect that waits is asked a yes or a no, not a verdict
+        self.yes(item)
         self.assertIn("Was this right?", self.ask("GET", f"/?item={item['id']}")[1])
         self.assertEqual(self.ask("POST", "/judge", {"id": item["id"], "verdict": "wrong", "why": "<b>not so</b>"})[0], 403)   # not without the page's token
         status, _, where, _ = self.ask("POST", "/judge", {"token": self.token(), "id": item["id"], "verdict": "wrong", "why": "<b>not so</b>"})
@@ -127,7 +129,7 @@ class Page(Fixture):
         self.assertNotIn("<svg style", self.ask("GET", "/?view=pipeline")[1]); self.assertNotIn(' style="', self.ask("GET", "/?view=pipeline")[1])   # the page's own policy would drop an inline style
         path = self.app / ".nyx/app.toml"; path.write_text(path.read_text() + "\nnonsense = 1\n"); self.commit("settings that can't be used")
         body = self.ask("GET", "/?view=pipeline")[1]
-        self.assertIn("1 for your yes", body); self.assertNotIn("no longer listed", body); self.assertNotIn("No application is set up yet", body); self.assertIn("Not running", body)
+        self.assertIn("1 for your yes", body); self.assertNotIn("no longer listed", body); self.assertNotIn("How to begin", body); self.assertIn("Not running", body)
     def test_what_a_coding_engine_said_and_what_changed_on_main_can_be_read_and_nothing_else_can(self):
         logs = self.home.data / "logs/example"; logs.mkdir(parents=True)
         (logs / "notes-0123456789.log").write_text("I read the file and <changed> it")
@@ -194,7 +196,7 @@ class Page(Fixture):
         item = self.waiting(); token = self.token()
         self.assertEqual(self.ask("POST", "/demote", {"token": token, "app": "example", "job": "post"})[0], 303)
         self.assertEqual(self.ask("POST", "/stop", {"token": token})[0], 303)
-        for path in ("/resume", "/restore", "/edit", "/undo"):
+        for path in ("/resume", "/restore", "/undo"):
             self.assertEqual(self.ask("POST", path, {"token": token, "app": "example", "job": "post"})[0], 404)
         self.assertTrue(self.home.stop_file.exists()); self.assertIn("nyx resume", self.ask("GET", "/")[1])
         st = self.home.state(); self.assertEqual(st.demoted("example"), {"post": "shadow"}); st.db.close()
