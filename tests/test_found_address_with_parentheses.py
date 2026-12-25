@@ -21,8 +21,11 @@ class AddressWithParentheses(unittest.TestCase):
         self.assertEqual(text.encode()[link["index"]["byteStart"]:link["index"]["byteEnd"]].decode(), address)
 
     def test_what_belongs_to_the_sentence_is_no_part_of_it(self):
-        for text in ("(see https://example.com/a)", "(see https://example.com/a).", "https://example.com/a), and", "https://example.com/a!?"):
+        for text in ("(see https://example.com/a)", "(see https://example.com/a).", "https://example.com/a), and", "https://example.com/a!?", "(https://example.com/a)\u2014and"):
             self.assertEqual([one["features"][0]["uri"] for one in self.bluesky.facets(text, lambda handle: None)], ["https://example.com/a"], text)
+        self.assertEqual([one["features"][0]["uri"] for one in self.bluesky.facets("(https://a.example)(https://b.example)", lambda handle: None)], ["https://a.example", "https://b.example"])
+        within = "https://web.example/2020/https://example.com/x"; self.assertEqual([one["features"][0]["uri"] for one in self.bluesky.facets(f"see {within}.", lambda handle: None)], [within])
+        for text in ("it starts with https://...", "(or https://)"): self.assertEqual(self.bluesky.facets(text, lambda handle: None), [])
 
 
 if __name__ == "__main__":
