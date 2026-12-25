@@ -72,21 +72,27 @@ def table_of(home, config):
     return config["code_host"] | {name: grant[name] for name in ("web", "api") if name in grant}
 
 
-def not_ready(home, application, host):
-    """Why nothing can be opened for this application now; "" when it can."""
+def lacking(home, application, host):
+    """What is missing before anything can be opened for this application now: (one word for it, why in words). The word
+    is code_host, proposals, key, remote or program, and "" when nothing is missing."""
     config = application.config
     app, table = config["name"], config.get("code_host")
     if table is None:
-        return "the application names no code host, so the proposal stays a branch of the checkout"
+        return "code_host", "the application names no code host, so the proposal stays a branch of the checkout"
     if (host or {}).get("applications", {}).get(app, {}).get("proposals") != "open":
-        return f"the owner hasn't let Nyx push this application's proposals from this computer: [applications.{app}] proposals = \"open\" in host.toml"
+        return "proposals", f"the owner hasn't let Nyx push this application's proposals from this computer: [applications.{app}] proposals = \"open\" in host.toml"
     if "secret" in table and keys.get(home, app, table["secret"]) is None:
-        return f"the key {table['secret']!r} is not kept on this computer: nyx key set {app} {table['secret']}"
+        return "key", f"the key {table['secret']!r} is not kept on this computer: nyx key set {app} {table['secret']}"
     if table["connector"] == "git" and "origin" not in run_git(application.path, "remote").stdout.split():
-        return "the checkout has no remote to push to"
+        return "remote", "the checkout has no remote to push to"
     if table["connector"] == "github" and "secret" not in table and shutil.which("gh") is None:
-        return "gh, the code host's own program, is not installed, and no key is named to sign in with"
-    return ""
+        return "program", "gh, the code host's own program, is not installed, and no key is named to sign in with"
+    return "", ""
+
+
+def not_ready(home, application, host):
+    """Why nothing can be opened for this application now; "" when it can."""
+    return lacking(home, application, host)[1]
 
 
 def token_of(home, config):

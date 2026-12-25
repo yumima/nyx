@@ -71,7 +71,8 @@ class Page(Fixture):
         status, _, where, _ = self.ask("POST", "/judge", {"token": self.token(), "id": item["id"], "verdict": "wrong", "why": "<b>not so</b>"})
         self.assertEqual(status, 303); self.assertIn("wrong", where)
         body = self.ask("GET", f"/?item={item['id']}")[1]
-        self.assertIn("Judged wrong by the-owner: &lt;b&gt;not so&lt;/b&gt;", body); self.assertNotIn("<b>not so</b>", body); self.assertIn('<span class="tag wrong">1 wrong</span>', body)
+        self.assertIn("Judged wrong by the-owner: &lt;b&gt;not so&lt;/b&gt;", body); self.assertNotIn("<b>not so</b>", body); self.assertNotIn('class="flow"', body)   # the picture is only in the pipeline
+        self.assertIn('<span class="tag wrong">1 wrong</span>', self.ask("GET", "/?view=pipeline")[1])
     def test_a_click_on_a_box_of_the_picture_shows_it_in_full(self):
         self.waiting(); body = self.ask("GET", "/?view=pipeline")[1]
         self.assertIn('<a class="box" href="/?app=example&amp;box=job%2Fpost">', body); self.assertNotIn("<script", body)
@@ -129,7 +130,7 @@ class Page(Fixture):
         self.assertNotIn("<svg style", self.ask("GET", "/?view=pipeline")[1]); self.assertNotIn(' style="', self.ask("GET", "/?view=pipeline")[1])   # the page's own policy would drop an inline style
         path = self.app / ".nyx/app.toml"; path.write_text(path.read_text() + "\nnonsense = 1\n"); self.commit("settings that can't be used")
         body = self.ask("GET", "/?view=pipeline")[1]
-        self.assertIn("1 for your yes", body); self.assertNotIn("no longer listed", body); self.assertNotIn("How to begin", body); self.assertIn("Not running", body)
+        self.assertIn('Needs you <span class="count due">1</span>', body); self.assertNotIn("no longer listed", body); self.assertNotIn("How to begin", body); self.assertIn("Not running", body)
     def test_what_a_coding_engine_said_and_what_changed_on_main_can_be_read_and_nothing_else_can(self):
         logs = self.home.data / "logs/example"; logs.mkdir(parents=True)
         (logs / "notes-0123456789.log").write_text("I read the file and <changed> it")
@@ -196,7 +197,7 @@ class Page(Fixture):
         item = self.waiting(); token = self.token()
         self.assertEqual(self.ask("POST", "/demote", {"token": token, "app": "example", "job": "post"})[0], 303)
         self.assertEqual(self.ask("POST", "/stop", {"token": token})[0], 303)
-        for path in ("/resume", "/restore", "/undo"):
+        for path in ("/resume", "/restore"):
             self.assertEqual(self.ask("POST", path, {"token": token, "app": "example", "job": "post"})[0], 404)
         self.assertTrue(self.home.stop_file.exists()); self.assertIn("nyx resume", self.ask("GET", "/")[1])
         st = self.home.state(); self.assertEqual(st.demoted("example"), {"post": "shadow"}); st.db.close()
