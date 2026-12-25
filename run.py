@@ -1197,7 +1197,7 @@ def trying(home, application, job_name, engine, host):
 
 def added_paths(folder, base):
     """The files a change adds, read with git."""
-    out = subprocess.run(["git", "-C", str(folder), "diff", "--no-renames", "--diff-filter=A", "--name-only", "-z", f"{base}...HEAD"], check=True, capture_output=True).stdout
+    out = subprocess.run(["git", "-C", str(folder), "diff", "--no-renames", "--ignore-submodules=none", "--diff-filter=A", "--name-only", "-z", f"{base}...HEAD"], check=True, capture_output=True).stdout
     return [path.decode("utf-8", "surrogateescape") for path in out.split(b"\0") if path]
 
 
