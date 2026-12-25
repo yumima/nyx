@@ -75,6 +75,12 @@ class Outside(test_survey.Fixture):
         self.assertIn("a .nyx that is not usable", service.survey(self.home, str(self.app), {"cloud": cloud}, outside="cloud", where="model.example")[0])
         self.assertFalse(any("--outside" in line for line in service.survey(self.home, str(self.app), {"cloud": cloud})))
         code, said, asked = self.command(str(self.app), "cloud", cloud, "cloud"); self.assertEqual(code, 3); self.assertIn("a .nyx that is not usable", said); asked.assert_not_called(); self.assertEqual(cloud.asked, [])
+    def test_a_nyx_that_is_a_link_or_a_file_is_not_taken_for_none(self):
+        for make in (lambda path: path.symlink_to("settings"), lambda path: path.write_text("see elsewhere")):
+            cloud, there = self.model(), pathlib.Path(self.folder) / ".nyx"; there.unlink(missing_ok=True); make(there)
+            for words in (("add", "-A"), ("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--no-gpg-sign", "-qm", "settings")): run.git(self.folder, *words)
+            self.assertIn("a .nyx that is not usable", service.survey(self.home, self.folder, {"cloud": cloud}, outside="cloud", where="model.example")[0]); self.assertEqual(cloud.asked, [])
+            self.assertFalse(any("--outside" in line for line in service.survey(self.home, self.folder, {"cloud": cloud})))
     def test_an_engine_that_was_pointed_elsewhere_since_the_yes_is_not_asked(self):
         cloud = self.model(); (line,) = service.survey(self.home, self.folder, {"cloud": cloud}, outside="cloud", where="elsewhere.example")
         self.assertIn("does not go where the yes was given for", line); self.assertEqual(cloud.asked, [])

@@ -1462,8 +1462,14 @@ def own_rules(name, outside):
 
 def closed_to(name, application):
     """Why no yes lets a model outside this computer read this application: it has settings, which may forbid it, and
-    they can't be applied as they stand. "" where it has none at all."""
-    return f"{name} has a .nyx that is not usable, so what it allows can't be told, and no model outside this computer reads it: nyx check says what is wrong" if application.config is None and application.files else ""
+    they can't be applied as they stand. "" where it has none at all: no folder, no link, no file of that name."""
+    if application.config is not None:
+        return ""
+    try:
+        there = run.git(application.path, "ls-tree", application.ref, "--", ".nyx")
+    except (OSError, subprocess.SubprocessError):
+        there = "unknown"
+    return f"{name} has a .nyx that is not usable, so what it allows can't be told, and no model outside this computer reads it: nyx check says what is wrong" if there else ""
 
 
 def before_outside(home, target, outside):
@@ -1546,7 +1552,7 @@ def survey(home, target, asked=None, outside="", where=""):
         given = f"the person let engine {chosen!r}, outside this computer, read this project" if application.config is None and outside else ""
         told = [own_rules(name, outside)] if application.config is not None and outside else []
         if engine is None:
-            offers = readers(st, name, host, ready) if application.config is None and not application.files and not outside else []
+            offers = readers(st, name, host, ready) if application.config is None and not outside and not closed_to(name, application) else []
             return [f"skipped: {chosen}", *told, *(f"  or, on your yes, asked each time: nyx survey {shlex.quote(str(target))} --outside {shlex.quote(one['name'])}   (it goes to {one['where']})" for one in offers)]
         try:
             commit = run.git(application.path, "rev-parse", application.ref)
