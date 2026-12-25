@@ -376,6 +376,14 @@ class Flow(Fixture):
         self.assertEqual(self.tried, ["one"])
         (line,) = [line for line in service.log(self.home, limit=None) if line.get("result") == "skipped" and line.get("job") == "build"]
         self.assertIn("rejected by the-owner", line["reason"]); self.assertEqual(line["item"], next(one["id"] for one in self.state_items() if one["content"].get("title") == "two"))
+    def test_what_comes_after_a_skipped_one_is_skipped_too_and_waits_for_nothing(self):
+        self.planned({"title": "one"}, {"title": "two", "after": "one"}, {"title": "three", "after": "two"})
+        self.assertEqual({one["waits"].partition(":")[0] for one in service.waits(self.home)}, {"waits for 'one'", "waits for 'two'"})
+        service.reject(self.home, self.pull("one")["id"], "the-owner")
+        for _ in range(2): self.happened(self.engines)
+        self.assertEqual(self.tried, ["one"]); self.assertEqual(service.waits(self.home), [])
+        said = [line["reason"] for line in service.log(self.home, limit=None) if line.get("result") == "skipped" and line.get("job") == "build"]
+        self.assertEqual(len(said), 2); self.assertTrue(any("that one is never tried, since it comes after 'one'" in one for one in said), said)
     def test_the_inbox_and_an_asking_say_what_a_waiting_item_waits_for(self):
         import contextlib, io
         def inbox():

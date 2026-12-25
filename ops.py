@@ -427,6 +427,21 @@ def loop_state():
     return "on" if said == "active" else "starting" if said in ("activating", "reloading", "deactivating") else "off" if said in ("inactive", "failed", "unknown") else "unknown"
 
 
+def dated(home):
+    """What to say of a unit of an earlier version that gives the loop no PATH; nothing where there is none, or it is
+    another's. It is the owner's file: Nyx says how to write it anew, and changes nothing."""
+    script, unit = pathlib.Path(nyx.__file__).resolve(), service(home)[0]
+    if MAC or not is_the_services(home) or starts(unit, script) is not True or "PATH=" in unit.read_text(encoding="utf-8"):
+        return []
+    return [f"{unit} is of an earlier version and gives the loop no PATH, so programs in your own folders are not found by it. To write it anew: "
+            f"mv {shlex.quote(str(unit))} {shlex.quote(str(unit) + '.old')} && nyx init && systemctl --user daemon-reload && systemctl --user restart nyx.service"]
+
+
+def outlived(home, script):
+    """Does the service run a version from before the loop left its mark? Then nothing noted that a restart is owed."""
+    return starts(loop_file(), script) is True and is_the_services(home) and not runs(home, "loop") and loop_state() == "on"
+
+
 SETTLE = 3   # seconds a loop that was started again has to show that it stays up
 
 
@@ -523,8 +538,9 @@ def update(repo, home, say=print):
         return "no tagged version exists; nothing was updated", False
     if runs == newest:   # the newest version is what runs, or a part of it
         same = git("rev-parse", "HEAD")[1] == git("rev-parse", f"{newest}^{{commit}}")[1]
-        lines, ok = restarted(home, pathlib.Path(repo).resolve() / "nyx.py", windows=False) if (home.data / "restart").exists() else ([], True)   # one an earlier update could not make
-        return "\n".join([f"already at {newest}" if same else f"this copy is newer than {newest}, the newest version; nothing was updated", *lines]), ok
+        script = pathlib.Path(repo).resolve() / "nyx.py"
+        lines, ok = restarted(home, script, windows=False) if (home.data / "restart").exists() or outlived(home, script) else ([], True)   # one an earlier update could not make, or did not know of
+        return "\n".join([f"already at {newest}" if same else f"this copy is newer than {newest}, the newest version; nothing was updated", *lines, *dated(home)]), ok
     say(f"{newest} is newer than {runs or 'this copy, which holds no version'}: running its own tests, a few minutes")
     with tempfile.TemporaryDirectory() as folder:
         tree = pathlib.Path(folder) / "tree"
@@ -553,7 +569,7 @@ OWN_REPOSITORY = re.compile(r"(?:https://github\.com/|ssh://git@github\.com/|git
 
 
 MADE = {   # every name Nyx writes in its two folders: where there is another, the folder is not Nyx's alone
-    "config": re.compile(r"apps|host\.toml|\.host\..+|notes\.md(?:\.new)?|STOP|stopped|keys|nyx\.service|" + re.escape(AGENT) + r"\.plist|\.DS_Store"),
+    "config": re.compile(r"apps|host\.toml|\.host\..+|notes\.md(?:\.new)?|STOP|stopped|keys|nyx\.service(?:\.old)?|" + re.escape(AGENT) + r"\.plist|\.DS_Store"),
     "data": re.compile(r"state\.db(?:-journal|-wal|-shm)?|ledger\.jsonl(?:\.cut)?|lock|line|(?:loop|open)\.[0-9a-f]+|restart|api\.token|now|working|windows|desktop|work|logs|files|checkouts|(?:trial|answer)\..+|[a-z]+\.log|\.DS_Store"),
 }
 

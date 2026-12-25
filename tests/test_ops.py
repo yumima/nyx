@@ -600,6 +600,22 @@ class Upkeep(Fixture):
         what, ok = update(); self.assertFalse(ok); self.assertTrue(what.startswith("the newest version can't be asked for: fatal: "), what); self.assertTrue(what.endswith("; nothing was updated"))
         for name in "abcd": (repo / f"{name}.txt").write_text("mine")
         self.assertEqual(update(), ("this copy has changes of its own (a.txt, b.txt, c.txt and 1 more); nothing was updated", False))
+    def test_a_service_of_an_earlier_version_is_noticed_where_the_newest_is_here_already(self):
+        import unittest.mock
+        repo = pathlib.Path(nyx.__file__).resolve().parent; script, asked = repo / "nyx.py", []
+        def answers(*words, wait=60):
+            words = list(map(str, words)); asked.append(" ".join(words))
+            return (0, "active\n" if "is-active" in words else "origin\n" if words[-1] == "remote" else "v9.9.9\n" if "tag" in words else "", "")
+        with unittest.mock.patch.object(ops, "asked", answers), unittest.mock.patch.object(ops, "SETTLE", 0), unittest.mock.patch.object(ops, "is_the_services", lambda home: True), unittest.mock.patch.object(ops, "MAC", False), unittest.mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root / "xdg")}):
+            unit = ops.loop_file(); unit.parent.mkdir(parents=True); unit.write_text(ops.UNIT.format(python="python3", nyx=script, path="")); own = self.home.config / "nyx.service"
+            said, ok = ops.update(repo, self.home); self.assertTrue(ok); self.assertEqual(said, "already at v9.9.9\nthe service was restarted and runs it")
+            asked.clear()
+            with ops.marked(self.home, "loop"): self.assertEqual(ops.update(repo, self.home), ("already at v9.9.9", True))   # a loop with its mark is of a version whose updates note what they owe
+            self.assertNotIn("systemctl --user restart nyx.service", asked)
+            own.write_text(f"[Service]\nExecStart=python3 {script} run\n")
+            with ops.marked(self.home, "loop"): said, ok = ops.update(repo, self.home)
+            self.assertIn("gives the loop no PATH", said); self.assertIn("nyx init && systemctl --user daemon-reload", said); self.assertNotIn("PATH=", own.read_text())
+            own.write_text(ops.service(self.home)[1]); self.assertEqual(ops.dated(self.home), [])
     def test_after_an_update_the_loop_and_the_window_are_not_left_on_the_earlier_version(self):
         import desktop, unittest.mock, state as state_module
         script, asked, state = self.root / "nyx.py", [], "active\n"

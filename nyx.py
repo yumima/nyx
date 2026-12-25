@@ -106,7 +106,7 @@ PROPOSALS = ("issue", "pull-request")        # waits for the authority, outside 
 OFTEN = ("every_5_minutes", "on_new")   # the schedules that look at a source more than once an hour
 SCHEDULES = ("every_5_minutes", "hourly", "nightly", "weekly", "on_commit", "on_new")   # on_new: when a source the job reads has something new
 ENGINE_KINDS = ("model", "coding")
-MONITOR = "monitor"   # the name Nyx's own findings stand under, in place of a job's
+MONITOR = "nyx monitor"   # the name Nyx's own findings stand under, in place of a job's
 ADDRESS = re.compile(r"https?://[A-Za-z0-9.\[\]:-]+(?:[/?][!-~]*)?")   # what the monitor asks: a plain address, with no sign-in in it
 
 REQUIRED = {
@@ -717,6 +717,8 @@ def operate(home, name, rest):
             print(f"wrote {path}")
         for line in wrong:
             print(f"nyx: {line}")
+        for line in ops.dated(home):
+            print(line)
         if not wrong:
             print(f"Next: nyx connect, which lists the engines to connect, then nyx add <folder | owner/name>.\n"
                   f"To keep Nyx running: {ops.service(home)[2]}")
