@@ -9,6 +9,7 @@ A command answers {"result": done | waiting | held | refused | unknown, "reason"
 """
 import contextlib
 import datetime
+import functools
 import hashlib
 import itertools
 import json
@@ -83,6 +84,25 @@ def waiting_for(st, item):
     word, first, why = run.held_back(st, item["app"], item) if item["kind"] == "item" else ("", None, "")
     name = repr(title(first)[:80]) if first else "another item"
     return f"waits for {name}: {why}" if word == "waits" else f"never tried, since it comes after {name}: {why}" if word == "skipped" else ""
+
+
+def recorded(do):
+    """For a command that changes something and says so in the ledger: refused before anything is changed while no line
+    can be added there. A stop and a demotion are not among them: those always take effect."""
+    @functools.wraps(do)
+    def asked(home, *given, **named):
+        ledger.ready(home.ledger)
+        return do(home, *given, **named)
+    return asked
+
+
+def unrecorded(home, **entry):
+    """Record what makes Nyx do less, which is done whatever the ledger says: "" or, where no line can be added, that in words."""
+    try:
+        run.record(home, **entry)
+        return ""
+    except ledger.Broken as error:
+        return f"; not recorded: {error}"
 
 
 OWN = "Nyx itself found this and no answer is taken: it closes by itself when what was found is over"
@@ -553,6 +573,7 @@ def start(home, app):
     return {"app": app, "survey": survey, "groups": groups, "problem": problem}
 
 
+@recorded
 def ask(home, app, job, text, who):
     """Keep what the owner asks of a job, in their own words. The job takes it up on its next run, like anything else it reads:
     what it makes of it goes to the guard and waits where every proposal waits. Only the owner of this computer asks."""
@@ -646,15 +667,41 @@ def timeline(home, id):
     return [line for line in log(home, limit=None) if line.get("item") == id]
 
 
+def ledger_lines(home):
+    """The ledger's lines that can be read, the oldest first, and how many can't be: (lines, unread)."""
+    try:
+        data = home.ledger.read_bytes()
+    except FileNotFoundError:
+        return [], 0
+    lines, unread = [], 0
+    for piece in data.split(b"\n"):
+        if not piece:
+            continue
+        try:
+            line = json.loads(piece.decode("utf-8"))
+        except ValueError:
+            line = None
+        if isinstance(line, dict):
+            lines.append(line)
+        else:
+            unread += 1
+    return lines, unread
+
+
+def unread(home):
+    """How many lines of the ledger can't be read, and are left out of the log."""
+    return ledger_lines(home)[1]
+
+
+def left_out(count): return f"{count} line(s) of the ledger can't be read and are left out"
+
+
 def log(home, refused=False, limit=50, app=None):
-    """The ledger's lines, the oldest first: the latest `limit` of them, or all with None. With `app`, that application's lines alone."""
+    """The ledger's lines, the oldest first: the latest `limit` of them, or all with None. With `app`, that application's lines alone.
+    A line that can't be read is left out; `unread` counts those."""
     if app is not None:
         chosen(home, app)
-    try:
-        lines = [json.loads(line) for line in home.ledger.read_text(encoding="utf-8").splitlines()]
-    except FileNotFoundError:
-        lines = []
-    lines = [line for line in lines if (not refused or line.get("result") == run.REFUSED) and (app is None or line.get("app") == app)]
+    lines = [line for line in ledger_lines(home)[0] if (not refused or line.get("result") == run.REFUSED) and (app is None or line.get("app") == app)]
     return lines if limit is None else lines[-limit:]
 
 
@@ -682,12 +729,14 @@ def effect(home, item):
 
 WORDS_ALONE = {"mastodon": None, "bluesky": 300, "mail": None}   # Nyx's own connectors that send words and nothing else of an effect, each with the most characters it takes; None where Nyx knows no number
 
+NAMES_WHOM = "The network tells only those a reply names. Where these words don't name whom they answer, “@” and that account's name is put before them; a reply to a private or direct post is sent as private or direct."
+
 
 def sending(home, item):
-    """An effect as its output sends it: {"to", "reply_to", "subject", "words", "length", "most", "problem", "rest", "whole"}.
+    """An effect as its output sends it: {"to", "reply_to", "subject", "words", "length", "most", "problem", "rest", "whole", "more"}.
     `words` is its text with the output's disclosure line after it, as network/common.py puts them together, and `length`
     counts both. `most` is None where no number is known; `problem` says why it can't be sent as it is, or "". `rest` is
-    the other fields, `whole` whether the connector is given those too. None for an item that is no effect or has no text."""
+    the other fields, `whole` whether the connector is given those too, and `more` what the connector does beyond the words, or "". None for an item that is no effect or has no text."""
     config = settings(run.applications(home), item["app"])
     output, text = (config or {}).get("outputs", {}).get(item["kind"]), item["content"].get("text")
     if output is None or not isinstance(text, str) or not text.strip():
@@ -700,9 +749,11 @@ def sending(home, item):
     return {"to": plain(content.get("to")) or "nobody" if mail else re.sub(r"//[^/@]*@", "//", output["location"]).split("?")[0],   # an address can carry a name and a password
             "reply_to": plain(content.get("reply_to")), "subject": plain(content.get("subject")) or "(no subject)" if mail else "", "words": words, "length": len(words), "most": most,
             "problem": f"a post there is at most {most} characters, and this one has {len(words)} with its disclosure line" if most and len(words) > most else "",
-            "rest": {name: value for name, value in item["content"].items() if name not in apart}, "whole": output["connector"] not in WORDS_ALONE}
+            "rest": {name: value for name, value in item["content"].items() if name not in apart}, "whole": output["connector"] not in WORDS_ALONE,
+            "more": NAMES_WHOM if output["connector"] == "mastodon" and content.get("reply_to") else ""}
 
 
+@recorded
 def approve(home, id, fingerprint, who, later=None):
     """Record one person's yes to one item's exact content, then let the guard decide what happens. With `later`, a time
     in seconds, an effect is carried out by the first cycle after it, which asks the guard again."""
@@ -738,6 +789,7 @@ def approve(home, id, fingerprint, who, later=None):
             st.db.close()
 
 
+@recorded
 def reject(home, id, who):
     with state.lock(home.data):
         st = home.state()
@@ -805,6 +857,7 @@ def case(home, id):
         st.db.close()
 
 
+@recorded
 def judge(home, id, verdict, why, who):
     """A person the application names says whether what a job made was right. Nothing happens to the item: this is how
     a job's work is measured, and the measure is a person's word, never an engine's."""
@@ -844,6 +897,7 @@ def lessons(home, app=None, st=None):
     return found
 
 
+@recorded
 def lesson(home, id, word, who):
     """The owner lets a job be told one lesson, or takes it away. From the terminal only. Nyx proposes a lesson, and never tells one by itself."""
     if word not in ("tell", "retire"):
@@ -877,6 +931,7 @@ Make at most one thing: {"kind": "item", "content": {"text": "<the lesson>"}}"""
 LESSON, STUDIED, WEEK = 400, 8, 7 * 86400   # letters in a lesson a model writes; mistakes it is shown; how often a job is studied without being asked
 
 
+@recorded
 def study(home, name, job, asked=None, unasked=False):
     with state.working(home.data, name), state.line(home.data):   # like a cycle, it has an engine work: no cycle works on this application meanwhile, and it waits in the engines' line
         return studied(home, name, job, asked, unasked)
@@ -1023,6 +1078,7 @@ def records(home):
     return found
 
 
+@recorded
 def edit(home, id, content, who, fingerprint=None):
     """Change what a waiting item says. It then waits for a yes to the new content; a yes given before was for the old.
     With `fingerprint`, only while the content is still the one it names."""
@@ -1053,6 +1109,7 @@ def edit(home, id, content, who, fingerprint=None):
             st.db.close()
 
 
+@recorded
 def undo(home, id, who):
     """Take back one effect that was carried out, where its connector can."""
     with state.lock(home.data):
@@ -1098,10 +1155,11 @@ def demote(home, app, job, mode, reason, who):
         st.demote(app, job, mode, str(reason)[:200])
         now = st.demoted(app).get(job)
         st.db.close()
-    run.record(home, app=app, job=job, stage="demote", result=now, by=who or "")
-    return answer("demoted", f"{job} of {app} is in {now} on this computer until you restore it")
+    left = unrecorded(home, app=app, job=job, stage="demote", result=now, by=who or "")
+    return answer("demoted", f"{job} of {app} is in {now} on this computer until you restore it{left}")
 
 
+@recorded
 def restore(home, app, job, who):
     """Lift a demotion, back to the mode the application's settings give. Accepted from the terminal only, from a person the application names."""
     config = settings(run.applications(home), app)
@@ -1155,20 +1213,23 @@ def uptime(one):
 
 def report(home, days=7, app=None):
     """What happened in the last days, counted from the ledger: {(app, job): {result: count}}, what was sent and what it
-    brought, how the monitored addresses answered, and what still waits. With `app`, of that application alone; the ledger's check stays this computer's."""
+    brought, how the monitored addresses answered, what still waits, and how many lines of the ledger can't be read.
+    With `app`, of that application alone; the ledger's check and that number stay this computer's."""
     since, counted = time.time() - days * 86400, {}
     for line in log(home, limit=None, app=app):
         if line.get("ts", 0) >= since and line.get("stage") in ("guard", "act", "decide", "load", "undo") and "result" in line:
             key = (line.get("app", ""), line.get("job", ""))
             name = f"{line['stage']} {line['result']}" if line["stage"] != "guard" else str(line["result"])
             counted.setdefault(key, {})[name] = counted.setdefault(key, {}).get(name, 0) + 1
-    return {"days": days, "ledger": ledger.verify(home.ledger), "counted": counted, "sent": sent(home, days, app), "addresses": addresses(home, days, app), "waiting": len(inbox(home, app))}
+    return {"days": days, "ledger": ledger.verify(home.ledger), "unread": unread(home), "counted": counted, "sent": sent(home, days, app), "addresses": addresses(home, days, app), "waiting": len(inbox(home, app))}
 
 
 def report_lines(home, days=7, app=None):
     """The written report: what Nyx did, what it held back and what waits, in plain lines. With `app`, of that application alone."""
     told = report(home, days, app)
     lines = [f"{app or 'Nyx'}, the last {days} days. Ledger: {'verified' if not told['ledger'] else 'BROKEN: ' + told['ledger'][0]}. Waiting for you: {told['waiting']}."]
+    if told["unread"]:
+        lines.append(left_out(told["unread"]) + ".")
     lines += [f"{one['app']} · {one['address']}: {uptime(one)}" for one in sorted(told["addresses"], key=lambda one: not one["down"])]
     for (which, job), counts in sorted(told["counted"].items()):
         lines.append(f"{which or 'this computer'}{' · ' + job if job else ''}: " + ", ".join(f"{count} {name}" for name, count in sorted(counts.items())))
@@ -1194,12 +1255,12 @@ def stop(home, who, app=None):
             return answer("refused", f"the settings of {app} are not usable, so it runs nothing; once they are, stop it by the name they give it")
         home.stop_of(app).parent.mkdir(parents=True, exist_ok=True)
         home.stop_of(app).touch()
-        run.record(home, app=app, stage="stop", result="stopped", by=who or "")
-        return answer("stopped", f"{home.stop_of(app)} written: {app} alone is halted")
+        left = unrecorded(home, app=app, stage="stop", result="stopped", by=who or "")
+        return answer("stopped", f"{home.stop_of(app)} written: {app} alone is halted{left}")
     home.config.mkdir(parents=True, exist_ok=True)
     home.stop_file.touch()
-    run.record(home, stage="stop", result="stopped", by=who or "")
-    return answer("stopped", f"{home.stop_file} written")
+    left = unrecorded(home, stage="stop", result="stopped", by=who or "")
+    return answer("stopped", f"{home.stop_file} written{left}")
 
 
 def stopped_alone(home, apps=None):
@@ -1215,6 +1276,7 @@ def stopped_alone(home, apps=None):
     return dict(sorted(found.items()))
 
 
+@recorded
 def resume(home, who, app=None):
     """Lift the stop of everything, or with a name the stop of that application alone; a stop of one application is
     lifted only by its name. Accepted from the terminal only: no page and no job can call this."""
@@ -1257,6 +1319,7 @@ def keep_notes(home, found):
     os.replace(beside, home.notes_file)
 
 
+@recorded
 def remember(home, words, who):
     """Keep one more note of the owner's for every application. Accepted from the terminal only: no page and no job can call this."""
     text = " ".join(words.split()) if isinstance(words, str) else ""
@@ -1278,6 +1341,7 @@ def remember(home, words, who):
     return answer("remembered", f"note {len(found) + 1} kept in {home.notes_file}")
 
 
+@recorded
 def forget(home, number, who):
     """Remove one of the owner's notes, by the number nyx remember lists it with. Accepted from the terminal only."""
     found, problem = run.owner_notes(home)
@@ -1357,6 +1421,7 @@ def surveyor(st, name, config, host, ready):
     return None, reason
 
 
+@recorded
 def survey(home, target, asked=None):
     """Have a model read one application's main branch and keep what it found as one item of kind report: what the
     application is, how it is built and tested, who uses it, what is already automated, and what it could not find
@@ -1506,7 +1571,7 @@ def draft_files(name, repo, tests, commit, github=False, migrations=False):
 ACCOUNT_BRANCH = "nyx/account-"   # and the account's name in the settings: the branch its settings are committed on
 ACCOUNTS = {   # per network: its name, what its key is, the most characters a post is told to have (room is left for the disclosure line), a post as a source shows it, and that post's name
     "bluesky": ("Bluesky", "an app password of the account", 240, "post at://did:plc:example/app.bsky.feed.post/3kexample by sam.example.com", "at://did:plc:example/app.bsky.feed.post/3kexample"),
-    "mastodon": ("Mastodon", "an access token of the account", 440, "status 109876543210 by sam, https://social.example.com/@sam/109876543210", "109876543210"),
+    "mastodon": ("Mastodon", "an access token of the account, with the rights read and write", 420, "status 109876543210 by sam, https://social.example.com/@sam/109876543210", "109876543210"),
 }
 ACCOUNT_TABLES = """
 # An account at {title}, written by nyx connect account: fixed text, and nothing a model chose.

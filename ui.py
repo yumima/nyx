@@ -139,6 +139,7 @@ def letter(item, sent):
     size = f'{sent["length"]} characters' if sent["most"] is None else f'{sent["length"]} of {sent["most"]} characters'
     given = "<p class=meta>This connector is given these fields too.</p>" if sent["whole"] else ""
     return (f'<h3>{e(head)}</h3><p class="meta">{e(where)}</p><pre class="sent">{e(sent["words"])}</pre><p class="meta">{size}</p>'
+            + (f'<p class="meta">{e(sent["more"])}</p>' if sent["more"] else "")
             + (f'<h3>Why</h3>{given}{fields(sent["rest"])}' if sent["rest"] else ""))
 
 
@@ -707,6 +708,8 @@ def handler(home, token, port):
             who, id, self.only = service.owner(home), form.get("id", ""), form.get("only", "")[:200]
             try:
                 self.carry_out(who, id, form)
+            except service.ledger.Broken as error:
+                self.send(303, "", location="/?" + urllib.parse.urlencode({"item": id, "said": f"refused: {error}"}))
             except state.Busy:
                 self.send(303, "", location="/?" + urllib.parse.urlencode({"item": id, "said": "held: the record is in use on this computer; try again in a moment"}))
 
@@ -742,6 +745,7 @@ def handler(home, token, port):
                 else:
                     with state.lock(home.data), state.working(home.data, only[0]):   # Busy here means a cycle is working on this application, and the page says so
                         pass
+                    service.ledger.ready(home.ledger)   # said now, where it is seen: nothing is started that could not be recorded
                     def later():
                         try:
                             run.cycle(home, engines.available(home.host(), home), only=only)

@@ -174,7 +174,7 @@ MOST = 30000            # how many characters of one file's change a job that re
 
 def due(schedule, last, now, ok=True):
     """Is a job due? A job that missed any number of runs is due once, not once for each, and one that failed waits for its next time."""
-    if last is None:
+    if last is None or last > now + 3600:   # one that lies far ahead was written by a clock that was wrong; one a little ahead is of a run beside this cycle
         return True
     if schedule in ("on_commit", "on_new"):   # these look each time; with nothing new, no engine is started
         return ok or now - last >= AGAIN
@@ -1230,6 +1230,7 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
     The record is kept under the one lock, which is let go while an engine works or tests run. An application another
     cycle is working on is left to it; asked for by name, that is said with state.Busy."""
     happened, now, named = [], time.time() if now is None else now, app or (only[0] if only else None)
+    ledger.ready(home.ledger)   # nothing is started that could not be recorded
     found = applications(home, fetch=True, only=named)   # each remote is asked before the lock is taken
     with state.lock(home.data, patient=True):
         st, host = home.state(), home.host()
@@ -1260,6 +1261,8 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
                     if named:
                         raise
                     happened.append((name, "", "held: another cycle is working on this application"))
+            if not only:   # the cycle came to its end, which the heartbeat tells; one that raises never gets here
+                st.say("cycle", str(int(time.time())))
         finally:
             st.db.close()
     return happened
