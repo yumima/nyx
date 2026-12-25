@@ -232,6 +232,23 @@ def situation(home, st, config, item):
     }
 
 
+def question(home, st, application, item):
+    """What the guard is asked about one item, as things stand now: (the action, the situation). Read and never changed, so
+    an interface can say beforehand what an answer would do, by the same rules that decide it."""
+    config, app, kind = application.config, item["app"], item["kind"]
+    action, now = {"job": item["job"], "kind": kind, "id": item["id"]}, situation(home, st, config, item)
+    if kind == "pull-request":   # what it changes is read with git, never taken from what an engine said
+        branch = item["content"].get("branch")
+        try:
+            paths = guard.changed_paths(application.path, application.ref, branch) if isinstance(branch, str) and guard.BRANCH.fullmatch(branch) else None
+        except subprocess.CalledProcessError:
+            paths = None
+        day = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
+        action |= {"branch": branch, "paths": paths}
+        now |= {"open_pull_requests": len(ahead(st, item)), "coding_tasks_a_day": max(st.starts_since(app, "coding", day) - 1, 0)}
+    return action, now
+
+
 def carry(home, st, application, item):
     """Ask the guard about one item and do what it allows. Returns the item's new state and the reason."""
     config, where = application.config, application.where(home)
@@ -246,13 +263,8 @@ def carry(home, st, application, item):
             st.set_item(id, status, reason, there["ref"])
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result="opened", ref=there["ref"], reason="found at the code host")
             return status, reason
-    action, now = {"job": job, "kind": kind, "id": id}, situation(home, st, config, item)
-    if kind == "pull-request":   # what it changes is read with git, never taken from what an engine said
+    if kind == "pull-request":
         branch = item["content"].get("branch")
-        try:
-            paths = guard.changed_paths(application.path, application.ref, branch) if isinstance(branch, str) and guard.BRANCH.fullmatch(branch) else None
-        except subprocess.CalledProcessError:
-            paths = None
         if merged(application, item["content"].get("commit")):   # someone with the right to merged it: read from git, and the proposal is over
             st.set_item(id, DONE, "its change is in the main branch", None)
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=DONE, reason="its change is in the main branch")
@@ -267,12 +279,7 @@ def carry(home, st, application, item):
                 drop_branch(application, branch)
                 return status, reason
             return item["status"], item["reason"]
-        day = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
-        # Open means proposed before this one and not yet closed: what was rejected or refused is not open, and a later
-        # proposal never stands in the way of an earlier one.
-        waiting = [one for one in st.items(WAITING, HELD, UNKNOWN, app=app) if one["kind"] == "pull-request" and (one["made"], one["id"]) < (item["made"], id)]   # one that may be open counts
-        action |= {"branch": branch, "paths": paths}
-        now |= {"open_pull_requests": len(waiting), "coding_tasks_a_day": max(st.starts_since(app, "coding", day) - 1, 0)}
+    action, now = question(home, st, application, item)
     decision = guard.decide(action, config, now)
     status = DONE if decision.allowed else {"yes": WAITING, "later": HELD, "draft": DRAFT}.get(decision.waits, REFUSED)
     reason, ref = decision.reason, None
@@ -281,7 +288,8 @@ def carry(home, st, application, item):
     output = config.get("outputs", {}).get(kind)
     if decision.allowed and kind == "pull-request":
         status, note = HELD, f" ({decision.reason})" if decision.to_authority else ""
-        why = codehost.not_ready(home, application, home.host())
+        lacks, why = codehost.lacking(home, application, home.host())
+        st.say(f"lacks/{id}", lacks)   # so that it can be told, once it is there, that this no longer stands in the way
         if not why:
             try:
                 ref = st.once(id, app, job, kind, lambda: codehost.open(home, application, item, home.host()), lambda id: codehost.find(home, application, item))["ref"]
@@ -297,7 +305,8 @@ def carry(home, st, application, item):
         if (status == UNKNOWN or why) and st.news(f"act/{id}", reason):   # what stood in the way is said once, and again when it changes
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason)
     elif decision.allowed and kind in nyx.PROPOSALS:   # an issue: opened for the authority, and then it is theirs
-        status, reason = HELD, codehost.not_ready(home, application, home.host())
+        status, (lacks, reason) = HELD, codehost.lacking(home, application, home.host())
+        st.say(f"lacks/{id}", lacks)
         if not reason:
             try:
                 ref = st.once(id, app, job, kind, lambda: codehost.open_issue(home, application, item), lambda id: codehost.find(home, application, item))["ref"]
@@ -336,6 +345,12 @@ def carry(home, st, application, item):
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, ref=ref or "", **({} if ref else {"reason": reason}), **({"by": "nyx, alone"} if decision.reason.startswith("alone: ") else {}))
     st.set_item(id, status, reason, ref)
     return status, reason
+
+
+def ahead(st, item):
+    """The proposed pull requests that take a place before this one: made before it and not yet closed. What was rejected
+    or refused is not open, one that may be open counts, and a later proposal never stands in the way of an earlier one."""
+    return [one for one in st.items(WAITING, HELD, UNKNOWN, app=item["app"]) if one["kind"] == "pull-request" and (one["made"], one["id"]) < (item["made"], item["id"])]
 
 
 def again(st, app, item):
@@ -956,6 +971,7 @@ def results(home, application, commands, folder, lines, counts, each, room=None)
         lines.append(f"\n$ {command}\nresult: {result}, {round(time.time() - started)}s\noutput (the end of it):\n{output[-TAIL:].strip()}")
 
 
+REASON = 400   # characters of a coding engine's own words that are kept when nothing came of its work
 SUMMARY = 2000   # characters of a coding engine's own words that go into a proposal
 
 
@@ -964,10 +980,10 @@ def plain(text):
     return re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", text)
 
 
-def ended_with(said):
+def ended_with(said, most=SUMMARY):
     """The end of what a coding engine said, where its answer is: what it printed on the way there comes first."""
     said = plain(said).strip()
-    return said if len(said) <= SUMMARY else "(its end) " + said[-SUMMARY:]
+    return said if len(said) <= most else "(its end) " + said[-most:]
 
 
 def said_kept(home, app, folder):
@@ -1180,6 +1196,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 seen = [{"id": "tests", "text": after["text"][-TAIL // 2:]}] if after and not lacking.startswith("it changed") else []   # what the tests said is data like the rest: it may hold a stranger's words
                 again = (f"\n\nYou did this task once already, and your change is still in this folder. It was not taken: {why}.\n"
                          + ("The end of what the tests said with it is among what you are given, under the id `tests`.\n" if seen else "") + "Put it right in this folder, by the same rules.")
+            cause = "" if changed and not lacking and not broke else "its change was not taken: " + (lacking or "it breaks tests that pass without it") if changed else "it changed no file"
             if lacking:
                 record(home, app=app, job=job_name, stage="decide", result="no proof", reason=lacking)
                 changed = []
@@ -1199,7 +1216,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         said_kept(home, app, folder)
         with checkout:
             git(application.path, "worktree", "remove", "--force", str(folder))
-        return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone,
+        return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone, "cause": cause,
                 "first": f"Changed beyond the files its task names: {listed(beyond)}.\n\n" if beyond else "The files its task names can't be read as a list of paths, so what it changed was not compared with them.\n\n" if "files" in plan and files is None else ""}
 
     def beside(one):
@@ -1230,7 +1247,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             branch, changed, said, checked, shown, alone = (outcome[name] for name in ("branch", "changed", "said", "checked", "shown", "alone"))
             if not changed:
                 git(application.path, "branch", "--quiet", "-D", branch)
-                record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""))
+                record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""), reason=outcome["cause"])
+                st.made_nothing(app, job_name, one["id"], outcome["cause"], ended_with(str(said or ""), REASON))
                 made.append("made nothing")
             else:
                 content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": outcome["first"] + (ended_with(str(said)) or "The engine said nothing about its change."), "tests": checked,
