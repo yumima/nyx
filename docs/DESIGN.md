@@ -150,7 +150,7 @@ Nyx's own connectors:
 | `mastodon` | what mentions an account, or a hashtag's public posts | a post or a reply from the account; undoing deletes it |
 | `bluesky` | what mentions or answers an account | a post or a reply from the account; undoing deletes it |
 | `facebook` | the comments on one Page's posts of the last two weeks, but for the Page's own | |
-| `mcp` | what one tool of a server that speaks the Model Context Protocol answers: each part of the answer is an item, new when it changes | |
+| `mcp` | what one tool of a server that speaks the Model Context Protocol answers: each part of the answer is an item, new when it changes | one call of one tool, `tool`, with the effect's content as its arguments beside those `arguments` fixes, which a proposal can't give; a call that failed is unknown and never made again; it is not asked after and not taken back |
 | `mail` | a mailbox's letters of the last two weeks, changing and marking nothing | one letter to one address, from the account; a letter is not asked after and not taken back |
 | `by-hand` | nothing | nothing by Nyx: after the yes a person posts the finished text at the address, and says whether they did |
 
@@ -233,7 +233,7 @@ An engine is whatever does the model work for a stage. The owner chooses engines
 | a reply or a post, as a draft | uses, edits or drops it | sends it only after a yes, and records which of these happened |
 | a change to its own prompts or lessons | approves or refuses | applies it only after a yes |
 
-**A yes** is accepted in one place, the Nyx computer, and it belongs to the exact content the person saw:
+**A yes** is accepted in one place, the Nyx computer, and it belongs to the exact content the person saw, and for an effect to the way it goes out (its output's connector, address, key, tool, fixed arguments and disclosure line): when either changes, it is asked for again:
 
 - it comes through the service's `approve`, from the owner or another person the application names, each signed in on this computer;
 - from a phone or another machine, that person reaches the same page through a private tunnel;
