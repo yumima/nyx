@@ -18,6 +18,7 @@ class HashtagBeforeAnEllipsis(unittest.TestCase):
                      "Next week: #export\u2026 and more"):     # the one letter that stands for them
             with self.subTest(text=text):
                 self.assertEqual([one["features"][0]["tag"] for one in self.bluesky.facets(text, lambda handle: None)], ["export"])
+        (link,) = self.bluesky.facets("See https://example.com/a\u2026", lambda handle: None); self.assertEqual(link["features"][0]["uri"], "https://example.com/a")
 
 
 if __name__ == "__main__":
