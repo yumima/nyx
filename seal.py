@@ -218,7 +218,7 @@ def run_mac(command, request, folder, env, host, timeout):
                 with contextlib.suppress(OSError):
                     pipe_.close()
             if listener:
-                listener.close()
+                closed(listener)
 
 
 def pipe(a, b):
@@ -306,7 +306,15 @@ def run(command, request, folder, env=None, host=None, timeout=120):
                                   env={"PATH": "/usr/bin", "HOME": "/tmp", **env}).stdout
         finally:
             if listener:
-                listener.close()
+                closed(listener)
+
+
+def closed(listener):
+    """End a door. It is shut first: closing alone leaves the thread that waits at it waiting, and that one could later
+    take a call meant for another server of this program, which was given the same number since."""
+    with contextlib.suppress(OSError):
+        listener.shutdown(socket.SHUT_RDWR)
+    listener.close()
 
 
 def through(listener, port):
@@ -388,10 +396,8 @@ def room(command, folder, reads=(), ports=(), network=False, hidden=(), writes=(
                     words += ["--ro-bind", str(path), str(path)]
             yield [*words, "--chdir", str(folder), python, "/tmp/.nyx/within.py", *(() if network else map(str, ports)), "--", *command]
         finally:
-            for listener in listeners:   # shut first: closing alone leaves the thread that waits on it waiting
-                with contextlib.suppress(OSError):
-                    listener.shutdown(socket.SHUT_RDWR)
-                listener.close()
+            for listener in listeners:
+                closed(listener)
 
 
 @contextlib.contextmanager
