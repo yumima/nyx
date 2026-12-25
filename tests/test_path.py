@@ -56,6 +56,7 @@ def engine(app, job, instructions, inputs):
 
 
 ENGINES = {"plain": engine}
+UNIT = "[Service]\nExecStart=\"{python}\" \"{nyx}\" run\n\n[Install]\nWantedBy=default.target\n"
 HOST = 'owner = "the-owner"\n[engines.plain]\nkind = "model"\nruns = "local"\n'
 
 
