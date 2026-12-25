@@ -931,7 +931,7 @@ def demo(say=print):
         app, home = root / "demo", run.Home(root / "config", root / "data")
         git = lambda *args: subprocess.run(["git", "-C", str(app), "-c", "user.name=you", "-c", "user.email=you@localhost", *args], check=True, capture_output=True)
         def commit(name, text):
-            (app / name).write_text(text); git("add", "-A"); git("commit", "-qm", f"add {name}"); git("update-ref", "refs/remotes/origin/main", "HEAD")
+            (app / name).write_text(text); git("add", "-A"); git("commit", "--no-gpg-sign", "--no-verify", "-qm", f"add {name}"); git("update-ref", "refs/remotes/origin/main", "HEAD")
         for sub in ("jobs", "cases"):
             (app / ".nyx" / sub).mkdir(parents=True)
         (app / ".nyx/app.toml").write_text(DEMO)

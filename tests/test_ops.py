@@ -440,7 +440,7 @@ class Commands(Fixture):
             if len(minutes) == 2: started[0].over = 0                 # its work is done: the next minute it is started again
             if len(minutes) == 4: raise KeyboardInterrupt
         other = self.root / "another"; shutil.copytree(self.app, other); (other / ".nyx/app.toml").write_text((other / ".nyx/app.toml").read_text().replace('name = "example"', 'name = "another"'))
-        for told in (["commit", "-qam", "another"], ["update-ref", "refs/remotes/origin/main", "HEAD"]): subprocess.run(["git", "-C", str(other), *told], check=True)
+        for told in (["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qam", "another"], ["update-ref", "refs/remotes/origin/main", "HEAD"]): subprocess.run(["git", "-C", str(other), *told], check=True)
         (self.home.config / "apps").write_text(f"{self.app}\n{other}\n")
         with self.assertRaises(KeyboardInterrupt): ops.loop(self.home, print, start=start, sleep=sleep)
         self.assertEqual([one.name for one in started], ["example", "another", "example"])   # one at work is left to it: no second program for it
