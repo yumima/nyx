@@ -109,7 +109,7 @@ def record(home, **entry):
 
 
 def git(path, *args):
-    return subprocess.run(["git", "-C", str(path), *args], check=True, capture_output=True, text=True, timeout=120).stdout.strip()
+    return subprocess.run(["git", "-C", str(path), *args], check=True, capture_output=True, encoding="utf-8", errors="replace", timeout=120).stdout.strip()   # a file or a message may be in any encoding
 
 
 def followed(home, application):
