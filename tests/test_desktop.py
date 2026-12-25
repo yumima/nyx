@@ -155,7 +155,7 @@ class Desktop(Fixture):
         self.assertEqual(shown.work(), "")
         other = subprocess.Popen(["sleep", "60"], start_new_session=True); self.addCleanup(other.wait); self.addCleanup(other.kill)
         self.assertTrue(desktop.within(other.pid)); self.assertFalse(desktop.within(1)); self.assertFalse(desktop.within(os.getppid()))
-        shown.cycles = object()
+        shown.cycles = unittest.mock.Mock(poll=lambda: None)
         with unittest.mock.patch.object(service, "doing", return_value=[{"app": "example", "job": "notes", "pid": os.getppid()}]): self.assertEqual(shown.work(), "")   # a terminal's
         terminals = [{"app": "example", "job": "notes", "pid": os.getppid()}]
         with unittest.mock.patch.object(service, "doing", return_value=terminals), state.working(self.home.data, "example"):
