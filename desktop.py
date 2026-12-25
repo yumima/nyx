@@ -9,7 +9,7 @@ None of them is needed: without any, the address is printed and the page is serv
 
 `nyx desktop --install` lists Nyx among the desktop's applications, for this account only: an entry under
 ~/.local/share on Linux, an application in ~/Applications on macOS. It also puts the icon on the desktop and in the
-dock. Nothing else does but the installer's first install, so an icon that was taken off stays off.
+dock. An update does not, so an icon that was taken off stays off.
 
 On macOS a browser goes on running when its last window is closed, so there the window's browser is quit to end
 Nyx; and where the page is in the default browser, Nyx runs until its program is ended.
@@ -58,6 +58,7 @@ Exec=env {path} {python} {script} desktop
 Icon={icon}
 Terminal=false
 Categories=Development;
+StartupNotify=true
 StartupWMClass=nyx
 """
 
@@ -205,9 +206,10 @@ def again(address, loop):
 def starting(home):
     """The right to start a window on this home, one start at a time: a second waits here, then finds the first one's page."""
     folder = home.data / "windows"
-    folder.mkdir(parents=True, exist_ok=True)
-    with open(folder / "lock", "w") as handle:   # closing it lets it go
-        fcntl.flock(handle, fcntl.LOCK_EX)
+    with contextlib.ExitStack() as kept:   # what it holds is let go at the end
+        with contextlib.suppress(OSError):   # where no lock can be written, a window opens all the same
+            folder.mkdir(parents=True, exist_ok=True)
+            fcntl.flock(kept.enter_context(open(folder / "lock", "w")), fcntl.LOCK_EX)
         yield
 
 
@@ -239,6 +241,13 @@ class Shown:
         self.beside = None     # what the page's own buttons started, given by the page
         self.looping = False   # is the loop looked after, whether or not it runs right now
         self.closed()
+
+    def told(self):
+        """This program was asked to end from outside: the window is closed, and nothing is asked."""
+        self.answer = "end"
+        if not self.shut:
+            raise SystemExit(0)
+        self.shut()
 
     def closed(self):
         """No window is open now, or not yet."""
@@ -314,6 +323,21 @@ class Shown:
             self.cycles.kill()
 
 
+@contextlib.contextmanager
+def ended_by_signal(end):
+    """While this lasts, a signal that asks this program to end calls `end` first, so that what it started is ended too."""
+    import signal
+    if threading.current_thread() is not threading.main_thread():   # only there can a signal be taken
+        yield
+        return
+    before = {one: signal.signal(one, lambda *told: end()) for one in (signal.SIGTERM, signal.SIGHUP)}
+    try:
+        yield
+    finally:
+        for one, was in before.items():
+            signal.signal(one, was)
+
+
 def run(home, port=8717, loop=True, show=show):
     """The page, the loop and the window, until the window is closed. The loop is `nyx run`, a program of its own: ended
     from here, it stops what it started, as it does when ended from a terminal. Closed while something is at work, the
@@ -338,17 +362,18 @@ def run(home, port=8717, loop=True, show=show):
             show(address, folder, stays=False)
         return 0
     try:
-        if loop:
-            shown.loop()
-        view = "work"
-        while True:
-            shown.closed()
-            how = show(here + view, folder, shown=shown)
-            shown.ready.clear()   # a start that comes now waits for what becomes of this one
-            told = shown.answer == "end" or view == "closing" and shown.answer != "keep"
-            if how == "browser" or told or not shown.loaded or not shown.work():   # `loaded`: a window that never came up is not opened for ever
-                break
-            view = "closing"
+        with ended_by_signal(shown.told):
+            if loop:
+                shown.loop()
+            view = "work"
+            while True:
+                shown.closed()
+                how = show(here + view, folder, shown=shown)
+                shown.ready.clear()   # a start that comes now waits for what becomes of this one
+                told = shown.answer == "end" or view == "closing" and shown.answer != "keep"
+                if how == "browser" or told or not shown.loaded or not shown.work():   # `loaded`: a window that never came up is not opened for ever
+                    break
+                view = "closing"
     finally:
         with contextlib.suppress(OSError):
             note.unlink(missing_ok=True)

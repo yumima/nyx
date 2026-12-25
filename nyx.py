@@ -945,11 +945,12 @@ def command(home, name, rest, run, service):
         monitor.beside(home, say)
         return ops.loop(home, say)
     if name == "ui" and (not rest or len(rest) == 1 and rest[0].isdigit()):
-        import ui
+        import desktop, ui
         made = ui.server(home, int(rest[0]) if rest else 8717)
         print(f"http://127.0.0.1:{made.server_address[1]}  (this computer only; Ctrl-C ends it)", flush=True)
         try:
-            made.serve_forever()
+            with desktop.ended_by_signal(lambda: sys.exit(0)):
+                made.serve_forever()
         except KeyboardInterrupt:
             return 0
         finally:

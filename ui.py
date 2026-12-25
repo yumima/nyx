@@ -491,13 +491,16 @@ class Beside:
     """What the page's buttons started and left to work beside the page: jobs, and the one piece of long work of the first
     steps, whose standing is kept in memory only. All of it ends with the page's server."""
     def __init__(self):
+        self.starting = threading.Lock()
         self.pressed = 0   # how many buttons are being answered right now: a yes is carried out within its answer
         self.turn, self.now, self.started = threading.Lock(), Doing(), []   # `now` is replaced whole, never changed in place: it is read without the lock
 
     def go(self, work):
         """Do this in a thread of its own."""
-        self.started = [one for one in self.started if one.is_alive()] + [threading.Thread(target=work, daemon=True)]
-        self.started[-1].start()
+        thread = threading.Thread(target=work, daemon=True)
+        with self.starting:   # two buttons may be answered at once
+            thread.start()
+            self.started = [one for one in self.started if one.is_alive()] + [thread]
 
     @contextlib.contextmanager
     def answering(self):
