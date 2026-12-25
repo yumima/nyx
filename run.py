@@ -609,10 +609,14 @@ def work(home, st, application, job_name, engines, host, again=False):
             new.remove(one)
     if not new:
         return "; ".join(["nothing new", *unread])
-    if any("tests" in one for one in new) and live(host, config):
-        raise connectors.NotReady(LIVE)
-    if any("tests" in one for one in new) and not allowed(host, app):
-        raise connectors.NotReady(f"the owner hasn't let this application's tests run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml")
+    if any("tests" in one for one in new):
+        barred = live(host, config) or ("" if allowed(host, app) else f"the owner hasn't let this application's tests run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml")
+        if barred:   # the tests alone are left out: what else the job was given is done, and it is told what it can't know
+            new = [one for one in new if "tests" not in one]
+            if not new:
+                raise connectors.NotReady(barred)
+            record(home, app=app, job=job_name, stage="sense", result="skipped", reason=barred)
+            unread.append(f"the tests did not run: {barred}")
     commits = [one["id"] for one in new if "commit" in one]   # a commit is seen once every file of it was handed on, not before
     by_file = "pull-request" not in job["makes"] and not set(job["makes"]) <= {"draft", *config.get("outputs", {})}   # a coding engine takes a change as one task, and so does a job that only writes posts: asked file by file it would announce one thing many times. Any other model reads it file by file
     new = [part for one in new for part in (changes(application, st, job_name, one, by_file) if "commit" in one else [tested(home, application, one)] if "tests" in one else [one])]
@@ -703,7 +707,8 @@ def tested(home, application, one, folder=None):
     with outside(home):   # tests take as long as they take: nothing waits for them but their own application
         served, left = None, []
         try:
-            served, why = serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application), room=roomed(home, application), left=left) if commands else (None, "")
+            barred = live(home.host(), application.config)   # asked where they start, by the settings as they are now: those may have changed since the job began
+            served, why = (None, barred) if barred and commands else serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application), room=roomed(home, application), left=left) if commands else (None, "")
             if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure
                 counts["didn't finish"], each, commands = len(commands), ["didn't finish"] * len(commands), []
                 lines.append(f"\nThe application could not be made ready, so no command ran: {why}")
@@ -782,11 +787,16 @@ def leaves(process):
 LIVE = "blocked_hosts names live hosts, and only sealed tests are kept from them: tests = \"sealed\" in host.toml"
 
 
+SERVED = "blocked_hosts names live hosts, so its tests run only sealed, and a sealed test reaches no application that `serve` starts: with both in [build] they can't run"
+
+
 def live(host, config):
-    """Why this application's tests may not run open, or "": it names live hosts, and a test that runs open reaches
-    whatever this computer reaches, while a room has no network."""
+    """Why this application's tests may not run as the owner lets them, or "": it names live hosts, and a test that runs
+    open reaches whatever this computer reaches, while a room has no network."""
     way = (host or {}).get("applications", {}).get(config["name"], {}).get("tests")
-    return LIVE if config["build"]["blocked_hosts"] and way == "open" else ""
+    if not config["build"]["blocked_hosts"] or way not in ("open", "sealed"):
+        return ""
+    return SERVED if "serve" in config["build"] else LIVE if way == "open" else ""
 
 
 def allowed(host, app):

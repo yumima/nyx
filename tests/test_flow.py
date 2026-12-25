@@ -298,7 +298,20 @@ class Flow(Fixture):
         config = lambda hosts: {"name": "example", "build": {"blocked_hosts": hosts}}
         host = lambda way: {"applications": {"example": {"tests": way}}}
         self.assertEqual(run.live(host("open"), config(["shop.example.com"])), run.LIVE)
+        served = {"name": "example", "build": {"blocked_hosts": ["shop.example.com"], "serve": "x"}}
+        for way in ("open", "sealed"): self.assertEqual(run.live(host(way), served), run.SERVED)                 # neither setting helps, and it doesn't send the owner from one to the other
+        ran.unlink(); app = run.applications(self.home)["example"]
+        self.assertIn(run.LIVE, run.tested(self.home, app, {"id": "t", "tests": "on_commit"})["text"]); self.assertFalse(ran.exists())   # refused where they start too
         for given, hosts in ((host("open"), []), (host("sealed"), ["shop.example.com"]), ({}, ["shop.example.com"]), (None, ["shop.example.com"])): self.assertEqual(run.live(given, config(hosts)), "")
+
+    def test_a_job_that_reads_more_than_the_tests_does_the_rest_where_they_may_not_run(self):
+        self.settings('blocked_hosts = []', 'blocked_hosts = ["shop.example.com"]'); self.settings('reads = ["tests"]', 'reads = ["tests", "code"]')
+        briefs, given = [], []
+        def engine(app, job, brief, inputs):
+            if job == "finder": briefs.append(brief); given.extend(one["id"] for one in inputs)
+            return []
+        self.assertFalse(self.happened({"plain": engine})["finder"].startswith("skipped"))
+        self.assertTrue(given); self.assertFalse(any(id.startswith("tests@") for id in given)); self.assertIn("the tests did not run: " + run.LIVE, briefs[0])
 
     def test_a_test_that_fails_by_its_own_mistake_is_no_proof_where_the_application_says_how_to_tell(self):
         self.settings('on_commit = ["test -f fixed.txt", "echo all good"]', """on_commit = ["sh -c '! grep -rs BROKEN tests'"]""")
