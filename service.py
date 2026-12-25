@@ -763,6 +763,17 @@ def sending(home, item):
             "more": NAMES_WHOM if output["connector"] == "mastodon" and content.get("reply_to") else ""}
 
 
+def as_sent(home, item):
+    """The same for a terminal, in lines: a yes there is to what is sent, with the line its output adds, as at the page. [] for an item that sends nothing."""
+    sent = sending(home, item) if item["status"] in (*OPEN, run.DRAFT) else None
+    if sent is None:
+        return []
+    plain = lambda text: "".join(mark if mark.isprintable() else " " for mark in text)   # what a terminal would act on is not shown to it
+    whom = "".join(f", {word} {plain(sent[name])}" for word, name in (("an answer to", "reply_to"), ("subject:", "subject")) if sent[name])
+    size = f"{sent['length']} characters" if sent["most"] is None else f"{sent['length']} of {sent['most']} characters"
+    return [f"what is sent, to {plain(sent['to'])}{whom} ({size}):", *(f"│ {plain(line)}" for line in sent["words"].splitlines()), *([sent["more"]] if sent["more"] else []), *([sent["problem"]] if sent["problem"] else [])]
+
+
 @recorded
 def approve(home, id, fingerprint, who, later=None):
     """Record one person's yes to one item's exact content, then let the guard decide what happens. With `later`, a time
@@ -1105,9 +1116,11 @@ def edit(home, id, content, who, fingerprint=None):
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
             if not isinstance(content, dict) or not content:
                 return answer(run.REFUSED, "an item's content is a set of named fields")
+            if found["kind"] == "item" and "files" in content and run.planned(config, found["job"]) and not run.plain_files(content["files"]):
+                return answer(run.REFUSED, run.NO_FILES)
             if fingerprint is not None and fingerprint != state.digest(found["content"]):
                 return answer(run.REFUSED, "the content is not the one you were shown; look at the item again")
-            title = lambda words: " ".join(words.split()) if isinstance(words, str) else None
+            title =lambda words: " ".join(words.split()) if isinstance(words, str) else None
             made = st.made_from(found["id"])
             if found["kind"] == "item" and title(content.get("title")) != title(found["content"].get("title")) and any(
                     title((st.item(other) or {"content": {}})["content"].get("after")) == title(found["content"].get("title")) for other in (made[1] if made else []) if other != found["id"]):
