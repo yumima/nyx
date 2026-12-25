@@ -239,6 +239,8 @@ class Shown:
         self.home, self.since, self.cycles, self.over, self.lock = home, written(), None, threading.Event(), threading.Lock()
         self.ready, self.left, self.ending = threading.Event(), threading.Event(), False
         self.beside = None     # what the page's own buttons started, given by the page
+        self.heard = threading.Event()   # cleared only while the answer to the button that closes the window is on its way
+        self.heard.set()
         self.looping = False   # is the loop looked after, whether or not it runs right now
         self.closed()
 
@@ -275,7 +277,7 @@ class Shown:
                 return f"a job is at work ({one['app']} · {one['job']})"
         if self.beside and self.beside.busy():
             return "what you asked for here is still being done"
-        return "a cycle is at work" if self.cycles and ops.held(self.home) - {state.lock_of(one["app"]) for one in jobs} else ""   # one that carries out what was said yes to names no job
+        return "a cycle is at work" if self.cycles and self.cycles.poll() is None and ops.held(self.home) - {state.lock_of(one["app"]) for one in jobs} else ""   # one that carries out what was said yes to names no job
 
     def again(self, loop, token=""):
         """Nyx was started once more while this window is open."""
@@ -383,6 +385,7 @@ def run(home, port=8717, loop=True, show=show):
         made.server_close()
         made.beside.end()
         shown.end()
+        shown.heard.wait(ANSWERS)   # a page in the default browser still hears that Nyx is closing
     return 0
 
 
