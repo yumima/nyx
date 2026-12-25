@@ -109,7 +109,7 @@ pre.sent { font: inherit; padding: .9rem 1.1rem; border: 2px solid var(--tint); 
 .begin input[type=text] { font: inherit; width: 100%; max-width: 30rem; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: .7rem; background: var(--card); color: inherit; } button.go { background: var(--tint); border-color: var(--tint); color: #fff; }
 .picks { display: flex; flex-wrap: wrap; gap: .4rem; max-height: 14rem; overflow-y: auto; } .ask .picks button { background: var(--card); color: inherit; border-color: var(--line); font-weight: normal; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
 header a.count { text-decoration: none; } .need p { margin: .1rem 0; font-size: .85rem; } .need code, .begin code { overflow-wrap: anywhere; } .scroll { overflow-x: auto; }
-.wanted, .came { max-width: 46rem; margin: 0 0 1rem; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow-wrap: anywhere; } .wanted p, .came p { margin: .3rem 0; }
+.wanted, .came { max-width: 46rem; margin: 0 0 1rem; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow-wrap: anywhere; } .wanted p, .came p { margin: .3rem 0; } .closely { border-left: 4px solid #ff9f0a; padding-left: .6rem; overflow-wrap: anywhere; }
 .ways { display: flex; flex-wrap: wrap; gap: .9rem 1.4rem; align-items: flex-start; margin: .9rem 0; } .way { max-width: 100%; } .way > small { display: block; max-width: 15rem; margin-top: .3rem; color: var(--soft); } .way code { display: block; margin-top: .2rem; overflow-wrap: anywhere; } .way details { margin: 0; } .way summary { padding: .45rem 0; cursor: pointer; } .way .later { margin: 0; }
 a.go { display: inline-block; padding: .45rem 1rem; border-radius: .5rem; background: var(--tint); color: #fff; text-decoration: none; }
 .came { border-left-width: 5px; } .came.good { border-color: #30a46c; background: color-mix(in srgb, #30a46c 14%, var(--card)); } .came.soon { border-color: #ff9f0a; background: color-mix(in srgb, #ff9f0a 14%, var(--card)); } .came.bad { border-color: #e5484d; background: color-mix(in srgb, #e5484d 14%, var(--card)); }
@@ -184,6 +184,9 @@ def two_lines(item):
     return f"<p><b>{e(title[:120]) or e(item['kind'])}</b></p>" + (f"<p>{e(more[:160])}{'…' if len(more) > 160 else ''}</p>" if more and more != " ".join(title.split()) else "")
 
 
+def noted(need): return f'<p class="closely">{e(need["note"])}</p>' if need["note"] else ""
+
+
 def card(home, token, item, apps):
     """One item that is the owner's to answer: its application, the question, what it is about, and the answers. A yes is
     to the exact content, so all of that is there: an effect's words in full, anything else folded."""
@@ -194,7 +197,7 @@ def card(home, token, item, apps):
     else:
         yes = any(option["label"] in (service.APPROVE, service.NOW) for option in need["options"])
         about = two_lines(item) + (f"<details><summary>All of it</summary>{fields(item['content'])}</details>" if yes else "")
-    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p><h2>{e(need["ask"])}</h2>{about}{answers(token, item, need)}'
+    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p><h2>{e(need["ask"])}</h2>{noted(need)}{about}{answers(token, item, need)}'
             f'<p><a href="/?item={e(item["id"])}" aria-label="{e("Details: " + called(item))}">Details</a></p></section>')
 
 
@@ -237,7 +240,7 @@ def whole(home, token, item):
     need = service.need(home, item, apps) if is_open else None
     if need:
         there = "".join(f' <a href="{e(address)}" rel="noreferrer noopener">{e(address)}</a>' for address in need["there"])
-        head = f'<h2>{e(need["ask"])}{there}</h2>{answers(token, item, need)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR else "")
+        head = f'<h2>{e(need["ask"])}{there}</h2>{noted(need)}{answers(token, item, need)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR else "")
     else:
         head = f'<h2>{e(service.title(item)[:120] or item["kind"])}</h2><p>{e(item["reason"])}</p>{undoing(token, item) if service.undoable(home, item, apps) else ""}'
     told = "Judged " + verdict["verdict"] + " by " + verdict["who"] + (": " + verdict["why"] if verdict["why"] else "") + "." if verdict else ""
@@ -584,7 +587,7 @@ def bench(home, token, chosen="", said="", app=""):
         change = change or service.change(home, item)
         sent = service.sending(home, item, apps)
         need = service.need(home, item, apps) if item["status"] in service.OPEN else None
-        way = f'<p><b>{e(need["ask"])}</b></p>{answers(token, item, need)}' if need else undoing(token, item) if service.undoable(home, item, apps) else ""
+        way = f'<p><b>{e(need["ask"])}</b></p>{noted(need)}{answers(token, item, need)}' if need else undoing(token, item) if service.undoable(home, item, apps) else ""
         where = f' · <a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a>' if str(item["ref"] or "").startswith("https://") else ""
         words = (f"<p>{e(str(content.get('summary', '')))}</p>" if item["kind"] == "pull-request"   # a change is shown beside it, an effect as it is sent; anything else is its fields, each in full
                  else letter(item, sent) if sent else fields({name: value for name, value in content.items() if name != "title"}))
@@ -862,10 +865,10 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
            + ('<meta http-equiv="refresh" content="10">' if view in ("system", "agents") and now["applications"] else '<meta http-equiv="refresh" content="5">' if moving or doing.working and (alone or add and front) else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them, but for the first steps where there is no application, whose own page is kept current while work is under way, when they hold no form
            f'{FIGURES}<header><b>Nyx</b>{tabs}{standing}{ledger}{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>{"" if now["applications"] else begin(home, token, doing)}')
     if alone:   # only what still waits for an application no longer listed is under them
-        found = service.projects(home)
+        found = service.projects(home, inbox)
         return top + (f'<div class="wide">{listing(found)}</div>' if found else "") + "</html>"
     if front:
-        found = service.projects(home)
+        found = service.projects(home, inbox)
         if not app:
             return top + (adding(home, token, doing) if add else "") + f'<div class="wide">{"" if add else ADD}{listing(found)}</div></html>'
         about = next((one for one in found if one["name"] == app), None)
@@ -882,7 +885,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
         return top + f'<div class="wide"><article class="whole">{note}{whole(home, token, item) if item else "<p class=meta>No single item is known by this.</p>"}</article></div></html>'
     if view == "work":
         return top + bench(home, token, ask, said, app or "") + "</html>"
-    if view == "system":   # these two are asked for again and again, so nothing of the pipeline is read for them
+    if view == "system":   # these two are asked for again and again, so of the pipeline only what is counted above is read for them
         return top + f'<div class="wide">{system(service.topology(home, port, app))}</div></html>'
     if view == "agents":
         lines = service.log(home, limit=None)

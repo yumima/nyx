@@ -36,9 +36,10 @@ class Kept(Fixture):
         path.write_text(text.replace(old, new, 1) + more); self.commit("settings"); self.assertEqual(run.applications(self.home)["example"].problems, [])
     def need(self, item):
         found = service.need(self.home, item, run.applications(self.home))
-        self.assertEqual(set(found), {"yours", "ask", "options", "place", "there"})
+        self.assertEqual(set(found), {"yours", "ask", "options", "place", "there", "note"})
         for word in ("held", "authority", "guard", "effect"): self.assertNotIn(word, " ".join([found["ask"], *(f"{one['label']} {one['does']}" for one in found["options"])]).lower())
         return found
+    def need_as(self, item): return service.need(self.home, item, run.applications(self.home))   # its words may name a person
     def labels(self, found): return [one["label"] for one in found["options"]]
 
 
@@ -127,6 +128,39 @@ class Need(Kept):
             self.assertEqual(does(item), "Nyx opens it at github.com, and you review and merge it there")
             service.stop(self.home, "the-owner"); self.assertTrue(does(item).endswith("once you let Nyx run again")); service.resume(self.home, "the-owner")
             self.settings('connector = "github"', 'connector = "git"'); self.assertIn("a plain git remote has no issues", does(self.keep("x1", "issue", {"title": "odd"}, run.WAITING, job="triage")))
+
+
+    def test_a_change_that_is_merged_closes_by_itself(self):
+        item = self.pull("1"); commit = run.git(self.app, "rev-parse", "nyx/fix-1"); self.record(lambda st: st.db.execute("update items set content = json_set(content, '$.commit', ?) where id = '1'", (commit,)))
+        self.git("merge", "-q", "--ff-only", "nyx/fix-1"); self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        found = self.need(service.item(self.home, "1")); self.assertEqual((found["yours"], found["options"]), (False, [])); self.assertIn("in the main branch", found["ask"])
+    def test_what_a_change_touches_is_said_before_it_is_merged(self):
+        self.assertEqual(self.need(self.pull("1", ref=PULL))["note"], "")
+        item = self.pull("2", ref=PULL); self.git("checkout", "-q", "-b", "aside", "nyx/fix-2"); (self.app / "requirements.txt").write_text("x\n"); self.git("add", "-A"); self.git("commit", "-qm", "more"); self.git("branch", "-f", "nyx/fix-2", "HEAD"); self.git("checkout", "-q", "-")
+        found = self.need(item); self.assertTrue(found["note"].startswith("Look closely: it changes tests, dependencies, the build")); self.assertIn("requirements.txt", found["note"])
+        for body in (self.ask("GET", "/?view=needs")[1], self.ask("GET", "/?item=2")[1]): self.assertIn('<p class="closely">Look closely: it changes tests', body)
+        self.assertTrue(service.answer_lines(found)[0].startswith("Look closely"))
+        self.git("branch", "-D", "nyx/fix-2"); self.assertIn("can't tell what it touches", self.need(item)["note"])
+    def test_who_may_not_answer_is_offered_no_answer(self):
+        item, pull = self.keep("e1", "outbox", {"text": "Hello"}, run.WAITING), self.pull("1", ref=PULL)
+        for me, words in (("someone-else", "named someone-else"), (None, "no owner of this computer is named")):
+            with unittest.mock.patch.object(service, "owner", return_value=me):
+                found = self.need_as(item); self.assertTrue(found["yours"]); self.assertIn("Only the-owner may answer this", found["ask"]); self.assertIn(words, found["ask"]); self.assertEqual(self.labels(found), ["In host.toml"])
+                self.assertEqual(self.labels(self.need_as(pull)), ["Open it there"])
+    def test_what_was_lacking_and_is_there_now_needs_nothing_more(self):
+        self.settings(more='[code_host]\nconnector = "github"\n'); item = self.pull("1")
+        st = self.home.state()
+        try: run.carry(self.home, st, run.applications(self.home)["example"], item)
+        finally: st.db.close()
+        self.assertEqual(self.need(service.item(self.home, "1"))["options"][0]["label"], "In host.toml")
+        with unittest.mock.patch.object(run.codehost, "lacking", return_value=("", "")): found = self.need(service.item(self.home, "1"))
+        self.assertEqual((found["yours"], found["ask"]), (False, "Nothing to do. It is opened by itself at Nyx's next look."))
+    def test_one_page_asks_the_key_store_and_the_code_host_once_for_all_items(self):
+        self.settings(more='[code_host]\nconnector = "github"\n')
+        for id in ("1", "2", "3"): self.pull(id)
+        for id in ("e1", "e2", "e3"): self.keep(id, "outbox", {"text": "Hello " + id}, run.WAITING)
+        with unittest.mock.patch.object(run.codehost, "lacking", return_value=("proposals", "x")) as host, unittest.mock.patch.object(connectors, "not_ready", return_value="") as sent:
+            for where in ("/", "/?view=agents", "/?view=needs"): host.reset_mock(); sent.reset_mock(); self.ask("GET", where); self.assertEqual((host.call_count, sent.call_count), (1, 1), where)
 
 
 class Shown(Kept):

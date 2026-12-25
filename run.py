@@ -288,7 +288,8 @@ def carry(home, st, application, item):
     output = config.get("outputs", {}).get(kind)
     if decision.allowed and kind == "pull-request":
         status, note = HELD, f" ({decision.reason})" if decision.to_authority else ""
-        why = codehost.not_ready(home, application, home.host())
+        lacks, why = codehost.lacking(home, application, home.host())
+        st.say(f"lacks/{id}", lacks)   # so that it can be told, once it is there, that this no longer stands in the way
         if not why:
             try:
                 ref = st.once(id, app, job, kind, lambda: codehost.open(home, application, item, home.host()), lambda id: codehost.find(home, application, item))["ref"]
@@ -304,7 +305,8 @@ def carry(home, st, application, item):
         if (status == UNKNOWN or why) and st.news(f"act/{id}", reason):   # what stood in the way is said once, and again when it changes
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason)
     elif decision.allowed and kind in nyx.PROPOSALS:   # an issue: opened for the authority, and then it is theirs
-        status, reason = HELD, codehost.not_ready(home, application, home.host())
+        status, (lacks, reason) = HELD, codehost.lacking(home, application, home.host())
+        st.say(f"lacks/{id}", lacks)
         if not reason:
             try:
                 ref = st.once(id, app, job, kind, lambda: codehost.open_issue(home, application, item), lambda id: codehost.find(home, application, item))["ref"]
