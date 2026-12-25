@@ -182,7 +182,7 @@ class Desktop(Fixture):
                     self.addCleanup(one.stdout.close); self.addCleanup(one.kill); self.assertEqual(one.stdout.readline(), "open\n"); one.send_signal(sign)
                     self.assertEqual(one.stdout.readline(), "ended\n"); self.assertEqual(one.wait(20), 0); self.assertFalse(desktop.opened(self.home))
     def test_a_window_opens_also_where_no_lock_can_be_written(self):
-        self.home.data.mkdir(parents=True, exist_ok=True); (self.home.data / "windows").write_text("no folder"); self.addCleanup((self.home.data / "windows").unlink); opened = []
+        self.home.data.mkdir(parents=True, exist_ok=True); (self.home.data / "windows").write_text("no folder"); opened = []
         self.assertEqual(desktop.run(self.home, port=0, loop=False, show=lambda url, *a, **b: opened.append(url)), 0); self.assertEqual(len(opened), 1)
     def test_a_start_that_finds_a_window_closing_opens_its_own(self):
         there = desktop.Shown(self.home); there.ending = True; there.ready.set(); page = ui.server(self.home, 0, window=there); self.addCleanup(page.server_close); self.addCleanup(page.shutdown)
