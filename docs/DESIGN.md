@@ -520,10 +520,14 @@ Feedback comes from the app stores' reviews, support mail, the application's own
 
 **Production**
 
-- Sources: the live addresses, the error tracker, crash reports from the mobile apps, and the stores' ratings.
-- Before it says a site is down, Nyx checks an address that has nothing to do with the application. If that fails too, the report is that this computer is offline.
-- A site that is down, a new crash, or an error rate that jumps becomes an item at the top of the inbox, and the owner is told at once, through the same outside channel as the heartbeat.
-- While such an item is open, everything scheduled to be published is held. A cheerful post during an outage does harm.
+- While `nyx run` runs, Nyx's monitor asks each address in `[monitor]` `urls` every 5 minutes, beside the jobs and outside the lock on working on an application, so a long job holds it up in nothing. `nyx run --once` asks them once. It starts no engine and uses no key; an address is plain `http` or `https`, with no sign-in in it.
+- An address is up when it answers within 10 seconds with anything but 404, 410 or a status from 500 on. A redirect is followed within its own host, 5 at most, and one that goes on after that is down; one to another host is itself the answer, and that host is not asked.
+- When any address fails, all of them are asked again a minute later, and one that failed both times is down. When an address is silent and no other was reached, the fault may be this computer's network: that is unknown, never down, and it neither opens nor closes an item. A refusal, a connection that was dropped, a certificate that is not valid and an answer such as 503 all came from the address itself: it was reached, and it is down, also where it is the only one. A second address on another server lets a silent one be called down; one on this computer or its own network shows nothing of the way out.
+- Each address that is down has one item, at the top of the inbox, which says since when and why. Found down again it is the same item; it is closed when the address answers again, or is no longer in `urls` of a listed application, and an outage after that is a new item. `nyx status` names the address, and lists its application first among those that need the owner.
+- A certificate that ends within 14 days, or in the last third of its life where that is shorter, is an item of its own, below the addresses that are down and above everything a job made. It is closed when the certificate is replaced.
+- These items take no answer: a yes, a no, a change and a verdict are each refused with that reason, and they count in no job's record. They stand under the name `monitor`, which no job can have, and are left out of the summary issue, which may be public.
+- Nothing is asked for an application while a stop is on for it.
+- `nyx report` says for each address the share of its tries that answered, rounded down. Tries of which it can't be told are counted apart, and an address with no other tries is said as unknown. Tries are kept for 90 days.
 - Nyx never restarts, rolls back or changes the live system. It reports, and it can propose a fix like any other.
 
 **Around these**
