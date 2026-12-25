@@ -371,13 +371,15 @@ class State:
         """The ids of the items a person said yes to."""
         return {row[0] for row in self.db.execute("select distinct id from approvals")}
 
-    def forget_items(self, before, open_states):
+    def forget_items(self, before, open_states, asked=()):
         """Empty the content of closed items made from strangers' text or private data and last changed before a time.
         Which item one was made for is kept: it is a number, and tells of a plan that something came of it. One a job
-        came to nothing with still waits for a person, and is left. Returns how many."""
-        marks = ",".join("?" * len(open_states))
+        came to nothing with still waits for a person, and is left, while its application is among `asked`, those a person
+        can still be asked about, and what it stands for is not over. Returns how many."""
+        marks, apps = ",".join("?" * len(open_states)), ",".join("?" * len(asked))
         old = self.db.execute(f"select id, content from items where marks != '' and changed < ? and status not in ({marks}) and content not like '{{\"forgotten\": true%' "
-                              "and not exists (select 1 from said where about = 'nothing/' || items.id and what != '')", (before, *open_states)).fetchall()
+                              f"and not (status = 'done' and app in ({apps}) and exists (select 1 from said where about = 'nothing/' || items.id and what != '') "
+                              "and not exists (select 1 from same where item = items.id and over))", (before, *open_states, *asked)).fetchall()
         for id, content in old:
             made_for = json.loads(content).get("for")
             self.db.execute("update items set content = ? where id = ?", (json.dumps({"forgotten": True, **({"for": made_for} if isinstance(made_for, str) else {})}), id))

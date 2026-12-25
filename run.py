@@ -1603,7 +1603,8 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
     with state.lock(home.data, patient=True):
         st, host = home.state(), home.host()
         try:
-            forgotten = st.forget_items(now - KEEP_DAYS * 86400, (WAITING, HELD, UNKNOWN, YOURS)) + st.forget(now - KEEP_DAYS * 86400)
+            listed = found if named is None else applications(home)   # every one, also where this cycle is of one alone
+            forgotten = st.forget_items(now - KEEP_DAYS * 86400, (WAITING, HELD, UNKNOWN, YOURS), [name for name, one in listed.items() if one.config is not None]) + st.forget(now - KEEP_DAYS * 86400)
             for old in [*(home.data / "logs").glob("*/*.log"), *(home.data / "work").glob("*/*.log")]:   # what a coding engine said is kept as long as what was made from it
                 with contextlib.suppress(OSError):
                     if old.stat().st_mtime < now - KEEP_DAYS * 86400:

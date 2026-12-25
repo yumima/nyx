@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A plan that a job took up and of which no change came is said to the owner, who has it built again or withdraws it."""
-import contextlib, http.client, io, os, pathlib, re, sys, threading, unittest, unittest.mock, urllib.parse
+import contextlib, http.client, io, json, os, pathlib, re, sys, threading, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import api, engines, nyx, run, service, session, state, ui
 import test_flow, test_withdraw
@@ -57,7 +57,16 @@ class Again(Base):
         st.db.execute("update items set marks = 'P'"); st.forget_items(9e12, ()); self.assertEqual(st.item(pull["id"])["content"], {"forgotten": True, "for": plan}); self.assertEqual(st.item(plan)["content"], {"forgotten": True}); self.assertEqual(st.forget_items(9e12, ()), 0); st.db.close()
         self.assertEqual(self.no(plan)["result"], "refused"); self.refused(plan, "it became")
     def test_one_that_waits_for_its_answer_keeps_its_words(self):
-        plan = self.came_to_nothing(); st = self.home.state(); st.db.execute("update items set marks = 'P'"); st.forget_items(9e12, (run.WAITING,)); st.db.close(); self.assertIsNotNone(self.entry(plan))
+        plan = self.came_to_nothing(); st = self.home.state(); st.db.execute("update items set marks = 'P'"); st.db.execute("update items set changed = 1"); st.db.close()
+        run.cycle(self.home, {}, only=("example", "build")); self.assertIsNotNone(self.entry(plan))
+    def test_one_that_waits_for_nobody_any_more_is_emptied_like_the_rest(self):
+        plan = self.came_to_nothing(); st = self.home.state(); st.db.execute("update items set marks = 'P'"); words = st.item(plan)["content"]
+        st.forget_items(9e12, (), ["example"]); self.assertEqual(st.item(plan)["content"], words)
+        for over, asked in ((True, ["example"]), (False, ["another"]), (False, [])):   # what it stands for is over; its application is not listed any more
+            st.db.execute("update items set content = ? where id = ?", (json.dumps(words), plan)); st.db.execute("delete from same where item = ?", (plan,))
+            if over: st.found("example", "plan", "a key", plan, ""); st.db.execute("update same set over = 1 where item = ?", (plan,))
+            st.forget_items(9e12, (), asked); self.assertEqual(st.item(plan)["content"], {"forgotten": True})
+        st.db.close()
     def test_a_job_that_no_longer_reads_plans_is_not_promised(self):
         plan = self.came_to_nothing(); path = self.app / ".nyx/app.toml"; head, _, rest = path.read_text().partition("[jobs.build]"); path.write_text(head + "[jobs.build]" + re.sub(r"reads = \[.*?\]", 'reads = ["code"]', rest, count=1)); self.commit("it reads something else")
         self.refused(plan, "build no longer reads what plan makes"); self.assertEqual([one["label"] for one in self.entry(plan)["need"]["options"]], ["Withdraw this plan"]); self.assertEqual(self.no(plan)["result"], "rejected")
