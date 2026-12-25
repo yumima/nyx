@@ -371,11 +371,14 @@ def tool(where, output):
     """Looks up, on a server that speaks MCP, the one tool an output calls, and calls none. Raises NotReady when the
     server can't be asked, or has no such tool."""
     try:
-        there = call(where, output, {"do": "check"}).get("there")
+        answer = call(where, output, {"do": "check"})
     except NotReady as error:
         raise NotReady(why(output, error)) from None
-    if there is not True:
+    if answer.get("there") is False:
         raise NotReady(f"the server has no tool named {output['tool']}")
+    if answer.get("there") is not True:
+        said = answer.get("why")
+        raise NotReady(" ".join(said.split())[:200] if isinstance(said, str) and said.strip() else "it can't be told whether the server has the tool")
 
 
 def undo(where, output, how):

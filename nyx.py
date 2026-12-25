@@ -1214,6 +1214,12 @@ def command(home, name, rest, run, service):
         if rest[1] == "files":   # a task's list of paths is written as JSON; anything else typed there is taken as text
             with contextlib.suppress(ValueError):
                 value = read if isinstance(read := json.loads(value), list) else value
+        elif item and service.calling(home, item) and not isinstance(item["content"].get(rest[1], ""), str):   # what a tool is given keeps its type
+            try:
+                value = json.loads(value)
+            except ValueError:
+                print(f"refused: {rest[1]} is no text now, so its new value is written as JSON: 3, true or [\"a\", \"b\"]")
+                return CODES["refused"]
         result = service.edit(home, rest[0], {**item["content"], rest[1]: value}, who) if item else {"result": "refused", "reason": f"no single item begins with {rest[0]!r}"}
     elif name == "demote" and len(rest) >= 3:
         result = service.demote(home, rest[0], rest[1], rest[2], " ".join(rest[3:]) or "the owner's command", who)

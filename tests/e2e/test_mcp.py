@@ -42,7 +42,7 @@ class Mcp(world.World):
         self.nyx("run", "shop", "ticket-writer"); (one,) = self.items("ticket"); self.assertIn("The export button does nothing", "\n".join(told)); return one["id"][:8]
     def test_a_tool_is_called_once_after_a_yes_to_its_exact_arguments(self):
         self.connected(); id = self.made(title="Export fails on phones", body="Seen by one person.")
-        shown = self.nyx("show", id); self.assertIn("Export fails on phones", shown); self.assertIn("Seen by one person.", shown)
+        shown = self.nyx("show", id); self.assertIn("Export fails on phones", shown); self.assertIn("Seen by one person.", shown); self.assertIn("the tool open_ticket at mcp.example.com", shown); self.assertIn('project: "shop"', shown)
         self.nyx("approve", id, typed=["n"], code=3); self.assertEqual(self.mcp.opened, [])
         self.nyx("approve", id, typed=["y"]); sent = [{"title": "Export fails on phones", "body": "Seen by one person.", "project": "shop"}]; self.assertEqual(self.mcp.opened, sent)
         self.nyx("run", "--once"); self.assertEqual(self.mcp.opened, sent); self.assertEqual(self.items("ticket"), [])
