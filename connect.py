@@ -53,10 +53,16 @@ KNOWN = {
 HOW = {"claude": "an API key from console.anthropic.com, Settings, API keys", "grok": "an API key from console.x.ai", "gemini": "an API key from aistudio.google.com/apikey",
        "openai": "an API key from platform.openai.com/api-keys", "claude-code": "install Claude Code and sign in once: run `claude`", "grok-build": "install Grok Build and sign in once: run `grok`"}
 HOW |= {"claude-code-strong": HOW["claude-code"], "grok-build-strong": HOW["grok-build"]}
+AGENTS = tuple(name for name, setting in KNOWN.items() if setting["kind"] == "coding")   # the coding agents: each connected with its own sign-in, and no key
 ORDER = ("kind", "runs", "monthly_cap", "at_once", "speaks", "url", "model", "key", "price", "strong", "command", "looks", "room", "sealed", "network", "ports", "reads", "writes", "keeps")
 TRIAL = 300      # seconds a coding agent has for the trial task
 SHOWN = 30       # models listed to choose from, at most
 TASK = "Create a file named ok.txt in this folder that holds the one word ok. Change nothing else."
+
+
+def agents_here():
+    """The coding agents Nyx knows whose program is installed on this computer, by name."""
+    return [name for name in AGENTS if shutil.which(KNOWN[name]["command"][0])]
 
 
 class Refused(Exception):
