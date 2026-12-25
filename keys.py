@@ -105,11 +105,11 @@ def read(accounts):
 
 
 @contextlib.contextmanager
-def alone(path, wait=None):
-    """Hold a file that stands for one thing only one program at a time may do. With `wait`, for that many seconds at most, and then Unavailable."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    until = None if wait is None else time.monotonic() + wait
-    with open(path, "w") as handle:
+def alone(folder, wait=None):
+    """Hold a folder for what only one program at a time may do there; it leaves no file behind. With `wait`, tried for that many seconds at most, and then Unavailable."""
+    folder.mkdir(parents=True, exist_ok=True)
+    until, handle = None if wait is None else time.monotonic() + wait, os.open(folder, os.O_RDONLY)
+    try:
         while True:
             try:
                 fcntl.flock(handle, fcntl.LOCK_EX | (0 if until is None else fcntl.LOCK_NB))
@@ -119,15 +119,16 @@ def alone(path, wait=None):
                     raise Unavailable("another Nyx program is using this key") from None
                 time.sleep(0.05)
         yield
+    finally:
+        os.close(handle)   # and with it the hold ends
 
 
-def writing(home): return alone(home.config / "keys" / ".writing")   # around each change of what is kept: a moment, and never while a network is asked
+def writing(home): return alone(home.config)   # around each change of what is kept: a moment, and never while a network is asked
 
 
 def turn(home, app, name, wait=10):
     """The turn to use a key its network renews: two programs that renewed it at once would each be left with a dead one."""
-    place(home, app, name)   # plain words, or refused
-    return alone(home.data / "turns" / f"{app}.{name}", wait)
+    return alone(place(home, app, name).parent, wait)
 
 
 def replace(home, app, name, old, value):
