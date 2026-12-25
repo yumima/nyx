@@ -199,7 +199,7 @@ def kept(home, st, app, address, waves, dark, now):
     return stands, why
 
 
-def beside(home, say, every=60, watch=watch):
+def beside(home, say, every=60, watch=watch, sleep=time.sleep):
     """Look each minute whether a round is due, for as long as this program runs, beside the loop and not within it. A
     round that fails is said when that changes, not each minute."""
     def keep():
@@ -213,7 +213,7 @@ def beside(home, say, every=60, watch=watch):
             if failed != was:
                 say(f"monitor: this round failed: {failed}" if failed else "monitor: asking again")
             was = failed
-            time.sleep(every)
+            sleep(every)   # bound when this file is read: replacing time.sleep to end the loop does not reach this thread
     made = threading.Thread(target=keep, daemon=True)
     made.start()
     return made
