@@ -59,6 +59,13 @@ class Again(Base):
     def test_one_that_waits_for_its_answer_keeps_its_words(self):
         plan = self.came_to_nothing(); st = self.home.state(); st.db.execute("update items set marks = 'P'"); st.db.execute("update items set changed = 1"); st.db.close()
         run.cycle(self.home, {}, only=("example", "build")); self.assertIsNotNone(self.entry(plan))
+    def test_one_asked_for_again_after_the_90_days_is_built_from_its_words(self):
+        plan = self.came_to_nothing(); st = self.home.state(); st.db.execute("update items set marks = 'P', changed = 1"); st.db.close(); self.again(plan); told = []
+        def engine(app, job, brief, inputs, folder): told.append(str(inputs)); return test_flow.coder(app, job, brief, inputs, folder)
+        self.build(engine); self.assertIn("add fixed.txt", told[0])
+    def test_while_the_settings_cant_be_read_nothing_the_owner_was_asked_is_emptied(self):
+        plan = self.came_to_nothing(); st = self.home.state(); st.db.execute("update items set marks = 'P', changed = 1"); st.db.close(); path = self.app / ".nyx/app.toml"; text = path.read_text()
+        path.write_text(text + "\nodd = = 1\n"); self.commit("broken"); run.cycle(self.home, {}); path.write_text(text); self.commit("repaired"); self.assertIsNotNone(self.entry(plan))
     def test_one_that_is_shown_to_nobody_any_more_is_emptied_like_the_rest(self):
         plan = self.came_to_nothing(); st = self.home.state(); words = st.item(plan)["content"]
         def after(change):

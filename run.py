@@ -1605,8 +1605,7 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
         try:
             import service   # here, not at the top: it reads this module
             listed = found if named is None else applications(home)   # every one, also where this cycle is of one alone
-            asked = {one["id"] for one in st.items(DONE) if one["app"] in listed and service.unbuilt(home, st, listed[one["app"]].config, one)}   # just those the owner is shown
-            forgotten = st.forget_items(now - KEEP_DAYS * 86400, (WAITING, HELD, UNKNOWN, YOURS), asked) + st.forget(now - KEEP_DAYS * 86400)
+            forgotten = st.forget_items(now - KEEP_DAYS * 86400, (WAITING, HELD, UNKNOWN, YOURS), service.still_asked(home, st, listed)) + st.forget(now - KEEP_DAYS * 86400)
             for old in [*(home.data / "logs").glob("*/*.log"), *(home.data / "work").glob("*/*.log")]:   # what a coding engine said is kept as long as what was made from it
                 with contextlib.suppress(OSError):
                     if old.stat().st_mtime < now - KEEP_DAYS * 86400:

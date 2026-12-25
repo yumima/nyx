@@ -1261,6 +1261,15 @@ def unbuilt(home, st, config, item):
     return kept
 
 
+def still_asked(home, st, apps):
+    """The ids of the kept plans the owner is asked about, whose words are therefore not emptied yet: each of which
+    nothing came. While the settings of any listed application can't be read it may be that one's, so each with a reason
+    kept whose application is not there counts too."""
+    unread = any(one.config is None for one in apps.values())
+    return {item["id"] for item in st.items(run.DONE) if item["kind"] == "item" and came_to_nothing(st, item["id"])
+            and (unbuilt(home, st, settings(apps, item["app"]), item) or unread and settings(apps, item["app"]) is None)}
+
+
 def over(st, item):
     """Is what an item stands for found no more, such as a test that passes again?"""
     seen = st.seen_times(item["id"])
@@ -1369,6 +1378,7 @@ def again(home, id, who):
                 if held == "waits":
                     st.say(f"let-through/{found['id']}", "yes")
                 st.unsaw(found["app"], job, f"{found['job']}/{found['id']}")
+                st.set_item(found["id"], run.DONE, found["reason"], found["ref"])   # as of now: the 90 days its words are kept begin again
                 st.say(f"nothing/{found['id']}", "")
                 run.record(home, app=found["app"], job=found["job"], stage="again", item=found["id"], kind=found["kind"], by=who, reason=f"{job} is to take it up once more")
             return answer(run.DONE, next_run(home, config, found, job))
