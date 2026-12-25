@@ -5,19 +5,32 @@ same list holds, and what Nyx itself opened, known by its mark.
 A public repository needs no key; a private one a token that can read its issues. Without a key GitHub answers
 this computer's address 60 times an hour in all: Nyx refuses a job that reads this source more often than hourly without one."""
 import json
+import time
 
 import common
 
 PAGES, EACH = 3, 100    # pages asked for at most, and the entries of one, the most the code host gives
 MOST = 20_000_000       # bytes read of one page: a hundred long issues are more than other answers are
+ENOUGH = 40             # seconds after which no further page is asked for: the seal gives a whole call 120
 MARK = "<!-- nyx:"      # what Nyx leaves in everything it opens
 
 
 def read(request):
     asked, listed, more = f"{request['location'].rstrip('/')}/issues?state=open&sort=updated&per_page={EACH}", {}, False
+    began, only = time.monotonic(), ""
     for page in range(1, PAGES + 1):
-        answer, headers = common.answered(f"{asked}&page={page}", headers={"Accept": "application/vnd.github+json", **common.bearer()}, most=MOST)
-        for one in json.loads(answer):
+        if page > 1 and time.monotonic() - began > ENOUGH:
+            only = "the older ones were not read in the time there is"
+            break
+        try:
+            answer, headers = common.answered(f"{asked}&page={page}", headers={"Accept": "application/vnd.github+json", **common.bearer()}, most=MOST)
+            entries = json.loads(answer)
+        except Exception:
+            if page == 1:
+                raise
+            only = "the older ones could not be read"   # what was read is told
+            break
+        for one in entries:
             listed.setdefault(one["number"], one)   # one that changed while the pages were read may be on two of them
         more = any('rel="next"' in link for link in headers.get_all("Link") or [])
         if not more:
@@ -29,6 +42,8 @@ def read(request):
         labels = ", ".join(label["name"] for label in one.get("labels", []) if isinstance(label, dict))
         text = f"#{one['number']} {one['title']}\nby {(one.get('user') or {}).get('login', '')}" + (f", labelled {labels}" if labels else "") + f"\n{one.get('html_url', '')}\n\n{one.get('body') or ''}"
         found.append({"id": f"{one['number']}@{one.get('updated_at', '')}", "text": text[:20_000], "at": one.get("updated_at", "")})
+    if only:
+        return {"items": found, "more": only}
     return {"items": found, **({"more": f"only the {PAGES * EACH} entries that changed last were read, and more are open"} if more else {})}
 
 

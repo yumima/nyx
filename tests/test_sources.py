@@ -34,7 +34,7 @@ class Sources(Fixture):
         def call(where, source, request):
             if isinstance(self.page, Exception): raise self.page
             return self.page
-        for where, name, value in ((connectors, "call", call), (run, "LATER", 0)):
+        for where, name, value in ((connectors, "call", call), (run, "LATER", 0), (run, "RETURN", 0)):
             patch = unittest.mock.patch.object(where, name, value); patch.start(); self.addCleanup(patch.stop)
     def settings(self, text): (self.app / ".nyx/app.toml").write_text(text); self.commit("settings")
     def engine(self, app, job, brief, inputs):
@@ -70,6 +70,26 @@ class Sources(Fixture):
             for _ in range(2): self.cycle(app="example")
             self.assertEqual(self.failing()[0], 1)
             self.cycle(); self.assertEqual(self.failing()[0], 2)
+            with unittest.mock.patch.object(run.time, "time", return_value=run.time.time() - 86400): self.cycle(app="example")   # the clock was set back since
+            self.assertEqual(self.failing()[0], 3)
+            self.settings(SETTINGS.replace('schedule = "on_new"\n', 'schedule = "nightly"\n')); self.cycle(app="example"); self.assertEqual(self.failing()[0], 4)   # one that looks once a night tries it
+    def test_what_failed_is_forgotten_when_nobody_reads_it_any_more(self):
+        import monitor
+        self.page = DOWN; self.cycle(); self.assertEqual(self.failing()[0], 1)
+        self.settings(SETTINGS.replace('reads = ["site", "inbox"]', 'reads = ["inbox"]')); self.cycle(); self.assertIsNone(self.failing())   # also before an item says so
+        self.settings(SETTINGS)
+        for _ in range(3): self.cycle()
+        self.assertEqual(len(service.inbox(self.home)), 1); (self.home.config / "apps").write_text(""); monitor.watch(self.home)
+        self.assertEqual(service.inbox(self.home), []); self.assertIsNone(self.failing())
+    def test_a_page_that_shows_its_words_in_turn_is_not_new_at_every_look(self):
+        with unittest.mock.patch.object(run, "RETURN", 3600):
+            for id in ("h1", "h2", "h1", "h2", "h1"): self.page = {"items": [{"id": id, "text": id}]}; self.cycle()
+            self.assertEqual(self.given, ["site/h1", "site/h2"])
+            with unittest.mock.patch.object(run.time, "time", return_value=run.time.time() + 4000): self.cycle()
+        self.assertEqual(self.given, ["site/h1", "site/h2", "site/h1#2"])   # it stands, or is back after a while: new once more
+    def test_what_an_applications_own_connector_left_unread_is_said_in_nyxs_words(self):
+        for connector, said in (("./connectors/own.py", "its connector left something unread"), ("web", "next page: x")):
+            self.page = {"items": [], "more": "next page: x"}; self.assertEqual(connectors.reading(None, {"connector": connector})[1], said)
     def test_what_a_source_says_again_after_something_else_is_new_again(self):
         for id in ("h1", "h1", "h2", "h1", "h1", "h2", "h1"): self.page = {"items": [{"id": id, "text": id}]}; self.cycle()
         self.assertEqual(self.given, ["site/h1", "site/h2", "site/h1#2", "site/h2#2", "site/h1#3"])
@@ -130,6 +150,20 @@ class Programs(unittest.TestCase):
         for before, ids in (("failure", ["2@failure@jobs-unread"]), ("success", [])):
             self.answers["/repos/o/n/actions/runs?status=completed&per_page=30"] = ({"workflow_runs": [run_(3, "cancelled"), run_(2, before), run_(1, "failure")]}, None)
             self.assertEqual([one["id"] for one in self.read("github-runs", "/repos/o/n/actions")["items"]], ids)
+            self.assertIsNone(self.read("github-runs", "/repos/o/n/actions").get("more"))
+        page = "/repos/o/n/actions/runs?status=completed&per_page=30"; hung = {**run_(4, "cancelled"), "jobs_url": f"{self.root}/repos/o/n/actions/runs/4/jobs"}
+        self.answers[page] = ({"workflow_runs": [run_(3, "cancelled")]}, None); told = self.read("github-runs", "/repos/o/n/actions"); self.assertEqual(told["items"], []); self.assertIn("only cancelled runs", told["more"])
+        self.answers[page] = ({"workflow_runs": [hung, run_(2, "success")]}, None); self.answers["/repos/o/n/actions/runs/4/jobs?per_page=100"] = ({"jobs": [{"name": "ios", "conclusion": "timed_out", "steps": []}]}, None)
+        (one,) = self.read("github-runs", "/repos/o/n/actions")["items"]; self.assertEqual(one["id"], "4@cancelled"); self.assertIn("job ios: timed_out", one["text"])   # it did not pass because it was stopped
+    def test_a_later_page_that_fails_loses_nothing_that_was_read(self):
+        entry = lambda n: {"number": n, "title": "t", "updated_at": "u"}
+        self.answers["/repos/o/n/issues?state=open&sort=updated&per_page=100&page=1"] = ([entry(1)], '<https://x>; rel="next"')
+        told = self.read("github-issues", "/repos/o/n"); self.assertEqual(([one["id"] for one in told["items"]], told["more"]), (["1@u"], "the older ones could not be read"))
+    def test_a_feed_in_a_namespace_of_its_own_is_read_and_an_entry_is_known_by_its_short_text(self):
+        (one,) = self.feed('<rss version="2.0" xmlns="http://backend.userland.com/rss2"><channel><item><title>T</title><guid>g</guid><description>short</description></item></channel></rss>')["items"]
+        self.assertIn("T\n", one["text"])
+        (whole,) = self.feed('<rss version="2.0" xmlns:c="http://purl.org/rss/1.0/modules/content/"><channel><item><title>T</title><guid>g</guid><description>short</description><c:encoded>the whole of it</c:encoded></item></channel></rss>')["items"]
+        self.assertEqual(whole["id"], one["id"]); self.assertIn("the whole of it", whole["text"])
     def test_a_feeds_names_count_with_their_namespace_and_the_whole_text_is_read(self):
         (one,) = self.feed('<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/"><entry><media:title>A picture</media:title><title>An entry</title><id>a</id>'
                            '<link rel="self" href="https://example.com/self"/><link rel="alternate" href="https://example.com/a"/><summary>short</summary>'

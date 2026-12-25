@@ -396,7 +396,9 @@ def outside(home, host=None, engine=None):
 
 
 FAILED = 3    # failed reads of a source in a row after which an item says so
-LATER = 600   # seconds a source that failed is left alone by a job that has something else to read
+LATER = 600   # seconds a source that failed is left alone by a job that has something else to read and looks again soon
+SOON = ("on_new", "on_commit", "every_5_minutes")
+RETURN = 3600   # seconds after which a page that changes to and fro is handed on again: one that shows its words in turn is not new at every look
 
 
 def source_read(application, home, job_name, st, name, asked=False):
@@ -405,7 +407,8 @@ def source_read(application, home, job_name, st, name, asked=False):
     config = application.config
     app, source, key = config["name"], config["sources"][name], f"source/{name}"
     before = st.failing(app, name)
-    if before and not asked and len(set(config["jobs"][job_name]["reads"]) - {"files"}) > 1 and time.time() - before[2] < LATER:
+    job = config["jobs"][job_name]
+    if before and not asked and job["schedule"] in SOON and len(set(job["reads"]) - {"files"}) > 1 and 0 <= time.time() - before[2] < LATER:
         return None, before[3]
     try:
         with outside(home):   # a network is asked, and may take its time
@@ -426,7 +429,7 @@ def source_read(application, home, job_name, st, name, asked=False):
         record(home, app=app, job=job_name, stage="sense", result="read again", reason=f"source {name}")
     if st.news(f"more/{app}/{name}", more, unsaid="") and more:
         record(home, app=app, job=job_name, stage="sense", result="not all read", reason=f"source {name}: {more}")
-    return [one if thing is None else {**one, "id": st.read_as(app, job_name, name, thing, one["id"])} for thing, one in connectors.things(source, items)], ""
+    return [one if thing is None else {**one, "id": st.read_as(app, job_name, name, thing, one["id"], 0 if source["connector"] == "folder" else RETURN)} for thing, one in connectors.things(source, items)], ""
 
 
 def sense(application, home, job_name, st, asked=False):
@@ -1314,9 +1317,8 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
             + [one for one in st.items(UNKNOWN, app=name) if one["kind"] in nyx.PROPOSALS]:   # the code host is asked again whether it is there
         carry(home, st, application, st.item(item["id"]))   # whatever was in the way may be gone, and a proposal may have been merged; read anew, since a person may have answered meanwhile
     read = {source for job in config["jobs"].values() if job["enabled"] for source in job["reads"]} & set(config.get("sources", {}))
-    for item in st.items(WAITING, app=name):   # a source nobody reads now is never read again, so its item would stand for good
-        source = item["content"].get("source") if item["job"] == nyx.MONITOR else None
-        if source is not None and source not in read:
+    for source in st.failing_of(name):   # one nobody reads now is never read again, so its item would stand for good
+        if source not in read:
             settled(home, st, name, f"source/{source}", "no enabled job reads it any more")
             st.source_read(name, source)
     for job_name, job in config["jobs"].items():

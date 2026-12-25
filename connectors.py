@@ -156,7 +156,7 @@ def reading(where, source):
     items, more = answer.get("items"), answer.get("more")
     if not isinstance(items, list) or not all(isinstance(one, dict) and isinstance(one.get("id"), str) and isinstance(one.get("text"), str) for one in items):
         raise ValueError("a source answers with items, each with an id and a text")
-    return [{"id": one["id"], "text": one["text"]} for one in items], " ".join(more.split())[:150] if isinstance(more, str) else ""
+    return [{"id": one["id"], "text": one["text"]} for one in items], "" if not isinstance(more, str) or not more.strip() else "its connector left something unread" if own(source) else " ".join(more.split())[:150]   # an application's own may hold a stranger's words, or its key
 
 
 RETURNS = ("web", "folder", "mcp")   # sources whose things change and may change back: what they say again after saying something else is new

@@ -9,7 +9,7 @@ import xml.etree.ElementTree
 import common
 
 ENTRIES = 100
-HOMES = ("", "{http://purl.org/rss/1.0/}", "{http://www.w3.org/2005/Atom}", "{http://purl.org/atom/ns#}")   # where the names of a feed's own parts live
+HOMES = ("", "{http://purl.org/rss/1.0/}", "{http://www.w3.org/2005/Atom}", "{http://purl.org/atom/ns#}")   # where the names of a feed's own parts live, beside the namespace its entries are in
 ENCODED, DATE = "{http://purl.org/rss/1.0/modules/content/}encoded", "{http://purl.org/dc/elements/1.1/}date"
 BREAKS = ("p", "div", "li", "br", "h1", "h2", "h3", "h4", "h5", "h6")
 
@@ -17,7 +17,7 @@ BREAKS = ("p", "div", "li", "br", "h1", "h2", "h3", "h4", "h5", "h6")
 def parts(entry, *names):
     """An entry's own parts of these names, in the order of the names. One that carries its namespace is looked for as it is."""
     for name in names:
-        tags = (name,) if name.startswith("{") else tuple(home + name for home in HOMES)
+        tags = (name,) if name.startswith("{") else tuple(home + name for home in (*HOMES, entry.tag.rpartition("}")[0] + "}"))
         yield from (part for part in entry if part.tag in tags)
 
 
@@ -50,13 +50,13 @@ def read(request):
     parser.feed(data)
     if not cut:   # a feed that came whole and is broken fails here
         parser.close()
-    entries = [node for _, node in parser.read_events() if node.tag in {home + name for home in HOMES for name in ("item", "entry")}]
+    entries = [node for _, node in parser.read_events() if isinstance(node.tag, str) and node.tag.rpartition("}")[2] in ("item", "entry")]
     found = []
     for entry in entries[:ENTRIES]:
         title = next((words(part) if len(part) else (part.text or "").strip() for part in parts(entry, "title")), "")
         text = next((text for part in parts(entry, ENCODED, "content", "description", "summary") if (text := words(part))), "")
-        address = link(entry)
-        found.append({"id": common.digest(f"{said(entry, 'guid', 'id') or address}\n{title}\n{text}"), "text": f"{title}\n{address}\n\n{text}"[:20_000],
+        address, short = link(entry), common.plain(said(entry, "description", "summary", "content"))   # it is known by its short text, whichever of them is shown
+        found.append({"id": common.digest(f"{said(entry, 'guid', 'id') or address}\n{title}\n{short or text}"), "text": f"{title}\n{address}\n\n{text}"[:20_000],
                       "at": said(entry, "pubDate", "updated", "published", DATE)})
     more = [f"the feed is longer than {common.MOST} bytes, and what comes after them was not read"] if cut else []
     if len(entries) > ENTRIES:
