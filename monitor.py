@@ -10,6 +10,7 @@ minute apart. When no address of any application answers at all, the fault may b
 """
 import datetime
 import http.client
+import ipaddress
 import socket
 import ssl
 import threading
@@ -27,7 +28,8 @@ HOPS = 5               # redirects within one host that are followed
 ENDING = 14 * 86400    # a certificate that ends sooner than this is an item
 GONE = (404, 410)      # answers that say the page is not there; so does any from 500 on
 SILENT = "no answer in 10 seconds"
-ANSWERED = "answered "   # how a cause begins that came from the address itself: it was reached, so the network works
+SHARE = 3              # or sooner than this part of its life, where that is less: some live for days and are renewed in time
+ANSWERED, SHUT, UNTRUSTED = "answered ", "it refused the connection", "its certificate is not valid"   # how a cause begins that came from the address itself: it was reached, so the network works
 OFFLINE = "no address of any application answered at all: the fault may be this computer's network"
 
 
@@ -39,18 +41,43 @@ def trusted():
 def cause(error):
     """Why an address could not be asked, in a few words of Nyx's own."""
     if isinstance(error, ssl.SSLCertVerificationError):
-        return f"its certificate is not valid: {error.verify_message.removesuffix('.')}"
+        return f"{UNTRUSTED}: {error.verify_message.removesuffix('.')}"
     if isinstance(error, socket.gaierror):
         return "its name is not found"
     if isinstance(error, TimeoutError):
         return SILENT
     if isinstance(error, ConnectionRefusedError):
-        return "it refused the connection"
+        return SHUT
     return f"it could not be asked: {type(error).__name__}"
 
 
+def within(address, to, host):
+    """Where a redirect leads, when that is an address on the same host that can be asked; "" for any other."""
+    try:
+        onward = urllib.parse.urljoin(address, to)
+        return onward if nyx.askable_address(onward) and urllib.parse.urlsplit(onward).hostname == host else ""
+    except ValueError:
+        return ""
+
+
+def near(address):
+    """Is this address on this computer or its own network? That one answers says nothing of the way out."""
+    host = urllib.parse.urlsplit(address).hostname
+    try:
+        return not ipaddress.ip_address(host).is_global
+    except ValueError:
+        return "." not in host or host.endswith((".local", ".localhost", ".lan", ".internal", ".home.arpa"))
+
+
+def unproven(answers):
+    """The addresses that failed while nothing shows that they could be reached at all: no other answered in any way.
+    One far away is shown to be in reach only by another that is far away."""
+    reached = {address for address, (why, ends) in answers.items() if not why or why.startswith((ANSWERED, SHUT, UNTRUSTED))}
+    return {address for address in answers if address not in reached and not any(near(address) or not near(other) for other in reached)}
+
+
 def ask(address):
-    """Ask one address once: (why it is not up, or "" when it is; when its certificate ends in seconds, or None). A
+    """Ask one address once: (why it is not up, or "" when it is; when its certificate ends and how long it lives, in seconds, or None). A
     redirect is followed within its own host only: one to another host is itself the answer."""
     ends = None
     try:
@@ -64,17 +91,20 @@ def ask(address):
             try:
                 link.connect()
                 if hop == 0 and secure:
-                    ends = ssl.cert_time_to_seconds(link.sock.getpeercert()["notAfter"])
+                    held = link.sock.getpeercert()
+                    ends = ssl.cert_time_to_seconds(held["notAfter"]), ssl.cert_time_to_seconds(held["notAfter"]) - ssl.cert_time_to_seconds(held["notBefore"])
                 link.request("GET", (parts.path or "/") + (f"?{parts.query}" if parts.query else ""), headers={"User-Agent": "nyx-monitor", "Accept": "*/*", "Connection": "close"})
                 answer = link.getresponse()
                 status, to = answer.status, answer.getheader("Location")
                 answer.close()   # what the page says is not read
             finally:
                 link.close()
-            onward = urllib.parse.urljoin(address, to) if to and status in (301, 302, 303, 307, 308) else ""
-            if not nyx.ADDRESS.fullmatch(onward) or urllib.parse.urlsplit(onward).hostname != first:
+            onward = within(address, to, first) if to and status in (301, 302, 303, 307, 308) else ""
+            if not onward:
                 break
             address = onward
+        else:   # it goes on and on, and no browser would show it
+            return f"{ANSWERED}with more than {HOPS} redirects", ends
         return (f"{ANSWERED}{status}" if status >= 500 or status in GONE else ""), ends
     except Exception as error:
         return cause(error), ends
@@ -100,26 +130,30 @@ def watch(home, due_only=False, now=None, sleep=None):
     failed, and keep what was found. Returns [(application, address, "up" | "down" | "unknown", why)]. With due_only,
     nothing is asked within five minutes of the last round. No lock is held while an address is asked."""
     now = time.time() if now is None else now
-    apps = {name: one.config for name, one in run.applications(home).items() if one.config is not None}
-    listed = [(name, address) for name, config in apps.items() if run.stopped(home, name) is None for address in dict.fromkeys(config["monitor"]["urls"])]
+    everything = run.applications(home)
+    apps = {name: one.config for name, one in everything.items() if one.config is not None}
+    running = lambda: [(name, address) for name, config in apps.items() if run.stopped(home, name) is None for address in dict.fromkeys(config["monitor"]["urls"])]
+    listed = running()
     if not listed and not (home.data / "state.db").is_file():   # nothing to ask and nothing kept: nothing is made
         return []
     st = home.state()
     try:
+        known = all(one.config is not None for one in everything.values())   # one whose settings can't be read now may be the one an item is of
         gone = [item for item in st.items(run.WAITING) if item["job"] == nyx.MONITOR and "address" in item["content"]
-                and item["app"] in apps and item["content"]["address"] not in apps[item["app"]]["monitor"]["urls"]]
+                and (item["content"]["address"] not in apps[item["app"]]["monitor"]["urls"] if item["app"] in apps else known)]
         if gone:
             with state.lock(home.data, patient=True):
                 for item in gone:
                     run.settled(home, st, item["app"], f"{item['content']['what']}/{item['content']['address']}", "its address is no longer in [monitor] urls", now)
-        if not listed or due_only and now - float(st.said_of("monitor") or 0) < EVERY:
+        if not listed or due_only and 0 <= now - float(st.said_of("monitor") or 0) < EVERY:   # a last round that lies ahead was kept before the clock was set back
             return []
         addresses = list(dict.fromkeys(address for name, address in listed))   # one that two applications list is asked once
         waves = [(now, tries(addresses))]
         if any(why for why, ends in waves[0][1].values()):
             (sleep or time.sleep)(APART)
-            waves.append((now + APART, tries(addresses)))   # all of them again: only so can it be told whether everything fails
-        dark = [all(why and not why.startswith(ANSWERED) for why, ends in answers.values()) for at, answers in waves]
+            listed = running()   # a stop may have come meanwhile
+            waves.append((now + APART, tries(list(dict.fromkeys(address for name, address in listed)))))   # all of them again: only so can it be told whether everything fails
+        dark = [unproven(answers) for at, answers in waves]
         with state.lock(home.data, patient=True):
             st.say("monitor", repr(now))
             st.forget_tries(now - run.KEEP_DAYS * 86400)
@@ -131,7 +165,7 @@ def watch(home, due_only=False, now=None, sleep=None):
 def kept(home, st, app, address, waves, dark, now):
     """Keep what one round found of one address: each try, a ledger line when it stands differently than before, and its
     items. Returns (how it stands, why). The caller holds the one lock."""
-    went = [None if out else not answers[address][0] for (at, answers), out in zip(waves, dark)]
+    went = [None if address in out else not answers[address][0] for (at, answers), out in zip(waves, dark)]
     for (at, answers), ok in zip(waves, went):
         st.tried(app, address, at, ok)
     stands = "up" if True in went else "down" if went == [False, False] else "unknown"
@@ -146,8 +180,11 @@ def kept(home, st, app, address, waves, dark, now):
         run.settled(home, st, app, f"down/{address}", "it answers again", now)
     ends = next((answers[address][1] for at, answers in reversed(waves) if answers[address][1] is not None), None)
     if ends is not None:
-        title = f"the certificate of {address} ends on {minute(ends)}"
-        if ends - now < ENDING:
+        ends, life = ends
+        title, standing = f"the certificate of {address} ends on {minute(ends)}", st.standing(app, nyx.MONITOR, f"certificate/{address}")
+        if standing and (st.item(standing[0]) or {"content": {}})["content"].get("ends") != minute(ends):   # another certificate than the one the item is of
+            run.settled(home, st, app, f"certificate/{address}", f"its certificate now ends on {minute(ends)}", now)
+        if ends - now < min(ENDING, life / SHARE):
             run.raised(home, st, app, f"certificate/{address}", {"title": title, "what": "certificate", "address": address, "ends": minute(ends)}, lambda content: title, now)
         else:
             run.settled(home, st, app, f"certificate/{address}", f"its certificate now ends on {minute(ends)}", now)

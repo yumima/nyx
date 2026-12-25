@@ -70,7 +70,11 @@ class Monitor(Fixture):
         self.assertEqual(self.round(), [("example", self.a, "down", "answered 503")]); self.assertEqual(len(service.inbox(self.home)), 1)
         self.monitored(self.a, "http://silent.example.com/"); real = monitor.ask
         with patch(monitor, "ask", lambda address: real(address) if address == self.a else (monitor.SILENT, None)):
-            self.assertEqual([stands for app, address, stands, why in self.round(300)], ["down", "down"])
+            self.assertEqual([stands for app, address, stands, why in self.round(300)], ["down", "unknown"])   # one on this computer shows nothing of the way out
+        far = ["https://one.example.com/", "https://two.example.com/"]; self.monitored(*far)
+        for why in ("answered 503", monitor.SHUT, f"{monitor.UNTRUSTED}: certificate has expired"):
+            with self.subTest(why), patch(monitor, "ask", lambda address: (why, None) if address == far[0] else (monitor.SILENT, None)):
+                self.assertEqual([stands for app, address, stands, why in self.round(600)], ["down", "down"])
     def test_why_an_address_can_not_be_asked_is_said_in_nyxs_own_words(self):
         with socket.socket() as shut, socket.socket() as silent:
             shut.bind(("127.0.0.1", 0)); silent.bind(("127.0.0.1", 0)); silent.listen()
@@ -84,6 +88,8 @@ class Monitor(Fixture):
     def test_a_redirect_is_followed_within_its_host_and_no_further(self):
         self.answers.update({"/old": (301, "/gone"), "/gone": (410, None)}); self.assertEqual(monitor.ask(f"{self.site}/old"), ("answered 410", None))
         other, answers, asked = serving(self)
+        for to in ("http://[bad/", f"{self.site.rsplit(':', 1)[0]}:99999/"): self.answers["/odd"] = (302, to); self.assertEqual(monitor.ask(f"{self.site}/odd"), ("", None), to)
+        self.answers["/round"] = (301, "/round"); self.assertEqual(monitor.ask(f"{self.site}/round"), ("answered with more than 5 redirects", None))
         self.answers["/away"] = (302, other.replace("127.0.0.1", "localhost") + "/x")
         self.assertEqual(monitor.ask(f"{self.site}/away"), ("", None)); self.assertEqual(asked, [])
     @unittest.skipUnless(shutil.which("openssl"), "needs the openssl program")
@@ -93,16 +99,19 @@ class Monitor(Fixture):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); context.load_cert_chain(certificate, key)
         site, answers, asked = serving(self, context); address = f"{site}/"; self.monitored(address)
         why, ends = monitor.ask(address); self.assertTrue(why.startswith("its certificate is not valid: "), why); self.assertIsNone(ends)
-        with patch(monitor, "trusted", lambda: ssl.create_default_context(cafile=str(certificate))):
+        with patch(monitor, "SHARE", 0.5), patch(monitor, "trusted", lambda: ssl.create_default_context(cafile=str(certificate))):
             self.assertEqual(self.round(), [("example", address, "up", "")])
             (item,) = service.inbox(self.home); self.assertEqual((item["rank"], item["content"]["what"], item["content"]["address"]), (2, "certificate", address))
             self.round(300); (same,) = service.inbox(self.home); self.assertEqual(same["id"], item["id"])
-            with patch(monitor, "ENDING", 86400): self.round(600)
+            real = monitor.ask
+            with patch(monitor, "ask", lambda address: (real(address)[0], (real(address)[1][0] + 86400, 86400 * 5))): self.round(450)
+            (other,) = service.inbox(self.home); self.assertNotEqual(other["id"], item["id"]); self.assertIn("now ends on", service.item(self.home, item["id"])["reason"]); item = other   # another certificate, another item
+            with patch(monitor, "SHARE", 3): self.round(600)   # most of its life is left
         self.assertEqual(service.inbox(self.home), []); self.assertIn("its certificate now ends on ", service.item(self.home, item["id"])["reason"])
     def test_a_round_waits_for_no_job_comes_every_five_minutes_and_its_items_take_no_answer(self):
         self.fails("/a")
         with state.working(self.home.data, "example"): self.assertEqual(len(self.round()), 2)
-        self.assertEqual(self.round(299, due_only=True), []); self.assertEqual(len(self.round(300, due_only=True)), 2)
+        self.assertEqual(self.round(299, due_only=True), []); self.assertEqual(len(self.round(-86400, due_only=True)), 2); self.round(0); self.assertEqual(len(self.round(300, due_only=True)), 2)
         (item,) = service.inbox(self.home); own = {"result": "refused", "reason": service.OWN}
         self.assertEqual(self.yes(item), own); self.assertEqual(service.reject(self.home, item["id"], "the-owner"), own)
         self.assertEqual(service.edit(self.home, item["id"], {"title": "x"}, "the-owner"), own); self.assertEqual(service.judge(self.home, item["id"], "wrong", "", "the-owner"), own)
@@ -124,6 +133,10 @@ class Monitor(Fixture):
         self.fails("/a"); self.round(); (item,) = service.inbox(self.home)
         self.monitored(self.b); self.assertEqual(self.round(300), [("example", self.b, "up", "")])
         self.assertEqual(service.inbox(self.home), []); self.assertIn("no longer in [monitor] urls", service.item(self.home, item["id"])["reason"])
+        self.fails("/b"); self.asked.clear()
+        self.assertEqual(self.round(400, sleep=lambda seconds: service.stop(self.home, "the-owner")), []); self.assertEqual(self.asked, ["/b"])   # a stop between the two tries
+        service.resume(self.home, "the-owner"); self.round(500); self.assertEqual(len(service.inbox(self.home)), 1)
+        apps = self.home.config / "apps"; kept = apps.read_text(); apps.write_text(""); self.round(550); self.assertEqual(service.inbox(self.home), []); apps.write_text(kept)   # its application is no longer listed
         service.stop(self.home, "the-owner"); self.asked.clear()
         self.assertEqual(self.round(600), []); self.assertEqual(self.asked, [])
     def test_only_a_plain_address_is_monitored_and_no_job_has_the_monitors_name(self):
