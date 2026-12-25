@@ -402,7 +402,10 @@ def update(repo, home, say=print):
     Returns (what happened, ok)."""
     import desktop, fcntl, service   # now: after the switch their files are the new version's
     def git(*args): return asked("git", "-C", repo, *args, wait=300)
-    changed = [line[3:] for line in git("status", "--porcelain")[1].splitlines()]
+    code, said, wrong = git("status", "--porcelain")
+    if code != 0:
+        return f"whether this copy has changes of its own can't be asked for: {wrong}; nothing was updated", False
+    changed = [line[3:] for line in said.splitlines()]
     if changed:
         return f"this copy has changes of its own ({', '.join(changed[:3])}{f' and {len(changed) - 3} more' if len(changed) > 3 else ''}); nothing was updated", False
     remotes = git("remote")[1].split()
