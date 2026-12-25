@@ -228,6 +228,7 @@ def shape(config):
     if not config["authority"]["people"]:
         found.append("authority.people must name at least one person, who can say yes to what Nyx waits for")
     secrets, sources, outputs = config.get("secrets", {}), config.get("sources", {}), config.get("outputs", {})
+    import renewal   # here, not at the top: what it needs reads this module's settings
     for section, tables, known in (("sources", sources, SOURCE_CONNECTORS), ("outputs", outputs, OUTPUT_CONNECTORS)):
         for name, table in tables.items():
             if not table["connector"].startswith(OWN) and table["connector"] not in known:
@@ -237,6 +238,12 @@ def shape(config):
             begins = ("imaps://" if section == "sources" else "smtps://") if table["connector"] == "mail" else "https://"
             if table["connector"] in known and table["connector"] not in LOCAL and not table["location"].startswith(begins):   # it reaches that one host and no other
                 found.append(f"{section}.{name}.location must be an address that begins with {begins}: connector {table['connector']!r} reaches that one host")
+            if table["connector"] in renewal.SERVICES:   # its access token goes to the one host fixed there
+                api = renewal.SERVICES[table["connector"]]["api"]
+                if not table["location"].startswith(f"https://{api}/"):
+                    found.append(f"{section}.{name}.location must be an address that begins with https://{api}/: connector {table['connector']!r} reaches that host alone")
+                if "secret" not in table:
+                    found.append(f"{section}.{name}.secret is needed: connector {table['connector']!r} signs in with a key Nyx renews")
             # A local connector works only inside the folder Nyx keeps for this application, so no plug-in can point it elsewhere.
             if table["connector"] in LOCAL and (not re.fullmatch(r"[\w.-]+(/[\w.-]+)*", table["location"]) or ".." in table["location"].split("/")):
                 found.append(f"{section}.{name}.location must be a plain path inside the application's folder on the Nyx computer, such as inbox or out/posts.jsonl")

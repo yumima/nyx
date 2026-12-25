@@ -71,14 +71,6 @@ class Unfit(Exception):
         self.passing = passing
 
 
-class Renewed(Exception):
-    """Raised by a connector of Nyx's own that may, right after its network gave it a new key and before it did anything
-    else: Nyx keeps the key, and asks the same again with it."""
-    def __init__(self, key):
-        super().__init__("a new key")   # the key itself is in no words
-        self.key = key
-
-
 PASSING = (401, 403, 429)   # refusals that say nothing of the effect: the key, what it may do, how much was asked
 
 
@@ -91,8 +83,7 @@ def refused(error, headers=None):
     said = ": ".join(answer[name] for name in ("error", "message") if isinstance(answer.get(name), str)) if isinstance(answer, dict) else ""
     line = " ".join("".join(mark if mark.isprintable() else " " for mark in said).split())
     parts = key().split(":")   # one with colons is sent by its parts; the first alone is an account's name or an app's
-    first, *others = key().split() or [""]   # and one of several words by each of them
-    private = [key(), ":".join(parts[1:]), *(part for part in parts[1:] if len(part) >= 4), *([first] if others else []), *(part for word in [first.partition(":")[2], *others] for part in (word, *word.split(":")) if len(part) >= 4), *(part for value in (headers or {}).values() for part in (value, value.rsplit(" ", 1)[-1]))]
+    private = [key(), ":".join(parts[1:]), *(part for part in parts[1:] if len(part) >= 4), *(part for value in (headers or {}).values() for part in (value, value.rsplit(" ", 1)[-1]))]
     if any(one and one in line for one in private):
         line = ""
     return f"the network answered {error.code}" + (f": {line[:200]}" if line else "")
@@ -103,7 +94,7 @@ def before(headers=None):
     """Around what `act` does before the request that sends its effect: whatever fails there, it is certain that nothing was sent."""
     try:
         yield
-    except (Unfit, Renewed):
+    except Unfit:
         raise
     except urllib.error.HTTPError as error:
         raise Unfit(refused(error, headers), error.code in (*PASSING, 408) or error.code >= 500) from None
@@ -184,8 +175,6 @@ def serve(**does):
         raise SystemExit(f"this connector doesn't {request.get('do')}")
     try:
         answer = does[request["do"]](request)
-    except Renewed as error:
-        answer = {"key": error.key, "again": True}
     except Unfit as error:
         answer = {"done": False, "why": str(error), **({"later": True} if error.passing else {})}
     json.dump(answer, sys.stdout)
