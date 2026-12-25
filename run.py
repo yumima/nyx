@@ -326,6 +326,27 @@ def again(st, app, item):
     return f"#{len(closed)}" if closed else ""
 
 
+def held_back(st, app, item):
+    """Whether an item must wait for another, from Nyx's own record: (word, the item it comes after, why). The word is ""
+    when nothing holds it back, "waits" while the item its `after` names has no merged pull request, and "skipped" when
+    that item's pull requests were all rejected or closed without a merge. The named item is looked for by its title
+    among what the same run made; a pull request made for it is merged when it is done."""
+    after = item["content"].get("after") if item else None
+    if not isinstance(after, str):
+        return "", None, ""
+    made = st.made_from(item["id"])
+    others = [st.item(id) for id in (made[1] if made else []) if id != item["id"]]
+    first = next((one for one in others if one and one["kind"] == "item" and isinstance(one["content"].get("title"), str) and " ".join(one["content"]["title"].split()) == " ".join(after.split())), None)
+    if first is None:
+        return "waits", None, "the item it comes after is not in Nyx's record"
+    pulls = [one for one in st.items(app=app) if one["kind"] == "pull-request" and one["content"].get("for") == first["id"]]
+    if any(one["status"] == DONE for one in pulls):
+        return "", first, ""
+    if pulls and all(one["status"] == REJECTED for one in pulls):
+        return "skipped", first, f"its pull request was not merged: {pulls[-1]['reason']}"
+    return "waits", first, "its pull request is not merged yet" if pulls else "no pull request was made for it yet"
+
+
 def merged(application, commit):
     """Is a proposal's change in the main branch now? Asked of its commit, kept when it was proposed, so the answer
     stands when the branch is gone. Merged as it is, or squashed or moved: merging it again would change nothing."""
@@ -512,6 +533,13 @@ def work(home, st, application, job_name, engines, host, again=False):
         inputs = [{**one, "id": f"{one['id']}@asked-{int(time.time())}"} if "tests" in one else one for one in inputs]
     unseen = set(st.unseen(app, job_name, [one["id"] for one in inputs]))
     new = [one for one in inputs if one["id"] in unseen]
+    for one in [one for one in new if isinstance(one.get("item"), str)]:   # an item that comes after another is left alone until that one's change is merged
+        word, first, why = held_back(st, app, st.item(one["item"]))
+        if word == "skipped":   # said once, and never tried
+            record(home, app=app, job=job_name, stage="decide", item=one["item"], kind="item", result="skipped", reason=f"it comes after item {first['id'][:8]}, and {why}")
+            st.saw(app, job_name, [one["id"]])
+        if word:
+            new.remove(one)
     if not new:
         return "nothing new"
     if any("tests" in one for one in new) and not allowed(host, app):

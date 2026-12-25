@@ -56,6 +56,14 @@ class Files(unittest.TestCase):
         block = "the fixture is\n-----BEGIN RSA " + "PRIVATE KEY-----\nMIIEowIBAAKCAQEA7\nq8Zb2xY\n-----END RSA " + "PRIVATE KEY-----\nthen make test"
         text = self.text(block)
         self.assertNotIn("MIIEow", text); self.assertNotIn("q8Zb2xY", text); self.assertIn("left out: it held", text)
+    def test_a_key_the_model_wrapped_over_two_lines_is_left_out(self):
+        text = self.text("the token is gh" + "p_AAAAAAAAAAAAAAAAAA\nBBBBBBBBBBBBBBBBBBBB\nthen make test")
+        self.assertNotIn("AAAAAAAA", text); self.assertNotIn("BBBBBBBB", text); self.assertIn("left out: it held", text)
+    def test_what_else_lies_in_the_templates_folder_is_no_part_of_a_draft(self):
+        real = nyx.read_folder(pathlib.Path(service.__file__).resolve().parent / "examples" / "template")
+        with unittest.mock.patch.object(nyx, "read_folder", return_value={**real, ".env": b"x", "jobs/.tests.md.swp": b"x", "__pycache__/x.pyc": b"x", "jobs/note.md~": b"x", "../up.md": b"x"}):
+            files, wrong = service.draft_files("bare", "", "t", COMMIT)
+        self.assertEqual(wrong, []); self.assertEqual(sorted(files), sorted(real))
     def test_a_key_that_the_cut_would_halve_is_still_left_out(self):
         address = "sam" + "@" + "corp.example.com"
         text = self.text("z" * (service.DRAFT_LINE - 6) + " " + address)   # the cut falls inside the address
@@ -169,9 +177,17 @@ class Draft(Fixture):
         self.assertEqual(service.inbox(self.home), []); self.assertFalse((self.home.data / "work" / "bare" / "draft-nyx").exists())
     def test_a_draft_that_cant_be_recorded_is_not_kept(self):
         bare = self.bare(); self.surveyed("bare", bare)
-        with unittest.mock.patch.object(run, "record", side_effect=ValueError("the ledger's last line is not whole")):
+        with unittest.mock.patch.object(service.ledger, "append", side_effect=ValueError("the ledger's last line is not whole")):
             said = service.draft(self.home, str(bare))
         self.assertTrue(said[0].startswith("refused: the record could not be written"), said); self.assertEqual(run.git(bare, "branch", "--list", "nyx/*"), "")
+    def test_under_a_stop_of_everything_not_even_the_remote_is_asked(self):
+        bare = self.bare(); self.surveyed("bare", bare); self.home.stop_file.write_text("")
+        with unittest.mock.patch.object(service, "surveyable", side_effect=AssertionError("asked")):
+            self.assertTrue(service.draft(self.home, str(bare))[0].startswith("refused: stopped"))
+    def test_git_that_does_not_answer_is_a_refusal_and_no_traceback(self):
+        bare = self.bare(); self.surveyed("bare", bare)
+        with unittest.mock.patch.object(service, "draft_branch", side_effect=subprocess.TimeoutExpired("git", 120)):
+            self.assertEqual(service.draft(self.home, str(bare)), ["refused: nothing was committed: TimeoutExpired"])
     def test_without_a_survey_it_says_to_survey_first(self):
         bare = self.bare()
         (line,) = service.draft(self.home, str(bare))
