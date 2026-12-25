@@ -12,6 +12,7 @@ browser. None of them is needed: without any, the address is printed and the pag
 On macOS a browser goes on running when its last window is closed, so there the window's browser is quit to end
 Nyx; and where the page is in the default browser, Nyx runs until its program is ended.
 """
+import contextlib
 import os
 import pathlib
 import shutil
@@ -141,6 +142,18 @@ def watch():
     threading.Thread(target=wait, daemon=True).start()
 
 
+def opened(home):
+    """Is a window of Nyx open on this home? Read from the notes `run` leaves; one left by a program that died says nothing."""
+    from run import born
+    for note in (home.data / "windows").glob("*"):
+        try:
+            if note.read_text() and born(note.name) == note.read_text():
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def run(home, port=8717, loop=True, show=show):
     """The page, the loop and the window, until the window is closed. The loop is `nyx run`, a program of its own: ended
     from here, it stops what it started, as it does when ended from a terminal."""
@@ -151,9 +164,16 @@ def run(home, port=8717, loop=True, show=show):
         made = ui.server(home, 0)
     cycles = tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run"], stdout=subprocess.DEVNULL) if loop else None
     threading.Thread(target=made.serve_forever, daemon=True).start()
+    from run import born
+    note = home.data / "windows" / str(os.getpid())   # says that a window is open, for `opened`
+    with contextlib.suppress(OSError):
+        note.parent.mkdir(parents=True, exist_ok=True)
+        note.write_text(born(os.getpid()) or "")
     try:
         show(f"http://127.0.0.1:{made.server_address[1]}/?view=work", home.data / "desktop")
     finally:
+        with contextlib.suppress(OSError):
+            note.unlink(missing_ok=True)
         made.shutdown()
         made.server_close()
         if cycles:
