@@ -244,13 +244,13 @@ def backup(home, copy):
             source.backup(target)
             source.close(); target.close()
             tar.add(pathlib.Path(folder) / "state.db", "data/state.db")
-        for path, name in ((home.ledger, "data/ledger.jsonl"), (home.config / "host.toml", "config/host.toml"), (home.config / "apps", "config/apps")):
+        for path, name in ((home.ledger, "data/ledger.jsonl"), (home.config / "host.toml", "config/host.toml"), (home.config / "apps", "config/apps"), (home.notes_file, "config/notes.md")):
             if path.exists():
                 tar.add(path, name)
     return ledger.head(home.ledger)
 
 
-NAMES = {"data/state.db", "data/ledger.jsonl", "config/host.toml", "config/apps"}
+NAMES = {"data/state.db", "data/ledger.jsonl", "config/host.toml", "config/apps", "config/notes.md"}
 
 
 def recover(home, copy, head=None):

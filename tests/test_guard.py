@@ -157,7 +157,7 @@ class Guard(unittest.TestCase):
         for path in ("guard.py", "limits.py", "cases.py", ".nyx/app.toml", ".nyx/cases/builder.toml"):
             decision = guard.decide({"job": "builder", "kind": "pull-request", "id": "a1", "branch": "nyx/builder-1", "paths": ["run.py", path]}, own, CALM | {"effects_today": {}})
             self.assertFalse(decision.allowed, path); self.assertIn(path, decision.reason)
-        self.assertEqual({name for name in ("NEVER", "MODES", "EFFECTS_A_DAY", "LIMITS", "ALONE_AFTER", "ALONE_A_DAY", "ALONE_CONNECTORS") if name not in (root / "limits.py").read_text()}, set())   # they are kept where no agent reaches
+        self.assertEqual({name for name in ("NEVER", "MODES", "EFFECTS_A_DAY", "LIMITS", "ALONE_AFTER", "ALONE_A_DAY", "ALONE_CONNECTORS", "OWNER_NOTES", "APP_NOTES") if name not in (root / "limits.py").read_text()}, set())   # they are kept where no agent reaches
         self.assertTrue(guard.decide({"job": "builder", "kind": "pull-request", "id": "a1", "branch": "nyx/builder-1", "paths": ["run.py"]}, own, CALM | {"effects_today": {}}).allowed)
     def test_an_effect_has_a_daily_limit(self):
         send, cfg = pr(kind="social", approved_by="the-owner"), config(mode="approve")
@@ -200,8 +200,9 @@ class Guard(unittest.TestCase):
         for branch in ("main", "", "feature/nyx/x", "nyx/x:refs/heads/main", "nyx/../main", "nyx/", "nyx/X y", None):
             self.assertIn("nyx/*", self.refused(pr(branch=branch)))
     def test_a_pull_request_that_changes_nyx_has_no_effect(self):
-        for path in (".nyx/app.toml", "./.nyx/cases/x.toml", "src/../.nyx/app.toml", ".NYX/app.toml"):
+        for path in (".nyx/app.toml", "./.nyx/cases/x.toml", "src/../.nyx/app.toml", ".NYX/app.toml", ".nyx/notes.md"):
             self.assertIn("guarded paths", self.refused(pr(paths=["src/app.py", path])), path)
+        self.assertIn("changes guarded paths: .nyx/notes.md", self.refused(pr(paths=[".nyx/notes.md"])))   # no job writes an application's notes
     def test_ci_and_the_apps_refused_paths_are_guarded(self):
         for path in (".github/workflows/ci.yml", "infra/main.tf", ".gitmodules", "src/.gitattributes"):
             self.assertIn("guarded paths", self.refused(pr(paths=[path])))
