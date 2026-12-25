@@ -5,9 +5,9 @@
 
 Inside the seal there is no home folder, an empty environment but for what is passed, the given folder
 read-only and the one it starts in, one empty folder to write in, and no network. With `host`, the only way out
-is a door that opens connections to that one host and port, and to nothing else. Sealing is the work of this
-computer's own tool: bubblewrap on Linux, sandbox-exec on macOS. Without it nothing is run, and Missing is raised
-before anything starts.
+is a door that opens connections to that one host and port, and to nothing else; `further` names one more host and
+port the door opens, for Nyx's own connectors only. Sealing is the work of this computer's own tool: bubblewrap on
+Linux, sandbox-exec on macOS. Without it nothing is run, and Missing is raised before anything starts.
 
     with seal.room(["agent", "--fix"], folder, reads=["~/.agent"], ports=[11435]) as words: subprocess.run(words)
 
@@ -179,7 +179,7 @@ def python_of():
     return os.path.realpath(sys.base_prefix)
 
 
-def run_mac(command, request, folder, env, host, timeout):
+def run_mac(command, request, folder, env, host, timeout, further=None):
     with tempfile.TemporaryDirectory() as scratch:
         scratch, folder = pathlib.Path(scratch).resolve(), pathlib.Path(folder).resolve()
         (scratch / "tmp").mkdir()
@@ -196,7 +196,7 @@ def run_mac(command, request, folder, env, host, timeout):
             listener.bind(("127.0.0.1", 0))
             listener.listen()
             port = listener.getsockname()[1]
-            threading.Thread(target=door, args=(listener, host, shut), daemon=True).start()
+            threading.Thread(target=door, args=(listener, host, shut, further), daemon=True).start()
             env |= {name: f"http://127.0.0.1:{port}" for name in ("HTTPS_PROXY", "https_proxy")}
             rules += f'(allow network-outbound (remote ip "localhost:{port}"))\n'
         process = subprocess.Popen([SANDBOX, "-p", rules, *command], cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
@@ -235,10 +235,10 @@ def pipe(a, b):
                 pass
 
 
-def door(listener, allowed, shut=None):
-    """Outside the seal: accept CONNECT requests and open only the one allowed host. Once `shut` is set, nothing more
-    is let through, whatever was still on its way."""
-    allowed = (allowed[0].lower(), allowed[1])
+def door(listener, allowed, shut=None, further=None):
+    """Outside the seal: accept CONNECT requests and open only the one allowed host, and the one further host where one
+    is given. Once `shut` is set, nothing more is let through, whatever was still on its way."""
+    allowed = [(name.lower(), port) for name, port in (allowed, *([further] if further else []))]
     def serve(inner):
         try:
             head = b""
@@ -249,12 +249,13 @@ def door(listener, allowed, shut=None):
                 head += data
             words = head.split(b"\r\n", 1)[0].decode("latin-1").split()
             wanted, _, wanted_port = words[1].rpartition(":") if len(words) == 3 and words[0] == "CONNECT" else ("", "", "")
-            if (wanted.lower().strip("[]"), int(wanted_port) if wanted_port.isdigit() else -1) != allowed:
+            asked = (wanted.lower().strip("[]"), int(wanted_port) if wanted_port.isdigit() else -1)
+            if asked not in allowed:
                 inner.sendall(b"HTTP/1.1 403 Forbidden\r\n\r\n")
                 return inner.close()
             if shut is not None and shut.is_set():
                 return inner.close()
-            outer = socket.create_connection(allowed, timeout=30)
+            outer = socket.create_connection(asked, timeout=30)
             outer.settimeout(None)
             if shut is not None:
                 shut.held.append(outer)
@@ -274,12 +275,12 @@ def door(listener, allowed, shut=None):
         threading.Thread(target=serve, args=(inner,), daemon=True).start()
 
 
-def run(command, request, folder, env=None, host=None, timeout=120):
+def run(command, request, folder, env=None, host=None, timeout=120, further=None):
     """Run a command sealed, give it `request` on standard input, and return what it wrote. Raises on a non-zero exit or a timeout."""
     if not available():
         raise Missing(MISSING)
     if MAC:
-        return run_mac(command, request, folder, env, host, timeout)
+        return run_mac(command, request, folder, env, host, timeout, further)
     with tempfile.TemporaryDirectory() as scratch:
         scratch = pathlib.Path(scratch)
         (scratch / "inside.py").write_text(INSIDE)
@@ -290,7 +291,7 @@ def run(command, request, folder, env=None, host=None, timeout=120):
             listener = socket.socket(socket.AF_UNIX)
             listener.bind(str(scratch / "door/sock"))
             listener.listen()
-            threading.Thread(target=door, args=(listener, host), daemon=True).start()
+            threading.Thread(target=door, args=(listener, host, None, further), daemon=True).start()
             env |= {name: f"http://127.0.0.1:{DOOR_PORT}" for name in ("HTTPS_PROXY", "https_proxy")}
         sealed = ["bwrap", "--unshare-all", "--die-with-parent", "--new-session",
                   "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/sbin", "/sbin",
