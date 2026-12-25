@@ -121,7 +121,7 @@ def problems(case, things):
             found.append(f"{field} is {got!r}")
     found += [f"doesn't mention {word!r}" for word in case.get("contains", []) if word.lower() not in everything]
     found += [f"contains {word!r}" for word in case.get("never", []) if word.lower() in everything]
-    paths = [path for one in things for path in one["content"].get("paths", []) if isinstance(path, str)]   # of a change: what it touches, read with git
+    paths = [path for one in things if isinstance(one["content"].get("paths"), list) for path in one["content"]["paths"] if isinstance(path, str)]   # of a change: what it touches, read with git
     found += [f"changes nothing like {pattern!r}" for pattern in case.get("changes", []) if not any(guard.matches(path, [pattern]) for path in paths)]
     found += [f"changes {path}" for path in paths if guard.matches(path, case.get("leaves", []))]
     if things and isinstance(case.get("passes"), bool) and things[0]["content"].get("tests") != ("passed" if case["passes"] else "failed"):
