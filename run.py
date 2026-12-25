@@ -44,6 +44,7 @@ import nyx
 import state
 
 WAITING, HELD, DONE, DRAFT, REFUSED, REJECTED, UNDONE, UNKNOWN = "waiting", "held", "done", "draft", "refused", "rejected", "undone", "unknown"
+LET_GO = "let go"   # what an application no longer listed left behind, closed by the owner of this computer: nothing outside was touched, and it says nothing about the job
 YOURS, NOT_POSTED = "yours to post", "not posted"   # an effect a person carries out by hand: handed over after its yes, and closed by that person's answer alone
 
 
@@ -406,7 +407,7 @@ def again(st, app, item):
 def held_back(st, app, item, above=()):
     """Whether an item must wait for another, from Nyx's own record: (word, the item it comes after, why). The word is ""
     when nothing holds it back, "waits" while the item its `after` names has no merged pull request, and "skipped" when
-    that item was itself rejected or skipped, or its pull requests were all rejected or closed without a merge. The named item is looked for by its title
+    that item was itself rejected or skipped, or its pull requests were all rejected or closed without a merge. What became of one that was let go is not known, so it is waited for. The named item is looked for by its title
     among what the same run made; a pull request made for it is merged when it is done."""
     after = item["content"].get("after") if item else None
     if not isinstance(after, str):
@@ -418,6 +419,8 @@ def held_back(st, app, item, above=()):
         return "waits", None, "the item it comes after is not in Nyx's record"
     if first["status"] == REJECTED:   # a plan that waited for a yes and got a no: nothing is ever built for it
         return "skipped", first, "it was rejected"
+    if first["status"] == LET_GO:
+        return "waits", first, "it was let go, so nothing is built for it here"
     pulls = [one for one in st.items(app=app) if one["kind"] == "pull-request" and one["content"].get("for") == first["id"]]
     if any(one["status"] == DONE for one in pulls):
         return "", first, ""
