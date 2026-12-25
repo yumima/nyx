@@ -14,6 +14,7 @@ import dataclasses
 import hashlib
 import json
 import datetime
+import functools
 import os
 import pathlib
 import re
@@ -1223,6 +1224,16 @@ def noted(home, app, job):
             note.unlink(missing_ok=True)
 
 
+def marked(do):
+    """For what works on the record for a while: seen from its first moment, before it holds any lock."""
+    @functools.wraps(do)
+    def marked(home, *given, **named):
+        with state.marked(home.data, "loop", pathlib.Path(nyx.__file__).resolve().parent):
+            return do(home, *given, **named)
+    return marked
+
+
+@marked
 def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
     """Run every enabled job of every application once; with due_only, only the jobs whose schedule says so; with `app`,
     one application's; with only = (application, job), that one job now, its tests run again even for a commit already tested.

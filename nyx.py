@@ -44,12 +44,15 @@
                             coding agent, with its own sign-in), claude-code-strong, grok-build-strong (the same program asked as a model, for the jobs
                             that plan or decide; no key), or one already listed. It is tried with one small piece of work; only then is its key kept and its table written
   nyx connect app <application>   each key its .nyx names is asked for and kept; then every source, output and its code host is asked once, with nothing sent
+  nyx connect account <application> <address>   an account at Mastodon or Bluesky, as https://<server>/@<name>, @<name>@<instance> or @<name.example.com>: its key is asked for,
+                            kept once it signed in, and its settings are committed on the branch nyx/account-<network> of the checkout; nothing is pushed, and only your merge makes it count
   nyx connect watcher <https address>   name your watcher for the heartbeat, once it took one
   nyx key set|drop <app> <name>   keep or drop a key's value; it is typed in, never passed as an argument
   nyx key set|drop engines <name> the same for an engine's key, the one its [engines] table names as key
   nyx backup <file>         copy the record away; nyx recover <file> [ledger head] brings it back onto an empty computer
   nyx ledger repair         after a power loss: move an incomplete last line of the ledger into ledger.jsonl.cut beside it, and record that
   nyx update                move to the newest tagged version, if its own tests pass
+  nyx uninstall [--purge] [--yes]   remove what makes Nyx run; with --purge its keys, record and settings too. It lists each path, then asks; --yes doesn't ask
   nyx --version             the newest tag of this checkout, or `untagged`
 
   nyx                       with nothing after it, in a terminal: the session
@@ -736,6 +739,8 @@ def operate(home, name, rest):
         said, ok = ops.update(pathlib.Path(__file__).resolve().parent, home, lambda line: print(line, flush=True))
         print(said)
         return 0 if ok else 1
+    if name == "uninstall" and set(rest) <= {"--purge", "--yes"} and len(set(rest)) == len(rest):
+        return ops.uninstall(home, purge="--purge" in rest, yes="--yes" in rest, ask=input if sys.stdin.isatty() else None)
     if name == "connect":
         import connect
         asks = sys.stdin.isatty()
@@ -755,6 +760,9 @@ def operate(home, name, rest):
                 missing = connect.application(home, rest[1], secret=getpass.getpass if asks else None)
                 print(f"{missing} of them not connected" if missing else "all that was tried is connected")
                 return 3 if missing else 0
+            if rest[0] == "account" and len(rest) == 3:
+                print("\n".join(connect.account(home, rest[1], rest[2], secret=getpass.getpass if asks else None)))
+                return 0
             if rest[0] == "watcher" and len(rest) == 2:
                 print(connect.watcher(home, rest[1]))
                 return 0
@@ -821,8 +829,12 @@ def main(args):
     home, name, rest = run.Home.default(), args[0] if args else "", args[1:]
     try:
         if not args and sys.stdin.isatty():
-            import session
+            import ops, session
+            mark = ops.marked(home, "open")   # held until this program ends
             return session.run(home)
+        if name in ("ui", "api", "session", "connect", "cases", "survey", "study"):   # what works for a while without a cycle
+            import ops
+            mark = ops.marked(home, "open")   # held until this program ends
         return command(home, name, rest, run, service)
     except state.Busy:
         print("held: the record is in use on this computer; try again in a moment")
@@ -982,7 +994,7 @@ def command(home, name, rest, run, service):
             print("kept: a cycle is working on this application, and your asking is taken up next")
             return CODES["held"]
         return 0
-    if name in ("demo", "init", "add", "backup", "recover", "ledger", "update", "key", "connect"):
+    if name in ("demo", "init", "add", "backup", "recover", "ledger", "update", "uninstall", "key", "connect"):
         return operate(home, name, rest)
     if name == "report" and len(rest) <= 2 and (len(rest) < 2 or rest[1].isdigit()):   # [application] [days]: one word of digits alone is the days
         days = rest[-1] if rest and rest[-1].isdigit() else "7"
