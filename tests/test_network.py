@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Nyx's own connectors that reach a network, each asked as Nyx asks it, against a stand-in for the network it speaks to."""
-import http.server, json, pathlib, subprocess, sys, tempfile, threading, unittest, unittest.mock
+import email.utils, http.server, json, pathlib, subprocess, sys, tempfile, threading, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import connectors, nyx, seal
 
@@ -64,22 +64,23 @@ class Network(unittest.TestCase):
         self.assertEqual(self.asked[-1][3]["Authorization"], "Bearer the-key")
         self.ask("github-issues", {"do": "read", "location": self.root + "/repos/o/n"}, key=None); self.assertNotIn("Authorization", self.asked[-1][3])   # a public repository is read without a key
     def test_a_mastodon_account_is_read_posted_to_found_again_and_undone(self):
-        status = lambda id, words, at="2030-01-02T10:00:00.000Z", to=None: {"id": id, "url": f"https://social.example/@me/{id}", "content": f"<p>{words}</p>", "created_at": at, "account": {"acct": "someone"}, "in_reply_to_id": to}
+        status = lambda id, words, at="2030-01-02T10:00:00.000Z", to=None: {"id": id, "url": f"https://social.example/@me/{id}", "content": f"<p>{words}</p>", "created_at": at, "account": {"acct": "someone"}, "in_reply_to_id": to, "visibility": "public"}
         started = 1893578400   # 2030-01-02 10:00, by the world's clock
         self.answers[("GET", "/api/v1/notifications")] = [{"type": "mention", "status": status("11", "does it run <b>offline</b>?")}]
         self.answers[("GET", "/api/v1/timelines/tag/selfhosted")] = [status("12", "looking for a tool")]
         (mention,) = self.ask("mastodon", {"do": "read", "location": self.root + "/@me"})["items"]
-        self.assertEqual((mention["id"], mention["text"]), ("11", "status 11 by someone, https://social.example/@me/11\n\ndoes it run offline?"))
+        self.assertEqual((mention["id"], mention["text"]), ("11", "status 11 by someone, https://social.example/@me/11, visibility public\n\ndoes it run offline?"))
         self.assertEqual(self.ask("mastodon", {"do": "read", "location": self.root + "/tags/selfhosted"})["items"][0]["id"], "12")
         posted = []
         self.answers[("POST", "/api/v1/statuses")] = lambda body: posted.append(body) or status("20", body["status"])
+        self.answers[("GET", "/api/v1/statuses/11")] = status("11", "does it run <b>offline</b>?")
         content = {"text": "Yes, it runs offline.", "reply_to": "11", "disclosure": "Drafted with AI, approved by a person."}
         made = self.ask("mastodon", {"do": "act", "location": self.root + "/@me", "id": "action-1", "content": content})
         self.assertEqual(made, {"done": True, "ref": "https://social.example/@me/20", "undo": {"status": "20"}})
-        self.assertEqual(posted, [{"status": "Yes, it runs offline.\n\nDrafted with AI, approved by a person.", "in_reply_to_id": "11"}])   # the disclosure line is in what is sent
+        self.assertEqual(posted, [{"status": "@someone Yes, it runs offline.\n\nDrafted with AI, approved by a person.", "in_reply_to_id": "11"}])   # the disclosure line is in what is sent
         self.assertEqual((self.asked[-1][3]["Idempotency-Key"], self.asked[-1][3]["Authorization"]), ("action-1", "Bearer the-key"))
         self.answers[("GET", "/api/v1/accounts/verify_credentials")] = {"id": "5"}
-        sent = "Yes, it runs offline.</p><p>Drafted with AI, approved by a person."
+        sent = '<span class="h-card"><a href="https://social.example/@someone">@<span>someone</span></a></span> ' + "Yes, it runs offline.</p><p>Drafted with AI, approved by a person."
         find = lambda content, since=started: self.ask("mastodon", {"do": "find", "location": self.root + "/@me", "id": "a", "content": content, "since": since})
         self.answers[("GET", "/api/v1/accounts/5/statuses")] = [status("20", sent, to="11")]
         self.assertEqual(find(content), {"found": True, "ref": "https://social.example/@me/20", "undo": {"status": "20"}})
@@ -88,7 +89,10 @@ class Network(unittest.TestCase):
         self.assertEqual(find({**content, "reply_to": "12"}), {"found": False})   # the same words under another post are another effect
         self.answers[("GET", "/api/v1/accounts/5/statuses")] = [status("19", sent, at="2030-01-01T10:00:00.000Z", to="11")]
         self.assertEqual(find(content), {"found": False})                        # and so are the same words from the day before
-        self.assertEqual(find({"text": "Thanks @someone@example.com"}), {})    # a post that names someone is not known by its words
+        self.answers[("GET", "/api/v1/accounts/5/statuses")] = [status("21", 'Thanks <a href="https://example.com/@someone">@<span>someone</span></a>, é')]
+        self.assertEqual(find({"text": "Thanks @someone@example.com, é"})["undo"], {"status": "21"})   # the network writes a name its own way: the other words tell
+        self.assertEqual(find({"text": "No thanks @someone@example.com, é"}), {"found": False})
+        self.assertEqual(find({"text": "@someone@example.com"}), {})             # nothing but a name: no words to know it by
         self.answers[("GET", "/api/v1/accounts/5/statuses")] = [status(str(n), "other") for n in range(40)]
         self.assertEqual(find({"text": "another"}), {})   # forty posts, all since it was started: past what was looked at it is unknown, never "not there"
         self.answers[("DELETE", "/api/v1/statuses/20")] = {}
@@ -96,6 +100,18 @@ class Network(unittest.TestCase):
         self.assertEqual(self.ask("mastodon", {"do": "act", "location": self.root + "/@me", "id": "a", "content": {"text": " "}}), {"done": False, "why": "an effect sent through this connector has a text"}); self.assertEqual(len(posted), 1)
         del self.answers[("POST", "/api/v1/statuses")]
         self.assertEqual(self.ask("mastodon", {"do": "act", "location": self.root + "/@me", "id": "a", "content": {"text": "x"}}), {"done": False, "why": "the network answered 404"})   # a refusal by the network is no "done"
+    def test_a_mastodon_reply_keeps_a_closed_visibility_and_names_whom_it_answers(self):
+        posted = []
+        self.answers[("POST", "/api/v1/statuses")] = lambda body: posted.append(body) or {"id": "20"}
+        act = lambda text: self.ask("mastodon", {"do": "act", "location": self.root + "/@me", "id": "a", "content": {"text": text, "reply_to": "11"}})
+        for author, visibility, text, sent in (("bob@example.com", "direct", "Oui, é", {"status": "@bob@example.com Oui, é", "visibility": "direct"}),
+                                               ("bob@example.com", "private", "é @Bob@example.com, yes", {"status": "é @Bob@example.com, yes", "visibility": "private"}),
+                                               ("bob@example.com", "unlisted", "@bob yes", {"status": "@bob@example.com @bob yes"}),   # @bob alone is another account, of this instance
+                                               ("me", "public", "more", {"status": "more"})):                                        # the account going on under its own post
+            self.answers[("GET", "/api/v1/statuses/11")] = {"id": "11", "account": {"acct": author}, "visibility": visibility}
+            self.assertTrue(act(text)["done"]); self.assertEqual(posted.pop(), {**sent, "in_reply_to_id": "11"})
+        self.answers[("GET", "/api/v1/statuses/11")] = (404, {"error": "Record not found"}, {})
+        self.assertEqual(act("x"), {"done": False, "why": "the network answered 404: Record not found"}); self.assertEqual(posted, [])
     def test_a_refusal_by_the_network_is_certain_and_says_why(self):
         act = lambda fails=False: self.ask("mastodon", {"do": "act", "location": self.root + "/@me", "id": "action-1", "content": {"text": "x"}}, fails=fails)
         for status, answer, why in ((422, {"error": "Validation failed:\n Text is too long"}, "the network answered 422: Validation failed: Text is too long"),
@@ -243,6 +259,30 @@ class Network(unittest.TestCase):
         self.answers[("POST", "/xrpc/com.atproto.repo.deleteRecord")] = lambda body: gone.append(body) or {}
         self.assertEqual(self.ask("bluesky", {"do": "undo", "location": where, "undo": {"rkey": "3k"}}), {"done": True})
         self.assertEqual(gone, [{"repo": "did:plc:me", "collection": "app.bsky.feed.post", "rkey": "3k"}])
+    def test_a_bluesky_account_reads_past_likes_and_marks_addresses_tags_and_names(self):
+        self.answers[("POST", "/xrpc/com.atproto.server.createSession")] = {"did": "did:plc:me", "handle": "me.example.com", "accessJwt": "jwt"}
+        where, listing = self.root + "/@me.example.com", "/xrpc/app.bsky.notification.listNotifications"
+        queries = lambda: [path.partition("?")[2] for _, path, *_ in self.asked if path.startswith(listing)]
+        page = lambda n, reason, **more: {"notifications": [{"reason": "like", "uri": f"at://did:plc:x/app.bsky.feed.like/{n}"}, {"reason": reason, "uri": f"at://did:plc:x/app.bsky.feed.post/{n}"}], **more}
+        pages = [page(1, "mention", cursor="c&1"), page(2, "reply", cursor="c&2"), page(3, "quote")]
+        self.answers[("GET", listing)] = lambda body: pages[len(queries()) - 1]
+        self.assertEqual([one["id"] for one in self.ask("bluesky", {"do": "read", "location": where})["items"]], [f"at://did:plc:x/app.bsky.feed.post/{n}" for n in (1, 2, 3)])
+        self.assertEqual(queries(), ["limit=100", "limit=100&cursor=c%261", "limit=100&cursor=c%262"])
+        del self.asked[:]
+        self.answers[("GET", listing)] = page(1, "mention", cursor="more")
+        self.ask("bluesky", {"do": "read", "location": where}); self.assertEqual(len(queries()), 5)   # an account with no end of them is read so far and no further
+        made, resolve = [], ("GET", "/xrpc/com.atproto.identity.resolveHandle")
+        self.answers[("POST", "/xrpc/com.atproto.repo.createRecord")] = lambda body: made.append(body) or {"uri": "at://did:plc:me/app.bsky.feed.post/3k", "cid": "c"}
+        self.answers[resolve] = lambda body: {"did": "did:plc:bob"} if self.asked[-1][1].endswith("?handle=bob.example") else (400, {"error": "InvalidRequest", "message": "Unable to resolve handle"}, {})
+        text = "é @bob.example, see https://example.com/a?b=c. #open-source! #été #2030 a#b @nobody.example"
+        act = lambda: self.ask("bluesky", {"do": "act", "location": where, "id": "a1", "content": {"text": text}})
+        self.assertTrue(act()["done"])
+        (sent,) = made; kind = "app.bsky.richtext.facet#"
+        self.assertEqual([(text.encode()[one["index"]["byteStart"]:one["index"]["byteEnd"]].decode(), one["features"]) for one in sent["record"]["facets"]],
+                         [("@bob.example", [{"$type": kind + "mention", "did": "did:plc:bob"}]), ("https://example.com/a?b=c", [{"$type": kind + "link", "uri": "https://example.com/a?b=c"}]),
+                          ("#open-source", [{"$type": kind + "tag", "tag": "open-source"}]), ("#été", [{"$type": kind + "tag", "tag": "été"}])])   # a name nobody has stays plain text, and a number is no tag
+        self.answers[resolve] = (503, "", {})
+        self.assertEqual(act(), {"done": False, "why": "the network answered 503", "later": True}); self.assertEqual(len(made), 1)   # whose name it is could not be asked: nothing was sent
 
 
 class Mail(unittest.TestCase):
@@ -288,6 +328,7 @@ class Mail(unittest.TestCase):
         where, signed, one = sent
         self.assertEqual((where, signed), (("smtp.example.com", 465), ("support@example.com", "the-password")))
         self.assertEqual((one["From"], one["To"], one["Subject"], one["In-Reply-To"]), ("support@example.com", "customer@example.com", "Re: It will not start", "<m1@example.com>"))
+        self.assertLess(abs(email.utils.parsedate_to_datetime(one["Date"]).timestamp() - time.time()), 60)
         self.assertEqual(one.get_content().strip(), "Thank you. A fix is out.\n\nDrafted with AI, approved by a person.")
         for to in ("customer@example.com, another@example.com", "customer@example.com\nBcc: another@example.com", "nobody"):
             with self.assertRaises(self.mail.common.Unfit): self.mail.act({"location": "smtps://smtp.example.com", "id": "a", "content": {**content, "to": to}}, Post)
