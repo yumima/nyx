@@ -849,8 +849,14 @@ def command(home, name, rest, run, service):
         print("\n".join(said))
         return CODES["refused"] if said[0].startswith("refused") else 0
     if name == "run":   # ended from outside, Nyx still stops what it started: an engine or a test is not left running on its own
-        import signal
-        def ended(number, frame): raise SystemExit(128 + number)
+        import engines, signal
+        def ended(number, frame):
+            for one in (signal.SIGTERM, signal.SIGHUP):   # asked once is enough: a second ask would break off the stopping. A function and not SIG_IGN, which programs started later would inherit
+                signal.signal(one, lambda number, frame: None)
+            try:
+                engines.over()   # also what is worked on beside this thread, which would otherwise be waited for
+            finally:
+                raise SystemExit(128 + number)
         for number in (signal.SIGTERM, signal.SIGHUP):
             signal.signal(number, ended)
         import desktop
