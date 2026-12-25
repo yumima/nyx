@@ -380,8 +380,8 @@ class Shipped(unittest.TestCase):
     def test_it_is_run_sealed_with_what_it_shares_and_reaches_no_host_but_its_own(self):
         with tempfile.TemporaryDirectory() as tmp:
             where = type("Where", (), {"home": None, "app": "example", "files": {}})()
-            with self.assertRaises(subprocess.CalledProcessError) as failed: connectors.call(where, {"connector": "feed", "location": "https://feed.example.com/rss"}, {"do": "act"})
-            self.assertIn("this connector doesn't act", failed.exception.stderr.decode())   # the program and what it shares were both there, sealed
+            with self.assertRaises(connectors.Ended) as failed: connectors.call(where, {"connector": "feed", "location": "https://feed.example.com/rss"}, {"do": "act"})
+            self.assertIn("this connector doesn't act", str(failed.exception))   # the program and what it shares were both there, sealed
             self.assertEqual(connectors.not_ready(where, {"connector": "feed", "location": "https://feed.example.com/rss"}), "")
             self.assertIn("not built", connectors.not_ready(where, {"connector": "elsewhere", "location": "https://example.com"}))
 
