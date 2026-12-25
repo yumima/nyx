@@ -639,15 +639,17 @@ TAIL = 6000             # how many characters of a test command's output are kep
 LONGEST_TEST = 3 * 3600
 READY = 300             # how long an application gets to answer after it is started
 LEAVING = 5             # seconds what a stopped process started has to end by itself, once that process is gone
+HOLDING = 5             # seconds the output of a command that ended is still waited for, when a program it left holds it
 LOOK_EVERY = 0.1        # seconds between two looks whether a started application answers yet
 
 
 def tested(home, application, one, folder=None):
     """Run the application's test commands for this schedule, in its checkout or in the folder given, and say exactly what happened.
-    A command that was stopped or timed out didn't finish: it is never reported as passed or as failed."""
+    A command that was stopped or timed out didn't finish: it is never reported as passed or as failed. One that could
+    not run at all is skipped, and is neither passed nor failed."""
     commands, folder = application.config["tests"].get(one["tests"], []), folder or application.path
     at = git(folder, "rev-parse", "--short", "HEAD") + (" with changes not committed" if git(folder, "status", "--porcelain") else "")
-    lines, counts, each = [f"Checkout at {at}. {len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0}, []
+    lines, counts, each = [f"Checkout at {at}. {len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0, "skipped": 0}, []
     with outside(home):   # tests take as long as they take: nothing waits for them but their own application
         served, why = serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application), room=roomed(home, application)) if commands else (None, "")
         if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure
@@ -658,8 +660,9 @@ def tested(home, application, one, folder=None):
         finally:
             if served:   # only what Nyx started is stopped, and it is gone before anything else starts
                 end(served)
-    lines.insert(1, "Totals: " + ", ".join(f"{count} {name}" for name, count in counts.items()) + ". Nothing was skipped." if sum(counts.values()) else "No command is listed, so nothing ran.")
-    whole = bool(commands) and not counts["didn't finish"] and not why
+    skipped = f". {counts['skipped']} skipped: could not run." if counts["skipped"] else ". Nothing was skipped."
+    lines.insert(1, "Totals: " + ", ".join(f"{count} {name}" for name, count in counts.items() if name != "skipped") + skipped if sum(counts.values()) else "No command is listed, so nothing ran.")
+    whole = bool(commands) and not counts["didn't finish"] and not counts["skipped"] and not why
     return {**one, "text": "\n".join(lines), "totals": lines[1], "whole": whole, "failed": counts["failed"], "each": each}   # each: how every command ended, in their order
 
 
@@ -728,24 +731,48 @@ def shell(command, folder, limit, keeps=(), room=None):
     It runs in a group of its own, so whatever it started ends with it. With `room`, a list of what it may read, it
     runs in a room: the folder to change and never its history, no other part of the home folder, no network."""
     with contextlib.ExitStack() as held:
-        words = ["bash", "-c", command]
+        words = ["bash", "-o", "pipefail", "-c", command]
         if room is not None:
             words = held.enter_context(seal.room(words, folder, [*room, *engines_module.repository(folder)], hidden=engines_module.nyx_own()))
         return spoken(words, folder, limit, keeps)
 
 
 def spoken(words, folder, limit, keeps):
+    """Run a program and hear what it says. The command itself is waited for, then its output for HOLDING seconds at
+    most; however this ends, also with Nyx itself being ended, the whole group ends with it."""
     process = subprocess.Popen(words, cwd=folder, env=engines_module.plain(keeps), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
+    output = []
+    def read():
+        with process.stdout:
+            while piece := process.stdout.read1(65536):
+                output.append(piece)
+    reader = threading.Thread(target=read, daemon=True)
     try:
-        output = process.communicate(timeout=limit)[0]
-        return process.returncode, output.decode("utf-8", "replace")
-    except subprocess.TimeoutExpired:
-        end(process)
+        reader.start()
         try:
-            output = process.communicate(timeout=5)[0]
+            code = process.wait(timeout=limit)
+            reader.join(HOLDING)
         except subprocess.TimeoutExpired:
-            output = b""
-        return None, (output or b"").decode("utf-8", "replace")
+            code = None
+    finally:
+        end(process)
+    reader.join(HOLDING)
+    return code, b"".join(output).decode("utf-8", "replace")
+
+
+def ending(code):
+    """The one word a command is counted under, from how it ended. One that was killed or ran out of time didn't finish;
+    one that is missing or can't be started is skipped."""
+    if code is None or code < 0 or code in (128 + signal.SIGKILL, 128 + signal.SIGTERM):
+        return "didn't finish"
+    if code in (126, 127):
+        return "skipped"
+    return "failed" if code else "passed"
+
+
+def last_words(output):
+    """The end of the last line a command wrote."""
+    return (output.strip().splitlines() or [""])[-1][-300:]
 
 
 def serve(build, folder, reuse=True, keeps=(), room=None):
@@ -756,9 +783,12 @@ def serve(build, folder, reuse=True, keeps=(), room=None):
         return None, "its tests are to run sealed, and a sealed test reaches no application that is served: tests = \"open\" in host.toml lets them"
     for command in build["prepare"]:
         code, output = shell(command, folder, READY * 4, keeps, room)
-        if code is None:
+        how = ending(code)
+        if how == "didn't finish":
             return None, f"`{command}` didn't finish"
-        if code:
+        if how == "skipped":
+            return None, f"`{command}` could not run (exit {code}): {last_words(output)}"
+        if how == "failed":
             return None, f"`{command}` failed (exit {code}): {output.strip()[-300:]}"
     url = build.get("ready_url")
     if "serve" in build and not reuse and answers(url):
@@ -779,10 +809,12 @@ def results(home, application, commands, folder, lines, counts, each):
     for command in commands:
         started = time.time()
         code, output = shell(command, folder, LONGEST_TEST, kept(home, application), roomed(home, application))
-        result = "didn't finish (stopped after its time)" if code is None else "passed" if code == 0 else f"failed (exit {code})"
-        counts[result.split(" (")[0]] += 1
-        each.append(result.split(" (")[0])
-        record(home, app=application.config["name"], stage="test", result=result.split(" (")[0], seconds=round(time.time() - started))
+        how = ending(code)
+        result = {"passed": "passed", "failed": f"failed (exit {code})", "skipped": f"could not run (exit {code}): {last_words(output)}",
+                  "didn't finish": "didn't finish (stopped after its time)" if code is None else f"didn't finish (it was killed, exit {code})"}[how]
+        counts[how] += 1
+        each.append(how)
+        record(home, app=application.config["name"], stage="test", result=how, seconds=round(time.time() - started))
         lines.append(f"\n$ {command}\nresult: {result}, {round(time.time() - started)}s\noutput (the end of it):\n{output[-TAIL:].strip()}")
 
 
@@ -1044,7 +1076,7 @@ def trying(home, application, job_name, engine, host):
             content = {"paths": paths, "change": git(folder, "diff", "--no-color", "--no-ext-diff", f"{base}...HEAD")[:MOST]}
             if isinstance(case.get("passes"), bool):
                 after = tested(home, application, {"tests": "on_commit"}, folder)
-                content["tests"] = "didn't finish" if not after["whole"] else "failed" if after["failed"] else "passed"
+                content["tests"] = "could not run" if "skipped" in after["each"] else "didn't finish" if not after["whole"] else "failed" if after["failed"] else "passed"
             return [{"kind": "pull-request", "content": content}]
         finally:
             with contextlib.suppress(OSError):
