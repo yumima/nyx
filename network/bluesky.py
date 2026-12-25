@@ -110,12 +110,12 @@ def facets(text, account):
                 address = address[:at]
                 break
         ends = {"'": "'", "\u2018": "\u2019"}.get(text[match.start() - 1:match.start()])   # one that stands in quotes ends at the next; else an apostrophe within it is its own
-        address = (address.partition(ends)[0] if ends else address).rstrip(".,;:!?'\u2019")
+        address = (address.partition(ends)[0] if ends else address).rstrip(".,;:!?'\u2019\u2026")
         onward = match.start() + len(address)   # what comes after this one may hold the next
         if address.partition("//")[2]:
             mark(match.start(), address, "link", uri=address)
     for match in re.finditer(r"(?<!\S)#(\S+)", text):
-        tag = match.group(1).rstrip(".,;:!?)]}\"'\u2019\u201d")
+        tag = match.group(1).rstrip(".,;:!?)]}\"'\u2019\u201d\u2026")
         if len(tag) <= 64 and any(letter.isalpha() for letter in tag):   # the network takes no longer tag
             mark(match.start(), "#" + tag, "tag", tag=tag)
     for match in re.finditer(r"(?<![^\s(])@((?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)", text):
