@@ -350,11 +350,11 @@ def application(home, name, say=print, secret=None):
                     said = "not tried: its connector can't say who it signs in as without sending something, so the first effect will show"   # unknown, and said so
             except connectors.NotReady as error:
                 said, open_ = f"not connected: {error}", open_ + 1
-                if "secret" in settings_ and not connectors.not_ready(where, settings_):   # a key that is missing was not tried
+                if ("secret" in settings_ or kind == "output") and not connectors.not_ready(where, settings_):   # a key that is missing was not tried
                     found_out.append(("signed_in", settings_, "", connectors.why(settings_, error), one if kind == "output" else ""))
             except Exception as error:
                 said, open_ = f"not connected: it could not be read ({type(error).__name__}); the address, or the key, is not taken", open_ + 1
-                if "secret" in settings_:
+                if "secret" in settings_ or kind == "output":
                     found_out.append(("signed_in", settings_, "", connectors.why(settings_, error), one if kind == "output" else ""))
             say(f"  {kind} {one}: {said}")
     noted(home, name, found_out)
