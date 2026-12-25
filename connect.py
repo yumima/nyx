@@ -575,7 +575,9 @@ def picked(question, names, ask, say):
 def place(location):
     """A location in one spelling, so that two ways of writing the same place are found to be one."""
     parts = urllib.parse.urlsplit(location)
-    path = parts.path.rstrip("/") or ("/INBOX" if parts.scheme == "imaps" else "")
+    path = parts.path.rstrip("/")
+    if parts.scheme == "imaps" and path.lower() in ("", "/inbox"):   # the one mailbox whose name counts in any case (RFC 3501, 5.1), and the one meant when none is named
+        path = "/INBOX"
     return parts.scheme, parts.hostname, parts.port or nyx.REACHES.get(parts.scheme), path, parts.query
 
 
