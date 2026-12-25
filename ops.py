@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Operating Nyx itself: set it up, add an application, copy its record away and bring it back, update it. See docs/DESIGN.md, section 15."""
 import functools
+import gzip
 import io
 import json
 import os
@@ -14,6 +15,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import zlib
 
 import ledger
 import nyx
@@ -279,24 +281,49 @@ def add_repository(home, text):
 
 
 def backup(home, copy):
-    """Copy the record (state, ledger, this computer's settings) into one file. Keys are not copied: they are bound to this computer.
+    """Copy the record (state, ledger, this computer's settings and its stops) into one file. Keys are not copied: they are bound to this computer.
+    A copy already there is replaced only by a whole new one.
     Returns the ledger's head, to keep somewhere else: bringing the copy back checks against it."""
     copy = pathlib.Path(copy).expanduser()
-    copy.unlink(missing_ok=True)
-    opened = os.fdopen(os.open(copy, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb")   # never readable by another account, even while it is written
-    with opened, state.lock(home.data), tempfile.TemporaryDirectory() as folder, tarfile.open(fileobj=opened, mode="w:gz") as tar:
+    made, beside = tempfile.mkstemp(prefix=f".{copy.name}.", dir=copy.parent)   # never readable by another account, even while it is written
+    try:
+        with os.fdopen(made, "wb") as opened:
+            head = packed(home, opened)
+            opened.flush()
+            os.fsync(opened.fileno())
+        os.replace(beside, copy)
+    except BaseException:
+        os.unlink(beside)
+        raise
+    return head
+
+
+def packed(home, opened):
+    """Write the record into an open file, as a copy holds it, and return the head of the ledger in it. One whose ledger
+    doesn't hold could never be brought back, so none is made."""
+    with state.lock(home.data), tempfile.TemporaryDirectory() as folder, tarfile.open(fileobj=opened, mode="w:gz") as tar:
+        chain = pathlib.Path(folder) / "ledger.jsonl"   # read once: a stop adds its line whoever holds the record
+        chain.write_bytes(ledger.whole(home.ledger))
+        wrong = ledger.verify(chain)
+        if wrong:
+            raise ledger.Broken(f"{wrong[0]}. No copy was made, and an earlier one is as it was; to keep what is here all the same, copy the folder {home.data} yourself")
         if (home.data / "state.db").exists():   # sqlite's own copy, so a half-written page is never copied
             source, target = sqlite3.connect(home.data / "state.db"), sqlite3.connect(pathlib.Path(folder) / "state.db")
             source.backup(target)
             source.close(); target.close()
             tar.add(pathlib.Path(folder) / "state.db", "data/state.db")
-        for path, name in ((home.ledger, "data/ledger.jsonl"), (home.config / "host.toml", "config/host.toml"), (home.config / "apps", "config/apps"), (home.notes_file, "config/notes.md")):
+        for path, name in (*([(chain, "data/ledger.jsonl")] if home.ledger.exists() else []), (home.config / "host.toml", "config/host.toml"), (home.config / "apps", "config/apps"), (home.notes_file, "config/notes.md")):
             if path.exists():
                 tar.add(path, name)
-    return ledger.head(home.ledger)
+        alone = home.config / "stopped"
+        for path, name in ((home.stop_file, "config/STOP"), *((one, f"config/stopped/{one.name}") for one in (sorted(alone.iterdir()) if alone.is_dir() else ()))):
+            if os.path.lexists(path) and STOPS.fullmatch(name):   # that it is there is the stop, so an empty file is kept
+                tar.addfile(tarfile.TarInfo(name))
+        return ledger.head(chain)
 
 
 NAMES = {"data/state.db", "data/ledger.jsonl", "config/host.toml", "config/apps", "config/notes.md"}
+STOPS = re.compile(r"config/(?:STOP|stopped/[A-Za-z0-9_~%-]+)")   # the stop of everything, and one for each application halted alone
 
 
 def recover(home, copy, head=None):
@@ -304,12 +331,17 @@ def recover(home, copy, head=None):
     if home.ledger.exists() or (home.data / "state.db").exists():
         return [f"{home.data} already holds a record; a copy is brought back only onto an empty one"]
     try:
-        with tarfile.open(pathlib.Path(copy).expanduser(), "r:gz") as tar:
+        whole = gzip.decompress(pathlib.Path(copy).expanduser().read_bytes())   # read, and checked, to its end
+        with tarfile.open(fileobj=io.BytesIO(whole), mode="r:") as tar:
             members = tar.getmembers()
-            if any(member.name not in NAMES or not member.isfile() for member in members):
+            if any(not (member.name in NAMES or STOPS.fullmatch(member.name)) or not member.isfile() for member in members):
                 return ["the copy holds something a Nyx copy never does"]
             held = {member.name: tar.extractfile(member).read() for member in members}
-    except (OSError, tarfile.TarError) as error:
+    except EOFError:
+        return ["the copy can't be read: it is cut off before its end"]
+    except (gzip.BadGzipFile, zlib.error, tarfile.TarError):
+        return ["the copy can't be read: it is damaged, or not a copy Nyx made"]
+    except OSError as error:
         return [f"the copy can't be read: {type(error).__name__}"]
     with tempfile.TemporaryDirectory() as folder:
         chain = pathlib.Path(folder) / "ledger.jsonl"
@@ -317,7 +349,7 @@ def recover(home, copy, head=None):
         wrong = ledger.verify(chain, [head] if head else ())
     if wrong:
         return [f"the copy's ledger doesn't hold: {wrong[0]}"]
-    for name, data in held.items():
+    for name, data in sorted(held.items(), key=lambda one: not STOPS.fullmatch(one[0])):   # the stops first: what was halted is never there without its stop
         path = (home.data if name.startswith("data/") else home.config) / name.split("/", 1)[1]
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)

@@ -568,7 +568,8 @@ class Upkeep(Fixture):
         lines = self.home.ledger.read_text().splitlines()
         for name, text in (("cut", "\n".join(lines[:-1]) + "\n"), ("edited", "\n".join(lines).replace('"by": "the-owner"', '"by": "someone"') + "\n")):
             self.home.ledger.write_text(text)
-            other = self.root / f"{name}.tgz"; ops.backup(self.home, other)
+            other = self.root / f"{name}.tgz"
+            with unittest.mock.patch.object(ledger, "verify", lambda *a: []): ops.backup(self.home, other)   # none that doesn't hold is made otherwise
             self.assertTrue(ops.recover(new, other, head), name)
         with tarfile.open(self.root / "odd.tgz", "w:gz") as tar: tar.add(self.app / "CHANGELOG.md" if (self.app / "CHANGELOG.md").exists() else self.home.config / "apps", "../../escape")
         self.assertIn("never does", ops.recover(new, self.root / "odd.tgz")[0]); self.assertIn("can't be read", ops.recover(new, self.root / "none.tgz")[0])

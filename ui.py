@@ -117,6 +117,8 @@ def answers(home, token, item, sent):
     `sent` is what service.sending says of it: what can't be sent as it is has no yes, and the reason is said."""
     if item["status"] not in service.OPEN:
         return ""
+    if item["job"] == service.nyx.MONITOR:
+        return f'<div class="answers"><small>{e(service.OWN)}.</small></div>'
     no = button("reject", token, "Reject", id=item["id"])
     if item["status"] == run.HELD:
         return f'<div class="answers"><small>Held: a yes changes nothing now.</small> {no}</div>'
@@ -625,7 +627,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only):
         sent = service.sending(home, item)
         judged = item.get("verdict")
         told = "Judged " + judged["verdict"] + " by " + judged["who"] + (": " + judged["why"] if judged["why"] else "") + "." if judged else ""
-        if item["kind"] == "report":
+        if item["kind"] == "report" or item["job"] == service.nyx.MONITOR:
             verdict = ""
         elif item["status"] == run.WAITING and service.effect(home, item):   # its yes or no is what is asked for now, not a verdict beside it
             verdict = f"<p><small>{e(told)}</small></p>" if told else ""
@@ -705,6 +707,8 @@ def handler(home, token, port):
             who, id, self.only = service.owner(home), form.get("id", ""), form.get("only", "")[:200]
             try:
                 self.carry_out(who, id, form)
+            except service.ledger.Broken as error:
+                self.send(303, "", location="/?" + urllib.parse.urlencode({"item": id, "said": f"refused: {error}"}))
             except state.Busy:
                 self.send(303, "", location="/?" + urllib.parse.urlencode({"item": id, "said": "held: the record is in use on this computer; try again in a moment"}))
 
@@ -740,6 +744,7 @@ def handler(home, token, port):
                 else:
                     with state.lock(home.data), state.working(home.data, only[0]):   # Busy here means a cycle is working on this application, and the page says so
                         pass
+                    service.ledger.ready(home.ledger)   # said now, where it is seen: nothing is started that could not be recorded
                     def later():
                         try:
                             run.cycle(home, engines.available(home.host(), home), only=only)
