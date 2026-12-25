@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Every test of tests/, a file at a time in a program of its own and a few files beside one another: python3 tests.
+The same tests as `python3 -m unittest discover tests`, in a fifth of the time. What failed is told as unittest tells it."""
+import concurrent.futures, os, pathlib, re, subprocess, sys, time
+HERE = pathlib.Path(__file__).resolve().parent
+LONGEST = 600   # seconds the tests of one file may take
+BESIDE = 6      # files at once: tests that send signals and wait for clocks need room beside them
+
+
+def one(path):
+    try: done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(HERE), "-p", path.name], cwd=HERE.parent, capture_output=True, text=True, errors="replace", timeout=LONGEST)
+    except subprocess.TimeoutExpired: return path.name, None, f"ERROR: {path.name}\nit didn't end in {LONGEST} seconds\n"
+    return path.name, done.returncode, done.stderr
+
+
+def main():
+    began, files = time.monotonic(), sorted(HERE.glob("test*.py"), key=lambda path: -path.stat().st_size)   # the longest first, so none is left for the end
+    with concurrent.futures.ThreadPoolExecutor(min(BESIDE, os.cpu_count() or 1)) as beside: ended = list(beside.map(one, files))
+    count = lambda pattern, said: sum(map(int, re.findall(pattern, said, re.M)[-1:]))
+    wrong = [(name, said) for name, code, said in ended if code != 0 and not (code == 5 and count(r"skipped=(\d+)", said))]   # 5: Python's word for "no test ran"; where all were skipped, that is said
+    for name, said in sorted(wrong): print(f"{said}\n{name} FAILED\n", file=sys.stderr)
+    ran, skipped = (sum(count(pattern, said) for _, _, said in ended) for pattern in (r"^Ran (\d+) test", r"skipped=(\d+)"))
+    print(f"Ran {ran} tests of {len(files)} files in {time.monotonic() - began:.0f}s: {len(wrong)} files failed, {skipped} tests skipped\n" + ("FAILED" if wrong or not files else "OK"), file=sys.stderr)
+    return 1 if wrong or not files else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
