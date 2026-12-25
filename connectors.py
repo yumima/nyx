@@ -106,8 +106,9 @@ def last_words(said, secret=""):
         return "its last words may hold its key, and are not told"
     for form in sorted(forms, key=len, reverse=True):
         line = line.replace(form, "…")
-    for pattern in nyx.SECRETS.values():
-        line = pattern.sub("…", line)
+    while any(pattern.search(line) for pattern in nyx.SECRETS.values()):   # taking one out can uncover another that was joined to it
+        for pattern in nyx.SECRETS.values():
+            line = pattern.sub("…", line)
     return line[:200]
 
 
