@@ -7,8 +7,8 @@ As a source it reads the comments on the posts the Page published in the last 14
 not what the Page wrote itself. Each comment is one item, and its first line names the comment to answer and its post.
 https://graph.facebook.com/<page id>/figures reads the Page's figures, one item a day: how many follow it, and for each
 of its latest posts how many reacted, commented and shared it. A count the network leaves out is left out.
-`check` says which Page the token is for and when it runs out, refuses one that is not for this Page or lacks a
-right, naming each, and changes nothing.
+`check` says which Page the token is for and when it runs out, refuses one that is not for this Page, that lacks a right
+reading needs, naming each, or whose access to what people wrote is over, and changes nothing.
 The token goes in the Authorization header, and never in an address.
 """
 import json
@@ -21,25 +21,31 @@ import common
 
 VERSION = "v27.0"   # of the Graph API: each is answered for about two years
 DAYS = 14           # as far back as a post's comments are read
-POSTS, PAGES = 25, 4   # posts in one answer, and how many answers are read
+POSTS = 100         # the newest posts whose comments are read
+AT_ONCE = (25, 5, 1)   # posts asked for in one answer: fewer, once an answer with more of them was too large
+LARGEST = 8_000_000   # bytes read of one answer: a busy Page's comments are more than other answers are
+TOO_MUCH = 1        # the network's own number for a request that asks for too much data at once
 COMMENTS, ANSWERS = 25, 10   # the newest comments read of one post, and the newest answers under one comment
 ENOUGH = 20         # seconds after which no further answer is asked for: the seal gives a whole call 120
-RIGHTS = ("pages_manage_posts", "pages_manage_engagement", "pages_read_engagement", "pages_read_user_content")   # the last one shows what other people wrote
-LATER = (190, 4, 17, 32, 613, 80001)   # the network's own numbers for a token that ran out and for too many requests
+RIGHTS = ("pages_read_engagement", "pages_read_user_content")   # what reading needs, and no more: the last one shows what other people wrote
 
 
 class Refusal(Exception):
     """The network's refusal, in one line: its status, its own words and its own number for it, which is None when it gave none."""
-    def __init__(self, why, status=0, number=None, led=False):
+    def __init__(self, why, status=0, number=None):
         super().__init__(why)
-        self.status, self.number, self.led = status, number, led
+        self.status, self.number = status, number
+
+
+class TooLarge(Exception):
+    """An answer with more in it than the network gives, or than is read."""
 
 
 def graph(root, path, method="GET", body=None):
-    """One request to the Graph API; its answer. A refusal raises Refusal, any other failure raises as it is."""
+    """One request to the Graph API; its answer. A refusal raises Refusal, an answer that is too large TooLarge, any other failure raises as it is."""
     url = f"{root}/{VERSION}/{path}"
     try:
-        return common.told(url, method, body, common.bearer())
+        data = common.answered(url, method, body, common.bearer(), LARGEST + 1)[0]
     except urllib.error.HTTPError as error:
         try:
             answer = json.loads(error.read(common.MOST)).get("error")
@@ -49,7 +55,12 @@ def graph(root, path, method="GET", body=None):
         number = answer.get("code") if isinstance(answer.get("code"), int) else None
         line = " ".join("".join(mark if mark.isprintable() else " " for mark in str(answer.get("message") or "")).split())
         line = "" if common.key() and common.key() in line else line[:120]
-        raise Refusal(f"the network answered {error.code}" + (f", number {number}" if number is not None else "") + (f": {line}" if line else ""), error.code, number, error.url != url) from None
+        if number == TOO_MUCH:
+            raise TooLarge(f"the network answered {error.code}: it was asked for too much at once") from None
+        raise Refusal(f"the network answered {error.code}" + (f", number {number}" if number is not None else "") + (f": {line}" if line else ""), error.code, number) from None
+    if len(data) > LARGEST:
+        raise TooLarge("the network's answer is larger than is read")
+    return json.loads(data)
 
 
 def page(request):
@@ -80,7 +91,7 @@ def read(request):
     root, me, asked = page(request)
     if asked:
         about = graph(root, f"{me}?" + query(fields="name,followers_count"))
-        posts = graph(root, f"{me}/published_posts?" + query(limit=POSTS, fields=f"id,message,created_time,{BROUGHT}")).get("data", [])
+        posts = graph(root, f"{me}/published_posts?" + query(limit=AT_ONCE[0], fields=f"id,message,created_time,{BROUGHT}")).get("data", [])
         lines = [f"figures of {about.get('name') or me} on {common.today()}", common.said(common.counts(followers=about.get("followers_count"))),
                  *(f"\npost {one['id']} of {str(one.get('created_time', ''))[:10]}: {common.said(brought(one))}\n{str(one.get('message') or '')[:200]}" for one in posts)]
         return {"items": [{"id": f"figures@{common.today()}", "at": common.today(), "text": "\n".join(lines)[:20_000]}]}
@@ -88,18 +99,22 @@ def read(request):
     fields = f"id,created_time,comments.order(reverse_chronological).limit({COMMENTS}){{{shown},comments.order(reverse_chronological).limit({ANSWERS}){{{shown}}}}}"
     oldest, began, items, unread, after = int(time.time()) - DAYS * 86400, time.monotonic(), [], [], ""
     recent = lambda post: (common.when(post.get("created_time")) or time.time()) >= oldest   # without a time it is read, not dropped
-    for number in range(PAGES):
-        if number and time.monotonic() - began > ENOUGH:
+    sizes, asked_for = list(AT_ONCE), 0
+    while asked_for < POSTS:
+        if asked_for and time.monotonic() - began > ENOUGH:
             unread.append("older posts were not read in the time there is")
             break
         try:
-            answer = graph(root, f"{me}/published_posts?" + query(limit=POSTS, since=oldest, fields=fields, **({"after": after} if after else {})))
-        except Exception:
-            if not number:
+            answer = graph(root, f"{me}/published_posts?" + query(limit=sizes[0], since=oldest, fields=fields, **({"after": after} if after else {})))
+        except Exception as error:
+            if isinstance(error, TooLarge) and len(sizes) > 1:   # a busy Page: the same posts, fewer at once
+                sizes.pop(0)
+                continue
+            if not asked_for:
                 raise
             unread.append("older posts could not be read")   # what was read is told
             break
-        posts = answer.get("data", [])
+        posts, asked_for = answer.get("data", []), asked_for + sizes[0]
         for post in filter(recent, posts):
             comments = post.get("comments") or {}
             for top in comments.get("data", []):
@@ -121,7 +136,7 @@ def read(request):
             unread.append("older posts could not be read")
             break
     else:
-        unread.append(f"posts older than the newest {POSTS * PAGES} were not read")
+        unread.append(f"posts older than the newest {POSTS} were not read")
     return {**({"more": "; ".join(dict.fromkeys(unread))} if unread else {}), "items": items}
 
 
@@ -146,6 +161,8 @@ def check(request):
     if missing:
         raise Refusal(f"the token lacks {', '.join(missing)}")
     ends, reads = told.get("expires_at"), told.get("data_access_expires_at")
+    if isinstance(reads, int) and 0 < reads < time.time():
+        raise Refusal(f"the token's access to what people wrote ended on {day(reads)}: authorize the app again, and make a new one")
     note = "when its token runs out is not known" if not isinstance(ends, int) else f"its token runs out on {day(ends)}" if ends else "its token has no end date"
     return {"as": me, "note": " ".join(str(whose.get("name") or "a Page").split())[:60] + "; " + note + (f"; it reads what people wrote until {day(reads)}" if isinstance(reads, int) and reads else "")}
 

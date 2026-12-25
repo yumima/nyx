@@ -9,7 +9,7 @@ Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in 
 
 V = "/" + re.search(r'^VERSION = "(v\d+\.0)"', (connectors.NETWORK / "facebook.py").read_text(encoding="utf-8"), re.M).group(1)
 POSTS = ("GET", f"{V}/1000/published_posts")
-RIGHTS = ["pages_manage_posts", "pages_manage_engagement", "pages_read_engagement", "pages_read_user_content"]
+RIGHTS = ["pages_read_engagement", "pages_read_user_content"]
 ENDS = 1893578400   # 2030-01-02 10:00, by the world's clock
 
 
@@ -54,6 +54,13 @@ class Facebook(Fixture):
         self.answers[POSTS] = lambda body: no(2, 500) if "after=c1" in self.asked[-1][1] else full
         told = self.page("read")
         self.assertEqual([one["id"] for one in told["items"]], ["122_2"]); self.assertIn("older posts could not be read", told["more"])   # a later page that fails loses nothing that was read
+    def test_a_busy_page_is_asked_for_fewer_posts_at_once(self):
+        def busy(body):
+            most = int(urllib.parse.parse_qs(urllib.parse.urlsplit(self.asked[-1][1]).query)["limit"][0])
+            return no(1, 500, "Please reduce the amount of data") if most == 25 else {"data": [{"id": "1", "x": "x" * 9_000_000}]} if most == 5 else {"data": [{"id": "1000_122", "created_time": stamp(3600), "comments": {"data": [comment("122_2")]}}]}
+        self.answers[POSTS] = busy; told = self.page("read")
+        self.assertEqual([one["id"] for one in told["items"]], ["122_2"]); self.assertNotIn("more", told); self.assertEqual(len(self.asked), 3)
+        self.answers[POSTS] = no(1, 500); self.assertIn("too much at once", self.page("read", fails=True)); self.assertEqual(len(self.asked), 6)   # and it ends
     def test_a_refused_read_ends_with_the_networks_words_and_never_the_key(self):
         self.answers[POSTS] = no(190)
         self.assertIn("the network answered 400, number 190: no", self.page("read", fails=True))
@@ -79,6 +86,8 @@ class Facebook(Fixture):
         self.token(expires_at=0); self.assertIn("its token has no end date", self.page("check")["note"])
         self.token(expires_at=None); self.assertIn("is not known", self.page("check")["note"])
         self.token(data_access_expires_at=ENDS); self.assertIn("it reads what people wrote until 2030-01-02", self.page("check")["note"])
+    def test_a_token_whose_access_to_peoples_words_is_over_is_refused(self):
+        self.token(expires_at=0, data_access_expires_at=1500000000); self.assertIn("ended on 2017-07-14", self.page("check", fails=True))
     def test_a_token_of_another_page_is_refused(self):
         self.token(); self.assertIn("the token is for 1000, not for the Page 2000", self.page("check", fails=True, at="/2000"))
     def test_a_token_that_is_no_valid_page_token_is_refused(self):
