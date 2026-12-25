@@ -655,9 +655,12 @@ def work(home, st, application, job_name, engines, host, again=False):
                 record(home, app=app, job=job_name, stage="decide", result="skipped", count=len(proposals) - len(kept), reason="the tests ran in a checkout that is not the main branch's own commit: nothing goes to the code host from it")
             proposals = kept
         if isinstance(proposals, list):
-            proposals, unordered = ordered(proposals)
-            for _ in range(unordered):
-                record(home, app=app, job=job_name, stage="decide", kind="item", result=REFUSED, reason=UNORDERED)
+            fit = [one for one in proposals if not unfit(config, job_name, one)]   # first, so that an item that comes after a refused one is refused with it
+            misnamed = len(proposals) - len(fit)
+            whole = whole and not misnamed   # what a refused item is about was still found: it isn't gone
+            proposals, unordered = ordered(fit)
+            for reason in [NO_FILES] * misnamed + [UNORDERED] * unordered:
+                record(home, app=app, job=job_name, stage="decide", kind="item", result=REFUSED, reason=reason)
         made += [propose(home, st, application, job_name, one, step) for one in proposals] if isinstance(proposals, list) else []
         st.saw(app, job_name, [id for id in ids if id not in commits])
     st.saw(app, job_name, commits)
@@ -676,6 +679,31 @@ def work(home, st, application, job_name, engines, host, again=False):
 
 
 UNORDERED = "its after names no other item made with it that is itself kept"
+
+
+NO_FILES = "its files is not a list of plain relative paths"
+
+
+def plain_files(files):
+    """Is this a list of plain paths or globs within the application, with at least one?"""
+    return isinstance(files, list) and bool(files) and all(isinstance(one, str) and one == one.strip() and one.isprintable() and one != "." and guard.clean(one) == one for one in files)
+
+
+def unfit(config, job_name, proposal):
+    """Is this an item for a job that makes pull requests, whose `files` can't be compared with a change?"""
+    content = proposal.get("content") if isinstance(proposal, dict) and proposal.get("kind") == "item" else None
+    return isinstance(content, dict) and "files" in content and planned(config, job_name) and not plain_files(content["files"])
+
+
+def strayed(changed, added, files):
+    """The changed paths that a task's `files` doesn't name, added test files aside."""
+    files = [one.replace("[", "[[]") for one in files]   # a folder may be called [id]: a bracket is a letter of the name, never a pattern
+    return [path for path in changed if not guard.matches(path, files) and not (path in added and guard.matches(path, guard.TESTS))]
+
+
+def listed(paths):
+    """Paths as words, each in quotes: at most twenty, and how many more."""
+    return ", ".join(json.dumps(path) for path in paths[:20]) + (f" and {len(paths) - 20} more" if len(paths) > 20 else "")
 
 
 def ordered(proposals):
@@ -1102,6 +1130,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             git(application.path, "worktree", "add", "--quiet", "--force", "-B", branch, str(folder), application.ref)
         with contextlib.suppress(OSError):
             pathlib.Path(str(folder) + ".log").unlink()   # what an earlier task of this name left: this one's words start clean
+        plan = {} if proof or not isinstance(one.get("item"), str) else (keep(lambda st: st.item(one["item"])) or {}).get("content", {})
+        files = plan["files"] if plain_files(plan.get("files")) else None
         try:
             again, seen = "", []
             for attempt in range(TRIES):
@@ -1151,6 +1181,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             elif broke:
                 record(home, app=app, job=job_name, stage="decide", result="breaks tests", reason=broke[:400])
                 changed = []
+            beyond = strayed(changed, added_paths(folder, application.ref), files) if files else []   # said, and never by itself a reason to hand the change back
             word = said_of_tests(folder, changed, after) if changed and not proof else ""
             if word:
                 checked = f"{checked.rstrip('.')}. Nyx: {word}."
@@ -1163,7 +1194,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         said_kept(home, app, folder)
         with checkout:
             git(application.path, "worktree", "remove", "--force", str(folder))
-        return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone}
+        return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone,
+                "first": f"Changed beyond the files its task names: {listed(beyond)}.\n\n" if beyond else "The files its task names can't be read as a list of paths, so what it changed was not compared with them.\n\n" if "files" in plan and files is None else ""}
 
     def beside(one):
         try:
@@ -1196,7 +1228,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""))
                 made.append("made nothing")
             else:
-                content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": ended_with(str(said)) or "The engine said nothing about its change.", "tests": checked,
+                content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": outcome["first"] + (ended_with(str(said)) or "The engine said nothing about its change."), "tests": checked,
                            "commit": git(application.path, "rev-parse", branch), **({"for": one["item"]} if "item" in one else {}),
                            **({"proof": "Nyx saw the tests pass without these files and fail with them. Whether they fail for the right reason is the reviewer's to judge.", "failure": shown, **({"alone": alone} if alone else {})} if proof else {}),
                            "paths": guard.changed_paths(application.path, application.ref, branch)}
@@ -1635,6 +1667,11 @@ def propose(home, st, application, job_name, proposal, source=""):
     if key:
         st.found(app, job_name, key, id, source)
     return carry(home, st, application, st.item(id))[0]
+
+
+def planned(config, job_name):
+    """Is what this job makes given to a job that makes pull requests?"""
+    return any(job_name in job["reads"] and "pull-request" in job["makes"] for job in config["jobs"].values())
 
 
 def standing(lesson, written, now=None):
