@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A query typed with --json prints one JSON document: what the read-only interface answers. Nothing else takes it."""
-import http.client, json, pathlib, sys, threading, unittest, unittest.mock
+import contextlib, http.client, io, json, pathlib, subprocess, sys, threading, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import api, nyx, run, service, state
 import test_one_application
@@ -58,6 +58,21 @@ class Json(test_one_application.Two):
         (self.home.config / "apps").write_text("")
         code, told = self.json("check", "--json")
         self.assertEqual((code, told["applications"], len(told["next"])), (1, [], 1)); self.assertEqual(self.command("check"), (1, told["next"][0] + "\n"))
+    def test_a_number_of_days_is_kept_and_an_unread_line_is_said_beside_the_document(self):
+        self.assertEqual(self.json("report", "730", "--json")[1]["days"], 730)
+        with self.home.ledger.open("a") as ledger: ledger.write("not a line\n")
+        with contextlib.redirect_stderr(io.StringIO()) as beside: self.assertIsInstance(self.json("log", "--json")[1], list)
+        self.assertIn("1 line(s) of the ledger can't be read", beside.getvalue())
+    def test_a_folder_that_cant_be_read_hides_no_other_and_a_slow_git_ends_nothing(self):
+        read = nyx.read_folder
+        def refused(app):
+            if app == self.app: raise PermissionError(13, "Permission denied")
+            return read(app)
+        with unittest.mock.patch.object(nyx, "read_folder", refused):
+            code, told = self.json("check", "--json")
+        self.assertEqual((code, [one["usable"] for one in told["applications"]]), (1, [False, True])); self.assertEqual(told["applications"][0]["problems"], ["its .nyx can't be read: Permission denied"])
+        change = {"app": "example", "kind": "pull-request", "content": {"branch": "nyx/post-0123456789"}}
+        with unittest.mock.patch.object(service.subprocess, "run", side_effect=subprocess.TimeoutExpired("git", 30)): self.assertIn("can't be read now", service.change(self.home, change))
     def test_a_command_that_changes_something_refuses_it_and_does_nothing(self):
         item = self.of_another(); before = self.home.ledger.read_bytes()
         for typed in (("stop", "--json"), ("reject", item["id"], "--json"), ("approve", "--json", item["id"], "--content", item["fingerprint"]), ("remember", "a", "--json"), ("run", "--once", "--json")):

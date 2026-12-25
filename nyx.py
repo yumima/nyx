@@ -426,7 +426,10 @@ def way_on(home, folder):
 
 def problems(app, need_checkout=True):
     """What is wrong with the .nyx folder in one application's checkout; empty when it can be used."""
-    files = read_folder(app)
+    try:
+        files = read_folder(app)
+    except OSError as error:
+        return [f"its .nyx can't be read: {error.strerror or type(error).__name__}"]
     config, found = load(files)
     if need_checkout and "app.toml" not in files:   # the folder is read as it lies on disk
         if not (app / ".git").exists():
@@ -890,7 +893,7 @@ def log_asked(rest):
 
 def queried(home, name, rest):
     """What a query answers with --json, and the code it exits with: (found, code). Made by the function that answers `nyx api`, but for check, which that has no path for."""
-    import api, run   # here, not at the top: they import this module
+    import api, run, service   # here, not at the top: they import this module
     if name not in QUERIES:
         return {"refused": f"only {', '.join(QUERIES)} take --json; nothing was done. Where it is among your own words, put the words in quotes"}, 2
     if name == "check" and len(rest) <= 1:
@@ -903,9 +906,11 @@ def queried(home, name, rest):
         return (found, 0) if found is not None else ({"refused": f"no single item begins with {rest[0]!r}"}, CODES["refused"])
     if name == "report" and (asked := report_asked(home, rest, run)):
         app, days = asked
-        return api.answer(home, "/report", {"days": [str(days)]} | ({"app": [app]} if app is not None else {})), 0
+        return service.report(home, days, app), 0   # as many days as were asked for: the interface has a most
     if name == "log" and (asked := log_asked(rest)):
         app, refused = asked
+        if unread := service.unread(home):
+            print(service.left_out(unread), file=sys.stderr)   # beside the document, which stays the lines alone
         return api.answer(home, "/log", ({"refused": ["yes"]} if refused else {}) | ({"app": [app]} if app is not None else {})), 0
     said = io.StringIO()
     with contextlib.redirect_stdout(said):
