@@ -162,6 +162,33 @@ def working(folder, name):
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+def mark_of(folder, what, program):
+    return folder / f"{what}.{hashlib.sha256(str(program).encode()).hexdigest()[:8]}"
+
+
+def marked(folder, what, program):
+    """Say that this program, of the copy of Nyx in the folder `program`, works on this record until it ends or closes
+    what this returns: "loop" for the loop and for each cycle, "open" for what an owner has open in a terminal. The mark
+    is a lock that any number share, so one that died leaves none."""
+    folder.mkdir(parents=True, exist_ok=True)
+    mark = open(mark_of(folder, what, program), "a+")   # to read and to write: a folder on another computer wants both
+    fcntl.flock(mark, fcntl.LOCK_SH)
+    return mark
+
+
+def marks(folder, what, program=None):
+    """Does anyone hold this mark, of any copy of Nyx or of the one in `program`? What can't be told counts as held."""
+    for path in [mark_of(folder, what, program)] if program else folder.glob(f"{what}.*"):
+        try:
+            with open(path, "r+") as handle:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return True
+    return False
+
+
 @contextlib.contextmanager
 def line(folder):
     """The one line the engines of this computer wait in: one model, one piece of work at a time. It is waited for as

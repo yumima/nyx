@@ -27,6 +27,7 @@ PIECE, PIECES = 1000, 64   # characters of one piece of a value in the keychain,
 
 class Unavailable(Exception):
     """This computer can't keep a key safely, so it was not kept."""
+    code = None   # the exit code of the key store's program, where it ended with one
 
 
 def place(home, app, name):
@@ -46,7 +47,9 @@ def asked(words, value=None):
             if again:
                 time.sleep(AGAIN)
                 continue
-            raise Unavailable(f"{words[0]} failed: {type(error).__name__}") from None   # never its output: it may hold the value
+            failed = Unavailable(f"{words[0]} failed: {type(error).__name__}")   # never its output: it may hold the value
+            failed.code = getattr(error, "returncode", None)
+            raise failed from None
 
 
 def creds(*args, value=None):
@@ -77,6 +80,17 @@ def forget(accounts):
             keychain("delete-generic-password", "-a", one, "-s", SERVICE)
         except Unavailable:
             pass   # the keychain held none under this mark: the file alone opens nothing
+
+
+def remains(account):
+    """Does the keychain still hold a value under this name? Raises Unavailable when it doesn't say."""
+    try:
+        keychain("find-generic-password", "-a", account, "-s", SERVICE)   # without -w: the value is never asked for
+        return True
+    except Unavailable as error:
+        if error.code != 44:   # "not found"; any other failure says nothing of what it holds
+            raise
+        return False
 
 
 def read(accounts):
@@ -127,15 +141,25 @@ def get(home, app, name):
         return None
 
 
-def drop(home, app, name):
+def drop(home, app, name, sure=False):
+    """Drop a key's value; whether there was one. With `sure`, one the keychain still holds is said, and its file stays to name it."""
     path = place(home, app, name)
     held = path.is_file()
     if MAC and held:
-        forget(kept(path, app, name))
+        accounts = kept(path, app, name)
+        forget(accounts)
+        if sure and any(remains(one) for one in accounts):
+            raise Unavailable("the keychain still holds it")
     path.unlink(missing_ok=True)
     return held
 
 
 def held(home, app):
     folder = home.config / "keys" / app
-    return sorted(path.stem for path in folder.glob("*.cred")) if NAME.fullmatch(app) and folder.is_dir() else []
+    return sorted(path.stem for path in folder.glob("*.cred") if NAME.fullmatch(path.stem)) if NAME.fullmatch(app) and folder.is_dir() else []
+
+
+def every(home):
+    """Every key this computer holds, as (application, name)."""
+    folder = home.config / "keys"
+    return [(one.name, name) for one in sorted(folder.iterdir()) if one.is_dir() for name in held(home, one.name)] if folder.is_dir() else []
