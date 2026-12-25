@@ -593,6 +593,36 @@ class Flow(Fixture):
         self.assertIn("open pull requests: 1 of 1", second["reason"])
         service.reject(self.home, first["id"], "the-owner"); run.cycle(self.home, {"plain": other, "coder": coder})
         self.assertIn("is on branch", service.item(self.home, second["id"])["reason"])
+    def test_a_place_that_gets_free_is_taken_between_two_askings_and_not_after_the_cycle(self):
+        self.asking(); self.settings("[jobs.build]", "[limits]\nopen_pull_requests = 1\n[jobs.build]"); self.flow(coder); first = next(one for one in service.inbox(self.home) if one["kind"] == "pull-request")
+        other = lambda app, job, brief, inputs: [{"kind": "item", "content": {"summary": "a second failure"}}] if job == "finder" else []
+        (self.app / "note.txt").write_text("x"); self.commit("next"); self.git("checkout", "-q", "--detach", "origin/main"); run.cycle(self.home, {"plain": other, "coder": coder})
+        second = next(one for one in service.inbox(self.home) if one["kind"] == "pull-request" and one["id"] != first["id"]); self.assertIn("open pull requests: 1 of 1", second["reason"])
+        for text in ("plan a", "plan b"): service.ask(self.home, "example", "plan", text, "the-owner")
+        seen = []
+        def planner(app, job, brief, inputs):
+            if job == "plan":
+                seen.append(service.item(self.home, second["id"])["reason"])
+                if len(seen) == 1: service.reject(self.home, first["id"], "the-owner")
+            return []
+        run.cycle(self.home, {"plain": planner, "coder": coder})
+        self.assertEqual(len(seen), 2); self.assertIn("open pull requests: 1 of 1", seen[0]); self.assertIn("is on branch", seen[1])
+    def test_between_two_pieces_of_work_the_code_host_is_asked_only_where_one_waits_for_a_place_and_no_failure_there_is_the_jobs(self):
+        self.asking(); self.settings("[jobs.build]", "[limits]\nopen_pull_requests = 1\n[jobs.build]"); self.flow(coder); application = run.applications(self.home)["example"]; st = self.home.state(); self.addCleanup(st.db.close); (first,) = [one for one in st.items(run.HELD) if one["kind"] == "pull-request"]
+        with unittest.mock.patch.object(run, "carry", side_effect=subprocess.TimeoutExpired("git", 300)) as carried: run.moved_on(self.home, st, application); carried.assert_called_once()
+        with unittest.mock.patch.object(run, "carry") as carried, unittest.mock.patch.object(run, "main_ref", return_value=("origin/main", False)): run.moved_on(self.home, st, application); carried.assert_not_called()   # against a main branch that could not be fetched nothing is judged
+        st.set_item(first["id"], run.HELD, "open", "https://code.example/pull/1")   # one is open, and none waits
+        with unittest.mock.patch.object(run, "carry") as carried: run.moved_on(self.home, st, application); carried.assert_not_called()
+    def test_places_are_looked_at_between_two_tasks_and_after_the_job_that_proposed_and_not_after_one_that_was_held(self):
+        self.asking()
+        for text in ("add a", "add b"): service.ask(self.home, "example", "build", text, "the-owner")
+        seen, tasks = [], []
+        def busy(app, job, brief, inputs, folder): tasks.append(job); return coder(app, job, brief, inputs, folder)
+        with unittest.mock.patch.object(run, "moved_on", lambda *a: seen.append(list(tasks))): said = {job: what for _, job, what in run.cycle(self.home, {"plain": lambda *a: [], "coder": busy})}
+        self.assertEqual(said["build"], "held, held"); self.assertEqual([one for one in seen if one == ["build"]], [["build"]]); self.assertIn(["build", "build"], seen)
+        for word, looked in (("held: coding tasks a day: 1 of 1", 0), ("skipped: no engine", 0), ("held", 1)):
+            seen.clear()
+            with self.subTest(word), unittest.mock.patch.object(run, "moved_on", lambda *a: seen.append(1)), unittest.mock.patch.object(run, "work", lambda home, st, application, job, *a, **k: word if job == "build" else "nothing new"): run.cycle(self.home, {"plain": lambda *a: [], "coder": busy}); self.assertEqual(len(seen), looked)
     def test_a_later_proposal_never_stands_in_the_way_of_an_earlier_one(self):
         self.settings("[jobs.finder]", "[limits]\nopen_pull_requests = 1\n[jobs.finder]")
         self.flow(coder); (first,) = service.inbox(self.home)
