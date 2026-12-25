@@ -412,15 +412,21 @@ def busy(home):
     jobs = service.doing(home)
     if jobs:
         return f"a job is at work ({jobs[0]['app']} · {jobs[0]['job']})"
+    return "a cycle is at work" if held(home) else ""
+
+
+def held(home):
+    """The names of the locks by which cycles hold the applications they work on, whichever program they run in."""
+    names = set()
     for path in (home.data / "working").glob("*"):
         try:
             with open(path) as handle:
                 fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
         except BlockingIOError:
-            return "a cycle is at work"
+            names.add(path.name)
         except OSError:
             continue
-    return ""
+    return names
 
 
 USUAL = "~/.config/nyx", "~/.local/state/nyx"   # the home the unit and the agent work on: they name no folder of their own

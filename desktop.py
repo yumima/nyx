@@ -186,8 +186,8 @@ def opened(home):
 
 
 def again(address, loop):
-    """Tell the page at this address that Nyx was started once more: "raised" when its window came to the front, "open"
-    when it can't be brought there, None when no page of a window answers within ANSWERS seconds. Asked straight,
+    """Tell the page at this address that Nyx was started once more: "raised" when its window came to the front or is on its way there, "open"
+    when it can't be brought there, None when no page of a window answers within ANSWERS seconds, or its window is closing. Asked straight,
     whatever proxy the account has set."""
     try:
         token = os.environ.get("XDG_ACTIVATION_TOKEN") or os.environ.get("DESKTOP_STARTUP_ID") or ""
@@ -235,7 +235,8 @@ class Shown:
 
     def __init__(self, home):
         self.home, self.since, self.cycles, self.over, self.lock = home, written(), None, threading.Event(), threading.Lock()
-        self.ready, self.left = threading.Event(), threading.Event()
+        self.ready, self.left, self.ending = threading.Event(), threading.Event(), False
+        self.looping = False   # is the loop looked after, whether or not it runs right now
         self.closed()
 
     def closed(self):
@@ -257,24 +258,29 @@ class Shown:
 
     def work(self):
         """What closing the window would end, in words; "" when nothing is at work, or only what another program started."""
-        import ops, service
-        ours = next((one for one in service.doing(self.home) if within(one["pid"])), None)
-        return f"a job is at work ({ours['app']} · {ours['job']})" if ours else "" if not self.cycles or service.doing(self.home) else ops.busy(self.home)
+        import ops, service, state
+        jobs = service.doing(self.home)
+        for one in jobs:
+            if within(one["pid"]):
+                return f"a job is at work ({one['app']} · {one['job']})"
+        return "a cycle is at work" if self.cycles and ops.held(self.home) - {state.lock_of(one["app"]) for one in jobs} else ""   # one that carries out what was said yes to names no job
 
     def again(self, loop, token=""):
         """Nyx was started once more while this window is open."""
         if loop:
             self.loop()
-        self.ready.wait(READY)
-        present = self.present
-        if present:
+        there, present = self.ready.wait(READY), self.present
+        if self.ending:
+            return "ending"
+        if there and present:
             present(token)
-        return "raised" if present else "open"
+        return "open" if there and not present else "raised"   # one that is slow to come up is on its way
 
     def loop(self):
         """Start the loop, once, and start it again when it fails: nobody would see that it had."""
         with self.lock:
-            if self.cycles is None and not self.over.is_set():
+            if not self.looping and not self.over.is_set():
+                self.looping = True
                 begun = threading.Event()
                 threading.Thread(target=self.watch, args=(begun,), daemon=True).start()
                 begun.wait()
@@ -284,11 +290,10 @@ class Shown:
 
     def watch(self, begun):
         """The loop's own thread: Linux ends a program tied to this one when the thread that started it ends."""
-        try:
+        with contextlib.suppress(OSError):   # no program can be started now: tried again after the pause
             self.start()
-        finally:
-            begun.set()
-        while self.cycles.wait() != 0 and not self.over.wait(PAUSE):
+        begun.set()
+        while (self.cycles is None or self.cycles.wait() != 0) and not self.over.wait(PAUSE):
             with self.lock:
                 if not self.over.is_set():
                     with contextlib.suppress(OSError):   # no program can be started now: tried again after the next pause
@@ -336,6 +341,7 @@ def run(home, port=8717, loop=True, show=show):
         while True:
             shown.closed()
             how = show(here + view, folder, shown=shown)
+            shown.ready.clear()   # a start that comes now waits for what becomes of this one
             told = shown.answer == "end" or view == "closing" and shown.answer != "keep"
             if how == "browser" or told or not shown.loaded or not shown.work():   # `loaded`: a window that never came up is not opened for ever
                 break
@@ -343,6 +349,8 @@ def run(home, port=8717, loop=True, show=show):
     finally:
         with contextlib.suppress(OSError):
             note.unlink(missing_ok=True)
+        shown.ending = True
+        shown.ready.set()
         made.shutdown()
         made.server_close()
         made.beside.end()
