@@ -176,6 +176,7 @@ def run(home, port=8717, loop=True, show=show):
             note.unlink(missing_ok=True)
         made.shutdown()
         made.server_close()
+        made.beside.end()
         if cycles:
             cycles.terminate()
             try:

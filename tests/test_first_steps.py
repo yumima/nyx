@@ -2,7 +2,7 @@
 """The first steps at the page of a computer with no application: the owner's name and an installed coding agent, set with buttons."""
 import html, http.client, pathlib, re, sys, threading, time, tomllib, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connect, engines, keys, ui
+import connect, desktop, engines, keys, nyx, ui
 import test_path
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})   # its set-up, without its tests
@@ -83,6 +83,74 @@ class Steps(Fixture):
         self.trial(); self.assertIn("claude-code", tomllib.loads(self.host.read_text())["engines"])
         with installed(): body = self.seen()
         self.assertIn("✓ An engine: claude-code", body); self.assertIn('<li class="open"><b>A project</b>', body)
+
+    def test_what_was_written_to_the_settings_during_a_try_stays(self):
+        def tried(home, setting, value=None):   # meanwhile a terminal connects another engine, and names a watcher
+            self.host.write_text(self.host.read_text() + connect.table("other", {"kind": "model", "runs": "local", "url": "http://127.0.0.1:1", "model": "m"}))
+            return ""
+        with installed(): connect.engine(self.home, "claude-code", say=lambda line: None, tried=tried)
+        self.assertEqual(set(tomllib.loads(self.host.read_text())["engines"]) & {"claude-code", "other"}, {"claude-code", "other"})
+        def beat(home):
+            self.host.write_text(self.host.read_text() + "# a note of the owner's\n")
+        connect.watcher(self.home, "https://watch.example.com/x", beat)
+        self.assertIn("# a note of the owner's", self.host.read_text()); self.assertEqual(tomllib.loads(self.host.read_text())["heartbeat"], "https://watch.example.com/x")
+
+    def test_a_failure_is_no_longer_said_once_the_step_is_done(self):
+        _, after = self.trial("it is not signed in"); self.assertIn("it is not signed in", after)
+        with installed():
+            connect.engine(self.home, "claude-code", say=lambda line: None, tried=lambda *asked: "")   # put right in a terminal
+            body = self.seen()
+            self.assertIn("✓ An engine: claude-code", body); self.assertNotIn("it is not signed in", body); self.assertNotIn('class="said failed"', body)
+        self.server.beside.tell("engine", True, "claude-code did it")
+        with installed(False): self.assertNotIn("claude-code did it", self.seen())   # its program is gone: the step is open again
+
+    def test_a_name_that_could_not_be_written_whole_can_be_given_again(self):
+        self.host.unlink(); write = pathlib.Path.write_text
+        def full(path, text, *rest, **more):
+            if "host" in path.name:
+                write(path, text[:20], *rest, **more); raise OSError(28, "No space left on device")
+            return write(path, text, *rest, **more)
+        token = self.token()
+        with unittest.mock.patch.object(pathlib.Path, "write_text", full):
+            self.ask("POST", "/begin-name", {"token": token, "owner": "me"})
+        body = self.seen(); self.assertIn("No space left on device", body); self.assertIn('name="owner"', body)
+        self.assertEqual([path.name for path in self.home.config.iterdir() if "host" in path.name], [])
+        self.press("/begin-name", owner="me"); self.assertEqual(tomllib.loads(self.host.read_text())["owner"], "me")
+
+    def test_during_a_try_only_the_page_of_the_steps_reloads(self):
+        go = threading.Event(); self.addCleanup(go.set)
+        self.server.beside.start("engine", "a try", lambda: (go.wait(5), (True, []))[1])
+        for view in VIEWS:
+            (self.assertIn if view in ("/", "/?view=work") else self.assertNotIn)('http-equiv="refresh"', self.seen(view), view)
+        self.assertNotIn('http-equiv="refresh"', self.seen("/?item=gone"))
+
+    def test_the_end_of_the_page_ends_the_try_and_what_it_left(self):
+        self.addCleanup(engines.OVER.clear); there = threading.Event(); seen = []
+        def coding(setting, trial=None):
+            def engine(app, job, task, inputs, folder):
+                process = engines.started(["sleep", "60"]); seen.append(process); there.set()
+                if process.wait(): raise engines.Failed("it was ended")
+            return engine
+        with installed(), unittest.mock.patch.object(engines, "coding", coding):
+            for ends in ("nyx ui", "nyx desktop"):
+                engines.OVER.clear(); there.clear()
+                def press(server):
+                    self.port = server.server_address[1]; self.press("/begin-engine", engine="claude-code"); self.assertTrue(there.wait(5))
+                with self.subTest(ends=ends):
+                    if ends == "nyx desktop":
+                        real, made = ui.server, []
+                        with unittest.mock.patch.object(ui, "server", lambda *asked, **more: made.append(real(*asked, **more)) or made[-1]):
+                            desktop.run(self.home, 0, loop=False, show=lambda *asked, **more: press(made[-1]))
+                    else:
+                        real = ui.server(self.home, 0); serve = real.serve_forever
+                        def interrupted():
+                            threading.Thread(target=serve, kwargs={"poll_interval": 0.01}, daemon=True).start(); press(real); raise KeyboardInterrupt
+                        real.serve_forever = interrupted
+                        with unittest.mock.patch.object(ui, "server", lambda *asked: real), unittest.mock.patch("builtins.print"):
+                            self.assertEqual(nyx.command(self.home, "ui", [], None, None), 0)
+                        real.shutdown(); real.server_close()
+                    self.assertIsNotNone(seen[-1].poll(), "the agent is still at work")
+                    self.assertEqual(list(self.home.data.glob("trial.*")), [])
 
     def test_a_model_with_a_key_is_refused_and_under_a_stop_nothing_is_started(self):
         with installed(), unittest.mock.patch.object(connect, "engine", side_effect=AssertionError("it was started")) as started:

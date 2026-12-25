@@ -100,6 +100,16 @@ def written(path, text):
     os.replace(made.name, path)
 
 
+def renewed(home, change):
+    """Write host.toml anew from what it holds now, which may not be what it held before an engine or a watcher was tried:
+    `change` is given its text and what that reads as, and returns the new text, or None for none."""
+    with state.lock(home.data, patient=True):
+        path, text, host = settings(home)
+        text = change(text, host)
+        if text is not None:
+            written(path, text)
+
+
 def table(name, setting):
     """One [engines.<name>] table as it is written in host.toml."""
     lines = [f"{field} = {json.dumps(setting[field])}" for field in ORDER if field in setting]   # a string, a number, yes or no, or a list of them reads the same in both
@@ -226,8 +236,8 @@ def engine(home, name, model=None, cap=None, say=print, ask=None, secret=None, t
         done.append("its key is kept, encrypted for this computer and this account")
     if listed is None:
         try:
-            written(path, text.rstrip("\n") + "\n" + table(name, setting))
-        except Refused:
+            renewed(home, lambda text, host: None if name in host.get("engines", {}) else text.rstrip("\n") + "\n" + table(name, setting))
+        except (Refused, state.Busy):
             if done and earlier is None:
                 keys.drop(home, engines.OWNERS, setting["key"])
             elif done:
@@ -471,6 +481,12 @@ def watcher(home, address, beat=None):
     wrong = (beat or ops.beat)(type("Tried", (), {"host": lambda self: {**host, "heartbeat": address}, "ledger": home.ledger})())
     if wrong:
         raise Refused(wrong)
+    renewed(home, lambda text, host: watched(text, address))
+    return f"the watcher took it, and is named in {path}: the loop tells it each minute from its next start"
+
+
+def watched(text, address):
+    """The text of host.toml with this watcher named in it."""
     line, lines = f"heartbeat = {json.dumps(address)}", text.split("\n")
     first = next((number for number, one in enumerate(lines) if one.lstrip().startswith("[")), len(lines))   # a setting of the file itself stands before its first table
     old = next((number for number in range(first) if lines[number].split("=")[0].strip() == "heartbeat"), None)
@@ -479,8 +495,7 @@ def watcher(home, address, beat=None):
         lines.insert(after, line)
     else:
         lines[old] = line
-    written(path, "\n".join(lines))
-    return f"the watcher took it, and is named in {path}: the loop tells it each minute from its next start"
+    return "\n".join(lines)
 
 
 def state_of(home):

@@ -950,6 +950,8 @@ def command(home, name, rest, run, service):
             made.serve_forever()
         except KeyboardInterrupt:
             return 0
+        finally:
+            made.beside.end()
     if name == "api" and (not rest or len(rest) == 1 and rest[0].isdigit()):
         import api
         made = api.server(home, int(rest[0]) if rest else 8718)
