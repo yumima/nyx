@@ -401,9 +401,11 @@ def standing(home, application, item):
             return None
         return None if there.returncode else "open" if there.stdout.strip() else "closed"   # a remote that didn't answer says nothing
     found = pulls(table, token_of(home, config), config["repo"], item["content"]["branch"], main_branch(application))
-    if found == []:   # opened, and since then turned to another branch by a person: what became of it there tells
-        found = pulls(table, token_of(home, config), config["repo"], item["content"]["branch"])
-    found = its_own(found or [], item)
+    if found is None:
+        return None
+    found = its_own(found, item)
+    if not found:   # opened, and since then turned to another branch by a person: what became of it there tells
+        found = its_own(pulls(table, token_of(home, config), config["repo"], item["content"]["branch"]) or [], item)
     return one_of(found)[1] if found else None
 
 
