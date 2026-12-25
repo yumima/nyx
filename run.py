@@ -413,14 +413,16 @@ def held_back(st, app, item, above=()):
     after = item["content"].get("after") if item else None
     if not isinstance(after, str):
         return "", None, ""
+    alone = st.said_of(f"alone/{item['id']}")   # a person is asked, or has said, whether it is built without this one, which got a no: found by its own number, for what a run made is forgotten in time
+    if alone is not None:
+        without = st.item(alone)
+        word, before, why = held_back(st, app, without, (*above, item["id"])) if without and alone not in above else ("", None, "")
+        return (word, before, why) if word == "waits" else ("", without, "")   # what that one came after must still be there
     made = st.made_from(item["id"])
     others = [st.item(id) for id in (made[1] if made else []) if id != item["id"]]
     first = next((one for one in others if one and one["kind"] == "item" and isinstance(one["content"].get("title"), str) and " ".join(one["content"]["title"].split()) == " ".join(after.split())), None)
     if first is None:
         return "waits", None, "the item it comes after is not in Nyx's record"
-    if first["status"] == REJECTED and st.said_of(f"alone/{item['id']}") == first["id"]:   # a person is asked, or has said, whether it is built without that one: what that one came after must still be there
-        word, before, why = held_back(st, app, first, (*above, item["id"])) if first["id"] not in above else ("", None, "")
-        return (word, before, why) if word == "waits" else ("", first, "")
     if first["status"] == REJECTED:   # a plan that waited for a yes and got a no: nothing is ever built for it
         return "skipped", first, "it was rejected"
     if first["status"] == LET_GO:

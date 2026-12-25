@@ -89,6 +89,10 @@ class Withdraw(Base):
         self.no(made["two"]); self.assertEqual(self.say_yes(made["three"]), "done")
         st = self.home.state(); held = run.held_back(st, "example", st.item(made["three"])); self.assertEqual((held[0], held[1]["id"]), ("waits", made["one"]))
         st.set_item(made["one"], run.REJECTED, "a test"); self.assertEqual(run.held_back(st, "example", st.item(made["three"]))[0], ""); st.db.close()
+    def test_a_yes_to_go_on_without_it_counts_after_the_run_is_forgotten_too(self):
+        first, second = self.planned(two=True); self.no(first); self.assertEqual(self.say_yes(second), "done")
+        st = self.home.state(); st.forget(9e12); self.assertIsNone(st.made_from(second)); self.assertEqual(run.held_back(st, "example", st.item(second))[0], ""); st.db.close()
+        self.build(); self.assertEqual([one["content"]["for"] for one in self.pulls()], [second])
     def test_a_no_that_is_cut_short_changes_nothing(self):
         first, second = self.planned(two=True)
         with unittest.mock.patch.object(state.State, "unapprove", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt): self.no(first)
