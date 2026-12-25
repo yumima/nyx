@@ -1167,6 +1167,11 @@ def reject(home, id, who):
                     st.set_item(found["id"], run.HELD, f"{who} said no, but {left}; say no again later", found["ref"])
                     return answer(run.HELD, left)
                 run.drop_branch(apps[found["app"]], found["content"].get("branch"))
+            if found["kind"] not in nyx.PROPOSALS and st.started(found["id"]):   # it was cut short: a no can't take back what may be there, and what is noted of the start stays
+                why = f"{who} said no, so it is never sent again; an earlier start was cut short, and it can't be told whether it was sent: look at {config['outputs'].get(found['kind'], {}).get('location', 'its place')}"
+                st.set_item(found["id"], run.UNKNOWN, why, found["ref"])
+                run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.UNKNOWN)
+                return answer(run.UNKNOWN, why)
             st.not_started(found["id"])
             if found["kind"] == "item":   # a plan that got a no: planned again, it is a new item that waits again, not this one seen again
                 st.let_go(found["id"])
