@@ -92,10 +92,16 @@ class App:
 
 
 def record(home, **entry):
-    """One ledger line. Values are cut to the ledger's length; a line the ledger refuses is recorded as refused."""
+    """One ledger line. Values are cut to the ledger's length; a reason the ledger refuses is left out and said to be, and
+    any other line it refuses is recorded as refused."""
     entry = {key: value[:ledger.LONGEST] if isinstance(value, str) else value for key, value in entry.items()}
     try:
-        ledger.append(home.ledger, entry)
+        try:
+            ledger.append(home.ledger, entry)
+        except ValueError as error:
+            if "reason" not in entry:
+                raise
+            ledger.append(home.ledger, entry | {"reason": f"its reason is not told: {error}"[:ledger.LONGEST]})
     except ValueError as error:
         ledger.append(home.ledger, {key: entry.get(key) for key in ("app", "job", "stage", "item") if key in entry} | {"result": "not recorded", "reason": str(error)[:80]})
 
@@ -322,7 +328,7 @@ def carry(home, st, application, item):
             st.say(f"later/{id}", "0")   # never: noted for `earned`
             status, reason = REFUSED, f"its connector can't send it as it is, and sent nothing: {error}"
         except Exception as error:   # started, and it can't be told whether it happened: never repeated without a person
-            status, reason = UNKNOWN, f"it can't be told whether it happened: {type(error).__name__}"
+            status, reason = UNKNOWN, f"it can't be told whether it happened: {str(error) if isinstance(error, connectors.Ended) else type(error).__name__}"
         if said:
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, ref=ref or "", **({} if ref else {"reason": reason}), **({"by": "nyx, alone"} if decision.reason.startswith("alone: ") else {}))
     st.set_item(id, status, reason, ref)

@@ -263,7 +263,7 @@ def application(home, name, say=print, secret=None):
     every source, output and its code host is asked once, with nothing sent. Returns how many of them are not connected."""
     found = run.applications(home).get(name)
     if found is None:
-        raise Refused(f"no application named {name!r} is listed: nyx add <checkout>")
+        raise Refused(f"no application named {name!r} is listed: nyx add <folder | owner/name>")
     if found.config is None:
         raise Refused(f"its .nyx is not usable: {found.problems[0]}" + (f" (and {len(found.problems) - 1} more: nyx check {found.path})" if len(found.problems) > 1 else ""))
     config, where, open_ = found.config, found.where(home), 0

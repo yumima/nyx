@@ -19,10 +19,12 @@ as a stranger's text. `act` leaves the action's id where `find` can see it, so a
 happens once. Any answer that doesn't fit counts as unknown.
 """
 import dataclasses
+import base64
 import hashlib
 import json
 import pathlib
 import re
+import subprocess
 import tempfile
 import urllib.parse
 
@@ -38,6 +40,10 @@ CHECKS = ("mastodon", "bluesky", "mail")   # those of them that say who a key si
 
 class NotReady(Exception):
     """A connector can't be used now, and nothing was started."""
+
+
+class Ended(NotReady):
+    """A connector's program was started and ended without an answer. What it did before that can't be told: for an effect it is unknown, never "nothing was started"."""
 
 
 class NotSent(Exception):
@@ -87,6 +93,24 @@ def place(base, table):
     return path
 
 
+def last_words(said, secret=""):
+    """The last line a program wrote to its error output: printable, 200 characters at most, and without the key it was
+    given, as it is or as a program may have written it. Nor does it hold anything the ledger would refuse."""
+    plain = lambda text: "".join(letter for letter in text if letter.isprintable()).strip()
+    line = next((line for line in map(plain, reversed(said.decode("utf-8", "replace").splitlines())) if line), "")
+    parts = {secret, secret.partition(":")[2], *secret.splitlines()}   # whole, its password where it is <account>:<password>, and each line of one with many
+    forms = {plain(form) for part in parts if part for form in (
+        part, repr(part)[1:-1], json.dumps(part)[1:-1], urllib.parse.quote(part), urllib.parse.quote(part, safe=""), urllib.parse.quote_plus(part),
+        base64.b64encode(part.encode()).decode().rstrip("="), base64.urlsafe_b64encode(part.encode()).decode().rstrip("="))} - {""}
+    if any(form in line for form in forms if len(form) < 6):   # too short to take out: what is left would say where it stood
+        return "its last words may hold its key, and are not told"
+    for form in sorted(forms, key=len, reverse=True):
+        line = line.replace(form, "…")
+    for pattern in nyx.SECRETS.values():
+        line = pattern.sub("…", line)
+    return line[:200]
+
+
 def call(where, table, request):
     """One request to a connector that is a program, an application's own or one of Nyx's, sealed. Returns its answer, which must be a JSON object."""
     reason = not_ready(where, table)
@@ -95,6 +119,7 @@ def call(where, table, request):
     name = table["connector"][len(nyx.OWN):] if own(table) else table["connector"] + ".py"
     location = urllib.parse.urlsplit(table["location"])
     host = (location.hostname, location.port or nyx.REACHES[location.scheme]) if location.scheme in nyx.REACHES and location.hostname else None   # no address, no network
+    asked = json.dumps({**request, "location": table["location"], **{name: table[name] for name in ("tool", "arguments") if name in table}}).encode()
     with tempfile.TemporaryDirectory() as folder:
         (pathlib.Path(folder) / "connector").write_bytes(where.files[f"connectors/{name}"] if own(table) else (NETWORK / name).read_bytes())
         if not own(table):
@@ -102,7 +127,11 @@ def call(where, table, request):
         (pathlib.Path(folder) / "connector").chmod(0o755)
         env = {"NYX_SECRET": keys.get(where.home, where.app, table["secret"])} if "secret" in table else {}
         command = ["python3", "connector"] if name.endswith(".py") else ["./connector"]
-        answer = json.loads(seal.run(command, json.dumps({**request, "location": table["location"], **{name: table[name] for name in ("tool", "arguments") if name in table}}).encode(), folder, env=env, host=host))
+        try:
+            said = seal.run(command, asked, folder, env=env, host=host)
+        except subprocess.CalledProcessError as error:
+            raise Ended(last_words(error.stderr or b"", env.get("NYX_SECRET") or "") or f"its connector ended with {error.returncode} and said nothing") from None
+    answer = json.loads(said)
     if not isinstance(answer, dict):
         raise ValueError("a connector answers with one JSON object")
     return answer
@@ -185,6 +214,10 @@ def check(where, table):
     knows = table["connector"] in CHECKS
     try:
         name = call(where, table, {"do": "check"}).get("as")
+    except Ended as error:   # one with no answer to this request ends with an error too: only Nyx's own that do answer it are known not to be connected
+        if knows:
+            raise NotReady(f"the sign-in failed: {error}") from None
+        name = None
     except NotReady:
         raise
     except Exception:
