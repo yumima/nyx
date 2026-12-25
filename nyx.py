@@ -23,6 +23,8 @@
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
   nyx approve <id> --at "<date> <hour>"   the same yes for a time: the effect is carried out then, if the stop and the limits allow it then
   nyx reject <id>           say no; nothing happens
+  nyx posted <id> [address]   say that you posted an item that is yours to post, with the address of the post where there is one
+  nyx posted <id> --not "<why>"   say that you did not post it, and why
   nyx judge <id> right|wrong [why]   say whether what a job made was right; a job's record is counted from this
   nyx lessons [app]         the reasons given with verdicts, each a lesson for its job: waiting for you, told, retired or expired
   nyx lesson <id> tell|retire   let a job be told one lesson from now on, or take it away again
@@ -95,7 +97,8 @@ SECRETS = {
 # A source carries U (text written by strangers) and P (private data). Nyx's own connectors are listed
 # here; a connector an application brings (./connectors/...) counts as both.
 SOURCE_CONNECTORS = {"folder": "U", "web": "U", "feed": "U", "github-issues": "U", "github-runs": "U", "mastodon": "U", "bluesky": "U", "mail": "U", "mcp": "U"}   # folder: files in a folder on this computer; the others: network/<name>.py
-OUTPUT_CONNECTORS = ("file", "mastodon", "bluesky", "mail")   # Nyx's own connectors for effects. file: one line per effect, in a file on this computer; the others: network/<name>.py
+BY_HAND = "by-hand"   # the output a person carries out; Nyx hands the finished text over and sends nothing
+OUTPUT_CONNECTORS = ("file", "mastodon", "bluesky", "mail", BY_HAND)   # Nyx's own connectors for effects. file: one line per effect, in a file on this computer; by-hand: no program; the others: network/<name>.py
 REACHES = {"https": 443, "imaps": 993, "smtps": 465}   # how a connector's location may begin, and the port it reaches when the location names none
 LOCAL = ("folder", "file")                   # connectors that touch this computer's own files
 OWN = "./connectors/"
@@ -259,6 +262,13 @@ def shape(config):
             found.append(f"outputs.{name}: no job may {name}")
         elif name in INSIDE or name in PROPOSALS:
             found.append(f"outputs.{name}: this name is Nyx's own")
+        if table["connector"] == BY_HAND:
+            if not table["location"].startswith("https://") or not askable_address(table["location"]):
+                found.append(f"outputs.{name}.location must be the plain https address where a person posts, with no sign-in in it")
+            if "secret" in table:
+                found.append(f"outputs.{name}.secret: connector 'by-hand' needs no key: a person posts it with their own sign-in")
+            if table.get("alone"):
+                found.append(f"outputs.{name}.alone: connector 'by-hand' is carried out by a person, never alone")
         if not 1 <= table["max_a_day"] <= EFFECTS_A_DAY:
             found.append(f"outputs.{name}.max_a_day must be from 1 to {EFFECTS_A_DAY}")
         if table.get("approvals", 1) not in (1, 2):
@@ -814,7 +824,7 @@ def operate(home, name, rest):
     return usage(name, rest)
 
 
-CODES = {"right": 0, "wrong": 0, "done": 0, "running": 0, "stopped": 0, "rejected": 0, "undone": 0, "demoted": 0, "restored": 0, "remembered": 0, "forgot": 0, "waiting": 3, "held": 3, "refused": 4, "unknown": 5}   # what a command's result exits with
+CODES = {"right": 0, "wrong": 0, "done": 0, "running": 0, "stopped": 0, "rejected": 0, "undone": 0, "demoted": 0, "restored": 0, "remembered": 0, "forgot": 0, "not posted": 0, "waiting": 3, "held": 3, "yours to post": 3, "refused": 4, "unknown": 5}   # what a command's result exits with
 
 
 def get_git_tag():
@@ -1109,6 +1119,10 @@ def command(home, name, rest, run, service):
                 print(f"{item['id'][:8]}  {item['status']:<8} {item['app']} · {item['job']} · {item['kind']}   {service.asked_of(item)}")
                 for line in service.answer_lines(item["need"]):
                     print(f"            {line}")
+                if "hand" in item:   # what a person posts themselves: unindented, so that it can be copied as it is
+                    print(f"  post it at: {item['hand']['address']}")
+                    for field, words in item["hand"]["fields"]:
+                        print(f"  {field}:\n{words}\n")
         drafts = service.drafts(home, rest[0] if rest else None)
         if drafts:
             print("kept as drafts; nothing happens with them:")
@@ -1182,6 +1196,10 @@ def command(home, name, rest, run, service):
         result = service.approve(home, item["id"], fingerprint, who, later) if fingerprint else {"result": "waiting", "reason": "not approved"}
     elif name == "reject" and len(rest) == 1:
         result = service.reject(home, rest[0], who)
+    elif name == "posted" and len(rest) >= 3 and rest[1] == "--not":
+        result = service.not_posted(home, rest[0], " ".join(rest[2:]), who)
+    elif name == "posted" and len(rest) in (1, 2) and "--not" not in rest:   # what a person carried out by hand, in their own word
+        result = service.posted(home, rest[0], rest[1] if len(rest) == 2 else "", who)
     elif name == "judge" and len(rest) >= 2:   # a person's word on what a job made: how its work is measured
         result = service.judge(home, rest[0], rest[1], " ".join(rest[2:]), who)
     elif name == "undo" and len(rest) == 1:
