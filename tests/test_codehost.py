@@ -327,6 +327,10 @@ class CodeHost(Fixture):
         item, pull = self.waiting(); pull["state"] = "closed"; self.look(item); pull["base"] = "develop"; found, _ = self.look(item); self.assertIn("/pull/2", found["ref"]); st = self.home.state()
         try: self.assertEqual(len(run.ahead(st, {"app": "example", "made": item["made"] + 1, "id": "z"})), 1)
         finally: st.db.close()
+    def test_one_made_before_the_proposal_is_an_earlier_changes(self):
+        item, pull = self.waiting(); pull.update(state="closed", merged_at="2020-01-02T00:00:00Z", created_at="2020-01-01T00:00:00Z")
+        found, _ = self.look(item); self.assertEqual(found["status"], "held"); self.assertIn("/pull/2", found["ref"]); self.assertEqual(self.branches(), [item["content"]["branch"]])
+        self.assertEqual(self.look(item)[0]["status"], "held")   # and the earlier one says nothing of it later
     def test_one_reopened_beside_a_newer_closed_one_stays_open(self):
         item, pull = self.waiting(); self.host.pulls.insert(0, {**pull, "number": 2, "html_url": pull["html_url"][:-1] + "2", "state": "closed"})
         for _ in range(2): found, _ = self.look(item); self.assertEqual((found["status"], found["ref"]), ("held", pull["html_url"]))

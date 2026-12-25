@@ -241,6 +241,12 @@ def pulls(table, token, repo, branch, into=""):
     return found if status == 200 and isinstance(found, list) else None
 
 
+def its_own(found, item):
+    """Those of the pull requests for a branch that can be this item's: a branch's name comes again when the same input does, and one made before the item is an earlier change's."""
+    made = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(item["made"] - 60))
+    return [one for one in found if str(one.get("created_at") or "9") >= made]
+
+
 def one_of(found):
     """Which of several pull requests for one branch tells how its proposal stands, and how: a merged one first, then an open one, then the newest."""
     one = next((one for one in found if one.get("merged_at")), None) or next((one for one in found if one.get("state") == "open"), found[0])
@@ -272,8 +278,11 @@ def find(home, application, item):
                 return state.ABSENT
         return None
     found = pulls(table, token_of(home, config), config["repo"], branch, main_branch(application))   # merged into another branch, it is not in the main one
+    if found is None:
+        return None
+    found = its_own(found, item)
     if not found:
-        return None if found is None else state.ABSENT
+        return state.ABSENT
     one, stands = one_of(found)
     return {"ref": one["html_url"], "stands": stands}
 
@@ -394,6 +403,7 @@ def standing(home, application, item):
     found = pulls(table, token_of(home, config), config["repo"], item["content"]["branch"], main_branch(application))
     if found == []:   # opened, and since then turned to another branch by a person: what became of it there tells
         found = pulls(table, token_of(home, config), config["repo"], item["content"]["branch"])
+    found = its_own(found or [], item)
     return one_of(found)[1] if found else None
 
 
