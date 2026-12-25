@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""A Facebook Page as a source: its comments and figures are read, its token is checked, and the token stands in no address."""
+"""A Facebook Page: its comments and figures are read, posts and answers are sent, found again and undone, its token is checked, and the token stands in no address."""
 import json, pathlib, re, sys, time, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connectors, nyx
+import connectors, nyx, service
 import test_network
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_network.Network).items() if not name.startswith("test_")})
@@ -110,6 +110,113 @@ class Facebook(Fixture):
             for connector, told in (("facebook", "1000 (Example Page)"), ("./connectors/own.py", "1000")):
                 self.assertEqual(connectors.check(None, {"connector": connector, "location": "https://graph.facebook.com/1000"}), told)
         self.assertIn("facebook", nyx.SOURCE_CONNECTORS); self.assertIn("facebook", connectors.CHECKS)
+
+    def test_an_output_needs_the_rights_to_post_and_to_answer_too(self):
+        lacks = lambda **more: self.page("check", fails=True, **more).strip().splitlines()[-1].partition("the token lacks ")[2]
+        self.token(); self.assertEqual(lacks(acts=True), "pages_manage_posts, pages_manage_engagement"); self.assertIn("as", self.page("check"))
+        self.token(scopes=[*RIGHTS, "pages_manage_posts", "pages_manage_engagement"]); self.assertIn("as", self.page("check", acts=True))
+        output = {"connector": "facebook", "location": "https://graph.facebook.com/1000", "max_a_day": 1}
+        for table, do, told in ((output, "check", True), (output, "act", None), ({name: value for name, value in output.items() if name != "max_a_day"}, "check", None)):
+            with unittest.mock.patch.object(connectors, "not_ready", lambda *args: ""), unittest.mock.patch.object(connectors.seal, "run", return_value=b"{}") as run:
+                connectors.call(type("Where", (), {"home": None, "app": "example", "files": {}})(), table, {"do": do})
+            self.assertEqual(json.loads(run.call_args[0][1]).get("acts"), told)
+    def act(self, fails=False, **content):
+        return self.page("act", fails=fails, id="a", content=content)
+    def posts(self):
+        return [(path, body) for method, path, body, _ in self.asked if method == "POST"]
+    def refused(self, told, later=False):
+        self.assertIs(told["done"], False); self.assertEqual(told.get("later"), True if later else None, told)
+    def test_a_post_carries_its_link_and_disclosure_and_is_undone(self):
+        self.answers[("POST", f"{V}/1000/feed")] = {"id": "1000_122"}
+        self.assertEqual(self.act(text="Out now.", link="https://example.com/new", disclosure="Drafted with AI."),
+                         {"done": True, "ref": "https://www.facebook.com/1000_122", "undo": {"post": "1000_122"}})
+        self.assertEqual(self.posts(), [(f"{V}/1000/feed", {"message": "Out now.\n\nDrafted with AI.", "link": "https://example.com/new"})])
+        for success in (True, False):
+            self.answers[("DELETE", f"{V}/1000_122")] = {"success": success}
+            self.assertEqual(self.page("undo", undo={"post": "1000_122"}), {"done": success}); self.assertEqual(self.asked[-1][:2], ("DELETE", f"{V}/1000_122"))
+    def test_an_answer_goes_under_its_comment_and_is_undone(self):
+        self.answers[("GET", f"{V}/122_2")] = {"id": "122_2", "can_comment": True}
+        self.answers[("POST", f"{V}/122_2/comments")] = {"id": "122_9"}
+        self.assertEqual(self.act(text="Yes.", reply_to="122_2"), {"done": True, "ref": "https://www.facebook.com/122_9", "undo": {"comment": "122_9"}})
+        self.assertEqual(self.posts(), [(f"{V}/122_2/comments", {"message": "Yes."})])
+        self.answers[("DELETE", f"{V}/122_9")] = {"success": True}
+        self.assertEqual(self.page("undo", undo={"comment": "122_9"}), {"done": True}); self.assertEqual(self.asked[-1][:2], ("DELETE", f"{V}/122_9"))
+    def test_what_is_unfit_is_refused_with_nothing_asked(self):
+        for content in ({"text": " "}, {"text": "x", "link": "https://example.com", "reply_to": "122_2"}, {"text": "x", "link": "javascript:x"},
+                        {"text": "x", "link": 7}, {"text": "x", "reply_to": "122_2/../me"}):
+            with self.subTest(content): self.refused(self.act(**content))
+        self.refused(self.page("act", at="/groups/1000", id="a", content={"text": "x"}))
+        self.assertEqual(self.asked, [])
+    def test_a_comment_that_cant_be_answered_gets_no_answer(self):
+        for answer in ({"id": "122_2", "can_comment": False}, {"id": "122_2"}, no(100)):
+            with self.subTest(answer): self.answers[("GET", f"{V}/122_2")] = answer; self.refused(self.act(text="x", reply_to="122_2"))
+        self.assertEqual(self.posts(), [])
+    def test_a_refusal_that_may_pass_is_taken_later(self):
+        for number in (190, 4, 10, 17, 32, 200, 299, 368, 613, 80001):   # a right that is lacking too: the post itself is not at fault
+            for status in (400, 403):
+                with self.subTest(number=number, status=status):
+                    self.answers[("POST", f"{V}/1000/feed")] = self.answers[("GET", f"{V}/122_2")] = no(number, status)
+                    told = self.act(text="x"); self.refused(told, later=True); self.assertIn(f"number {number}", told["why"])
+                    self.refused(self.act(text="x", reply_to="122_2"), later=True)
+    def test_a_refusal_of_the_post_itself_is_certain(self):
+        for answer in (no(506), no(100)):
+            with self.subTest(answer): self.answers[("POST", f"{V}/1000/feed")] = answer; self.refused(self.act(text="x"))
+    def test_what_may_have_been_posted_is_unknown_and_sent_once(self):
+        unknown = (no(1), no(2), no(2, 500), no(None, 503), no(100, 408), {"error": "x"}, "no JSON")
+        for count, answer in enumerate(unknown, 1):
+            with self.subTest(answer): self.answers[("POST", f"{V}/1000/feed")] = answer; self.act(fails=True, text="x"); self.assertEqual(len(self.posts()), count)
+        self.assertEqual(len(self.posts()), 7)
+    def test_a_refusal_by_an_address_it_was_led_on_to_is_unknown(self):
+        self.answers[("POST", f"{V}/1000/feed")] = (303, "", {"Location": self.root + "/elsewhere"})
+        self.answers[("GET", "/elsewhere")] = no(190)   # not even by a number that would have it sent again
+        self.act(fails=True, text="x"); self.assertEqual(self.asked[-1][:2], ("GET", "/elsewhere"))   # the refusal is another address's: it says nothing of the post
+    def test_the_networks_own_trouble_before_an_answer_is_taken_later(self):
+        self.answers[("GET", f"{V}/122_2")] = no(2, 500)
+        self.refused(self.act(text="x", reply_to="122_2"), later=True); self.assertEqual(self.posts(), [])
+    def test_a_post_is_found_again_by_its_words_and_link(self):
+        link, since = "https://example.com/new", time.time() - 60
+        find = lambda since=since, **content: self.page("find", id="a", content=content, since=since)
+        def listed(ago=0, **more):
+            self.answers[POSTS] = {"data": [{"id": "1000_122", "message": "Out now.\n\nIt is fast.", "created_time": stamp(ago), "attachments": {"data": [{"unshimmed_url": link}]}}], **more}
+        found = {"found": True, "ref": "https://www.facebook.com/1000_122", "undo": {"post": "1000_122"}}
+        listed()
+        for content in ({"text": "Out now.\n\nIt is fast."}, {"text": "Out now. It is  fast."}, {"text": "Out now.\n\nIt is fast.", "link": link}):
+            with self.subTest(content): self.assertEqual(find(**content), found if "link" in content else {})   # a post that leads somewhere the effect doesn't name may be another
+        self.assertEqual(find(text="Out now.\n\nIt is fast.", link=link), found)
+        other = {"id": "1000_123", "message": "Out now.\n\nIt is fast.", "created_time": stamp(), "attachments": {"data": [{"unshimmed_url": "https://example.com/other"}]}}
+        self.answers[POSTS]["data"].insert(0, other); self.assertEqual(find(text="Out now.\n\nIt is fast.", link=link), found)   # a newer one with other links hides nothing
+        self.answers[POSTS]["data"] = [{**other, "attachments": {"data": []}}]; self.assertEqual(find(text="Out now. It is fast."), {**found, "ref": "https://www.facebook.com/1000_123", "undo": {"post": "1000_123"}}); listed()
+        same = "Out now.\n\nIt is fast."
+        self.assertEqual(find(text=same, link="https://example.com/other"), {})
+        self.assertEqual(find(text="Other words."), {"found": False})
+        self.assertEqual(find(since=None, text=same), {})
+        listed(86400); self.assertEqual(find(text=same), {"found": False})   # the same words from the day before are another effect
+        listed(paging={"next": "https://example.com/next"}); self.assertEqual(find(text="Other words."), {})   # not every post was looked at
+        listed(); del self.answers[POSTS]["data"][0]["created_time"]; self.assertEqual(find(text=same), {})
+    def test_an_answer_is_found_again_when_the_page_wrote_it(self):
+        for who, told in (({"from": {"id": "1000"}}, {"found": True, "ref": "https://www.facebook.com/122_9", "undo": {"comment": "122_9"}}), ({"from": {"id": "7"}}, {"found": False}), ({}, {})):
+            with self.subTest(who):
+                self.answers[("GET", f"{V}/122_2/comments")] = {"data": [{"id": "122_9", "message": "Yes.", "created_time": stamp(), **who}]}
+                self.assertEqual(self.page("find", id="a", content={"text": "Yes.", "reply_to": "122_2"}, since=time.time() - 60), told)
+    def test_what_a_post_and_an_answer_brought_is_told(self):
+        there = {f"{V}/1000_122": {"id": "1000_122", "reactions": {"summary": {"total_count": 3}}, "comments": {"summary": {"total_count": 1}}, "shares": {"count": 2}}, f"{V}/122_9": {"id": "122_9", "like_count": 4, "comment_count": 0}}
+        def batch(body):
+            found = [there.get("/" + one["relative_url"].partition("?")[0]) for one in body["batch"]]
+            return [{"code": 200, "body": json.dumps(one)} if one else {"code": 404, "body": "{}"} for one in found]
+        self.answers[("POST", "/")] = batch
+        self.assertEqual(self.page("figures", of=[{"post": "1000_122"}, {"comment": "122_9"}, {"post": "1000_1"}]),
+                         {"figures": [{"reactions": 3, "comments": 1, "shares": 2}, {"likes": 4, "replies": 0}, None]})
+        self.asked.clear(); told = self.page("figures", of=[{"post": "1000_122"}] * 120)["figures"]; self.assertEqual((len(told), told.count(None), len(self.asked)), (120, 0, 3))   # many in one request
+        for broken in ({"error": "x"}, [], no(2, 500)): self.answers[("POST", "/")] = broken; self.assertEqual(self.page("figures", of=[{"post": "1000_122"}]), {"figures": [None]})
+        self.assertIn("facebook", nyx.OUTPUT_CONNECTORS)
+    def test_whom_an_answer_goes_to_is_named_only_when_it_can_be_told(self):
+        line = lambda who: f"comment 122_2 on post 1000_122 by {who}, https://www.facebook.com/122_2\n\nhello"
+        for shown, told in (([line("Sam Smith")], "Sam Smith"), ([line("Sam Smith"), line("Kim")], "122_2"), ([], "122_2")):
+            st = unittest.mock.Mock(); st.made_from.return_value = (shown, [])
+            self.assertEqual(service.answered_name(st, {"id": "a"}, {"connector": "facebook"}, "122_2"), told)
+    def test_an_answer_itself_is_not_answered(self):
+        self.answers[("GET", f"{V}/122_3")] = {"id": "122_3", "can_comment": True, "parent": {"id": "122_2"}}
+        told = self.act(text="x", reply_to="122_3"); self.refused(told); self.assertIn("the comment it stands under is 122_2", told["why"]); self.assertEqual(self.posts(), [])
 
 
 if __name__ == "__main__":

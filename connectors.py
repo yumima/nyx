@@ -166,7 +166,7 @@ def once(where, table, request):
     location = urllib.parse.urlsplit(table["location"])
     host = (location.hostname, location.port or nyx.REACHES[location.scheme]) if location.scheme in nyx.REACHES and location.hostname else None   # no address, no network
     further = None if own(table) or host is None else FURTHER.get(table["connector"])
-    asked = json.dumps({**request, "location": table["location"], **{name: table[name] for name in ("tool", "arguments", "region", "fields", "where") if name in table},
+    asked = json.dumps({**request, **({"acts": True} if "max_a_day" in table and request.get("do") == "check" else {}), "location": table["location"], **{name: table[name] for name in ("tool", "arguments", "region", "fields", "where") if name in table},
                         **({"further": f"https://{further}", "version": nyx.get_git_tag()} if further else {})}).encode()   # last, so that nothing in the request or the table stands in its place
     with tempfile.TemporaryDirectory() as folder:
         (pathlib.Path(folder) / "connector").write_bytes(where.files[f"connectors/{name}"] if own(table) else (NETWORK / name).read_bytes())
