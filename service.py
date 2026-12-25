@@ -351,7 +351,7 @@ def change(home, item):
     application, branch = run.applications(home).get(item["app"]), item["content"].get("branch")
     if item["kind"] != "pull-request" or application is None or not application.config or not isinstance(branch, str) or not guard.BRANCH.fullmatch(branch):
         return None
-    done = subprocess.run(["git", "-C", str(application.path), "diff", "--no-color", f"{application.ref}...{branch}", "--"], capture_output=True, timeout=30)
+    done = subprocess.run(["git", "-C", str(application.path), "diff", "--no-color", "--no-ext-diff", "--ignore-submodules=none", f"{application.ref}...{branch}", "--"], capture_output=True, timeout=30)
     if done.returncode:
         return None
     text = done.stdout.decode("utf-8", "replace")
@@ -455,7 +455,7 @@ def commit(home, app, commit, most=80000):
     if application is None or application.ref is None or not re.fullmatch(r"[0-9a-f]{7,40}", commit):
         return None
     try:
-        text = run.git(application.path, "show", "--no-color", "--no-ext-diff", "--stat", "--patch", "--format=%H%n%an, %ad%n%n%B", "--date=format:%b %d %H:%M", commit + "^{commit}")
+        text = run.git(application.path, "show", "--no-color", "--ignore-submodules=none", "--no-ext-diff", "--stat", "--patch", "--format=%H%n%an, %ad%n%n%B", "--date=format:%b %d %H:%M", commit + "^{commit}")
     except (subprocess.SubprocessError, OSError):
         return None
     return {"app": app, "commit": commit, "text": text[:most], "cut": len(text) > most}
