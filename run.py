@@ -766,7 +766,12 @@ def worked(home, st, application, job_name, engines, host, again):
     if freed:   # its place to begin is the main branch with that change in it, which may be newer than what this cycle fetched
         with state.away(home.data):
             _, fresh = main_ref(application.path, True)
-        new = [one for one in new if fresh or one not in freed]   # where it can't be fetched now it is not built on an older one: it waits for the next cycle
+        if not fresh:   # it is not built on an older one: it waits for the next cycle, and that is said
+            new = [one for one in new if one not in freed]
+            unread.append("the main branch could not be fetched, so what comes after a merged change waits")
+            if not new:
+                raise connectors.NotReady(unread[-1])
+            record(home, app=app, job=job_name, stage="sense", result="skipped", reason=unread[-1])
     if not new:
         return "; ".join(["nothing new", *unread])
     if any("tests" in one for one in new):

@@ -61,6 +61,7 @@ class TakenOver(test_withdraw.Base):
             return ref, fetched and not (fetch and len([one for one in asked if one]) > 1)   # the cycle's own fetch, and then none
         with unittest.mock.patch.object(run, "main_ref", offline): self.build()
         self.assertEqual(service.item(self.home, pull["id"])["status"], "done"); self.assertEqual(len(self.pulls()), 1)
+        self.assertIn("the main branch could not be fetched", self.home.ledger.read_text())   # said, and no "nothing new"
         self.build(); self.assertEqual([one["content"]["for"] for one in self.pulls() if one["id"] != pull["id"]], [second])   # it was not lost
     def test_a_verdict_on_it_stays(self):
         pull, _ = self.refused(); service.judge(self.home, pull["id"], "right", "", "the-owner"); before = self.counts()
