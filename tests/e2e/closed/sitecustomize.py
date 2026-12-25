@@ -9,7 +9,8 @@ import subprocess
 
 STANDS = json.loads(os.environ.get("NYX_E2E_STANDS", "{}"))   # host -> the stand-in's port on this computer
 STRAYS, TRUST = os.environ.get("NYX_E2E_STRAYS"), os.environ.get("SSL_CERT_FILE")
-create, connect, Popen = socket.create_connection, socket.socket.connect, subprocess.Popen
+create, connect, sendall, Popen = socket.create_connection, socket.socket.connect, socket.socket.sendall, subprocess.Popen
+SHUT = b"HTTP/1.1 403 Forbidden\r\n\r\n"   # what the seal's door says to a sealed program that asks for another address than its own
 
 
 def refused(host, port):
@@ -33,6 +34,13 @@ def near(self, address):
     return connect(self, address)
 
 
+def said(self, data, *given):
+    if data == SHUT:
+        with open(STRAYS, "a") as strays:
+            strays.write("a sealed program asked for an address that is not its own\n")
+    return sendall(self, data, *given)
+
+
 class Sealed(Popen):
     """A sealed program sees the tests' certificate beside this computer's own; its room is otherwise the one Nyx made."""
     def __init__(self, words, *given, **named):
@@ -42,4 +50,4 @@ class Sealed(Popen):
 
 
 if STRAYS:
-    socket.create_connection, socket.socket.connect, subprocess.Popen = to_stand_in, near, Sealed
+    socket.create_connection, socket.socket.connect, socket.socket.sendall, subprocess.Popen = to_stand_in, near, said, Sealed

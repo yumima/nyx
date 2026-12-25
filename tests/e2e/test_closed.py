@@ -18,6 +18,11 @@ class Closed(world.World):
                 "ask('social.example', 'social.example'); print('reached')\n"
                 "try: ask('social.example', 'bsky.social')\nexcept Exception: print('refused')")
         done = subprocess.run([sys.executable, "-c", code, ASK], env={**self.env, "PYTHONPATH": f"{self.env['PYTHONPATH']}:{world.ROOT}"}, capture_output=True, text=True); self.assertEqual(done.stdout, "reached\nrefused\n", done.stderr)
+        self.assertIn("a sealed program asked", self.strays.read_text()); self.strays.write_text("")
+    def test_git_and_the_code_hosts_program_reach_nothing_outside(self):
+        for words in (["git", "ls-remote", "https://social.example/me/shop"], ["git", "ls-remote", "ssh://example.org/me/shop"], ["gh", "api", "user"]):
+            self.assertNotEqual(subprocess.run(words, env=self.env, capture_output=True).returncode, 0, words)
+        self.assertIn("gh api user", self.strays.read_text()); self.strays.write_text("")
 
 
 if __name__ == "__main__":

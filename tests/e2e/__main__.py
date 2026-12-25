@@ -27,7 +27,7 @@ def main():
     for _, said in failed: print(said, file=sys.stderr)
     count = sum(map(bool, skipped)); print(f"Ran {len(found)} end-to-end tests in {time.monotonic() - began:.0f}s: {len(found) - len(failed) - count} passed, {len(failed)} failed, {count} skipped", file=sys.stderr)
     print("FAILED" if failed or not found else "SKIPPED: none of them can run here" if count == len(found) else "OK", file=sys.stderr)
-    return 1 if failed or not found else 0
+    return 1 if failed or not found else 127 if count == len(found) else 0   # 127: the command could not be run here, which Nyx counts as skipped
 
 
 if __name__ == "__main__":

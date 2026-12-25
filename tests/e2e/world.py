@@ -2,7 +2,7 @@
 """A whole computer for Nyx, for one test: a home folder of its own, an application with a remote, stand-ins for what
 is outside, and `nyx` started as a person starts it, in a terminal, with keys typed when it asks. Nothing of Nyx is
 replaced: the seal, the key store, the guard and the record are the real ones."""
-import os, pathlib, pty, re, select, shutil, subprocess, sys, tempfile, time, tomllib, unittest
+import importlib, os, pathlib, pty, re, select, shutil, subprocess, sys, tempfile, time, tomllib, unittest
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(ROOT)]
@@ -66,6 +66,8 @@ class World(unittest.TestCase):
         self.top = pathlib.Path(temporary.name).resolve(); self.home = self.top / "home"; self.config, self.data = self.home / ".config/nyx", self.home / ".local/state/nyx"
         (self.home / ".local/bin").mkdir(parents=True)
         self.mastodon, self.bluesky, self.grok = stands.Mastodon(), stands.Bluesky(), stands.Grok(); all_ = [self.mastodon, self.bluesky, self.grok]
+        for path in sorted(HERE.glob("stand_*.py")):   # one that came with its connector: its class Stand, known here by the file's name
+            one = importlib.import_module(path.stem).Stand(); setattr(self, path.stem.removeprefix("stand_"), one); all_.append(one)
         pem, key, self.strays = self.top / "stand-ins.pem", self.top / "stand-ins.key", self.top / "strays"; self.strays.touch()
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", str(key), "-out", str(pem), "-days", "2", "-subj", "/CN=stand-ins",
                         "-addext", "subjectAltName=" + ",".join(f"DNS:{one.host}" for one in all_)], check=True, capture_output=True)
@@ -74,7 +76,8 @@ class World(unittest.TestCase):
         self.env = {"PATH": f"{self.home}/.local/bin:/usr/local/bin:/usr/bin:/bin", "HOME": str(self.home), "USER": os.environ.get("USER", "me"), "LANG": "C.UTF-8", "TERM": "dumb",
                     "PYTHONPATH": str(HERE / "closed"), "PYTHONDONTWRITEBYTECODE": "1", "SSL_CERT_FILE": str(pem), "NYX_E2E_STRAYS": str(self.strays),
                     "NYX_E2E_STANDS": json.dumps({one.host: server.server_address[1] for one in all_}),
-                    "GIT_CONFIG_GLOBAL": str(self.home / ".gitconfig"), "GIT_CONFIG_NOSYSTEM": "1"}   # no desktop, no account's bus: nothing of the person's own is reached
+                    "GIT_CONFIG_GLOBAL": str(self.home / ".gitconfig"), "GIT_CONFIG_NOSYSTEM": "1", "GIT_ALLOW_PROTOCOL": "file"}   # no desktop, no account's bus: nothing of the person's own is reached
+        gh = self.home / ".local/bin/gh"; gh.write_text(f'#!/bin/sh\necho "gh $*" >> "{self.strays}"\nexit 1\n'); gh.chmod(0o755)   # git is let use folders alone, and the code host's program none
         (self.home / ".gitconfig").write_text("[user]\nname = me\nemail = me@example.com\n[init]\ndefaultBranch = main\n[commit]\ngpgsign = false\n")
         self.app, self.remote = self.home / "shop", self.top / "shop.git"; (self.app / ".nyx/jobs").mkdir(parents=True); (self.app / ".nyx/cases").mkdir()
         for path, text in {"price.txt": "10\n", "test.sh": 'test "$(cat price.txt)" -gt 0\n', ".nyx/app.toml": APP, ".nyx/jobs/builder.md": "Do what the task says.\n",
