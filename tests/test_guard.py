@@ -40,6 +40,17 @@ class Guard(unittest.TestCase):
         return decision.reason
     def allowed(self, action, cfg=None, **situation): return self.decide(action, cfg, **situation).allowed
 
+    def test_a_plan_waits_for_a_yes_only_where_the_owner_asks_for_it(self):
+        cfg = config(reads=("owner",))
+        self.assertIn("a plan waits for a yes before it is built", self.refused(pr(kind="item"), cfg, plans="ask"))
+        self.assertEqual(self.decide(pr(kind="item"), cfg, plans="ask").waits, "yes")
+        self.assertTrue(self.allowed(pr(kind="item", approved_by="the-owner"), cfg, plans="ask"))
+        self.assertTrue(self.allowed(pr(kind="item"), cfg))                                   # no setting, nothing changes
+        self.assertTrue(self.allowed(pr(kind="item"), config(reads=("code",)), plans="ask"))   # not a plan
+        self.assertTrue(self.allowed(pr(kind="report"), cfg, plans="ask"))
+        self.assertFalse(self.allowed(pr(kind="item", approved_by="a-stranger"), cfg, plans="ask"))
+        for other in ("build", "open", True, 1, None):   # any other word asks for nothing; it never loosens
+            self.assertTrue(self.allowed(pr(kind="item"), cfg, plans=other), other)
     def test_a_yes_written_into_the_action_counts_for_nothing(self):
         cfg = config(mode="approve")
         self.assertIn("waits for a yes", guard.decide(pr(kind="social", approved_by="the-owner"), cfg, CALM).reason)

@@ -133,6 +133,10 @@ class Host(unittest.TestCase):
     def test_a_plain_host_is_fine(self):
         self.assertEqual(nyx.host_problems({"owner": "the-owner", "engines": {"hearth": {"kind": "model", "runs": "local"}, "cloud": {"kind": "coding", "runs": "outside", "monthly_cap": 20}}}), [])
         self.assertEqual(nyx.host_problems({"owner": "the-owner"}), [])
+    def test_plans_may_only_be_asked_for(self):
+        self.assertEqual(nyx.host_problems({"owner": "o", "applications": {"example": {"plans": "ask"}}}), [])
+        for value in ("build", "open", True):
+            self.assertIn('plans = "ask"', " ".join(nyx.host_problems({"owner": "o", "applications": {"example": {"plans": value}}})), value)
     def test_an_applications_own_cap_is_a_whole_number(self):
         self.assertEqual(nyx.host_problems({"owner": "o", "applications": {"example": {"monthly_cap": 3}}}), [])
         for wrong in (-1, "3", True, 1.5):

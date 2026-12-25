@@ -211,6 +211,7 @@ def situation(home, st, config, item):
     return {
         "earned": earned(st, config, item["job"]) if item["kind"] in config.get("outputs", {}) else None,
         "alone": (home.host() or {}).get("applications", {}).get(app, {}).get("alone") == "open",
+        "plans": (home.host() or {}).get("applications", {}).get(app, {}).get("plans"),
         "stop": stopped(home, app),
         "demoted": st.demoted(app),
         "approved_by": st.approved_by(item["id"], item["content"]),
@@ -331,7 +332,7 @@ def again(st, app, item):
 def held_back(st, app, item):
     """Whether an item must wait for another, from Nyx's own record: (word, the item it comes after, why). The word is ""
     when nothing holds it back, "waits" while the item its `after` names has no merged pull request, and "skipped" when
-    that item's pull requests were all rejected or closed without a merge. The named item is looked for by its title
+    that item was itself rejected or its pull requests were all rejected or closed without a merge. The named item is looked for by its title
     among what the same run made; a pull request made for it is merged when it is done."""
     after = item["content"].get("after") if item else None
     if not isinstance(after, str):
@@ -341,6 +342,8 @@ def held_back(st, app, item):
     first = next((one for one in others if one and one["kind"] == "item" and isinstance(one["content"].get("title"), str) and " ".join(one["content"]["title"].split()) == " ".join(after.split())), None)
     if first is None:
         return "waits", None, "the item it comes after is not in Nyx's record"
+    if first["status"] == REJECTED:   # a plan that waited for a yes and got a no: nothing is ever built for it
+        return "skipped", first, "it was rejected"
     pulls = [one for one in st.items(app=app) if one["kind"] == "pull-request" and one["content"].get("for") == first["id"]]
     if any(one["status"] == DONE for one in pulls):
         return "", first, ""
@@ -1095,6 +1098,8 @@ def outcome(item, verdicts):
     status, kind = item["status"], item["kind"]
     if item["id"] in verdicts:
         return verdicts[item["id"]][0]
+    if status == REJECTED and kind == "item":   # a plan the owner said no to: a plan said yes to is not counted right, so this one is not counted wrong
+        return "unjudged"
     if status in (REJECTED, UNDONE):
         return "wrong"
     if status == REFUSED:

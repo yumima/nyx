@@ -711,6 +711,8 @@ def reject(home, id, who):
                     return answer(run.HELD, left)
                 run.drop_branch(apps[found["app"]], found["content"].get("branch"))
             st.not_started(found["id"])
+            if found["kind"] == "item":   # a plan that got a no: planned again, it is a new item that waits again, not this one seen again
+                st.let_go(found["id"])
             st.set_item(found["id"], run.REJECTED, f"rejected by {who}", found["ref"])
             run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who or "")
             return answer(run.REJECTED, "nothing happens")
@@ -982,6 +984,11 @@ def edit(home, id, content, who):
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
             if not isinstance(content, dict) or not content:
                 return answer(run.REFUSED, "an item's content is a set of named fields")
+            title = lambda words: " ".join(words.split()) if isinstance(words, str) else None
+            made = st.made_from(found["id"])
+            if found["kind"] == "item" and title(content.get("title")) != title(found["content"].get("title")) and any(
+                    title((st.item(other) or {"content": {}})["content"].get("after")) == title(found["content"].get("title")) for other in (made[1] if made else []) if other != found["id"]):
+                return answer(run.REFUSED, "another item comes after this one and names it by its title: the title stays as it is")
             st.edit_item(found["id"], content)
             run.record(home, app=found["app"], job=found["job"], stage="edit", item=found["id"], kind=found["kind"], by=who, content=state.digest(content))
             return answer(run.WAITING, "changed; it waits for a yes to the new content")
