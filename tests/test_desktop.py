@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Nyx as a program on a Linux desktop: the page served for a window, and the entry that lists it."""
-import contextlib, http.client, io, os, pathlib, re, socket, subprocess, sys, tempfile, threading, time, unittest, unittest.mock, urllib.request
+import contextlib, http.client, io, os, pathlib, re, signal, socket, subprocess, sys, tempfile, threading, time, unittest, unittest.mock, urllib.request
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import desktop, run, service, state, ui
 import test_path
@@ -149,6 +149,10 @@ class Desktop(Fixture):
         shown = desktop.Shown(self.home)
         with run.noted(self.home, "example", "notes"): self.assertEqual(shown.work(), "a job is at work (example · notes)")   # begun from the page itself, with no loop
         self.assertEqual(shown.work(), "")
+        page = ui.server(self.home, 0, window=shown); self.addCleanup(page.server_close); done = threading.Event()   # a job asked for at the page, before it is noted, and a yes being carried out
+        page.beside.go(done.wait); self.assertEqual(shown.work(), "what you asked for here is still being done"); done.set(); page.beside.started[0].join(); self.assertEqual(shown.work(), "")
+        with page.beside.answering(): self.assertTrue(shown.work())
+        self.assertEqual(shown.work(), "")
         other = subprocess.Popen(["sleep", "60"], start_new_session=True); self.addCleanup(other.wait); self.addCleanup(other.kill)
         self.assertTrue(desktop.within(other.pid)); self.assertFalse(desktop.within(1)); self.assertFalse(desktop.within(os.getppid()))
         shown.cycles = object()
@@ -163,6 +167,27 @@ class Desktop(Fixture):
             threading.Timer(0.1, lambda: shown.opened(shut=None, present=came.append)).start(); self.assertEqual(shown.again(False, "t"), "raised")
         self.assertEqual(came, ["t"]); shown.closed(); self.assertEqual(shown.again(False), "raised")   # slow to come up, it is on its way: no second one is opened
         shown.ending = True; shown.ready.set(); self.assertEqual(shown.again(False), "ending")
+    def test_a_signal_ends_what_was_started_too(self):
+        code = ("import pathlib, sys, threading, time; sys.path.insert(0, sys.argv[1]); import desktop, run, ui, subprocess\n"
+                "real = ui.server\n"
+                "def server(*a, **b):\n    made = real(*a, **b); end = made.beside.end; made.beside.end = lambda: (print('ended', flush=True), end()); return made\n"
+                "ui.server = server\n"
+                "def show(url, folder, stays=True, shown=None):\n    left = threading.Event(); WAYS[sys.argv[2]](shown, left); print('open', flush=True); left.wait()\n"
+                "WAYS = {'window': lambda shown, left: shown.opened(shut=left.set), 'none yet': lambda shown, left: None}\n"
+                "desktop.run(run.Home(pathlib.Path(sys.argv[3]), pathlib.Path(sys.argv[4])), 0, loop=False, show=show)")
+        for way in ("window", "none yet"):
+            for sign in (signal.SIGTERM, signal.SIGHUP):
+                with self.subTest(way=way, sign=sign):
+                    one = subprocess.Popen([sys.executable, "-c", code, str(pathlib.Path(desktop.__file__).parent), way, str(self.home.config), str(self.home.data)], stdout=subprocess.PIPE, text=True)
+                    self.addCleanup(one.stdout.close); self.addCleanup(one.kill); self.assertEqual(one.stdout.readline(), "open\n"); one.send_signal(sign)
+                    self.assertEqual(one.stdout.readline(), "ended\n"); self.assertEqual(one.wait(20), 0); self.assertFalse(desktop.opened(self.home))
+    def test_a_signal_that_was_to_be_ignored_still_is(self):
+        before = signal.signal(signal.SIGHUP, signal.SIG_IGN); self.addCleanup(signal.signal, signal.SIGHUP, before); term = signal.getsignal(signal.SIGTERM)
+        with desktop.ended_by_signal(lambda: self.fail("ended")): self.assertEqual(signal.getsignal(signal.SIGHUP), signal.SIG_IGN); self.assertNotEqual(signal.getsignal(signal.SIGTERM), term)
+        self.assertEqual((signal.getsignal(signal.SIGHUP), signal.getsignal(signal.SIGTERM)), (signal.SIG_IGN, term))
+    def test_a_window_opens_also_where_no_lock_can_be_written(self):
+        self.home.data.mkdir(parents=True, exist_ok=True); (self.home.data / "windows").write_text("no folder"); opened = []
+        self.assertEqual(desktop.run(self.home, port=0, loop=False, show=lambda url, *a, **b: opened.append(url)), 0); self.assertEqual(len(opened), 1)
     def test_a_start_that_finds_a_window_closing_opens_its_own(self):
         there = desktop.Shown(self.home); there.ending = True; there.ready.set(); page = ui.server(self.home, 0, window=there); self.addCleanup(page.server_close); self.addCleanup(page.shutdown)
         threading.Thread(target=page.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start(); self.assertIsNone(desktop.again(f"http://127.0.0.1:{page.server_address[1]}/", True))
