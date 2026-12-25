@@ -401,7 +401,7 @@ def asked(*words):
                               cwd=pathlib.Path.home(), env={**os.environ, "LC_ALL": "C.UTF-8"})   # not plain C: a name in the dock's list may hold any letter
     except (OSError, subprocess.TimeoutExpired) as error:
         return False, "", f"{words[0]}: {type(error).__name__}"
-    said = [line.strip() for line in done.stderr.splitlines() if line.strip()] or [f"{words[0]} failed"]
+    said = [line.strip() for line in done.stderr.splitlines() if line.strip()] or [f"{words[0]} failed" if done.returncode else ""]
     return done.returncode == 0, done.stdout, said[-1][:200]
 
 
