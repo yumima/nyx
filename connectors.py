@@ -6,7 +6,7 @@ Nyx's own, which need nothing but this computer:
   folder   a source: each file in a folder is one item
   file     an output: each effect is one line added to a file
 
-Nyx's own that reach a network, each one program in network/: web, feed, github-issues, github-runs and mcp, which are sources, and
+Nyx's own that reach a network, each one program in network/: web, feed, github-issues, github-runs, facebook and mcp, which are sources, and
 mastodon, bluesky and mail, an account that is read and written from.
 
 An application's own, named ./connectors/<file> in its .nyx: one program, taken from the main branch.
@@ -35,7 +35,7 @@ import state
 
 LOCAL = nyx.LOCAL
 NETWORK = pathlib.Path(__file__).resolve().with_name("network")   # Nyx's own connectors that reach a network, and what they share
-CHECKS = ("mastodon", "bluesky", "mail")   # those of them that say who a key signs in as
+CHECKS = ("mastodon", "bluesky", "facebook", "mail")   # those of them that say who a key signs in as
 
 
 class NotReady(Exception):
@@ -258,12 +258,14 @@ def check(where, table):
     """Which account a source's or an output's key signs in as, asked of its connector, with nothing read or sent: a
     name, or None when the connector has no answer to this request. Raises NotReady when the connector can't be
     asked at all, and when one of Nyx's own that does answer it gave no name: the key was not taken, or the network
-    was not reached."""
+    was not reached. One of Nyx's own may add a `note`, told in brackets after the name."""
     if table["connector"] in LOCAL:
         return None
     knows = table["connector"] in CHECKS
+    note = None
     try:
-        name = call(where, table, {"do": "check"}).get("as")
+        answer = call(where, table, {"do": "check"})
+        name, note = answer.get("as"), answer.get("note")
     except Ended as error:   # one with no answer to this request ends with an error too: only Nyx's own that do answer it are known not to be connected
         if knows:
             raise NotReady(f"the sign-in failed: {error}") from None
@@ -273,7 +275,7 @@ def check(where, table):
     except Exception:
         name = None
     if isinstance(name, str) and name.strip():
-        return " ".join(name.split())[:100]
+        return " ".join(name.split())[:100] + (f" ({' '.join(note.split())[:200]})" if knows and isinstance(note, str) and note.strip() else "")
     if knows:
         raise NotReady("the sign-in failed: its key was not taken, or the network was not reached")
     return None   # an application's own connector, or a source that signs in nowhere: it can't say

@@ -148,6 +148,7 @@ Nyx's own connectors:
 | `github-runs` | what the application's CI at GitHub found: of each workflow on each branch the newest finished run, when it did not succeed, and the newest cancelled one where three or more were cancelled since, with the jobs that failed and the steps they failed at. For tests that run there and not on this computer, such as a mobile application's. What a step wrote is not read: it is kept at another address | |
 | `mastodon` | what mentions an account, or a hashtag's public posts | a post or a reply from the account; undoing deletes it |
 | `bluesky` | what mentions or answers an account | a post or a reply from the account; undoing deletes it |
+| `facebook` | the comments on one Page's posts of the last two weeks, but for the Page's own | |
 | `mcp` | what one tool of a server that speaks the Model Context Protocol answers: each part of the answer is an item, new when it changes | |
 | `mail` | a mailbox's letters of the last two weeks, changing and marking nothing | one letter to one address, from the account; a letter is not asked after and not taken back |
 
