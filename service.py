@@ -1182,7 +1182,7 @@ def reject(home, id, who):
             if config is None or not who or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
             if found["kind"] == "pull-request":   # what Nyx opened and the branch it made go with it
-                left = codehost.withdraw(home, apps[found["app"]], found) if found["ref"] or found["status"] == run.UNKNOWN else ""   # one that may be there is looked for by its branch
+                left = codehost.withdraw(home, apps[found["app"]], found) if found["ref"] or found["status"] == run.UNKNOWN or st.said_of(f"closed/{found['id']}") else ""   # one that may be there is looked for by its branch
                 if left:   # still open there, so it is not over here: the no is given again when the code host answers
                     st.say(f"no/{found['id']}", who)   # what it waits for now is that, and no longer a merge
                     st.set_item(found["id"], run.HELD, f"{who} said no, but {left}; say no again later", found["ref"])

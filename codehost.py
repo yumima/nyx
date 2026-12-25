@@ -234,11 +234,17 @@ def reviewed(table, token, repo, branch):
     return False if status == 200 and not asked and unprotected else None   # anything else was not a clear answer
 
 
-def pulls(table, token, repo, branch):
-    """The pull requests for one of Nyx's branches, or None when the code host can't be read."""
+def pulls(table, token, repo, branch, into=""):
+    """The pull requests for one of Nyx's branches, or None when the code host can't be read. With `into`, those alone that go into that branch."""
     owner = repo.split("/")[0]
-    status, found = ask(table, token, "GET", f"/repos/{repo}/pulls?state=all&head={urllib.parse.quote(f'{owner}:{branch}', safe='')}")
+    status, found = ask(table, token, "GET", f"/repos/{repo}/pulls?state=all&head={urllib.parse.quote(f'{owner}:{branch}', safe='')}" + (f"&base={urllib.parse.quote(into, safe='')}" if into else ""))
     return found if status == 200 and isinstance(found, list) else None
+
+
+def one_of(found):
+    """Which of several pull requests for one branch tells how its proposal stands, and how: a merged one first, then an open one, then the newest."""
+    one = next((one for one in found if one.get("merged_at")), None) or next((one for one in found if one.get("state") == "open"), found[0])
+    return one, "merged" if one.get("merged_at") else "open" if one.get("state") == "open" else "closed"
 
 
 def find(home, application, item):
@@ -265,11 +271,11 @@ def find(home, application, item):
             if len(found) < 100:
                 return state.ABSENT
         return None
-    found = pulls(table, token_of(home, config), config["repo"], branch)
+    found = pulls(table, token_of(home, config), config["repo"], branch, main_branch(application))   # merged into another branch, it is not in the main one
     if not found:
         return None if found is None else state.ABSENT
-    one = next((one for one in found if one.get("merged_at")), None) or next((one for one in found if one.get("state") == "open"), found[0])
-    return {"ref": one["html_url"], "stands": "merged" if one.get("merged_at") else "open" if one.get("state") == "open" else "closed"}
+    one, stands = one_of(found)
+    return {"ref": one["html_url"], "stands": stands}
 
 
 def words(content):
@@ -385,10 +391,8 @@ def standing(home, application, item):
         except (OSError, subprocess.TimeoutExpired):
             return None
         return None if there.returncode else "open" if there.stdout.strip() else "closed"   # a remote that didn't answer says nothing
-    found = pulls(table, token_of(home, config), config["repo"], item["content"]["branch"])
-    if not found:
-        return None
-    return "merged" if found[0].get("merged_at") else "open" if found[0].get("state") == "open" else "closed"
+    found = pulls(table, token_of(home, config), config["repo"], item["content"]["branch"], main_branch(application))
+    return one_of(found)[1] if found else None
 
 
 def issue_open(home, application, item):

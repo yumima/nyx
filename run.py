@@ -290,7 +290,8 @@ def carry(home, st, application, item):
                 drop_branch(application, branch)
                 return status, reason
             return item["status"], item["reason"]
-        if there is None and "code_host" in config and not codehost.not_ready(home, application, home.host()):   # a person may have opened its branch themselves, and merged it with more in it
+        ours = kind in config["jobs"].get(job, {}).get("makes", ()) and isinstance(branch, str) and guard.BRANCH.fullmatch(branch)   # any other the guard refuses, whatever is there under its name
+        if there is None and ours and "code_host" in config and not codehost.not_ready(home, application, home.host()):   # a person may have opened its branch themselves, and merged it with more in it
             there = codehost.find(home, application, item)
         if isinstance(there, dict):
             at, stands = there["ref"], there["stands"]
@@ -316,7 +317,7 @@ def carry(home, st, application, item):
         status, note = HELD, f" ({decision.reason})" if decision.to_authority else ""
         lacks, why = codehost.lacking(home, application, home.host())
         st.say(f"lacks/{id}", lacks)   # so that it can be told, once it is there, that this no longer stands in the way
-        if not why and there is None:   # it may be there, opened by a person: nothing is pushed or opened until the code host can tell
+        if not why and there is None and ours:   # it may be there, opened by a person: nothing is pushed or opened until the code host can tell
             why = codehost.unsigned(home, config, codehost.token_of(home, config)) or "the code host can't tell now whether its branch was opened there already, so nothing is opened"
         if not why:
             try:
@@ -385,8 +386,9 @@ def carry(home, st, application, item):
 
 def ahead(st, item):
     """The proposed pull requests that take a place before this one: made before it and not yet closed. What was rejected
-    or refused is not open, one that may be open counts, and a later proposal never stands in the way of an earlier one."""
-    return [one for one in st.items(WAITING, HELD, UNKNOWN, app=item["app"]) if one["kind"] == "pull-request" and (one["made"], one["id"]) < (item["made"], item["id"])]
+    or refused is not open, nor is one a person closed without a merge; one that may be open counts, and a later proposal never stands in the way of an earlier one."""
+    return [one for one in st.items(WAITING, HELD, UNKNOWN, app=item["app"])
+            if one["kind"] == "pull-request" and (one["made"], one["id"]) < (item["made"], item["id"]) and not st.said_of(f"closed/{one['id']}")]
 
 
 def again(st, app, item):
