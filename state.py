@@ -492,6 +492,10 @@ class State:
         """How many times an engine that runs outside this computer was asked since a time; with an application's name, by that application alone."""
         return self.db.execute("select count(*) from started where what = ? and at >= ? and (? is null or app = ?)", (f"asked {engine}", since, app, app)).fetchone()[0]
 
+    def last_asked(self, engine):
+        """When an engine that runs outside this computer was last asked, its trial too; None when it never was."""
+        return self.db.execute("select max(at) from started where what = ?", (f"asked {engine}",)).fetchone()[0]
+
     def used(self, engine, tokens_in, tokens_out):
         """Keep what a model's address counted for one answer."""
         self.db.execute("insert into used values (?, ?, ?, ?)", (engine, time.time(), tokens_in, tokens_out))
@@ -596,9 +600,10 @@ class State:
         """A source was read, or nobody reads it any more: it is not failing."""
         self.db.execute("delete from failing where app = ? and source = ?", (app, source))
 
-    def signed_in(self, app, table, who, why=""):
-        """Keep how the last sign-in tried with a source's or an output's key ended: as whom, or with an empty `who` why it failed, in Nyx's own words."""
-        self.db.execute("insert or replace into signed values (?, ?, ?, ?, ?, ?, ?)", (app, table["connector"], account_of(table), table.get("secret", ""), who, why, time.time()))
+    def signed_in(self, app, table, who, why="", output=""):
+        """Keep how the last sign-in tried with a source's key ended: as whom, or with an empty `who` why it failed, in
+        Nyx's own words. What an output's own trial found is kept under the `output`'s name, apart: a key may read and not post."""
+        self.db.execute("insert or replace into signed values (?, ?, ?, ?, ?, ?, ?)", (app, f"{output}>{table['connector']}" if output else table["connector"], account_of(table), table.get("secret", ""), who, why, time.time()))
 
     def forget_sign_in(self, app, table):
         """What was kept of a sign-in is over."""
@@ -608,10 +613,19 @@ class State:
         """A key was set or dropped: how the earlier one signed in says nothing of it."""
         self.db.execute("delete from signed where app = ? and key = ?", (app, key))
 
-    def sign_in(self, app, table):
-        """How the last sign-in tried with this table's key ended: (as whom, why not, when); None when none was tried."""
+    def sign_in(self, app, table, output=""):
+        """How the last sign-in tried with this table's key ended, or the last trial of one output: (as whom, why not, when); None when none was tried."""
         return self.db.execute("select who, why, at from signed where app = ? and connector = ? and location = ? and key = ?",
-                               (app, table["connector"], account_of(table), table.get("secret", ""))).fetchone()
+                               (app, f"{output}>{table['connector']}" if output else table["connector"], account_of(table), table.get("secret", ""))).fetchone()
+
+    def not_read(self, app, source, location, why):
+        """Keep that the last try to read a source failed now, where it was and why: each one, also where `source_failed` counts it as the one before."""
+        self.say(f"tried/{app}/{source}", json.dumps([time.time(), location, why]))
+
+    def last_failed(self, app, source, location):
+        """When a source could last not be read at this location, and why; None when that was never seen."""
+        at, where, why = json.loads(self.said_of(f"tried/{app}/{source}") or "[0, null, null]")
+        return (at, why) if where == location else None
 
     def was_read(self, app, source, location):
         """Keep that a source was read now, and where it was."""

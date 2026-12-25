@@ -5,7 +5,7 @@ sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Pa
 import service, ui
 from test_one_application import Two
 
-VIEWS = ("work", "pipeline", "system", "agents", "changes")
+VIEWS = ("work", "pipeline", "system", "agents", "changes", "connections")
 
 
 class Views(Two):
