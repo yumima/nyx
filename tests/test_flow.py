@@ -607,6 +607,12 @@ class Flow(Fixture):
             return []
         run.cycle(self.home, {"plain": planner, "coder": coder})
         self.assertEqual(len(seen), 2); self.assertIn("open pull requests: 1 of 1", seen[0]); self.assertIn("is on branch", seen[1])
+    def test_between_two_pieces_of_work_the_code_host_is_asked_only_where_one_waits_for_a_place_and_no_failure_there_is_the_jobs(self):
+        self.asking(); self.settings("[jobs.build]", "[limits]\nopen_pull_requests = 1\n[jobs.build]"); self.flow(coder); application = run.applications(self.home)["example"]; st = self.home.state(); self.addCleanup(st.db.close); (first,) = [one for one in st.items(run.HELD) if one["kind"] == "pull-request"]
+        with unittest.mock.patch.object(run, "carry", side_effect=subprocess.TimeoutExpired("git", 300)) as carried: run.moved_on(self.home, st, application); carried.assert_called_once()
+        with unittest.mock.patch.object(run, "carry") as carried, unittest.mock.patch.object(run, "main_ref", return_value=("origin/main", False)): run.moved_on(self.home, st, application); carried.assert_not_called()   # against a main branch that could not be fetched nothing is judged
+        st.set_item(first["id"], run.HELD, "open", "https://code.example/pull/1")   # one is open, and none waits
+        with unittest.mock.patch.object(run, "carry") as carried: run.moved_on(self.home, st, application); carried.assert_not_called()
     def test_a_later_proposal_never_stands_in_the_way_of_an_earlier_one(self):
         self.settings("[jobs.finder]", "[limits]\nopen_pull_requests = 1\n[jobs.finder]")
         self.flow(coder); (first,) = service.inbox(self.home)
