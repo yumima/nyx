@@ -181,6 +181,10 @@ class Desktop(Fixture):
                     one = subprocess.Popen([sys.executable, "-c", code, str(pathlib.Path(desktop.__file__).parent), way, str(self.home.config), str(self.home.data)], stdout=subprocess.PIPE, text=True)
                     self.addCleanup(one.stdout.close); self.addCleanup(one.kill); self.assertEqual(one.stdout.readline(), "open\n"); one.send_signal(sign)
                     self.assertEqual(one.stdout.readline(), "ended\n"); self.assertEqual(one.wait(20), 0); self.assertFalse(desktop.opened(self.home))
+    def test_a_signal_that_was_to_be_ignored_still_is(self):
+        before = signal.signal(signal.SIGHUP, signal.SIG_IGN); self.addCleanup(signal.signal, signal.SIGHUP, before); term = signal.getsignal(signal.SIGTERM)
+        with desktop.ended_by_signal(lambda: self.fail("ended")): self.assertEqual(signal.getsignal(signal.SIGHUP), signal.SIG_IGN); self.assertNotEqual(signal.getsignal(signal.SIGTERM), term)
+        self.assertEqual((signal.getsignal(signal.SIGHUP), signal.getsignal(signal.SIGTERM)), (signal.SIG_IGN, term))
     def test_a_window_opens_also_where_no_lock_can_be_written(self):
         self.home.data.mkdir(parents=True, exist_ok=True); (self.home.data / "windows").write_text("no folder"); opened = []
         self.assertEqual(desktop.run(self.home, port=0, loop=False, show=lambda url, *a, **b: opened.append(url)), 0); self.assertEqual(len(opened), 1)

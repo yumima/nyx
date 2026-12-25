@@ -330,7 +330,7 @@ def ended_by_signal(end):
     if threading.current_thread() is not threading.main_thread():   # only there can a signal be taken
         yield
         return
-    before = {one: signal.signal(one, lambda *told: end()) for one in (signal.SIGTERM, signal.SIGHUP)}
+    before = {one: signal.signal(one, lambda *told: end()) for one in (signal.SIGTERM, signal.SIGHUP) if signal.getsignal(one) != signal.SIG_IGN}   # `nohup` has it go on when its terminal closes
     try:
         yield
     finally:
