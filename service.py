@@ -289,16 +289,18 @@ def detail(home, app, node):
     taught = [one for one in lessons(home, app, st) if one["job"] == found["name"]] if found["kind"] == "job" else []
     mark = run.marked(home, st, application, found["name"]) if found["kind"] == "job" else ""
     told_before = versions(st.versions(app, found["name"]), [item for item in items if item["job"] == found["name"]], verdicts, told, mark) if found["kind"] == "job" else []
+    idle = st.nothings(app, found["name"]) if found["kind"] == "job" else []
     st.db.close()
     judged = lambda item: item | ({"verdict": dict(zip(("verdict", "who", "why"), verdicts[item["id"]]))} if item["id"] in verdicts else {})
     newest = lambda chosen: [shown(judged(item)) for item in sorted(chosen, key=lambda item: (item["id"] not in verdicts, -item["changed"]))[:25]]   # what a person judged comes first
     if found["kind"] == "job":
         job, values = found["name"], config["jobs"][found["name"]]
         words = application.files.get(f"jobs/{job}.md", b"").decode("utf-8", "replace")
+        lines = [line for line in log(home, limit=None) if line.get("app") == app and line.get("job") == job]
         return found | {"app": app, "purpose": values["purpose"], "reads": values["reads"], "makes": values["makes"], "instructions": words,
                         "record": tally([item for item in items if item["job"] == job], verdicts).get((app, job), {}),
                         "present": tally([item for item in items if item["job"] == job and told.get(item["id"]) == mark], verdicts).get((app, job), {}),   # what it made as it is told now; anything older, or made before this was noted, is left out
-                        "lines": [line for line in log(home, limit=None) if line.get("app") == app and line.get("job") == job][-15:],
+                        "lines": lines[-15:], "causes": causes(lines), "nothing": idle,
                         "lessons": taught, "versions": told_before, "better": better(told_before),
                         "items": newest(item for item in items if item["job"] == job)}
     near = sorted({(a if b == node else b).removeprefix("job/") for a, b in one["edges"] if node in (a, b)})
@@ -1505,17 +1507,29 @@ def uptime(one):
     return ("DOWN now; " if one["down"] else "") + words + (f"; of {one['unknown']} more it can't be told, since no address answered at all" if one["unknown"] else "")
 
 
+def causes(lines):
+    """Why coding tasks came to nothing, counted from the ledger's lines, the most frequent first: [[cause, count]]."""
+    counted = {}
+    for line in lines:
+        if line.get("stage") == "decide" and line.get("result") == "made nothing":
+            cause = str(line.get("reason") or "no cause was recorded")
+            counted[cause] = counted.get(cause, 0) + 1
+    return [[cause, count] for cause, count in sorted(counted.items(), key=lambda one: (-one[1], one[0]))]
+
+
 def report(home, days=7, app=None):
-    """What happened in the last days, counted from the ledger: {(app, job): {result: count}}, what was sent and what it
-    brought, how the monitored addresses answered, what still waits, and how many lines of the ledger can't be read.
+    """What happened in the last days, counted from the ledger: {(app, job): {result: count}}, why coding tasks came to
+    nothing, {(app, job): [[cause, count]]}, what was sent and what it brought, how the monitored addresses answered, what still waits, and how many lines of the ledger can't be read.
     With `app`, of that application alone; the ledger's check and that number stay this computer's."""
-    since, counted = time.time() - days * 86400, {}
+    since, counted, idle = time.time() - days * 86400, {}, {}
     for line in log(home, limit=None, app=app):
         if line.get("ts", 0) >= since and line.get("stage") in ("guard", "act", "decide", "load", "undo") and "result" in line:
             key = (line.get("app", ""), line.get("job", ""))
             name = f"{line['stage']} {line['result']}" if line["stage"] != "guard" else str(line["result"])
             counted.setdefault(key, {})[name] = counted.setdefault(key, {}).get(name, 0) + 1
-    return {"days": days, "ledger": ledger.verify(home.ledger), "unread": unread(home), "counted": counted, "sent": sent(home, days, app), "addresses": addresses(home, days, app), "waiting": len(inbox(home, app))}
+            if line["result"] == "made nothing":
+                idle.setdefault(key, []).append(line)
+    return {"days": days, "ledger": ledger.verify(home.ledger), "unread": unread(home), "counted": counted, "nothing": {key: causes(lines) for key, lines in idle.items()}, "sent": sent(home, days, app), "addresses": addresses(home, days, app), "waiting": len(inbox(home, app))}
 
 
 def report_lines(home, days=7, app=None):
@@ -1527,6 +1541,8 @@ def report_lines(home, days=7, app=None):
     lines += [f"{one['app']} · {one['address']}: {uptime(one)}" for one in sorted(told["addresses"], key=lambda one: not one["down"])]
     for (which, job), counts in sorted(told["counted"].items()):
         lines.append(f"{which or 'this computer'}{' · ' + job if job else ''}: " + ", ".join(f"{count} {name}" for name, count in sorted(counts.items())))
+        if told["nothing"].get((which, job)):
+            lines.append("  made nothing: " + "; ".join(f"{count} {cause}" for cause, count in told["nothing"][(which, job)]))
     lines = lines if told["counted"] else [*lines, "Nothing was recorded in that time."]
     day = lambda at: time.strftime("%b %d", time.localtime(at))
     posted = [f"{one['app']} · {one['kind']} · {day(one['at'])} · {one['ref']}: " + (", ".join(f"{count} {name.replace('_', ' ')}" for name, count in sorted(one["brought"].items())) + f", as of {day(one['told'])}"

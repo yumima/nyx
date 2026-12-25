@@ -38,6 +38,7 @@ create table if not exists same (app text, job text, key text, item text not nul
 create table if not exists started (app text not null, what text not null, at real not null);
 create table if not exists verdicts (id text primary key, verdict text not null check (verdict in ('right', 'wrong')), who text not null, why text not null, at real not null);
 create table if not exists runs (app text not null, job text not null, at real not null, ok integer not null, took real, mark text, idle integer);
+create table if not exists idle (app text not null, job text not null, input text not null, cause text not null, said text not null, at real not null);   -- a coding task nothing came of: the cause as Nyx measured it, and the end of what the engine said
 create table if not exists versions (app text, job text, mark text, main text not null, at real not null, primary key (app, job, mark));
 create table if not exists told (id text primary key, brief text not null);
 create table if not exists lessons (source text primary key, app text not null, job text not null, verdict text not null, text text not null,
@@ -480,6 +481,14 @@ class State:
         self.db.execute("insert into runs values (?, ?, ?, ?, ?, ?, ?)", (app, job, time.time(), int(ok), took, mark, None if nothing is None else int(nothing)))
         self.db.execute("delete from runs where app = ? and job = ? and rowid not in (select rowid from runs where app = ? and job = ? order by rowid desc limit 50)", (app, job, app, job))
 
+    def made_nothing(self, app, job, input, cause, said):
+        """Note that nothing came of a coding task: the cause as Nyx measured it, and the end of what the engine said."""
+        self.db.execute("insert into idle values (?, ?, ?, ?, ?, ?)", (app, job, input, cause, said, time.time()))
+
+    def nothings(self, app, job, most=5):
+        """The last coding tasks of a job that nothing came of, newest first."""
+        return [dict(zip(("input", "cause", "said", "at"), row)) for row in self.db.execute("select input, cause, said, at from idle where app = ? and job = ? order by rowid desc limit ?", (app, job, most))]
+
     def last_runs(self, app, job, most=12):
         """A job's last runs, oldest first: when each ended, whether it did its work, and the seconds it took (None when that isn't known)."""
         return [{"at": at, "ok": bool(ok), "took": took} for at, ok, took in self.db.execute("select at, ok, took from runs where app = ? and job = ? order by rowid desc limit ?", (app, job, most))][::-1]
@@ -559,7 +568,9 @@ class State:
         return [row[0] for row in self.db.execute("select who from approvals where id = ? and content = ? order by who", (id, digest(content)))]
 
     def forget(self, before):
-        """Delete saved steps older than a time, and with them any customer's words they hold. Returns how many."""
+        """Delete saved steps older than a time, and with them any customer's words they hold. Returns how many. What
+        engines said when nothing came of a task is deleted with them, and not counted."""
+        self.db.execute("delete from idle where at < ?", (before,))
         return self.db.execute("delete from steps where at < ?", (before,)).rowcount
 
     def demote(self, app, job, mode, reason):
