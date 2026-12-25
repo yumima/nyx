@@ -641,8 +641,8 @@ class Upkeep(Fixture):
                 lines, ok = ops.restarted(self.home, script); self.assertFalse(ok); self.assertIn("is not running", lines[0])
             broken = self.root / "x.plist"; broken.write_text("<?xml version='1.0'?><plist><dict>"); self.assertIsNone(ops.starts(broken, script))
             unit.write_text("[Service]\nExecStart=/opt/bin/nyx run\n"); self.assertIn("can't be told", ops.restarted(self.home, script)[0][0]); unit.write_text(ops.UNIT.format(python="python3", nyx=script, path=""))
-            state = ""; self.assertIn("is not known", ops.restarted(self.home, script)[0][0])
-            state = "inactive\n"; self.assertEqual(ops.restarted(self.home, script), ([], True))
+            state = ""; self.assertIn("is not known", ops.restarted(self.home, script)[0][0]); self.assertTrue((self.home.data / "restart").exists())   # nor forgotten
+            state = "inactive\n"; self.assertEqual(ops.restarted(self.home, script), ([], True)); self.assertFalse((self.home.data / "restart").exists())
             seen = []; desktop.run(self.home, port=0, loop=False, show=lambda url, folder: seen.append(ops.restarted(self.home, script)[0]))
             self.assertIn("close it and open it again", seen[0][0]); self.assertFalse(desktop.opened(self.home))
 

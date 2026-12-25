@@ -477,6 +477,9 @@ def restarted(home, script, windows=True):
         words = ["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{AGENT}"] if MAC else ["systemctl", "--user", "restart", "nyx.service"]
         now = loop_state()
         if now == "unknown":
+            if mine and is_the_services(home):   # asked again by the next update, which may be able to tell
+                home.data.mkdir(parents=True, exist_ok=True)
+                owed.write_text("whether the service runs an earlier version is not known\n")
             lines.append(f"whether the service runs is not known; if it does, it runs the earlier version until: {' '.join(words)}")
         elif now != "off" and mine is None:
             lines.append(f"whether the service in {loop_file()} runs this copy can't be told; if it does, it runs the earlier version until: {' '.join(words)}")
