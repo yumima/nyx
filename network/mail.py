@@ -13,6 +13,7 @@ import datetime
 import email
 import email.message
 import email.policy
+import email.utils
 import imaplib
 import os
 import re
@@ -108,6 +109,7 @@ def written(request, sender):
         raise common.Unfit("a letter goes to one address")
     one = email.message.EmailMessage()
     one["From"], one["To"], one["Subject"] = sender, content["to"].strip(), " ".join(str(content.get("subject") or "").split()) or "(no subject)"
+    one["Date"] = email.utils.formatdate(localtime=True)
     one["Message-ID"] = f"<{request['id']}@{sender.rsplit('@', 1)[-1]}>"
     if content.get("reply_to"):
         one["In-Reply-To"] = one["References"] = " ".join(str(content["reply_to"]).split())
