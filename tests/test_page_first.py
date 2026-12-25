@@ -8,7 +8,7 @@ import test_path
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})   # its set-up, without its tests
 
 VIEWS = ("", "work", "pipeline", "system", "agents", "changes")
-COMMANDS = ("nyx connect engine &lt;name&gt;", "nyx add &lt;folder | owner/name&gt;", "nyx survey &lt;folder&gt;", "nyx draft &lt;folder&gt;")
+COMMANDS = ("nyx add &lt;folder | owner/name&gt;", "nyx survey &lt;folder&gt;", "nyx draft &lt;folder&gt;")
 
 
 def points(path):
@@ -45,14 +45,15 @@ class First(Fixture):
         for view in VIEWS:
             with self.subTest(view=view):
                 body = self.shown(view)
-                self.assertEqual(body.count("How to begin"), 1); self.assertNotIn("No application is set up yet", body); self.assertNotIn("<script", body); self.assertNotIn("✓", body)
-                (steps,) = re.findall(r"<ol>(.*?)</ol>", body, re.S); self.assertEqual(steps.count("<li>"), 3)
+                self.assertEqual(body.count("How to begin"), 1); self.assertNotIn("No application is set up yet", body); self.assertNotIn("<script", body)
+                (steps,) = re.findall(r"<ol>(.*?)</ol>", body, re.S); self.assertEqual(steps.count("<li"), 3)
+                self.assertIn("✓ Your name: the-owner", steps); self.assertNotIn("✓ An engine", steps); self.assertNotIn(COMMANDS[0], steps)
+                with unittest.mock.patch.object(ui, "connected", return_value=["plain"]): (steps,) = re.findall(r"<ol>(.*?)</ol>", self.shown(view), re.S)
+                self.assertIn("✓ An engine: plain", steps); self.assertEqual(steps.count("<li"), 3)
                 where = [steps.find(f"<code>{command}</code>") for command in COMMANDS]
                 self.assertNotIn(-1, where); self.assertEqual(where, sorted(where))
-                with unittest.mock.patch.object(engines, "available", return_value={"plain": None}): self.assertIn("<li>✓ ", self.shown(view))
-                with unittest.mock.patch.object(engines, "available", return_value={"plain": None}), unittest.mock.patch.object(connect, "state_of", return_value=["engine     plain          NOT CONNECTED: its key is not kept. nyx connect engine plain"]): self.assertNotIn("✓", self.shown(view))
-        host = self.home.config / "host.toml"; kept = host.read_text(); host.unlink(); body = self.shown(); host.write_text(kept)
-        self.assertLess(body.index("nyx init &lt;your account&gt;"), body.index(COMMANDS[0]))
+                with unittest.mock.patch.object(engines, "available", return_value={"plain": None}): self.assertIn("✓ An engine: plain", self.shown(view))
+                with unittest.mock.patch.object(engines, "available", return_value={"plain": None}), unittest.mock.patch.object(connect, "state_of", return_value=["engine     plain          NOT CONNECTED: its key is not kept. nyx connect engine plain"]): self.assertNotIn("✓ An engine", self.shown(view))
         (self.home.config / "apps").write_text(listed)
         for view in VIEWS: self.assertNotIn("How to begin", self.shown(view), view)
 
