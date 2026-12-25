@@ -8,7 +8,8 @@ Make one item for each task, at most four, each a change that stands by itself a
 
 - `title`: the change in a few words.
 - `spec`: what to change, as steps in order: the file and the function each step touches, what it does afterwards, the names to use, and what must stay as it is.
-- `test`: the test that comes with it: its file under `tests/`, what it sets up and what it asserts, so that it fails without the change.
+- `test`: the test that comes with it: its file under `tests/`, and for what an owner sees from the first step to the last a journey of its own under `tests/e2e/`, what it sets up and what it asserts, so that it fails without the change.
+- `files`: every path the change touches, its test and its documents included, as a list of plain relative paths; a folder that gets several new files as `folder/*`. What the builder changes beyond them is said to the reviewer.
 - `risks`: what could go wrong or needs the owner's decision, in a sentence or two; "none seen" when there is none.
 
-When the work can't be spelled out without a decision that is the owner's, make one item with that question as its `risks` and "nothing yet" as its `spec`.
+When the work can't be spelled out without a decision that is the owner's, make one item with that question as its `risks` and "nothing yet" as its `spec`, and leave `files` out: an empty list is refused, and the question with it.
