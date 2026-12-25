@@ -712,8 +712,12 @@ def shown(location, path=False):
 
 def found_of(st, app, section, name, table, since):
     """What Nyx's record says of one source or output since a time: (True, as whom or ""), (False, why not), or (None, "") when nothing tells."""
-    shared = st.sign_in(app, table) if section == "sources" or (kept := st.sign_in(app, table, name)) is None else None
-    who, why, at = (shared if section == "sources" else kept or (shared if shared and shared[0] else None)) or ("", "", 0)   # that a source was refused says nothing of an output; that its account signed in does, until the output itself was tried
+    who, why, at = nothing = ("", "", 0)
+    shared, own = st.sign_in(app, table) or nothing, st.sign_in(app, table, name) if section == "outputs" else None
+    if section == "sources" or shared[0]:   # that a source was refused says nothing of an output; that its account signed in does, until the output itself was tried
+        who, why, at = shared
+    if own and own[2] >= since:
+        who, why, at = own
     good, wrong = (at if who else 0, who), (0 if who else at, why)
     if section == "sources":
         good = max(good, (st.last_read(app, name, table["location"]) or 0, ""))
