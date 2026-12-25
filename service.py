@@ -676,7 +676,7 @@ def sending(home, item):
     line, mail, plain = content.get("disclosure"), output["connector"] == "mail", lambda value: " ".join(str(value or "").split())
     words = text.strip() + (f"\n\n{line}" if isinstance(line, str) and line.strip() else "")
     most = WORDS_ALONE.get(output["connector"])
-    apart = {"text", "reply_to", "disclosure"} | ({"to", "subject"} if mail else set())
+    apart = {"text", "reply_to"} | ({"disclosure"} if "disclosure" in output or isinstance(line, str) and line.strip() else set()) | ({"to", "subject"} if mail else set())
     return {"to": plain(content.get("to")) or "nobody" if mail else re.sub(r"//[^/@]*@", "//", output["location"]).split("?")[0],   # an address can carry a name and a password
             "reply_to": plain(content.get("reply_to")), "subject": plain(content.get("subject")) or "(no subject)" if mail else "", "words": words, "length": len(words), "most": most,
             "problem": f"a post there is at most {most} characters, and this one has {len(words)} with its disclosure line" if most and len(words) > most else "",
@@ -994,8 +994,9 @@ def records(home):
     return found
 
 
-def edit(home, id, content, who):
-    """Change what a waiting item says. It then waits for a yes to the new content; a yes given before was for the old."""
+def edit(home, id, content, who, fingerprint=None):
+    """Change what a waiting item says. It then waits for a yes to the new content; a yes given before was for the old.
+    With `fingerprint`, only while the content is still the one it names."""
     with state.lock(home.data):
         st = home.state()
         try:
@@ -1007,6 +1008,8 @@ def edit(home, id, content, who):
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
             if not isinstance(content, dict) or not content:
                 return answer(run.REFUSED, "an item's content is a set of named fields")
+            if fingerprint is not None and fingerprint != state.digest(found["content"]):
+                return answer(run.REFUSED, "the content is not the one you were shown; look at the item again")
             title = lambda words: " ".join(words.split()) if isinstance(words, str) else None
             made = st.made_from(found["id"])
             if found["kind"] == "item" and title(content.get("title")) != title(found["content"].get("title")) and any(

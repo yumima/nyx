@@ -681,7 +681,7 @@ def handler(home, token, port):
                 elif not words or words == plain(item["content"]["text"]):
                     result = {"result": "refused", "reason": "no new words were given; nothing was changed"}
                 else:
-                    result = service.edit(home, id, {**item["content"], "text": words}, who)
+                    result = service.edit(home, id, {**item["content"], "text": words}, who, item["fingerprint"])
             elif self.path == "/reject":
                 result = service.reject(home, id, who)
             elif self.path == "/judge":
