@@ -361,6 +361,10 @@ class State:
         """The item that stands for this thing now, if it was found before and is not over: (item id, times seen)."""
         return self.db.execute("select item, times from same where app = ? and job = ? and key = ? and over is null", (app, job, key)).fetchone()
 
+    def let_go(self, item):
+        """The thing this item stands for is over: found again, it is a new item."""
+        self.db.execute("update same set over = ? where item = ? and over is null", (time.time(), item))
+
     def ended(self, app, job, key):
         """The item that last stood for this thing and is over; None when there was none."""
         row = self.db.execute("select item from same where app = ? and job = ? and key = ? and over is not null order by over desc", (app, job, key)).fetchone()
