@@ -657,6 +657,7 @@ def work(home, st, application, job_name, engines, host, again=False):
         if isinstance(proposals, list):
             fit = [one for one in proposals if not unfit(config, job_name, one)]   # first, so that an item that comes after a refused one is refused with it
             misnamed = len(proposals) - len(fit)
+            whole = whole and not misnamed   # what a refused item is about was still found: it isn't gone
             proposals, unordered = ordered(fit)
             for reason in [NO_FILES] * misnamed + [UNORDERED] * unordered:
                 record(home, app=app, job=job_name, stage="decide", kind="item", result=REFUSED, reason=reason)
@@ -1132,16 +1133,13 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         plan = {} if proof or not isinstance(one.get("item"), str) else (keep(lambda st: st.item(one["item"])) or {}).get("content", {})
         files = plan["files"] if plain_files(plan.get("files")) else None
         try:
-            again, seen, first, back = "", [], None, ""
+            again, seen = "", []
             for attempt in range(TRIES):
                 keep(lambda st: st.start(app, "coding"))   # counted when it starts: a run that fails or changes nothing was still a run
                 try:
                     with outside(home, host, chosen):
                         said = engine(app, job_name, brief + wish(one) + again, [given(one), *seen], folder)
                 except engines_failed as error:   # how an engine ended is its own word. A proof is measured by Nyx, so what it left is measured all the same; any other change is taken only from an engine that finished
-                    if first:
-                        back = f"the second try did not finish: {error}"
-                        break
                     git(folder, "add", "--all")
                     if not proof or not (git(folder, "status", "--porcelain") or guard.changed_paths(folder, application.ref, "HEAD")):
                         raise
@@ -1169,33 +1167,21 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 lacking = "" if not proof or not changed else "it changed or removed a file that was there" if changed != added_paths(folder, application.ref) \
                     else "its tests didn't all finish" if not after["whole"] else "the tests still pass with it" if not after["failed"] \
                     else next((f"what the tests said holds {word!r}, which this application counts as a test that failed by its own mistake" for word in config["jobs"][job_name].get("unproven", ()) if word in after["text"]), "")
-                beyond = strayed(changed, added_paths(folder, application.ref), files) if files else []
-                wrong = lacking or (f"it breaks tests that pass without it, {broke}" if broke else unsure)
-                why = "; ".join(part for part in (f"it changed files its task doesn't name: {listed(beyond)}" if beyond else "", wrong) if part)
-                if first and (wrong or not changed):
-                    back = wrong or "the second try took the whole change back"
-                    break
+                why = lacking or (f"it breaks tests that pass without it, {broke}" if broke else unsure)
                 if not why or attempt + 1 == TRIES or (most is not None and keep(lambda st: st.starts_since(app, "coding", day)) >= most):
                     break
-                if not wrong:   # only files its task doesn't name: the change itself could be taken, so a second try that does worse doesn't cost it
-                    first = git(folder, "rev-parse", "HEAD"), said, changed, checked, after, beyond
                 # Told why, once, with its change still in its folder: what Nyx measured is worth more to it than starting over.
                 record(home, app=app, job=job_name, stage="decide", result="tried again", reason=why[:400])
-                seen = [{"id": "tests", "text": after["text"][-TAIL // 2:]}] if after and wrong and not lacking.startswith("it changed") else []   # what the tests said is data like the rest: it may hold a stranger's words
+                seen = [{"id": "tests", "text": after["text"][-TAIL // 2:]}] if after and not lacking.startswith("it changed") else []   # what the tests said is data like the rest: it may hold a stranger's words
                 again = (f"\n\nYou did this task once already, and your change is still in this folder. It was not taken: {why}.\n"
-                         + ("The end of what the tests said with it is among what you are given, under the id `tests`.\n" if seen else "") + "Put it right in this folder, by the same rules."
-                         + (" Take back what you changed in the files the task doesn't name, unless the task can't be done without it." if beyond else ""))
-            if back:
-                record(home, app=app, job=job_name, stage="decide", result="kept the first try", reason=back[:400])
-                commit, said, changed, checked, after, beyond = first
-                lacking = broke = ""
-                git(folder, "checkout", "--quiet", "--force", "-B", branch, commit)
+                         + ("The end of what the tests said with it is among what you are given, under the id `tests`.\n" if seen else "") + "Put it right in this folder, by the same rules.")
             if lacking:
                 record(home, app=app, job=job_name, stage="decide", result="no proof", reason=lacking)
                 changed = []
             elif broke:
                 record(home, app=app, job=job_name, stage="decide", result="breaks tests", reason=broke[:400])
                 changed = []
+            beyond = strayed(changed, added_paths(folder, application.ref), files) if files else []   # said, and never by itself a reason to hand the change back
             word = said_of_tests(folder, changed, after) if changed and not proof else ""
             if word:
                 checked = f"{checked.rstrip('.')}. Nyx: {word}."

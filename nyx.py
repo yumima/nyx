@@ -1130,9 +1130,9 @@ def command(home, name, rest, run, service):
         result = service.undo(home, rest[0], who)
     elif name == "edit" and len(rest) == 3:   # one field of a waiting item; an earlier yes no longer counts
         item, value = service.item(home, rest[0]), rest[2]
-        if item and rest[1] == "files" and not isinstance(item["content"].get("files"), str):   # the one field that is a list: written as JSON
+        if rest[1] == "files":   # a task's list of paths is written as JSON; anything else typed there is taken as text
             with contextlib.suppress(ValueError):
-                value = json.loads(value)
+                value = read if isinstance(read := json.loads(value), list) else value
         result = service.edit(home, rest[0], {**item["content"], rest[1]: value}, who) if item else {"result": "refused", "reason": f"no single item begins with {rest[0]!r}"}
     elif name == "demote" and len(rest) >= 3:
         result = service.demote(home, rest[0], rest[1], rest[2], " ".join(rest[3:]) or "the owner's command", who)
