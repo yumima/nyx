@@ -11,10 +11,9 @@ As an output, an effect's content is the tool's arguments, beside those the sett
 is looked up first, and then called once. `check` lists the server's tools, says which arguments the tool takes and
 needs, and calls none.
 
-It is certain that nothing happened when something failed before the call, when the arguments don't fit the tool, and
-when the server answers the call with a JSON-RPC error that says the request itself was refused (REFUSED). Every other
-failure of the call is unknown: a tool that answers with an error, another JSON-RPC error, an HTTP status without one of
-those errors, a timeout, a broken connection. There is no `find` and no `undo`: the protocol has no general way to do either.
+It is certain that nothing happened when something failed before the call, and when the arguments don't fit the tool.
+Every failure of the call itself is unknown: a tool that answers with an error, a timeout, a broken connection, and any
+JSON-RPC error, since servers send even "invalid params" for what failed after the tool ran. There is no `find` and no `undo`: the protocol has no general way to do either.
 """
 import contextlib
 import json
@@ -27,7 +26,6 @@ VERSION = "2025-06-18"   # the protocol as this connector speaks it; a server an
 # Pages of tools looked at; the id of the call; the seconds an effect waits for each step before the call, for the call,
 # and for the session's end. Together they stay below the 120 the seal gives.
 PAGES, CALL, OPENING, CALLING, ENDING = 3, 100, 10, 40, 5
-REFUSED = (-32601, -32602)   # JSON-RPC errors that say the request itself was refused, before a tool ran
 
 
 def post(url, message, session=None, version=None, wait=None):
@@ -95,8 +93,11 @@ def read(request):
     return {"items": [one for text in texts for one in items(text)]}
 
 
+ELSEWHERE = ("$ref", "allOf", "anyOf", "oneOf", "patternProperties")   # a tool whose arguments are said in one of these can't be judged by the plain list
+
+
 def takes(say, name):
-    """The arguments the tool of this name takes, and those it needs; None when the server has no such tool."""
+    """The arguments the tool of this name takes, those it needs, and whether it says that it takes others too; None when the server has no such tool."""
     cursor = None
     for page in range(PAGES):
         listed = say(2 + page, "tools/list", {"cursor": cursor} if cursor else {})["result"]
@@ -105,9 +106,9 @@ def takes(say, name):
                 continue
             schema = tool.get("inputSchema")
             known, needed = (schema.get("properties", {}), schema.get("required", [])) if isinstance(schema, dict) else (None, None)
-            if not isinstance(known, dict) or not isinstance(needed, list) or not all(isinstance(one, str) for one in needed):
+            if not isinstance(known, dict) or any(one in schema for one in ELSEWHERE) or not isinstance(needed, list) or not all(isinstance(one, str) for one in needed):
                 raise common.Unfit("the server doesn't say which arguments the tool takes")
-            return list(known), needed
+            return list(known), needed, schema.get("additionalProperties") is True or isinstance(schema.get("additionalProperties"), dict)
         cursor = listed.get("nextCursor")
         if not cursor:
             return None
@@ -123,20 +124,7 @@ def check(request):
     """Whether the server has the tool, and which arguments it takes and needs. No tool is called."""
     with opened(request["location"], OPENING) as say:
         found = takes(say, request["tool"])
-    return {"there": False} if found is None else {"there": True, "takes": found[0], "needs": found[1]}
-
-
-def called(say, params):
-    """The one call that carries out an effect; its answer, also when a JSON-RPC error comes with an HTTP status that is a failure."""
-    try:
-        return say(CALL, "tools/call", params, CALLING)
-    except urllib.error.HTTPError as error:
-        answer = None
-        with contextlib.suppress(Exception):
-            answer = json.loads(error.read(common.MOST))
-        if isinstance(answer, dict) and answer.get("id") == CALL and isinstance(answer.get("error"), dict):
-            return answer
-        raise
+    return {"there": False} if found is None else {"there": True, "takes": found[0], "needs": found[1], "others": found[2]}
 
 
 def act(request):
@@ -147,20 +135,22 @@ def act(request):
     with contextlib.ExitStack() as stack:
         with common.before(common.bearer()):
             say = stack.enter_context(opened(request["location"], OPENING))
-            found = takes(say, request["tool"])
+            try:
+                found = takes(say, request["tool"])
+            except urllib.error.HTTPError as error:
+                if error.code == 404:   # to a request in a session: the server let the session go, and a new one may do
+                    raise common.Unfit("the server ended the session before the tool was called", True) from None
+                raise
             if found is None:
                 raise common.Unfit("the server has no tool of the name the settings give", True)
-            known, needed = found
+            known, needed, others = found
             if missing := set(needed) - set(sent):
                 raise common.Unfit(f"the tool needs these arguments, and they are not given: {named(missing)}")
-            if unknown := set(sent) - set(known):
+            if not others and (unknown := set(sent) - set(known)):   # a server may pass over what it doesn't know: the effect would not be the one that was approved
                 raise common.Unfit(f"the tool doesn't know these arguments: {named(unknown)}")
-        answer = called(say, {"name": request["tool"], "arguments": sent})   # sent once, and never again
-    error, result = answer.get("error"), answer.get("result")
-    if isinstance(error, dict) and error.get("code") in REFUSED:   # the server's own message is left out: it can hold what was sent
-        raise common.Unfit(f"the server refused the request before the tool ran: error {error['code']}")
+        result = say(CALL, "tools/call", {"name": request["tool"], "arguments": sent}, CALLING).get("result")   # sent once, and never again
     if not isinstance(result, dict):
-        raise SystemExit("the server answered with an error, and not one that says the tool did not run")
+        raise SystemExit("the server answered with an error, which does not say that nothing happened")
     if result.get("isError", False) is not False:   # ending like this makes the outcome unknown to Nyx
         raise SystemExit("the tool answered with an error, which does not say that nothing happened")
     root, path = common.root(request["location"])
