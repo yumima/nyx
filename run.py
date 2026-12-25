@@ -175,7 +175,7 @@ NIGHT = 2               # the hour nightly and weekly work starts
 AGAIN = 900             # how long a job that looks each time waits after a try that failed
 SETTLES = 60            # seconds between two askings what became of an effect its network took
 SETTLED = 86400         # how long it is asked after: one its network has not told of by then is unknown, and the owner looks
-TAKEN_OVER = "the guard refused it, and a person took it over and merged it at the code host"   # `outcome` reads it: the job's own work stays refused
+TAKEN_OVER = "the guard refused it, and a person took it over and merged it"   # `outcome` reads it: the job's own work stays refused
 BY_ITSELF = "carried out alone, with no yes asked: the owner can take it back"
 TAKEN = "the network took it, and has not said yet what became of it; it is asked again by itself, and never sent twice"
 BATCH = 10              # how many inputs an engine is handed at once
@@ -493,8 +493,8 @@ def held_back(st, app, item, above=()):
 
 
 def taken_over(home, st, application, host):
-    """Ask the code host what became of the pull requests the guard refused and for which a plan waits: a person may have
-    taken the branch over, opened it and merged it. One that is in the main branch is done, which frees the plan after it;
+    """See, in the main branch or at the code host, what became of the pull requests the guard refused and for which a
+    plan waits: a person may have taken the branch over and merged it, with a pull request or without. One that is in the main branch is done, which frees the plan after it;
     of any other, and without an answer, nothing changes. Only those a waiting plan names are asked after, and nothing under a stop."""
     app = application.config["name"]
     refused = [one for one in st.items(REFUSED, app=app) if one["kind"] == "pull-request" and isinstance(one["content"].get("branch"), str) and guard.BRANCH.fullmatch(one["content"]["branch"])]
@@ -503,11 +503,13 @@ def taken_over(home, st, application, host):
     held = [held_back(st, app, one) for one in st.items(WAITING, HELD, DONE, app=app) if one["kind"] == "item" and "after" in one["content"]]
     named = {first["id"] for word, first, _ in held if word == "waits" and first}
     for item in [one for one in refused if one["content"].get("for") in named]:
-        if stopped(home, app) is not None or codehost.not_ready(home, application, host):
+        if stopped(home, app) is not None:
             return
-        there = codehost.find(home, application, item)   # by its branch, and only what goes into the main one
+        there = {"stands": "merged", "ref": ""} if merged(application, item["content"].get("commit")) else None   # with git, and no pull request: read from the main branch
+        if there is None and not codehost.not_ready(home, application, host):
+            there = codehost.find(home, application, item)   # by its branch, and only what goes into the main one
         if isinstance(there, dict) and there["stands"] == "merged":
-            st.set_item(item["id"], DONE, TAKEN_OVER, there["ref"])
+            st.set_item(item["id"], DONE, TAKEN_OVER, there["ref"] or None)
             record(home, app=app, job=item["job"], stage="act", item=item["id"], kind=item["kind"], result=DONE, reason=TAKEN_OVER, ref=there["ref"])
 
 
@@ -751,6 +753,7 @@ def worked(home, st, application, job_name, engines, host, again):
         inputs = [{**one, "id": f"{one['id']}@asked-{int(time.time())}"} if "tests" in one else one for one in inputs]
     unseen = set(st.unseen(app, job_name, [one["id"] for one in inputs]))
     new = [one for one in inputs if one["id"] in unseen]
+    freed = []
     for one in [one for one in new if isinstance(one.get("item"), str)]:   # an item that comes after another is left alone until that one's change is merged
         word, first, why = held_back(st, app, st.item(one["item"]))
         if word == "skipped":   # said once, and never tried
@@ -758,6 +761,12 @@ def worked(home, st, application, job_name, engines, host, again):
             st.saw(app, job_name, [one["id"]])
         if word:
             new.remove(one)
+        elif first is not None:
+            freed.append(one)
+    if freed:   # its place to begin is the main branch with that change in it, which may be newer than what this cycle fetched
+        with state.away(home.data):
+            _, fresh = main_ref(application.path, True)
+        new = [one for one in new if fresh or one not in freed]   # where it can't be fetched now it is not built on an older one: it waits for the next cycle
     if not new:
         return "; ".join(["nothing new", *unread])
     if any("tests" in one for one in new):

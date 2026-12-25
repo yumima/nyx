@@ -47,6 +47,21 @@ class TakenOver(test_withdraw.Base):
         self.assertEqual(self.counts(), {"right": 0, "refused": 1})   # the job's own work was refused, whoever merged what came of it
         self.asked.clear(); self.build(); self.assertNotIn(pull["content"]["branch"], self.asked)
 
+    def test_merged_with_git_and_no_pull_request_it_is_done_too_and_the_code_host_is_not_asked(self):
+        pull, _ = self.refused(); application, st = run.applications(self.home)["example"], self.home.state()
+        run.git(self.app, "merge", "--quiet", "--no-edit", pull["content"]["branch"])
+        run.git(self.app, "update-ref", "refs/remotes/origin/main", "HEAD")   # as a push leaves it
+        try: run.taken_over(self.home, st, application, self.home.host())
+        finally: st.db.close()
+        self.assertEqual(service.item(self.home, pull["id"])["reason"], run.TAKEN_OVER); self.assertEqual(self.asked, [])
+    def test_the_plan_is_built_only_on_a_main_branch_fetched_after_that_merge(self):
+        pull, second = self.refused(); self.opened(pull, **MERGED); real, asked = run.main_ref, []
+        def offline(path, fetch):
+            ref, fetched = real(path, fetch); asked.append(fetch)
+            return ref, fetched and not (fetch and len([one for one in asked if one]) > 1)   # the cycle's own fetch, and then none
+        with unittest.mock.patch.object(run, "main_ref", offline): self.build()
+        self.assertEqual(service.item(self.home, pull["id"])["status"], "done"); self.assertEqual(len(self.pulls()), 1)
+        self.build(); self.assertEqual([one["content"]["for"] for one in self.pulls() if one["id"] != pull["id"]], [second])   # it was not lost
     def test_a_verdict_on_it_stays(self):
         pull, _ = self.refused(); service.judge(self.home, pull["id"], "right", "", "the-owner"); before = self.counts()
         self.opened(pull, **MERGED); self.build(); self.assertEqual(service.item(self.home, pull["id"])["status"], "done"); self.assertEqual(self.counts(), before)
