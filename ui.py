@@ -413,7 +413,7 @@ def bench(home, token, chosen="", said="", app=""):
         where = f' · <a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a>' if str(item["ref"] or "").startswith("https://") else ""
         words = (f"<p>{e(str(content.get('summary', '')))}</p>" if item["kind"] == "pull-request"   # a change is shown beside it; anything else is its fields, each in full
                  else fields({name: value for name, value in content.items() if name != "title"}))
-        made += (f'<div class="made"><b>{e(service.title(item)[:120] or item["kind"])}</b><p class="meta">{e(item["kind"])} · <b>{e(item["status"])}</b>{where}</p><p>{e(item["reason"])}</p>{words}'
+        made += (f'<div class="made"><b>{e(service.title(item)[:120] or item["kind"])}</b><p class="meta">{e(item["kind"])} · <b>{e(item["status"])}</b>{where}</p><p>{e(item["reason"])}</p>{"<p><b>" + e(item["waits"]) + "</b></p>" if item.get("waits") else ""}{words}'
                  f'{"<p class=meta>Tests on this change: " + e(str(content["tests"])) + "</p>" if "tests" in content else ""}<p>{acts} <a href="/?item={e(item["id"])}">everything about it</a></p></div>')
     told = service.output(home, ask["app"], ask["log"]) if ask["log"] else None
     waits = {"waiting": "It waits for its agent: within a minute, or when the work now running is done.", "working": "Its agent is working on it now. This page keeps itself current."}.get(ask["state"], "")

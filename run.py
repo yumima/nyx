@@ -328,6 +328,27 @@ def again(st, app, item):
     return f"#{len(closed)}" if closed else ""
 
 
+def held_back(st, app, item):
+    """Whether an item must wait for another, from Nyx's own record: (word, the item it comes after, why). The word is ""
+    when nothing holds it back, "waits" while the item its `after` names has no merged pull request, and "skipped" when
+    that item's pull requests were all rejected or closed without a merge. The named item is looked for by its title
+    among what the same run made; a pull request made for it is merged when it is done."""
+    after = item["content"].get("after") if item else None
+    if not isinstance(after, str):
+        return "", None, ""
+    made = st.made_from(item["id"])
+    others = [st.item(id) for id in (made[1] if made else []) if id != item["id"]]
+    first = next((one for one in others if one and one["kind"] == "item" and isinstance(one["content"].get("title"), str) and " ".join(one["content"]["title"].split()) == " ".join(after.split())), None)
+    if first is None:
+        return "waits", None, "the item it comes after is not in Nyx's record"
+    pulls = [one for one in st.items(app=app) if one["kind"] == "pull-request" and one["content"].get("for") == first["id"]]
+    if any(one["status"] == DONE for one in pulls):
+        return "", first, ""
+    if pulls and all(one["status"] == REJECTED for one in pulls):
+        return "skipped", first, f"its pull request was not merged: {pulls[-1]['reason']}"
+    return "waits", first, "its pull request is not merged yet" if pulls else "no pull request was made for it yet"
+
+
 def merged(application, commit):
     """Is a proposal's change in the main branch now? Asked of its commit, kept when it was proposed, so the answer
     stands when the branch is gone. Merged as it is, or squashed or moved: merging it again would change nothing."""
@@ -514,6 +535,13 @@ def work(home, st, application, job_name, engines, host, again=False):
         inputs = [{**one, "id": f"{one['id']}@asked-{int(time.time())}"} if "tests" in one else one for one in inputs]
     unseen = set(st.unseen(app, job_name, [one["id"] for one in inputs]))
     new = [one for one in inputs if one["id"] in unseen]
+    for one in [one for one in new if isinstance(one.get("item"), str)]:   # an item that comes after another is left alone until that one's change is merged
+        word, first, why = held_back(st, app, st.item(one["item"]))
+        if word == "skipped":   # said once, and never tried
+            record(home, app=app, job=job_name, stage="decide", item=one["item"], kind="item", result="skipped", reason=f"it comes after item {first['id'][:8]}, and {why}")
+            st.saw(app, job_name, [one["id"]])
+        if word:
+            new.remove(one)
     if not new:
         return "nothing new"
     if any("tests" in one for one in new) and not allowed(host, app):
@@ -549,6 +577,10 @@ def work(home, st, application, job_name, engines, host, again=False):
             if len(kept) < len(proposals):
                 record(home, app=app, job=job_name, stage="decide", result="skipped", count=len(proposals) - len(kept), reason="the tests ran in a checkout that is not the main branch's own commit: nothing goes to the code host from it")
             proposals = kept
+        if isinstance(proposals, list):
+            proposals, unordered = ordered(proposals)
+            for _ in range(unordered):
+                record(home, app=app, job=job_name, stage="decide", kind="item", result=REFUSED, reason=UNORDERED)
         made += [propose(home, st, application, job_name, one, step) for one in proposals] if isinstance(proposals, list) else []
         st.saw(app, job_name, [id for id in ids if id not in commits])
     st.saw(app, job_name, commits)
@@ -564,6 +596,24 @@ def work(home, st, application, job_name, engines, host, again=False):
         record(home, app=app, job=job_name, stage="verify", result="unknown", count=engine.unchecked, reason="the second look gave no clear word: kept, not checked")
     record(home, app=app, job=job_name, stage="decide", result="done", count=len(made))
     return ", ".join(made) or "made nothing"
+
+
+UNORDERED = "its after names no other item made with it that is itself kept"
+
+
+def ordered(proposals):
+    """The proposals of one answer without the items whose `after` can't be kept to, and how many those were. An item's
+    `after` is the title of another item of the same answer, which must be in the main branch first. An item is kept when
+    it has no `after`, or when its `after` is the title of another kept item: so one that names nothing made with it,
+    names itself, or waits in a ring is left out."""
+    title = lambda text: " ".join(text.split()) if isinstance(text, str) else None
+    items = [at for at, one in enumerate(proposals) if isinstance(one, dict) and one.get("kind") == "item" and isinstance(one.get("content"), dict)]
+    kept, more = [], True
+    while more:
+        names = {title(proposals[at]["content"].get("title")) for at in kept} - {None}
+        found = [at for at in items if at not in kept and ("after" not in proposals[at]["content"] or title(proposals[at]["content"]["after"]) in names)]
+        kept, more = kept + found, bool(found)
+    return [one for at, one in enumerate(proposals) if at not in items or at in kept], len(items) - len(kept)
 
 
 TAIL = 6000             # how many characters of a test command's output are kept
