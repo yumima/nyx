@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A test run is told truly: a failure within a pipe, a command that was killed, one that is missing, and what a command leaves running."""
-import os, pathlib, signal, subprocess, sys, time, unittest, unittest.mock
+import json, os, pathlib, signal, subprocess, sys, threading, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import run
+import engines, run, seal
 import test_flow, test_path
 from test_found_end_leaves_what_ignores_the_ask import runs
 
@@ -28,8 +28,8 @@ class ToldTruly(Fixture):
         self.assertEqual(self.ran("false | cat", "sh -c 'kill -9 $$' | cat", "true | cat", "yes | head -1")[0], ["failed", "didn't finish", "passed", "didn't finish"])
 
     def test_a_killed_command_didnt_finish_and_one_that_cant_be_started_is_skipped(self):
-        each, text = self.ran("exit 137", "exit 143", "kill -9 $$", "kill -15 $$", "exit 126", "no-such-program-here", "exit 1")
-        self.assertEqual(each, ["didn't finish"] * 4 + ["skipped"] * 2 + ["failed"])
+        each, text = self.ran("exit 137", "exit 143", "kill -9 $$", "kill -15 $$", "exit 126", "no-such-program-here", "exit 1", "kill -ABRT $$", "exit 139")
+        self.assertEqual(each, ["didn't finish"] * 4 + ["skipped"] * 2 + ["failed"] * 3)   # a crash of its own is a failure
         self.assertRegex(text, r"result: could not run \(exit 127\): .*no-such-program-here: command not found")
 
     def test_a_skipped_command_is_counted_as_skipped_and_the_run_is_not_whole(self):
@@ -41,6 +41,26 @@ class ToldTruly(Fixture):
     def test_a_prepare_command_that_could_not_run_or_was_killed_is_said_as_that(self):
         self.assertIn("could not run (exit 127)", run.serve({"prepare": ["no-such-program-here"]}, self.root)[1])
         self.assertIn("didn't finish", run.serve({"prepare": ["exit 137"]}, self.root)[1])
+
+    def test_what_prepare_leaves_running_lives_until_the_tests_are_over_and_an_ended_pipe_is_no_reason_against_it(self):
+        note = self.root / "left"; path = self.app / ".nyx/app.toml"; text = path.read_text(); self.assertIn("prepare = []", text)
+        path.write_text(text.replace("prepare = []", f"prepare = [{json.dumps(f'sleep 60 > /dev/null 2>&1 & echo $! > {note}')}, \"yes | head -1\"]")); self.commit("prepare")
+        self.settings("test -f fixed.txt", f"kill -0 $(cat {note})")
+        told = run.tested(self.home, run.applications(self.home)["example"], {"tests": "on_commit"})
+        self.assertEqual(told["each"][0], "passed", told["text"]); self.assertTrue(gone(int(note.read_text())))
+    def test_what_is_worked_on_beside_the_main_thread_is_ended_too_and_nothing_new_starts(self):
+        self.addCleanup(engines.OVER.clear); done, started = [], time.time()
+        beside = threading.Thread(target=lambda: done.append(run.shell("sleep 60", self.root, 50))); beside.start()
+        while not any(one.returncode is None for one in engines.STARTED) and time.time() < started + 5: time.sleep(0.01)
+        engines.over(); beside.join(15); self.assertEqual([run.ending(code) for code, output in done], ["didn't finish"])
+        with self.assertRaises(engines.Failed): run.shell("true", self.root, 5)
+    def test_what_another_account_owns_is_no_error(self):
+        process = subprocess.Popen(["true"], start_new_session=True); process.wait()
+        with unittest.mock.patch.object(run.os, "killpg", side_effect=PermissionError): run.end(process)
+    @unittest.skipUnless(seal.available(), "this computer can't seal a program")
+    def test_a_sealed_command_that_was_killed_didnt_finish_either(self):
+        folder = self.root / "room"; folder.mkdir()
+        self.assertEqual([run.ending(run.shell(command, folder, 20, room=[])[0]) for command in ("kill -9 $$", "exit 3", "true")], ["didn't finish", "failed", "passed"])
 
     def test_a_program_left_behind_that_holds_the_output_is_not_waited_for_and_is_ended(self):
         started = time.time()

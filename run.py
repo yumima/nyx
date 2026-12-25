@@ -651,15 +651,16 @@ def tested(home, application, one, folder=None):
     at = git(folder, "rev-parse", "--short", "HEAD") + (" with changes not committed" if git(folder, "status", "--porcelain") else "")
     lines, counts, each = [f"Checkout at {at}. {len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0, "skipped": 0}, []
     with outside(home):   # tests take as long as they take: nothing waits for them but their own application
-        served, why = serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application), room=roomed(home, application)) if commands else (None, "")
-        if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure
-            counts["didn't finish"], each, commands = len(commands), ["didn't finish"] * len(commands), []
-            lines.append(f"\nThe application could not be made ready, so no command ran: {why}")
+        served, left = None, []
         try:
+            served, why = serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application), room=roomed(home, application), left=left) if commands else (None, "")
+            if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure
+                counts["didn't finish"], each, commands = len(commands), ["didn't finish"] * len(commands), []
+                lines.append(f"\nThe application could not be made ready, so no command ran: {why}")
             results(home, application, commands, folder, lines, counts, each)
         finally:
-            if served:   # only what Nyx started is stopped, and it is gone before anything else starts
-                end(served)
+            for program in (*([served] if served else []), *left):   # only what Nyx started is stopped, and it is gone before anything else starts
+                end(program)
     skipped = f". {counts['skipped']} skipped: could not run." if counts["skipped"] else ". Nothing was skipped."
     lines.insert(1, "Totals: " + ", ".join(f"{count} {name}" for name, count in counts.items() if name != "skipped") + skipped if sum(counts.values()) else "No command is listed, so nothing ran.")
     whole = bool(commands) and not counts["didn't finish"] and not counts["skipped"] and not why
@@ -694,13 +695,13 @@ def end(process):
                 return False
             time.sleep(0.01)
     asked = False
-    with contextlib.suppress(ProcessLookupError, subprocess.TimeoutExpired):   # asked first, so each can finish what it is writing
+    with contextlib.suppress(ProcessLookupError, PermissionError, subprocess.TimeoutExpired):   # what is left may be another account's, started through sudo: it can't be ended from here. Asked first, so each can finish what it is writing
         os.killpg(process.pid, signal.SIGTERM)
         process.wait(timeout=20)
         asked = True
     if asked and emptied(LEAVING):   # the process ended and so did what it started, in the time they were given
         return
-    with contextlib.suppress(ProcessLookupError):   # then whatever of its group is left, the process itself or something it started that didn't listen
+    with contextlib.suppress(ProcessLookupError, PermissionError):   # then whatever of its group is left, the process itself or something it started that didn't listen
         os.killpg(process.pid, signal.SIGKILL)
     with contextlib.suppress(subprocess.TimeoutExpired):
         process.wait(timeout=20)
@@ -726,7 +727,7 @@ def kept(home, application):
     return tuple(((home.host() or {}).get("applications", {}).get(application.config["name"], {})).get("keeps", ()))
 
 
-def shell(command, folder, limit, keeps=(), room=None):
+def shell(command, folder, limit, keeps=(), room=None, left=None):
     """Run one command line. Returns (exit code, output), or (None, what it wrote so far) when it ran out of time.
     It runs in a group of its own, so whatever it started ends with it. With `room`, a list of what it may read, it
     runs in a room: the folder to change and never its history, no other part of the home folder, no network."""
@@ -734,14 +735,15 @@ def shell(command, folder, limit, keeps=(), room=None):
         words = ["bash", "-o", "pipefail", "-c", command]
         if room is not None:
             words = held.enter_context(seal.room(words, folder, [*room, *engines_module.repository(folder)], hidden=engines_module.nyx_own()))
-        return spoken(words, folder, limit, keeps)
+        return spoken(words, folder, limit, keeps, left)
 
 
-def spoken(words, folder, limit, keeps):
+def spoken(words, folder, limit, keeps, left=None):
     """Run a program and hear what it says. The command itself is waited for, then its output for HOLDING seconds at
-    most; however this ends, also with Nyx itself being ended, the whole group ends with it."""
-    process = subprocess.Popen(words, cwd=folder, env=engines_module.plain(keeps), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, start_new_session=True)
-    output = []
+    most; however this ends, also with Nyx itself being ended, the whole group ends with it. With `left`, a list, what a
+    command that ended by itself still has running is put there instead, for the caller to end."""
+    process = engines_module.started(words, cwd=folder, env=engines_module.plain(keeps), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    output, code = [], None
     def read():
         with process.stdout:
             while piece := process.stdout.read1(65536):
@@ -755,16 +757,24 @@ def spoken(words, folder, limit, keeps):
         except subprocess.TimeoutExpired:
             code = None
     finally:
-        end(process)
-    reader.join(HOLDING)
+        if left is not None and code is not None:
+            left.append(process)
+        else:
+            try:
+                end(process)
+            except BaseException:   # Nyx is being ended just now, which is said once: what was begun is finished
+                end(process)
+                raise
+    if left is None or code is None:
+        reader.join(HOLDING)
     return code, b"".join(output).decode("utf-8", "replace")
 
 
 def ending(code):
     """The one word a command is counted under, from how it ended. One that was killed, ran out of time or was cut off by
-    the end of its pipe (`make test | head`) didn't finish;
-    one that is missing or can't be started is skipped."""
-    if code is None or code < 0 or code in (128 + signal.SIGKILL, 128 + signal.SIGTERM, 128 + signal.SIGPIPE):
+    the end of its pipe (`make test | head`) didn't finish; one that crashed failed; one that is missing or can't be
+    started is skipped."""
+    if code is None or (-code if code < 0 else code - 128) in (signal.SIGKILL, signal.SIGTERM, signal.SIGPIPE):
         return "didn't finish"
     if code in (126, 127):
         return "skipped"
@@ -776,15 +786,15 @@ def last_words(output):
     return (output.strip().splitlines() or [""])[-1][-300:]
 
 
-def serve(build, folder, reuse=True, keeps=(), room=None):
+def serve(build, folder, reuse=True, keeps=(), room=None, left=None):
     """Get the application ready for its tests: run its prepare commands, and start it unless it already answers.
     Returns (the process Nyx started or None, why it isn't ready or ""). With reuse off, one that already runs is not
     used: it was started from other code, and its results would be that code's."""
     if room is not None and "serve" in build:
         return None, "its tests are to run sealed, and a sealed test reaches no application that is served: tests = \"open\" in host.toml lets them"
     for command in build["prepare"]:
-        code, output = shell(command, folder, READY * 4, keeps, room)
-        how = ending(code)
+        code, output = shell(command, folder, READY * 4, keeps, room, left)
+        how = ending(code) if code != 128 + signal.SIGPIPE else "passed"   # `yes | ./setup`: the last part is what was wanted, and it did its work
         if how == "didn't finish":
             return None, f"`{command}` didn't finish"
         if how == "skipped":
@@ -796,7 +806,7 @@ def serve(build, folder, reuse=True, keeps=(), room=None):
         return None, f"the application already runs at {url} from other code, so tests here would test that code"
     if "serve" not in build or answers(url):   # already running: it is used as it is, and left running afterwards
         return None, ""
-    started = subprocess.Popen(["bash", "-c", build["serve"]], cwd=folder, env=engines_module.plain(keeps), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True)
+    started = engines_module.started(["bash", "-c", build["serve"]], cwd=folder, env=engines_module.plain(keeps), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
     until = time.time() + READY
     while not answers(url):
         if started.poll() is not None or time.time() > until:
@@ -812,7 +822,7 @@ def results(home, application, commands, folder, lines, counts, each):
         code, output = shell(command, folder, LONGEST_TEST, kept(home, application), roomed(home, application))
         how = ending(code)
         result = {"passed": "passed", "failed": f"failed (exit {code})", "skipped": f"could not run (exit {code}): {last_words(output)}",
-                  "didn't finish": "didn't finish (stopped after its time)" if code is None else f"didn't finish (it was killed, exit {code})"}[how]
+                  "didn't finish": "didn't finish (stopped after its time)" if code is None else "didn't finish (a part of its pipe was cut off when the next one ended)" if code == 128 + signal.SIGPIPE else f"didn't finish (it was killed, exit {code})"}[how]
         counts[how] += 1
         each.append(how)
         record(home, app=application.config["name"], stage="test", result=how, seconds=round(time.time() - started))
