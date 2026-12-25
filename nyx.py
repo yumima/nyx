@@ -106,7 +106,7 @@ PROPOSALS = ("issue", "pull-request")        # waits for the authority, outside 
 OFTEN = ("every_5_minutes", "on_new")   # the schedules that look at a source more than once an hour
 SCHEDULES = ("every_5_minutes", "hourly", "nightly", "weekly", "on_commit", "on_new")   # on_new: when a source the job reads has something new
 ENGINE_KINDS = ("model", "coding")
-MONITOR = "monitor"   # the name Nyx's own findings stand under, in place of a job's
+MONITOR = "nyx monitor"   # the name Nyx's own findings stand under, in place of a job's
 ADDRESS = re.compile(r"https?://[A-Za-z0-9.\[\]:-]+(?:[/?][!-~]*)?")   # what the monitor asks: a plain address, with no sign-in in it
 
 REQUIRED = {
@@ -717,6 +717,8 @@ def operate(home, name, rest):
             print(f"wrote {path}")
         for line in wrong:
             print(f"nyx: {line}")
+        for line in ops.dated(home):
+            print(line)
         if not wrong:
             print(f"Next: nyx connect, which lists the engines to connect, then nyx add <folder | owner/name>.\n"
                   f"To keep Nyx running: {ops.service(home)[2]}")
@@ -754,9 +756,11 @@ def operate(home, name, rest):
         wrong = ops.recover(home, rest[0], rest[1] if len(rest) == 2 else None)
         print(f"refused: {wrong[0]}" if wrong else "brought back; enter each key again with nyx key set" + ("" if len(rest) == 2 else "\nno ledger head was given, so only the copy's own chain was checked"))
         return 4 if wrong else 0
-    if name == "update" and not rest:
-        said, ok = ops.update(pathlib.Path(__file__).resolve().parent, home, lambda line: print(line, flush=True))
-        print(said)
+    if name == "update" and rest in ([], ["--moved"]):   # --moved is how site/install.sh asks for what is left once it moved this copy
+        here = pathlib.Path(__file__).resolve().parent
+        said, ok = ops.moved(here, home) if rest else ops.update(here, home, lambda line: print(line, flush=True))
+        if said:
+            print(said)
         return 0 if ok else 1
     if name == "uninstall" and set(rest) <= {"--purge", "--yes"} and len(set(rest)) == len(rest):
         return ops.uninstall(home, purge="--purge" in rest, yes="--yes" in rest, ask=input if sys.stdin.isatty() else None)

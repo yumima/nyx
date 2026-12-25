@@ -346,10 +346,10 @@ def again(st, app, item):
     return f"#{len(closed)}" if closed else ""
 
 
-def held_back(st, app, item):
+def held_back(st, app, item, above=()):
     """Whether an item must wait for another, from Nyx's own record: (word, the item it comes after, why). The word is ""
     when nothing holds it back, "waits" while the item its `after` names has no merged pull request, and "skipped" when
-    that item was itself rejected or its pull requests were all rejected or closed without a merge. The named item is looked for by its title
+    that item was itself rejected or skipped, or its pull requests were all rejected or closed without a merge. The named item is looked for by its title
     among what the same run made; a pull request made for it is merged when it is done."""
     after = item["content"].get("after") if item else None
     if not isinstance(after, str):
@@ -366,6 +366,10 @@ def held_back(st, app, item):
         return "", first, ""
     if pulls and all(one["status"] == REJECTED for one in pulls):
         return "skipped", first, f"its pull request was not merged: {pulls[-1]['reason']}"
+    if not pulls and first["id"] not in above:   # one that is skipped for the one before it is never tried, and neither is what comes after it
+        word, before, why = held_back(st, app, first, (*above, item["id"]))
+        if word == "skipped":
+            return "skipped", first, f"that one is never tried, since it comes after item {before['id'][:8]}: {why}"   # by its number: this is kept in the ledger, which holds no text
     return "waits", first, "its pull request is not merged yet" if pulls else "no pull request was made for it yet"
 
 
