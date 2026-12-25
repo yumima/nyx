@@ -145,7 +145,7 @@ Nyx's own connectors:
 | `web` | one page's words, new each time they change | |
 | `feed` | each entry of an RSS or Atom feed | |
 | `github-issues` | a repository's open issues, without its pull requests | |
-| `github-runs` | what the application's CI at GitHub found: of each workflow on each branch the newest finished run, when it did not succeed, with the jobs that failed and the steps they failed at. For tests that run there and not on this computer, such as a mobile application's. What a step wrote is not read: it is kept at another address | |
+| `github-runs` | what the application's CI at GitHub found: of each workflow on each branch the newest finished run that was not cancelled, when it did not succeed, with the jobs that failed and the steps they failed at. For tests that run there and not on this computer, such as a mobile application's. What a step wrote is not read: it is kept at another address | |
 | `mastodon` | what mentions an account, or a hashtag's public posts | a post or a reply from the account; undoing deletes it |
 | `bluesky` | what mentions or answers an account | a post or a reply from the account; undoing deletes it |
 | `mcp` | what one tool of a server that speaks the Model Context Protocol answers: each part of the answer is an item, new when it changes | |
@@ -517,6 +517,8 @@ Feedback comes from the app stores' reviews, support mail, the application's own
 - Nyx never tells a customer something is fixed before it has seen the release.
 - A ticket that stops moving is shown in the weekly report with the stage it is stuck at.
 - A customer's own words are kept on the Nyx computer for 90 days after the ticket closes, or less if the application says so. After that only the sorted fields remain. The saved steps of a run, which may hold such words, are deleted once the run can no longer resume, and backups follow the same rule.
+
+Each source is read by itself. One that fails is unknown, recorded with the reason in Nyx's own words, and the job goes on with what else it reads. After 3 failed reads in a row an item in the inbox says so, with the command that tries the source, `nyx connect app <application>`; it closes when the source is read again, or when no enabled job reads it any more. A job left with nothing to read is skipped, never said to have found nothing new. What a connector left unread, because there was more than it takes, is recorded too.
 
 **Production**
 

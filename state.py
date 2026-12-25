@@ -47,6 +47,9 @@ create table if not exists brought (id text primary key, counts text not null, a
 create table if not exists used (engine text not null, at real not null, tokens_in integer not null, tokens_out integer not null);   -- what an outside model's address counted for one answer
 create table if not exists edited (id text primary key);   -- the items a person changed before saying yes
 create table if not exists tries (app text not null, address text not null, at real not null, ok integer);   -- the monitor's askings: 1 it answered, 0 it did not, null when no address answered at all
+create table if not exists readings (app text, job text, source text, thing text, input text, times integer not null, last integer not null,
+    primary key (app, job, source, thing, input));   -- what a job read of each thing of a source; last is 1 for what it read of it the last time
+create table if not exists failing (app text, source text, times integer not null, since real not null, at real not null, why text not null, primary key (app, source));   -- a source that can't be read now
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 """
 
@@ -468,6 +471,36 @@ class State:
     def saw(self, app, job, inputs):
         """Remember that a job has worked through these inputs, so it is never handed them again."""
         self.db.executemany("insert or ignore into seen values (?, ?, ?, ?)", [(app, job, one, time.time()) for one in inputs])
+
+    def read_as(self, app, job, source, thing, input):
+        """The id under which a job is handed what it read of one thing of a source: the input's own the first time, and
+        one with a count when the thing came back to it after it was something else, so that it is new once more."""
+        where = (app, job, source, thing)
+        row = self.db.execute("select times, last from readings where app = ? and job = ? and source = ? and thing = ? and input = ?", (*where, input)).fetchone()
+        times = 1 if row is None else row[0] if row[1] else row[0] + 1
+        if row is None or not row[1]:
+            self.db.execute("begin immediate")
+            try:
+                self.db.execute("update readings set last = 0 where app = ? and job = ? and source = ? and thing = ?", where)
+                self.db.execute("insert or replace into readings values (?, ?, ?, ?, ?, ?, 1)", (*where, input, times))
+                self.db.execute("commit")
+            except BaseException:
+                self.db.execute("rollback")
+                raise
+        return input if times == 1 else f"{input}#{times}"
+
+    def source_failed(self, app, source, why, at):
+        """Note that a source could not be read, once more or for the first time: (times in a row, since when)."""
+        self.db.execute("insert into failing values (?, ?, 1, ?, ?, ?) on conflict (app, source) do update set times = times + 1, at = excluded.at, why = excluded.why", (app, source, at, at, why))
+        return self.failing(app, source)[:2]
+
+    def failing(self, app, source):
+        """A source that can't be read now: (times in a row, since when, when it was last tried, why); None for any other."""
+        return self.db.execute("select times, since, at, why from failing where app = ? and source = ?", (app, source)).fetchone()
+
+    def source_read(self, app, source):
+        """A source was read, or nobody reads it any more: it is not failing."""
+        self.db.execute("delete from failing where app = ? and source = ?", (app, source))
 
     def approve(self, id, content, who, later=0):
         """Record a yes. It belongs to one action and to the exact content the person saw, and may name a time the effect is carried out at."""

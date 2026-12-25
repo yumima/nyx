@@ -395,9 +395,44 @@ def outside(home, host=None, engine=None):
         yield
 
 
-def sense(application, home, job_name, st):
-    """What a job could work on: a list of {id, ...}. Reading code means the main branch's current commit."""
-    found, config = [], application.config
+FAILED = 3    # failed reads of a source in a row after which an item says so
+LATER = 600   # seconds a source that failed is left alone by a job that has something else to read
+
+
+def source_read(application, home, job_name, st, name, asked=False):
+    """Read one source for a job: (its items, ""), or (None, why it can't be read). One that fails is unknown by itself:
+    it is noted, and said in an item once it failed several times in a row. With `asked`, a person wants it tried now."""
+    config = application.config
+    app, source, key = config["name"], config["sources"][name], f"source/{name}"
+    before = st.failing(app, name)
+    if before and not asked and len(set(config["jobs"][job_name]["reads"]) - {"files"}) > 1 and time.time() - before[2] < LATER:
+        return None, before[3]
+    try:
+        with outside(home):   # a network is asked, and may take its time
+            items, more = connectors.reading(application.where(home), source)
+    except Exception as error:
+        why = connectors.why(source, error)
+        times, since = st.source_failed(app, name, why, time.time())
+        if st.news(f"source/{app}/{name}", why, unsaid=""):
+            record(home, app=app, job=job_name, stage="sense", result=UNKNOWN, reason=f"source {name}: {why}")
+        if times >= FAILED:
+            command = f"nyx connect app {app}"
+            raised(home, st, app, key, {"title": f"source {name} can't be read", "what": "source", "source": name, "since": f"{datetime.datetime.fromtimestamp(since):%Y-%m-%d %H:%M}", "cause": why, "command": command},
+                   lambda content: f"source {name} can't be read since {content['since']}: {why}; {command} tries it")
+        return None, why
+    st.source_read(app, name)
+    settled(home, st, app, key, "it is read again")
+    if st.news(f"source/{app}/{name}", "", unsaid=""):
+        record(home, app=app, job=job_name, stage="sense", result="read again", reason=f"source {name}")
+    if st.news(f"more/{app}/{name}", more, unsaid="") and more:
+        record(home, app=app, job=job_name, stage="sense", result="not all read", reason=f"source {name}: {more}")
+    return [one if thing is None else {**one, "id": st.read_as(app, job_name, name, thing, one["id"])} for thing, one in connectors.things(source, items)], ""
+
+
+def sense(application, home, job_name, st, asked=False):
+    """What a job could work on: a list of {id, ...}. Reading code means the main branch's current commit. A source that
+    can't be read leaves the job its other readings; a job left with nothing to read is skipped, never "nothing new"."""
+    found, unread, config = [], [], application.config
     job = config["jobs"][job_name]
     for name in job["reads"]:
         if name == "files":   # nothing to work on by itself: the main branch's files, shown to the job's engine as it asks for them
@@ -415,9 +450,13 @@ def sense(application, home, job_name, st):
             found += [{"id": f"{name}/{one['id']}" + again(st, config["name"], one), "item": one["id"], "text": json.dumps(one["content"], ensure_ascii=False, sort_keys=True)}
                       for one in st.items(DONE, app=config["name"]) if one["job"] == name and one["kind"] == "item"]
         else:
-            with outside(home):   # a network is asked, and may take its time
-                read = connectors.read(application.where(home), config["sources"][name])
-            found += [{"source": name, **one, "id": f"{name}/{one['id']}"} for one in read]
+            items, why = source_read(application, home, job_name, st, name, asked)
+            if items is None:
+                unread.append(f"source {name} can't be read: {why}")
+            else:
+                found += [{"source": name, **one, "id": f"{name}/{one['id']}"} for one in items]
+    if unread and len(unread) == sum(1 for name in job["reads"] if name != "files"):
+        raise connectors.NotReady("; ".join(unread))
     return found
 
 
@@ -549,7 +588,7 @@ def work(home, st, application, job_name, engines, host, again=False):
         roomed_in = (host or {}).get("engines", {}).get(chosen, {}).get("sealed") is True and (host or {}).get("applications", {}).get(app, {}).get("tests") == "open"   # tests the owner keeps in a room of their own are not run in the engine's, which may reach a network
         engine = looking(home, application, job_name, engine) if roomed_in and getattr(engine.ask, "looks", False) else coder.reader(engine, *coder.at(application.path, application.ref))
     engine = cases.verifying(engine, job)
-    inputs = sense(application, home, job_name, st)
+    inputs = sense(application, home, job_name, st, asked=again)
     if again:   # asked for by a person: the tests run once more, under a name of their own
         inputs = [{**one, "id": f"{one['id']}@asked-{int(time.time())}"} if "tests" in one else one for one in inputs]
     unseen = set(st.unseen(app, job_name, [one["id"] for one in inputs]))
@@ -1271,6 +1310,12 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
     for item in st.items(HELD, app=name) + [one for one in st.items(WAITING, app=name) if one["kind"] == "pull-request"] \
             + [one for one in st.items(UNKNOWN, app=name) if one["kind"] in nyx.PROPOSALS]:   # the code host is asked again whether it is there
         carry(home, st, application, st.item(item["id"]))   # whatever was in the way may be gone, and a proposal may have been merged; read anew, since a person may have answered meanwhile
+    read = {source for job in config["jobs"].values() if job["enabled"] for source in job["reads"]} & set(config.get("sources", {}))
+    for item in st.items(WAITING, app=name):   # a source nobody reads now is never read again, so its item would stand for good
+        source = item["content"].get("source") if item["job"] == nyx.MONITOR else None
+        if source is not None and source not in read:
+            settled(home, st, name, f"source/{source}", "no enabled job reads it any more")
+            st.source_read(name, source)
     for job_name, job in config["jobs"].items():
         if only and (name, job_name) != only:
             continue

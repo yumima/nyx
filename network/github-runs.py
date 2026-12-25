@@ -3,7 +3,8 @@
 mobile application's. Location: https://api.github.com/repos/<owner>/<name>/actions for every workflow, or
 .../actions/workflows/<file> for one; ?branch=<name> after either keeps to one branch.
 Of each workflow on each branch only the newest finished run is looked at, and it is an item only when it did not
-succeed: its text names the run, the jobs that failed and the steps they failed at. The same failed run is the same
+succeed: its text names the run, the jobs that failed and the steps they failed at. A cancelled run is passed over: it
+says neither that anything failed nor that it works, so the run before it still counts. The same failed run is the same
 item, and new once more when its jobs, unread the first time, can be read; a run that succeeded is nothing new. A fork's
 branch is a branch of its own, and named as the fork's. What a step wrote is not read: GitHub keeps it at another address.
 A public repository needs no key; a private one a token that can read its actions. Without a key GitHub answers
@@ -45,6 +46,8 @@ def read(request):
     asked = f"{location.rstrip('/')}/runs?status=completed&per_page={SEEN}" + (f"&branch={urllib.parse.quote(branch, safe='')}" if branch else "")
     newest, found = {}, []
     for run in common.told(asked, headers={**HEADERS, **common.bearer()}).get("workflow_runs", []):   # the newest first
+        if run.get("conclusion") == "cancelled":
+            continue
         newest.setdefault((run.get("workflow_id"), run.get("head_branch"), (run.get("head_repository") or {}).get("full_name")), run)   # a fork's branch of the same name is another branch
     for run in newest.values():
         if run.get("conclusion") in FINE:

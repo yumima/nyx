@@ -143,15 +143,15 @@ class Network(unittest.TestCase):
     def test_of_an_applications_ci_only_the_newest_run_of_each_workflow_and_branch_is_news_and_only_when_it_failed(self):
         run = lambda id, workflow, branch, conclusion: {"id": id, "workflow_id": workflow, "name": f"w{workflow}", "run_number": id, "head_branch": branch, "head_sha": "abcdef1234", "event": "push", "conclusion": conclusion,
                                                          "html_url": f"https://example.com/runs/{id}", "updated_at": "t", "jobs_url": f"{self.root}/repos/o/n/actions/runs/{id}/jobs"}
-        self.answers[("GET", "/repos/o/n/actions/runs")] = {"workflow_runs": [run(9, 1, "main", "failure"), run(8, 1, "main", "success"), run(7, 2, "main", "success"), run(6, 2, "main", "failure"), run(5, 1, "other", "cancelled")]}
+        self.answers[("GET", "/repos/o/n/actions/runs")] = {"workflow_runs": [run(9, 1, "main", "failure"), run(8, 1, "main", "success"), run(7, 2, "main", "success"), run(6, 2, "main", "failure"), run(5, 1, "other", "timed_out")]}
         self.answers[("GET", "/repos/o/n/actions/runs/9/jobs")] = {"jobs": [{"name": "android", "conclusion": "failure", "steps": [{"name": "build", "conclusion": "success"}, {"name": "unit tests", "conclusion": "failure"}]},
                                                                             {"name": "ios", "conclusion": "success", "steps": []}]}
         first, second = self.ask("github-runs", {"do": "read", "location": self.root + "/repos/o/n/actions"})["items"]
         self.assertEqual(first["id"], "9@failure"); self.assertEqual(first["text"], "CI: workflow w1, run 9 on main at abcdef1, by push: failure\nhttps://example.com/runs/9\n\njob android: failure, at the step(s): unit tests")
         self.assertIn("its jobs could not be read", second["text"])   # the second workflow's newest run succeeded: an older failure of it is no news; what can't be read is said so
-        self.answers[("GET", "/repos/o/n/actions/runs/5/jobs")] = {"jobs": [{"name": "lint", "conclusion": "cancelled", "steps": []}]}
-        self.assertEqual([one["id"] for one in self.ask("github-runs", {"do": "read", "location": self.root + "/repos/o/n/actions"})["items"]], ["9@failure", "5@cancelled"])   # its jobs can be read now: a new item, with them
-        self.assertEqual(second["id"], "5@cancelled@jobs-unread")
+        self.answers[("GET", "/repos/o/n/actions/runs/5/jobs")] = {"jobs": [{"name": "lint", "conclusion": "timed_out", "steps": []}]}
+        self.assertEqual([one["id"] for one in self.ask("github-runs", {"do": "read", "location": self.root + "/repos/o/n/actions"})["items"]], ["9@failure", "5@timed_out"])   # its jobs can be read now: a new item, with them
+        self.assertEqual(second["id"], "5@timed_out@jobs-unread")
         fork = {**run(10, 1, "main", "success"), "head_repository": {"full_name": "stranger/n"}}; own = {**run(9, 1, "main", "failure"), "head_repository": {"full_name": "o/n"}}
         self.answers[("GET", "/repos/o/n/actions/runs")] = {"workflow_runs": [fork, own, {**run(4, 1, "main", "failure"), "head_repository": {"full_name": "other/n"}}]}
         mine, theirs = self.ask("github-runs", {"do": "read", "location": self.root + "/repos/o/n/actions"})["items"]   # a fork's passing run on a branch of the same name hides nothing, and a fork's failure is said as the fork's
