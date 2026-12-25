@@ -279,31 +279,103 @@ def recover(home, copy, head=None):
     return []
 
 
-def update(repo):
-    """Move this copy of Nyx to its newest tagged version, only if that version's own tests pass. Returns (what happened, ok)."""
-    def git(*args, **more):
-        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=300, **more)
-    if git("status", "--porcelain").stdout.strip():
-        return "this copy has changes of its own; nothing was updated", False
-    git("fetch", "--tags", "--quiet")
-    tags = git("tag", "--sort=-version:refname").stdout.split()
-    if not tags:
+def asked(*words, wait=60):
+    """Ask one of this system's programs: (its exit code, what it said, the last line of what it complained of). The code
+    is None when it is not here or did not answer. Asked from the account's own folder: the one this was started in may be removed."""
+    try:
+        done = subprocess.run([str(word) for word in words], capture_output=True, text=True, errors="replace", timeout=wait, stdin=subprocess.DEVNULL,
+                              cwd=pathlib.Path.home(), env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return None, "", f"{words[0]}: {type(error).__name__}"
+    return done.returncode, done.stdout, ([line for line in done.stderr.splitlines() if line.strip()] or [f"{words[0]} failed"])[-1][:200]
+
+
+def loop_file():
+    """Where this account's systemd or launchd finds what keeps the loop running, whether or not it is there."""
+    if MAC:
+        return pathlib.Path.home() / f"Library/LaunchAgents/{AGENT}.plist"
+    return pathlib.Path(os.environ.get("XDG_CONFIG_HOME") or pathlib.Path.home() / ".config") / "systemd/user/nyx.service"
+
+
+def starts(path, script):
+    """Does this unit or agent keep the loop of `script` running?"""
+    try:
+        if path.suffix == ".plist":
+            import plistlib
+            return plistlib.loads(path.read_bytes())["ProgramArguments"][1:] == [str(script), "run"]
+        return any(line.startswith("ExecStart=") and line.endswith(f" {script} run") for line in path.read_text(encoding="utf-8").splitlines())
+    except Exception:   # missing, unreadable or written by hand: not known to be this Nyx's
+        return False
+
+
+def loop_state():
+    """The service of this account: "on", "off", or "unknown" when this system doesn't say."""
+    if MAC:
+        code, said, wrong = asked("launchctl", "print", f"gui/{os.getuid()}/{AGENT}")
+        return "on" if code == 0 else "off" if "could not find" in wrong.lower() else "unknown"
+    said = asked("systemctl", "--user", "is-active", "nyx.service")[1].strip()
+    return "on" if said in ("active", "activating", "reloading", "deactivating") else "off" if said in ("inactive", "failed", "unknown") else "unknown"
+
+
+def restarted(home, script):
+    """After an update: let the loop run the new code. Returns (lines to say, ok)."""
+    import desktop, service
+    lines, ok = [], True
+    if starts(loop_file(), script):
+        words = ["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{AGENT}"] if MAC else ["systemctl", "--user", "restart", "nyx.service"]
+        now, busy = loop_state(), service.doing(home)
+        if now == "unknown":
+            lines.append(f"whether the service runs is not known; if it does, it runs the earlier version until: {' '.join(words)}")
+        elif now == "on" and busy:
+            lines.append(f"a job is at work ({busy[0]['app']} · {busy[0]['job']}), so the service still runs the earlier version; when it is done: {' '.join(words)}")
+        elif now == "on":
+            code, _, wrong = asked(*words, wait=180)
+            ok = code == 0
+            lines.append("the service was restarted and runs it" if ok else f"the service was not restarted: {wrong}; it runs the earlier version until: {' '.join(words)}")
+    if desktop.opened(home):
+        lines.append("a window of Nyx is open and runs the earlier version: close it and open it again")
+    return lines, ok
+
+
+VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
+
+
+def update(repo, home, say=print):
+    """Move this copy of Nyx to its newest tagged version, only if that version's own tests pass, and let the loop run it.
+    Returns (what happened, ok)."""
+    import desktop, service   # now: after the switch their files are the new version's
+    def git(*args): return asked("git", "-C", repo, *args, wait=300)
+    changed = [line[3:] for line in git("status", "--porcelain")[1].splitlines()]
+    if changed:
+        return f"this copy has changes of its own ({', '.join(changed[:3])}{f' and {len(changed) - 3} more' if len(changed) > 3 else ''}); nothing was updated", False
+    code, _, wrong = git("fetch", "--tags", "--quiet")
+    if code != 0:
+        return f"the newest version can't be asked for: {wrong}; nothing was updated", False
+    def newest_of(*which):
+        found = [(tuple(map(int, one.groups())), one[0]) for one in map(VERSION.fullmatch, git("tag", *which)[1].split()) if one]
+        return max(found)[1] if found else None
+    newest, runs = newest_of(), newest_of("--merged", "HEAD")
+    if not newest:
         return "no tagged version exists; nothing was updated", False
-    newest = tags[0]
-    if git("rev-parse", "HEAD").stdout == git("rev-parse", f"{newest}^{{commit}}").stdout:
-        return f"already at {newest}", True
+    if runs == newest:   # the newest version is what runs, or a part of it
+        same = git("rev-parse", "HEAD")[1] == git("rev-parse", f"{newest}^{{commit}}")[1]
+        return (f"already at {newest}" if same else f"this copy is newer than {newest}, the newest version; nothing was updated"), True
+    say(f"{newest} is newer than {runs or 'this copy, which holds no version'}: running its own tests, a few minutes")
     with tempfile.TemporaryDirectory() as folder:
         tree = pathlib.Path(folder) / "tree"
-        if git("worktree", "add", "--detach", str(tree), newest).returncode:
+        if git("worktree", "add", "--detach", tree, newest)[0] != 0:
             return f"{newest} can't be checked out; nothing was updated", False
         try:
             passed = subprocess.run([sys.executable, "-m", "unittest", "discover", "tests"], cwd=tree, capture_output=True, timeout=900).returncode == 0
         except subprocess.TimeoutExpired:
             passed = False
-        git("worktree", "remove", "--force", str(tree))
+        git("worktree", "remove", "--force", tree)
     if not passed:
         return f"{newest} fails its own tests; nothing was updated", False
-    return (f"now at {newest}", True) if git("checkout", "--quiet", "--detach", newest).returncode == 0 else (f"{newest} passed, and switching to it failed", False)
+    if git("checkout", "--quiet", "--detach", newest)[0] != 0:
+        return f"{newest} passed, and switching to it failed", False
+    lines, ok = restarted(home, pathlib.Path(repo).resolve() / "nyx.py")
+    return "\n".join([f"now at {newest}", *lines]), ok
 
 
 DEMO = '''name = "demo"

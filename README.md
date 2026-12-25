@@ -115,6 +115,7 @@ nyx                                            # the session: type what you want
 nyx session my-app                             # the session of one application alone
 nyx cases examples/template                    # grade every job on its cases, with an engine named in host.toml
 nyx api                                        # the queries as JSON for a program on this computer; it changes nothing
+nyx update                                     # move to the newest version, once its own tests pass here
 ```
 
 `nyx demo` prints:

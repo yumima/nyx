@@ -578,15 +578,39 @@ class Upkeep(Fixture):
         def git(*args): subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True)
         def version(tag, body):
             (repo / "tests/test_x.py").write_text(f"import unittest\nclass T(unittest.TestCase):\n    def test_x(self): {body}\n"); git("add", "-A"); git("commit", "-qm", tag); git("tag", tag)
-        git("init", "-q", "-b", "main"); version("v1", "pass")
-        self.assertEqual(ops.update(repo), ("already at v1", True))
-        version("v2", "self.fail()"); git("checkout", "-q", "--detach", "v1")
-        self.assertEqual(ops.update(repo), ("v2 fails its own tests; nothing was updated", False))
+        said = []; update = lambda: ops.update(repo, self.home, said.append)
+        git("init", "-q", "-b", "main"); version("v0.1.9", "pass")
+        self.assertEqual(update(), ("already at v0.1.9", True))
+        version("v0.1.10", "self.fail()"); git("tag", "v9"); git("tag", "v9.0.0-rc1"); git("checkout", "-q", "--detach", "v0.1.9")   # numbers, not letters; a tag of another form is no version
+        self.assertEqual(update(), ("v0.1.10 fails its own tests; nothing was updated", False)); self.assertEqual(said, ["v0.1.10 is newer than v0.1.9: running its own tests, a few minutes"])
         self.assertIn("self): pass", (repo / "tests/test_x.py").read_text())
-        git("checkout", "-q", "main"); version("v3", "pass"); git("checkout", "-q", "--detach", "v1")
-        self.assertEqual(ops.update(repo), ("now at v3", True))
-        (repo / "local.txt").write_text("mine")
-        self.assertFalse(ops.update(repo)[1])
+        git("checkout", "-q", "main"); version("v0.2.0", "pass"); git("checkout", "-q", "--detach", "v0.1.9")
+        self.assertEqual(update(), ("now at v0.2.0", True))
+        git("commit", "-q", "--allow-empty", "-m", "ahead"); self.assertEqual(update(), ("this copy is newer than v0.2.0, the newest version; nothing was updated", True))
+        git("remote", "add", "origin", str(self.root / "gone"))
+        what, ok = update(); self.assertFalse(ok); self.assertTrue(what.startswith("the newest version can't be asked for: ")); self.assertTrue(what.endswith("; nothing was updated"))
+        for name in "abcd": (repo / f"{name}.txt").write_text("mine")
+        self.assertEqual(update(), ("this copy has changes of its own (a.txt, b.txt, c.txt and 1 more); nothing was updated", False))
+    def test_after_an_update_the_loop_and_the_window_are_not_left_on_the_earlier_version(self):
+        import desktop, unittest.mock
+        script, asked, state = self.root / "nyx.py", [], "active\n"
+        def answers(*words, wait=60):
+            asked.append(" ".join(map(str, words)))
+            return (0, state, "") if "is-active" in words else (0, "", "")
+        with unittest.mock.patch.object(ops, "asked", answers), unittest.mock.patch.object(ops, "MAC", False), unittest.mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root / "xdg")}):
+            self.assertEqual(ops.restarted(self.home, script), ([], True)); self.assertEqual(asked, [])   # no service: nothing is asked
+            unit = ops.loop_file(); unit.parent.mkdir(parents=True); unit.write_text("[Service]\nExecStart=python3 /opt/other/nyx.py run\n")
+            self.assertEqual(ops.restarted(self.home, script), ([], True)); self.assertEqual(asked, [])   # another Nyx's service is left alone
+            unit.write_text(ops.UNIT.format(python="python3", nyx=script))
+            self.assertEqual(ops.restarted(self.home, script), (["the service was restarted and runs it"], True)); self.assertEqual(asked[-1], "systemctl --user restart nyx.service")
+            asked.clear()
+            with unittest.mock.patch.object(service, "doing", lambda home: [{"app": "example", "job": "notes", "since": 0.0}]):
+                lines, ok = ops.restarted(self.home, script)
+            self.assertTrue(ok); self.assertIn("a job is at work (example · notes)", lines[0]); self.assertIn("systemctl --user restart nyx.service", lines[0]); self.assertEqual(asked, ["systemctl --user is-active nyx.service"])
+            state = ""; self.assertIn("is not known", ops.restarted(self.home, script)[0][0])
+            state = "inactive\n"; self.assertEqual(ops.restarted(self.home, script), ([], True))
+            seen = []; desktop.run(self.home, port=0, loop=False, show=lambda url, folder: seen.append(ops.restarted(self.home, script)[0]))
+            self.assertIn("close it and open it again", seen[0][0]); self.assertFalse(desktop.opened(self.home))
 
 
 if __name__ == "__main__":
