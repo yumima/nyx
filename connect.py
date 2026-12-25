@@ -567,6 +567,13 @@ def picked(question, names, ask, say):
     return int(chosen) - 1
 
 
+def place(location):
+    """A location in one spelling, so that two ways of writing the same place are found to be one."""
+    parts = urllib.parse.urlsplit(location)
+    path = parts.path.rstrip("/") or ("/INBOX" if parts.scheme == "imaps" else "")
+    return parts.scheme, parts.hostname, parts.port or nyx.REACHES.get(parts.scheme), path, parts.query
+
+
 def guided(home, ask, secret, say=print):
     """Let the person choose what to connect, by number, and take them through it. An account at Mastodon or Bluesky is
     connected as `account` does it; for any other the lines for .nyx/app.toml are shown, and no file is written. Returns
@@ -586,6 +593,9 @@ def guided(home, ask, secret, say=print):
         say("For which application:")
     name = names[picked(question, names, ask, say)] if len(names) > 1 else names[0]
     say(f"It is connected to {name}.")
+    stop = run.stopped(home, name)
+    if stop is not None:
+        raise Refused(f"stopped: {stop}")
     if row["terms"]:
         say(f"To know: {row['terms']}.")
     if "tables" not in row:   # the address decides which of the two networks it is
@@ -601,10 +611,13 @@ def guided(home, ask, secret, say=print):
     if found is None or found.config is None:
         raise Refused(f"its .nyx is not usable: {found.problems[0] if found else 'it has another name now'}")
     config, held = found.config, keys.held(home, name)
-    there = {(section, table_["connector"], table_["location"]): table_ for section in ("sources", "outputs") for table_ in config.get(section, {}).values()}
+    there = {(section, table_["connector"], place(table_["location"])): table_ for section in ("sources", "outputs") for table_ in config.get(section, {}).values()}
     called = service.account_name(config, found.files, network, held)
     wanted = [(block, tomllib.loads(block)) for block in row["tables"].format(name=called, **answers).split("\n\n")]
-    known = lambda table: next((there.get((section, one["connector"], one["location"])) for section, named in table.items() for one in named.values()), None)
+    known = lambda table: next((there.get((section, one["connector"], place(one["location"]))) for section, named in table.items() for one in named.values()), None)
+    if row["connector"] == "mail" and any(known(table) for _, table in wanted):   # every mailbox of a provider has one address: only the person knows which this is
+        if ask(f"{name} names a mailbox at that server already. Is it the same mailbox? [y/N] ").strip().lower() not in ("y", "yes"):
+            there = {}
     missing = [block for block, table in wanted if known(table) is None]
     if not missing:
         say(f"{name} names it already. What it needs: {row['needs']}.")

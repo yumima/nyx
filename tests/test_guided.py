@@ -2,7 +2,7 @@
 """Choosing an account to connect from a list: what is listed can be connected, and what is shown to be added is usable."""
 import contextlib, io, pathlib, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connect, connectors, nyx
+import connect, connectors, nyx, run
 import test_account
 from test_path import APP
 
@@ -50,7 +50,8 @@ class Guided(Fixture):
         mail = '[outputs.mail]\nconnector = "mail"\nlocation = "smtps://smtp.example.com"\nmax_a_day = 1\nsecret = "mail-key"\n'
         (self.app / ".nyx/app.toml").write_text(APP + '[secrets]\nfacebook-key = "a token"\nmail-key = "a password"\n' + page + mail); self.commit("some")
         self.guided("3", "2000"); self.assertIn("graph.facebook.com/2000", self.shown()); self.assertNotIn("names it already", self.shown()); self.assertIn("facebook-2-key", self.shown()); self.said.clear()
-        self.guided("4", "imap.example.com", "smtp.example.com"); self.assertIn("imaps://imap.example.com", self.shown()); self.assertNotIn("smtps://", self.shown().split("2. Add")[1]); self.assertIn('secret = "mail-key"', self.shown()); self.assertNotIn("[secrets]", self.shown())
+        self.guided("4", "imap.example.com", "smtp.example.com", "n"); self.assertIn("smtps://smtp.example.com", self.shown().split("2. Add")[1]); self.assertIn("mail-2-key", self.shown()); self.said.clear()   # another mailbox there, with a key of its own
+        self.guided("4", "imap.example.com", "smtp.example.com", "y"); self.assertIn("imaps://imap.example.com", self.shown()); self.assertNotIn("smtps://", self.shown().split("2. Add")[1]); self.assertIn('secret = "mail-key"', self.shown()); self.assertNotIn("[secrets]", self.shown())
     def test_a_key_that_is_kept_can_be_given_anew(self):
         self.kept[("example", "facebook-key")] = "old"
         text = '[secrets]\nfacebook-key = "a token"\n' + "".join(f'[sources.{name}]\nconnector = "facebook"\nlocation = "https://graph.facebook.com/1000{end}"\nsecret = "facebook-key"\n' for name, end in (("a", ""), ("b", "/figures")))
@@ -59,10 +60,14 @@ class Guided(Fixture):
         self.assertIn("nyx key set example facebook-key", self.shown())
     def test_under_a_stop_nothing_is_asked_of_a_network(self):
         self.home.stop_file.parent.mkdir(parents=True, exist_ok=True); self.home.stop_file.write_text("a test")
+        with unittest.mock.patch.object(run, "main_ref", side_effect=lambda path, fetch=False, kept=run.main_ref: self.assertFalse(fetch) or kept(path, fetch)), self.assertRaisesRegex(connect.Refused, "stopped"): self.guided("5")
         with unittest.mock.patch.object(connectors, "check", side_effect=AssertionError("asked")), self.assertRaisesRegex(connect.Refused, "stopped"): connect.application(self.home, "example", lambda line: None)
     def test_the_application_is_said_and_one_left_out_too(self):
         broken = self.root / "broken"; (broken / ".nyx").mkdir(parents=True); apps = self.home.config / "apps"; apps.write_text(apps.read_text() + f"{broken}\n")
         self.guided("5"); self.assertIn("It is connected to example.", self.shown()); self.assertIn("is left out", self.shown())
+    def test_two_spellings_of_one_place_are_one(self):
+        for one, other in (("https://graph.facebook.com/1000/", "https://Graph.facebook.com:443/1000"), ("imaps://imap.example.com", "imaps://imap.example.com/INBOX")): self.assertEqual(connect.place(one), connect.place(other))
+        self.assertNotEqual(connect.place("https://graph.facebook.com/1000"), connect.place("https://graph.facebook.com/1000/figures"))
     def test_one_place_by_hand_is_not_another(self):
         (self.app / ".nyx/app.toml").write_text(APP + '[outputs.rednote]\nconnector = "by-hand"\nlocation = "https://creator.xiaohongshu.com/publish/publish"\nmax_a_day = 1\n'); self.commit("by hand")
         self.guided("6"); self.assertIn("[outputs.reddit]", self.shown()); self.said.clear(); self.guided("5"); self.assertIn("names it already", self.shown())
