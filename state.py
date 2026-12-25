@@ -518,8 +518,12 @@ class State:
                 raise
         return input if times == 1 else f"{input}#{times}"
 
-    def source_failed(self, app, source, why, at):
-        """Note that a source could not be read, once more or for the first time: (times in a row, since when)."""
+    def source_failed(self, app, source, why, at, apart=0):
+        """Note that a source could not be read, once more or for the first time: (times in a row, since when). Within
+        `apart` seconds of the last one that counted it is the same failure: several jobs may read one source."""
+        before = self.failing(app, source)
+        if before and 0 <= at - before[2] < apart:
+            return before[:2]
         self.db.execute("insert into failing values (?, ?, 1, ?, ?, ?) on conflict (app, source) do update set times = times + 1, at = excluded.at, why = excluded.why", (app, source, at, at, why))
         return self.failing(app, source)[:2]
 

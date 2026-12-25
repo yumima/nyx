@@ -51,7 +51,7 @@ class Sources(Fixture):
         self.cycle(); self.assertEqual(service.inbox(self.home), [])
         self.cycle(); self.cycle()
         (item,) = service.inbox(self.home)
-        self.assertEqual(item["rank"], 2); self.assertIn("it answered 503", item["reason"]); self.assertIn("nyx connect app example", item["reason"])
+        self.assertEqual(item["rank"], 2); self.assertIn("it answered 503", item["reason"]); self.assertIn("nyx run example sort", item["reason"])
         lines = lambda result: [line for line in service.log(self.home, limit=None) if line.get("stage") == "sense" and line.get("result") == result]
         self.assertEqual([line["reason"] for line in lines("unknown")], ["source site: it answered 503"])   # said once
         self.assertNotIn("secret words", self.home.ledger.read_text() + json.dumps(item))
@@ -69,10 +69,16 @@ class Sources(Fixture):
         with unittest.mock.patch.object(run, "LATER", 600):
             for _ in range(2): self.cycle(app="example")
             self.assertEqual(self.failing()[0], 1)
-            self.cycle(); self.assertEqual(self.failing()[0], 2)
+            asked = self.asked = []
+            with unittest.mock.patch.object(connectors, "call", side_effect=lambda *a: (asked.append(1), (_ for _ in ()).throw(OSError("down")))[1]): self.cycle()
+            self.assertEqual(len(asked), 1); self.assertEqual(self.failing()[0], 1)   # tried when a person asks, and the same failure so soon counts once
             with unittest.mock.patch.object(run.time, "time", return_value=run.time.time() - 86400): self.cycle(app="example")   # the clock was set back since
-            self.assertEqual(self.failing()[0], 3)
-            self.settings(SETTINGS.replace('schedule = "on_new"\n', 'schedule = "nightly"\n')); self.cycle(app="example"); self.assertEqual(self.failing()[0], 4)   # one that looks once a night tries it
+            self.assertEqual(self.failing()[0], 2)
+            self.settings(SETTINGS.replace('schedule = "on_new"\n', 'schedule = "nightly"\n')); self.cycle(app="example"); self.assertEqual(self.failing()[0], 3)   # one that looks once a night tries it
+    def test_a_job_is_told_what_is_missing_and_says_it(self):
+        self.page = DOWN; (self.folder / "a.txt").write_text("x")
+        self.cycle()
+        self.assertIn("nothing new; source site can't be read: it answered 503", [what for _, _, what in self.cycle()][0])
     def test_what_failed_is_forgotten_when_nobody_reads_it_any_more(self):
         import monitor
         self.page = DOWN; self.cycle(); self.assertEqual(self.failing()[0], 1)
@@ -138,7 +144,7 @@ class Programs(unittest.TestCase):
 
     def test_issues_are_read_page_by_page_without_what_nyx_opened_and_what_is_left_is_said(self):
         def page(number, link=True):
-            entries = [{"number": number * 1000 + n, "title": "t", "body": "<!-- nyx:abc -->" if n == 0 else None, "updated_at": "t1"} for n in range(100)]
+            entries = [{"number": number * 1000 + n, "title": "t", "body": "<!-- nyx:abc -->" if n == 0 else None, "author_association": "OWNER", "updated_at": "t1"} for n in range(100)]
             self.answers[f"/repos/o/n/issues?state=open&sort=updated&per_page=100&page={number}"] = (entries, f'<{self.root}/next>; rel="next", <{self.root}/last>; rel="last"' if link else None)
         for number in (1, 2, 3): page(number)
         told = self.read("github-issues", "/repos/o/n")
@@ -150,11 +156,17 @@ class Programs(unittest.TestCase):
         for before, ids in (("failure", ["2@failure@jobs-unread"]), ("success", [])):
             self.answers["/repos/o/n/actions/runs?status=completed&per_page=30"] = ({"workflow_runs": [run_(3, "cancelled"), run_(2, before), run_(1, "failure")]}, None)
             self.assertEqual([one["id"] for one in self.read("github-runs", "/repos/o/n/actions")["items"]], ids)
-            self.assertIsNone(self.read("github-runs", "/repos/o/n/actions").get("more"))
-        page = "/repos/o/n/actions/runs?status=completed&per_page=30"; hung = {**run_(4, "cancelled"), "jobs_url": f"{self.root}/repos/o/n/actions/runs/4/jobs"}
-        self.answers[page] = ({"workflow_runs": [run_(3, "cancelled")]}, None); told = self.read("github-runs", "/repos/o/n/actions"); self.assertEqual(told["items"], []); self.assertIn("only cancelled runs", told["more"])
-        self.answers[page] = ({"workflow_runs": [hung, run_(2, "success")]}, None); self.answers["/repos/o/n/actions/runs/4/jobs?per_page=100"] = ({"jobs": [{"name": "ios", "conclusion": "timed_out", "steps": []}]}, None)
-        (one,) = self.read("github-runs", "/repos/o/n/actions")["items"]; self.assertEqual(one["id"], "4@cancelled"); self.assertIn("job ios: timed_out", one["text"])   # it did not pass because it was stopped
+            self.assertIn("was cancelled, so what it would have found is not known", self.read("github-runs", "/repos/o/n/actions")["more"])
+        page = "/repos/o/n/actions/runs?status=completed&per_page=30"
+        self.answers[page] = ({"workflow_runs": [run_(3, "success"), run_(2, "cancelled")]}, None); self.assertEqual(self.read("github-runs", "/repos/o/n/actions"), {"items": []})   # a newer one finished
+        self.answers[page] = ({"workflow_runs": [run_(5, "cancelled"), run_(4, "cancelled"), run_(3, "cancelled"), run_(2, "success")]}, None)
+        told = self.read("github-runs", "/repos/o/n/actions"); self.assertEqual([one["id"] for one in told["items"]], ["5@cancelled@jobs-unread"]); self.assertNotIn("more", told)   # none finishes: it may hang each time
+    def test_the_mark_of_nyx_counts_only_where_nyx_can_have_put_it(self):
+        entry = lambda n, body, **more: {"number": n, "title": "t", "updated_at": "u", "body": body, **more}; mark = "words\n\n<!-- nyx:abc -->"
+        self.answers["/repos/o/n/issues?state=open&sort=updated&per_page=100&page=1"] = ([entry(1, mark, author_association="OWNER"), entry(2, mark, author_association="NONE"), entry(3, mark + " and it fails", author_association="OWNER"), entry(4, mark, user={"type": "Bot", "login": "nyx"})], None)
+        self.assertEqual([one["id"] for one in self.read("github-issues", "/repos/o/n")["items"]], ["2@u", "3@u"])
+    def test_an_entry_of_very_many_elements_is_read_all_the_same(self):
+        (one,) = self.feed('<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>T</title><id>a</id><content type="xhtml">' + "<div>" * 700 + "deep" + "</div>" * 700 + "</content></entry></feed>")["items"]; self.assertIn("deep", one["text"])
     def test_a_later_page_that_fails_loses_nothing_that_was_read(self):
         entry = lambda n: {"number": n, "title": "t", "updated_at": "u"}
         self.answers["/repos/o/n/issues?state=open&sort=updated&per_page=100&page=1"] = ([entry(1)], '<https://x>; rel="next"')

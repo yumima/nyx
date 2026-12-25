@@ -416,11 +416,11 @@ def source_read(application, home, job_name, st, name, asked=False):
             items, more = connectors.reading(application.where(home), source)
     except Exception as error:
         why = connectors.why(source, error)
-        times, since = st.source_failed(app, name, why, time.time())
+        times, since = st.source_failed(app, name, why, time.time(), LATER)
         if st.news(f"source/{app}/{name}", why, unsaid=""):
             record(home, app=app, job=job_name, stage="sense", result=UNKNOWN, reason=f"source {name}: {why}")
         if times >= FAILED:
-            command = f"nyx connect app {app}"
+            command = f"nyx run {app} {job_name}"   # it reads each source of the job, whatever failed a moment ago
             raised(home, st, app, key, {"title": f"source {name} can't be read", "what": "source", "source": name, "since": f"{datetime.datetime.fromtimestamp(since):%Y-%m-%d %H:%M}", "cause": why, "command": command},
                    lambda content: f"source {name} can't be read since {content['since']}: {why}; {command} tries it")
         return None, why
@@ -433,10 +433,11 @@ def source_read(application, home, job_name, st, name, asked=False):
     return [one if thing is None else {**one, "id": st.read_as(app, job_name, name, thing, one["id"], 0 if source["connector"] == "folder" else RETURN)} for thing, one in connectors.things(source, items)], ""
 
 
-def sense(application, home, job_name, st, asked=False):
+def sense(application, home, job_name, st, asked=False, unread=None):
     """What a job could work on: a list of {id, ...}. Reading code means the main branch's current commit. A source that
-    can't be read leaves the job its other readings; a job left with nothing to read is skipped, never "nothing new"."""
-    found, unread, config = [], [], application.config
+    can't be read leaves the job its other readings, and is added to `unread` in words; a job whose other readings hold
+    nothing is skipped, never "nothing new"."""
+    found, unread, config = [], [] if unread is None else unread, application.config
     job = config["jobs"][job_name]
     for name in job["reads"]:
         if name == "files":   # nothing to work on by itself: the main branch's files, shown to the job's engine as it asks for them
@@ -459,7 +460,7 @@ def sense(application, home, job_name, st, asked=False):
                 unread.append(f"source {name} can't be read: {why}")
             else:
                 found += [{"source": name, **one, "id": f"{name}/{one['id']}"} for one in items]
-    if unread and len(unread) == sum(1 for name in job["reads"] if name != "files"):
+    if unread and not found:
         raise connectors.NotReady("; ".join(unread))
     return found
 
@@ -592,7 +593,8 @@ def work(home, st, application, job_name, engines, host, again=False):
         roomed_in = (host or {}).get("engines", {}).get(chosen, {}).get("sealed") is True and (host or {}).get("applications", {}).get(app, {}).get("tests") == "open"   # tests the owner keeps in a room of their own are not run in the engine's, which may reach a network
         engine = looking(home, application, job_name, engine) if roomed_in and getattr(engine.ask, "looks", False) else coder.reader(engine, *coder.at(application.path, application.ref))
     engine = cases.verifying(engine, job)
-    inputs = sense(application, home, job_name, st, asked=again)
+    unread = []
+    inputs = sense(application, home, job_name, st, asked=again, unread=unread)
     if again:   # asked for by a person: the tests run once more, under a name of their own
         inputs = [{**one, "id": f"{one['id']}@asked-{int(time.time())}"} if "tests" in one else one for one in inputs]
     unseen = set(st.unseen(app, job_name, [one["id"] for one in inputs]))
@@ -605,7 +607,7 @@ def work(home, st, application, job_name, engines, host, again=False):
         if word:
             new.remove(one)
     if not new:
-        return "nothing new"
+        return "; ".join(["nothing new", *unread])
     if any("tests" in one for one in new) and not allowed(host, app):
         raise connectors.NotReady(f"the owner hasn't let this application's tests run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml")
     commits = [one["id"] for one in new if "commit" in one]   # a commit is seen once every file of it was handed on, not before
@@ -619,6 +621,8 @@ def work(home, st, application, job_name, engines, host, again=False):
     began, whole = time.time(), not any(isinstance(one.get("text"), str) and len(one["text"]) > room for one in new)   # an input that was cut was not looked at whole
     brief, made = cases.brief(config, job_name, files[f"jobs/{job_name}.md"].decode("utf-8", "replace")), []
     brief += own_notes(files) + remembered(home, host, chosen) + told(st, application, job_name, host, chosen) + cases.known(config, files, new)
+    if unread:   # what is missing is unknown, and the engine must not take it for nothing
+        brief += "\n\nNot read this time, so what it holds is unknown: " + "; ".join(unread) + "."
     if "pull-request" in job["makes"]:
         return coded(home, st, application, job_name, engine, brief, new, host, chosen)
     def answered(batch):
@@ -648,7 +652,7 @@ def work(home, st, application, job_name, engines, host, again=False):
     st.saw(app, job_name, commits)
     # A test run of the main branch's own commit, in which every command finished and the engine answered, is a whole look:
     # what it no longer shows is over, and would be a new item if it came back. Anything less says nothing about what stands.
-    whole = whole and not getattr(engine, "dropped", 0)   # what a second look took away was still found: it isn't gone
+    whole = whole and not unread and not getattr(engine, "dropped", 0)   # what a second look took away was still found: it isn't gone
     if whole and own and any("tests" in one for one in new) and all(one["whole"] for one in new if "tests" in one):
         for gone in st.close_unseen(app, job_name, began):
             record(home, app=app, job=job_name, stage="decide", item=gone, kind="item", result="no longer seen")

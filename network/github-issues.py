@@ -5,6 +5,7 @@ same list holds, and what Nyx itself opened, known by its mark.
 A public repository needs no key; a private one a token that can read its issues. Without a key GitHub answers
 this computer's address 60 times an hour in all: Nyx refuses a job that reads this source more often than hourly without one."""
 import json
+import re
 import time
 
 import common
@@ -12,7 +13,8 @@ import common
 PAGES, EACH = 3, 100    # pages asked for at most, and the entries of one, the most the code host gives
 MOST = 20_000_000       # bytes read of one page: a hundred long issues are more than other answers are
 ENOUGH = 40             # seconds after which no further page is asked for: the seal gives a whole call 120
-MARK = "<!-- nyx:"      # what Nyx leaves in everything it opens
+MARK = re.compile(r"<!-- nyx:[^<>]* -->\s*\Z")   # what Nyx leaves at the end of everything it opens
+OURS = ("OWNER", "MEMBER", "COLLABORATOR")   # how the code host says its author stands to the repository; a stranger can copy the mark
 
 
 def read(request):
@@ -37,7 +39,8 @@ def read(request):
             break
     found = []
     for one in listed.values():
-        if "pull_request" in one or MARK in (one.get("body") or ""):   # neither is feedback
+        opened = MARK.search(one.get("body") or "") and (one.get("author_association") in OURS or (one.get("user") or {}).get("type") == "Bot")
+        if "pull_request" in one or opened:   # neither is feedback
             continue
         labels = ", ".join(label["name"] for label in one.get("labels", []) if isinstance(label, dict))
         text = f"#{one['number']} {one['title']}\nby {(one.get('user') or {}).get('login', '')}" + (f", labelled {labels}" if labels else "") + f"\n{one.get('html_url', '')}\n\n{one.get('body') or ''}"

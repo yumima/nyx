@@ -35,7 +35,10 @@ def walked(node):
 
 def words(node):
     """What a part says, without markup: written as text, or as elements of its own, as xhtml is."""
-    return re.sub(r"[ \t]+", " ", walked(node)).strip() if len(node) else common.plain(node.text or "")
+    try:
+        return re.sub(r"[ \t]+", " ", walked(node)).strip() if len(node) else common.plain(node.text or "")
+    except RecursionError:   # hundreds of elements within each other: its words, without their lines
+        return " ".join(" ".join(node.itertext()).split())
 
 
 def link(entry):
