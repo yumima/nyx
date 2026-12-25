@@ -49,18 +49,17 @@ Nyx is an AI operator for a small or personal software business. Its agents do t
 
 ## What to build next, in order
 
-An application is connected from a folder or straight from its repository (`nyx add owner/name`), and a planner that is a program reads and runs in a copy of the main branch before it plans. What follows makes a connected application clear to its owner from the first minute:
+An application is connected from a folder or straight from its repository (`nyx add owner/name`), and a planner that is a program reads and runs in a copy of the main branch before it plans. An application with no `.nyx` is surveyed and given a draft of one on a branch that only its owner merges (`nyx draft`). What follows makes a connected application clear to its owner from the first minute:
 
 1. A task that builds on another waits until that one is merged, so a plan of several tasks is built in its order.
 2. Each application viewed and commanded by itself: `nyx status`, `inbox`, `report` and `log` take its name; then the interface for a program, the page and the session.
 3. A stop for one application, and a cap of its own on an engine outside this computer.
 4. A survey of a connected application: what it is, how it is built and tested, who uses it, what is not known.
 5. The first page as a list of every application by its state, those that wait for the owner first; one page for each, with what its agents made, by kind.
-6. From the survey, a proposed `.nyx/` as one pull request that only the application's authority merges: no agent changes `.nyx/` without that merge.
-7. What is known in two places: an application's notes in `.nyx/notes.md`, told to each of its jobs, and notes the owner keeps once on this computer for every application (`nyx remember`, `nyx forget`). A job that proposes a change to an application's notes waits for step 6: the guard refuses every pull request that changes `.nyx/`.
-8. A guided start: the owner says what they want, sees the application's jobs under the labels its settings give them, and the words go to the planner; where the owner asks for it, a plan waits for a yes before it is built.
-9. A model that proposes a change to a job's examples or settings, once its proposed lessons have been measured (step 9).
-10. The grader of the hidden cases as a separate Linux user (step 9).
+6. A job that proposes a change to an application's notes, `.nyx/notes.md`: the guard refuses every pull request of a job that changes `.nyx/`, so such a change is the authority's own to write.
+7. A guided start: the owner says what they want, sees the application's jobs under the labels its settings give them, and the words go to the planner; where the owner asks for it, a plan waits for a yes before it is built.
+8. A model that proposes a change to a job's examples or settings, once its proposed lessons have been measured (step 9).
+9. The grader of the hidden cases as a separate Linux user (step 9).
 
 ## What waits for the owner
 

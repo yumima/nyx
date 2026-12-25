@@ -7,6 +7,8 @@ MODES = ("shadow", "draft", "approve", "alone")   # keep the result here · prop
 EFFECTS_A_DAY = 20                           # the most any one output may be used in a day; an application can only lower it
 LIMITS = {"open_pull_requests": 2, "issues_a_day": 10}   # per repository; per application. What reaches other people is bounded by Nyx itself
 OWN_LIMITS = ("coding_tasks_a_day",)         # work on this computer is bounded only when the application says so: no number is Nyx's
+OWNER_NOTES = 2000                           # bytes of the notes the owner keeps on this computer for every application: told on every run of every job
+APP_NOTES = 4000                             # bytes of an application's own notes, .nyx/notes.md: told on every run of each of its jobs
 TASKS_AT_ONCE = 8                            # the most coding tasks of one job an engine outside this computer is given at the same time
 
 # An effect without a person's yes, for a job in mode alone:
