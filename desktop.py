@@ -209,3 +209,22 @@ def install_mac(applications=None):
     start.write_text(f"#!/bin/sh\nPATH={shlex.quote(os.environ.get('PATH', '/usr/bin:/bin'))}\nexport PATH\nexec {shlex.quote(sys.executable)} {shlex.quote(str(pathlib.Path(__file__).with_name('nyx.py')))} desktop\n")
     start.chmod(0o755)
     return app
+
+
+def listed(share=None, mac=None):
+    """What `install` made that starts this Nyx, as paths; an entry or an application that starts another is not among them."""
+    import shlex
+    scripts = {pathlib.Path(__file__).with_name("nyx.py"), pathlib.Path(__file__).resolve().with_name("nyx.py")}
+    def ours(path, ends):
+        try:
+            return any(line.startswith(("Exec=", "exec ")) and line.endswith(ends) for line in path.read_text(encoding="utf-8").splitlines())
+        except (OSError, ValueError):
+            return False
+    if MAC if mac is None else mac:
+        app = (pathlib.Path(share) if share else pathlib.Path.home() / "Applications") / "Nyx.app"
+        return [app] if not app.is_symlink() and ours(app / "Contents/MacOS/nyx", tuple(f" {shlex.quote(str(one))} desktop" for one in scripts)) else []
+    share = pathlib.Path(share) if share else pathlib.Path.home() / ".local/share"
+    icon, entry = share / "icons/hicolor/scalable/apps/nyx.svg", share / "applications/nyx.desktop"
+    mine = ours(entry, tuple(f" {one} desktop" for one in scripts))
+    picture = icon.is_file() and (mine or not entry.exists() and icon.read_text(errors="replace") == ICON)
+    return [path for path, is_ours in ((entry, mine), (icon, picture)) if is_ours]

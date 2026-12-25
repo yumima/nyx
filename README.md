@@ -118,6 +118,7 @@ nyx session my-app                             # the session of one application 
 nyx cases examples/template                    # grade every job on its cases, with an engine named in host.toml
 nyx api                                        # the queries as JSON for a program on this computer; it changes nothing
 nyx update                                     # move to the newest version, once its own tests pass here
+nyx uninstall                                  # remove what makes Nyx run; --purge removes its keys, record and settings too. It lists every path, then asks
 ```
 
 `nyx demo` prints:
