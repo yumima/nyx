@@ -701,7 +701,7 @@ def unfit(config, job_name, proposal):
 
 def strayed(changed, added, files):
     """The changed paths that a task's `files` doesn't name, added test files aside."""
-    files = [name for one in (one.replace("[", "[[]") for one in files) for name in (one, one.removeprefix("**/"), one.removesuffix("/**"))]   # "a/**" is the folder itself too, and a folder may be called [id]: a bracket is a letter of the name, never a pattern
+    files = [name for one in (one.replace("[", "[[]") for one in files) for start in (one, one.removeprefix("**/")) for name in (start, start.removesuffix("/**"))]   # "a/**" is the folder itself too, and a folder may be called [id]: a bracket is a letter of the name, never a pattern
     named = lambda path: any(fnmatch.fnmatchcase(path, one) for one in files)   # with its capitals, as git keeps them: the guard's own match lets them go, to refuse more
     return [path for path in changed if not named(path) and not (path in added and guard.matches(path, guard.TESTS))]
 
