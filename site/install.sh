@@ -92,11 +92,7 @@ fi
 git -C "$dir" config nyx.installer yes   # so that `nyx uninstall` knows the folder for its own, wherever it is
 "$py" "$dir/nyx.py" install
 if [ -n "$before" ] && [ "$before" != "$(git -C "$dir" rev-parse HEAD)" ]; then   # a loop that runs has the earlier version in it until it is started again
-    data="${NYX_DATA:-$HOME/.local/state/nyx}"
-    if [ -d "$data" ]; then
-        printf 'the service runs an earlier version\n' > "$data/restart"
-        "$py" "$dir/nyx.py" update || true
-    fi
+    "$py" "$dir/nyx.py" update --moved || true
 fi
 say ""
 say "Next:  nyx demo             a cycle, a yes and the record, on a made-up application"

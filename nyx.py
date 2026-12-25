@@ -756,9 +756,11 @@ def operate(home, name, rest):
         wrong = ops.recover(home, rest[0], rest[1] if len(rest) == 2 else None)
         print(f"refused: {wrong[0]}" if wrong else "brought back; enter each key again with nyx key set" + ("" if len(rest) == 2 else "\nno ledger head was given, so only the copy's own chain was checked"))
         return 4 if wrong else 0
-    if name == "update" and not rest:
-        said, ok = ops.update(pathlib.Path(__file__).resolve().parent, home, lambda line: print(line, flush=True))
-        print(said)
+    if name == "update" and rest in ([], ["--moved"]):   # --moved is how site/install.sh asks for what is left once it moved this copy
+        here = pathlib.Path(__file__).resolve().parent
+        said, ok = ops.moved(here, home) if rest else ops.update(here, home, lambda line: print(line, flush=True))
+        if said:
+            print(said)
         return 0 if ok else 1
     if name == "uninstall" and set(rest) <= {"--purge", "--yes"} and len(set(rest)) == len(rest):
         return ops.uninstall(home, purge="--purge" in rest, yes="--yes" in rest, ask=input if sys.stdin.isatty() else None)

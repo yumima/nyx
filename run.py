@@ -369,7 +369,7 @@ def held_back(st, app, item, above=()):
     if not pulls and first["id"] not in above:   # one that is skipped for the one before it is never tried, and neither is what comes after it
         word, before, why = held_back(st, app, first, (*above, item["id"]))
         if word == "skipped":
-            return "skipped", first, f"that one is never tried, since it comes after {before['content']['title']!r}: {why}"
+            return "skipped", first, f"that one is never tried, since it comes after item {before['id'][:8]}: {why}"   # by its number: this is kept in the ledger, which holds no text
     return "waits", first, "its pull request is not merged yet" if pulls else "no pull request was made for it yet"
 
 

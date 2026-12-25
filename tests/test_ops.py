@@ -615,6 +615,8 @@ class Upkeep(Fixture):
             own.write_text(f"[Service]\nExecStart=python3 {script} run\n")
             with ops.marked(self.home, "loop"): said, ok = ops.update(repo, self.home)
             self.assertIn("gives the loop no PATH", said); self.assertIn("nyx init && systemctl --user daemon-reload", said); self.assertNotIn("PATH=", own.read_text())
+            asked.clear(); said, ok = ops.moved(repo, self.home); self.assertTrue(ok); self.assertIn("the service was restarted and runs it", said); self.assertIn("gives the loop no PATH", said)
+            self.assertFalse(any(one.startswith("git") for one in asked))   # whatever state the copy is in, the loop is not left on the earlier version
             own.write_text(ops.service(self.home)[1]); self.assertEqual(ops.dated(self.home), [])
     def test_after_an_update_the_loop_and_the_window_are_not_left_on_the_earlier_version(self):
         import desktop, unittest.mock, state as state_module

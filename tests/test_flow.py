@@ -424,7 +424,7 @@ class Flow(Fixture):
         for _ in range(2): self.happened(self.engines)
         self.assertEqual(self.tried, ["one"]); self.assertEqual(service.waits(self.home), [])
         said = [line["reason"] for line in service.log(self.home, limit=None) if line.get("result") == "skipped" and line.get("job") == "build"]
-        self.assertEqual(len(said), 2); self.assertTrue(any("that one is never tried, since it comes after 'one'" in one for one in said), said)
+        self.assertEqual(len(said), 2); self.assertTrue(any("that one is never tried, since it comes after item " in one for one in said) and not any("'one'" in one for one in said), said)
     def test_the_inbox_and_an_asking_say_what_a_waiting_item_waits_for(self):
         import contextlib, io
         def inbox():

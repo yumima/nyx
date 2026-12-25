@@ -557,7 +557,13 @@ def update(repo, home, say=print):
     if git("checkout", "--quiet", "--detach", newest)[0] != 0:
         return f"{newest} passed, and switching to it failed", False
     lines, ok = restarted(home, pathlib.Path(repo).resolve() / "nyx.py")
-    return "\n".join([f"now at {newest}", *lines]), ok
+    return "\n".join([f"now at {newest}", *lines, *dated(home)]), ok
+
+
+def moved(repo, home):
+    """What is left to do once the install command has moved this copy to another version: (lines to say, ok)."""
+    lines, ok = restarted(home, pathlib.Path(repo).resolve() / "nyx.py")
+    return "\n".join([*lines, *dated(home)]), ok
 
 
 class Left(Exception):
