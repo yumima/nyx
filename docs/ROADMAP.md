@@ -49,7 +49,7 @@ Nyx is an AI operator for a small or personal software business. Its agents do t
 
 ## What to build next, in order
 
-An application is connected from a folder or straight from its repository (`nyx add owner/name`), and a planner that is a program reads and runs in a copy of the main branch before it plans. An application with no `.nyx` is surveyed and given a draft of one on a branch that only its owner merges (`nyx draft`). What follows makes a connected application clear to its owner from the first minute:
+An application is connected from a folder or straight from its repository (`nyx add owner/name`), and a planner that is a program reads and runs in a copy of the main branch before it plans. An application with no `.nyx` is surveyed and given a draft of one on a branch that only its owner merges (`nyx draft`). What is known is kept in two places and told to the jobs: an application's notes in `.nyx/notes.md`, and the notes the owner keeps once on this computer for every application (`nyx remember`, `nyx forget`). What follows makes a connected application clear to its owner from the first minute:
 
 1. A task that builds on another waits until that one is merged, so a plan of several tasks is built in its order.
 2. Each application viewed and commanded by itself: `nyx status`, `inbox`, `report` and `log` take its name; then the interface for a program, the page and the session.
