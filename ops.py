@@ -2,6 +2,7 @@
 """Operating Nyx itself: set it up, add an application, copy its record away and bring it back, update it. See docs/DESIGN.md, section 15."""
 import contextlib
 import fcntl
+import functools
 import gzip
 import io
 import json
@@ -29,6 +30,7 @@ Description=Nyx
 ExecStart={python} {nyx} run
 Restart=on-failure
 RestartSec=60
+Environment={path}
 
 [Install]
 WantedBy=default.target
@@ -44,14 +46,28 @@ def service(home):
     a unit of the account's systemd on Linux, an agent of the account's launchd on macOS."""
     words = [sys.executable, str(pathlib.Path(nyx.__file__).resolve()), "run"]
     if not MAC:
-        path = home.config / "nyx.service"
-        return path, UNIT.format(python=words[0], nyx=words[1]), f"systemctl --user enable --now {path}"
+        path = home.config / "nyx.service"   # systemd too gives a program little on its PATH; quoted as a unit wants it, where % begins a name of systemd's own
+        kept = "PATH=" + ":".join(one for one in os.environ.get("PATH", "/usr/bin:/bin").split(":") if one.isprintable())   # a name a unit can't hold is left out
+        kept = '"' + kept.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%") + '"'
+        return path, UNIT.format(python=words[0], nyx=words[1], path=kept), f"systemctl --user enable --now {path}"
     import plistlib
     path = home.config / f"{AGENT}.plist"   # started by launchd, a program has little on its PATH: it is given the one this was written with
     text = plistlib.dumps({"Label": AGENT, "ProgramArguments": words, "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 60,
                            "EnvironmentVariables": {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}}).decode("utf-8")
     kept = f"~/Library/LaunchAgents/{path.name}"   # launchd starts at each login only what lies there
     return path, text, f"mkdir -p ~/Library/LaunchAgents && cp {path} {kept} && launchctl bootstrap gui/$(id -u) {kept}"
+
+
+def waits_for_login():
+    """Does what keeps the loop running start only when the owner logs in? Only systemd is asked, and only asked: Nyx
+    never changes it. Where it can't be told, nothing is claimed."""
+    if MAC:
+        return False
+    try:
+        done = subprocess.run(["loginctl", "show-user", str(os.getuid()), "--property=Linger"], capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.stdout.strip() == "Linger=no"
 
 
 def init(home, owner):
@@ -64,7 +80,7 @@ def init(home, owner):
     if not host.exists():
         if nyx.host_problems({"owner": owner}):
             return [], ["name the owner's account: nyx init <account>"]
-        host.write_text(f"owner = {json.dumps(owner)}\n# heartbeat = \"https://…\"   # your watcher: each minute the loop tells it the time and the ledger's newest hash\n\n# An engine a job may use. A model is anything that answers chat completions on this computer.\n"
+        host.write_text(f"owner = {json.dumps(owner)}\n# heartbeat = \"https://…\"   # your watcher: each minute the loop tells it the time, the ledger's newest hash and when the last cycle ended\n\n# An engine a job may use. A model is anything that answers chat completions on this computer.\n"
                         '# [engines.local]\n# kind = "model"\n# runs = "local"\n# url = "http://127.0.0.1:11435"\n# model = "the model\'s name"\n'
                         '\n# A model outside this computer: an https address, the name of its key and a monthly cap, counted in askings.\n'
                         '# nyx connect engine <name> does all of it for these three: asks for the key, tries the model, then writes its table here.\n'
@@ -86,11 +102,15 @@ def init(home, owner):
     return wrote, []
 
 
-def beat(home, send=None):
-    """Tell the owner's watcher that Nyx is running: the time and the ledger's newest hash, and nothing of any
-    application. Returns "" when it was told or the owner named no watcher, else why it wasn't. A watcher that hears
-    nothing for a few minutes knows Nyx is silent; one that keeps the hashes can show a ledger that was rewritten."""
-    import time
+SILENT = 26 * 3600   # seconds without a cycle that came to its end, after which the watcher is told nothing
+CATCHING_UP = 6 * 3600   # seconds a loop that just started is given for its first cycle, which does all that fell due while the computer was off
+
+
+def beat(home, send=None, cycle=None):
+    """Tell the owner's watcher that Nyx is running: the time, the ledger's newest hash and `cycle`, the time the last
+    cycle came to its end or None when none is known, and nothing of any application. Returns "" when it was told or the
+    owner named no watcher, else why it wasn't. A watcher that hears nothing for a few minutes knows Nyx is silent; one
+    that keeps the hashes can show a ledger that was rewritten."""
     host = home.host() or {}   # settings that are not usable name no watcher
     if "heartbeat" not in host:
         return ""
@@ -99,16 +119,40 @@ def beat(home, send=None):
         with engines.DIRECT.open(urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}), timeout=15):
             pass
     try:
-        (send or post)(host["heartbeat"], {"at": int(time.time()), "head": ledger.head(home.ledger)})
+        (send or post)(host["heartbeat"], {"at": int(time.time()), "head": ledger.head(home.ledger), "cycle": cycle})
         return ""
     except Exception as error:
         return f"the watcher was not told: {str(error)[:120]}"
 
 
-def beating(home, say, every=60, beat=beat):
+def pulse(home, send=None, started=0):
+    """Tell the watcher, as beat does, only while cycles come to their end: a loop whose every cycle fails is not a
+    running Nyx, and the watcher hears silence. Where no cycle ever ended, the 26 hours count from the first time this
+    was asked. A loop that `started` a short while ago is still catching up, and with no application there is no cycle to
+    wait for: then it is told. What can't be read is not said to be well."""
+    if "heartbeat" not in (home.host() or {}):
+        return ""
+    try:
+        st, now = home.state(), int(time.time())
+        try:
+            cycle = st.said_of("cycle")
+            if cycle is None and st.said_of("cycle/awaited") is None:
+                st.say("cycle/awaited", str(now))
+            since = int(cycle or st.said_of("cycle/awaited"))
+        finally:
+            st.db.close()
+    except Exception as error:
+        return f"the watcher was not told: when the last cycle ended can't be read ({type(error).__name__})"
+    if abs(now - since) > SILENT and now - started > CATCHING_UP and nyx.app_paths(home.config / "apps"):   # far ahead is no better than far behind: it was written by a clock that was wrong
+        return "the watcher is not told: no cycle came to its end in the last 26 hours"
+    return beat(home, send, None if cycle is None else since)
+
+
+def beating(home, say, every=60, beat=None):
     """Tell the watcher each minute for as long as this program runs, beside the loop and not within it: a job that
     takes half an hour is not a silent Nyx. What stands in the way is said when it changes, not each minute."""
-    import threading, time
+    import threading
+    beat = beat or functools.partial(pulse, started=int(time.time()))
     def keep():
         was = ""
         while True:
@@ -126,7 +170,7 @@ def loop(home, say, every=60, start=None, sleep=None):
     """Keep Nyx running. Each minute, every application that is not being worked on is given a program of its own,
     `nyx run --due <application>`, which does that application's due jobs and ends: so a long task of one application
     holds up no other. However the loop ends, it ends the programs it started, and each of them stops what it started."""
-    import run, time
+    import run
     def program(name):
         import desktop   # as the window starts its loop: the program ends when this one is gone, however that went
         return desktop.tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run", "--due", name], stdin=subprocess.DEVNULL)
