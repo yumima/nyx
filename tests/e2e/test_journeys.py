@@ -74,7 +74,11 @@ class Journeys(world.World):
         self.assertEqual(ask("POST", "/begin-name", token=token, owner="me")[0], 303); self.assertIn("Connect claude-code", ask("GET", "/")[1]); self.assertEqual(ask("POST", "/begin-engine", token=token, engine="claude-code")[0], 303)
         end = time.monotonic() + 40
         while time.monotonic() < end and "claude-code" not in self.settings().get("engines", {}): time.sleep(0.3)
-        self.assertEqual(self.settings()["owner"], "me"); self.assertIn("claude-code", self.settings()["engines"]); self.assertIn("nyx add", ask("GET", "/")[1])
+        self.assertEqual(self.settings()["owner"], "me"); self.assertIn("claude-code", self.settings()["engines"]); shown = ask("GET", "/?view=add")[1]
+        self.assertIn('action="/add"', shown); self.assertIn("shop", re.search(r'<div class="picks">.*?</div>', shown)[0])   # the repository that lies in the home folder is offered, and one press adds it
+        self.assertEqual(ask("POST", "/add", token=token, chosen=str(self.app))[0], 303); end = time.monotonic() + 40
+        while time.monotonic() < end and "shop is added." not in ask("GET", "/?view=add")[1]: time.sleep(0.3)
+        self.assertEqual((self.config / "apps").read_text(), f"{self.app}\n"); self.assertIn("shop: ok", self.nyx("check"))
     def test_the_record_comes_back_from_a_backup_with_what_waited(self):
         self.connected(self.mastodon); self.says("mastodon", text="Hello.", reply_to="7001"); self.nyx("run", "shop", "mastodon-replies"); one = self.only("mastodon"); kept = self.top / "backup"
         self.nyx("backup", str(kept)); self.data.rename(self.top / "lost"); self.nyx("recover", str(kept)); self.assertEqual(self.only("mastodon")["id"], one["id"]); self.assertIn("verified", self.nyx("status")); self.assertEqual(self.mastodon.posts, {})

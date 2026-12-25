@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The page as a new owner first sees it: how to begin, what the bar counts, lines that cross no card, and what is not connected."""
-import pathlib, re, sys, unittest, unittest.mock
+import os, pathlib, re, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import connect, engines, run, service, ui
 import test_path
@@ -8,7 +8,6 @@ import test_path
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})   # its set-up, without its tests
 
 VIEWS = ("", "work", "pipeline", "system", "agents", "changes")
-COMMANDS = ("nyx add &lt;folder | owner/name&gt;", "nyx survey &lt;folder&gt;", "nyx draft &lt;folder&gt;")
 
 
 def points(path):
@@ -41,17 +40,17 @@ class First(Fixture):
         self.commit("more jobs")
 
     def test_with_no_application_every_view_says_how_to_begin_and_with_one_none_does(self):
+        away = unittest.mock.patch.dict(os.environ, HOME=str(self.root)); away.start(); self.addCleanup(away.stop)   # the real home folder is never looked through
         listed = (self.home.config / "apps").read_text(); (self.home.config / "apps").write_text("")
         for view in VIEWS:
             with self.subTest(view=view):
                 body = self.shown(view)
                 self.assertEqual(body.count("How to begin"), 1); self.assertNotIn("No application is set up yet", body); self.assertNotIn("<script", body)
                 (steps,) = re.findall(r"<ol>(.*?)</ol>", body, re.S); self.assertEqual(steps.count("<li"), 3)
-                self.assertIn("✓ Your name: the-owner", steps); self.assertNotIn("✓ An engine", steps); self.assertNotIn(COMMANDS[0], steps)
+                self.assertIn("✓ Your name: the-owner", steps); self.assertNotIn("✓ An engine", steps); self.assertNotIn('action="/add"', steps)
                 with unittest.mock.patch.object(ui, "connected", return_value=["plain"]): (steps,) = re.findall(r"<ol>(.*?)</ol>", self.shown(view), re.S)
                 self.assertIn("✓ An engine: plain", steps); self.assertEqual(steps.count("<li"), 3)
-                where = [steps.find(f"<code>{command}</code>") for command in COMMANDS]
-                self.assertNotIn(-1, where); self.assertEqual(where, sorted(where))
+                self.assertIn('action="/add"', steps); self.assertNotIn("nyx add", steps)
                 with unittest.mock.patch.object(engines, "available", return_value={"plain": None}): self.assertIn("✓ An engine: plain", self.shown(view))
                 with unittest.mock.patch.object(engines, "available", return_value={"plain": None}), unittest.mock.patch.object(connect, "state_of", return_value=["engine     plain          NOT CONNECTED: its key is not kept. nyx connect engine plain"]): self.assertNotIn("✓ An engine", self.shown(view))
         (self.home.config / "apps").write_text(listed)
