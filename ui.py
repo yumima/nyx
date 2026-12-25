@@ -441,7 +441,7 @@ def begin(home):
     return ('<section class="begin"><h2>How to begin</h2><p class="meta">In a terminal on this computer:</p><ol>'
             f'<li>{engine}<code>nyx connect engine &lt;name&gt;</code></li>'
             '<li>Add a project: <code>nyx add &lt;folder | owner/name&gt;</code></li>'
-            '<li>Where the project has no <code>.nyx</code>, before it can be added: <code>nyx survey &lt;folder&gt;</code>, then <code>nyx draft &lt;folder&gt;</code>, then merge the branch it made</li></ol></section>')
+            '<li>Where the project has no <code>.nyx</code>, before it can be added: <code>nyx survey &lt;folder&gt;</code>, then <code>nyx draft &lt;folder&gt;</code>, then merge the branch it made. Without a model on this computer, copy Nyx's template instead: <code>nyx add</code> prints the command</li></ol></section>')
 
 
 def unmet(line):
