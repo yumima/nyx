@@ -375,7 +375,7 @@ def application(home, name, say=print, secret=None):
 
 HOST = r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"   # a server's name, or a Bluesky handle: words with dots between them
 NAME = r"[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?"
-FORMS = "https://<server>/@<name>, or in short @<name>@<instance> for Mastodon and @<name.example.com> for Bluesky at bsky.social"
+FORMS = "https://<server>/@<name>, or in short @<name>@<instance> for Mastodon and @<name.example.com> for Bluesky at bsky.social; https://graph.facebook.com/<page id> for a Facebook Page, by its number"
 # the accounts that can be connected, in the order they are listed: for nyx connect account, and for the page. A network is here once its connector is
 NETWORKS = {
     "mastodon": {"title": "Mastodon", "connector": "mastodon", "does": ("read", "post", "figures"), "terms": "",
@@ -384,6 +384,8 @@ NETWORKS = {
                 "needs": "an app password: https://bsky.app/settings/app-passwords, never the account's own password"},
     "facebook": {"title": "a Facebook Page", "connector": "facebook", "does": ("read", "figures"),
                  "needs": "a Page access token with pages_read_engagement and pages_read_user_content, from https://developers.facebook.com/tools/explorer, with an app of your own from https://developers.facebook.com/apps",
+                 # said in place of needs by nyx connect account, whose settings post and answer too
+                 "posts": "a Page access token of your own app at https://developers.facebook.com/apps, for this Page, with pages_manage_posts, pages_manage_engagement, pages_read_engagement and pages_read_user_content; one made from a long-lived user token does not run out within hours",
                  "terms": "Meta lets an app read for people with a role on it without App Review; for anyone else Meta must approve it",
                  "asks": (("page", "The Page's number: ", r"[0-9]+"),), "key": "a Page access token of the Page", "tables": """[sources.{name}-mentions]
 connector = "facebook"
@@ -442,6 +444,8 @@ def account_at(address):
         return "bluesky", "bsky.social", found[1]
     if found := re.fullmatch(f"https://({HOST})/@({NAME})/?", address):
         return None, found[1].lower(), found[2]
+    if found := re.fullmatch(r"https://graph\.facebook\.com/([0-9]+)/?", address):
+        return "facebook", "graph.facebook.com", found[1]
     raise Refused(f"{address[:200]!r} is no account's address: {FORMS}")
 
 
@@ -472,10 +476,12 @@ def same_account(location, address):
 
 
 def signed_in(where, table):
-    """Who the key signs in as, by the connector's own check, sealed; Refused with the network's own words when it is not
-    taken. The one request is made here and not by connectors.check, which may cut the name."""
+    """Who the key signs in as and what else the check notes of it, or "", by the connector's own check, sealed; Refused
+    with the network's own words when it is not taken. The one request is made here and not by connectors.check, which
+    may cut the name."""
     try:
-        who = connectors.call(where, table, {"do": "check"}).get("as")
+        answer = connectors.call(where, table, {"do": "check"})
+        who, note = answer.get("as"), answer.get("note")
     except connectors.Ended as error:   # its program's last words, already without the key
         said = re.sub(r"^[\w.]+: ", "", str(error))
         raise Refused(f"the sign-in failed: {said}") from None
@@ -485,13 +491,14 @@ def signed_in(where, table):
         raise Refused(f"the sign-in failed: {type(error).__name__}") from None
     if not isinstance(who, str) or not who.strip():
         raise Refused("the sign-in failed: the network did not say which account it is")
-    return "".join(letter for letter in who.strip() if letter.isprintable())[:300]
+    plain = lambda text: "".join(letter for letter in text.strip() if letter.isprintable())[:300]
+    return plain(who), plain(note) if isinstance(note, str) else ""
 
 
 def account(home, name, address, say=print, secret=None, open=None):
-    """Connect one account at Mastodon or Bluesky: its key is kept once it signed in as that account, and its settings
-    are committed on a branch of the application's checkout, which only the owner pushes and merges. Returns what was
-    done and what comes next, in lines; raises Refused when nothing was."""
+    """Connect one account at Mastodon or Bluesky, or one Facebook Page: its key is kept once it signed in as that
+    account, and its settings are committed on a branch of the application's checkout, which only the owner pushes and
+    merges. Returns what was done and what comes next, in lines; raises Refused when nothing was."""
     import service   # here, not at the top: it reads this module's neighbours
     def halted():
         stop = run.stopped(home, name)
@@ -505,7 +512,7 @@ def account(home, name, address, say=print, secret=None, open=None):
     found = run.applications(home, fetch=True, only=name).get(name)   # as its remote has it now; where that doesn't answer, as last fetched
     if found is None or found.config is None:
         raise Refused(f"its .nyx is not usable: {found.problems[0] if found else 'it has another name now'}")
-    address = f"https://{server}/@{who}"
+    address = f"https://{server}/{'' if network == 'facebook' else '@'}{who}"
     there = next((one for one, table_ in found.config.get("outputs", {}).items() if same_account(table_["location"], address)), None)
     if there:
         raise Refused(f"the output {there} names {address} already: nyx connect app {name} asks for its key and tries it")
@@ -526,7 +533,7 @@ def account(home, name, address, say=print, secret=None, open=None):
             raise Refused(wrong)
     if secret is None:
         raise Refused(f"its key is asked for in a terminal: nyx connect account {name} {address}")
-    say(NETWORKS[network]["needs"].format(server=server))
+    say(NETWORKS[network].get("posts", NETWORKS[network]["needs"]).format(server=server))
     value = secret(f"{key}, for {address} (not shown): ")
     if not value:
         raise Refused("no key was given")
@@ -539,7 +546,7 @@ def account(home, name, address, say=print, secret=None, open=None):
             keys.put(home, name, key, value)
         except (keys.Unavailable, OSError, ValueError) as error:
             raise Refused(f"the key can't be kept on this computer: {error}") from None
-        signed = signed_in(found.where(home), {"connector": network, "location": address, "secret": key})
+        signed, note = signed_in(found.where(home), {"connector": network, "location": address, "secret": key})
         if signed.lstrip("@").lower() != who.lower():
             raise Refused(f"the key signs in as {signed}, not as {who}")
         try:
@@ -555,7 +562,7 @@ def account(home, name, address, say=print, secret=None, open=None):
             with contextlib.suppress(keys.Unavailable, OSError, ValueError):
                 keys.drop(home, name, key)
     noted(home, name, [("key_changed", key), ("signed_in", {"connector": network, "location": address, "secret": key}, signed)])
-    return [f"connected: it signs in as {signed}; its key is kept, encrypted for this computer and this account",
+    return [f"connected: it signs in as {signed}{f' ({note})' if note else ''}; its key is kept, encrypted for this computer and this account",
             f"  its settings are on the branch {branch} of {found.path}, one commit on its main branch; nothing was pushed and no pull request is opened",
             *service.branch_steps(found.path, branch, service.origin_repo(found.path)),
             f"  only your merge into the main branch makes it count: then the jobs {called}-posts and {called}-replies run in shadow, and keep what they write on this computer",
@@ -705,7 +712,7 @@ def state_of(home):
         lines.append(f"app        {name:<14} " + ("NOT CONNECTED: " + "; ".join(needs) + ". " if needs else "") + ("; ".join(has) + ". " if has else "") + f"To try each: nyx connect app {name}")
         lines += [f"by hand    {name:<14} {one}: you post it yourself at {table_['location']}; it needs no key" for one, table_ in config.get("outputs", {}).items() if table_["connector"] == nyx.BY_HAND]
         if not any(one["connector"] not in (*connectors.LOCAL, nyx.BY_HAND) for one in config.get("outputs", {}).values()):
-            lines.append(f"account    {name:<14} To post from an account at Mastodon or Bluesky: nyx connect account {name} <address>")
+            lines.append(f"account    {name:<14} To post from an account at Mastodon or Bluesky, or a Facebook Page: nyx connect account {name} <address>")
     import service   # here, not at the top: it reads this module's neighbours
     lines += [f"month      {line}" for line in service.cost_lines(home)]
     lines.append("watcher    " + (f"named: {urllib.parse.urlsplit(host['heartbeat']).hostname}" if "heartbeat" in host else "none named, so a silent Nyx is noticed by nobody. nyx connect watcher <https address>"))
