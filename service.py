@@ -1750,8 +1750,10 @@ def recorded_branch(home, application, files, entry, branch=DRAFT_BRANCH, **how)
         return None, why
     try:
         ledger.append(home.ledger, {**entry, "result": "done", "ref": commit})   # this very line, or none: not one that says it was not recorded
-    except (OSError, ValueError) as error:
+    except BaseException as error:   # Ctrl-C too
         subprocess.run(["git", "-C", str(application.path), "-c", f"core.hooksPath={os.devnull}", "update-ref", "-d", f"refs/heads/{branch}", commit], capture_output=True, timeout=60)
+        if not isinstance(error, (OSError, ValueError)):
+            raise
         return None, f"the record could not be written, and the branch is not kept: {type(error).__name__}"
     return commit, ""
 

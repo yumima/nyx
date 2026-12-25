@@ -39,7 +39,7 @@ class Account(Fixture):
         if request.full_url not in ANSWERS: raise urllib.error.HTTPError(request.full_url, 404, "Not Found", {}, io.BytesIO(b""))
         return io.BytesIO(json.dumps(ANSWERS[request.full_url]).encode())
     def account(self, address, key="the-key", **more):
-        return connect.account(self.home, "example", address, say=self.said.append, open=self.open, **{"secret": lambda question: self.said.append(question) or key, **more})
+        return connect.account(self.home, "example", address, say=self.said.append, **{"open": self.open, "secret": lambda question: self.said.append(question) or key, **more})
     def out(self, *args): return subprocess.run(["git", "-C", str(self.app), *args], check=True, capture_output=True, text=True).stdout
     def branches(self): return self.out("branch", "--list", "nyx/*", "--format=%(refname:short)").split()
     def refused(self, *args, **more):
@@ -67,6 +67,9 @@ class Account(Fixture):
         self.assertEqual(self.asked, [])
         said = self.refused("https://other.example.com/@name")   # a server of another kind
         self.assertIn("neither as Mastodon nor as Bluesky", said); self.assertIn("@<name>@<instance>", said)
+        self.assertIn("give the https form", self.refused(AT + "name" + AT + "other.example.com"))   # no more than the end of its accounts' names
+        def led(request, timeout): answer = self.open(request, timeout); answer.url = "https://social.example.com/api/v2/instance"; return answer
+        with unittest.mock.patch.dict(ANSWERS, {"https://example.com/api/v2/instance": {"version": "4.3.0"}}): self.assertIn("name the account there, https://social.example.com/@<name>", self.refused("https://example.com/@name", open=led))
     def test_where_the_key_is_made_is_said_first_and_the_key_never(self):
         before = self.out("rev-parse", "main", "origin/main")
         lines = self.account(SKY)
@@ -91,6 +94,13 @@ class Account(Fixture):
         self.assertEqual(self.kept, {})
         with unittest.mock.patch.object(service, "draft_branch", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt): self.account(SKY)
         self.assertEqual(self.kept, {})
+        with unittest.mock.patch.object(service.ledger, "append", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt): self.account(SKY)
+        self.assertEqual((self.kept, self.branches()), ({}, []))
+        with unittest.mock.patch.object(keys, "put", side_effect=PermissionError): self.assertIn("can't be kept on this computer", self.refused(SKY))
+    def test_what_another_run_connected_meanwhile_is_left_as_it_is(self):
+        def slow(question): self.account(SKY); return "another-key"
+        with self.assertRaisesRegex(connect.Refused, "another run connected bluesky"): self.account(SKY, secret=slow)
+        self.assertEqual((self.kept, self.branches()), ({("example", "bluesky-key"): "the-key"}, ["nyx/account-bluesky"]))
     def test_a_second_account_waits_for_the_first_ones_merge_and_has_its_own_name(self):
         self.account(SKY); self.said.clear()
         self.assertIn("the branch nyx/account-bluesky is there already", self.refused("@other.example.com")); self.assertEqual(self.said, [])   # no key was asked for
@@ -108,8 +118,10 @@ class Account(Fixture):
         def stops(question): self.home.stop_file.write_text(""); return "the-key"   # put on while the key is typed; the short form, whose server is asked nothing before
         self.assertIn("stopped", self.refused("@name.example.com", secret=stops)); self.assertEqual(self.asked, [])
     def test_the_command_is_named_until_an_account_is_there(self):
-        line = lambda: next(one for one in connect.state_of(self.home) if one.startswith("app "))
+        import ui
+        line = lambda: "\n".join(connect.state_of(self.home))
         self.assertIn("nyx connect account example <address>", line())
+        self.assertIn("<code>nyx connect app example</code>", ui.unmet(next(one for one in connect.state_of(self.home) if one.startswith("app "))))
         (self.app / ".nyx/app.toml").write_text(APP + f'[outputs.social]\nconnector = "mastodon"\nlocation = "{TOOT}"\nmax_a_day = 1\n'); self.commit("an account")
         self.assertNotIn("nyx connect account", line())
     def test_the_command(self):

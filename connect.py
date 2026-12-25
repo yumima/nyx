@@ -391,6 +391,7 @@ def account(home, name, address, say=print, secret=None, open=None):
         if stop is not None:   # under a stop nothing is asked of a network
             raise Refused(f"stopped: {stop}")
     halted()
+    service.ledger.ready(home.ledger)
     network, server, who = account_at(address)
     if name not in run.applications(home):
         raise Refused(f"no application named {name!r} is listed: nyx add <checkout>")
