@@ -27,6 +27,7 @@ PIECE, PIECES = 1000, 64   # characters of one piece of a value in the keychain,
 
 class Unavailable(Exception):
     """This computer can't keep a key safely, so it was not kept."""
+    code = None   # the exit code of the key store's program, where it ended with one
 
 
 def place(home, app, name):
@@ -46,7 +47,9 @@ def asked(words, value=None):
             if again:
                 time.sleep(AGAIN)
                 continue
-            raise Unavailable(f"{words[0]} failed: {type(error).__name__}") from None   # never its output: it may hold the value
+            failed = Unavailable(f"{words[0]} failed: {type(error).__name__}")   # never its output: it may hold the value
+            failed.code = getattr(error, "returncode", None)
+            raise failed from None
 
 
 def creds(*args, value=None):
@@ -80,11 +83,13 @@ def forget(accounts):
 
 
 def remains(account):
-    """Does the keychain still hold a value under this name?"""
+    """Does the keychain still hold a value under this name? Raises Unavailable when it doesn't say."""
     try:
         keychain("find-generic-password", "-a", account, "-s", SERVICE)   # without -w: the value is never asked for
         return True
-    except Unavailable:
+    except Unavailable as error:
+        if error.code != 44:   # "not found"; any other failure says nothing of what it holds
+            raise
         return False
 
 
@@ -151,7 +156,7 @@ def drop(home, app, name, sure=False):
 
 def held(home, app):
     folder = home.config / "keys" / app
-    return sorted(path.stem for path in folder.glob("*.cred")) if NAME.fullmatch(app) and folder.is_dir() else []
+    return sorted(path.stem for path in folder.glob("*.cred") if NAME.fullmatch(path.stem)) if NAME.fullmatch(app) and folder.is_dir() else []
 
 
 def every(home):

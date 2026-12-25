@@ -13,6 +13,7 @@ echo "$(basename "$0") $*" >> "$FAKE_LOG"
 case "$*" in
     *is-active*) if [ -e "$FAKE_ON" ]; then echo active; else echo inactive; exit 3; fi ;;
     print*) [ -e "$FAKE_ON" ] || { echo "Could not find service" >&2; exit 113; } ;;
+    *" disable "*) rm -f "$HOME/.config/systemd/user/nyx.service" "$HOME/.config/systemd/user/default.target.wants/nyx.service" ;;
     *" stop "* | bootout*) [ -e "$FAKE_STUCK" ] || rm -f "$FAKE_ON" ;;
 esac
 '''
@@ -123,7 +124,7 @@ class Uninstall(Fixture):
         links["data"].symlink_to(home.data); links["config"].symlink_to(home.config)
         for which in ("data", "config"):
             for folder, why in ((links[which], "is a link to another folder"), (self.user, "is your home folder or one above it"), (self.root, "is your home folder or one above it"),
-                                (self.program.parent, "holds the program that is running"), (photos, "does not look like Nyx's own"), *([(self.app, "lie one in the other")] if which == "data" else [])):
+                                (self.program.parent, "holds the program that is running"), (photos, "holds what Nyx did not make (photo)"), *([(self.app, "lie one in the other")] if which == "data" else [])):
                 with self.subTest(which=which, folder=folder.name):
                     self.home = run.Home(home.config, folder) if which == "data" else run.Home(folder, home.data)
                     self.refuses(f"refused: {folder} {why}" if why != "lie one in the other" else why)
@@ -133,8 +134,51 @@ class Uninstall(Fixture):
         with unittest.mock.patch.object(service, "doing", return_value=[{"app": "example", "job": "notes", "since": 0.0}]):
             self.refuses("a job is at work (example · notes)")
             code, said = self.leave("purge", typed="purge")
-        self.assertEqual(code, 1, said); self.assertIn("Nyx is still at work", said)
+        self.assertEqual(code, 1, said); self.assertIn("not removed: data: a job is at work (example · notes)", said); self.assertIn("not removed: program", said)
         for path in (self.home.ledger, self.home.data / "state.db", self.home.config / "host.toml", self.program / "nyx.py"): self.assertTrue(path.exists(), path)
+    def test_nothing_is_deleted_under_a_cycle_or_a_loop_started_by_hand(self):
+        import state
+        self.installed(); before = [picture(folder) for folder in (self.home.config / "apps", self.home.data, self.program)]
+        with state.working(self.home.data, "example"):
+            self.refuses("a cycle is at work")
+            code, said = self.leave("yes"); self.assertEqual(code, 1, said); self.assertIn("not removed: program: a cycle is at work", said); self.assertTrue((self.program / "nyx.py").exists())
+        during = []
+        def once(seconds): during.append(ops.looping(self.home)); during.append(self.leave("purge", "yes")); raise KeyboardInterrupt
+        with contextlib.suppress(KeyboardInterrupt): ops.loop(self.home, lambda line: None, start=lambda name: unittest.mock.Mock(), sleep=once)
+        code, said = during[1]; self.assertEqual((during[0], code), (True, 1), said)
+        for name, why in (("data", "a loop of Nyx still runs"), ("config", "it is kept"), ("program", "it is kept")): self.assertIn(f"not removed: {name}: {why}", said)
+        for path in (self.home.ledger, self.home.config / "host.toml", self.program / "nyx.py"): self.assertTrue(path.exists(), path)
+        self.assertFalse(ops.looping(self.home)); code, said = self.leave("purge", "yes"); self.assertEqual(code, 0, said)
+    def test_a_service_that_cant_be_asked_for_keeps_the_record(self):
+        for state in ("unknown", "starting"):
+            with self.subTest(state=state):
+                self.installed() if state == "unknown" else None
+                with unittest.mock.patch.object(ops, "loop_state", return_value=state): code, said = self.leave("purge", "yes")
+                self.assertEqual(code, 1, said); self.assertIn("not removed: data: the service may still run", said); self.assertTrue(ops.loop_file().is_symlink())   # a second run still knows it
+                for path in (self.home.ledger, self.home.config / "host.toml", self.program / "nyx.py"): self.assertTrue(path.exists(), path)
+    def test_the_usual_home_is_named_when_its_service_is_ended_from_another(self):
+        self.installed(); usual = self.user / ".local/state/nyx"; usual.mkdir(parents=True)
+        with unittest.mock.patch.object(ops, "busy", lambda home: "a job is at work (shop · fix)" if home.data == usual else ""): self.refuses("a job is at work (shop · fix)")
+        code, said = self.leave("yes"); self.assertEqual(code, 0, said); self.assertIn(f"{usual}: the service that is ended works on it", said); self.assertTrue(usual.is_dir())
+    def test_a_version_that_an_update_fetched_is_no_commit_of_its_own(self):
+        self.installed(); self.at(self.program, "commit", "-qm", "newer", "--allow-empty"); self.at(self.program, "tag", "v9.9.9"); self.at(self.program, "checkout", "-q", "--detach", "v9.9.9")
+        code, said = self.leave("yes"); self.assertEqual(code, 0, said); self.assertFalse(self.program.exists())
+    def test_the_command_of_another_copy_of_nyx_stays(self):
+        self.installed(); command = self.user / ".local/bin/nyx"; command.write_text(command.read_text().replace(str(self.program), "/opt/other"))
+        code, said = self.leave("yes"); self.assertEqual(code, 0, said); self.assertTrue(command.exists()); self.assertIn("it does not start this Nyx", said)
+    def test_a_home_no_cycle_worked_on_yet_is_purged_and_a_strange_file_among_the_keys_is_no_hindrance(self):
+        shutil.rmtree(self.home.data, ignore_errors=True); (self.home.data / "checkouts").mkdir(parents=True); (self.home.data / "api.token").write_text("x"); self.key().with_name("post copy.cred").write_text("x")
+        code, said = self.leave("purge", "yes"); self.assertEqual(code, 0, said); self.assertFalse(self.home.data.exists()); self.assertFalse(self.home.config.exists())
+    def test_what_nyx_did_not_make_refuses_the_purge_and_all_it_made_is_known(self):
+        self.installed()
+        for folder in (self.home.config, self.home.data):
+            own = folder / "holiday"; own.mkdir(); self.refuses(f"{folder} holds what Nyx did not make (holiday)"); own.rmdir()
+    def test_a_working_copy_that_stays_listed_is_ended_by_a_second_run(self):
+        self.installed(); self.git("worktree", "add", "-q", "--detach", str(self.home.data / "work/one")); real = ops.asked
+        def fails(*words, **more): return (1, "", "no") if "remove" in words else real(*words, **more)
+        with unittest.mock.patch.object(ops, "asked", fails): code, said = self.leave("purge", "yes")
+        self.assertEqual(code, 1, said); self.assertTrue((self.home.config / "apps").exists()); self.assertIn("work/one", self.at(self.app, "worktree", "list"))
+        code, said = self.leave("purge", "yes"); self.assertEqual(code, 0, said); self.assertNotIn("work/one", self.at(self.app, "worktree", "list")); self.assertFalse(self.home.config.exists())
     def test_a_service_of_another_nyx_refuses_a_purge(self):
         self.installed(); self.elsewhere(); self.refuses("runs another Nyx")
     def test_a_service_that_does_not_stop_keeps_the_record_and_the_program_and_a_second_run_finishes(self):
@@ -151,11 +195,12 @@ class Uninstall(Fixture):
         self.assertEqual(code, 1, said); self.assertIn("not removed: keys", said); self.assertTrue(held.exists()); self.assertFalse(self.home.data.exists())
         code, said = self.leave("purge", "yes"); self.assertEqual(code, 0, said); self.assertFalse(self.home.config.exists()); self.assertFalse(self.program.exists())
     def test_a_key_is_dropped_for_sure_only_when_the_keychain_holds_it_no_more(self):
-        held = self.key("a" * 32 + " 1")
+        held, none, dead = self.key("a" * 32 + " 1"), keys.Unavailable("security failed"), keys.Unavailable("security failed"); none.code = 44   # not found; the other did not answer
         with unittest.mock.patch.object(keys, "MAC", True):
             with unittest.mock.patch.object(keys, "keychain", return_value=b""), self.assertRaises(keys.Unavailable): keys.drop(self.home, "example", "post", sure=True)
+            with unittest.mock.patch.object(keys, "keychain", side_effect=dead), self.assertRaises(keys.Unavailable): keys.drop(self.home, "example", "post", sure=True)
             self.assertTrue(held.exists())
-            with unittest.mock.patch.object(keys, "keychain", side_effect=keys.Unavailable("none")): self.assertTrue(keys.drop(self.home, "example", "post", sure=True))
+            with unittest.mock.patch.object(keys, "keychain", side_effect=none): self.assertTrue(keys.drop(self.home, "example", "post", sure=True))
         self.assertFalse(held.exists())
     def test_on_macos_the_agent_and_the_application_are_removed(self):
         with contextlib.ExitStack() as held:
