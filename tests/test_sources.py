@@ -77,8 +77,10 @@ class Sources(Fixture):
             self.settings(SETTINGS.replace('schedule = "on_new"\n', 'schedule = "nightly"\n')); self.cycle(app="example"); self.assertEqual(self.failing()[0], 3)   # one that looks once a night tries it
     def test_a_job_is_told_what_is_missing_and_says_it(self):
         self.page = DOWN; (self.folder / "a.txt").write_text("x")
+        runs = lambda: self.home.state().db.execute("select count(*) from runs").fetchone()[0]
         self.cycle()
         self.assertIn("nothing new; source site can't be read: it answered 503", [what for _, _, what in self.cycle()][0])
+        self.assertEqual(runs(), 1)   # a look that found nothing to do is no run, whatever it could not read
     def test_what_failed_is_forgotten_when_nobody_reads_it_any_more(self):
         import monitor
         self.page = DOWN; self.cycle(); self.assertEqual(self.failing()[0], 1)
@@ -110,9 +112,10 @@ class Sources(Fixture):
         web, own = {"connector": "web"}, {"connector": "./connectors/own.py"}
         for line, said in ((LINE, "it answered 503"), ("urllib.error.URLError: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] x>", "its certificate is not valid"), ("TimeoutError: The read operation timed out", "it gave no answer in time"),
                            ("the tool answered with an error", "its tool answered with an error"), ("urllib.error.URLError: <urlopen error [Errno -2] x>", "it could not be reached"), ("ConnectionResetError: x", "it could not be reached"),
+                           ("imaplib.IMAP4.error: b'[AUTHENTICATIONFAILED] Invalid credentials for someone'", "it refused the sign-in"), ("imaplib.IMAP4.error: SEARCH secret words", "its mailbox could not be read"), ("common.Unfit: the network answered 401: secret words", "it answered 401"),
                            ("xml.etree.ElementTree.ParseError: x", "it answered with something its connector can't read"), ("KeyError: 'secret words'", "it answered with something its connector can't read"), ("secret words", "its connector ended with an error")):
             for error in (connectors.Ended(line), subprocess.CalledProcessError(1, "x", stderr=line.encode())):   # as a connector's call raises it, and as the seal does
-                self.assertEqual(connectors.why(web, error), said); self.assertEqual(connectors.why(own, error), "its connector ended with an error")
+                self.assertEqual((connectors.why(web, error), connectors.why(own, error)), (said, said))
         for error, said in ((connectors.NotReady("no key"), "no key"), (subprocess.TimeoutExpired("x", 1), "it gave no answer in time"), (PermissionError(), "it can't be opened on this computer"),
                             (ValueError("secret words"), "it answered with something that is no list of items"), (subprocess.CalledProcessError(1, "x"), "its connector ended with an error")):
             self.assertEqual(connectors.why(web, error), said)
@@ -161,6 +164,8 @@ class Programs(unittest.TestCase):
         self.answers[page] = ({"workflow_runs": [run_(3, "success"), run_(2, "cancelled")]}, None); self.assertEqual(self.read("github-runs", "/repos/o/n/actions"), {"items": []})   # a newer one finished
         self.answers[page] = ({"workflow_runs": [run_(5, "cancelled"), run_(4, "cancelled"), run_(3, "cancelled"), run_(2, "success")]}, None)
         told = self.read("github-runs", "/repos/o/n/actions"); self.assertEqual([one["id"] for one in told["items"]], ["5@cancelled@jobs-unread"]); self.assertNotIn("more", told)   # none finishes: it may hang each time
+        self.answers[page] = ({"workflow_runs": [run_(5, "cancelled"), run_(4, "cancelled"), run_(3, "cancelled"), run_(2, "failure"), run_(1, "failure")]}, None)
+        self.assertEqual([one["id"] for one in self.read("github-runs", "/repos/o/n/actions")["items"]], ["5@cancelled@jobs-unread", "2@failure@jobs-unread"])   # and what failed before them is no less so
     def test_the_mark_of_nyx_counts_only_where_nyx_can_have_put_it(self):
         entry = lambda n, body, **more: {"number": n, "title": "t", "updated_at": "u", "body": body, **more}; mark = "words\n\n<!-- nyx:abc -->"
         self.answers["/repos/o/n/issues?state=open&sort=updated&per_page=100&page=1"] = ([entry(1, mark, author_association="OWNER"), entry(2, mark, author_association="NONE"), entry(3, mark + " and it fails", author_association="OWNER"), entry(4, mark, user={"type": "Bot", "login": "nyx"})], None)

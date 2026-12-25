@@ -175,6 +175,9 @@ SAID = (   # what the last line of a connector that ended with an error shows, a
     (r"HTTP Error (\d{3})", "it answered {}"),
     (r"CERTIFICATE_VERIFY_FAILED", "its certificate is not valid"),
     (r"timed out|TimeoutError", "it gave no answer in time"),
+    (r"AUTHENTICATIONFAILED|(?i:login failed|invalid credentials|authentication failed)", "it refused the sign-in"),
+    (r"the network answered (\d{3})", "it answered {}"),
+    (r"^imaplib\.", "its mailbox could not be read"),
     (r"^the tool answered with an error", "its tool answered with an error"),
     (r"^(?:urllib\.error\.|http\.client\.|ssl\.|socket\.|ConnectionError|ConnectionRe|RemoteDisconnected|OSError)", "it could not be reached"),
     (r"ParseError|JSONDecodeError|^(?:KeyError|TypeError|ValueError|AttributeError|IndexError|UnicodeDecodeError)", "it answered with something its connector can't read"),
@@ -186,7 +189,7 @@ def why(source, error):
     if isinstance(error, (Ended, subprocess.CalledProcessError)):   # Ended carries the program's last line, so it is not told as another NotReady is
         said = str(error) if isinstance(error, Ended) else error.stderr or b""
         lines = (said.decode("utf-8", "replace") if isinstance(said, bytes) else said).strip().splitlines()
-        for pattern, words in SAID if lines and not own(source) else ():
+        for pattern, words in SAID if lines else ():   # only the words above are told, and a status
             if found := re.search(pattern, lines[-1]):
                 return words.format(*found.groups())
         return "its connector ended with an error"

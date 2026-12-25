@@ -145,7 +145,7 @@ Nyx's own connectors:
 | `web` | one page's words, new each time they change | |
 | `feed` | each entry of an RSS or Atom feed | |
 | `github-issues` | a repository's open issues, without its pull requests | |
-| `github-runs` | what the application's CI at GitHub found: of each workflow on each branch the newest finished run, when it did not succeed, one that was cancelled only when the two before it were too, with the jobs that failed and the steps they failed at. For tests that run there and not on this computer, such as a mobile application's. What a step wrote is not read: it is kept at another address | |
+| `github-runs` | what the application's CI at GitHub found: of each workflow on each branch the newest finished run, when it did not succeed, and the newest cancelled one where three or more were cancelled since, with the jobs that failed and the steps they failed at. For tests that run there and not on this computer, such as a mobile application's. What a step wrote is not read: it is kept at another address | |
 | `mastodon` | what mentions an account, or a hashtag's public posts | a post or a reply from the account; undoing deletes it |
 | `bluesky` | what mentions or answers an account | a post or a reply from the account; undoing deletes it |
 | `mcp` | what one tool of a server that speaks the Model Context Protocol answers: each part of the answer is an item, new when it changes | |

@@ -5,7 +5,7 @@ mobile application's. Location: https://api.github.com/repos/<owner>/<name>/acti
 Of each workflow on each branch only the newest finished run is looked at, and it is an item only when it did not
 succeed: its text names the run, the jobs that failed and the steps they failed at. A cancelled run is
 passed over, since it says neither that anything failed nor that it works: that is said, and the run before it still counts.
-Three in a row are an item: one that hangs until its time is up is cancelled too, each time. The same failed run is the same
+Three in a row are an item of their own: one that hangs until its time is up is cancelled too, each time. The same failed run is the same
 item, and new once more when its jobs, unread the first time, can be read; a run that succeeded is nothing new. A fork's
 branch is a branch of its own, and named as the fork's. What a step wrote is not read: GitHub keeps it at another address.
 A public repository needs no key; a private one a token that can read its actions. Without a key GitHub answers
@@ -54,11 +54,10 @@ def read(request):
         which = run.get("workflow_id"), run.get("head_branch"), (run.get("head_repository") or {}).get("full_name")   # a fork's branch of the same name is another branch
         if which not in newest and run.get("conclusion") == "cancelled":
             stopped.setdefault(which, []).append(run)
-            if len(stopped[which]) < ROW:
-                continue
-            run = stopped[which][0]
+            continue
         newest.setdefault(which, run)
-    for run in newest.values():
+    rows = {which: runs[0] for which, runs in stopped.items() if len(runs) >= ROW}
+    for run in [*rows.values(), *newest.values()]:
         if run.get("conclusion") in FINE:
             continue
         said = failed(run) if len(found) < DETAILED and time.monotonic() - began < ENOUGH and ours(run) else "its jobs were not asked after"
@@ -68,7 +67,7 @@ def read(request):
         text = (f"CI: workflow {run.get('name', '')}, run {run.get('run_number', '')} on {run.get('head_branch', '')}{fork} at {str(run.get('head_sha', ''))[:7]}, by {run.get('event', '')}: {run.get('conclusion')}\n"
                 f"{run.get('html_url', '')}\n\n{said}")
         found.append({"id": f"{run['id']}@{run.get('conclusion')}" + ("@jobs-unread" if unread else ""), "text": text[:20_000], "at": run.get("updated_at", "")})
-    return {"items": found, **({"more": "the newest run of a workflow was cancelled, so what it would have found is not known"} if any(newest.get(which) is not runs[0] for which, runs in stopped.items()) else {})}
+    return {"items": found, **({"more": "the newest run of a workflow was cancelled, so what it would have found is not known"} if set(stopped) - set(rows) else {})}
 
 
 common.serve(read=read)

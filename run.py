@@ -421,8 +421,9 @@ def source_read(application, home, job_name, st, name, asked=False):
             record(home, app=app, job=job_name, stage="sense", result=UNKNOWN, reason=f"source {name}: {why}")
         if times >= FAILED:
             command = f"nyx run {app} {job_name}"   # it reads each source of the job, whatever failed a moment ago
+            more = f", and nyx connect app {app} shows what its connector says" if source["connector"] != "folder" else ""   # on the owner's screen, and kept nowhere
             raised(home, st, app, key, {"title": f"source {name} can't be read", "what": "source", "source": name, "since": f"{datetime.datetime.fromtimestamp(since):%Y-%m-%d %H:%M}", "cause": why, "command": command},
-                   lambda content: f"source {name} can't be read since {content['since']}: {why}; {command} tries it")
+                   lambda content: f"source {name} can't be read since {content['since']}: {why}; {command} tries it{more}")
         return None, why
     st.source_read(app, name)
     settled(home, st, app, key, "it is read again")
@@ -1355,7 +1356,7 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
                 did = work(home, st, application, job_name, engines, host, again=bool(only))
             happened.append((name, job_name, did))
             st.ran(name, job_name, now)
-            if did != "nothing new":
+            if not did.startswith("nothing new"):   # also where it says besides which source it could not read
                 st.run_ended(name, job_name, not did.startswith("skipped"), time.time() - began, mark, "made nothing" in did)
         except Exception as error:   # an engine that fails, a source that can't be read: this job only
             reason = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
