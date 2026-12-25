@@ -371,11 +371,17 @@ class State:
         """The ids of the items a person said yes to."""
         return {row[0] for row in self.db.execute("select distinct id from approvals")}
 
-    def forget_items(self, before, open_states):
-        """Empty the content of closed items made from strangers' text or private data and last changed before a time. Returns how many."""
+    def forget_items(self, before, open_states, asked=()):
+        """Empty the content of closed items made from strangers' text or private data and last changed before a time.
+        Which item one was made for is kept: it is a number, and tells of a plan that something came of it. Those in
+        `asked`, by their ids, still wait for a person's answer though they are closed, and are left. Returns how many."""
         marks = ",".join("?" * len(open_states))
-        return self.db.execute(f"update items set content = '{{\"forgotten\": true}}' where marks != '' and changed < ? and status not in ({marks}) "
-                               "and content != '{\"forgotten\": true}'", (before, *open_states)).rowcount
+        old = self.db.execute(f"select id, content from items where marks != '' and changed < ? and status not in ({marks}) and content not like '{{\"forgotten\": true%'", (before, *open_states)).fetchall()
+        old = [(id, content) for id, content in old if id not in asked]
+        for id, content in old:
+            made_for = json.loads(content).get("for")
+            self.db.execute("update items set content = ? where id = ?", (json.dumps({"forgotten": True, **({"for": made_for} if isinstance(made_for, str) else {})}), id))
+        return len(old)
 
     def last_ran(self, app, job):
         """When a job was last tried and whether that went through: (time or None, ok)."""
@@ -557,6 +563,10 @@ class State:
     def saw(self, app, job, inputs):
         """Remember that a job has worked through these inputs, so it is never handed them again."""
         self.db.executemany("insert or ignore into seen values (?, ?, ?, ?)", [(app, job, one, time.time()) for one in inputs])
+
+    def unsaw(self, app, job, input):
+        """Forget that a job worked through this input, also where it came back to the job under a mark, so it is handed it once more."""
+        self.db.execute("delete from seen where app = ? and job = ? and (input = ? or substr(input, 1, ?) = ?)", (app, job, input, len(input) + 1, input + "#"))
 
     def read_as(self, app, job, source, thing, input, apart=0):
         """The id under which a job is handed what it read of one thing of a source: the input's own the first time, and

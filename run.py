@@ -464,7 +464,7 @@ def held_back(st, app, item, above=()):
     among what the same run made; a pull request made for it is merged when it is done. Nor does a rejected one hold back
     an item of which a person is asked, or has said, whether it is built without that one."""
     after = item["content"].get("after") if item else None
-    if not isinstance(after, str):
+    if not isinstance(after, str) or st.said_of(f"let-through/{item['id']}"):   # a job took it up once, so what it comes after was merged by then, whatever is still known of that one
         return "", None, ""
     alone = st.said_of(f"alone/{item['id']}")   # a person is asked, or has said, whether it is built without this one, which got a no: found by its own number, for what a run made is forgotten in time
     if alone is not None:
@@ -1404,6 +1404,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 git(application.path, "branch", "--quiet", "-D", branch)
                 record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""), reason=outcome["cause"])
                 st.made_nothing(app, job_name, one["id"], outcome["cause"], ended_with(str(said or ""), REASON))
+                if isinstance(one.get("item"), str):
+                    st.say(f"nothing/{one['item']}", json.dumps([job_name, outcome["cause"]]))   # kept with the item, for the owner: a plan that came to nothing is not lost without a word
                 made.append("made nothing")
             else:
                 content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": outcome["first"] + (ended_with(str(said)) or "The engine said nothing about its change."), "tests": checked,
@@ -1411,6 +1413,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                            **({"proof": "Nyx saw the tests pass without these files and fail with them. Whether they fail for the right reason is the reviewer's to judge.", "failure": shown, **({"alone": alone} if alone else {})} if proof else {}),
                            "paths": guard.changed_paths(application.path, application.ref, branch)}
                 made.append(propose(home, st, application, job_name, {"kind": "pull-request", "content": content, **({"from": one["item"]} if "item" in one else {})}))
+                if isinstance(one.get("item"), str) and st.said_of(f"nothing/{one['item']}"):
+                    st.say(f"nothing/{one['item']}", "")
             st.saw(app, job_name, [one["id"]])
         if failed is not None:
             raise failed
@@ -1599,7 +1603,9 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
     with state.lock(home.data, patient=True):
         st, host = home.state(), home.host()
         try:
-            forgotten = st.forget_items(now - KEEP_DAYS * 86400, (WAITING, HELD, UNKNOWN, YOURS)) + st.forget(now - KEEP_DAYS * 86400)
+            import service   # here, not at the top: it reads this module
+            listed = found if named is None else applications(home)   # every one, also where this cycle is of one alone
+            forgotten = st.forget_items(now - KEEP_DAYS * 86400, (WAITING, HELD, UNKNOWN, YOURS), service.still_asked(home, st, listed)) + st.forget(now - KEEP_DAYS * 86400)
             for old in [*(home.data / "logs").glob("*/*.log"), *(home.data / "work").glob("*/*.log")]:   # what a coding engine said is kept as long as what was made from it
                 with contextlib.suppress(OSError):
                     if old.stat().st_mtime < now - KEEP_DAYS * 86400:
