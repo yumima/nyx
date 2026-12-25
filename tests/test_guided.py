@@ -51,7 +51,10 @@ class Guided(Fixture):
     def test_a_page_that_is_read_is_shown_what_posting_needs_with_the_key_it_has(self):
         (self.app / ".nyx/app.toml").write_text(APP + '[secrets]\nfacebook-key = "a token"\n' + "".join(f'[sources.{name}]\nconnector = "facebook"\nlocation = "https://graph.facebook.com/1000{end}"\nsecret = "facebook-key"\n' for name, end in (("a", ""), ("b", "/figures")))); self.commit("a page")
         self.guided("3", "1000"); added = self.shown().split("2. Add")[1]
-        self.assertIn("[outputs.", added); self.assertNotIn("[sources.", added); self.assertIn('secret = "facebook-key"', added); self.assertEqual((self.kept, self.branches(), self.asked), ({}, [], []))
+        self.assertIn("[outputs.", added); self.assertNotIn("[sources.", added); self.assertIn('secret = "facebook-key"', added); self.assertEqual((self.kept, self.branches(), self.asked), ({}, [], [])); self.assertIn("asks for the key", self.shown()); self.said.clear()
+        self.kept[("example", "facebook-key")] = "a token that reads"; self.guided("3", "1000")   # the key that is here is not asked for again, so the way to replace it is said
+        self.assertIn("nyx key set example facebook-key", self.shown()); self.assertIn("4. Then: nyx connect app example, which tries it", self.shown())
+        with self.assertRaisesRegex(connect.Refused, "To post there too: nyx connect account, with no address"): self.account("https://graph.facebook.com/1000")
     def test_a_second_page_and_the_missing_half_of_a_mailbox_are_taken_through_it_too(self):
         page = '[sources.facebook-mentions]\nconnector = "facebook"\nlocation = "https://graph.facebook.com/1000"\nsecret = "facebook-key"\n'
         mail = '[outputs.mail]\nconnector = "mail"\nlocation = "smtps://smtp.example.com"\nmax_a_day = 1\nsecret = "mail-key"\n'

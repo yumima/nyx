@@ -523,6 +523,9 @@ def account(home, name, address, say=print, secret=None, open=None):
     there = next((one for one, table_ in found.config.get("outputs", {}).items() if same_account(table_["location"], address)), None)
     if there:
         raise Refused(f"the output {there} names {address} already: nyx connect app {name} asks for its key and tries it")
+    read = next((one for one, table_ in found.config.get("sources", {}).items() if same_account(state.account_of(table_), address)), None)
+    if read and "address" in NETWORKS.get(network, {}):   # the list adds the part that is missing
+        raise Refused(f"the source {read} reads {address} already. To post there too: nyx connect account, with no address, and choose {NETWORKS[network]['title']} from the list; it shows what to add")
     network = network or network_of(server, open)
     waiting = service.account_waiting(found.path, found.ref, found.config.get("outputs", {}))
     if waiting:   # two made from one main branch would change the same places of app.toml
@@ -658,7 +661,9 @@ def guided(home, ask, secret, say=print):
         say("under [secrets], which is written once in the file:")
         say(f'{called}-key = "{row["key"]}"')
     say("\n\n".join(block.strip() for block in missing) + "\n")
-    say(f"3. Then: nyx connect app {name}" + (", which asks for the key and tries it" if "key" in row else ", which says how it stands"))
+    if kept in held:   # `nyx connect app` asks only for a key that is not here, and the one that is may lack a right the new part needs
+        say(f"3. Its key {kept} is kept on this computer. If step 1 gave you another: nyx key set {name} {kept}")
+    say(f"{4 if kept in held else 3}. Then: nyx connect app {name}" + (", which tries it" if kept in held else ", which asks for the key and tries it" if "key" in row else ", which says how it stands"))
     say("A job reads or writes there once its reads or makes names it. Nothing was changed.")
     return 0
 
