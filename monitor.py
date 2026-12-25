@@ -56,7 +56,7 @@ def cause(error):
 def within(address, to, host):
     """Where a redirect leads, when that is an address on the same host that can be asked; "" for any other."""
     try:
-        onward = urllib.parse.urljoin(address, to)
+        onward = urllib.parse.urljoin(address, urllib.parse.quote(to.encode("latin-1", "replace"), safe="%/:=&?~#+!$,;'@()*[]"))   # some write a space or a letter as it is, and a browser follows that too
         return onward if nyx.askable_address(onward) and urllib.parse.urlsplit(onward).hostname == host else ""
     except ValueError:
         return ""
