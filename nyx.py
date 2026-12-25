@@ -31,7 +31,7 @@
   nyx edit <id> <field> <text>   change one field of a waiting item; it then waits for a yes to the new content
   nyx undo <id>             take back one effect that was carried out, where its connector can
   nyx stop [application] | nyx resume [application]   halt everything on this computer, or one application alone; let it run again
-  nyx demote <app> <job> <mode> [why]   put a job in a stricter mode on this computer; nyx restore <app> <job> lifts it
+  nyx demote <app> <job> <mode> [why] | nyx restore <app> <job>   put a job in a stricter mode on this computer; lift that again
   nyx log [application] [--refused]   the ledger's latest lines; with a name, that application's alone
   nyx report [application] [days]   what was done, held back and skipped, and what waits; with a name, for that application alone
   nyx run                   keep running: each minute, the jobs that are due, each application's by a program of its own
@@ -49,7 +49,7 @@
   nyx connect watcher <https address>   name your watcher for the heartbeat, once it took one
   nyx key set|drop <app> <name>   keep or drop a key's value; it is typed in, never passed as an argument
   nyx key set|drop engines <name> the same for an engine's key, the one its [engines] table names as key
-  nyx backup <file>         copy the record away; nyx recover <file> [ledger head] brings it back onto an empty computer
+  nyx backup <file> | nyx recover <file> [ledger head]   copy the record away; bring it back onto an empty computer
   nyx ledger repair         after a power loss: move an incomplete last line of the ledger into ledger.jsonl.cut beside it, and record that
   nyx update                move to the newest tagged version, if its own tests pass
   nyx uninstall [--purge] [--yes]   remove what makes Nyx run; with --purge its keys, record and settings too. It lists each path, then asks; --yes doesn't ask
@@ -697,7 +697,7 @@ def usage(name, rest=()):
         print("That is not how it is written:\n" + "\n".join(nearer or forms))
     else:
         import difflib
-        known = sorted(set(re.findall(r"^  nyx (\w+)", __doc__, re.M)))
+        known = sorted({word for one in listed for word in re.findall(r"\bnyx (\w+)", one.partition("   ")[0])})
         near = difflib.get_close_matches(name, known, 1)
         print(f"nyx has no command {name[:40]!r}{f'; did you mean nyx {near[0]}?' if near else '.'} nyx help lists every one")
     return 2
