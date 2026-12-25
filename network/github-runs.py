@@ -3,16 +3,21 @@
 mobile application's. Location: https://api.github.com/repos/<owner>/<name>/actions for every workflow, or
 .../actions/workflows/<file> for one; ?branch=<name> after either keeps to one branch.
 Of each workflow on each branch only the newest finished run is looked at, and it is an item only when it did not
-succeed: its text names the run, the jobs that failed and the steps they failed at. The same failed run is the same
+succeed: its text names the run, the jobs that failed and the steps they failed at. A cancelled run is
+passed over, since it says neither that anything failed nor that it works: that is said, and the run before it still counts.
+Three in a row are an item of their own: one that hangs until its time is up is cancelled too, each time. The same failed run is the same
 item, and new once more when its jobs, unread the first time, can be read; a run that succeeded is nothing new. A fork's
 branch is a branch of its own, and named as the fork's. What a step wrote is not read: GitHub keeps it at another address.
 A public repository needs no key; a private one a token that can read its actions. Without a key GitHub answers
 this computer's address 60 times an hour in all: Nyx refuses a job that reads this source more often than hourly without one."""
+import time
 import urllib.parse
 
 import common
 
 SEEN, DETAILED = 30, 5   # runs looked at, and failed runs whose jobs are asked after
+ROW = 3   # cancelled runs of one workflow and branch in a row that are more than a newer push taking an older one's place
+ENOUGH = 40   # seconds after which no further run's jobs are asked for: the seal gives a whole call 120
 FINE = ("success", "skipped", "neutral")
 HEADERS = {"Accept": "application/vnd.github+json"}
 JOBS = 100   # jobs of one run asked for at once, the most the code host gives
@@ -42,21 +47,27 @@ def failed(run):
 def read(request):
     location, _, query = request["location"].partition("?")
     branch = urllib.parse.parse_qs(query).get("branch", [""])[0]
+    ours = lambda run: str(run.get("jobs_url", "")).startswith(location.split("/repos/")[0] + "/repos/")
     asked = f"{location.rstrip('/')}/runs?status=completed&per_page={SEEN}" + (f"&branch={urllib.parse.quote(branch, safe='')}" if branch else "")
-    newest, found = {}, []
+    newest, found, stopped, began = {}, [], {}, time.monotonic()
     for run in common.told(asked, headers={**HEADERS, **common.bearer()}).get("workflow_runs", []):   # the newest first
-        newest.setdefault((run.get("workflow_id"), run.get("head_branch"), (run.get("head_repository") or {}).get("full_name")), run)   # a fork's branch of the same name is another branch
-    for run in newest.values():
+        which = run.get("workflow_id"), run.get("head_branch"), (run.get("head_repository") or {}).get("full_name")   # a fork's branch of the same name is another branch
+        if which not in newest and run.get("conclusion") == "cancelled":
+            stopped.setdefault(which, []).append(run)
+            continue
+        newest.setdefault(which, run)
+    rows = {which: runs[0] for which, runs in stopped.items() if len(runs) >= ROW}
+    for run in [*rows.values(), *newest.values()]:
         if run.get("conclusion") in FINE:
             continue
-        said = failed(run) if len(found) < DETAILED and str(run.get("jobs_url", "")).startswith(location.split("/repos/")[0] + "/repos/") else "its jobs were not asked after"
+        said = failed(run) if len(found) < DETAILED and time.monotonic() - began < ENOUGH and ours(run) else "its jobs were not asked after"
         unread = said in ("its jobs were not asked after", "its jobs could not be read")
         fork = (run.get("head_repository") or {}).get("full_name")
         fork = f" of {fork}" if fork and f"/repos/{fork}/" not in location + "/" else ""
         text = (f"CI: workflow {run.get('name', '')}, run {run.get('run_number', '')} on {run.get('head_branch', '')}{fork} at {str(run.get('head_sha', ''))[:7]}, by {run.get('event', '')}: {run.get('conclusion')}\n"
                 f"{run.get('html_url', '')}\n\n{said}")
         found.append({"id": f"{run['id']}@{run.get('conclusion')}" + ("@jobs-unread" if unread else ""), "text": text[:20_000], "at": run.get("updated_at", "")})
-    return {"items": found}
+    return {"items": found, **({"more": "the newest run of a workflow was cancelled, so what it would have found is not known"} if set(stopped) - set(rows) else {})}
 
 
 common.serve(read=read)

@@ -418,7 +418,7 @@ class Commands(Fixture):
         asked = []
         def figures(where, output, hows): asked.append(hows); return [{"replies": 2, "boosts": 1}] * len(hows)
         with unittest.mock.patch.object(connectors, "LOCAL", ()), unittest.mock.patch.object(connectors, "figures", figures):
-            run.cycle(self.home, ENGINES, now=now); run.cycle(self.home, ENGINES, now=now + 60)
+            for _ in range(2): run.cycle(self.home, ENGINES, now=now)   # the same moment twice: a minute later may be another day
         self.assertEqual(asked, [[{"id": first["id"]}]])   # asked once a day, by what undoing the effect needs
         self.assertIn(f"example · outbox · {time.strftime('%b %d')} · {self.outbox}#{first['id']}: 1 boosts, 2 replies, as of {time.strftime('%b %d')}", service.report_lines(self.home))
         self.assertEqual([(line["count"], line["unknown"]) for line in service.log(self.home, limit=None) if line.get("stage") == "measure"], [(1, 0)])

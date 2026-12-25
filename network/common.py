@@ -23,10 +23,15 @@ wait = 60
 
 def ask(url, method="GET", body=None, headers=None):
     """One request; the answer's bytes. A refusal or a failure raises, and the program ends with it: unknown, to Nyx."""
+    return answered(url, method, body, headers)[0]
+
+
+def answered(url, method="GET", body=None, headers=None, most=None):
+    """The same request: the answer's bytes, MOST of them or as many as `most` says, and its headers."""
     sent = {"User-Agent": "nyx-connector", "Accept": "application/json", **({"Content-Type": "application/json"} if body is not None else {}), **(headers or {})}
     request = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None, method=method, headers=sent)
     with urllib.request.urlopen(request, timeout=wait) as answer:
-        return answer.read(MOST)
+        return answer.read(most or MOST), answer.headers
 
 
 def told(url, method="GET", body=None, headers=None):

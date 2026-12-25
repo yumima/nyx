@@ -57,22 +57,26 @@ def read(request):
         lines = [f"figures of {handle or did} on {common.today()}", common.said(common.counts(followers=me.get("followersCount"), following=me.get("followsCount"), posts=me.get("postsCount"))),
                  *(f"\npost {post['uri']} of {str((post.get('record') or {}).get('createdAt', ''))[:10]}: {common.said(brought(post))}\n{str((post.get('record') or {}).get('text', ''))[:200]}" for post in posts)]
         return {"items": [{"id": f"figures@{common.today()}", "at": common.today(), "text": "\n".join(lines)[:20_000]}]}
-    listed, cursor, began, oldest = [], "", time.monotonic(), time.time() - DAYS * 86400
+    listed, cursor, more, began, oldest = [], "", "", time.monotonic(), time.time() - DAYS * 86400
     recent = lambda one: (common.when(one.get("indexedAt")) or time.time()) >= oldest   # without a time it is told, not dropped
     for _ in range(PAGES):
         if listed and time.monotonic() - began > ENOUGH:   # what was read is told; an older one is no reason to lose it
+            more = "older notifications were not read in the time there is"
             break
         try:
             page = common.told(f"{root}/xrpc/app.bsky.notification.listNotifications?limit={PAGE}" + (f"&cursor={urllib.parse.quote(cursor, safe='')}" if cursor else ""), headers=auth)
         except Exception:
             if not listed:
                 raise
+            more = "older notifications could not be read"
             break
         listed += page.get("notifications", [])
         cursor = page.get("cursor")
         if not cursor or not all(map(recent, page.get("notifications", []))):   # the newest come first
             break
-    return {"items": [{"id": one["uri"], "at": one.get("indexedAt", ""),
+    else:
+        more = f"notifications older than the newest {PAGE * PAGES} were not read"
+    return {**({"more": more} if more else {}), "items": [{"id": one["uri"], "at": one.get("indexedAt", ""),
                        "text": f"post {one['uri']} by {(one.get('author') or {}).get('handle', '')}\n\n{(one.get('record') or {}).get('text', '')}"[:20_000]}
                       for one in listed if one.get("reason") in ("mention", "reply", "quote") and recent(one)]}
 
