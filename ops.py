@@ -5,12 +5,14 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import sqlite3
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 
 import ledger
 import nyx
@@ -287,7 +289,8 @@ def asked(*words, wait=60):
                               cwd=pathlib.Path.home(), env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"})
     except (OSError, subprocess.TimeoutExpired) as error:
         return None, "", f"{words[0]}: {type(error).__name__}"
-    return done.returncode, done.stdout, ([line for line in done.stderr.splitlines() if line.strip()] or [f"{words[0]} failed"])[-1][:200]
+    said = [line.strip() for line in done.stderr.splitlines() if line.strip()] or [f"{words[0]} failed"]
+    return done.returncode, done.stdout, next((line for line in said if line.startswith(("fatal:", "error:"))), said[-1])[:200]   # git ends with advice, after what went wrong
 
 
 def loop_file():
@@ -298,43 +301,96 @@ def loop_file():
 
 
 def starts(path, script):
-    """Does this unit or agent keep the loop of `script` running?"""
+    """Does this unit or agent keep the loop of `script` running? None when one is there and it can't be told."""
+    if not path.exists():
+        return False
     try:
         if path.suffix == ".plist":
             import plistlib
-            return plistlib.loads(path.read_bytes())["ProgramArguments"][1:] == [str(script), "run"]
-        return any(line.startswith("ExecStart=") and line.endswith(f" {script} run") for line in path.read_text(encoding="utf-8").splitlines())
-    except Exception:   # missing, unreadable or written by hand: not known to be this Nyx's
-        return False
+            words = plistlib.loads(path.read_bytes())["ProgramArguments"]
+        else:
+            words = shlex.split([line for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("ExecStart=")][-1].partition("=")[2])
+        named = pathlib.Path(words[-2])
+        if words[-1] == "run" and named.is_absolute():
+            return True if named.resolve() == pathlib.Path(script).resolve() else False if named.name == "nyx.py" else None
+    except (OSError, ValueError, LookupError, TypeError):   # written by hand in a way that is not known here
+        pass
+    return None
 
 
 def loop_state():
-    """The service of this account: "on", "off", or "unknown" when this system doesn't say."""
+    """The service of this account: "on", "starting" (or waiting to be started again), "off", or "unknown" when this system doesn't say."""
     if MAC:
         code, said, wrong = asked("launchctl", "print", f"gui/{os.getuid()}/{AGENT}")
-        return "on" if code == 0 else "off" if "could not find" in wrong.lower() else "unknown"
+        return ("on" if "state = running" in said else "starting") if code == 0 else "off" if "could not find" in wrong.lower() else "unknown"
     said = asked("systemctl", "--user", "is-active", "nyx.service")[1].strip()
-    return "on" if said in ("active", "activating", "reloading", "deactivating") else "off" if said in ("inactive", "failed", "unknown") else "unknown"
+    return "on" if said == "active" else "starting" if said in ("activating", "reloading", "deactivating") else "off" if said in ("inactive", "failed", "unknown") else "unknown"
+
+
+SETTLE = 3   # seconds a loop that was started again has to show that it stays up
+
+
+def busy(home):
+    """Who is at work on this home, in words; "" when nobody is: a job, or a cycle that carries out what was said yes to."""
+    import fcntl, service
+    jobs = service.doing(home)
+    if jobs:
+        return f"a job is at work ({jobs[0]['app']} · {jobs[0]['job']})"
+    for path in (home.data / "working").glob("*"):
+        try:
+            with open(path) as handle:
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return "a cycle is at work"
+        except OSError:
+            continue
+    return ""
+
+
+def is_the_services(home):
+    """The unit and the agent name no folder of their own, so the service works on the account's usual home."""
+    return (home.config.resolve(), home.data.resolve()) == (pathlib.Path("~/.config/nyx").expanduser().resolve(), pathlib.Path("~/.local/state/nyx").expanduser().resolve())
 
 
 def restarted(home, script):
-    """After an update: let the loop run the new code. Returns (lines to say, ok)."""
-    import desktop, service
-    lines, ok = [], True
-    if starts(loop_file(), script):
+    """After an update: let the loop run the new code. Returns (lines to say, ok). A restart that is still to be made is
+    noted, and the next update makes it."""
+    lines, ok, owed, mine = [], True, home.data / "restart", starts(loop_file(), script)
+    if mine is not False:
         words = ["launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{AGENT}"] if MAC else ["systemctl", "--user", "restart", "nyx.service"]
-        now, busy = loop_state(), service.doing(home)
+        now = loop_state()
         if now == "unknown":
             lines.append(f"whether the service runs is not known; if it does, it runs the earlier version until: {' '.join(words)}")
-        elif now == "on" and busy:
-            lines.append(f"a job is at work ({busy[0]['app']} · {busy[0]['job']}), so the service still runs the earlier version; when it is done: {' '.join(words)}")
-        elif now == "on":
-            code, _, wrong = asked(*words, wait=180)
-            ok = code == 0
-            lines.append("the service was restarted and runs it" if ok else f"the service was not restarted: {wrong}; it runs the earlier version until: {' '.join(words)}")
-    if desktop.opened(home):
-        lines.append("a window of Nyx is open and runs the earlier version: close it and open it again")
-    return lines, ok
+        elif now != "off" and mine is None:
+            lines.append(f"whether the service in {loop_file()} runs this copy can't be told; if it does, it runs the earlier version until: {' '.join(words)}")
+        elif now != "off" and not is_the_services(home):
+            lines.append(f"the service works on another home than this one, and may be at work there, so it still runs the earlier version; when it is not: {' '.join(words)}")
+        elif now != "off":
+            home.data.mkdir(parents=True, exist_ok=True)
+            owed.write_text("the service runs an earlier version\n")
+            try:
+                with state.lock(home.data):   # nothing is carried out while this is held
+                    why = busy(home)
+                    code, _, wrong = (None, "", "") if why else asked(*words, wait=180)
+            except state.Busy:
+                why = "the record is in use"
+            if why:
+                return lines + [f"{why}, so the service still runs the earlier version; when it is done: nyx update again, or {' '.join(words)}"] + window(home), True
+            if code == 0:
+                time.sleep(SETTLE)
+            ok = code == 0 and loop_state() == "on"
+            lines.append("the service was restarted and runs it" if ok else f"the service was restarted and is not running: nyx status, or its own log, says why" if code == 0
+                         else f"the service was not restarted: {wrong}; it runs the earlier version until: {' '.join(words)}")
+            if ok:
+                owed.unlink(missing_ok=True)
+        else:
+            owed.unlink(missing_ok=True)   # it does not run: started again, it is the new version
+    return lines + window(home), ok
+
+
+def window(home):
+    import desktop
+    return ["a window of Nyx is open and runs the earlier version: close it and open it again"] if desktop.opened(home) else []
 
 
 VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
@@ -343,12 +399,12 @@ VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 def update(repo, home, say=print):
     """Move this copy of Nyx to its newest tagged version, only if that version's own tests pass, and let the loop run it.
     Returns (what happened, ok)."""
-    import desktop, service   # now: after the switch their files are the new version's
+    import desktop, fcntl, service   # now: after the switch their files are the new version's
     def git(*args): return asked("git", "-C", repo, *args, wait=300)
     changed = [line[3:] for line in git("status", "--porcelain")[1].splitlines()]
     if changed:
         return f"this copy has changes of its own ({', '.join(changed[:3])}{f' and {len(changed) - 3} more' if len(changed) > 3 else ''}); nothing was updated", False
-    code, _, wrong = git("fetch", "--tags", "--quiet")
+    code, _, wrong = git("fetch", "--quiet", "--no-tags", "origin", "refs/tags/v*:refs/tags/v*") if "origin" in git("remote")[1].split() else (0, "", "")   # versions alone: another tag that moved is no reason to stay behind
     if code != 0:
         return f"the newest version can't be asked for: {wrong}; nothing was updated", False
     def newest_of(*which):
@@ -359,7 +415,8 @@ def update(repo, home, say=print):
         return "no tagged version exists; nothing was updated", False
     if runs == newest:   # the newest version is what runs, or a part of it
         same = git("rev-parse", "HEAD")[1] == git("rev-parse", f"{newest}^{{commit}}")[1]
-        return (f"already at {newest}" if same else f"this copy is newer than {newest}, the newest version; nothing was updated"), True
+        lines, ok = restarted(home, pathlib.Path(repo).resolve() / "nyx.py") if (home.data / "restart").exists() else ([], True)   # one an earlier update could not make
+        return "\n".join([f"already at {newest}" if same else f"this copy is newer than {newest}, the newest version; nothing was updated", *lines]), ok
     say(f"{newest} is newer than {runs or 'this copy, which holds no version'}: running its own tests, a few minutes")
     with tempfile.TemporaryDirectory() as folder:
         tree = pathlib.Path(folder) / "tree"
