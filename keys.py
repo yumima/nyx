@@ -203,6 +203,14 @@ def held(home, app):
     return sorted(path.stem for path in folder.glob("*.cred") if NAME.fullmatch(path.stem)) if NAME.fullmatch(app) and folder.is_dir() else []
 
 
+def kept_at(home, app, name):
+    """When a key's value was last kept, by its file's own time; 0 when there is none. The value is not read."""
+    try:
+        return place(home, app, name).stat().st_mtime
+    except (OSError, ValueError):
+        return 0
+
+
 def every(home):
     """Every key this computer holds, as (application, name)."""
     folder = home.config / "keys"

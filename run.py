@@ -539,6 +539,7 @@ def source_read(application, home, job_name, st, name, asked=False):
     except Exception as error:
         why = connectors.why(source, error)
         times, since = st.source_failed(app, name, why, time.time(), LATER)
+        st.not_read(app, name, source["location"], why)
         if st.news(f"source/{app}/{name}", why, unsaid=""):
             record(home, app=app, job=job_name, stage="sense", result=UNKNOWN, reason=f"source {name}: {why}")
         if times >= FAILED:
