@@ -151,6 +151,7 @@ Nyx's own connectors:
 | `bluesky` | what mentions or answers an account | a post or a reply from the account; undoing deletes it |
 | `facebook` | the comments on one Page's posts of the last two weeks, but for the Page's own | |
 | `mcp` | what one tool of a server that speaks the Model Context Protocol answers: each part of the answer is an item, new when it changes | one call of one tool, `tool`, with the effect's content as its arguments beside those `arguments` fixes, which a proposal can't give; a call that failed is unknown and never made again; it is not asked after and not taken back |
+| `s3` | JSON files in one folder of S3, or of a store that speaks its protocol: each file whose name ends in `.json` is an item, new when what is shown of it changes. `fields` in the source's table names the only fields that reach a job, and `where` the values a file must have; at most 5,000 names and 500 files a read, those that changed last first, and what was left unread is said. Its key is `<access key id>:<secret>`, and it is only ever asked to list and to read | |
 | `mail` | a mailbox's letters of the last two weeks, changing and marking nothing | one letter to one address, from the account; a letter is not asked after and not taken back |
 | `by-hand` | nothing | nothing by Nyx: after the yes a person posts the finished text at the address, and says whether they did |
 

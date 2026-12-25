@@ -289,6 +289,9 @@ def noted(home, name, found_out):
             st.db.close()
 
 
+KEY_FORMS = {"s3": "<access key id>:<secret>, of a user that can only list and read the source's folder"}   # a connector whose key has a form of its own: said before the key is asked for
+
+
 def application(home, name, say=print, secret=None):
     """Connect one application: each key its .nyx names that this computer doesn't hold is asked for and kept, then
     every source, output and its code host is asked once, with nothing sent. Returns how many of them are not connected."""
@@ -311,6 +314,8 @@ def application(home, name, say=print, secret=None):
         if key == app_key:   # a private key has many lines, and a prompt takes one
             say(f"  key {key}: not kept. It is the App's private key, kept from its file: nyx key set {name} {key} < the key's file")
             continue
+        for form in sorted({KEY_FORMS[one["connector"]] for one in config.get("sources", {}).values() if one.get("secret") == key and one["connector"] in KEY_FORMS}):
+            say(f"  key {key}: {form}")
         value = secret(f"{key}, {what} (not shown; nothing typed leaves it out): ") if secret else ""
         if not value:
             say(f"  key {key}: not kept. {what}: nyx connect app {name}")

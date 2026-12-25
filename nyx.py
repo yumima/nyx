@@ -99,7 +99,7 @@ SECRETS = {
 #
 # A source carries U (text written by strangers) and P (private data). Nyx's own connectors are listed
 # here; a connector an application brings (./connectors/...) counts as both.
-SOURCE_CONNECTORS = {"folder": "U", "web": "U", "feed": "U", "github-issues": "U", "github-runs": "U", "mastodon": "U", "bluesky": "U", "facebook": "U", "mail": "U", "mcp": "U"}   # folder: files in a folder on this computer; the others: network/<name>.py
+SOURCE_CONNECTORS = {"folder": "U", "web": "U", "feed": "U", "github-issues": "U", "github-runs": "U", "mastodon": "U", "bluesky": "U", "facebook": "U", "mail": "U", "mcp": "U", "s3": "U"}   # folder: files in a folder on this computer; the others: network/<name>.py
 BY_HAND = "by-hand"   # the output a person carries out; Nyx hands the finished text over and sends nothing
 OUTPUT_CONNECTORS = ("file", "mastodon", "bluesky", "mail", "mcp", BY_HAND)   # Nyx's own connectors for effects. file: one line per effect, in a file on this computer; by-hand: no program; the others: network/<name>.py
 REACHES = {"https": 443, "imaps": 993, "smtps": 465}   # how a connector's location may begin, and the port it reaches when the location names none
@@ -113,6 +113,8 @@ PROPOSALS = ("issue", "pull-request")        # waits for the authority, outside 
 OFTEN = ("every_5_minutes", "on_new")   # the schedules that look at a source more than once an hour
 SCHEDULES = ("every_5_minutes", "hourly", "nightly", "weekly", "on_commit", "on_new")   # on_new: when a source the job reads has something new
 ENGINE_KINDS = ("model", "coding")
+S3_AMAZON = re.compile(r"https://[^/?#@\s]+\.s3\.[a-z0-9-]+\.amazonaws\.com/(?:[^?#]+/)?")   # a folder of a bucket at Amazon, whose address says its region
+S3_OTHER = re.compile(r"https://(?![^/]*\.s3[.-][^/]*amazonaws\.com)[^/?#@\s]+/[^/?#]+/(?:[^?#]+/)?", re.I)   # one at another store: its host, the bucket, the folder. Never Amazon's other spellings with the bucket in front: the folder would be taken for the bucket
 MONITOR = "nyx monitor"   # the name Nyx's own findings stand under, in place of a job's
 ADDRESS = re.compile(r"https?://[A-Za-z0-9.\[\]:-]+(?:[/?][!-~]*)?")   # what the monitor asks: a plain address, with no sign-in in it
 
@@ -134,7 +136,7 @@ OPTIONAL = {
     "code_host": {"connector": str, "secret": str, "summary": bool, "app": int},   # where a proposed pull request is opened; absent, it stays a local branch. summary: one issue there that Nyx keeps current with what it is doing
 }
 TABLES = {   # sections that hold one table per name
-    "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str, "tool": str, "arguments": dict}),   # tool and arguments: what an mcp source or output calls
+    "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str, "tool": str, "arguments": dict, "region": str, "fields": list, "where": dict}),   # tool and arguments: what an mcp source or output calls. region, fields and where: how an s3 source is reached, what of each file is shown, and which files
     "outputs": ({"connector": str, "location": str, "max_a_day": int}, {"secret": str, "approvals": int, "disclosure": str, "alone": bool, "tool": str, "arguments": dict}),
     "notes": ({"when": list}, {}),   # what is known about the application, in .nyx/notes/<name>.md: told to a job only when what it reads holds one of these words
     "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list, "verify": bool, "refused": list, "proof": bool, "unproven": list, "strong": bool, "label": str}),   # label: one plain word of the application's own that its jobs stand under where the owner is shown them; Nyx has no list of them
@@ -193,6 +195,22 @@ def askable_address(url):
         return bool(ADDRESS.fullmatch(url) and parts.hostname and parts.port != 0)
     except ValueError:   # a port or a host that can't be one
         return False
+
+
+def s3_problems(where, table):
+    """What is wrong with a source that reads files from S3 or a store that speaks its protocol."""
+    found, amazon = [], S3_AMAZON.fullmatch(table["location"])
+    if not amazon and not S3_OTHER.fullmatch(table["location"]):
+        found.append(f"{where}.location must be a folder that ends in /: https://<bucket>.s3.<region>.amazonaws.com/<folder>/, or https://<host>/<bucket>/<folder>/ with its region")
+    elif bool(amazon) == bool(table.get("region")):
+        found.append(f"{where}.region goes with a host other than https://<bucket>.s3.<region>.amazonaws.com, and is needed there")
+    if "secret" not in table:
+        found.append(f"{where}.secret is needed: a key, <access key id>:<secret>, that can only list and read that folder")
+    if table.get("fields") == []:
+        found.append(f"{where}.fields names no field; left out, the whole text of each file is shown")
+    if not all(type(value) in (str, int, float, bool) for value in table.get("where", {}).values()):
+        found.append(f"{where}.where must be plain values: text, numbers, true or false")
+    return found
 
 
 def shape(config):
@@ -255,6 +273,11 @@ def shape(config):
             json.dumps(table.get("arguments", {}))
         except (TypeError, ValueError):
             found.append(f"{section}.{name}.arguments must be plain values: text, numbers, true or false, lists and tables of them")
+    for name, table in sources.items():
+        if table["connector"] == "s3":
+            found += s3_problems(f"sources.{name}", table)
+        elif {"region", "fields", "where"} & set(table):
+            found.append(f"sources.{name}: region, fields and where go with connector s3")
     for name in sources:
         if name in OWN_READINGS:
             found.append(f"sources.{name}: this name is Nyx's own; a job reads it without a source")
