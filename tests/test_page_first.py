@@ -57,13 +57,13 @@ class First(Fixture):
         (self.home.config / "apps").write_text(listed)
         for view in VIEWS: self.assertNotIn("How to begin", self.shown(view), view)
 
-    def test_the_bar_counts_only_what_there_is_and_leads_to_what_waits(self):
+    def test_the_bar_counts_only_what_needs_the_owner_and_leads_to_it(self):
         bar = lambda: self.shown().split("</header>")[0]
-        self.assertNotIn("for your yes", bar()); self.assertNotIn(" held<", bar())
+        self.assertIn('href="/?view=needs" aria-label="Needs you: nothing">Needs you</a>', bar()); self.assertNotIn("count due", bar())
         item = self.waiting()
-        self.assertIn('<a class="count due" href="/?view=pipeline">1 for your yes</a>', bar()); self.assertNotIn(" held<", bar())
-        st = self.home.state(); st.set_item(item["id"], run.HELD, "held for a test"); st.db.close()
-        self.assertIn("1 held<", bar()); self.assertNotIn("for your yes", bar())
+        self.assertIn('href="/?view=needs" aria-label="Needs you: 1">Needs you <span class="count due">1</span></a>', bar())
+        st = self.home.state(); st.approve(item["id"], item["content"], "the-owner"); st.set_item(item["id"], run.HELD, "held for a test"); st.db.close()
+        self.assertNotIn("count due", bar()); self.assertIn("1 goes on by itself", self.shown())   # it has its yes: it is said, and not counted as the owner's
 
     def test_a_job_named_as_a_reading_has_no_line_to_itself_and_no_line_crosses_a_card(self):
         self.jobs(("tests", "tests"), ("one", "two"), ("two", "one"), ("late", "two"))

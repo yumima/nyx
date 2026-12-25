@@ -64,7 +64,7 @@ class Effect(Fixture):
         (line,) = self.sent(); self.assertEqual(line["content"]["text"], "new\nwords")
     def test_a_yes_for_a_time_has_its_own_button_and_a_jobs_freedom_is_taken_at_its_box(self):
         item, token = self.made(text="New"), self.token(); body = self.shown(item)
-        for text in ("Approve now", "Reject", "Approve for this time", 'name="at" required', "<label>or at "): self.assertIn(text, body)
+        for text in ("Approve now", "Reject", "Approve for a time", 'name="at" required', 'aria-label="The time to send it at: New"'): self.assertIn(text, body)
         for text in ("Was this right?", 'action="/demote"'): self.assertNotIn(text, body)
         self.assertIn("no time was given", self.post("/approve", token=token, id=item["id"], fingerprint=item["fingerprint"], timed="yes")[1])
         self.assertEqual(self.sent(), []); self.assertEqual(service.item(self.home, item["id"])["status"], "waiting")
