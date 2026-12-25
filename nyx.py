@@ -698,6 +698,8 @@ def operate(home, name, rest):
         if not wrong:
             print(f"Next: nyx connect, which lists the engines to connect, then nyx add <folder | owner/name>.\n"
                   f"To keep Nyx running: {ops.service(home)[2]}")
+            if ops.waits_for_login():
+                print("It starts when you log in. To start it with the computer: loginctl enable-linger")
         return 1 if wrong else 0
     if name == "add" and len(rest) == 1:
         there = pathlib.Path(rest[0]).expanduser()
