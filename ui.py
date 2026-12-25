@@ -13,7 +13,6 @@ import http.server
 import json
 import re
 import secrets
-import sys
 import threading
 import time
 import urllib.parse
@@ -97,7 +96,7 @@ pre.sent { font: inherit; padding: .9rem 1.1rem; border: 2px solid var(--tint); 
 .bench a.new { margin: .25rem 0 .5rem; text-align: center; font-weight: 600; color: var(--tint); background: color-mix(in srgb, var(--tint) 12%, transparent); } .ask { display: flex; flex-direction: column; gap: .6rem; max-width: 46rem; }
 .ask textarea { font: inherit; min-height: 9rem; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: .7rem; background: var(--card); color: inherit; resize: vertical; } .ask select { font: inherit; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--card); color: inherit; }
 .ask button { align-self: flex-start; background: var(--tint); border-color: var(--tint); color: #fff; font-weight: 600; } .made { padding: .8rem 1rem; margin: .6rem 0; border: 1px solid var(--line); border-radius: .7rem; background: var(--card); } .made p { margin: .3rem 0; }
-.ask { max-width: 34rem; margin: 12vh auto 0; padding: 1.5rem; } .choices { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.25rem; }
+.closing { max-width: 34rem; margin: 12vh auto 0; padding: 1.5rem; } .choices { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.25rem; }
 .begin { padding: 1.25rem; border-bottom: 1px solid var(--line); } .begin li { margin: .4rem 0; } header a.count { text-decoration: none; } .need p { margin: .1rem 0; font-size: .85rem; } .need code, .begin code { overflow-wrap: anywhere; } .scroll { overflow-x: auto; }
 @media (max-width: 720px) { header { flex-wrap: wrap; gap: .5rem; } header form { margin-left: 0; } .bench, main { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; } nav { border-right: 0; border-bottom: 1px solid var(--line); }
   article { padding: 1rem; } .scroll svg { max-width: none; } .agents { grid-template-columns: minmax(0, 1fr); } td, td:last-child { white-space: normal; overflow-wrap: anywhere; } a, code, p { overflow-wrap: anywhere; }
@@ -664,14 +663,14 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only):
 def closing(token, work):
     """What the window of `nyx desktop` shows when it was closed while something was at work: it comes back once, to ask."""
     says = (f"<h2>Work is under way</h2><p>{e(work[:1].upper() + work[1:])}. Closing Nyx ends it, and what it has done so far may be lost.</p>" if work
-            else "<h2>The work is done</h2><p>Nothing is under way now.</p>")
+            else "<h2>Close Nyx?</h2><p>Nothing is under way.</p>")
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Close Nyx?</title>'
-            f'<meta http-equiv="refresh" content="5"><link rel="stylesheet" href="/style.css"><section class="ask"><b>Nyx</b>{says}'
-            f'<div class="choices"><form method="get" action="/"><input type="hidden" name="view" value="work"><button>Keep Nyx open</button></form>{button("close", token, "End it and close" if work else "Close Nyx", "halt" if work else "")}</div></section></html>')
+            f'<meta http-equiv="refresh" content="5"><link rel="stylesheet" href="/style.css"><section class="closing"><b>Nyx</b>{says}'
+            f'<div class="choices">{button("keep", token, "Keep Nyx open")}{button("close", token, "End it and close" if work else "Close Nyx", "halt" if work else "")}</div></section></html>')
 
 
 LONGEST_FORM = 65536   # bytes of one form
-NEWER = "Nyx was updated since this window was opened, and still runs the earlier version. " + ("Quit this window's browser" if sys.platform == "darwin" else "Close this window") + " and open Nyx again."
+NEWER = 'Nyx was updated since this window was opened, and still runs the earlier version. <a href="/?view=closing">Close it</a>, and open Nyx again.'
 
 
 def handler(home, token, port, window=None):
@@ -705,8 +704,8 @@ def handler(home, token, port, window=None):
                 return self.send(404, "not found")
             query = urllib.parse.parse_qs(url.query)
             if window:
-                window.page = "closing" if query.get("view") == ["closing"] else "other"
-                if window.page == "closing":
+                window.loaded = True
+                if query.get("view") == ["closing"]:
                     return self.send(200, closing(token, window.work()))
             try:
                 whole = page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40], query.get("only", [""])[0][:200])
@@ -724,12 +723,15 @@ def handler(home, token, port, window=None):
             except ValueError:
                 form = {}
             if window and self.local() and self.path == "/window" and self.headers.get("X-Nyx"):   # `nyx desktop` started once more; a page of another site can't send this header
-                return self.send(200, window.again(self.headers["X-Nyx"] == "with its loop"), "text/plain; charset=utf-8")
+                return self.send(200, window.again(self.headers["X-Nyx"] == "with its loop", self.headers.get("X-Token", "")[:200]), "text/plain; charset=utf-8")
             if not self.local() or not secrets.compare_digest(form.get("token", ""), token):
                 return self.send(403, "refused")
+            if window and self.path == "/keep":
+                window.answer = "keep"
+                return self.send(303, "", location="/?view=work")
             if window and self.path == "/close":   # answered first: the window is gone right after
-                window.page = "closing"
-                self.send(200, '<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><link rel="stylesheet" href="/style.css"><section class="ask"><b>Nyx</b><p>Nyx is closing. If this window stays, close it.</p></section></html>')
+                window.answer = "end"
+                self.send(200, '<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><link rel="stylesheet" href="/style.css"><section class="closing"><b>Nyx</b><p>Nyx is closing. If this window stays, close it.</p></section></html>')
                 return window.shut() if window.shut else None
             who, id, self.only = service.owner(home), form.get("id", ""), form.get("only", "")[:200]
             try:

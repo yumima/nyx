@@ -34,7 +34,8 @@ import xml.parsers.expat
 BROWSERS = ("google-chrome", "chromium", "chromium-browser", "microsoft-edge", "brave-browser")   # each opens one address as a window with --app
 MAC_BROWSERS = ("Google Chrome", "Chromium", "Microsoft Edge", "Brave Browser")                   # the same on macOS, each an application under its own name
 MAC = sys.platform == "darwin"
-ANSWERS = 2   # seconds an open window's page is given to answer a second start
+ANSWERS = 5   # seconds an open window's page is given to answer a second start
+READY = 3     # of these, how long it waits for its own window to be there: a double click starts Nyx twice at once
 PAUSE = 60    # seconds before a loop that failed is started again
 PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -82,7 +83,11 @@ def web_view(url, folder, shown):
     view.load_uri(url)
     window.show_all()
     if shown:   # asked for by the page's threads, done by the window's own
-        shown.present, shown.shut = lambda: GLib.idle_add(window.present), lambda: GLib.idle_add(window.destroy)
+        def front(token):
+            if token:   # the desktop's word that a person asked for this: without it, some only say that the window is ready
+                window.set_startup_id(token)
+            window.present()
+        shown.opened(shut=lambda: GLib.idle_add(window.destroy), present=lambda token: GLib.idle_add(front, token))
     Gtk.main()
     return True
 
@@ -103,7 +108,7 @@ def browser_window(url, folder, shown):
         if path:
             opened = subprocess.Popen([path, f"--app={url}", "--class=nyx", f"--user-data-dir={folder}", "--no-first-run", "--no-default-browser-check"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if shown:   # a second start opens one more window of the same browser: nothing brings the first to the front
-                shown.shut = opened.terminate
+                shown.opened(shut=opened.terminate)
             opened.wait()
             return True
     return False
@@ -116,10 +121,12 @@ def show(url, folder, views=(web_view, browser_window), stays=True, shown=None):
         if view(url, folder, shown):
             return view.__name__
     webbrowser.open(url)
+    if shown:
+        shown.opened(shut=shown.left.set)
     if stays:
         print(f"{url}  (no window of its own could be opened; Ctrl-C ends it)", flush=True)
         try:
-            threading.Event().wait()
+            (shown.left if shown else threading.Event()).wait()
         except KeyboardInterrupt:
             pass
     return "browser"
@@ -183,9 +190,10 @@ def again(address, loop):
     when it can't be brought there, None when no page of a window answers within ANSWERS seconds. Asked straight,
     whatever proxy the account has set."""
     try:
+        token = os.environ.get("XDG_ACTIVATION_TOKEN") or os.environ.get("DESKTOP_STARTUP_ID") or ""
         asked = http.client.HTTPConnection("127.0.0.1", urllib.parse.urlsplit(address).port, timeout=ANSWERS)
         with contextlib.closing(asked):
-            asked.request("POST", "/window", headers={"X-Nyx": "with its loop" if loop else "alone", "Content-Length": "0"})   # no other site's page can send this header
+            asked.request("POST", "/window", headers={"X-Nyx": "with its loop" if loop else "alone", "X-Token": token if token.isascii() and token.isprintable() else "", "Content-Length": "0"})   # no other site's page can send this header
             answer = asked.getresponse()
             said = answer.read(20).decode("ascii", "replace")
             return said if answer.status == 200 and said in ("raised", "open") else None
@@ -208,13 +216,37 @@ def written():
     return max((path.stat().st_mtime_ns for path in pathlib.Path(__file__).resolve().parent.glob("*.py")), default=0)
 
 
+def within(pid):
+    """Is this program, or one it started, the one with this number?"""
+    for _ in range(20):
+        if pid == os.getpid():
+            return True
+        try:
+            pid = int(subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True, timeout=5).stdout)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return False
+        if pid <= 1:
+            return False
+    return False
+
+
 class Shown:
     """One open window: what its page may ask of it, and the loop behind it."""
 
     def __init__(self, home):
         self.home, self.since, self.cycles, self.over, self.lock = home, written(), None, threading.Event(), threading.Lock()
-        self.present = self.shut = None   # what brings the window to the front and what closes it, where its kind can
-        self.page = ""                    # the last page it asked for: "" none yet, "closing" the question, "other" any other
+        self.ready, self.left = threading.Event(), threading.Event()
+        self.closed()
+
+    def closed(self):
+        """No window is open now, or not yet."""
+        self.ready.clear()
+        self.present = self.shut = None    # what brings the window to the front and what closes it, where its kind can
+        self.loaded, self.answer = False, ""   # did it ask for its page, and what the owner answered with a button: "keep" or "end"
+
+    def opened(self, shut, present=None):
+        self.shut, self.present = shut, present
+        self.ready.set()
 
     def changed(self):
         """Was Nyx updated since this window was opened? It goes on running what it was started with."""
@@ -225,28 +257,37 @@ class Shown:
 
     def work(self):
         """What closing the window would end, in words; "" when nothing is at work, or only what another program started."""
-        import ops
-        return ops.busy(self.home) if self.cycles else ""
+        import ops, service
+        ours = next((one for one in service.doing(self.home) if within(one["pid"])), None)
+        return f"a job is at work ({ours['app']} · {ours['job']})" if ours else "" if not self.cycles or service.doing(self.home) else ops.busy(self.home)
 
-    def again(self, loop):
+    def again(self, loop, token=""):
         """Nyx was started once more while this window is open."""
         if loop:
             self.loop()
-        if self.present:
-            self.present()
-        return "raised" if self.present else "open"
+        self.ready.wait(READY)
+        present = self.present
+        if present:
+            present(token)
+        return "raised" if present else "open"
 
     def loop(self):
         """Start the loop, once, and start it again when it fails: nobody would see that it had."""
         with self.lock:
             if self.cycles is None and not self.over.is_set():
-                self.start()
-                threading.Thread(target=self.watch, daemon=True).start()
+                begun = threading.Event()
+                threading.Thread(target=self.watch, args=(begun,), daemon=True).start()
+                begun.wait()
 
     def start(self):
         self.cycles = tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run"], stdout=subprocess.DEVNULL)
 
-    def watch(self):
+    def watch(self, begun):
+        """The loop's own thread: Linux ends a program tied to this one when the thread that started it ends."""
+        try:
+            self.start()
+        finally:
+            begun.set()
         while self.cycles.wait() != 0 and not self.over.wait(PAUSE):
             with self.lock:
                 if not self.over.is_set():
@@ -293,10 +334,10 @@ def run(home, port=8717, loop=True, show=show):
             shown.loop()
         view = "work"
         while True:
-            shown.page = ""
+            shown.closed()
             how = show(here + view, folder, shown=shown)
-            shown.present = shown.shut = None
-            if how == "browser" or shown.page != "other" or not shown.work():   # ended in the terminal, told already, or nothing to ask about
+            told = shown.answer == "end" or view == "closing" and shown.answer != "keep"
+            if how == "browser" or told or not shown.loaded or not shown.work():   # `loaded`: a window that never came up is not opened for ever
                 break
             view = "closing"
     finally:

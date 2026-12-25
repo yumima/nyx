@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Nyx as a program on a Linux desktop: the page served for a window, and the entry that lists it."""
-import http.client, pathlib, re, socket, subprocess, sys, tempfile, threading, time, unittest, unittest.mock, urllib.request
+import contextlib, http.client, io, os, pathlib, re, socket, subprocess, sys, tempfile, threading, time, unittest, unittest.mock, urllib.request
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import desktop, ops, run, ui
+import desktop, ops, run, service, ui
 import test_path
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})
 
 
 class Desktop(Fixture):
+    def setUp(self):
+        super().setUp(); quick = unittest.mock.patch.object(desktop, "READY", 0.05); quick.start(); self.addCleanup(quick.stop)
     def started(self, show):
         """What was started while `show` ran, in order: a page's server, a loop."""
         notes, real = [], ui.server
@@ -66,11 +68,12 @@ class Desktop(Fixture):
                 def second(url, folder, stays=True, shown=None): seen.append((url, stays))
                 def first(url, folder, stays=True, shown=None):
                     seen.append((url, stays)); self.assertTrue(desktop.opened(self.home))
-                    if raised: shown.present = lambda: came.append("front")
+                    if raised: shown.opened(shut=None, present=came.append)
                     self.assertEqual(desktop.run(self.home, port=0, show=second), 0)
-                self.assertEqual(self.started(lambda: desktop.run(self.home, port=0, show=first)), ["server", "loop"])
+                with unittest.mock.patch.dict(os.environ, {"XDG_ACTIVATION_TOKEN": "gnome-1_TIME2"}):
+                    self.assertEqual(self.started(lambda: desktop.run(self.home, port=0, show=first)), ["server", "loop"])
                 self.assertEqual([stays for _, stays in seen], [True] if raised else [True, False]); self.assertEqual(len({url for url, _ in seen}), 1)
-                self.assertEqual(came, ["front"] if raised else []); self.assertFalse(desktop.opened(self.home))
+                self.assertEqual(came, ["gnome-1_TIME2"] if raised else []); self.assertFalse(desktop.opened(self.home))
         with unittest.mock.patch.object(desktop.webbrowser, "open") as asked:   # in the default browser, a second start has nothing to stay for
             self.assertEqual(desktop.show("http://127.0.0.1:1/", self.root, views=(), stays=False), "browser")
         asked.assert_called_once_with("http://127.0.0.1:1/")
@@ -115,13 +118,15 @@ class Desktop(Fixture):
                 seen.append(url.rpartition("=")[2])
                 with urllib.request.urlopen(url, timeout=10) as answer: page = answer.read().decode()
                 if seen[-1] == "closing": self.assertIn("A job is at work (example · notes). Closing Nyx ends it", page); self.assertIn("Keep Nyx open", page)
-                if left and left.pop(0) == "keep": urllib.request.urlopen(url.replace("closing", "work"), timeout=10).close()
-            with unittest.mock.patch.object(ops, "busy", return_value=busy): self.started(lambda: desktop.run(self.home, port=0, show=show))
+                did = left.pop(0) if left else ""
+                if did: urllib.request.urlopen(url.partition("?")[0] + did, data=b"token=" + re.search(r'name="token" value="([^"]+)"', page)[1].encode(), timeout=10).close()
+                urllib.request.urlopen(url.replace("closing", "agents"), timeout=10).close()   # another window's page, which keeps itself current, answers nothing
+            with unittest.mock.patch.object(desktop.Shown, "work", lambda self: busy): self.started(lambda: desktop.run(self.home, port=0, show=show))
             return seen
         self.assertEqual(closed(busy=""), ["work"]); self.assertEqual(closed(), ["work", "closing"])
-        self.assertEqual(closed("", "keep", "keep", ""), ["work", "closing", "closing", "closing"])   # kept open, it asks again when it is closed again
+        self.assertEqual(closed("", "keep", "keep", ""), ["work", "closing", "closing", "closing"]); self.assertEqual(closed("close"), ["work"])   # kept open, it asks again when it is closed again
         seen = []   # a window that never opened its page is not opened for ever
-        with unittest.mock.patch.object(ops, "busy", return_value="a job is at work"): self.started(lambda: desktop.run(self.home, port=0, show=lambda url, *a, **b: seen.append(url)))
+        with unittest.mock.patch.object(desktop.Shown, "work", lambda self: "a job is at work"): self.started(lambda: desktop.run(self.home, port=0, show=lambda url, *a, **b: seen.append(url)))
         self.assertEqual(len(seen), 1)
     def test_the_question_is_answered_by_a_button_and_only_from_the_page_itself(self):
         shown = desktop.Shown(self.home); shut = []; shown.shut = lambda: shut.append(True)
@@ -131,14 +136,38 @@ class Desktop(Fixture):
             asked = http.client.HTTPConnection("127.0.0.1", page.server_address[1], timeout=10); asked.request(method, path, body, headers); answer = asked.getresponse()
             return answer.status, answer.read().decode(), answer.headers["Content-Security-Policy"]
         status, body, policy = ask("GET", "/?view=closing"); token = re.search(r'name="token" value="([^"]+)"', body)[1]
-        self.assertIn("The work is done", body); self.assertNotIn("<script", body); self.assertEqual(policy, "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'")
+        self.assertIn("Nothing is under way", body); self.assertNotIn("<script", body); self.assertEqual(policy, "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'")
         self.assertEqual(ask("POST", "/window")[0], 403); self.assertEqual(ask("POST", "/window", **{"X-Nyx": "alone", "Host": "evil.example.com"})[0], 403)
         self.assertEqual(ask("POST", "/close", "token=wrong")[0], 403); self.assertEqual(shut, [])
-        self.assertEqual(ask("POST", "/close", f"token={token}")[0], 200); self.assertEqual((shut, shown.page), ([True], "closing"))
+        self.assertEqual(ask("POST", "/close", f"token={token}")[0], 200); self.assertEqual((shut, shown.answer), ([True], "end"))
         self.assertNotIn("Nyx was updated", ask("GET", "/?view=work")[1])
         with unittest.mock.patch.object(desktop, "written", return_value=1): self.assertIn("Nyx was updated since this window was opened", ask("GET", "/?view=work")[1])
         plain = ui.server(self.home, 0); self.addCleanup(plain.server_close); self.addCleanup(plain.shutdown); threading.Thread(target=plain.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
-        page = plain; self.assertEqual(ask("POST", "/window", **{"X-Nyx": "alone"})[0], 403); self.assertNotIn("The work is done", ask("GET", "/?view=closing")[1])   # `nyx ui` has no window
+        page = plain; self.assertEqual(ask("POST", "/window", **{"X-Nyx": "alone"})[0], 403); self.assertNotIn("Nothing is under way", ask("GET", "/?view=closing")[1])   # `nyx ui` has no window
+    def test_only_work_that_closing_would_end_is_asked_about(self):
+        shown = desktop.Shown(self.home)
+        with run.noted(self.home, "example", "notes"): self.assertEqual(shown.work(), "a job is at work (example · notes)")   # begun from the page itself, with no loop
+        self.assertEqual(shown.work(), "")
+        other = subprocess.Popen(["sleep", "60"], start_new_session=True); self.addCleanup(other.wait); self.addCleanup(other.kill)
+        self.assertTrue(desktop.within(other.pid)); self.assertFalse(desktop.within(1)); self.assertFalse(desktop.within(os.getppid()))
+        shown.cycles = object()
+        with unittest.mock.patch.object(service, "doing", return_value=[{"app": "example", "job": "notes", "pid": os.getppid()}]): self.assertEqual(shown.work(), "")   # a terminal's
+        with unittest.mock.patch.object(ops, "busy", return_value="a cycle is at work"): self.assertEqual(shown.work(), "a cycle is at work")
+    def test_a_start_that_comes_before_the_window_waits_for_it(self):
+        shown, came = desktop.Shown(self.home), []
+        with unittest.mock.patch.object(desktop, "READY", 5):
+            threading.Timer(0.1, lambda: shown.opened(shut=None, present=came.append)).start(); self.assertEqual(shown.again(False, "t"), "raised")
+        self.assertEqual(came, ["t"])
+    def test_where_the_page_is_in_the_default_browser_the_button_ends_it(self):
+        shown = desktop.Shown(self.home)
+        with unittest.mock.patch.object(desktop.webbrowser, "open"), contextlib.redirect_stdout(io.StringIO()):
+            threading.Timer(0.1, lambda: shown.shut()).start(); self.assertEqual(desktop.show("http://127.0.0.1:1/", self.root, views=(), shown=shown), "browser")
+    @unittest.skipUnless(sys.platform.startswith("linux"), "only Linux ends a program with the thread that started it")
+    def test_a_loop_asked_for_by_a_passing_thread_outlives_it(self):
+        shown = desktop.Shown(self.home); real = desktop.tied
+        with unittest.mock.patch.object(desktop, "tied", lambda words, **more: real(["sleep", "60"], **more)):
+            asks = threading.Thread(target=shown.loop); asks.start(); asks.join(); time.sleep(0.2); self.assertIsNone(shown.cycles.poll()); shown.end()
+        self.assertIsNotNone(shown.cycles.poll())
     def test_a_loop_that_fails_is_started_again_and_one_that_was_ended_is_not(self):
         begun = []
         def tied(*given, **named): begun.append(subprocess.Popen(["false"] if len(begun) < 2 else ["sleep", "60"])); return begun[-1]
