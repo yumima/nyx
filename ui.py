@@ -437,9 +437,12 @@ def bench(home, token, chosen="", said="", app=""):
 
 def begin(home):
     """What the owner of a computer with no application does first, each step with its plain command."""
-    engine = "✓ An engine is connected. Another one: " if any(one["ready"] for one in service.engines_set(home)) else "Connect an engine, which does the work: "
+    import connect   # here, not at the top: it reads the modules this one does
+    unkept = {line.split()[1] for line in connect.state_of(home) if line.startswith("engine") and "NOT " in line}   # one that names a key it was never given is set up, not connected
+    first = "" if home.host() else '<li>Write this computer\'s settings: <code>nyx init &lt;your account&gt;</code></li>'
+    engine = "✓ An engine is connected. Another one: " if any(one["ready"] and one["name"] not in unkept for one in service.engines_set(home)) else "Connect an engine, which does the work: "
     return ('<section class="begin"><h2>How to begin</h2><p class="meta">In a terminal on this computer:</p><ol>'
-            f'<li>{engine}<code>nyx connect engine &lt;name&gt;</code></li>'
+            f'{first}<li>{engine}<code>nyx connect engine &lt;name&gt;</code></li>'
             '<li>Add a project: <code>nyx add &lt;folder | owner/name&gt;</code></li>'
             '<li>Where the project has no <code>.nyx</code>, before it can be added: <code>nyx survey &lt;folder&gt;</code>, then <code>nyx draft &lt;folder&gt;</code>, then merge the branch it made. Without a model on this computer, copy its template instead: <code>nyx add</code> prints the command</li></ol></section>')
 
@@ -540,8 +543,9 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only):
     gone = [one for one in inbox if not one["listed"]]
     standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else (f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else "<span>running</span>")
     ledger = "" if not now["ledger"] else f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>'
-    counts = ((f'<a class="count due" href="/?view=pipeline">{len(waiting)} for your yes</a>' if waiting else "")
-              + (f'<span class="count">{len(held)} held</span>' if held else ""))
+    due, stuck = ([one for one in group if not app or one["app"] == app] for group in (waiting, held))   # with one application chosen, what the link leads to
+    counts = ((f'<a class="count due" href="/?view=pipeline">{len(due)} for your yes</a>' if due else "")
+              + (f'<span class="count">{len(stuck)} held</span>' if stuck else ""))
     top = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nyx</title>'
            + ('<meta http-equiv="refresh" content="10">' if view in ("system", "agents") else '<meta http-equiv="refresh" content="5">' if moving else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them
            f'{FIGURES}<header><b>Nyx</b>{tabs}{standing}{ledger}{counts}{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>{"" if now["applications"] else begin(home)}')

@@ -2,7 +2,7 @@
 """The page as a new owner first sees it: how to begin, what the bar counts, lines that cross no card, and what is not connected."""
 import pathlib, re, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import engines, run, service, ui
+import connect, engines, run, service, ui
 import test_path
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})   # its set-up, without its tests
@@ -50,6 +50,9 @@ class First(Fixture):
                 where = [steps.find(f"<code>{command}</code>") for command in COMMANDS]
                 self.assertNotIn(-1, where); self.assertEqual(where, sorted(where))
                 with unittest.mock.patch.object(engines, "available", return_value={"plain": None}): self.assertIn("<li>✓ ", self.shown(view))
+                with unittest.mock.patch.object(engines, "available", return_value={"plain": None}), unittest.mock.patch.object(connect, "state_of", return_value=["engine     plain          NOT CONNECTED: its key is not kept. nyx connect engine plain"]): self.assertNotIn("✓", self.shown(view))
+        host = self.home.config / "host.toml"; kept = host.read_text(); host.unlink(); body = self.shown(); host.write_text(kept)
+        self.assertLess(body.index("nyx init &lt;your account&gt;"), body.index(COMMANDS[0]))
         (self.home.config / "apps").write_text(listed)
         for view in VIEWS: self.assertNotIn("How to begin", self.shown(view), view)
 
