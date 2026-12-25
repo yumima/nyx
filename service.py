@@ -1694,6 +1694,12 @@ def account_files(files, network, address, kept=()):
     return name, made, ""
 
 
+def account_waiting(path, ref, outputs):
+    """The first branch of an account's settings whose output the main branch doesn't have yet; "" when there is none."""
+    said = run.git(path, "for-each-ref", "--format=%(refname:short)", "--no-merged", ref, f"refs/heads/{ACCOUNT_BRANCH}*")
+    return next((one for one in said.split() if one.removeprefix(ACCOUNT_BRANCH) not in outputs), "")   # merged as one new commit, git doesn't know it for merged
+
+
 def branch_there(path, branch):
     """Why a branch can't be made: one of that name is there already. "" when there is none."""
     found = subprocess.run(["git", "-C", str(path), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"], capture_output=True, timeout=60).returncode == 0
@@ -1739,9 +1745,11 @@ def draft_branch(path, ref, files, branch=DRAFT_BRANCH, message="nyx: a draft of
             if changed != sorted(f".nyx/{name}" for name in files) or ask("rev-list", "--count", f"{start}..{commit}").stdout.decode().strip() != "1":
                 raise ValueError("the commit changes something besides .nyx")
             return commit, ""
-        except (OSError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+        except BaseException as error:   # Ctrl-C too
             if made:   # this call's own branch, removed only while it is still at this call's commit
                 ask("update-ref", "-d", branch, made, check=False)
+            if not isinstance(error, (OSError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired)):
+                raise
             return None, f"nothing was committed: {str(error)[:200] if isinstance(error, ValueError) else type(error).__name__}"
 
 

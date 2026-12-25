@@ -68,14 +68,14 @@ class Account(Fixture):
         said = self.refused("https://other.example.com/@name")   # a server of another kind
         self.assertIn("neither as Mastodon nor as Bluesky", said); self.assertIn("@<name>@<instance>", said)
         self.assertIn("give the https form", self.refused(AT + "name" + AT + "other.example.com"))   # no more than the end of its accounts' names
-        def led(request, timeout): answer = self.open(request, timeout); answer.url = "https://social.example.com/api/v2/instance"; return answer
-        with unittest.mock.patch.dict(ANSWERS, {"https://example.com/api/v2/instance": {"version": "4.3.0"}}): self.assertIn("name the account there, https://social.example.com/@<name>", self.refused("https://example.com/@name", open=led))
+        def led(request, timeout): raise urllib.error.HTTPError(request.full_url, 301, "Moved", {"Location": "https://social.example.com/api/v2/instance"}, io.BytesIO(b""))   # as engines.DIRECT, which follows nothing
+        self.assertIn("example.com leads on to social.example.com: if the account is there, name it as https://social.example.com/@<name>", self.refused("https://example.com/@name", open=led))
     def test_where_the_key_is_made_is_said_first_and_the_key_never(self):
         before = self.out("rev-parse", "main", "origin/main")
         lines = self.account(SKY)
         self.assertEqual(self.said[0], "an app password: https://bsky.app/settings/app-passwords, never the account's own password")
         for words in ("show nyx/account-bluesky", "run in shadow", 'mode = "approve"', "nothing was pushed"): self.assertIn(words, "\n".join(lines))
-        first = len(self.said); lines += self.account(TOOT)
+        self.git("branch", "-D", "nyx/account-bluesky"); self.kept.clear(); first = len(self.said); lines += self.account(TOOT)
         self.assertEqual(self.said[first], "https://social.example.com/settings/applications, New application, with read:accounts read:statuses read:notifications write:statuses, then Your access token")
         self.assertNotIn("the-key", "\n".join(self.said + lines))
         self.assertEqual((self.out("rev-parse", "main", "origin/main"), self.out("status", "--porcelain")), (before, ""))
@@ -96,6 +96,12 @@ class Account(Fixture):
         self.assertEqual(self.kept, {})
         with unittest.mock.patch.object(service.ledger, "append", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt): self.account(SKY)
         self.assertEqual((self.kept, self.branches()), ({}, []))
+        real = subprocess.run
+        def broken(words, *given, **named):
+            if "diff" in words: raise KeyboardInterrupt
+            return real(words, *given, **named)
+        with unittest.mock.patch.object(service.subprocess, "run", broken), self.assertRaises(KeyboardInterrupt): self.account(SKY)
+        self.assertEqual((self.kept, self.branches()), ({}, []))
         with unittest.mock.patch.object(keys, "put", side_effect=PermissionError): self.assertIn("can't be kept on this computer", self.refused(SKY))
     def test_what_another_run_connected_meanwhile_is_left_as_it_is(self):
         def slow(question): self.account(SKY); return "another-key"
@@ -104,7 +110,8 @@ class Account(Fixture):
     def test_a_second_account_waits_for_the_first_ones_merge_and_has_its_own_name(self):
         self.account(SKY); self.said.clear()
         self.assertIn("the branch nyx/account-bluesky is there already", self.refused("@other.example.com")); self.assertEqual(self.said, [])   # no key was asked for
-        self.git("merge", "-q", "--ff-only", "nyx/account-bluesky"); self.commit("merged")
+        self.assertIn("the branch nyx/account-bluesky is there already and not merged", self.refused(TOOT))   # the other network's would change the same places of app.toml
+        self.git("merge", "-q", "--squash", "nyx/account-bluesky"); self.commit("merged")
         self.assertIn("the output bluesky names", self.refused("@Name.example.com"))
         self.signs["bluesky"] = "other.example.com"; self.account("@other.example.com")
         self.assertIn("nyx/account-bluesky-2", self.branches()); self.assertIn("bluesky-2", self.settings("nyx/account-bluesky-2")["outputs"])

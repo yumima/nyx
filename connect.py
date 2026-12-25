@@ -345,15 +345,16 @@ def network_of(server, open=None):
     for network, path in PROBES:
         try:
             with (open or engines.DIRECT.open)(urllib.request.Request(f"https://{server}{path}", headers={"Accept": "application/json", "User-Agent": "nyx"}), timeout=30) as answer:
-                found, there = json.loads(answer.read(2_000_000)), urllib.parse.urlsplit(getattr(answer, "url", None) or f"https://{server}").hostname
-        except urllib.error.HTTPError as error:
+                found = json.loads(answer.read(2_000_000))
+        except urllib.error.HTTPError as error:   # nothing is followed: the key goes to the server that is named, and to no other
+            there = urllib.parse.urlsplit(urllib.parse.urljoin(f"https://{server}{path}", error.headers.get("Location") or "")).hostname if error.code in (301, 302, 307, 308) else server
             error.close()
+            if there != server:
+                raise Refused(f"{server} leads on to {there}: if the account is there, name it as https://{there}/@<name>") from None
             continue
         except (OSError, ValueError, http.client.HTTPException):
             continue
         if isinstance(found, dict) and (network == "bluesky" or isinstance(found.get("version"), str)):
-            if there != server:   # the key goes to the server that is named, and to no other
-                raise Refused(f"{server} leads on to {there}: name the account there, https://{there}/@<name>")
             return network
     raise Refused(f"{server} answers neither as Mastodon nor as Bluesky; where the server has another name than its accounts, give the https form: {FORMS}")
 
@@ -403,6 +404,9 @@ def account(home, name, address, say=print, secret=None, open=None):
     if there:
         raise Refused(f"the output {there} names {address} already: nyx connect app {name} asks for its key and tries it")
     network = network or network_of(server, open)
+    waiting = service.account_waiting(found.path, found.ref, found.config.get("outputs", {}))
+    if waiting:   # two made from one main branch would change the same places of app.toml
+        raise Refused(f"the branch {waiting} is there already and not merged: merge it first, or remove it with git branch -D {waiting}")
     for kept in ((), keys.held(home, name)):   # first the name it has by its settings alone, whose branch may wait for a merge; then one whose key is no other's
         called, files, wrong = service.account_files(found.files, network, address, kept)
         if files is None:
