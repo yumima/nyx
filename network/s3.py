@@ -108,7 +108,7 @@ def shown(data, fields, where):
     if not all(name in record and type(record[name]) is type(value) and record[name] == value for name, value in where.items()):
         return None, ""
     if not fields:
-        return data.decode("utf-8", "replace"), ""
+        return data.decode(json.detect_encoding(data), "replace"), ""   # read as json.loads read it: a file may be in UTF-16 too
     kept = {name: record[name] for name in fields if name in record}
     if not kept:
         return None, "no field"
