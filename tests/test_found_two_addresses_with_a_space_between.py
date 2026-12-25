@@ -17,6 +17,9 @@ class TwoAddresses(unittest.TestCase):
     def test_a_letter_to_two_addresses_is_refused_whatever_stands_between_them(self):
         for to in ("reader@example.com", "A Reader <reader@example.com>"):   # one address, also with a name before it
             self.assertEqual((self.refused(to), service.one_address(to)), (False, True), to)
+        self.assertEqual(mail.ONE, service.ONE)
+        for to in ('"Reader, A" <reader@example.com>', '"reader@example.com" <reader@example.com>', " <reader@example.com> "): self.assertEqual((self.refused(to), service.one_address(to)), (False, True), to)
+        for to in ("one@example.com <two@example.com>", "<one@example.com> <two@example.com>", '"a" one@example.com', "reader@example.com\n", "@", "a@", None): self.assertEqual((self.refused(to), service.one_address(to)), (True, False), to)
         self.assertEqual((self.refused("one@example.com, two@example.com"), service.one_address("one@example.com, two@example.com")), (True, False))
         two = "one@example.com two@example.com"
         self.assertEqual((self.refused(two), service.one_address(two)), (True, False), "a letter to more than one address is taken as one to one address")

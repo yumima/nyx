@@ -102,10 +102,13 @@ def read(request, connect=Mailbox):
         box.logout()
 
 
+ONE = re.compile(r"""[ \t]*(?:(?:"[^"\r\n]*"|[^"@<>,;\r\n]*)[ \t]*<[^\s"@<>,;]+@[^\s"@<>,;]+>|[^\s"@<>,;]+@[^\s"@<>,;]+)[ \t]*""")   # one address, alone or after a name
+
+
 def written(request, sender):
     """The letter an effect is, as it is sent."""
     content = request["content"]
-    if not isinstance(content.get("to"), str) or "@" not in content["to"] or any(mark in content["to"] for mark in ",;\r\n"):
+    if not isinstance(content.get("to"), str) or not ONE.fullmatch(content["to"]):
         raise common.Unfit("a letter goes to one address")
     one = email.message.EmailMessage()
     one["From"], one["To"], one["Subject"] = sender, content["to"].strip(), " ".join(str(content.get("subject") or "").split()) or "(no subject)"
