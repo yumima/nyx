@@ -53,7 +53,7 @@ def act(request):
     root, _ = common.root(request["location"])
     content = request["content"]
     body = {"status": common.words(content)} | ({"in_reply_to_id": str(content["reply_to"])} if content.get("reply_to") else {})
-    made = common.told(f"{root}/api/v1/statuses", "POST", body, {**common.bearer(), "Idempotency-Key": request["id"]})   # sent twice, it is one post
+    made = common.send(f"{root}/api/v1/statuses", body, {**common.bearer(), "Idempotency-Key": request["id"]})   # sent twice, it is one post
     return {"done": True, "ref": made.get("url") or f"{root}/statuses/{made['id']}", "undo": {"status": str(made["id"])}}
 
 

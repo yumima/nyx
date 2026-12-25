@@ -70,15 +70,19 @@ def act(request):
     text = common.words(request["content"])
     if len(text) > LONGEST:
         raise common.Unfit(f"a post there is at most {LONGEST} characters, and this one has {len(text)} with its disclosure line")
-    root, did, handle, auth = signed(request)
+    with common.before():
+        root, did, handle, auth = signed(request)
     record = {"$type": POST, "text": text, "createdAt": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")}
     if links(text):
         record["facets"] = links(text)
     if request["content"].get("reply_to"):
-        (parent,) = common.told(f"{root}/xrpc/app.bsky.feed.getPosts?uris={urllib.parse.quote(str(request['content']['reply_to']), safe='')}", headers=auth)["posts"]
-        to = {"uri": parent["uri"], "cid": parent["cid"]}
-        record["reply"] = {"root": ((parent.get("record") or {}).get("reply") or {}).get("root") or to, "parent": to}
-    made = common.told(f"{root}/xrpc/com.atproto.repo.createRecord", "POST", {"repo": did, "collection": POST, "record": record}, auth)
+        with common.before(auth):
+            posts = common.told(f"{root}/xrpc/app.bsky.feed.getPosts?uris={urllib.parse.quote(str(request['content']['reply_to']), safe='')}", headers=auth)["posts"]
+            if not posts:
+                raise common.Unfit("the post it answers is not there any more")
+            to = {"uri": posts[0]["uri"], "cid": posts[0]["cid"]}
+            record["reply"] = {"root": ((posts[0].get("record") or {}).get("reply") or {}).get("root") or to, "parent": to}
+    made = common.send(f"{root}/xrpc/com.atproto.repo.createRecord", {"repo": did, "collection": POST, "record": record}, auth)
     return {"done": True, **where(made["uri"], handle or did)}
 
 

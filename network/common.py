@@ -4,6 +4,7 @@
 A connector here is one program, run sealed with this file beside it. It reads one JSON object from standard input and
 writes one to standard output. Its key, when its source or output names one, is in NYX_SECRET. See docs/DESIGN.md, section 4.
 """
+import contextlib
 import datetime
 import hashlib
 import html
@@ -11,17 +12,20 @@ import json
 import os
 import re
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 
 MOST = 2_000_000   # bytes read of one answer
+WAITS = {"act": 20}   # seconds one request waits, where it is not 60: the seal gives a whole call 120, and an effect can take several requests
+wait = 60
 
 
 def ask(url, method="GET", body=None, headers=None):
     """One request; the answer's bytes. A refusal or a failure raises, and the program ends with it: unknown, to Nyx."""
     sent = {"User-Agent": "nyx-connector", "Accept": "application/json", **({"Content-Type": "application/json"} if body is not None else {}), **(headers or {})}
     request = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None, method=method, headers=sent)
-    with urllib.request.urlopen(request, timeout=60) as answer:
+    with urllib.request.urlopen(request, timeout=wait) as answer:
         return answer.read(MOST)
 
 
@@ -55,7 +59,51 @@ def plain(markup):
 
 
 class Unfit(Exception):
-    """An effect that can't be sent as it is, found before anything was sent: it is certain that nothing happened."""
+    """An effect that is certain not to have happened: it can't be sent as it is, or the network refused it. `passing`
+    says that the effect itself is not at fault, so the same one may be taken later: a key that ran out, too many requests, no answer."""
+    def __init__(self, why, passing=False):
+        super().__init__(why)
+        self.passing = passing
+
+
+PASSING = (401, 403, 429)   # refusals that say nothing of the effect: the key, what it may do, how much was asked
+
+
+def refused(error, headers=None):
+    """An HTTP refusal in one line: its status and the server's own words, left out when they repeat the key or what the request carried."""
+    try:
+        answer = json.loads(error.read(MOST))
+    except Exception:   # no JSON, or it broke off: the status is known all the same
+        answer = None
+    said = ": ".join(answer[name] for name in ("error", "message") if isinstance(answer.get(name), str)) if isinstance(answer, dict) else ""
+    line = " ".join("".join(mark if mark.isprintable() else " " for mark in said).split())
+    private = [key(), *(part for value in (headers or {}).values() for part in (value, value.rsplit(" ", 1)[-1]))]
+    if any(one and one in line for one in private):
+        line = ""
+    return f"the network answered {error.code}" + (f": {line[:200]}" if line else "")
+
+
+@contextlib.contextmanager
+def before(headers=None):
+    """Around what `act` does before the request that sends its effect: whatever fails there, it is certain that nothing was sent."""
+    try:
+        yield
+    except Unfit:
+        raise
+    except urllib.error.HTTPError as error:
+        raise Unfit(refused(error, headers), error.code in (*PASSING, 408) or error.code >= 500) from None
+    except Exception as error:
+        raise Unfit(f"the network could not be asked: {type(error).__name__}", True) from None
+
+
+def send(url, body, headers):
+    """The one request that sends an effect; its answer. A 4xx answer to it is a certain refusal, but for 408. Any other failure raises as it is, and the effect stays unknown; so does a 4xx from an address it was led on to."""
+    try:
+        return told(url, "POST", body, headers)
+    except urllib.error.HTTPError as error:
+        if 400 <= error.code < 500 and error.code != 408 and error.url == url:
+            raise Unfit(refused(error, headers), error.code in PASSING) from None
+        raise
 
 
 def words(content):
@@ -113,12 +161,14 @@ def said(counted):
 
 def serve(**does):
     """Answer the one request on standard input with the function of its name; a request this connector has no function for ends it.
-    An effect found unfit before anything was sent is answered as certainly not done, with the reason."""
+    An effect that is certain not to have been sent is answered as not done, with the reason, and with `later` when the same one may be taken later."""
+    global wait
     request = json.load(sys.stdin)
+    wait = WAITS.get(request.get("do"), wait)
     if request.get("do") not in does:
         raise SystemExit(f"this connector doesn't {request.get('do')}")
     try:
         answer = does[request["do"]](request)
     except Unfit as error:
-        answer = {"done": False, "why": str(error)}
+        answer = {"done": False, "why": str(error), **({"later": True} if error.passing else {})}
     json.dump(answer, sys.stdout)

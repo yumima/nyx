@@ -24,8 +24,11 @@ class Network(unittest.TestCase):
                 if answer is None:
                     self.send_response(404); self.end_headers(); return
                 data = answer(json.loads(body) if body else None) if callable(answer) else answer
+                status, data, more = data if isinstance(data, tuple) else (200, data, {})
                 data = data.encode() if isinstance(data, str) else json.dumps(data).encode()
-                self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+                self.send_response(status)
+                for name, value in more.items(): self.send_header(name, value)
+                self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
             do_GET = do_POST = do_DELETE = serve
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
@@ -92,7 +95,51 @@ class Network(unittest.TestCase):
         self.assertEqual(self.ask("mastodon", {"do": "undo", "location": self.root + "/@me", "undo": {"status": "20"}}), {"done": True})
         self.assertEqual(self.ask("mastodon", {"do": "act", "location": self.root + "/@me", "id": "a", "content": {"text": " "}}), {"done": False, "why": "an effect sent through this connector has a text"}); self.assertEqual(len(posted), 1)
         del self.answers[("POST", "/api/v1/statuses")]
-        self.ask("mastodon", {"do": "act", "location": self.root + "/@me", "id": "a", "content": {"text": "x"}}, fails=True)   # a refusal by the network is no "done"
+        self.assertEqual(self.ask("mastodon", {"do": "act", "location": self.root + "/@me", "id": "a", "content": {"text": "x"}}), {"done": False, "why": "the network answered 404"})   # a refusal by the network is no "done"
+    def test_a_refusal_by_the_network_is_certain_and_says_why(self):
+        act = lambda fails=False: self.ask("mastodon", {"do": "act", "location": self.root + "/@me", "id": "action-1", "content": {"text": "x"}}, fails=fails)
+        for status, answer, why in ((422, {"error": "Validation failed:\n Text is too long"}, "the network answered 422: Validation failed: Text is too long"),
+                                    (401, {"error": "The access token is invalid"}, "the network answered 401: The access token is invalid"),
+                                    (429, "slow down", "the network answered 429"),
+                                    (422, {"error": "y" * 500}, "the network answered 422: " + "y" * 200),
+                                    (403, {"error": "no: the-key"}, "the network answered 403"),       # words that repeat the key are left out
+                                    (403, {"message": "no: action-1"}, "the network answered 403")):   # and so is what else the request carried
+            self.answers[("POST", "/api/v1/statuses")] = (status, answer, {})
+            self.assertEqual(act(), {"done": False, "why": why, **({"later": True} if status != 422 else {})})   # the post is at fault, or something that may pass
+        for status in (500, 503, 408):   # it may have been posted all the same: unknown
+            self.answers[("POST", "/api/v1/statuses")] = (status, {"error": "x"}, {})
+            act(fails=True)
+        self.answers[("POST", "/api/v1/statuses")] = (303, "", {"Location": self.root + "/elsewhere"})
+        act(fails=True); self.assertEqual(self.asked[-1][:2], ("GET", "/elsewhere"))   # the 404 is another address's: it says nothing of the post
+        self.answers[("GET", "/api/v1/accounts/verify_credentials")] = (401, {"error": "The access token is invalid"}, {})
+        self.ask("mastodon", {"do": "check", "location": self.root + "/@me"}, fails=True)   # only act answers a refusal
+    def test_what_fails_before_a_bluesky_post_is_sent_is_certain(self):
+        session, parent, create = ("POST", "/xrpc/com.atproto.server.createSession"), ("GET", "/xrpc/app.bsky.feed.getPosts"), ("POST", "/xrpc/com.atproto.repo.createRecord")
+        where, post = self.root + "/@me.example.com", "at://did:plc:x/app.bsky.feed.post/1"
+        act = lambda fails=False: self.ask("bluesky", {"do": "act", "location": where, "id": "a1", "content": {"text": "x", "reply_to": post}}, fails=fails)
+        made = []
+        self.answers[create] = lambda body: made.append(body) or {"uri": "at://did:plc:me/app.bsky.feed.post/3k", "cid": "c"}
+        refusal = (401, {"error": "AuthenticationRequired", "message": "Invalid identifier or password"}, {})
+        for answer, why in ((refusal, "the network answered 401: AuthenticationRequired: Invalid identifier or password"),
+                            ((500, "", {}), "the network answered 500"),
+                            ("no JSON", "the network could not be asked: JSONDecodeError"),
+                            ({}, "the network could not be asked: KeyError")):
+            self.answers[session] = answer
+            self.assertEqual(act(), {"done": False, "why": why, "later": True})
+        self.answers[session] = {"did": "did:plc:me", "handle": "me.example.com", "accessJwt": "the-jwt"}
+        for answer, why in (({"posts": []}, "the post it answers is not there any more"),
+                            ((502, {"message": "bad the-jwt"}, {}), "the network answered 502"),
+                            ((429, {"error": "RateLimitExceeded"}, {}), "the network answered 429: RateLimitExceeded")):
+            self.answers[parent] = answer
+            self.assertEqual(act(), {"done": False, "why": why, **({"later": True} if "network" in why else {})})
+        self.assertEqual(made, [])   # nothing was sent in any of them
+        self.answers[parent] = {"posts": [{"uri": post, "cid": "c1"}]}
+        self.answers[create] = (400, {"error": "InvalidRequest", "message": "Bad record"}, {})
+        self.assertEqual(act(), {"done": False, "why": "the network answered 400: InvalidRequest: Bad record"})
+        self.answers[create] = (500, "", {})
+        act(fails=True)   # it may have been posted: unknown
+        self.answers[session] = refusal
+        self.ask("bluesky", {"do": "read", "location": where}, fails=True)   # only act answers a refusal
     def test_of_an_applications_ci_only_the_newest_run_of_each_workflow_and_branch_is_news_and_only_when_it_failed(self):
         run = lambda id, workflow, branch, conclusion: {"id": id, "workflow_id": workflow, "name": f"w{workflow}", "run_number": id, "head_branch": branch, "head_sha": "abcdef1234", "event": "push", "conclusion": conclusion,
                                                          "html_url": f"https://example.com/runs/{id}", "updated_at": "t", "jobs_url": f"{self.root}/repos/o/n/actions/runs/{id}/jobs"}
