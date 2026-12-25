@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Operating Nyx itself: set it up, add an application, copy its record away and bring it back, update it. See docs/DESIGN.md, section 15."""
+import functools
+import gzip
 import io
 import json
 import os
@@ -13,6 +15,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import zlib
 
 import ledger
 import nyx
@@ -25,6 +28,7 @@ Description=Nyx
 ExecStart={python} {nyx} run
 Restart=on-failure
 RestartSec=60
+Environment={path}
 
 [Install]
 WantedBy=default.target
@@ -40,14 +44,28 @@ def service(home):
     a unit of the account's systemd on Linux, an agent of the account's launchd on macOS."""
     words = [sys.executable, str(pathlib.Path(nyx.__file__).resolve()), "run"]
     if not MAC:
-        path = home.config / "nyx.service"
-        return path, UNIT.format(python=words[0], nyx=words[1]), f"systemctl --user enable --now {path}"
+        path = home.config / "nyx.service"   # systemd too gives a program little on its PATH; quoted as a unit wants it, where % begins a name of systemd's own
+        kept = "PATH=" + ":".join(one for one in os.environ.get("PATH", "/usr/bin:/bin").split(":") if one.isprintable())   # a name a unit can't hold is left out
+        kept = '"' + kept.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%") + '"'
+        return path, UNIT.format(python=words[0], nyx=words[1], path=kept), f"systemctl --user enable --now {path}"
     import plistlib
     path = home.config / f"{AGENT}.plist"   # started by launchd, a program has little on its PATH: it is given the one this was written with
     text = plistlib.dumps({"Label": AGENT, "ProgramArguments": words, "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 60,
                            "EnvironmentVariables": {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}}).decode("utf-8")
     kept = f"~/Library/LaunchAgents/{path.name}"   # launchd starts at each login only what lies there
     return path, text, f"mkdir -p ~/Library/LaunchAgents && cp {path} {kept} && launchctl bootstrap gui/$(id -u) {kept}"
+
+
+def waits_for_login():
+    """Does what keeps the loop running start only when the owner logs in? Only systemd is asked, and only asked: Nyx
+    never changes it. Where it can't be told, nothing is claimed."""
+    if MAC:
+        return False
+    try:
+        done = subprocess.run(["loginctl", "show-user", str(os.getuid()), "--property=Linger"], capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.stdout.strip() == "Linger=no"
 
 
 def init(home, owner):
@@ -60,7 +78,7 @@ def init(home, owner):
     if not host.exists():
         if nyx.host_problems({"owner": owner}):
             return [], ["name the owner's account: nyx init <account>"]
-        host.write_text(f"owner = {json.dumps(owner)}\n# heartbeat = \"https://…\"   # your watcher: each minute the loop tells it the time and the ledger's newest hash\n\n# An engine a job may use. A model is anything that answers chat completions on this computer.\n"
+        host.write_text(f"owner = {json.dumps(owner)}\n# heartbeat = \"https://…\"   # your watcher: each minute the loop tells it the time, the ledger's newest hash and when the last cycle ended\n\n# An engine a job may use. A model is anything that answers chat completions on this computer.\n"
                         '# [engines.local]\n# kind = "model"\n# runs = "local"\n# url = "http://127.0.0.1:11435"\n# model = "the model\'s name"\n'
                         '\n# A model outside this computer: an https address, the name of its key and a monthly cap, counted in askings.\n'
                         '# nyx connect engine <name> does all of it for these three: asks for the key, tries the model, then writes its table here.\n'
@@ -82,11 +100,15 @@ def init(home, owner):
     return wrote, []
 
 
-def beat(home, send=None):
-    """Tell the owner's watcher that Nyx is running: the time and the ledger's newest hash, and nothing of any
-    application. Returns "" when it was told or the owner named no watcher, else why it wasn't. A watcher that hears
-    nothing for a few minutes knows Nyx is silent; one that keeps the hashes can show a ledger that was rewritten."""
-    import time
+SILENT = 26 * 3600   # seconds without a cycle that came to its end, after which the watcher is told nothing
+CATCHING_UP = 6 * 3600   # seconds a loop that just started is given for its first cycle, which does all that fell due while the computer was off
+
+
+def beat(home, send=None, cycle=None):
+    """Tell the owner's watcher that Nyx is running: the time, the ledger's newest hash and `cycle`, the time the last
+    cycle came to its end or None when none is known, and nothing of any application. Returns "" when it was told or the
+    owner named no watcher, else why it wasn't. A watcher that hears nothing for a few minutes knows Nyx is silent; one
+    that keeps the hashes can show a ledger that was rewritten."""
     host = home.host() or {}   # settings that are not usable name no watcher
     if "heartbeat" not in host:
         return ""
@@ -95,16 +117,40 @@ def beat(home, send=None):
         with engines.DIRECT.open(urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}), timeout=15):
             pass
     try:
-        (send or post)(host["heartbeat"], {"at": int(time.time()), "head": ledger.head(home.ledger)})
+        (send or post)(host["heartbeat"], {"at": int(time.time()), "head": ledger.head(home.ledger), "cycle": cycle})
         return ""
     except Exception as error:
         return f"the watcher was not told: {str(error)[:120]}"
 
 
-def beating(home, say, every=60, beat=beat):
+def pulse(home, send=None, started=0):
+    """Tell the watcher, as beat does, only while cycles come to their end: a loop whose every cycle fails is not a
+    running Nyx, and the watcher hears silence. Where no cycle ever ended, the 26 hours count from the first time this
+    was asked. A loop that `started` a short while ago is still catching up, and with no application there is no cycle to
+    wait for: then it is told. What can't be read is not said to be well."""
+    if "heartbeat" not in (home.host() or {}):
+        return ""
+    try:
+        st, now = home.state(), int(time.time())
+        try:
+            cycle = st.said_of("cycle")
+            if cycle is None and st.said_of("cycle/awaited") is None:
+                st.say("cycle/awaited", str(now))
+            since = int(cycle or st.said_of("cycle/awaited"))
+        finally:
+            st.db.close()
+    except Exception as error:
+        return f"the watcher was not told: when the last cycle ended can't be read ({type(error).__name__})"
+    if abs(now - since) > SILENT and now - started > CATCHING_UP and nyx.app_paths(home.config / "apps"):   # far ahead is no better than far behind: it was written by a clock that was wrong
+        return "the watcher is not told: no cycle came to its end in the last 26 hours"
+    return beat(home, send, None if cycle is None else since)
+
+
+def beating(home, say, every=60, beat=None):
     """Tell the watcher each minute for as long as this program runs, beside the loop and not within it: a job that
     takes half an hour is not a silent Nyx. What stands in the way is said when it changes, not each minute."""
-    import threading, time
+    import threading
+    beat = beat or functools.partial(pulse, started=int(time.time()))
     def keep():
         was = ""
         while True:
@@ -122,7 +168,7 @@ def loop(home, say, every=60, start=None, sleep=None):
     """Keep Nyx running. Each minute, every application that is not being worked on is given a program of its own,
     `nyx run --due <application>`, which does that application's due jobs and ends: so a long task of one application
     holds up no other. However the loop ends, it ends the programs it started, and each of them stops what it started."""
-    import run, time
+    import run
     def program(name):
         import desktop   # as the window starts its loop: the program ends when this one is gone, however that went
         return desktop.tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run", "--due", name], stdin=subprocess.DEVNULL)
@@ -235,24 +281,49 @@ def add_repository(home, text):
 
 
 def backup(home, copy):
-    """Copy the record (state, ledger, this computer's settings) into one file. Keys are not copied: they are bound to this computer.
+    """Copy the record (state, ledger, this computer's settings and its stops) into one file. Keys are not copied: they are bound to this computer.
+    A copy already there is replaced only by a whole new one.
     Returns the ledger's head, to keep somewhere else: bringing the copy back checks against it."""
     copy = pathlib.Path(copy).expanduser()
-    copy.unlink(missing_ok=True)
-    opened = os.fdopen(os.open(copy, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb")   # never readable by another account, even while it is written
-    with opened, state.lock(home.data), tempfile.TemporaryDirectory() as folder, tarfile.open(fileobj=opened, mode="w:gz") as tar:
+    made, beside = tempfile.mkstemp(prefix=f".{copy.name}.", dir=copy.parent)   # never readable by another account, even while it is written
+    try:
+        with os.fdopen(made, "wb") as opened:
+            head = packed(home, opened)
+            opened.flush()
+            os.fsync(opened.fileno())
+        os.replace(beside, copy)
+    except BaseException:
+        os.unlink(beside)
+        raise
+    return head
+
+
+def packed(home, opened):
+    """Write the record into an open file, as a copy holds it, and return the head of the ledger in it. One whose ledger
+    doesn't hold could never be brought back, so none is made."""
+    with state.lock(home.data), tempfile.TemporaryDirectory() as folder, tarfile.open(fileobj=opened, mode="w:gz") as tar:
+        chain = pathlib.Path(folder) / "ledger.jsonl"   # read once: a stop adds its line whoever holds the record
+        chain.write_bytes(ledger.whole(home.ledger))
+        wrong = ledger.verify(chain)
+        if wrong:
+            raise ledger.Broken(f"{wrong[0]}. No copy was made, and an earlier one is as it was; to keep what is here all the same, copy the folder {home.data} yourself")
         if (home.data / "state.db").exists():   # sqlite's own copy, so a half-written page is never copied
             source, target = sqlite3.connect(home.data / "state.db"), sqlite3.connect(pathlib.Path(folder) / "state.db")
             source.backup(target)
             source.close(); target.close()
             tar.add(pathlib.Path(folder) / "state.db", "data/state.db")
-        for path, name in ((home.ledger, "data/ledger.jsonl"), (home.config / "host.toml", "config/host.toml"), (home.config / "apps", "config/apps"), (home.notes_file, "config/notes.md")):
+        for path, name in (*([(chain, "data/ledger.jsonl")] if home.ledger.exists() else []), (home.config / "host.toml", "config/host.toml"), (home.config / "apps", "config/apps"), (home.notes_file, "config/notes.md")):
             if path.exists():
                 tar.add(path, name)
-    return ledger.head(home.ledger)
+        alone = home.config / "stopped"
+        for path, name in ((home.stop_file, "config/STOP"), *((one, f"config/stopped/{one.name}") for one in (sorted(alone.iterdir()) if alone.is_dir() else ()))):
+            if os.path.lexists(path) and STOPS.fullmatch(name):   # that it is there is the stop, so an empty file is kept
+                tar.addfile(tarfile.TarInfo(name))
+        return ledger.head(chain)
 
 
 NAMES = {"data/state.db", "data/ledger.jsonl", "config/host.toml", "config/apps", "config/notes.md"}
+STOPS = re.compile(r"config/(?:STOP|stopped/[A-Za-z0-9_~%-]+)")   # the stop of everything, and one for each application halted alone
 
 
 def recover(home, copy, head=None):
@@ -260,12 +331,17 @@ def recover(home, copy, head=None):
     if home.ledger.exists() or (home.data / "state.db").exists():
         return [f"{home.data} already holds a record; a copy is brought back only onto an empty one"]
     try:
-        with tarfile.open(pathlib.Path(copy).expanduser(), "r:gz") as tar:
+        whole = gzip.decompress(pathlib.Path(copy).expanduser().read_bytes())   # read, and checked, to its end
+        with tarfile.open(fileobj=io.BytesIO(whole), mode="r:") as tar:
             members = tar.getmembers()
-            if any(member.name not in NAMES or not member.isfile() for member in members):
+            if any(not (member.name in NAMES or STOPS.fullmatch(member.name)) or not member.isfile() for member in members):
                 return ["the copy holds something a Nyx copy never does"]
             held = {member.name: tar.extractfile(member).read() for member in members}
-    except (OSError, tarfile.TarError) as error:
+    except EOFError:
+        return ["the copy can't be read: it is cut off before its end"]
+    except (gzip.BadGzipFile, zlib.error, tarfile.TarError):
+        return ["the copy can't be read: it is damaged, or not a copy Nyx made"]
+    except OSError as error:
         return [f"the copy can't be read: {type(error).__name__}"]
     with tempfile.TemporaryDirectory() as folder:
         chain = pathlib.Path(folder) / "ledger.jsonl"
@@ -273,7 +349,7 @@ def recover(home, copy, head=None):
         wrong = ledger.verify(chain, [head] if head else ())
     if wrong:
         return [f"the copy's ledger doesn't hold: {wrong[0]}"]
-    for name, data in held.items():
+    for name, data in sorted(held.items(), key=lambda one: not STOPS.fullmatch(one[0])):   # the stops first: what was halted is never there without its stop
         path = (home.data if name.startswith("data/") else home.config) / name.split("/", 1)[1]
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
