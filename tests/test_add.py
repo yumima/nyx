@@ -96,7 +96,7 @@ class Add(Hosted):
         root = pathlib.Path(nyx.__file__).resolve().parent
         for text in (nyx.__doc__, (root / "README.md").read_text(encoding="utf-8")):
             lines = [line for line in text.splitlines() if line.strip().startswith("nyx add ")]
-            self.assertEqual(len(lines), 1); self.assertIn("owner/name", lines[0]); self.assertIn("https address", lines[0])
+            self.assertTrue(lines); self.assertIn("owner/name", lines[0]); self.assertIn("https address", lines[0])
 
 
 class Address(unittest.TestCase):

@@ -92,10 +92,16 @@ class App:
 
 
 def record(home, **entry):
-    """One ledger line. Values are cut to the ledger's length; a line the ledger refuses is recorded as refused."""
+    """One ledger line. Values are cut to the ledger's length; a reason the ledger refuses is left out and said to be, and
+    any other line it refuses is recorded as refused."""
     entry = {key: value[:ledger.LONGEST] if isinstance(value, str) else value for key, value in entry.items()}
     try:
-        ledger.append(home.ledger, entry)
+        try:
+            ledger.append(home.ledger, entry)
+        except ValueError as error:
+            if "reason" not in entry:
+                raise
+            ledger.append(home.ledger, entry | {"reason": f"its reason is not told: {error}"[:ledger.LONGEST]})
     except ValueError as error:
         ledger.append(home.ledger, {key: entry.get(key) for key in ("app", "job", "stage", "item") if key in entry} | {"result": "not recorded", "reason": str(error)[:80]})
 
@@ -184,12 +190,13 @@ def due(schedule, last, now, ok=True):
 
 def earned(st, config, job):
     """How many of a job's latest effects in a row a person said yes to exactly as the job made them. One that was
-    rejected, changed before its yes, taken back, judged wrong, or of which it can't be told whether it happened ends
-    the row; what waits, and what the job carried out alone, is neither counted nor held against it."""
+    rejected, changed before its yes, taken back, judged wrong, not taken by the network, or of which it can't be told
+    whether it happened ends the row; what waits, and what the job carried out alone, is neither counted nor held against it."""
     edited, approved, verdicts, count = st.edited(), st.approved(), st.verdicts(), 0
     mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {})]
     for item in sorted(mine, key=lambda one: (one["changed"], one["id"]), reverse=True):
-        if item["status"] in (REJECTED, UNDONE, UNKNOWN) or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited):
+        if item["status"] in (REJECTED, UNDONE, UNKNOWN) or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited) \
+                or (item["status"] in (HELD, WAITING, REFUSED) and st.said_of(f"later/{item['id']}") is not None):   # nothing was sent, so it counts towards no limit: a person is asked before more is tried
             break
         count += item["status"] == DONE and item["id"] in approved
     return count
@@ -304,17 +311,26 @@ def carry(home, st, application, item):
         status, reason = HELD, f"approved for {datetime.datetime.fromtimestamp(st.not_before(id, item['content'])):%Y-%m-%d %H:%M}: it is carried out then, if the stop and the limits allow it then"
     elif decision.allowed and output and connectors.not_ready(where, output):   # certain: nothing was started
         status, reason = HELD, f"nothing can carry this out yet: {connectors.not_ready(where, output)}"
+    elif decision.allowed and output and time.time() < float(st.said_of(f"later/{id}") or 0):   # the network did not take it a moment ago
+        status, reason = HELD, item["reason"]
     elif decision.allowed and output:
-        content = {**item["content"], "disclosure": output["disclosure"]} if "disclosure" in output else item["content"]
+        content, said = {**item["content"], "disclosure": output["disclosure"]} if "disclosure" in output else item["content"], True
         try:
             ref = st.once(id, app, job, kind, lambda: connectors.act(where, output, id, content), lambda id: connectors.find(where, output, id, content, st.started(id)))["ref"]
             reason = "carried out alone, with no yes asked: the owner can take it back" if decision.reason.startswith("alone: ") else "carried out"
+        except connectors.NotNow as error:   # certain: nothing was sent, and the effect is not at fault: the yes stands
+            st.not_started(id)
+            st.say(f"later/{id}", str(time.time() + AGAIN))
+            status, reason = HELD, f"the network didn't take it now, and nothing was sent: {error}; it is tried again each {AGAIN // 60} minutes until it is taken or you reject it"
+            said = st.news(f"act/{id}", reason)   # said once, and again when it changes
         except connectors.NotSent as error:   # certain: nothing was sent, and as it is nothing can be
             st.not_started(id)
+            st.say(f"later/{id}", "0")   # never: noted for `earned`
             status, reason = REFUSED, f"its connector can't send it as it is, and sent nothing: {error}"
         except Exception as error:   # started, and it can't be told whether it happened: never repeated without a person
-            status, reason = UNKNOWN, f"it can't be told whether it happened: {type(error).__name__}"
-        record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, ref=ref or "", **({"by": "nyx, alone"} if decision.reason.startswith("alone: ") else {}))
+            status, reason = UNKNOWN, f"it can't be told whether it happened: {str(error) if isinstance(error, connectors.Ended) else type(error).__name__}"
+        if said:
+            record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, ref=ref or "", **({} if ref else {"reason": reason}), **({"by": "nyx, alone"} if decision.reason.startswith("alone: ") else {}))
     st.set_item(id, status, reason, ref)
     return status, reason
 
