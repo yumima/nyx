@@ -810,7 +810,7 @@ def main(args):
     except state.Busy:
         print("held: the record is in use on this computer; try again in a moment")
         return CODES["held"]
-    except (service.Unlisted, ledger.Incomplete) as error:
+    except (service.Unlisted, ledger.Broken) as error:
         print(f"refused: {error}", flush=True)
         return CODES["refused"]
 

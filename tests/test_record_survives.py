@@ -50,6 +50,19 @@ class Survives(test_ops.Fixture):
         self.assertIn("nothing was changed", self.command("ledger", "repair")[1]); self.assertEqual(self.home.ledger.read_bytes(), after)
         self.add(b'{"second'); self.command("ledger", "repair")
         self.assertEqual(self.aside.read_bytes(), CUT + b'\n{"second\n'); self.assertEqual(ledger.verify(self.home.ledger), [])
+    def test_with_a_cut_last_line_nothing_is_changed_but_a_stop_and_a_demotion_hold(self):
+        item = self.waiting(); service.stop(self.home, "the-owner")
+        with open(self.home.ledger, "ab") as handle: handle.write(b'{"app": "exa')
+        for change in (lambda: service.resume(self.home, "the-owner"), lambda: self.yes(item), lambda: service.reject(self.home, item["id"], "the-owner"), lambda: service.remember(self.home, "x", "the-owner"), lambda: run.cycle(self.home, {})):
+            with self.assertRaises(ledger.Incomplete): change()
+        self.assertTrue(self.home.stop_file.exists()); self.assertEqual(service.item(self.home, item["id"])["status"], "waiting"); self.assertEqual(service.notes(self.home)["notes"], [])
+        self.home.stop_file.unlink(); told = service.stop(self.home, "the-owner"); self.assertEqual(told["result"], "stopped"); self.assertIn("not recorded", told["reason"]); self.assertTrue(self.home.stop_file.exists())
+        told = service.demote(self.home, "example", "post", "shadow", "x", "the-owner"); self.assertEqual(told["result"], "demoted"); self.assertIn("not recorded", told["reason"])
+    def test_a_ledger_that_doesnt_hold_is_never_copied_over_a_good_copy(self):
+        self.waiting(); copy = self.root / "copy.tgz"; ops.backup(self.home, copy); good = copy.read_bytes()
+        with open(self.home.ledger, "ab") as handle: handle.write(b'{"app": "exa')
+        with self.assertRaises(ledger.Broken): ops.backup(self.home, copy)
+        self.assertEqual(copy.read_bytes(), good); self.assertEqual([one.name for one in self.root.glob(".copy*")], [])
     def test_a_last_line_that_lacks_only_its_end_is_kept(self):
         before = self.home.ledger.read_bytes(); self.home.ledger.write_bytes(before[:-1])
         self.assertIn("lacked only its end", ledger.repair(self.home.ledger))

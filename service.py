@@ -9,6 +9,7 @@ A command answers {"result": done | waiting | held | refused | unknown, "reason"
 """
 import contextlib
 import datetime
+import functools
 import hashlib
 import itertools
 import json
@@ -80,6 +81,25 @@ def waiting_for(st, item):
     word, first, why = run.held_back(st, item["app"], item) if item["kind"] == "item" else ("", None, "")
     name = repr(title(first)[:80]) if first else "another item"
     return f"waits for {name}: {why}" if word == "waits" else f"never tried, since it comes after {name}: {why}" if word == "skipped" else ""
+
+
+def recorded(do):
+    """For a command that changes something and says so in the ledger: refused before anything is changed while no line
+    can be added there. A stop and a demotion are not among them: those always take effect."""
+    @functools.wraps(do)
+    def asked(home, *given, **named):
+        ledger.ready(home.ledger)
+        return do(home, *given, **named)
+    return asked
+
+
+def unrecorded(home, **entry):
+    """Record what makes Nyx do less, which is done whatever the ledger says: "" or, where no line can be added, that in words."""
+    try:
+        run.record(home, **entry)
+        return ""
+    except ledger.Broken as error:
+        return f"; not recorded: {error}"
 
 
 # Queries
@@ -688,6 +708,7 @@ def effect(home, item):
     return bool(config) and item["kind"] in config.get("outputs", {})
 
 
+@recorded
 def approve(home, id, fingerprint, who, later=None):
     """Record one person's yes to one item's exact content, then let the guard decide what happens. With `later`, a time
     in seconds, an effect is carried out by the first cycle after it, which asks the guard again."""
@@ -721,6 +742,7 @@ def approve(home, id, fingerprint, who, later=None):
             st.db.close()
 
 
+@recorded
 def reject(home, id, who):
     with state.lock(home.data):
         st = home.state()
@@ -786,6 +808,7 @@ def case(home, id):
         st.db.close()
 
 
+@recorded
 def judge(home, id, verdict, why, who):
     """A person the application names says whether what a job made was right. Nothing happens to the item: this is how
     a job's work is measured, and the measure is a person's word, never an engine's."""
@@ -823,6 +846,7 @@ def lessons(home, app=None, st=None):
     return found
 
 
+@recorded
 def lesson(home, id, word, who):
     """The owner lets a job be told one lesson, or takes it away. From the terminal only. Nyx proposes a lesson, and never tells one by itself."""
     if word not in ("tell", "retire"):
@@ -999,6 +1023,7 @@ def records(home):
     return found
 
 
+@recorded
 def edit(home, id, content, who):
     """Change what a waiting item says. It then waits for a yes to the new content; a yes given before was for the old."""
     with state.lock(home.data):
@@ -1024,6 +1049,7 @@ def edit(home, id, content, who):
             st.db.close()
 
 
+@recorded
 def undo(home, id, who):
     """Take back one effect that was carried out, where its connector can."""
     with state.lock(home.data):
@@ -1069,10 +1095,11 @@ def demote(home, app, job, mode, reason, who):
         st.demote(app, job, mode, str(reason)[:200])
         now = st.demoted(app).get(job)
         st.db.close()
-    run.record(home, app=app, job=job, stage="demote", result=now, by=who or "")
-    return answer("demoted", f"{job} of {app} is in {now} on this computer until you restore it")
+    left = unrecorded(home, app=app, job=job, stage="demote", result=now, by=who or "")
+    return answer("demoted", f"{job} of {app} is in {now} on this computer until you restore it{left}")
 
 
+@recorded
 def restore(home, app, job, who):
     """Lift a demotion, back to the mode the application's settings give. Accepted from the terminal only, from a person the application names."""
     config = settings(run.applications(home), app)
@@ -1144,12 +1171,12 @@ def stop(home, who, app=None):
             return answer("refused", f"the settings of {app} are not usable, so it runs nothing; once they are, stop it by the name they give it")
         home.stop_of(app).parent.mkdir(parents=True, exist_ok=True)
         home.stop_of(app).touch()
-        run.record(home, app=app, stage="stop", result="stopped", by=who or "")
-        return answer("stopped", f"{home.stop_of(app)} written: {app} alone is halted")
+        left = unrecorded(home, app=app, stage="stop", result="stopped", by=who or "")
+        return answer("stopped", f"{home.stop_of(app)} written: {app} alone is halted{left}")
     home.config.mkdir(parents=True, exist_ok=True)
     home.stop_file.touch()
-    run.record(home, stage="stop", result="stopped", by=who or "")
-    return answer("stopped", f"{home.stop_file} written")
+    left = unrecorded(home, stage="stop", result="stopped", by=who or "")
+    return answer("stopped", f"{home.stop_file} written{left}")
 
 
 def stopped_alone(home, apps=None):
@@ -1165,6 +1192,7 @@ def stopped_alone(home, apps=None):
     return dict(sorted(found.items()))
 
 
+@recorded
 def resume(home, who, app=None):
     """Lift the stop of everything, or with a name the stop of that application alone; a stop of one application is
     lifted only by its name. Accepted from the terminal only: no page and no job can call this."""
@@ -1207,6 +1235,7 @@ def keep_notes(home, found):
     os.replace(beside, home.notes_file)
 
 
+@recorded
 def remember(home, words, who):
     """Keep one more note of the owner's for every application. Accepted from the terminal only: no page and no job can call this."""
     text = " ".join(words.split()) if isinstance(words, str) else ""
@@ -1228,6 +1257,7 @@ def remember(home, words, who):
     return answer("remembered", f"note {len(found) + 1} kept in {home.notes_file}")
 
 
+@recorded
 def forget(home, number, who):
     """Remove one of the owner's notes, by the number nyx remember lists it with. Accepted from the terminal only."""
     found, problem = run.owner_notes(home)

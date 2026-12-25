@@ -25,8 +25,24 @@ LONGEST = 200      # characters in one value: room for a reason or a path, not f
 CUT = "the ledger's last line is incomplete; nyx ledger repair moves it aside"
 
 
-class Incomplete(ValueError):
+class Broken(ValueError):
+    """The ledger is not whole, so what was asked is not done."""
+
+
+class Incomplete(Broken):
     """The ledger ends in a line that was not written whole. Nothing is added after such a line until it is repaired."""
+
+
+def ready(path):
+    """Raises Incomplete when nothing can be added to the ledger: asked before something is changed that is to be recorded."""
+    try:
+        with open(path, "rb") as handle:
+            if handle.seek(0, os.SEEK_END):
+                handle.seek(-1, os.SEEK_END)
+                if handle.read(1) != b"\n":
+                    raise Incomplete(CUT)
+    except FileNotFoundError:
+        pass
 
 
 def digest(line):

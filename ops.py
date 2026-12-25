@@ -255,8 +255,11 @@ def backup(home, copy):
 
 
 def packed(home, opened):
-    """Write the record into an open file, as a copy holds it."""
+    """Write the record into an open file, as a copy holds it. One whose ledger doesn't hold could never be brought back, so none is made."""
     with state.lock(home.data), tempfile.TemporaryDirectory() as folder, tarfile.open(fileobj=opened, mode="w:gz") as tar:
+        wrong = ledger.verify(home.ledger)
+        if wrong:
+            raise ledger.Broken(f"{wrong[0]}. No copy was made, and an earlier one is as it was")
         if (home.data / "state.db").exists():   # sqlite's own copy, so a half-written page is never copied
             source, target = sqlite3.connect(home.data / "state.db"), sqlite3.connect(pathlib.Path(folder) / "state.db")
             source.backup(target)
