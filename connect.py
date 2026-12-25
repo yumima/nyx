@@ -276,6 +276,18 @@ def given(home, name=None):
     return lines
 
 
+def noted(home, name, found_out):
+    """Keep in Nyx's record what trying an application's connections showed, each a method of the record and what it is given.
+    A record that is in use stops nothing: what was said stands, and the next trial or read is kept."""
+    with contextlib.suppress(state.Busy), state.lock(home.data):
+        st = home.state()
+        try:
+            for method, *given_ in found_out:
+                getattr(st, method)(name, *given_)
+        finally:
+            st.db.close()
+
+
 def application(home, name, say=print, secret=None):
     """Connect one application: each key its .nyx names that this computer doesn't hold is asked for and kept, then
     every source, output and its code host is asked once, with nothing sent. Returns how many of them are not connected."""
@@ -285,6 +297,7 @@ def application(home, name, say=print, secret=None):
     if found.config is None:
         raise Refused(f"its .nyx is not usable: {found.problems[0]}" + (f" (and {len(found.problems) - 1} more: nyx check {found.path})" if len(found.problems) > 1 else ""))
     config, where, open_ = found.config, found.where(home), 0
+    found_out = []   # what each trial showed, for Nyx's record
     app_key = config.get("code_host", {}).get("secret") if "app" in config.get("code_host", {}) else None
     for key, what in config.get("secrets", {}).items():
         if key in keys.held(home, name):
@@ -313,15 +326,21 @@ def application(home, name, say=print, secret=None):
                 who = connectors.check(where, settings_)
                 if who:
                     said = f"signs in as {who}"
+                    found_out.append(("signed_in", settings_, who))
                 elif kind == "source":
                     said = f"read: {len(connectors.read(where, settings_))} item(s)"
+                    found_out.append(("was_read", one, settings_["location"]))
                 else:
                     said = "not tried: its connector can't say who it signs in as without sending something, so the first effect will show"   # unknown, and said so
             except connectors.NotReady as error:
                 said, open_ = f"not connected: {error}", open_ + 1
+                if not connectors.not_ready(where, settings_):   # a key that is missing was not tried
+                    found_out.append(("signed_in", settings_, "", connectors.why(settings_, error)))
             except Exception as error:
                 said, open_ = f"not connected: it could not be read ({type(error).__name__}); the address, or the key, is not taken", open_ + 1
+                found_out.append(("signed_in", settings_, "", connectors.why(settings_, error)))
             say(f"  {kind} {one}: {said}")
+    noted(home, name, found_out)
     if "code_host" in config:
         wrong = codehost.not_ready(home, found, home.host())
         if not wrong and config["code_host"]["connector"] == "github":
@@ -468,6 +487,7 @@ def account(home, name, address, say=print, secret=None, open=None):
         if not done:
             with contextlib.suppress(keys.Unavailable, OSError, ValueError):
                 keys.drop(home, name, key)
+    noted(home, name, [("signed_in", {"connector": network, "location": address, "secret": key}, signed)])
     return [f"connected: it signs in as {signed}; its key is kept, encrypted for this computer and this account",
             f"  its settings are on the branch {branch} of {found.path}, one commit on its main branch; nothing was pushed and no pull request is opened",
             *service.branch_steps(found.path, branch, service.origin_repo(found.path)),

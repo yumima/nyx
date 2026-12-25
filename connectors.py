@@ -178,6 +178,7 @@ SAID = (   # what the last line of a connector that ended with an error shows, a
     (r"CERTIFICATE_VERIFY_FAILED", "its certificate is not valid"),
     (r"timed out|TimeoutError", "it gave no answer in time"),
     (r"AUTHENTICATIONFAILED|(?i:login failed|invalid credentials|authentication failed)", "it refused the sign-in"),
+    (r"the network answered \d{3}, number 190\b|^Refusal: the token\b", "it refused the sign-in"),   # as network/facebook.py says it
     (r"the network answered (\d{3})", "it answered {}"),
     (r"^imaplib\.", "its mailbox could not be read"),
     (r"^the tool answered with an error", "its tool answered with an error"),
@@ -186,8 +187,15 @@ SAID = (   # what the last line of a connector that ended with an error shows, a
 )
 
 
+def key_refused(why):
+    """Whether what `why` said of a source or an output means that its key was not taken."""
+    return why in ("it refused the sign-in", "it answered 401", "it answered 403")
+
+
 def why(source, error):
     """Why a source could not be read, in Nyx's own words. What its connector wrote is never repeated: it may hold a stranger's words or a key."""
+    if isinstance(error.__cause__, Ended):   # as check raises it
+        error = error.__cause__
     if isinstance(error, (Ended, subprocess.CalledProcessError)):   # Ended carries the program's last line, so it is not told as another NotReady is
         said = str(error) if isinstance(error, Ended) else error.stderr or b""
         lines = (said.decode("utf-8", "replace") if isinstance(said, bytes) else said).strip().splitlines()
@@ -270,7 +278,7 @@ def check(where, table):
         name, note = answer.get("as"), answer.get("note")
     except Ended as error:   # one with no answer to this request ends with an error too: only Nyx's own that do answer it are known not to be connected
         if knows:
-            raise NotReady(f"the sign-in failed: {error}") from None
+            raise NotReady(f"the sign-in failed: {error}") from error   # the cause, for why
         name = None
     except NotReady:
         raise
