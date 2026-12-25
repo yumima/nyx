@@ -12,6 +12,7 @@ only this account can read: what it answers holds what the page shows, customers
     GET /items/<id>  one item, its ledger lines and, for a proposed pull request, its change
     GET /log?limit=50     GET /report?days=7
     /status, /inbox, /log and /report take app=<name> and answer for that application alone; a name not listed is 404, with the names that are
+    /lessons takes app=<name> too, and is empty for a name no lesson is kept of; /log takes refused=yes and then holds the refusals alone
 """
 import http.server
 import json
@@ -62,12 +63,12 @@ def answer(home, path, query):
     app = query.get("app", [None])[0]   # one application alone, where a path takes it; a name not listed raises service.Unlisted
     if path == "/":
         return {"nyx": "read-only", "paths": list(PATHS)}
-    if path in ("/status", "/inbox"):
+    if path in ("/status", "/inbox", "/lessons"):
         return plain[path](home, app)
     if path in plain:
         return plain[path](home)
     if path == "/log":
-        return service.log(home, limit=number(query, "limit", 50, MOST), app=app)
+        return service.log(home, refused=query.get("refused") == ["yes"], limit=number(query, "limit", 50, MOST), app=app)
     if path == "/report":
         return service.report(home, number(query, "days", 7, 366), app)
     if path.startswith("/items/") and path[len("/items/"):].isalnum():
