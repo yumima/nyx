@@ -1859,21 +1859,22 @@ Say only what a file showed you. What you could not find out is said as "not kno
 Make exactly one thing: {"kind": "report", "content": {"what": "<what the application is and does>", "build": "<how it is built, with its commands>", "tests": "<how it is tested, with its commands>", "users": "<who uses it, and where they are reached>", "automated": "<what is already automated: checks on each change, releases, scheduled work>", "not_known": ["<each thing you could not find out>"]}}"""
 
 
-def surveyable(home, target):
+def surveyable(home, target, fetch=True):
     """The application a survey is asked for, by its name on this computer or by the path of its checkout: (its name, it) or (None, why not).
-    Its .nyx need not be usable, nor be there: its files are read from its main branch all the same."""
+    Its .nyx need not be usable, nor be there: its files are read from its main branch all the same. Without `fetch` they
+    are read as last fetched, and no remote is asked."""
     apps = run.applications(home)
     path = pathlib.Path(target).expanduser().resolve()
     target = next((name for name, one in apps.items() if target not in apps and one.path.resolve() == path), target)   # a listed one named by its path is that one
     if target in apps:
-        apps = run.applications(home, fetch=True, only=target)   # as its remote has it now; where that doesn't answer, as last fetched
+        apps = run.applications(home, fetch=fetch, only=target)   # as its remote has it now; where that doesn't answer, as last fetched
         return (target, apps[target]) if target in apps and apps[target].ref else (None, f"{target} has no main branch that git can read")
     if not path.is_dir():
         return None, f"{target} is no application listed on this computer and no folder"
     try:
         if pathlib.Path(run.git(path, "rev-parse", "--show-toplevel")).resolve() != path:   # git answers in a folder inside a repository too, where every file's name would be read wrong
             return None, f"{target} is a folder inside a repository, not its top folder"
-        ref = run.main_ref(path, True)[0]
+        ref = run.main_ref(path, fetch)[0]
         files = nyx.read_main(path, ref)
     except (OSError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
         return None, f"{target} has no main branch that git can read"
@@ -2012,11 +2013,12 @@ def surveyor(st, name, config, host, ready, outside=""):
 
 
 @recorded
-def survey(home, target, asked=None, outside="", where=""):
+def survey(home, target, asked=None, outside="", where="", here=False):
     """Have a model read one application's main branch and keep what it found as one item of kind report: what the
     application is, how it is built and tested, who uses it, what is already automated, and what it could not find
     out. Nothing is changed and nothing is proposed. `outside` is the engine outside this computer the person said yes
-    to for this survey alone, and `where` is where they were told it goes; neither is kept to be used again. Returns what happened, in lines."""
+    to for this survey alone, and `where` is where they were told it goes; neither is kept to be used again. With `here` a model on this computer reads it or none does, whatever its settings
+    would let. Returns what happened, in lines."""
     name, application = surveyable(home, target)
     if name is None:
         return [f"skipped: {application}"]
@@ -2029,6 +2031,8 @@ def survey(home, target, asked=None, outside="", where=""):
     st = home.state()
     try:
         ready = engines.available(host, home) if asked is None else asked
+        if here:
+            ready = {one: engine for one, engine in ready.items() if host["engines"][one]["runs"] == "local"}
         if outside and closed_to(name, application):
             return [f"skipped: {closed_to(name, application)}"]
         engine, chosen = surveyor(st, name, application.config, host, ready, outside)
@@ -2120,12 +2124,19 @@ def comment_lines(words):
     return found[:DRAFT_LINES]
 
 
+def unnamed(name):
+    """Why a folder's name can't be an application's name as it is; "" when it can."""
+    if isinstance(name, str) and DRAFT_NAME.fullmatch(name) and name != "engines":
+        return ""
+    return f"the folder's name, {str(name)[:80]!r}, can't be an application's name as it is: letters, digits, dots, dashes and underscores, and not engines"
+
+
 def draft_files(name, repo, tests, commit, github=False, migrations=False):
     """The files of a .nyx at rest for an application that has none, made from Nyx's template by fixed text:
     ({path inside .nyx: bytes}, []) or (None, why not). Nothing is written and no program is run. A model's words,
     what a survey said about the tests, go in as comments only."""
-    if not isinstance(name, str) or DRAFT_NAME.fullmatch(name) is None or name == "engines":
-        return None, [f"the folder's name, {str(name)[:80]!r}, can't be an application's name as it is: letters, digits, dots, dashes and underscores, and not engines"]
+    if unnamed(name):
+        return None, [unnamed(name)]
     if not isinstance(commit, str) or re.fullmatch(r"[0-9a-f]{40,64}", commit) is None or not isinstance(tests, str):
         return None, ["the survey names no commit or says nothing of the tests"]
     if not isinstance(repo, str) or codehost.REPO.fullmatch(repo) is None:
@@ -2420,23 +2431,32 @@ def surveys_kept(home, name, application):
     return [one for one in kept if subprocess.run(["git", "-C", str(application.path), "merge-base", "--is-ancestor", one["content"]["commit"], application.ref], capture_output=True, timeout=60).returncode == 0]
 
 
-def way_in(home, folder):
-    """The next step for a folder whose main branch holds no .nyx, told from what is really there: (step, lines to say).
-    The step is look (a survey), draft, merge (the draft waits for that by the person), copy (no model here may look, so the
-    template is copied by hand) or "" for none. It starts no engine and changes nothing."""
+def way_in(home, folder, fetch=True):
+    """The next step for a folder that is not listed yet, told from what is really there: (step, lines to say).
+    look: a model here can read it. draft: a survey is kept. merge: the draft waits for that by the person. copy: no draft
+    can be made here, for the reason in the lines, so the template is copied by hand. commit: its .nyx is in the folder and
+    not on its main branch. add: its main branch holds one that can be used. "" for none. It starts no engine and changes
+    nothing; without `fetch` its remote is not asked either."""
     stop = run.stopped(home)   # first: under a stop of everything not even its remote is asked
     if stop is not None:
         return "", [f"stopped: {stop}"]
-    if not nyx.way_on(home, folder):
+    folder = pathlib.Path(folder)
+    if folder.resolve() in [one.resolve() for one in nyx.app_paths(home.config / "apps")]:
         return "", []
-    if branch_there(folder, DRAFT_BRANCH):
-        return "merge", []
-    name, application = surveyable(home, str(folder))
+    name, application = surveyable(home, str(folder), fetch)
     if name is None:
         return "", [application]
-    if surveys_kept(home, name, application):
-        return "draft", []
-    return ("look" if local_model(home) else "copy"), []
+    if application.files:
+        return ("add", []) if application.config else ("", ["the .nyx on its main branch can't be used", *application.problems])
+    if branch_there(folder, DRAFT_BRANCH):
+        return "merge", []
+    if (folder / ".nyx").exists():
+        return "commit", []
+    if unnamed(name):
+        return "copy", [f"No draft can be made: {unnamed(name)}."]
+    if not local_model(home):
+        return "copy", ["No model runs on this computer, and without that folder nothing says that its code may leave it, so no engine reads it here."]
+    return ("draft" if surveys_kept(home, name, application) else "look"), []
 
 
 def drafted(home, target):

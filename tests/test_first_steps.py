@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The first steps at the page of a computer with no application: the owner's name, an installed coding agent and a project, set with buttons."""
-import html, http.client, os, pathlib, re, subprocess, sys, tempfile, threading, time, tomllib, unittest, unittest.mock, urllib.parse
+import html, http.client, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time, tomllib, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connect, desktop, engines, keys, nyx, ops, service, ui
+import connect, desktop, engines, keys, nyx, ops, service, state, ui
 import test_draft, test_path, test_survey
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})   # its set-up, without its tests
@@ -206,7 +206,7 @@ class Steps(Fixture):
                                  (str(bare), "there is no .nyx/app.toml on its main branch"), ("", "No project was named"), ("a" * 301, "No project was named")):
                 with self.subTest(listed=listed, words=words):
                     body = self.added(project=words); self.assertIn(cause, body); self.assertIn('class="said failed"', body)
-                    (self.assertIn if words in left_open else self.assertNotIn)("<pre>Next: cp -r", body); self.assertEqual(self.listed(), listed)
+                    (self.assertIn if words in left_open else self.assertNotIn)("<pre>cp -r", body); self.assertEqual(self.listed(), listed)
         (self.home.config / "apps").write_text(""); self.host.unlink()
         self.assertIn("settings come first", self.added(project=str(self.app))); self.assertEqual(self.listed(), "")
 
@@ -292,6 +292,47 @@ class Steps(Fixture):
         with unittest.mock.patch.object(service, "surveyable", side_effect=AssertionError("its remote was asked")) as asked:
             step, (line,) = service.way_in(self.home, bare); self.assertEqual(step, ""); self.assertTrue(line.startswith("stopped: "), line); asked.assert_not_called()
 
+    def test_what_was_merged_at_the_code_host_is_never_read_by_a_model_outside(self):
+        bare = self.bare(); host = self.root / "host.git"
+        self.git_in(self.root, "clone", "-q", "--bare", str(bare), str(host)); self.git_in(bare, "remote", "add", "origin", str(host)); self.git_in(bare, "fetch", "-q", "origin")
+        there = self.root / "there"; self.git_in(self.root, "clone", "-q", str(host), str(there)); shutil.copytree(self.app / ".nyx", there / ".nyx")
+        self.git_in(there, "add", "-A"); self.git_in(there, "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-qm", "settings"); self.git_in(there, "push", "-q", "origin", "HEAD:main")
+        with self.model(): self.assertIn("Look at this project</button>", self.added(project=str(bare)))   # as last fetched it has none
+        outside = unittest.mock.Mock(); told = self.home.host(); told["engines"] = {"far": {"kind": "model", "runs": "outside", "strong": False}}
+        with unittest.mock.patch.object(type(self.home), "host", return_value=told), unittest.mock.patch.object(engines, "available", return_value={"far": outside}):
+            said = service.survey(self.home, str(bare), here=True)
+        self.assertTrue(said[0].startswith("skipped"), said); self.assertEqual(outside.mock_calls, []); self.assertEqual(self.surveys(), [])
+        self.assertIn("Pull the main branch into this folder", self.seen("/?view=add"))   # and the page goes on from there
+    def test_a_draft_that_is_checked_out_and_not_merged_is_not_added(self):
+        bare = self.bare()
+        with self.model():
+            self.added(project=str(bare)); self.went("/survey", bare); self.went("/draft", bare); self.git_in(bare, "checkout", "-q", "nyx/draft-nyx")
+            body = self.added(chosen=str(bare)); self.assertIn("not on its main branch", body); self.assertIn("waits for your merge", body); self.assertEqual(self.listed(), "")
+    def test_a_template_copied_by_hand_leads_to_the_commit_and_then_to_the_button(self):
+        bare = self.bare(); self.assertIn("<pre>cp -r", self.added(project=str(bare)))
+        shutil.copytree(self.app / ".nyx", bare / ".nyx"); body = self.seen("/?view=add"); self.assertIn("none on its main branch", body); self.assertNotIn("cp -r", body)
+        self.git_in(bare, "add", "-A"); self.git_in(bare, "-c", "user.name=a", "-c", "user.email=a@example.com", "commit", "-qm", "settings"); self.assertIn("Its main branch holds a .nyx", self.seen("/?view=add"))
+        (self.home.config / "apps").write_text(f"{bare}\n"); self.assertNotIn("Its main branch holds", self.seen("/?view=add"))   # added in a terminal
+    def test_work_that_ends_on_an_error_leaves_the_project_where_it_was(self):
+        bare = self.bare()
+        with self.model():
+            self.added(project=str(bare))
+            with unittest.mock.patch.object(service, "survey", side_effect=state.Busy): body = self.went("/survey", bare)
+            self.assertIn("try again in a moment", body); self.assertIn("Look at this project</button>", body)
+            with unittest.mock.patch.object(service, "way_in", side_effect=subprocess.TimeoutExpired("git", 60)): self.assertIn("be told right now", self.seen("/?view=add"))
+    def test_a_survey_that_went_well_is_said_under_a_stop_too(self):
+        bare = self.bare(); (self.home.config / "apps").write_text("")
+        def survey(home, folder, here): home.stop_file.write_text("enough"); return ["kept 12345678: nyx show 12345678"]
+        with self.model():
+            self.added(project=str(bare))
+            with unittest.mock.patch.object(service, "survey", side_effect=survey): body = self.went("/survey", bare)
+        self.assertIn("kept 12345678", body); self.assertIn("stopped: ", body)
+    def test_a_folder_whose_name_no_application_can_have_is_led_to_no_draft(self):
+        for name in ("my app", "engines"):
+            there = self.bare().rename(self.root / name)
+            with self.subTest(name=name), self.model():
+                body = self.added(project=str(there)); self.assertIn("be an application&#x27;s name" if "&#x27;" in body else "be an application's name", body); self.assertIn("<pre>cp -r", body); self.assertNotIn("Look at this project", body)
+
     def test_the_step_is_read_from_what_is_there_and_not_from_memory(self):
         bare = self.bare()
         def anew():
@@ -312,7 +353,7 @@ class Steps(Fixture):
                 self.assertEqual(self.ask("POST", path, form)[0], 403); self.assertEqual(self.ask("POST", path, {**form, "token": "guess"})[0], 403)
                 self.assertEqual(self.ask("POST", path, {**form, "token": token}, host="evil.example.com")[0], 403)
             self.assertEqual(self.surveys(), [])
-            with unittest.mock.patch.object(service, "survey", side_effect=lambda home, folder: (go.wait(5), ["skipped: a stand-in"])[1]):
+            with unittest.mock.patch.object(service, "survey", side_effect=lambda home, folder, here: (go.wait(5), ["skipped: a stand-in"])[1]):
                 self.post("/survey", bare); body = self.seen("/?view=add")
                 self.assertIn("Working:", body); self.assertIn('http-equiv="refresh" content="5"', body)
                 self.assertNotIn("<form", re.search(r'<section class="begin">.*?</section>', body, re.S).group())

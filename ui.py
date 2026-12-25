@@ -20,6 +20,7 @@ import json
 import pathlib
 import re
 import secrets
+import subprocess
 import threading
 import time
 import typing
@@ -619,13 +620,14 @@ OWNER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,38}")   # an account's name, as
 
 class Doing(typing.NamedTuple):
     """How the first steps' long work stands: at which step, what is done while it works, and afterwards how it ended, in
-    lines, and the way on for a project with no .nyx: its next step, as service.way_in names it, and its folder."""
+    lines, and the folder of the project that was named here and is not added yet: its next step is told from it anew each
+    time the page is drawn."""
     step: str = ""
     what: str = ""
     working: bool = False
     ok: bool = True
     lines: tuple = ()
-    way: tuple = ("", "")
+    folder: str = ""
 
 
 class Beside:
@@ -669,14 +671,15 @@ class Beside:
         """Say something at a step, unless work is under way."""
         with self.turn:
             if not self.now.working:
-                self.now = Doing(step, "", False, ok, lines, self.now.way)
+                self.now = Doing(step, "", False, ok, lines, self.now.folder)
 
     def start(self, step, what, do):
-        """Do one piece of work in a thread of its own, unless one is under way. `do` returns (whether it went well, lines to say) and, where there is one, the way on."""
+        """Do one piece of work in a thread of its own, unless one is under way. `do` returns (whether it went well, lines to say) and, where that changes, the project that is not added yet."""
         def work():
-            way = ()
+            named = [folder]   # work that ends on an error leaves the project where it was
             try:
-                ok, lines, *way = do()
+                ok, lines, *changed = do()
+                named = changed or named
             except state.Busy:
                 ok, lines = False, ["held: the record is in use on this computer; try again in a moment"]
             except service.ledger.Broken as error:
@@ -684,11 +687,12 @@ class Beside:
             except Exception as error:   # said where the owner looks, not lost with the thread
                 ok, lines = False, [f"it ended on {type(error).__name__}"]
             with self.turn:
-                self.now = Doing(step, "", False, ok, tuple(lines), *way)
+                self.now = Doing(step, "", False, ok, tuple(lines), *named)
         with self.turn:
             if self.now.working:
                 return
-            self.now = Doing(step, what, True)
+            folder = self.now.folder
+            self.now = Doing(step, what, True, folder=folder)
             self.go(work)
 
 
@@ -735,9 +739,15 @@ def engine_step(home, token, doing):
             '<code>nyx connect engine &lt;name&gt;</code></p><p><a href="/">Look again</a></p>')
 
 
-def way_step(home, token, step, folder):
-    """The open step of a project with no .nyx: what it is, the commands that are the person's, and its button."""
-    lines, press = [], ""
+def way_step(home, token, folder):
+    """The open step of a project that is not added yet: what it is, the commands that are the person's, and its button."""
+    try:
+        step, why = service.way_in(home, folder, fetch=False)   # drawn again and again: its remote is asked by the buttons alone
+    except (OSError, subprocess.SubprocessError, state.Busy) as error:
+        step, why = "", [f"How it stands can't be told right now ({type(error).__name__}): look again in a moment."]
+    if not step:
+        return "".join(f"<p>{e(line)}</p>" for line in why) + project_step(home, token, Doing())
+    lines, press = [], button("add", token, "It is there: add it", "go", chosen=folder)
     if step == "look":
         words = "It has no .nyx yet, the folder that tells Nyx how to look after it. First a model on this computer reads its main branch and says what it is. Nothing is changed."
         press = button("survey", token, "Look at this project", "go", folder=folder)
@@ -748,10 +758,13 @@ def way_step(home, token, step, folder):
         words = f"The branch {service.DRAFT_BRANCH} waits for your merge. Read it and fill it in, push it, merge it at your code host, then pull the main branch into this folder."
         lines = service.branch_steps(pathlib.Path(folder), service.DRAFT_BRANCH, service.origin_repo(folder))
         press = button("add", token, "It is merged and pulled: add it", "go", chosen=folder)
+    elif step == "commit":
+        words = "It has a .nyx in this folder and none on its main branch, the only place Nyx reads it from. Fill it in, commit it there, and push it."
+    elif step == "add":
+        words = "Its main branch holds a .nyx. Pull the main branch into this folder, then add it."
     else:   # copy
-        words = ("It has no .nyx yet, the folder that tells Nyx how to look after it. No model runs on this computer, and without that folder nothing says that its code may leave it, "
-                 "so no engine reads it here. In a terminal:")
-        lines = service.nyx.way_on(home, folder)
+        words = f"It has no .nyx yet, the folder that tells Nyx how to look after it. {' '.join(why)} Copy Nyx's template in a terminal, fill in its app.toml and commit it to the main branch:"
+        lines = [service.nyx.copied(folder)]
     commands = "\n".join(line.strip() for line in lines)
     return (f"<p><b>{e(folder)}</b></p><p>{e(words)}</p>" + (f"<pre>{e(commands)}</pre>" if commands else "") + (f"<div>{press}</div>" if press else "")
             + f"<details><summary>Another project</summary>{project_step(home, token, Doing())}</details>")
@@ -759,9 +772,9 @@ def way_step(home, token, step, folder):
 
 def project_step(home, token, doing):
     """The form that adds a project: one field, or one press on a repository found on this computer. Its first button is
-    the one that Enter presses. For a project named here that has no .nyx, its next step, with the form folded under it."""
-    if doing.way[0]:
-        return way_step(home, token, *doing.way)
+    the one that Enter presses. For a project named here and not added yet, its next step, with the form folded under it."""
+    if doing.folder:
+        return way_step(home, token, doing.folder)
     top = pathlib.Path.home().resolve()
     near = ops.checkouts_near(listed=service.nyx.app_paths(home.config / "apps"))
     picks = "".join(f'<button class="pick" name="chosen" value="{e(str(path))}" formnovalidate>{e(f"~/{path.relative_to(top)}" if top in path.parents else str(path))}</button>' for path in near)
@@ -785,7 +798,7 @@ def begin(home, token, doing):
     def drawn_step(key, label, body):
         css = "done" if done.get(key) else "open" if key == first else "later"
         words = f"✓ {label}: {done[key]}" if css == "done" else label
-        ended = None if key == "project" and doing.way[0] else bool(done.get(key))   # a survey or a draft that went well is said, though no project is added yet
+        ended = None if key == "project" and doing.folder else bool(done.get(key))   # a survey or a draft that went well is said, though no project is added yet
         return f'<li class="{css}"><b>{e(words)}</b>{note(doing, key, ended)}{body(home, token, doing) if css == "open" and not doing.working else ""}</li>'
     return f'<section class="begin"><h2>How to begin</h2><ol>{"".join(drawn_step(*step) for step in steps)}</ol></section>'
 
@@ -1147,11 +1160,10 @@ def handler(home, token, port, beside, window=None):
                 def add():
                     config, folder, problems = ops.add_named(home, words)
                     if config is None:
-                        step, lines = service.way_in(home, folder) if folder else ("", [])
-                        return False, ["Nothing was added.", *problems, *lines], (step, str(folder or ""))
+                        return False, ["Nothing was added.", *problems], str(folder or "")
                     name = config["name"]
                     missing = [key for key in config.get("secrets", {}) if key not in keys.held(home, name)]
-                    return True, [f"{name} is added.", *([f"It names {len(missing)} key(s) this computer doesn't hold. In a terminal: nyx connect app {name}"] if missing else [])]
+                    return True, [f"{name} is added.", *([f"It names {len(missing)} key(s) this computer doesn't hold. In a terminal: nyx connect app {name}"] if missing else [])], ""
                 if home.host() is None:
                     beside.tell("project", False, "This computer's settings come first; nothing was added.")
                 elif not words or len(words) > 300 or not words.isprintable():
@@ -1162,11 +1174,14 @@ def handler(home, token, port, beside, window=None):
             elif self.path in ("/survey", "/draft"):   # the same as `nyx survey <folder>` and `nyx draft <folder>`, only for the folder this page was asked to add and only as its next step
                 folder, drafts = form.get("folder", ""), self.path == "/draft"
                 def further():
-                    lines = (service.draft if drafts else service.survey)(home, folder)
+                    lines = service.draft(home, folder) if drafts else service.survey(home, folder, here=True)
                     ok = not lines[0].startswith(("skipped", "refused"))
-                    step, more = service.way_in(home, folder)
-                    return ok, ["The draft is written."] if drafts and ok else [*lines, *more], (step, folder)   # the commands of a draft are shown with the next step
-                if beside.now.way != ("draft" if drafts else "look", folder):
+                    return ok, ["The draft is written."] if drafts and ok else lines   # the commands of a draft are shown with the next step
+                try:
+                    is_open = bool(folder) and beside.now.folder == folder and service.way_in(home, folder, fetch=False)[0] == ("draft" if drafts else "look")
+                except (OSError, subprocess.SubprocessError, state.Busy):
+                    is_open = False
+                if not is_open:
                     beside.tell("project", False, "That step is not open: name the project again. Nothing was done.")
                 else:
                     beside.start("project", f"a draft is written for {folder}" if drafts else f"{folder} is read by a model on this computer, which can take some minutes", further)
