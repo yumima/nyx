@@ -51,6 +51,8 @@ create table if not exists tries (app text not null, address text not null, at r
 create table if not exists readings (app text, job text, source text, thing text, input text, times integer not null, last integer not null, at real not null,
     primary key (app, job, source, thing, input));   -- what a job read of each thing of a source; last is 1 for what it was handed of it the last time, at when
 create table if not exists failing (app text, source text, times integer not null, since real not null, at real not null, why text not null, primary key (app, source));   -- a source that can't be read now
+create table if not exists signed (app text, connector text, location text, key text, who text not null, why text not null, at real not null, primary key (app, connector, location, key));   -- how the last sign-in tried with a key ended: as whom, or why not
+create table if not exists reads (app text, source text, location text not null, at real not null, primary key (app, source));   -- when a source was last read, and where it was then
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 """
 
@@ -75,6 +77,11 @@ class Unknown(Exception):
 def digest(content):
     """A fingerprint of what an action would do, whatever the order of its fields."""
     return hashlib.sha256(json.dumps(content, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def account_of(table):
+    """The place a key signs in at: a location without the ending that asks for an account's figures."""
+    return table["location"].rstrip("/").removesuffix("/figures")
 
 
 def action_id(app, job, kind, *inputs):
@@ -554,6 +561,32 @@ class State:
     def source_read(self, app, source):
         """A source was read, or nobody reads it any more: it is not failing."""
         self.db.execute("delete from failing where app = ? and source = ?", (app, source))
+
+    def signed_in(self, app, table, who, why=""):
+        """Keep how the last sign-in tried with a source's or an output's key ended: as whom, or with an empty `who` why it failed, in Nyx's own words."""
+        self.db.execute("insert or replace into signed values (?, ?, ?, ?, ?, ?, ?)", (app, table["connector"], account_of(table), table.get("secret", ""), who, why, time.time()))
+
+    def forget_sign_in(self, app, table):
+        """What was kept of a sign-in is over."""
+        self.db.execute("delete from signed where app = ? and connector = ? and location = ? and key = ?", (app, table["connector"], account_of(table), table.get("secret", "")))
+
+    def key_changed(self, app, key):
+        """A key was set or dropped: how the earlier one signed in says nothing of it."""
+        self.db.execute("delete from signed where app = ? and key = ?", (app, key))
+
+    def sign_in(self, app, table):
+        """How the last sign-in tried with this table's key ended: (as whom, why not, when); None when none was tried."""
+        return self.db.execute("select who, why, at from signed where app = ? and connector = ? and location = ? and key = ?",
+                               (app, table["connector"], account_of(table), table.get("secret", ""))).fetchone()
+
+    def was_read(self, app, source, location):
+        """Keep that a source was read now, and where it was."""
+        self.db.execute("insert or replace into reads values (?, ?, ?, ?)", (app, source, location, time.time()))
+
+    def last_read(self, app, source, location):
+        """When a source was last read at this location; None when it never was, as for one whose location was changed since."""
+        row = self.db.execute("select at from reads where app = ? and source = ? and location = ?", (app, source, location)).fetchone()
+        return row[0] if row else None
 
     def approve(self, id, content, who, later=0):
         """Record a yes. It belongs to one action and to the exact content the person saw, and may name a time the effect is carried out at."""
