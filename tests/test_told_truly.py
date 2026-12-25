@@ -25,7 +25,7 @@ class ToldTruly(Fixture):
         return each, "\n".join(lines)
 
     def test_a_pipe_passes_only_when_every_part_of_it_did(self):
-        self.assertEqual(self.ran("false | cat", "sh -c 'kill -9 $$' | cat", "true | cat")[0], ["failed", "didn't finish", "passed"])
+        self.assertEqual(self.ran("false | cat", "sh -c 'kill -9 $$' | cat", "true | cat", "yes | head -1")[0], ["failed", "didn't finish", "passed", "didn't finish"])
 
     def test_a_killed_command_didnt_finish_and_one_that_cant_be_started_is_skipped(self):
         each, text = self.ran("exit 137", "exit 143", "kill -9 $$", "kill -15 $$", "exit 126", "no-such-program-here", "exit 1")

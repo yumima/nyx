@@ -761,9 +761,10 @@ def spoken(words, folder, limit, keeps):
 
 
 def ending(code):
-    """The one word a command is counted under, from how it ended. One that was killed or ran out of time didn't finish;
+    """The one word a command is counted under, from how it ended. One that was killed, ran out of time or was cut off by
+    the end of its pipe (`make test | head`) didn't finish;
     one that is missing or can't be started is skipped."""
-    if code is None or code < 0 or code in (128 + signal.SIGKILL, 128 + signal.SIGTERM):
+    if code is None or code < 0 or code in (128 + signal.SIGKILL, 128 + signal.SIGTERM, 128 + signal.SIGPIPE):
         return "didn't finish"
     if code in (126, 127):
         return "skipped"
