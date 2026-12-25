@@ -61,6 +61,8 @@ class Home:
         """The file that halts one application alone. Its name is the application's, written so that any name is one file in that folder."""
         return self.config / "stopped" / urllib.parse.quote(app, safe="").replace(".", "%2E")
     @property
+    def notes_file(self): return self.config / "notes.md"   # the owner's notes for every application, one to a line
+    @property
     def ledger(self): return self.data / "ledger.jsonl"
     def state(self): return state.State(self.data / "state.db")
     def files(self, app): return self.data / "files" / app
@@ -326,6 +328,27 @@ def again(st, app, item):
     return f"#{len(closed)}" if closed else ""
 
 
+def held_back(st, app, item):
+    """Whether an item must wait for another, from Nyx's own record: (word, the item it comes after, why). The word is ""
+    when nothing holds it back, "waits" while the item its `after` names has no merged pull request, and "skipped" when
+    that item's pull requests were all rejected or closed without a merge. The named item is looked for by its title
+    among what the same run made; a pull request made for it is merged when it is done."""
+    after = item["content"].get("after") if item else None
+    if not isinstance(after, str):
+        return "", None, ""
+    made = st.made_from(item["id"])
+    others = [st.item(id) for id in (made[1] if made else []) if id != item["id"]]
+    first = next((one for one in others if one and one["kind"] == "item" and isinstance(one["content"].get("title"), str) and " ".join(one["content"]["title"].split()) == " ".join(after.split())), None)
+    if first is None:
+        return "waits", None, "the item it comes after is not in Nyx's record"
+    pulls = [one for one in st.items(app=app) if one["kind"] == "pull-request" and one["content"].get("for") == first["id"]]
+    if any(one["status"] == DONE for one in pulls):
+        return "", first, ""
+    if pulls and all(one["status"] == REJECTED for one in pulls):
+        return "skipped", first, f"its pull request was not merged: {pulls[-1]['reason']}"
+    return "waits", first, "its pull request is not merged yet" if pulls else "no pull request was made for it yet"
+
+
 def merged(application, commit):
     """Is a proposal's change in the main branch now? Asked of its commit, kept when it was proposed, so the answer
     stands when the branch is gone. Merged as it is, or squashed or moved: merging it again would change nothing."""
@@ -512,6 +535,13 @@ def work(home, st, application, job_name, engines, host, again=False):
         inputs = [{**one, "id": f"{one['id']}@asked-{int(time.time())}"} if "tests" in one else one for one in inputs]
     unseen = set(st.unseen(app, job_name, [one["id"] for one in inputs]))
     new = [one for one in inputs if one["id"] in unseen]
+    for one in [one for one in new if isinstance(one.get("item"), str)]:   # an item that comes after another is left alone until that one's change is merged
+        word, first, why = held_back(st, app, st.item(one["item"]))
+        if word == "skipped":   # said once, and never tried
+            record(home, app=app, job=job_name, stage="decide", item=one["item"], kind="item", result="skipped", reason=f"it comes after item {first['id'][:8]}, and {why}")
+            st.saw(app, job_name, [one["id"]])
+        if word:
+            new.remove(one)
     if not new:
         return "nothing new"
     if any("tests" in one for one in new) and not allowed(host, app):
@@ -526,7 +556,7 @@ def work(home, st, application, job_name, engines, host, again=False):
     room = getattr(engine, "room", engines_module.ROOM)
     began, whole = time.time(), not any(isinstance(one.get("text"), str) and len(one["text"]) > room for one in new)   # an input that was cut was not looked at whole
     brief, made = cases.brief(config, job_name, files[f"jobs/{job_name}.md"].decode("utf-8", "replace")), []
-    brief += told(st, application, job_name, host, chosen) + cases.known(config, files, new)
+    brief += own_notes(files) + remembered(home, host, chosen) + told(st, application, job_name, host, chosen) + cases.known(config, files, new)
     if "pull-request" in job["makes"]:
         return coded(home, st, application, job_name, engine, brief, new, host, chosen)
     def answered(batch):
@@ -547,6 +577,10 @@ def work(home, st, application, job_name, engines, host, again=False):
             if len(kept) < len(proposals):
                 record(home, app=app, job=job_name, stage="decide", result="skipped", count=len(proposals) - len(kept), reason="the tests ran in a checkout that is not the main branch's own commit: nothing goes to the code host from it")
             proposals = kept
+        if isinstance(proposals, list):
+            proposals, unordered = ordered(proposals)
+            for _ in range(unordered):
+                record(home, app=app, job=job_name, stage="decide", kind="item", result=REFUSED, reason=UNORDERED)
         made += [propose(home, st, application, job_name, one, step) for one in proposals] if isinstance(proposals, list) else []
         st.saw(app, job_name, [id for id in ids if id not in commits])
     st.saw(app, job_name, commits)
@@ -562,6 +596,24 @@ def work(home, st, application, job_name, engines, host, again=False):
         record(home, app=app, job=job_name, stage="verify", result="unknown", count=engine.unchecked, reason="the second look gave no clear word: kept, not checked")
     record(home, app=app, job=job_name, stage="decide", result="done", count=len(made))
     return ", ".join(made) or "made nothing"
+
+
+UNORDERED = "its after names no other item made with it that is itself kept"
+
+
+def ordered(proposals):
+    """The proposals of one answer without the items whose `after` can't be kept to, and how many those were. An item's
+    `after` is the title of another item of the same answer, which must be in the main branch first. An item is kept when
+    it has no `after`, or when its `after` is the title of another kept item: so one that names nothing made with it,
+    names itself, or waits in a ring is left out."""
+    title = lambda text: " ".join(text.split()) if isinstance(text, str) else None
+    items = [at for at, one in enumerate(proposals) if isinstance(one, dict) and one.get("kind") == "item" and isinstance(one.get("content"), dict)]
+    kept, more = [], True
+    while more:
+        names = {title(proposals[at]["content"].get("title")) for at in kept} - {None}
+        found = [at for at in items if at not in kept and ("after" not in proposals[at]["content"] or title(proposals[at]["content"]["after"]) in names)]
+        kept, more = kept + found, bool(found)
+    return [one for at, one in enumerate(proposals) if at not in items or at in kept], len(items) - len(kept)
 
 
 TAIL = 6000             # how many characters of a test command's output are kept
@@ -1151,7 +1203,7 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
             continue
         began, mark = time.time(), None
         try:
-            mark = marked(st, application, job_name)
+            mark = marked(home, st, application, job_name)
             st.version_seen(name, job_name, mark, git(application.path, "rev-parse", "--short", application.ref))
             with noted(home, name, job_name):
                 did = work(home, st, application, job_name, engines, host, again=bool(only))
@@ -1295,7 +1347,7 @@ def propose(home, st, application, job_name, proposal, source=""):
         st.step(source, f"made/{id}", lambda: True)   # which run made it, from Nyx's own record
     if not st.add_item(id, app, job_name, kind, content, marks) and st.item(id)["status"] != "new":
         return "seen before"
-    st.tell(id, marked(st, application, job_name))   # what its job was told then: a record is read by it, since a job with new instructions is not the job it was
+    st.tell(id, marked(home, st, application, job_name))   # what its job was told then: a record is read by it, since a job with new instructions is not the job it was
     if key:
         st.found(app, job_name, key, id, source)
     return carry(home, st, application, st.item(id))[0]
@@ -1329,15 +1381,57 @@ def told(st, application, job_name, host, engine):
     return taught(lessons(st, application, job_name)) if local else ""
 
 
+def own_notes(files):
+    """An application's own notes, .nyx/notes.md as the main branch has it, as the words every job of it is told after its
+    instructions; nothing when there are none. They are part of the repository, so every engine the job may use is told them."""
+    text = files.get("notes.md", b"").decode("utf-8", "replace").strip()
+    return f"\n\nThe application's own notes, kept in its repository for every job of it:\n{text}\n" if text else ""
+
+
+def remembered(home, host, engine):
+    """The owner's notes as the words this engine is told, after the application's own; nothing for an engine that runs
+    outside this computer, and nothing while the notes are too long or hold a key."""
+    notes, problem = owner_notes(home)
+    local = (host or {}).get("engines", {}).get(engine, {}).get("runs") == "local"
+    return "\n\nThe owner's notes for every application on this computer:\n" + "".join(f"- {note}\n" for note in notes) if local and notes and not problem else ""
+
+
+def owner_notes(home):
+    """The notes the owner keeps on this computer for every application, one to a line of a file in Nyx's own config
+    folder: (the notes in their order, why no job is told them or ''). They are held to their size and searched for a
+    key here, where they are read: the file may have been changed by hand."""
+    try:
+        text = home.notes_file.read_bytes().decode("utf-8")
+    except FileNotFoundError:
+        return [], ""
+    except (OSError, UnicodeDecodeError):
+        return [], f"{home.notes_file} can't be read"
+    notes = [" ".join(line.split()) for line in text.splitlines() if line.strip()]
+    size = sum(len(note.encode("utf-8")) + 1 for note in notes)
+    if size > nyx.OWNER_NOTES:
+        return notes, f"the notes are {size} bytes, more than the {nyx.OWNER_NOTES} they may be: nyx forget <number> removes one"
+    for number, note in enumerate(notes, 1):
+        for what, pattern in nyx.SECRETS.items():
+            if pattern.search(note):
+                return notes, f"note {number} holds {what}: nyx forget {number} removes it"
+    return notes, ""
+
+
 def instructed(application, job_name):
     """A short mark of what the main branch tells a job, as it is now. It changes when a word of it does."""
     return state.digest(cases.brief(application.config, job_name, application.files.get(f"jobs/{job_name}.md", b"").decode("utf-8", "replace")))[:10]
 
 
-def marked(st, application, job_name):
-    """A short mark of everything a job is told: what the main branch says, the lessons it has, and the application's notes."""
+def marked(home, st, application, job_name):
+    """A short mark of everything a job is told: what the main branch says, the lessons it has, the application's notes and the owner's.
+    The owner's notes count only where an engine on this computer is listed: where none is, no job is told them, and
+    keeping or forgetting one changes nothing any job is told."""
+    kept, problem = owner_notes(home)
+    if not any(one.get("runs") == "local" for one in ((home.host() or {}).get("engines") or {}).values() if isinstance(one, dict)):
+        kept = []
+    own = application.files.get("notes.md", b"").decode("utf-8", "replace").strip()
     notes = sorted((name, state.digest(application.files.get(f"notes/{name}.md", b"").decode("utf-8", "replace")), note["when"]) for name, note in application.config.get("notes", {}).items())
-    return state.digest([instructed(application, job_name), lessons(st, application, job_name), *([notes] if notes else [])])[:10]
+    return state.digest([instructed(application, job_name), lessons(st, application, job_name), *([notes] if notes else []), *([["owner", *kept]] if kept and not problem else []), *([["application", own]] if own else [])])[:10]
 
 
 def wish(one):

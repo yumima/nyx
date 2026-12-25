@@ -555,6 +555,12 @@ class Upkeep(Fixture):
         new = run.Home(self.root / "new/config", self.root / "new/data")
         self.assertEqual(ops.recover(new, copy, head), [])
         self.assertEqual(ledger.verify(new.ledger, [head]), []); self.assertEqual(service.status(new)["items"]["done"], 2)
+    def test_the_owners_notes_are_in_a_copy_and_come_back_with_it(self):
+        self.home.notes_file.write_text("answer in plain words\n")
+        copy, head = self.copy()
+        self.assertIn("config/notes.md", tarfile.open(copy).getnames())
+        new = run.Home(self.root / "new/config", self.root / "new/data")
+        self.assertEqual(ops.recover(new, copy, head), []); self.assertEqual(new.notes_file.read_text(), "answer in plain words\n")
     def test_a_copy_whose_ledger_doesnt_match_is_refused_and_nothing_is_written(self):
         copy, head = self.copy()
         new = run.Home(self.root / "new/config", self.root / "new/data")

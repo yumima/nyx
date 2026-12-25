@@ -343,6 +343,59 @@ class Flow(Fixture):
                                     '[jobs.plan]\nenabled = true\npurpose = "plan what the owner asks"\nreads = ["owner"]\nmakes = ["item"]\nmode = "draft"\nschedule = "on_new"\n[jobs.fix]')
         for job in ("build", "plan"): (self.app / ".nyx/jobs" / f"{job}.md").write_text("what to do\n"); (self.app / ".nyx/cases" / f"{job}.toml").write_text("")
         self.commit("jobs that are asked")
+    def planned(self, *items):
+        """A planner and a builder that reads it, and one asking the planner answers with these items."""
+        self.asking(); self.settings('"test -f fixed.txt", ', ""); self.settings('reads = ["owner"]\nmakes = ["pull-request"]', 'reads = ["owner", "plan"]\nmakes = ["pull-request"]'); self.settings('reads = ["owner"]\nmakes = ["item"]', 'reads = ["owner"]\nmakes = ["item"]\nsame = ["title"]')
+        service.ask(self.home, "example", "plan", "plan it", "the-owner")
+        self.tried = []
+        def builds(app, job, brief, inputs, folder):
+            title = __import__("json").loads(inputs[0]["text"])["title"]; self.tried.append(title); (pathlib.Path(folder) / f"{title}.txt").write_text("x\n")
+            return "made it"
+        self.engines = {"plain": lambda app, job, brief, inputs: [{"kind": "item", "content": one} for one in items] if job == "plan" else [], "coder": builds}
+        self.happened(self.engines); return self.happened(self.engines)   # the planner's cycle, then the builder's
+    def test_an_after_that_names_no_other_item_of_the_same_answer_is_refused_where_the_item_is_made(self):
+        self.planned({"title": "one"}, {"title": "two", "after": "three"}, {"title": "four", "after": "four"}, {"title": "five", "after": "six"}, {"title": "six", "after": "five"}, {"title": "seven", "after": " one "}, {"title": "eight", "after": 1})
+        self.assertEqual(sorted(one["content"]["title"] for one in self.state_items() if one["kind"] == "item"), ["one", "seven"])
+        refused = [line for line in service.log(self.home, limit=None) if line.get("result") == "refused" and line.get("job") == "plan"]
+        self.assertEqual(len(refused), 5); self.assertIn("names no other item", refused[0]["reason"])
+    def pull(self, title):
+        return next(one for one in self.state_items() if one["kind"] == "pull-request" and one["content"]["title"] == f"build: {title}")
+    def test_an_item_that_comes_after_another_waits_until_that_ones_change_is_merged(self):
+        self.planned({"title": "one"}, {"title": "two", "after": "one"})
+        self.assertEqual(self.tried, ["one"])                                                       # the second is left alone
+        self.happened(self.engines); self.assertEqual(self.tried, ["one"])                          # and again, while the first is open
+        st = self.home.state(); started = st.starts_since("example", "coding", 0); st.db.close(); self.assertEqual(started, 1)   # not counted as tried
+        self.git("checkout", "-q", "-B", "landing", "origin/main"); self.git("merge", "-q", "--no-edit", self.pull("one")["content"]["branch"]); self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.happened(self.engines); self.assertEqual(self.tried, ["one", "two"])                   # merged: taken up like any new item
+        self.assertEqual(self.pull("two")["status"], "held")
+        self.happened(self.engines); self.assertEqual(self.tried, ["one", "two"])
+    def test_an_item_whose_first_was_rejected_is_skipped_once_and_never_tried(self):
+        self.planned({"title": "one"}, {"title": "two", "after": "one"})
+        service.reject(self.home, self.pull("one")["id"], "the-owner")
+        for _ in range(2): self.happened(self.engines)
+        self.assertEqual(self.tried, ["one"])
+        (line,) = [line for line in service.log(self.home, limit=None) if line.get("result") == "skipped" and line.get("job") == "build"]
+        self.assertIn("rejected by the-owner", line["reason"]); self.assertEqual(line["item"], next(one["id"] for one in self.state_items() if one["content"].get("title") == "two"))
+    def test_the_inbox_and_an_asking_say_what_a_waiting_item_waits_for(self):
+        import contextlib, io
+        def inbox():
+            out = io.StringIO()
+            with unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}), contextlib.redirect_stdout(out): nyx.main(["inbox"])
+            return out.getvalue()
+        said = lambda: {item["content"]["title"]: item["waits"] for one in service.asks(self.home) for item in one["items"]}
+        self.planned({"title": "one"}, {"title": "two", "after": "one"})
+        (two,) = service.waits(self.home); self.assertEqual((two["content"]["title"], two["waits"]), ("two", "waits for 'one': its pull request is not merged yet"))
+        self.assertEqual(said(), {"one": "", "two": "waits for 'one': its pull request is not merged yet"})
+        self.assertIn(f"{two['id'][:8]}  waits    example · plan · item   waits for 'one': its pull request is not merged yet", inbox())
+        self.assertNotIn(two["id"], [one["id"] for one in service.inbox(self.home)])                # nothing is to be decided about it
+        self.git("checkout", "-q", "-B", "landing", "origin/main"); self.git("merge", "-q", "--no-edit", self.pull("one")["content"]["branch"]); self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.happened(self.engines); self.assertEqual(service.waits(self.home), []); self.assertEqual(said()["two"], ""); self.assertNotIn("waits for", inbox())   # merged: it waits no longer
+    def test_an_asking_says_of_a_skipped_item_why_it_was_never_tried(self):
+        self.planned({"title": "one"}, {"title": "two", "after": "one"})
+        service.reject(self.home, self.pull("one")["id"], "the-owner"); self.happened(self.engines)
+        self.assertEqual(service.waits(self.home), [])
+        (two,) = [item for one in service.asks(self.home) for item in one["items"] if item["content"]["title"] == "two"]
+        self.assertEqual(two["waits"], "never tried, since it comes after 'one': its pull request was not merged: rejected by the-owner")
     def test_what_the_owner_asks_is_done_once_by_the_job_asked_and_waits_like_any_proposal(self):
         self.asking()
         for app, job, text, who, why in (("example", "build", "add it", "a-stranger", "only the owner"), ("example", "fix", "add it", "the-owner", "reads owner"), ("example", "build", "  ", "the-owner", "some words"), ("example", "build", "x" * 4001, "the-owner", "4000")):

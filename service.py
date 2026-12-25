@@ -73,6 +73,13 @@ def with_times(st, item):
     return item | ({"times": seen[0], "last": seen[1], "over": seen[2] is not None} if seen else {})
 
 
+def waiting_for(st, item):
+    """What an item that comes after another waits for, in a few words, from Nyx's own record; "" when nothing holds it back."""
+    word, first, why = run.held_back(st, item["app"], item) if item["kind"] == "item" else ("", None, "")
+    name = repr(title(first)[:80]) if first else "another item"
+    return f"waits for {name}: {why}" if word == "waits" else f"never tried, since it comes after {name}: {why}" if word == "skipped" else ""
+
+
 # Queries
 
 class Unlisted(ValueError):
@@ -233,7 +240,7 @@ def detail(home, app, node):
     config, st = application.config, home.state()
     items, verdicts, told = st.items(app=app), st.verdicts(), st.told()
     taught = [one for one in lessons(home, app, st) if one["job"] == found["name"]] if found["kind"] == "job" else []
-    mark = run.marked(st, application, found["name"]) if found["kind"] == "job" else ""
+    mark = run.marked(home, st, application, found["name"]) if found["kind"] == "job" else ""
     told_before = versions(st.versions(app, found["name"]), [item for item in items if item["job"] == found["name"]], verdicts, told, mark) if found["kind"] == "job" else []
     st.db.close()
     judged = lambda item: item | ({"verdict": dict(zip(("verdict", "who", "why"), verdicts[item["id"]]))} if item["id"] in verdicts else {})
@@ -560,7 +567,7 @@ def asks(home, most=30, app=None):
             items = [item for item in everything if item["app"] == one["app"] and item["job"] == one["job"] and (item["id"] in made or item["content"].get("branch") == branch)]
             working = not taken and bool(at_work(now, one["app"], one["job"]))
             listed = one["app"] in apps and bool(apps[one["app"]].config) and one["job"] in apps[one["app"]].config["jobs"]
-            found.append(one | {"state": "done" if taken else "working" if working else "waiting" if listed else "not taken: its job is not there", "items": [shown(item) for item in items],
+            found.append(one | {"state": "done" if taken else "working" if working else "waiting" if listed else "not taken: its job is not there", "items": [shown(item) | {"waits": waiting_for(st, item)} for item in items],
                                 "log": f"{one['job']}-{short}" if output(home, one["app"], f"{one['job']}-{short}") else ""})
     finally:
         st.db.close()
@@ -575,6 +582,19 @@ def inbox(home, app=None):
     items = [shown(item) | {"rank": rank(item, settings(apps, item["app"])), "listed": item["app"] in apps} for item in st.items(*OPEN, app=app)]
     st.db.close()
     return sorted(items, key=lambda item: (item["rank"], item["made"]))
+
+
+def waits(home, app=None):
+    """The items that wait until the change of the item they come after is merged, the oldest first, each with what it
+    waits for under "waits". Nothing is to be decided about them. With `app`, that application's alone."""
+    if app is not None:
+        chosen(home, app)
+    st = home.state()
+    try:
+        found = [shown(item) | {"waits": waiting_for(st, item)} for item in st.items(run.DONE, app=app) if "after" in item["content"]]
+    finally:
+        st.db.close()
+    return [one for one in found if one["waits"].startswith("waits for ")]
 
 
 def drafts(home, app=None):
@@ -854,7 +874,7 @@ def studied(home, name, job, asked, unasked):
             return []   # studied within the week, or nothing was called wrong since it was last studied
         st.start(name, f"study {job}")
         now, written = run.lessons(st, application, job), run.instructed(application, job)
-        taught = lambda found: run.taught(found[:run.LESSONS])
+        taught = lambda found: run.own_notes(application.files) + run.remembered(home, host, chosen) + run.taught(found[:run.LESSONS])
         if not wrong:
             said.append("no lesson proposed: no one has said why anything it made was wrong")
         else:
@@ -1121,6 +1141,64 @@ def resume(home, who, app=None):
     return answer("running", f"{home.stop_file} removed; held items are tried again at the next cycle" + (f"; still halted alone: {', '.join(alone)}. nyx resume <application> lifts each" if alone else ""))
 
 
+def notes(home):
+    """The owner's notes for every application, as they are kept: {"notes": each in its order, "problem": why no job is told
+    them or '', "told": lines that say which engines are told them and which are not}."""
+    found, problem = run.owner_notes(home)
+    host = home.host()
+    listed = (host or {}).get("engines", {})
+    local, outside = sorted(name for name, one in listed.items() if one.get("runs") == "local"), sorted(name for name, one in listed.items() if one.get("runs") != "local")
+    told = ([f"told to no job: {problem}"] if problem else [] if not found else ["told to no job: host.toml is missing or not usable"] if host is None
+            else [f"told to every job that {', '.join(local)} does" if local else "told to no job: no engine here runs on this computer",
+                  *([f"not told to {', '.join(outside)}: an engine outside this computer is told none of the owner's notes"] if outside else [])])
+    return {"notes": found, "problem": problem, "told": told}
+
+
+def keep_notes(home, found):
+    """Write the owner's notes, one to a line, beside the file and moved into its place, so no reader sees half of it; with none left the file is removed."""
+    if not found:
+        home.notes_file.unlink(missing_ok=True)
+        return
+    home.config.mkdir(parents=True, exist_ok=True)
+    beside = home.notes_file.with_name("notes.md.new")
+    beside.write_text("".join(f"{note}\n" for note in found), encoding="utf-8")
+    os.replace(beside, home.notes_file)
+
+
+def remember(home, words, who):
+    """Keep one more note of the owner's for every application. Accepted from the terminal only: no page and no job can call this."""
+    text = " ".join(words.split()) if isinstance(words, str) else ""
+    if not text:
+        return answer("refused", "a note needs words")
+    held = next((what for what, pattern in nyx.SECRETS.items() if pattern.search(text)), "")
+    if held:
+        return answer("refused", f"the note holds {held}, and is not kept")
+    found, problem = run.owner_notes(home)
+    if problem:
+        return answer("refused", problem)
+    if text in found:
+        return answer("refused", f"it is kept already, as note {found.index(text) + 1}")
+    size = sum(len(note.encode("utf-8")) + 1 for note in [*found, text])
+    if size > nyx.OWNER_NOTES:
+        return answer("refused", f"with it the notes would be {size} bytes, more than the {nyx.OWNER_NOTES} they may be: shorten it, or nyx forget <number> removes one")
+    keep_notes(home, [*found, text])
+    run.record(home, stage="notes", result="remembered", by=who or "", count=len(found) + 1)
+    return answer("remembered", f"note {len(found) + 1} kept in {home.notes_file}")
+
+
+def forget(home, number, who):
+    """Remove one of the owner's notes, by the number nyx remember lists it with. Accepted from the terminal only."""
+    found, problem = run.owner_notes(home)
+    if problem and not found:
+        return answer("refused", problem)
+    if not (isinstance(number, str) and number.isascii() and number.isdigit() and 1 <= int(number) <= len(found)):
+        return answer("refused", f"no note has the number {str(number)[:20]!r}: " + (f"they are numbered 1 to {len(found)}" if found else "there are no notes"))
+    gone = found.pop(int(number) - 1)
+    keep_notes(home, found)
+    run.record(home, stage="notes", result="forgot", by=who or "", count=len(found))
+    return answer("forgot", f"note {int(number)} removed: {gone[:80]}")
+
+
 SURVEY = "nyx-survey"   # the name a survey's report is kept under: Nyx's own work, and no job of any application
 SURVEYED = ("what", "build", "tests", "users", "automated")   # what a report says, each in words
 SURVEY_FIELD, SURVEY_GAPS = 2000, 20   # characters of one of them; how many things it may name as not known
@@ -1244,6 +1322,7 @@ def survey(home, target, asked=None):
 DRAFT_BRANCH = "nyx/draft-nyx"   # the one branch a draft of .nyx is committed on
 DRAFT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")   # a folder's name that can stand in app.toml as it is
 DRAFT_LINES, DRAFT_LINE = 20, 200   # lines of a survey's words that go into the draft; characters of one
+TEMPLATE_FILE = re.compile(r"(?:[A-Za-z0-9_][A-Za-z0-9_-]*/)*[A-Za-z0-9_][A-Za-z0-9_-]*\.(?:toml|md|py)")   # a file of Nyx's template: a plain name, of a kind a .nyx holds
 DRAFT_SWAPS = (   # the four places of examples/template/.nyx/app.toml a draft replaces, each exactly as the template has it
     "# Copy this .nyx folder into your application's repository, fill it in, then run from Nyx:\n#   nyx check /path/to/your/app\n",
     'name = "template"\n',
@@ -1256,9 +1335,10 @@ def comment_lines(words):
     """A model's words as comment lines for a draft, each one line that begins with Nyx's own `# `: without a control
     character, cut short, and without a line that holds what looks like a key or an address."""
     found = []
-    held = next((what for what, pattern in nyx.SECRETS.items() if pattern.search(words)), None)
-    if held and not any(pattern.search(line) for line in words.splitlines() for pattern in nyx.SECRETS.values()):
-        return [f"# (what the survey said of the tests is left out: it held {held})"]   # one that runs over several lines: no line of it is kept
+    joined = "".join(words.split())   # a key the model wrapped over lines is one again without the breaks
+    held = next((what for what, pattern in nyx.SECRETS.items() if pattern.search(joined) and not any(pattern.search(line) for line in words.splitlines())), None)
+    if held:
+        return [f"# (what the survey said of the tests is left out: it held {held})"]   # no line of it is kept
     if "-----BEGIN" in words:
         return ["# (what the survey said of the tests is left out: it held a key's block)"]   # of a block only its first line looks like a key
     for line in words.splitlines():
@@ -1283,7 +1363,7 @@ def draft_files(name, repo, tests, commit):
         return None, ["the survey names no commit or says nothing of the tests"]
     if not isinstance(repo, str) or codehost.REPO.fullmatch(repo) is None:
         repo = ""   # the owner writes it
-    files = dict(nyx.read_folder(pathlib.Path(__file__).resolve().parent / "examples" / "template"))
+    files = {path: data for path, data in nyx.read_folder(pathlib.Path(__file__).resolve().parent / "examples" / "template").items() if TEMPLATE_FILE.fullmatch(path)}   # what else lies in that folder on this computer is no part of a draft
     if "app.toml" not in files:
         return None, ["Nyx's own template, examples/template/.nyx, is missing"]
     text = files["app.toml"].decode("utf-8")
@@ -1361,7 +1441,10 @@ ORIGIN = re.compile(r"(?:https://[A-Za-z0-9.-]+/|git@[A-Za-z0-9.-]+:|ssh://git@[
 def origin_repo(path):
     """The repository git's origin names, written owner/name, or "": an address that holds a sign-in, a path on this
     computer or anything else names none."""
-    done = subprocess.run(["git", "-C", str(path), "config", "--get", "remote.origin.url"], capture_output=True, text=True)
+    try:
+        done = subprocess.run(["git", "-C", str(path), "config", "--get", "remote.origin.url"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
     found = ORIGIN.fullmatch(done.stdout.strip()) if done.returncode == 0 else None
     return found.group(1) if found and codehost.REPO.fullmatch(found.group(1)) else ""
 
@@ -1370,6 +1453,16 @@ def draft(home, target):
     """Give an application with no .nyx on its main branch a draft of one, after a survey: Nyx's template at rest,
     committed on a branch of its checkout that only its owner pushes and merges. No engine is started. Returns what
     happened, in lines; the first begins `drafted:` or `refused:`."""
+    stop = run.stopped(home)   # first: under a stop of everything not even its remote is asked
+    if stop is not None:
+        return [f"refused: stopped: {stop}"]
+    try:
+        return drafted(home, target)
+    except (OSError, subprocess.TimeoutExpired) as error:   # git or a file that did not answer: said, and nothing is kept
+        return [f"refused: nothing was committed: {type(error).__name__}"]
+
+
+def drafted(home, target):
     name, application = surveyable(home, target)
     if name is None:
         return [f"refused: {application}"]
@@ -1387,7 +1480,7 @@ def draft(home, target):
     finally:
         st.db.close()
     # Without settings an application is known by its folder's name alone, and two folders can share one: a survey counts only where its commit is in this checkout's main branch.
-    kept = [one for one in kept if subprocess.run(["git", "-C", str(application.path), "merge-base", "--is-ancestor", one["content"]["commit"], application.ref], capture_output=True).returncode == 0]
+    kept = [one for one in kept if subprocess.run(["git", "-C", str(application.path), "merge-base", "--is-ancestor", one["content"]["commit"], application.ref], capture_output=True, timeout=60).returncode == 0]
     if not kept:
         return [f"refused: no survey of {name} is kept: run nyx survey {shlex.quote(str(application.path))} first"]
     newest = kept[-1]   # the record gives the oldest first
@@ -1399,9 +1492,9 @@ def draft(home, target):
     if commit is None:
         return [f"refused: {why}"]
     try:
-        run.record(home, app=name, job=SURVEY, stage="draft", item=newest["id"], kind="report", result="done", ref=commit)
+        ledger.append(home.ledger, {"app": name, "job": SURVEY, "stage": "draft", "item": newest["id"], "kind": "report", "result": "done", "ref": commit})   # this very line, or none: not one that says it was not recorded
     except (OSError, ValueError) as error:   # nothing Nyx made stays without its line in the record: the branch is taken back, if it is still this commit
-        subprocess.run(["git", "-C", str(application.path), "update-ref", "-d", f"refs/heads/{DRAFT_BRANCH}", commit], capture_output=True)
+        subprocess.run(["git", "-C", str(application.path), "-c", f"core.hooksPath={os.devnull}", "update-ref", "-d", f"refs/heads/{DRAFT_BRANCH}", commit], capture_output=True, timeout=60)
         return [f"refused: the record could not be written, and the branch is not kept: {type(error).__name__}"]
     where = shlex.quote(str(application.path))
     return [f"drafted: branch {DRAFT_BRANCH} of {application.path}, one commit on its main branch; nothing was pushed and no pull request is opened",
