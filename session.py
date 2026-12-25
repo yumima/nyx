@@ -133,6 +133,14 @@ class Session:
     def answer(self, result):
         self.say(f"  {result['result']}: {result['reason']}")
 
+    def ours(self, id):
+        """Whether an item named by its id may be decided here: in a session of one application, never an item of another."""
+        found = service.item(self.home, id) if self.app else None
+        if found is not None and found["app"] != self.app:
+            self.say(f"  This session is of {self.app} alone: that item is of {found['app']}.")
+            return False
+        return True
+
     def numbered(self, word):
         """The waiting item with this number, in full; None, and a word about it, when there is none."""
         chosen = service.item(self.home, self.waiting[int(word) - 1]["id"]) if word.isdigit() and 0 < int(word) <= len(self.waiting) else None
@@ -270,10 +278,11 @@ class Session:
                 self.answer(service.reject(home, chosen["id"], self.who))
         elif name == "judge" and len(rest) >= 2 and rest[1] in ("right", "wrong"):
             chosen = self.numbered(rest[0]) if rest[0].isdigit() else {"id": rest[0]}
-            if chosen:
+            if chosen and self.ours(chosen["id"]):
                 self.answer(service.judge(home, chosen["id"], rest[1], " ".join(rest[2:]), self.who))
         elif name == "undo" and len(rest) == 1:
-            self.answer(service.undo(home, rest[0], self.who))
+            if self.ours(rest[0]):
+                self.answer(service.undo(home, rest[0], self.who))
         elif name in ("stop", "resume") and not rest:
             self.answer(getattr(service, name)(home, self.who))
         elif name == "status" and not rest:

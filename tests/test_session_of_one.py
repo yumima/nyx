@@ -28,6 +28,13 @@ class SessionOfOne(Two):
         said, worked = self.play("another", "note this change please", "/run example notes", "/agent example/notes")
         self.assertEqual(worked, [("another", "notes")]); self.assertEqual(service.asks(self.home)[0]["app"], "another")
         self.assertIn("This session is of another alone: /run another <job>", said); self.assertIn("No agent 'example/notes' takes", said)
+    def test_an_item_of_another_application_is_neither_judged_nor_undone_in_it(self):
+        st = self.home.state()
+        try: theirs = next(one["id"] for one in st.items() if one["app"] == "example")
+        finally: st.db.close()
+        with unittest.mock.patch.object(service, "judge", side_effect=AssertionError("judged")), unittest.mock.patch.object(service, "undo", side_effect=AssertionError("undone")):
+            said, worked = self.play("another", f"/judge {theirs} wrong no", f"/undo {theirs}", f"/judge {theirs[:8]} right")
+        self.assertEqual(said.count("This session is of another alone: that item is of example."), 3)
     def test_a_name_nothing_is_known_by_is_refused_and_the_command_opens_the_session_of_that_one(self):
         with self.assertRaises(service.Unlisted): self.play("nothing")
         code, said = self.command("session", "nothing"); self.assertEqual(code, 4); self.assertIn("example", said); self.assertIn("another", said)
