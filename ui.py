@@ -2,9 +2,9 @@
 """The admin page: `nyx ui`. See docs/DESIGN.md, section 6.
 
 One page, served only to this computer, over the same service the commands use, opening on the list of every
-application, each with a page of its own, and six views: what needs the owner, the workbench, the pipeline with what
-waits and one item in full, the system, the agents and the changes; an item has a page of its own, its question and
-its answers first. It can approve, reject, undo, judge, stop and demote, and change the words of an effect that waits,
+application, each with a page of its own, and seven views: what needs the owner, the workbench, the pipeline with what
+waits and one item in full, the system, the agents, the changes and the connections, which are as Nyx last recorded
+them and take nothing; an item has a page of its own, its question and its answers first. It can approve, reject, undo, judge, stop and demote, and change the words of an effect that waits,
 which then waits for a yes to the new ones. Of an item that is a person's to post by hand it takes the two answers:
 posted, with the address of the post where there is one, and not posted, with why. It can't resume or restore: those
 are the terminal's. No script runs in it, and everything a job or a stranger wrote is shown as text.
@@ -117,6 +117,7 @@ header a.count { text-decoration: none; } .need p { margin: .1rem 0; font-size: 
 a.go { display: inline-block; padding: .45rem 1rem; border-radius: .5rem; background: var(--tint); color: #fff; text-decoration: none; }
 .came { border-left-width: 5px; } .came.good { border-color: #30a46c; background: color-mix(in srgb, #30a46c 14%, var(--card)); } .came.soon { border-color: #ff9f0a; background: color-mix(in srgb, #ff9f0a 14%, var(--card)); } .came.bad { border-color: #e5484d; background: color-mix(in srgb, #e5484d 14%, var(--card)); }
 .whole { max-width: 52rem; padding: 0; } .tile { position: relative; } a.yours { position: absolute; top: .8rem; right: .9rem; font-size: .85rem; padding: .2rem .8rem; border-radius: 1rem; background: #ff9f0a; color: #1c1c1e; font-weight: 600; text-decoration: none; } .queue li { margin: .5rem 0; }
+.ties td, .ties td:last-child { white-space: normal; overflow-wrap: anywhere; width: 33%; } .ties p { margin: .1rem 0; } .ties code { user-select: all; }
 .closing { max-width: 34rem; margin: 12vh auto 0; padding: 1.5rem; } .closing .choices { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.25rem; }
 @media (max-width: 720px) { header { flex-wrap: wrap; gap: .5rem; } header form { margin-left: 0; } .bench, main { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; } nav { border-right: 0; border-bottom: 1px solid var(--line); }
   article { padding: 1rem; } .scroll svg { max-width: none; } .agents { grid-template-columns: minmax(0, 1fr); } td, td:last-child { white-space: normal; overflow-wrap: anywhere; } a, code, p { overflow-wrap: anywhere; }
@@ -849,6 +850,30 @@ def unmet(line):
     return f'<div class="job need"><b>{e(name)}</b>{said}<code>nyx {e(command)}</code></div>'
 
 
+def connections(found):
+    """What can be connected and how each stands, as connect.connections tells it, in three tables. It takes nothing: each is finished by its command, in a terminal."""
+    if found["problem"]:
+        return f'<p class="stopped">{e(found["problem"])}</p>'
+    words = lambda text: re.sub("`(.+?)`", r"<code>\1</code>", e(text))
+    def stands(one, *facts):
+        more = " · ".join(e(fact) for fact in facts if fact)
+        return (f'<p><span class="dot {"fine" if one["ok"] else "wrong" if one["ok"] is False else ""}"></span>{e(one["said"])}</p>' + (f'<p class="meta">{more}</p>' if more else "")
+                + (f'<p><code>{e(one["command"])}</code></p>' if one["command"] else ""))
+    def row(name, does, needs, terms, state):
+        return f'<tr><td><b>{e(name)}</b><p class="meta">{e(does)}</p></td><td>{words(needs)}' + (f'<p class="meta">{e(terms)}</p>' if terms else "") + f"</td><td>{state}</td></tr>"
+    def table(rows): return f'<table class="ties">{"".join(rows)}</table>'
+    def read(one): return f'last read {moment(one["read"])}' if one["read"] else ""
+    def asked(one): return f'last asked {moment(one["asked"])}' if one["asked"] else "never asked" if one["counted"] else "when it was last asked is not noted: it runs on this computer"
+    engines_ = [row(one["name"], one["does"], one["needs"], one["terms"], stands(one, asked(one))) for one in found["engines"]]
+    accounts = [row(one["title"][:1].upper() + one["title"][1:], ", ".join(one["does"]), one["needs"], one["terms"],
+                    "".join(stands(each, each["app"], each["place"], read(each)) for each in one["accounts"]) or '<p class="meta">no application names one</p>') for one in found["accounts"]]
+    reads = [f'<tr><td colspan="3"><b>{e(one["app"])}</b>{stands(one)}</td></tr>' if one["name"] is None
+             else row(one["name"], one["does"], one["needs"], one["terms"], stands(one, one["app"], one["place"], read(one))) for one in found["reads"]]
+    return ('<p class="meta">This is as Nyx last recorded it: nothing is asked of a network for this page. A key is typed in a terminal, and never here.</p>'
+            f'<h3>Engines</h3>{table(engines_)}<h3>Accounts</h3>{table(accounts)}<p class="ties">To connect an account, in a terminal: <code>nyx connect account</code></p>'
+            f'<h3>What each application reads</h3>{table(reads) if reads else "<p class=meta>No application is listed.</p>"}')
+
+
 SPOTS = {"needs you": "skip", "working": "busy", "halted": "wrong", "not usable": "wrong", "idle": "fine"}   # how an application stands, as a dot
 
 
@@ -923,7 +948,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
     now, inbox = service.status(home), service.needs(home)
     app = only or None   # the one application the views are about, or all of them
     add = view == "add" and not app   # the list of applications with the form that adds one: this computer is looked through only when that is asked for
-    view = view if view in ("needs", "work", "pipeline", "system", "agents", "changes") else ""
+    view = view if view in ("needs", "work", "pipeline", "system", "agents", "changes", "connections") else ""
     front = view == "" and not chosen and not any(box) and not said   # nothing asked for but, at most, an application: the list of them, or that one's page. What a button of the pipeline answered is said there
     view = view or ("" if front else "item" if chosen and not any(box) else "pipeline")   # an item has a page of its own
     if app:
@@ -937,7 +962,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
              + (f' <span class="count due">{due}</span>' if due else "") + "</a>")
     unposted = [one for one in here if one["status"] == run.YOURS and one["listed"]]   # what a person is to post by hand
     tabs = (first + (tab("All applications", False) + tab(app, front, only=app) if app else tab("Applications", front))   # the one link that leaves the chosen application; `page` adds its name to every other
-            + "".join(tab(label, view == name, view=name) for name, label in (("work", "Work"), ("pipeline", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes"))))
+            + "".join(tab(label, view == name, view=name) for name, label in (("work", "Work"), ("pipeline", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes"), ("connections", "Connections"))))
     standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else (f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else "<span>stop off</span>")
     ledger = "" if not now["ledger"] else f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>'
     alone = not now["applications"] and not (app or said or ask) and (front or view == "work")   # the first steps are the page
@@ -972,6 +997,9 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
         return top + f'<div class="wide">{crew(service.agents(home, lines, app), [line for line in lines if line.get("job") and app in (None, line.get("app"))][-25:][::-1], service.output(home, box[0], out) if out else None)}</div></html>'
     if view == "changes":
         return top + f'<div class="wide">{commits(service.commits(home, app=app), service.commit(home, box[0], commit) if commit else None)}</div></html>'
+    if view == "connections":
+        import connect   # here, not at the top: it reads the modules this one does
+        return top + f'<div class="wide">{connections(connect.connections(home, app))}</div></html>'
     waiting, held, gone = [one for one in here if one["status"] == "waiting" and one["listed"]], [one for one in here if one["status"] == "held" and one["listed"]], [one for one in here if not one["listed"]]
     drafts, pictures = service.drafts(home, app), service.graph(home, app=app)
     drawable, off = [one for one in pictures if one.get("nodes")], [one for one in pictures if not one.get("nodes")]

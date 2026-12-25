@@ -480,6 +480,10 @@ class State:
         """How many times an engine that runs outside this computer was asked since a time; with an application's name, by that application alone."""
         return self.db.execute("select count(*) from started where what = ? and at >= ? and (? is null or app = ?)", (f"asked {engine}", since, app, app)).fetchone()[0]
 
+    def last_asked(self, engine):
+        """When an engine that runs outside this computer was last asked, its trial too; None when it never was."""
+        return self.db.execute("select max(at) from started where what = ?", (f"asked {engine}",)).fetchone()[0]
+
     def used(self, engine, tokens_in, tokens_out):
         """Keep what a model's address counted for one answer."""
         self.db.execute("insert into used values (?, ?, ?, ?)", (engine, time.time(), tokens_in, tokens_out))
