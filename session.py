@@ -72,12 +72,14 @@ def like(text):
     return names(lambda name: name.startswith(text)) or names(lambda name: text in name) or names(spread) or [one for one in COMMANDS if text in one[4].lower()]
 
 
-def card(item, say):
+def card(home, item, say):
     say(f"{item['id'][:8]}  {item['app']} · {item['job']} · {item['kind']} · {item['status']}")
     if item["reason"]:
         say(f"  {item['reason']}")
     for line in json.dumps(item["content"], indent=2, ensure_ascii=False, sort_keys=True).splitlines():
         say(f"  │ {line}")
+    for line in service.as_sent(home, item):
+        say(f"  {line}")
     say(f"  fingerprint {item['fingerprint'][:16]}")
 
 
@@ -258,7 +260,7 @@ class Session:
         elif name == "show" and len(rest) == 1:
             chosen = self.numbered(rest[0])
             if chosen:
-                card(chosen, say)
+                card(self.home, chosen, say)
                 for line in service.timeline(home, chosen["id"]):
                     say(f"  {line['stage']:<7} {line.get('result', '')} {line.get('reason', '')}")
         elif name == "approve" and rest and rest[0].isdigit():
@@ -267,7 +269,7 @@ class Session:
             if rest[1:] and later is None:
                 say(f"  {' '.join(rest[1:])!r} is not a time; write it as 2031-05-17 09:30, by this computer's clock.")
             if chosen:
-                card(chosen, say)
+                card(self.home, chosen, say)
                 if self.ask(f"  Approve this exact content{f', to be carried out at {chr(32).join(rest[1:])}' if rest[1:] else ''}? [y/N] ").strip().lower() == "y":
                     self.answer(service.approve(home, chosen["id"], chosen["fingerprint"], self.who, later))
                 else:

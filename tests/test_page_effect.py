@@ -33,6 +33,10 @@ class Effect(Fixture):
         self.assertEqual(service.sending(self.home, item)["words"], common.words({**item["content"], "disclosure": LINE}))   # the page and the connector put the same words together
         (longest,) = re.findall(r"^POST, LONGEST, SEEN = [^,]+, (\d+), \d+$", (pathlib.Path(connectors.NETWORK) / "bluesky.py").read_text(), re.M)
         self.assertEqual(service.WORDS_ALONE["bluesky"], int(longest))
+    def test_a_terminal_shows_what_is_sent_too_and_nothing_it_would_act_on(self):
+        self.bluesky(); item = self.made(text="New \x1b[2J& out", reply_to="at://did/post/1"); said = service.as_sent(self.home, item)
+        self.assertEqual(said, [f"what is sent, to https://bsky.social/@name.example.com, an answer to at://did/post/1 ({len(LINE) + 15} of 300 characters):", "│ New  [2J& out", "│ ", f"│ {LINE}"])
+        service.reject(self.home, item["id"], "the-owner"); self.assertEqual(service.as_sent(self.home, service.item(self.home, item["id"])), [])
     def test_without_a_disclosure_line_or_other_fields_only_the_words_are_shown(self):
         self.settings(f'disclosure = "{LINE}"\n', ""); body = self.shown(self.made(text="New"))
         self.assertIn('<pre class="sent">New</pre>', body); self.assertIn("3 characters", body)

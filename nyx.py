@@ -826,7 +826,8 @@ def get_git_tag():
     return here or "untagged"
 
 
-def show(item):
+def show(home, item):
+    import service   # here, not at the top: it imports this module
     print(f"{item['id'][:8]}  {item['app']} · {item['job']} · {item['kind']} · {item['status']}")
     if item["reason"]:
         print(f"  {item['reason']}")
@@ -837,6 +838,8 @@ def show(item):
     print("  content")
     for line in json.dumps(item["content"], indent=2, ensure_ascii=False, sort_keys=True).splitlines():
         print(f"  │ {line}")
+    for line in service.as_sent(home, item):
+        print(f"  {line}")
     print(f"  fingerprint {item['fingerprint'][:16]}")
 
 
@@ -1102,7 +1105,7 @@ def command(home, name, rest, run, service):
         if item is None:
             print(f"nyx: no single item begins with {rest[0]!r}")
             return 4
-        show(item)
+        show(home, item)
         for line in service.timeline(home, item["id"]):
             print(f"  {line['stage']:<7} {line.get('result', '')} {line.get('reason', '')}")
         return 0
@@ -1131,7 +1134,7 @@ def command(home, name, rest, run, service):
         if len(rest) == 3:   # a script names the content it means, from `nyx show`
             fingerprint = item["fingerprint"] if item["fingerprint"].startswith(rest[2]) and len(rest[2]) >= 16 else rest[2]
         elif sys.stdin.isatty():
-            show(item)
+            show(home, item)
             fingerprint = item["fingerprint"] if input("Approve this exact content? [y/N] ").strip().lower() == "y" else None
         else:
             print("nyx: say which content you approve: --content <fingerprint from nyx show>")
