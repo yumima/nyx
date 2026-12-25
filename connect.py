@@ -411,6 +411,15 @@ location = "https://creator.xiaohongshu.com/publish/publish"
 max_a_day = 3
 disclosure = "Drafted with AI, approved by a person."
 """},
+    "reddit": {"title": "Reddit, by hand", "connector": nyx.BY_HAND, "does": ("post",),
+               "needs": "your own account there, signed in at https://www.reddit.com; Nyx takes no key for it",
+               "terms": "it takes no new programs at its interface since 31 October 2026: you post each text yourself, after your yes; many subreddits have rules on promotion, so read them first",
+               "asks": (), "tables": """[outputs.{name}]
+connector = "by-hand"
+location = "https://www.reddit.com/submit"
+max_a_day = 1
+disclosure = "Drafted with AI, approved by a person."
+"""},
 }
 PROBES = (("mastodon", "/api/v2/instance"), ("mastodon", "/api/v1/instance"), ("bluesky", "/xrpc/com.atproto.server.describeServer"))   # what each network's server answers to anyone
 
@@ -575,7 +584,7 @@ def guided(home, ask, secret, say=print):
             say(line)
         return 0
     config = usable[name].config
-    if any(table_["connector"] == row["connector"] for section in ("sources", "outputs") for table_ in config.get(section, {}).values()):
+    if any(table_["connector"] == row["connector"] and (row["connector"] != nyx.BY_HAND or f'"{table_["location"]}"' in row["tables"]) for section in ("sources", "outputs") for table_ in config.get(section, {}).values()):
         say(f"What it needs: {row['needs']}.")
         say(f"{name} names it already. Each connection of {name}, tried once with nothing sent:")
         return application(home, name, say, secret)

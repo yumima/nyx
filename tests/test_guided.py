@@ -34,7 +34,7 @@ class Guided(Fixture):
     def test_the_lines_shown_for_any_other_are_usable_and_nothing_is_changed(self):
         for network, answers, places in (("facebook", ("3", "1000"), (("sources", "facebook-mentions"), ("sources", "facebook-figures"))),
                                          ("mail", ("4", "imap.example.com", "smtp.example.com"), (("sources", "mail-mentions"), ("outputs", "mail"))),
-                                         ("rednote", ("5",), (("outputs", "rednote"),))):
+                                         ("rednote", ("5",), (("outputs", "rednote"),)), ("reddit", ("6",), (("outputs", "reddit"),))):
             with self.subTest(network):
                 self.said.clear()
                 self.assertEqual(self.guided(*answers), 0)
@@ -45,6 +45,9 @@ class Guided(Fixture):
                 config, wrong = nyx.load({**nyx.read_folder(self.app), "app.toml": text.encode()}); self.assertEqual(wrong, [])
                 for section, name in places: self.assertEqual(config[section][name]["connector"], connect.NETWORKS[network]["connector"])
                 self.assertIn("3. Then: nyx connect app example", self.shown())
+    def test_one_place_by_hand_is_not_another(self):
+        (self.app / ".nyx/app.toml").write_text(APP + '[outputs.rednote]\nconnector = "by-hand"\nlocation = "https://creator.xiaohongshu.com/publish/publish"\nmax_a_day = 1\n'); self.commit("by hand")
+        self.guided("6"); self.assertIn("[outputs.reddit]", self.shown()); self.said.clear(); self.guided("5"); self.assertIn("names it already", self.shown())
     def test_an_answer_that_does_not_fit_is_refused(self):
         for answers in (("3", "my page"), ("4", "no server")):
             with self.subTest(answers), self.assertRaisesRegex(connect.Refused, "is not what was asked for"): self.guided(*answers)
