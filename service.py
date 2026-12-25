@@ -33,6 +33,7 @@ import guard
 import keys
 import ledger
 import nyx
+import renewal
 import run
 import state
 
@@ -812,7 +813,7 @@ def needed(home, st, item, apps, known):
         if done >= most:
             return wants(False, f"It is {by_itself} tomorrow: {done} of {most} were {used} today.", [no])
         why = told_once(known, (app, kind), lambda: connectors.not_ready(application.where(home), output))
-        if why and "secret" in output and output["secret"] not in keys.held(home, app):
+        if why and "secret" in output and output["connector"] not in renewal.SERVICES and output["secret"] not in keys.held(home, app):   # a sign-in Nyx renews is never typed in as a key: why names its command
             return wants(True, f"The key {output['secret']} is missing, so this can't be sent.", [(COMMAND, f"nyx key set {app} {output['secret']}"), no])
         if why:
             return wants(True, f"This can't be sent yet: {why}.", [no])

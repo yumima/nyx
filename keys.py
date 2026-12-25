@@ -26,6 +26,7 @@ MAC = sys.platform == "darwin"
 NEEDS = "security" if MAC else "systemd-creds"   # the program that is this computer's key store
 KEYCHAIN = None   # on macOS, the keychain file that holds the values; None is the account's own
 SERVICE = "nyx"
+RENEWED = "nyx-renewed:"   # how a value begins that holds a sign-in Nyx renews: see renewal.py
 MARK = re.compile(r"[0-9a-f]{32}")
 PIECE, PIECES = 1000, 64   # characters of one piece of a value in the keychain, and how many pieces a value may have
 
@@ -188,12 +189,14 @@ def fetch(home, app, name):
     return creds("decrypt", f"--name={app}.{name}", str(path), "-").decode("utf-8") if path.is_file() else None
 
 
-def get(home, app, name):
-    """The value, or None when this computer doesn't hold it or can't read it."""
+def get(home, app, name, renewed=False):
+    """The value, or None when this computer doesn't hold it or can't read it. A sign-in Nyx renews is given only to who
+    asks with `renewed`: the code host, an engine or another connector is never handed a refresh token."""
     try:
-        return fetch(home, app, name)
+        value = fetch(home, app, name)
     except (Unavailable, ValueError):
         return None
+    return None if value is not None and value.startswith(RENEWED) and not renewed else value
 
 
 def drop(home, app, name, sure=False):
