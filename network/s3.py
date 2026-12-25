@@ -61,14 +61,14 @@ def place(request):
     if not name or not secret:
         raise SystemExit("the key of an s3 source is <access key id>:<secret>")
     root, path = common.root(request["location"])
-    path = urllib.parse.unquote(path).removeprefix("/")
+    path = urllib.parse.unquote(path).strip("/")
     amazon = AMAZON.fullmatch(root.partition("://")[2])
     if amazon:
-        return root, amazon[2], amazon[1], path
+        return root, amazon[2], amazon[1], path and path + "/"   # a folder always: without the last slash its name would fit its neighbours' too
     bucket, _, folder = path.partition("/")
     if not bucket or not request.get("region"):
         raise SystemExit("an s3 source at another host than Amazon's names its bucket first in its location, and its region")
-    return f"{root}/{urllib.parse.quote(bucket, safe='')}", request["region"], bucket, folder
+    return f"{root}/{urllib.parse.quote(bucket, safe='')}", request["region"], bucket, folder and folder + "/"
 
 
 def listing(address, region, folder, most, onward=""):

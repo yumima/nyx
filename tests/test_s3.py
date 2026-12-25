@@ -32,6 +32,7 @@ class Signature(unittest.TestCase):
         with unittest.mock.patch.dict("os.environ", {"NYX_SECRET": KEY}):
             self.assertEqual(s3.place({"location": AMAZON}), ("https://bucket.s3.eu-west-1.amazonaws.com", "eu-west-1", "bucket", "feedback/"))
             self.assertEqual(s3.place({"location": "https://store.example.com/bucket/a%20b/", "region": "auto"}), ("https://store.example.com/bucket", "auto", "bucket", "a b/"))
+            self.assertEqual([s3.place({"location": AMAZON[:-len(end)] if end else AMAZON})[3] for end in ("/", "feedback/")], ["feedback/", ""])   # never a neighbour whose name begins the same, and the whole bucket when no folder is named
 
 
 class Store(unittest.TestCase):
