@@ -88,7 +88,7 @@ class App:
     config: dict | None   # None when its settings are not usable
     problems: list
     files: dict           # its .nyx: {relative path: bytes}
-    began: str = ""       # the main branch's commit when the cycle began, which its checkout may stand at still after a later fetch
+    began: str = ""       # the main branch's commit when its turn in the cycle came, which its checkout may stand at still after a later fetch
 
     def where(self, home): return connectors.Where(home, self.config["name"], self.files)
 
@@ -156,7 +156,7 @@ def applications(home, fetch=False, only=None):
             ref, files, config, wrong = None, {}, None, [f"its .nyx can't be read from its main branch: {type(error).__name__}"]
         name = config["name"] if config else path.name
         names.setdefault(name, []).append(path)
-        found[name if len(names[name]) == 1 else f"{name} ({path})"] = App(path, ref, config, wrong, files, began=git(path, "rev-parse", ref) if ref else "")
+        found[name if len(names[name]) == 1 else f"{name} ({path})"] = App(path, ref, config, wrong, files)
     for name, paths in names.items():
         if len(paths) > 1:
             for key in [key for key, value in found.items() if value.path in paths]:
@@ -1444,6 +1444,7 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
                 try:
                     with state.working(home.data, name):
                         followed(home, application)
+                        application = dataclasses.replace(application, began=git(application.path, "rev-parse", application.ref))
                         happened += attended(home, st, host, name, application, engines, now, due_only, only)
                 except state.Busy:
                     if named:
