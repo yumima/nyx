@@ -69,9 +69,10 @@ if [ -n "$missing" ]; then
     py="$(python)" || fail "Python 3.11 or later is still not found; this is $(python3 -V 2>&1)"
 fi
 
-dir="${NYX_HOME:-$HOME/.local/share/nyx}"
+dir="${NYX_HOME:-$HOME/.local/share/nyx}" before=""
 if [ -d "$dir/.git" ]; then
     git -C "$dir" fetch -q --tags origin
+    before="$(git -C "$dir" rev-parse HEAD)"
 elif [ -e "$dir" ]; then
     fail "$dir is there and is not Nyx's; move it away, or name another folder in NYX_HOME"
 else
@@ -90,6 +91,9 @@ fi
 
 git -C "$dir" config nyx.installer yes   # so that `nyx uninstall` knows the folder for its own, wherever it is
 "$py" "$dir/nyx.py" install
+if [ -n "$before" ] && [ "$before" != "$(git -C "$dir" rev-parse HEAD)" ]; then   # a loop that runs has the earlier version in it until it is started again
+    "$py" "$dir/nyx.py" update --moved || true
+fi
 say ""
 say "Next:  nyx demo             a cycle, a yes and the record, on a made-up application"
 say "       nyx init <account>   this computer's settings, then name a model in ~/.config/nyx/host.toml"

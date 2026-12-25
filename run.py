@@ -346,10 +346,10 @@ def again(st, app, item):
     return f"#{len(closed)}" if closed else ""
 
 
-def held_back(st, app, item):
+def held_back(st, app, item, above=()):
     """Whether an item must wait for another, from Nyx's own record: (word, the item it comes after, why). The word is ""
     when nothing holds it back, "waits" while the item its `after` names has no merged pull request, and "skipped" when
-    that item was itself rejected or its pull requests were all rejected or closed without a merge. The named item is looked for by its title
+    that item was itself rejected or skipped, or its pull requests were all rejected or closed without a merge. The named item is looked for by its title
     among what the same run made; a pull request made for it is merged when it is done."""
     after = item["content"].get("after") if item else None
     if not isinstance(after, str):
@@ -366,6 +366,10 @@ def held_back(st, app, item):
         return "", first, ""
     if pulls and all(one["status"] == REJECTED for one in pulls):
         return "skipped", first, f"its pull request was not merged: {pulls[-1]['reason']}"
+    if not pulls and first["id"] not in above:   # one that is skipped for the one before it is never tried, and neither is what comes after it
+        word, before, why = held_back(st, app, first, (*above, item["id"]))
+        if word == "skipped":
+            return "skipped", first, f"that one is never tried, since it comes after item {before['id'][:8]}: {why}"   # by its number: this is kept in the ledger, which holds no text
     return "waits", first, "its pull request is not merged yet" if pulls else "no pull request was made for it yet"
 
 
@@ -591,7 +595,7 @@ def work(home, st, application, job_name, engines, host, again=False):
     if "files" in job["reads"] and "pull-request" not in job["makes"] and hasattr(engine, "ask"):   # it looks before it answers, and changes nothing
         # A program is started where the files are only in a room, where it can change nothing of the repository, and only
         # where the owner lets this application's tests run open on this computer: there it will run them. Else it is shown the files as text.
-        roomed_in = (host or {}).get("engines", {}).get(chosen, {}).get("sealed") is True and (host or {}).get("applications", {}).get(app, {}).get("tests") == "open"   # tests the owner keeps in a room of their own are not run in the engine's, which may reach a network
+        roomed_in = (host or {}).get("engines", {}).get(chosen, {}).get("sealed") is True and (host or {}).get("applications", {}).get(app, {}).get("tests") == "open" and not live(host, config)   # tests the owner keeps in a room of their own are not run in the engine's, which may reach a network
         engine = looking(home, application, job_name, engine) if roomed_in and getattr(engine.ask, "looks", False) else coder.reader(engine, *coder.at(application.path, application.ref))
     engine = cases.verifying(engine, job)
     unread = []
@@ -609,8 +613,14 @@ def work(home, st, application, job_name, engines, host, again=False):
             new.remove(one)
     if not new:
         return "; ".join(["nothing new", *unread])
-    if any("tests" in one for one in new) and not allowed(host, app):
-        raise connectors.NotReady(f"the owner hasn't let this application's tests run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml")
+    if any("tests" in one for one in new):
+        barred = live(host, config) or ("" if allowed(host, app) else f"the owner hasn't let this application's tests run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml")
+        if barred:   # the tests alone are left out: what else the job was given is done, and it is told what it can't know
+            new = [one for one in new if "tests" not in one]
+            if not new:
+                raise connectors.NotReady(barred)
+            record(home, app=app, job=job_name, stage="sense", result="skipped", reason=barred)
+            unread.append(f"the tests did not run: {barred}")
     commits = [one["id"] for one in new if "commit" in one]   # a commit is seen once every file of it was handed on, not before
     by_file = "pull-request" not in job["makes"] and not set(job["makes"]) <= {"draft", *config.get("outputs", {})}   # a coding engine takes a change as one task, and so does a job that only writes posts: asked file by file it would announce one thing many times. Any other model reads it file by file
     new = [part for one in new for part in (changes(application, st, job_name, one, by_file) if "commit" in one else [tested(home, application, one)] if "tests" in one else [one])]
@@ -698,14 +708,18 @@ def tested(home, application, one, folder=None):
     commands, folder = application.config["tests"].get(one["tests"], []), folder or application.path
     at = git(folder, "rev-parse", "--short", "HEAD") + (" with changes not committed" if git(folder, "status", "--porcelain") else "")
     lines, counts, each = [f"Checkout at {at}. {len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0, "skipped": 0}, []
+    host = home.host()   # read once, where they start: it may have changed since the job began, and every command of this run goes by the same
+    way = (host or {}).get("applications", {}).get(application.config["name"], {}).get("tests")
+    barred = live(host, application.config) or ("" if way in ("open", "sealed") else "host.toml doesn't say now that this application's tests may run")
+    room = roomed(host, application)
     with outside(home):   # tests take as long as they take: nothing waits for them but their own application
         served, left = None, []
         try:
-            served, why = serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application), room=roomed(home, application), left=left) if commands else (None, "")
+            served, why = (None, barred) if barred and commands else serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application), room=room, left=left) if commands else (None, "")
             if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure
                 counts["didn't finish"], each, commands = len(commands), ["didn't finish"] * len(commands), []
                 lines.append(f"\nThe application could not be made ready, so no command ran: {why}")
-            results(home, application, commands, folder, lines, counts, each)
+            results(home, application, commands, folder, lines, counts, each, room)
         finally:
             end_all(*([served] if served else []), *left)   # only what Nyx started is stopped, and it is gone before anything else starts
     skipped = f". {counts['skipped']} skipped: could not run." if counts["skipped"] else ". Nothing was skipped."
@@ -777,6 +791,21 @@ def leaves(process):
         return False
 
 
+LIVE = "blocked_hosts names live hosts, and only sealed tests are kept from them: tests = \"sealed\" in host.toml"
+
+
+SERVED = "blocked_hosts names live hosts, so its tests run only sealed, and a sealed test reaches no application that `serve` starts: with both in [build] they can't run"
+
+
+def live(host, config):
+    """Why this application's tests may not run as the owner lets them, or "": it names live hosts, and a test that runs
+    open reaches whatever this computer reaches, while a room has no network."""
+    way = (host or {}).get("applications", {}).get(config["name"], {}).get("tests")
+    if not config["build"]["blocked_hosts"] or way not in ("open", "sealed"):
+        return ""
+    return SERVED if "serve" in config["build"] else LIVE if way == "open" else ""
+
+
 def allowed(host, app):
     """How the owner lets this application's test commands run on this computer: "open", "sealed", or None for not at all."""
     way = (host or {}).get("applications", {}).get(app, {}).get("tests")
@@ -785,9 +814,9 @@ def allowed(host, app):
     return way if way in ("open", "sealed") else None
 
 
-def roomed(home, application):
+def roomed(host, application):
     """None when this application's commands run as they are; when they run in a room, what they may read there besides their checkout."""
-    grant = (home.host() or {}).get("applications", {}).get(application.config["name"], {})
+    grant = (host or {}).get("applications", {}).get(application.config["name"], {})
     return list(grant.get("reads", ())) if grant.get("tests") == "sealed" else None
 
 
@@ -881,10 +910,10 @@ def serve(build, folder, reuse=True, keeps=(), room=None, left=None):
     return started, ""
 
 
-def results(home, application, commands, folder, lines, counts, each):
+def results(home, application, commands, folder, lines, counts, each, room=None):
     for command in commands:
         started = time.time()
-        code, output = shell(command, folder, LONGEST_TEST, kept(home, application), roomed(home, application))
+        code, output = shell(command, folder, LONGEST_TEST, kept(home, application), room)
         how = ending(code)
         result = {"passed": "passed", "failed": f"failed (exit {code})", "skipped": f"could not run (exit {code}): {last_words(output)}",
                   "didn't finish": "didn't finish (stopped after its time)" if code is None else "didn't finish (a part of its pipe was cut off when the next one ended)" if code == 128 + signal.SIGPIPE else f"didn't finish (it was killed, exit {code})"}[how]
@@ -976,7 +1005,10 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
     app, day = config["name"], datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
     most = config.get("limits", {}).get("coding_tasks_a_day")   # the application's own; without one, the day has no limit
     proof = config["jobs"][job_name].get("proof")
-    tests = allowed(host, app)   # asked before any task starts: tests that are to run sealed where nothing can be sealed stop the job here, not after an engine's work
+    barred = live(host, config)
+    if proof and barred:
+        raise connectors.NotReady(barred)
+    tests = None if barred else allowed(host, app)   # asked before any task starts: tests that are to run sealed where nothing can be sealed stop the job here, not after an engine's work
     if proof and not tests:   # a proof is a test Nyx itself saw fail
         raise connectors.NotReady(f"a proof needs the application's tests run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml")
     before = None   # the main branch's own tests, run once when something is to be measured against them
@@ -1030,7 +1062,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 if git(folder, "status", "--porcelain"):
                     git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit", "--quiet", "--no-verify", "-m", f"nyx: {job_name} for {one['id'][:60]}")
                 changed = guard.changed_paths(folder, application.ref, "HEAD")   # read with git, whether the engine committed or Nyx did
-                checked, broke, unsure, alone, after = "not run on this change", "", "", "", None
+                checked, broke, unsure, alone, after = "not run on this change" + (f": {barred}" if barred else ""), "", "", "", None
                 if changed:
                     if tests:   # the application's own tests, on the change itself
                         after = measure(folder)
@@ -1127,6 +1159,8 @@ def trying(home, application, job_name, engine, host):
         listed = tomllib.loads(application.files.get(f"cases/{job_name}.toml", b"").decode("utf-8")).get("case", [])
     except (tomllib.TOMLDecodeError, UnicodeDecodeError):
         listed = []
+    if any(isinstance(case.get("passes"), bool) for case in listed) and live(host, config):
+        return None, LIVE
     if any(isinstance(case.get("passes"), bool) for case in listed) and not allowed(host, app):
         return None, f"its cases run the application's tests, and the owner hasn't let them run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml"
     calm = {"stop": None, "demoted": {}, "approved_by": [], "marks": [], "effects_today": {}, **dict.fromkeys((*nyx.LIMITS, *nyx.OWN_LIMITS), 0)}

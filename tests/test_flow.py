@@ -273,6 +273,47 @@ class Flow(Fixture):
         (self.app / ".nyx/app.toml").write_text((self.app / ".nyx/app.toml").read_text().replace('"echo all good"', '"touch ran-anyway"')); self.commit("x")
         self.assertIn("the owner hasn't let this application's tests run", self.happened({"plain": analyst})["finder"]); self.assertFalse((self.app / "ran-anyway").exists())
         self.assertIn("may hold only tests", " ".join(nyx.host_problems({"owner": "o", "applications": {"example": {"tests": "open", "anything": True}}})))
+    def test_tests_run_only_sealed_where_the_application_names_live_hosts(self):
+        import contextlib
+        none, named, ran = 'blocked_hosts = []', 'blocked_hosts = ["shop.example.com"]', self.app / "ran-anyway"
+        shown = lambda: service.topology(self.home)["applications"][0]["tests"]
+        self.assertTrue(shown())
+        self.settings(none, named); self.settings('"echo all good"', '"touch ran-anyway"')
+        self.assertEqual(self.happened({"plain": analyst, "coder": coder})["finder"], "skipped: " + run.LIVE); self.assertFalse(ran.exists())
+        self.assertIn(("skipped", run.LIVE), [(line.get("result"), line.get("reason")) for line in service.log(self.home, limit=None) if line.get("job") == "finder"])
+        self.assertFalse(shown())
+        @contextlib.contextmanager
+        def room(words, *told, **more): yield words
+        (self.home.config / "host.toml").write_text(HOST.replace('tests = "open"', 'tests = "sealed"'))
+        with unittest.mock.patch.object(run.seal, "available", lambda: True), unittest.mock.patch.object(run.seal, "room", room):
+            ((app, job, what),) = run.cycle(self.home, {"plain": lambda *told: []}, only=("example", "finder"))
+        self.assertFalse(what.startswith("skipped"), what); self.assertTrue(ran.exists()); self.assertTrue(shown())   # in a room they run
+        (self.home.config / "host.toml").write_text(HOST)
+        (self.app / ".nyx/cases/fix.toml").write_text('[[case]]\ninput = "fixed.txt is missing"\nmakes = 1\npasses = true\n'); self.commit("a case that runs the tests")
+        self.assertEqual(run.trying(self.home, run.applications(self.home)["example"], "fix", coder, self.home.host()), (None, run.LIVE))
+        self.settings(named, none); run.cycle(self.home, {"plain": analyst}, only=("example", "finder"))        # its item is kept
+        self.settings(none, named); run.cycle(self.home, {"coder": coder}, only=("example", "fix"))
+        (pr,) = [one for one in self.state_items() if one["kind"] == "pull-request"]
+        self.assertEqual(pr["content"]["tests"], "not run on this change: " + run.LIVE)                          # proposed all the same, and said
+        config = lambda hosts: {"name": "example", "build": {"blocked_hosts": hosts}}
+        host = lambda way: {"applications": {"example": {"tests": way}}}
+        self.assertEqual(run.live(host("open"), config(["shop.example.com"])), run.LIVE)
+        served = {"name": "example", "build": {"blocked_hosts": ["shop.example.com"], "serve": "x"}}
+        for way in ("open", "sealed"): self.assertEqual(run.live(host(way), served), run.SERVED)                 # neither setting helps, and it doesn't send the owner from one to the other
+        ran.unlink(); app = run.applications(self.home)["example"]
+        self.assertIn(run.LIVE, run.tested(self.home, app, {"id": "t", "tests": "on_commit"})["text"]); self.assertFalse(ran.exists())   # refused where they start too
+        (self.home.config / "host.toml").write_text("owner = "); self.assertIn("host.toml doesn't say now", run.tested(self.home, app, {"id": "t", "tests": "on_commit"})["text"]); self.assertFalse(ran.exists())   # settings that can't be read allow nothing
+        (self.home.config / "host.toml").write_text(HOST)
+        for given, hosts in ((host("open"), []), (host("sealed"), ["shop.example.com"]), ({}, ["shop.example.com"]), (None, ["shop.example.com"])): self.assertEqual(run.live(given, config(hosts)), "")
+
+    def test_a_job_that_reads_more_than_the_tests_does_the_rest_where_they_may_not_run(self):
+        self.settings('blocked_hosts = []', 'blocked_hosts = ["shop.example.com"]'); self.settings('reads = ["tests"]', 'reads = ["tests", "code"]')
+        briefs, given = [], []
+        def engine(app, job, brief, inputs):
+            if job == "finder": briefs.append(brief); given.extend(one["id"] for one in inputs)
+            return []
+        self.assertFalse(self.happened({"plain": engine})["finder"].startswith("skipped"))
+        self.assertTrue(given); self.assertFalse(any(id.startswith("tests@") for id in given)); self.assertIn("the tests did not run: " + run.LIVE, briefs[0])
 
     def test_a_test_that_fails_by_its_own_mistake_is_no_proof_where_the_application_says_how_to_tell(self):
         self.settings('on_commit = ["test -f fixed.txt", "echo all good"]', """on_commit = ["sh -c '! grep -rs BROKEN tests'"]""")
@@ -376,6 +417,14 @@ class Flow(Fixture):
         self.assertEqual(self.tried, ["one"])
         (line,) = [line for line in service.log(self.home, limit=None) if line.get("result") == "skipped" and line.get("job") == "build"]
         self.assertIn("rejected by the-owner", line["reason"]); self.assertEqual(line["item"], next(one["id"] for one in self.state_items() if one["content"].get("title") == "two"))
+    def test_what_comes_after_a_skipped_one_is_skipped_too_and_waits_for_nothing(self):
+        self.planned({"title": "one"}, {"title": "two", "after": "one"}, {"title": "three", "after": "two"})
+        self.assertEqual({one["waits"].partition(":")[0] for one in service.waits(self.home)}, {"waits for 'one'", "waits for 'two'"})
+        service.reject(self.home, self.pull("one")["id"], "the-owner")
+        for _ in range(2): self.happened(self.engines)
+        self.assertEqual(self.tried, ["one"]); self.assertEqual(service.waits(self.home), [])
+        said = [line["reason"] for line in service.log(self.home, limit=None) if line.get("result") == "skipped" and line.get("job") == "build"]
+        self.assertEqual(len(said), 2); self.assertTrue(any("that one is never tried, since it comes after item " in one for one in said) and not any("'one'" in one for one in said), said)
     def test_the_inbox_and_an_asking_say_what_a_waiting_item_waits_for(self):
         import contextlib, io
         def inbox():
