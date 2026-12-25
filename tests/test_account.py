@@ -161,7 +161,7 @@ class Account(Fixture):
             self.assertEqual(nyx.operate(self.home, "connect", ["account", "example"]), 2)
             with unittest.mock.patch.object(connect, "account", return_value=["connected: x"]) as account:
                 self.assertEqual(nyx.operate(self.home, "connect", ["account", "example", SKY]), 0)
-        account.assert_called_once_with(self.home, "example", SKY, secret=None); self.assertIn("connected: x", said.getvalue())
+        account.assert_called_once_with(self.home, "example", SKY, ask=None, secret=None); self.assertIn("connected: x", said.getvalue())
         self.assertIn("nyx connect account <application> <address>", nyx.__doc__)
         self.assertIn("nyx connect account", (pathlib.Path(nyx.__file__).resolve().parent / "README.md").read_text(encoding="utf-8"))
 
