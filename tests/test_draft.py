@@ -59,6 +59,15 @@ class Files(unittest.TestCase):
     def test_a_key_the_model_wrapped_over_two_lines_is_left_out(self):
         text = self.text("the token is gh" + "p_AAAAAAAAAAAAAAAAAA\nBBBBBBBBBBBBBBBBBBBB\nthen make test")
         self.assertNotIn("AAAAAAAA", text); self.assertNotIn("BBBBBBBB", text); self.assertIn("left out: it held", text)
+    def test_the_templates_stand_in_names_are_marked_and_the_issues_are_this_repositorys_only_at_github(self):
+        text = service.draft_files("bare", "someone/bare", "t", COMMIT, github=True)[0]["app.toml"].decode()
+        self.assertIn('people = ["<your account>"]   # NOT YOURS YET', text); self.assertNotIn("owner-account", text)
+        self.assertIn('location = "https://api.github.com/repos/someone/bare"\n', text); self.assertNotIn("repos/owner/name", text)
+        for text in (service.draft_files("bare", "", "t", COMMIT, github=True)[0]["app.toml"].decode(), service.draft_files("bare", "someone/bare", "t", COMMIT)[0]["app.toml"].decode()):   # no origin, or one at another host
+            self.assertIn('repos/owner/name"   # NOT YOURS YET', text); self.assertNotIn("repos/someone/bare", text)
+        said = 'location = "https://api.github.com/repos/owner/name"\npeople = ["owner-account"]             # the people who may say yes to what Nyx waits for'
+        text = service.draft_files("bare", "someone/bare", said, COMMIT, github=True)[0]["app.toml"].decode()   # a survey that says the template's own lines takes no swap away
+        self.assertIn('\nlocation = "https://api.github.com/repos/someone/bare"\n', text); self.assertIn('\npeople = ["<your account>"]', text)
     def test_what_else_lies_in_the_templates_folder_is_no_part_of_a_draft(self):
         real = nyx.read_folder(pathlib.Path(service.__file__).resolve().parent / "examples" / "template")
         with unittest.mock.patch.object(nyx, "read_folder", return_value={**real, ".env": b"x", "jobs/.tests.md.swp": b"x", "__pycache__/x.pyc": b"x", "jobs/note.md~": b"x", "../up.md": b"x"}):
@@ -219,6 +228,9 @@ class Draft(Fixture):
                               ("https://user:secret" + AT + "github.com/owner/name", ""), ("/srv/git/name.git", ""), ("https://github.com/owner", "")):
             run.git(folder, "config", "remote.origin.url", address)
             self.assertEqual(service.origin_repo(folder), repo, address)
+            self.assertEqual(service.origin_repo(folder, "github.com"), repo if "//github.com/" in address else "", address)   # asked for one host: only an address there
+        run.git(folder, "config", "remote.origin.url", "https://github.com.example/owner/name")
+        self.assertEqual(service.origin_repo(folder, "github.com"), "")
     def test_without_an_origin_the_owner_is_told_to_add_one(self):
         bare = self.bare(); self.surveyed("bare", bare)
         said = service.draft(self.home, str(bare))
