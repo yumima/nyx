@@ -46,7 +46,7 @@ create table if not exists asks (id text primary key, app text not null, job tex
 create table if not exists brought (id text primary key, counts text not null, at real not null);   -- what an effect brought, in numbers, as its connector last told
 create table if not exists used (engine text not null, at real not null, tokens_in integer not null, tokens_out integer not null);   -- what an outside model's address counted for one answer
 create table if not exists edited (id text primary key);   -- the items a person changed before saying yes
-create table if not exists tries (app text not null, address text not null, at real not null, ok integer);   -- the monitor's askings: 1 it answered, 0 it did not, null when every address failed at once
+create table if not exists tries (app text not null, address text not null, at real not null, ok integer);   -- the monitor's askings: 1 it answered, 0 it did not, null when no address answered at all
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 """
 

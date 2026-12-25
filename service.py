@@ -1122,7 +1122,7 @@ def uptime(one):
     """One of those in words. The share is of the tries of which it can be told, rounded down: 100% is said only when every one answered."""
     known = one["answered"] + one["failed"]
     words = f"{one['answered'] * 1000 // known / 10:g}% of {known} tries answered" if known else "unknown" if one["unknown"] else "unknown: it was not asked in that time"
-    return ("DOWN now; " if one["down"] else "") + words + (f"; of {one['unknown']} more it can't be told, since every address failed at once" if one["unknown"] else "")
+    return ("DOWN now; " if one["down"] else "") + words + (f"; of {one['unknown']} more it can't be told, since no address answered at all" if one["unknown"] else "")
 
 
 def report(home, days=7, app=None):

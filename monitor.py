@@ -6,7 +6,7 @@ that is down. See docs/DESIGN.md, section 11.
     monitor.beside(home, say)    # a round every five minutes, for as long as this program runs
 
 It starts no engine, uses no key and changes nothing of what it asks. An address is down after two failed tries a
-minute apart. When every address of every application fails at once, the fault may be here, and that is unknown.
+minute apart. When no address of any application answers at all, the fault may be here, and that is unknown.
 """
 import datetime
 import http.client
@@ -27,7 +27,8 @@ HOPS = 5               # redirects within one host that are followed
 ENDING = 14 * 86400    # a certificate that ends sooner than this is an item
 GONE = (404, 410)      # answers that say the page is not there; so does any from 500 on
 SILENT = "no answer in 10 seconds"
-OFFLINE = "every address of every application failed at once: the fault may be this computer's network"
+ANSWERED = "answered "   # how a cause begins that came from the address itself: it was reached, so the network works
+OFFLINE = "no address of any application answered at all: the fault may be this computer's network"
 
 
 def trusted():
@@ -74,7 +75,7 @@ def ask(address):
             if not nyx.ADDRESS.fullmatch(onward) or urllib.parse.urlsplit(onward).hostname != first:
                 break
             address = onward
-        return (f"answered {status}" if status >= 500 or status in GONE else ""), ends
+        return (f"{ANSWERED}{status}" if status >= 500 or status in GONE else ""), ends
     except Exception as error:
         return cause(error), ends
 
@@ -118,7 +119,7 @@ def watch(home, due_only=False, now=None, sleep=None):
         if any(why for why, ends in waves[0][1].values()):
             (sleep or time.sleep)(APART)
             waves.append((now + APART, tries(addresses)))   # all of them again: only so can it be told whether everything fails
-        dark = [all(why for why, ends in answers.values()) for at, answers in waves]
+        dark = [all(why and not why.startswith(ANSWERED) for why, ends in answers.values()) for at, answers in waves]
         with state.lock(home.data, patient=True):
             st.say("monitor", repr(now))
             st.forget_tries(now - run.KEEP_DAYS * 86400)

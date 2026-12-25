@@ -1280,7 +1280,7 @@ def summary(st, application, now):
     config = application.config
     app, items, verdicts, demoted = config["name"], st.items(app=config["name"]), st.verdicts(), st.demoted(config["name"])
     items = [item for item in items if item["job"] != nyx.MONITOR]   # that issue may be public, and what the monitor found waits for no yes
-    cell =lambda text: " ".join(str(text).replace("|", "/").split())
+    cell = lambda text: " ".join(str(text).replace("|", "/").split())
     lines = [f"What Nyx is doing for {cell(app)}, as of {datetime.datetime.fromtimestamp(now):%Y-%m-%d}. Nyx keeps this text current from its own record. "
              "It is read-only: nothing written here changes anything in Nyx.", "", "| Job | Mode | Last run | Right | Wrong | Not judged | Open |", "|---|---|---|---|---|---|---|"]
     for name, job in config["jobs"].items():

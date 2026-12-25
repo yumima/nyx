@@ -58,13 +58,19 @@ class Monitor(Fixture):
         self.assertEqual(service.inbox(self.home), [])
         self.assertIn(f"example · {self.a}: 50% of 2 tries answered", service.report_lines(self.home))   # not down, and not hidden either
     def test_when_everything_fails_at_once_it_is_unknown_and_changes_no_item(self):
-        self.fails("/a", "/b")
+        silent = patch(monitor, "ask", lambda address: (monitor.SILENT, None)); silent.start()
         self.assertEqual([(stands, why) for app, address, stands, why in self.round()], [("unknown", monitor.OFFLINE)] * 2); self.assertEqual(service.inbox(self.home), [])
         lines = [line for line in service.report_lines(self.home) if self.site in line]
         self.assertEqual(len(lines), 2); self.assertTrue(all("unknown" in line and "%" not in line for line in lines), lines)
-        del self.answers["/b"]; self.round(300); (item,) = service.inbox(self.home)
-        self.fails("/b"); self.round(600)
+        silent.stop(); self.fails("/a"); self.round(300); (item,) = service.inbox(self.home)
+        with silent: self.round(600)
         (still,) = service.inbox(self.home); self.assertEqual(still["id"], item["id"]); self.assertEqual(service.item(self.home, item["id"])["times"], 1)
+    def test_an_answer_that_says_no_proves_the_network_so_one_address_alone_can_be_down(self):
+        self.monitored(self.a); self.fails("/a")
+        self.assertEqual(self.round(), [("example", self.a, "down", "answered 503")]); self.assertEqual(len(service.inbox(self.home)), 1)
+        self.monitored(self.a, "http://silent.example.com/"); real = monitor.ask
+        with patch(monitor, "ask", lambda address: real(address) if address == self.a else (monitor.SILENT, None)):
+            self.assertEqual([stands for app, address, stands, why in self.round(300)], ["down", "down"])
     def test_why_an_address_can_not_be_asked_is_said_in_nyxs_own_words(self):
         with socket.socket() as shut, socket.socket() as silent:
             shut.bind(("127.0.0.1", 0)); silent.bind(("127.0.0.1", 0)); silent.listen()
