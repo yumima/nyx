@@ -306,6 +306,13 @@ class Flow(Fixture):
         (self.home.config / "host.toml").write_text(HOST)
         for given, hosts in ((host("open"), []), (host("sealed"), ["shop.example.com"]), ({}, ["shop.example.com"]), (None, ["shop.example.com"])): self.assertEqual(run.live(given, config(hosts)), "")
 
+    def test_a_change_is_committed_without_the_owners_signature_or_hooks(self):
+        rules = self.root / "gitconfig"; hooks = self.root / "hooks"; hooks.mkdir(); (hooks / "pre-commit").write_text("#!/bin/sh\nexit 1\n"); (hooks / "pre-commit").chmod(0o755)
+        rules.write_text(f"[commit]\n gpgsign = true\n[gpg]\n program = false\n[core]\n hooksPath = {hooks}\n")
+        with unittest.mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(rules)}): self.happened({"plain": analyst, "coder": coder}); self.happened({"plain": analyst, "coder": coder})
+        (pr,) = [one for one in self.state_items() if one["kind"] == "pull-request"]
+        said = subprocess.run(["git", "-C", str(self.app), "log", "-1", "--format=%an %G?", pr["content"]["branch"]], capture_output=True, text=True).stdout; self.assertEqual(said, "Nyx N\n")
+
     def test_a_job_that_reads_more_than_the_tests_does_the_rest_where_they_may_not_run(self):
         self.settings('blocked_hosts = []', 'blocked_hosts = ["shop.example.com"]'); self.settings('reads = ["tests"]', 'reads = ["tests", "code"]')
         briefs, given = [], []
