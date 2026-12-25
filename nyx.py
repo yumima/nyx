@@ -438,6 +438,12 @@ def on_main(app):
         return None
 
 
+def copied(folder):
+    """The command that puts Nyx's own template into a folder, for a person to fill in."""
+    import shlex
+    return f"cp -r {shlex.quote(str(pathlib.Path(__file__).resolve().parent / 'examples/template/.nyx'))} {shlex.quote(str(folder))}/"
+
+
 def way_on(home, folder):
     """The next step for a folder whose main branch holds no .nyx at all, as lines to print; none for any other folder."""
     import run, service, shlex
@@ -452,8 +458,7 @@ def way_on(home, folder):
         pass   # no draft yet
     if service.local_model(home):   # without settings nothing says that the code may leave this computer: only a model here does the survey
         return [f"Next: nyx survey {named}, then nyx draft {named}, which writes one on a branch for you to merge"]
-    template = pathlib.Path(__file__).resolve().parent / "examples/template/.nyx"
-    return [f"Next: cp -r {shlex.quote(str(template))} {named}/, fill in its app.toml, and commit it to the main branch",
+    return [f"Next: {copied(folder)}, fill in its app.toml, and commit it to the main branch",
             f"  or, with a model that runs on this computer listed in {home.config / 'host.toml'}: nyx survey {named}, then nyx draft {named}"]
 
 
