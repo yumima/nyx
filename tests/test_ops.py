@@ -508,9 +508,16 @@ class Commands(Fixture):
             self.assertEqual(command("demote", "example", "post", "draft", "too", "eager")[0], 0); self.assertEqual(command("restore", "example", "post")[0], 0)
             self.assertIn("undo undone", command("report")[1]); self.assertEqual(command("report", "0")[0], 2)
             self.assertEqual(command("key", "set", "example", "../x", typed="v\n")[0], 4); self.assertEqual(command("key", "set", "example", "social", typed="\n")[0], 4)
-            sleep = time.sleep; time.sleep = lambda seconds: (_ for _ in ()).throw(StopIteration)
+            class Over(Exception): pass
+            sleep, slept = time.sleep, []
+            def ends(seconds):   # the loop's own sleep, the first of this thread; the heartbeat beside it, and what waits for the program it started, sleep as ever
+                if threading.current_thread() is threading.main_thread():
+                    slept.append(seconds)
+                    if len(slept) == 1: raise Over
+                sleep(seconds)
+            time.sleep = ends
             try:
-                with state.lock(self.home.data), self.assertRaises(StopIteration): command("run")     # the loop takes no lock itself; only the test ends it, and it ends the program it started
+                with state.lock(self.home.data), self.assertRaises(Over): command("run")     # the loop takes no lock itself; only the test ends it, and it ends the program it started
             finally: time.sleep = sleep
             self.assertEqual(command("init")[0], 0); self.assertEqual(command("add", str(self.root / "nothing"))[0], 1)
         finally:
