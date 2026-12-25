@@ -14,7 +14,9 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import subprocess
+import tempfile
 import time
 import urllib.parse
 
@@ -1215,3 +1217,174 @@ def survey(home, target, asked=None):
         return [f"kept {id[:8]}: nyx show {id[:8]}", *(f"  {field}: {plain(content[field])}" for field in SURVEYED), *(f"  not known: {plain(one)}" for one in content["not_known"])]
     finally:
         st.db.close()
+
+
+DRAFT_BRANCH = "nyx/draft-nyx"   # the one branch a draft of .nyx is committed on
+DRAFT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")   # a folder's name that can stand in app.toml as it is
+DRAFT_LINES, DRAFT_LINE = 20, 200   # lines of a survey's words that go into the draft; characters of one
+DRAFT_SWAPS = (   # the four places of examples/template/.nyx/app.toml a draft replaces, each exactly as the template has it
+    "# Copy this .nyx folder into your application's repository, fill it in, then run from Nyx:\n#   nyx check /path/to/your/app\n",
+    'name = "template"\n',
+    'repo = "owner/name"                    # the repository that holds this folder\n',
+    '[tests]\non_commit = ["make test"]\nnightly = ["make test"]\nweekly = []\n',
+)
+
+
+def comment_lines(words):
+    """A model's words as comment lines for a draft, each one line that begins with Nyx's own `# `: without a control
+    character, cut short, and without a line that holds what looks like a key or an address."""
+    found = []
+    held = next((what for what, pattern in nyx.SECRETS.items() if pattern.search(words)), None)
+    if held and not any(pattern.search(line) for line in words.splitlines() for pattern in nyx.SECRETS.values()):
+        return [f"# (what the survey said of the tests is left out: it held {held})"]   # one that runs over several lines: no line of it is kept
+    if "-----BEGIN" in words:
+        return ["# (what the survey said of the tests is left out: it held a key's block)"]   # of a block only its first line looks like a key
+    for line in words.splitlines():
+        whole = "".join(letter for letter in " ".join(line.split()) if letter.isprintable())
+        line = whole[:DRAFT_LINE].strip()
+        if not line:
+            continue
+        what = next((what for what, pattern in nyx.SECRETS.items() if pattern.search(whole)), None)   # looked for in the whole line: a key that the cut would halve is still one
+        found.append(f"# (a line of the survey is left out: it held {what})" if what else "# " + line)
+    if not words.strip() or words.strip() == "not known" or not found:
+        return ["# the survey did not find how it is tested"]
+    return found[:DRAFT_LINES]
+
+
+def draft_files(name, repo, tests, commit):
+    """The files of a .nyx at rest for an application that has none, made from Nyx's template by fixed text:
+    ({path inside .nyx: bytes}, []) or (None, why not). Nothing is written and no program is run. A model's words,
+    what a survey said about the tests, go in as comments only."""
+    if not isinstance(name, str) or DRAFT_NAME.fullmatch(name) is None or name == "engines":
+        return None, [f"the folder's name, {str(name)[:80]!r}, can't be an application's name as it is: letters, digits, dots, dashes and underscores, and not engines"]
+    if not isinstance(commit, str) or re.fullmatch(r"[0-9a-f]{40,64}", commit) is None or not isinstance(tests, str):
+        return None, ["the survey names no commit or says nothing of the tests"]
+    if not isinstance(repo, str) or codehost.REPO.fullmatch(repo) is None:
+        repo = ""   # the owner writes it
+    files = dict(nyx.read_folder(pathlib.Path(__file__).resolve().parent / "examples" / "template"))
+    if "app.toml" not in files:
+        return None, ["Nyx's own template, examples/template/.nyx, is missing"]
+    text = files["app.toml"].decode("utf-8")
+    for old in DRAFT_SWAPS:
+        if text.count(old) != 1:   # the template changed under the draft: refuse, never guess
+            return None, [f"Nyx's own template is not as a draft expects it: {old[:40]!r}"]
+    head, named, held, tested = DRAFT_SWAPS
+    text = text.replace(head, "# A draft of this application's settings, written by nyx draft from Nyx's template: fixed text, and nothing a model chose.\n"
+                              "# Nothing here counts until you merge it into the main branch. Fill it in first, then run from Nyx:\n"
+                              "#   nyx check /path/to/your/app\n"
+                              "# Every job is switched off and in shadow, and no test command is listed: merging this starts nothing.\n", 1)
+    text = text.replace(named, f'name = "{name}"\n', 1)
+    text = text.replace(held, f'repo = "{repo}"   # read from git\'s origin: check it\n' if repo else 'repo = "owner/name"   # not read from git\'s origin: write the repository that holds this folder\n', 1)
+    text = text.replace(tested, "[tests]\n"
+                                f"# What the survey of {commit[:12]} said about the tests. A model's words, not checked: write the commands that are right into the lists below.\n"
+                                + "".join(line + "\n" for line in comment_lines(tests)) + "on_commit = []\nnightly = []\nweekly = []\n", 1)
+    text = text.replace("enabled = true", "enabled = false")
+    files["app.toml"] = text.encode("utf-8")
+    config, wrong = nyx.load(files)
+    if config is None:
+        return None, wrong
+    # At rest is read from the parsed settings, never from the text: what counts is what Nyx would do with them.
+    if (config["name"] != name or config["visibility"] != "private"
+            or any(job["enabled"] or job["mode"] != nyx.MODES[0] for job in config["jobs"].values())
+            or any(config["tests"][when] for when in ("on_commit", "nightly", "weekly"))
+            or config.get("outputs") or config.get("data") or config.get("code_host")):
+        return None, ["the draft is not at rest: a job is enabled or out of shadow, a test command would run, or something could leave this computer"]
+    return files, []
+
+
+def draft_branch(path, ref, files):
+    """Commit a draft's files as .nyx on a new branch made from the main branch: (the commit, "") or (None, why not).
+    The commit is built in git's own store, from an index of Nyx's own: no file of the application is written or
+    checked out, so none of the checkout's hooks or filters runs, nothing is signed, and the branch follows no branch
+    of a remote. Nothing is pushed, and a branch that is there is never moved."""
+    if any(pathlib.PurePosixPath(name).is_absolute() or ".." in pathlib.PurePosixPath(name).parts or not name for name in files):
+        return None, "nothing was committed: a file of the draft would lie outside .nyx"
+    made = None
+    with tempfile.TemporaryDirectory() as scratch:
+        env = {**os.environ, "GIT_INDEX_FILE": str(pathlib.Path(scratch) / "index"),
+               **{f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER") for what, value in (("NAME", "Nyx"), ("EMAIL", "nyx@localhost"))}}
+        def ask(*args, entered=None, check=True):
+            return subprocess.run(["git", "-C", str(path), "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", *args], input=entered, capture_output=True, check=check, timeout=120, env=env)
+        branch = f"refs/heads/{DRAFT_BRANCH}"
+        if ask("rev-parse", "--verify", "--quiet", branch, check=False).returncode == 0:
+            return None, f"the branch {DRAFT_BRANCH} is there already: merge it, or remove it with git branch -D {DRAFT_BRANCH}"
+        try:
+            start = ask("rev-parse", "--verify", f"{ref}^{{commit}}").stdout.decode().strip()   # the one commit that is looked at and built on, whatever the branch's name comes to mean meanwhile
+            if ask("ls-tree", "--name-only", start, ".nyx").stdout.strip():
+                return None, "the main branch has a .nyx: a draft would write over it"
+            config, wrong = nyx.load(dict(files))   # the files as they will be committed
+            if config is None:
+                raise ValueError(wrong[0])
+            ask("read-tree", start)
+            for name, data in files.items():
+                blob = ask("hash-object", "-w", "--no-filters", "--stdin", entered=data).stdout.decode().strip()
+                ask("update-index", "--add", "--cacheinfo", f"100644,{blob},.nyx/{name}")
+            tree = ask("write-tree").stdout.decode().strip()
+            commit = ask("commit-tree", tree, "-p", start, "-m", "nyx: a draft of .nyx, for its owner to fill in and merge").stdout.decode().strip()
+            ask("update-ref", branch, commit, "")   # made only where there is none: a branch that appeared meanwhile is not moved
+            made = commit
+            changed = sorted(ask("diff", "--name-only", start, commit).stdout.decode().splitlines())   # what was committed, read from git
+            if changed != sorted(f".nyx/{name}" for name in files) or ask("rev-list", "--count", f"{start}..{commit}").stdout.decode().strip() != "1":
+                raise ValueError("the commit changes something besides .nyx")
+            return commit, ""
+        except (OSError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+            if made:   # this call's own branch, removed only while it is still at this call's commit
+                ask("update-ref", "-d", branch, made, check=False)
+            return None, f"nothing was committed: {str(error)[:200] if isinstance(error, ValueError) else type(error).__name__}"
+
+
+ORIGIN = re.compile(r"(?:https://[A-Za-z0-9.-]+/|git@[A-Za-z0-9.-]+:|ssh://git@[A-Za-z0-9.-]+/)([A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.][A-Za-z0-9_.-]*?)(?:\.git)?/?")
+
+
+def origin_repo(path):
+    """The repository git's origin names, written owner/name, or "": an address that holds a sign-in, a path on this
+    computer or anything else names none."""
+    done = subprocess.run(["git", "-C", str(path), "config", "--get", "remote.origin.url"], capture_output=True, text=True)
+    found = ORIGIN.fullmatch(done.stdout.strip()) if done.returncode == 0 else None
+    return found.group(1) if found and codehost.REPO.fullmatch(found.group(1)) else ""
+
+
+def draft(home, target):
+    """Give an application with no .nyx on its main branch a draft of one, after a survey: Nyx's template at rest,
+    committed on a branch of its checkout that only its owner pushes and merges. No engine is started. Returns what
+    happened, in lines; the first begins `drafted:` or `refused:`."""
+    name, application = surveyable(home, target)
+    if name is None:
+        return [f"refused: {application}"]
+    if application.config is not None:
+        return [f"refused: {name} has a usable .nyx on its main branch: its settings are its owner's"]
+    if application.files:
+        return [f"refused: {name} has a .nyx on its main branch that is not usable: nyx check says why, and a draft would write over it"]
+    stop = run.stopped(home, name)
+    if stop is not None:
+        return [f"refused: stopped: {stop}"]
+    st = home.state()
+    try:
+        kept = [one for one in st.items(run.DONE, app=name) if one["job"] == SURVEY and one["kind"] == "report" and isinstance(one["content"].get("tests"), str)
+                and isinstance(one["content"].get("commit"), str) and re.fullmatch(r"[0-9a-f]{40,64}", one["content"]["commit"])]
+    finally:
+        st.db.close()
+    # Without settings an application is known by its folder's name alone, and two folders can share one: a survey counts only where its commit is in this checkout's main branch.
+    kept = [one for one in kept if subprocess.run(["git", "-C", str(application.path), "merge-base", "--is-ancestor", one["content"]["commit"], application.ref], capture_output=True).returncode == 0]
+    if not kept:
+        return [f"refused: no survey of {name} is kept: run nyx survey {shlex.quote(str(application.path))} first"]
+    newest = kept[-1]   # the record gives the oldest first
+    repo = origin_repo(application.path)
+    files, wrong = draft_files(name, repo, newest["content"]["tests"], newest["content"]["commit"])
+    if files is None:
+        return [f"refused: {wrong[0]}", *(f"  - {line}" for line in wrong[1:])]
+    commit, why = draft_branch(application.path, application.ref, files)
+    if commit is None:
+        return [f"refused: {why}"]
+    try:
+        run.record(home, app=name, job=SURVEY, stage="draft", item=newest["id"], kind="report", result="done", ref=commit)
+    except (OSError, ValueError) as error:   # nothing Nyx made stays without its line in the record: the branch is taken back, if it is still this commit
+        subprocess.run(["git", "-C", str(application.path), "update-ref", "-d", f"refs/heads/{DRAFT_BRANCH}", commit], capture_output=True)
+        return [f"refused: the record could not be written, and the branch is not kept: {type(error).__name__}"]
+    where = shlex.quote(str(application.path))
+    return [f"drafted: branch {DRAFT_BRANCH} of {application.path}, one commit on its main branch; nothing was pushed and no pull request is opened",
+            "  every job in it is switched off and in shadow: fill it in, and only your merge into the main branch makes it count",
+            f"  to read it:  git -C {where} show {DRAFT_BRANCH}",
+            *([f"  to push it:  git -C {where} push origin {DRAFT_BRANCH}",
+               f"  to open the pull request, at GitHub:  (cd {where} && gh pr create --repo {repo} --head {DRAFT_BRANCH} --fill)   (at another code host, open it there from the branch)"] if repo else
+              [f"  git's origin names no code host: add one (git -C {where} remote add origin <address>), then git -C {where} push origin {DRAFT_BRANCH} and open the pull request there"])]

@@ -10,6 +10,7 @@
   nyx compare <checkout> <job> --lesson <id>   the same, against the job told one lesson more
   nyx study <application> <job>         a local model proposes one lesson from what people called wrong; it and every lesson told are tested on the job's cases
   nyx survey <application>  a model reads the main branch's files and one report is kept: what the application is, how it is built and tested, who uses it, what is automated, and what is not known; a checkout's path does for one whose .nyx is not usable yet
+  nyx draft <checkout>      for an application with no .nyx on its main branch, after a survey: Nyx's template as a .nyx at rest, committed on the branch nyx/draft-nyx of the checkout; nothing is pushed, and only your merge makes it count
   nyx run --once            one cycle: every enabled job of every application, once
   nyx run --due <app>       one application's due jobs, once: what the loop starts for each application, each minute
   nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
@@ -762,6 +763,11 @@ def command(home, name, rest, run, service):
         said = service.survey(home, rest[0])
         print("\n".join(said))
         return 3 if said[0].startswith("skipped") else 0
+    if name == "draft" and len(rest) == 1:
+        import service
+        said = service.draft(home, rest[0])
+        print("\n".join(said))
+        return CODES["refused"] if said[0].startswith("refused") else 0
     if name == "run":   # ended from outside, Nyx still stops what it started: an engine or a test is not left running on its own
         import signal
         def ended(number, frame): raise SystemExit(128 + number)
