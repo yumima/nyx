@@ -52,6 +52,10 @@ class Monitor(Fixture):
         (again,) = service.inbox(self.home); self.assertNotEqual(again["id"], item["id"]); self.assertIn("answered 404", again["reason"])
         said = [line["result"] for line in service.log(self.home, limit=None) if line.get("stage") == "monitor" and line.get("ref") == self.a]
         self.assertEqual(said, ["down", "up", "down"])   # said when it changes, not each round
+    def test_an_address_added_between_the_two_tries_waits_for_the_next_round(self):
+        self.monitored(self.a); self.fails("/a")
+        self.assertEqual([address for app, address, stands, why in self.round(sleep=lambda seconds: self.monitored(self.a, self.b))], [self.a])
+        with patch(run, "stopped", side_effect=["halted", None, None, None]): self.assertEqual(self.round(300), [])
     def test_one_failed_try_is_not_an_outage(self):
         self.fails("/a")
         self.assertEqual([stands for app, address, stands, why in self.round(sleep=lambda seconds: self.answers.clear())], ["up", "up"])
@@ -72,13 +76,15 @@ class Monitor(Fixture):
         with patch(monitor, "ask", lambda address: real(address) if address == self.a else (monitor.SILENT, None)):
             self.assertEqual([stands for app, address, stands, why in self.round(300)], ["down", "unknown"])   # one on this computer shows nothing of the way out
         far = ["https://one.example.com/", "https://two.example.com/"]; self.monitored(*far)
-        for why in ("answered 503", monitor.SHUT, f"{monitor.UNTRUSTED}: certificate has expired"):
+        for why in ("answered 503", monitor.SHUT, monitor.DROPPED, f"{monitor.UNTRUSTED}: certificate has expired"):
             with self.subTest(why), patch(monitor, "ask", lambda address: (why, None) if address == far[0] else (monitor.SILENT, None)):
                 self.assertEqual([stands for app, address, stands, why in self.round(600)], ["down", "down"])
     def test_why_an_address_can_not_be_asked_is_said_in_nyxs_own_words(self):
         with socket.socket() as shut, socket.socket() as silent:
             shut.bind(("127.0.0.1", 0)); silent.bind(("127.0.0.1", 0)); silent.listen()
             self.assertEqual(monitor.ask(f"http://127.0.0.1:{shut.getsockname()[1]}/"), ("it refused the connection", None))
+            taken = threading.Thread(target=lambda: silent.accept()[0].close(), daemon=True); taken.start()
+            self.assertEqual(monitor.ask(f"http://127.0.0.1:{silent.getsockname()[1]}/"), (monitor.DROPPED, None)); taken.join(5)
             with patch(monitor, "SECONDS", 0.2): self.assertEqual(monitor.ask(f"http://127.0.0.1:{silent.getsockname()[1]}/"), ("no answer in 10 seconds", None))
         with patch(socket, "getaddrinfo", side_effect=socket.gaierror(-2, "unknown")): self.assertEqual(monitor.ask("http://nowhere.example.com/"), ("its name is not found", None))
         with patch(monitor.http.client, "HTTPConnection", side_effect=ConnectionRefusedError) as made: monitor.ask("http://[::1]/")
@@ -127,6 +133,8 @@ class Monitor(Fixture):
             with contextlib.redirect_stdout(out), unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}): code = nyx.main(list(args))
             return code, out.getvalue()
         self.fails("/a")
+        with patch(monitor, "watch", side_effect=KeyError): code, said = command("run", "--once")
+        self.assertEqual(code, 0); self.assertIn("monitor: this round failed: KeyError", said); self.assertIn("notes", said)   # and the jobs were done
         with patch(monitor.time, "sleep"): code, said = command("run", "--once")
         self.assertEqual(code, 0); self.assertIn(f"{'example':<16} {'monitor':<14} {self.a}: down: answered 503\n", said); self.assertIn(f"{self.b}: up\n", said)
         for words in (("status",), ("status", "example")): self.assertIn(f"DOWN: {self.a}", command(*words)[1])

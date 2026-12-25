@@ -880,8 +880,11 @@ def command(home, name, rest, run, service):
         return 0
     if name == "run" and rest == ["--once"]:
         import engines, monitor
-        for app, address, stands, why in monitor.watch(home):
-            print(f"{app:<16} {MONITOR:<14} {address}: {stands}" + (f": {why}" if why else ""), flush=True)
+        try:
+            for app, address, stands, why in monitor.watch(home):
+                print(f"{app:<16} {MONITOR:<14} {address}: {stands}" + (f": {why}" if why else ""), flush=True)
+        except Exception as error:   # the jobs don't wait for it
+            print(f"monitor: this round failed: {type(error).__name__}", flush=True)
         for app, job, what in run.cycle(home, engines.available(home.host(), home)):
             print(f"{app:<16} {job:<14} {what}", flush=True)
         return 0

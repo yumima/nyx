@@ -29,7 +29,7 @@ ENDING = 14 * 86400    # a certificate that ends sooner than this is an item
 GONE = (404, 410)      # answers that say the page is not there; so does any from 500 on
 SILENT = "no answer in 10 seconds"
 SHARE = 3              # or sooner than this part of its life, where that is less: some live for days and are renewed in time
-ANSWERED, SHUT, UNTRUSTED = "answered ", "it refused the connection", "its certificate is not valid"   # how a cause begins that came from the address itself: it was reached, so the network works
+ANSWERED, SHUT, DROPPED, UNTRUSTED = "answered ", "it refused the connection", "it dropped the connection", "its certificate is not valid"   # how a cause begins that came from the address itself: it was reached, so the network works
 OFFLINE = "no address of any application answered at all: the fault may be this computer's network"
 
 
@@ -48,6 +48,8 @@ def cause(error):
         return SILENT
     if isinstance(error, ConnectionRefusedError):
         return SHUT
+    if isinstance(error, (ConnectionError, ssl.SSLError, http.client.HTTPException)):   # someone took the call, and said nothing that can be used
+        return DROPPED
     return f"it could not be asked: {type(error).__name__}"
 
 
@@ -72,7 +74,7 @@ def near(address):
 def unproven(answers):
     """The addresses that failed while nothing shows that they could be reached at all: no other answered in any way.
     One far away is shown to be in reach only by another that is far away."""
-    reached = {address for address, (why, ends) in answers.items() if not why or why.startswith((ANSWERED, SHUT, UNTRUSTED))}
+    reached = {address for address, (why, ends) in answers.items() if not why or why.startswith((ANSWERED, SHUT, DROPPED, UNTRUSTED))}
     return {address for address in answers if address not in reached and not any(near(address) or not near(other) for other in reached)}
 
 
@@ -151,7 +153,8 @@ def watch(home, due_only=False, now=None, sleep=None):
         waves = [(now, tries(addresses))]
         if any(why for why, ends in waves[0][1].values()):
             (sleep or time.sleep)(APART)
-            listed = running()   # a stop may have come meanwhile
+            still = running()   # a stop may have come meanwhile; what was added meanwhile is asked in the next round
+            listed = [pair for pair in listed if pair in still]
             waves.append((now + APART, tries(list(dict.fromkeys(address for name, address in listed)))))   # all of them again: only so can it be told whether everything fails
         dark = [unproven(answers) for at, answers in waves]
         with state.lock(home.data, patient=True):
