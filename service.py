@@ -360,7 +360,10 @@ def change(home, item):
     application, branch = run.applications(home).get(item["app"]), item["content"].get("branch")
     if item["kind"] != "pull-request" or application is None or not application.config or not isinstance(branch, str) or not guard.BRANCH.fullmatch(branch):
         return None
-    done = subprocess.run(["git", "-C", str(application.path), "diff", "--no-color", "--no-ext-diff", "--ignore-submodules=none", f"{application.ref}...{branch}", "--"], capture_output=True, timeout=30)
+    try:
+        done = subprocess.run(["git", "-C", str(application.path), "diff", "--no-color", "--no-ext-diff", "--ignore-submodules=none", f"{application.ref}...{branch}", "--"], capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return "(the change can't be read now: git gave no answer)"
     if done.returncode:
         return None
     text = done.stdout.decode("utf-8", "replace")
