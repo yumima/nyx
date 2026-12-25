@@ -50,6 +50,7 @@
   nyx backup <file>         copy the record away; nyx recover <file> [ledger head] brings it back onto an empty computer
   nyx ledger repair         after a power loss: move an incomplete last line of the ledger into ledger.jsonl.cut beside it, and record that
   nyx update                move to the newest tagged version, if its own tests pass
+  nyx uninstall [--purge] [--yes]   remove what makes Nyx run; with --purge its keys, record and settings too. It lists each path, then asks; --yes doesn't ask
   nyx --version             the newest tag of this checkout, or `untagged`
 
   nyx                       with nothing after it, in a terminal: the session
@@ -736,6 +737,8 @@ def operate(home, name, rest):
         said, ok = ops.update(pathlib.Path(__file__).resolve().parent, home, lambda line: print(line, flush=True))
         print(said)
         return 0 if ok else 1
+    if name == "uninstall" and set(rest) <= {"--purge", "--yes"} and len(set(rest)) == len(rest):
+        return ops.uninstall(home, purge="--purge" in rest, yes="--yes" in rest, ask=input if sys.stdin.isatty() else None)
     if name == "connect":
         import connect
         asks = sys.stdin.isatty()
@@ -821,8 +824,12 @@ def main(args):
     home, name, rest = run.Home.default(), args[0] if args else "", args[1:]
     try:
         if not args and sys.stdin.isatty():
-            import session
+            import ops, session
+            mark = ops.marked(home, "open")   # held until this program ends
             return session.run(home)
+        if name in ("ui", "api", "session", "connect", "cases", "survey", "study"):   # what works for a while without a cycle
+            import ops
+            mark = ops.marked(home, "open")   # held until this program ends
         return command(home, name, rest, run, service)
     except state.Busy:
         print("held: the record is in use on this computer; try again in a moment")
@@ -982,7 +989,7 @@ def command(home, name, rest, run, service):
             print("kept: a cycle is working on this application, and your asking is taken up next")
             return CODES["held"]
         return 0
-    if name in ("demo", "init", "add", "backup", "recover", "ledger", "update", "key", "connect"):
+    if name in ("demo", "init", "add", "backup", "recover", "ledger", "update", "uninstall", "key", "connect"):
         return operate(home, name, rest)
     if name == "report" and len(rest) <= 2 and (len(rest) < 2 or rest[1].isdigit()):   # [application] [days]: one word of digits alone is the days
         days = rest[-1] if rest and rest[-1].isdigit() else "7"
