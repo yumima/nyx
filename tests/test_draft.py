@@ -21,6 +21,9 @@ def checkout(root):
 
 
 class Files(unittest.TestCase):
+    def test_migrations_are_marked_for_the_authority_only_where_there_are_some(self):
+        marked = lambda **more: tomllib.loads(service.draft_files("bare", "", "t", COMMIT, **more)[0]["app.toml"].decode())["paths"]["to_authority"]
+        self.assertEqual(marked(), []); self.assertEqual(marked(migrations=True), ["**/migrations/**"])
     def text(self, tests, repo=""):
         files, wrong = service.draft_files("bare", repo, tests, COMMIT)
         self.assertEqual(wrong, [])

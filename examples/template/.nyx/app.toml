@@ -54,7 +54,7 @@ urls = []
 
 [paths]
 refused = []                           # besides .nyx/ and CI, which no pull request from Nyx may ever change
-to_authority = ["**/migrations/**"]    # allowed, but marked for the authority; tests and dependencies always are
+to_authority = []                      # allowed, but marked for the authority, such as ["**/migrations/**"]; tests and dependencies always are
 
 # Where jobs read. "code" needs no source: it is this repository.
 # connector: folder (files in a folder Nyx keeps for this application; location is a plain path inside it), or one that

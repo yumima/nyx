@@ -319,12 +319,19 @@ def read_main(app, ref="origin/main"):
     return {name[len(".nyx/"):]: found[name] for name in names}
 
 
+NO_SETTINGS = "there is no .nyx/app.toml"
+
+
 def load(files):
     """The settings and what is wrong with them, from the files of one .nyx folder. The settings are None when unusable."""
+    if "app.toml" not in files:
+        return None, [NO_SETTINGS]
     try:
         config = tomllib.loads(files["app.toml"].decode("utf-8"))
-    except (KeyError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
-        return None, [f"app.toml can't be read: {error!r}"]
+    except UnicodeDecodeError as error:
+        return None, [f"app.toml can't be read: its byte {error.start + 1} is not UTF-8 text"]
+    except tomllib.TOMLDecodeError as error:   # its own words name the line
+        return None, [f"app.toml can't be read: {error}"]
     # Checked for a private repository too: it may be opened up, and its history stays.
     found = [f"{posixpath.basename(name)} contains {what}" for name, data in files.items()
              for what, pattern in SECRETS.items() if pattern.search(data.decode("utf-8", errors="replace"))]
@@ -357,9 +364,48 @@ def load(files):
     return (None, found) if found else (config, [])
 
 
+def on_main(app):
+    """The .nyx a checkout's main branch holds, as last fetched: {} when it holds none, None when git can't say."""
+    import run
+    try:
+        return read_main(app, run.main_ref(app, False)[0])
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def way_on(home, folder):
+    """The next step for a folder whose main branch holds no .nyx at all, as lines to print; none for any other folder."""
+    import run, service, shlex
+    app = pathlib.Path(folder).expanduser().resolve()
+    if not (app / ".git").exists() or (app / ".nyx").exists() or on_main(app) != {}:
+        return []
+    named = shlex.quote(str(folder))
+    try:
+        run.git(app, "rev-parse", "--verify", "--quiet", f"refs/heads/{service.DRAFT_BRANCH}")
+        return [f"Next: its draft is on the branch {service.DRAFT_BRANCH}: fill it in, push it and merge it; once it is merged, pull the main branch into this folder"]
+    except (OSError, subprocess.SubprocessError):
+        pass   # no draft yet
+    if service.local_model(home):   # without settings nothing says that the code may leave this computer: only a model here does the survey
+        return [f"Next: nyx survey {named}, then nyx draft {named}, which writes one on a branch for you to merge"]
+    template = pathlib.Path(__file__).resolve().parent / "examples/template/.nyx"
+    return [f"Next: cp -r {shlex.quote(str(template))} {named}/, fill in its app.toml, and commit it to the main branch",
+            f"  or, with a model that runs on this computer listed in {home.config / 'host.toml'}: nyx survey {named}, then nyx draft {named}"]
+
+
 def problems(app, need_checkout=True):
     """What is wrong with the .nyx folder in one application's checkout; empty when it can be used."""
-    config, found = load(read_folder(app))
+    files = read_folder(app)
+    config, found = load(files)
+    if need_checkout and "app.toml" not in files:   # the folder is read as it lies on disk
+        if not (app / ".git").exists():
+            return [f"{app} is not a git checkout"]
+        held = on_main(app)
+        if held is None:
+            return [f"{NO_SETTINGS} in this folder, and its main branch can't be read"]
+        if "app.toml" not in held:
+            return [f"{NO_SETTINGS} on its main branch, as last fetched"]
+        if held:
+            return ["its .nyx/app.toml is on its main branch and not in this folder: check out the main branch here, or pull it"]
     if config is None or not need_checkout:
         return found
     if not (app / ".git").exists():
@@ -448,7 +494,7 @@ def host_problems(host):
     return found
 
 
-def check(args):
+def check(args, home):
     apps = [pathlib.Path(args[0]).expanduser().resolve()] if args else app_paths()
     if not apps:
         print(f"No applications listed in {apps_file()}. Copy examples/template/.nyx into your repository to start.")
@@ -460,6 +506,8 @@ def check(args):
         print(f"{app.name}: {'ok' if not found else 'NOT USABLE'}")
         for line in found:
             print(f"  - {line}")
+    for line in way_on(home, args[0]) if args else []:
+        print(line)
     return 1 if failed else 0
 
 
@@ -638,14 +686,19 @@ def operate(home, name, rest):
             config, wrong = ops.add(home, rest[0])
         elif there.exists() or there.is_symlink() or rest[0].startswith(("/", "~", "./", "../")):   # written as a path: said as what it is, not as a repository written wrong
             config, wrong = None, [f"{rest[0][:200]} is not a folder on this computer"]
-        else:
+        elif ops.repository(rest[0])[0] is None:
+            config, wrong = None, [f"there is no folder {rest[0][:80]!r} here, and it is not a repository: write owner/name or https://host/owner/name"]
+        else:   # said in full: two words with a stroke between them are a repository at the code host, also when a folder was meant
             config, wrong = ops.add_repository(home, rest[0])
-            if ops.repository(rest[0])[0]:   # said in full: two words with a stroke between them are a repository at the code host, also when a folder was meant
-                print(f"  cloned from {ops.repository(rest[0])[0]} into {home.data / 'checkouts' / ops.repository(rest[0])[1]}" if config else f"  read as the repository {ops.repository(rest[0])[0]}; a folder of that name is not here")
+            print(f"  cloned from {ops.repository(rest[0])[0]} into {home.data / 'checkouts' / ops.repository(rest[0])[1]}" if config else f"  read as the repository {ops.repository(rest[0])[0]}; a folder of that name is not here")
         for line in wrong:
             print(f"  - {line}")
         if config is None:
             print("NOT USABLE; nothing was added")
+            for line in way_on(home, rest[0]) if there.is_dir() else []:
+                print(line)
+            if not there.is_dir() and wrong[0].startswith(NO_SETTINGS):   # its clone is gone again
+                print(f"Next: git clone {ops.repository(rest[0])[0]} into a folder of your own, then nyx add that folder, which names the steps from there")
             return 1
         missing = [key for key in config.get("secrets", {}) if key not in keys.held(home, config["name"])]
         print(f"added {config['name']}" + (f"\n  it names {len(missing)} key(s) this computer doesn't hold ({', '.join(missing)}): nyx connect app {config['name']}" if missing else ""))
@@ -760,7 +813,7 @@ def main(args):
 def command(home, name, rest, run, service):
     import state
     if name == "check" and len(rest) <= 1:
-        return check(rest)
+        return check(rest, home)
     if name == "compare" and rest:
         return compare(home, rest)
     if name == "study" and len(rest) == 2:

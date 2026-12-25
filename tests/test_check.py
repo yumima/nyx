@@ -61,7 +61,7 @@ class Check(unittest.TestCase):
         self.assertIn("paths.refused must be a list of text", self.change("refused = []", "refused = [5]"))
     def test_a_guarded_path_stays_inside_the_repository(self):
         for pattern in ("/etc/*", "../other/**"):
-            self.assertIn("must be a path inside the repository", self.change('to_authority = ["**/migrations/**"]', f'to_authority = ["{pattern}"]'))
+            self.assertIn("must be a path inside the repository", self.change('to_authority = []', f'to_authority = ["{pattern}"]'))
     def test_an_application_can_only_lower_a_limit(self):
         self.assertEqual(self.found(TEMPLATE + "\n[limits]\nopen_pull_requests = 1\n"), "")
         self.assertIn("never raise it", self.found(TEMPLATE + "\n[limits]\nopen_pull_requests = 9\n"))

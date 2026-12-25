@@ -96,9 +96,12 @@ nyx init <account>                             # write this computer's settings
 nyx connect                                    # every engine, key, code host and watcher this computer names or could name, and what each still needs
 nyx connect engine claude-code                 # an installed coding agent, or a model with its key (claude, grok, gemini, openai): tried once, then listed
 nyx connect engine claude-code-strong          # the same program asked as a strong model, for the jobs that plan or decide: no key
-cp -r examples/template/.nyx ~/code/my-app/    # add the plug-in to an application, then edit app.toml
+nyx add ~/code/my-app                          # list it on this computer; one with no .nyx is not added yet, and the next step is named; or nyx add owner/name, or the https address of its repository, and Nyx clones it into a folder of its own
+nyx survey ~/code/my-app                       # what it is, how it is built and tested, kept as a report by a model on this computer; it changes nothing
+nyx draft ~/code/my-app                        # Nyx's template as its .nyx, every job off, on the branch nyx/draft-nyx; fill it in, push it and merge it, then pull the main branch into the folder
+cp -r examples/template/.nyx ~/code/my-app/    # the other way, in place of survey and draft: copy the template, edit app.toml, commit it to the main branch
 nyx check ~/code/my-app                        # validate one application's plug-in
-nyx add ~/code/my-app                          # list it on this computer; or nyx add owner/name, or the https address of its repository, and Nyx clones it into a folder of its own
+nyx add ~/code/my-app                          # again, once its .nyx is merged: now it is listed
 nyx connect app my-app                         # its keys are asked for and kept; each source, output and its code host is asked once, with nothing sent
 nyx check                                      # validate every path listed in ~/.config/nyx/apps
 nyx run --once                                 # one cycle: every enabled job of every application
@@ -107,8 +110,6 @@ nyx status                                     # stop, ledger, applications; als
 nyx ui                                         # the admin page, on this computer only
 nyx desktop                                    # the same page in a window of its own, with the loop behind it
 nyx ask <app> <job> <words>                    # ask a job that reads owner for work, in your own words
-nyx survey ~/my-app                            # what an application is, how it is built and tested, kept as a report; it changes nothing
-nyx draft ~/my-app                             # for one with no .nyx: Nyx's template, every job off, on a branch only you push and merge
 nyx remember "<words>"                         # a note for every application, told to engines on this computer; nyx forget <number> removes one
 nyx start my-app                               # its survey in a few lines, the jobs you can ask under their labels, and the command that asks one
 nyx                                            # the session: type what you want done, or / for its commands; nyx help lists every plain command
