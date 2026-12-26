@@ -132,6 +132,20 @@ class ReviewedBefore(Fixture):
         self.assertNotIn("new.txt", self.read("ls-tree", "-r", "--name-only", "origin/main").split()); self.assertFalse((self.app / "new.txt").exists())
         self.assertFalse(folder.exists()); self.assertEqual(len(self.read("worktree", "list").splitlines()), 1)
 
+    def test_a_program_is_handed_a_long_change_whole_and_one_too_long_is_said_to_be_seen_in_part(self):
+        def much(lines, line):
+            def engine(app, job, brief, inputs, folder): (pathlib.Path(folder) / "fixed.txt").write_text(line * lines + "the very end\n", encoding="utf-8"); return "wrote much"
+            return engine
+        plain, far = "a line of the change\n", "строка изменения\n"   # the second takes two bytes for a letter: what a command holds is counted in bytes
+        for lines, line, more, whole in ((3000, plain, "", True), (6000, plain, "", False), (3000, plain, "room = 9000\n", False), (3000, plain, "room = 80000\n", True), (2000, far, "", True), (5000, far, "", False)):
+            with self.subTest(lines=lines, line=line, more=more):
+                self.tearDown(); self.setUp(); seen = self.root / "seen"
+                program = engines.spoken({"kind": "model", "runs": "local", "command": ["sh", "-c", """printf %s "$0" > "$1"; echo '{"proposals": [{"kind": "report", "content": {"findings": []}}]}' """, "{task}", str(seen)], **({"room": int(more.split("=")[1])} if more else {})}, self.home.data)
+                self.host(test_flow.HOST + WISE + 'command = ["sh"]\nsealed = true\n' + more)
+                summary = self.proposed(program, much(lines, line))["content"]["summary"]
+                self.assertEqual("the very end" in seen.read_text(encoding="utf-8"), whole); self.assertEqual(summary.startswith("Reviewed by critic before it was opened: nothing found."), whole, summary[:200])
+                if not whole: self.assertTrue(summary.startswith("Reviewed only in part by critic"), summary[:200]); self.assertIn("could only look up the rest", summary)
+
     def test_a_model_is_shown_the_files_with_the_change_in_them(self):
         said, turns = ['{"read": [{"path": "fixed.txt", "from": 1, "to": 1}]}', '{"proposals": [{"kind": "report", "content": {"findings": []}}]}'], []
         def ask(system, given): turns.append(given[-1]["content"]); return said[len(turns) - 1]
@@ -174,8 +188,9 @@ class ReviewedBefore(Fixture):
         for text in ("", "plain", '"' * 50, "a\n" * 40, "é\\" * 30):
             for most in (-5, 0, 1, 7, 60, 500):
                 for end in (False, True):
-                    part = run.within(text, most, end); size = len(json.dumps(part, ensure_ascii=False)) - 2
-                    self.assertLessEqual(size, max(most, 0)); self.assertTrue(text.endswith(part) if end else text.startswith(part))
+                    for bytes in (False, True):
+                        part = run.within(text, most, end, bytes); written = json.dumps(part, ensure_ascii=False)
+                        self.assertLessEqual(len(written.encode() if bytes else written) - 2, max(most, 0)); self.assertTrue(text.endswith(part) if end else text.startswith(part))
         self.assertEqual(run.within("a\nb", 4), "a\nb"); self.assertEqual(run.within("a\nb", 3), "a\n"); self.assertEqual(run.within("a\nb", 3, end=True), "\nb")
 
     def test_a_finding_about_no_one_line_is_taken(self):

@@ -1772,7 +1772,7 @@ PROVES = """
 That job proves a fault with a test: the tests it adds are meant to fail as the main branch is, so that they fail is no finding.
 Look whether they fail for the right reason, and whether what they ask for is meant."""
 FOUND = 20         # the most findings of one review that are taken
-FOUND_LONG = 400   # characters of one field of a finding
+FOUND_LONG = 800   # characters of one field of a finding
 
 
 def findings_of(proposals):
@@ -1799,9 +1799,15 @@ def found_words(findings):
     return "\n".join(f"- and {one['more']} more" if "more" in one else f"- {one['file']}{', line ' + str(one['line']) if one['line'] else ''}: {one['wrong']}; with: {one['input']}" for one in findings)
 
 
-def within(text, most, end=False):
-    """The start of a text, or with `end` its end, that takes no more than so many characters once it is written as JSON, where a line's end and a quote take two."""
-    size = lambda part: len(json.dumps(part, ensure_ascii=False)) - 2
+def taken(text, bytes=False):
+    """How many characters a text takes once it is written as JSON, where a line's end and a quote take two; with `bytes`, how many bytes, which a word of a command is measured in."""
+    text = json.dumps(text, ensure_ascii=False)
+    return len(text.encode("utf-8", "replace") if bytes else text) - 2
+
+
+def within(text, most, end=False, bytes=False):
+    """The start of a text, or with `end` its end, that takes no more than so much, as `taken` measures it."""
+    size = lambda part: taken(part, bytes)
     if size(text) <= most:
         return text
     low, high = 0, min(len(text), max(most, 0))
@@ -1840,28 +1846,32 @@ def asked_to_review(home, st, application, job_name, one, outcome, engines, host
         try:
             commit, room = outcome["commit"], getattr(engine, "room", engines_module.ROOM)
             looks = may_look(host, config, name) and getattr(getattr(engine, "ask", None), "looks", False)
-            if looks:
-                engine = looking(home, application, by, engine, at=commit, told=LOOK_AT_CHANGE % git(application.path, "merge-base", application.ref, commit))
-            elif hasattr(engine, "ask"):
-                engine = coder.reader(engine, *coder.at(application.path, commit), what="the change")
-            shown = room - 400   # what stands around the three texts, and the marks where one was cut
-            cut = lambda text, most: text if (kept := within(text, most)) == text else kept + "\n(cut here: the rest is longer than can be shown)"
-            size = lambda text: len(json.dumps(text, ensure_ascii=False)) - 2
-            task = cut(one.get("asked") or one.get("text") or json.dumps(given(one), ensure_ascii=False, default=str), shown // 4)
-            tests, ran = cut(outcome["checked"], shown // 8), outcome["ran"]
-            left = shown // 8 - size(tests)
-            if ran and left > 0:
-                tests += "\n\n" + (ran if (kept := within(ran, left, end=True)) == ran else "(cut here: only the end of what they said is shown)\n" + kept)
+            task = one.get("asked") or one.get("text") or json.dumps(given(one), ensure_ascii=False, default=str)
+            tests, ran = outcome["checked"], outcome["ran"]
             change = git(application.path, "diff", "--no-color", "--no-ext-diff", "--ignore-submodules=none", f"{application.ref}...{commit}")
-            first = within(change, shown - size(task) - size(tests))
-            if first != change and not looks:   # one that looks has the whole change in its folder
-                part = f"it was shown the first {len(first):,} of the change's {len(change):,} characters"
-            inputs = [{"id": "task", "text": task}, {"id": "tests", "text": tests}, {"id": "change", "text": first if first == change else first + "\n(cut here: the rest is longer than can be shown)"}]
             brief = cases.brief(config, by, files[f"jobs/{by}.md"].decode("utf-8", "replace"))
-            brief += own_notes(files) + remembered(home, host, name) + told(st, application, by, host, name) + cases.known(config, files, inputs) + REVIEWING
+            brief += own_notes(files) + remembered(home, host, name) + told(st, application, by, host, name) + cases.known(config, files, [{"text": text} for text in (task, tests, ran, change)]) + REVIEWING
             maker = config["jobs"][job_name]
             brief += f"\n\nThe change was made by the job {job_name}, whose purpose is: {maker['purpose']}." + (PROVES if maker.get("proof") else "")
             brief += "\nThis is what that job was told. It is told to that job and not to you:\n\n" + files[f"jobs/{job_name}.md"].decode("utf-8", "replace").strip()
+            if looks:
+                look = LOOK_AT_CHANGE % git(application.path, "merge-base", application.ref, commit)
+                engine = looking(home, application, by, engine, at=commit, told=look)
+                room = engines_module.LONGEST_ASKING - len((engines_module.FRAME + brief + look).encode("utf-8", "replace"))   # it is asked once: it is handed what one asking holds beside its instructions
+                room = min(room, host["engines"][name].get("room", room))   # or less, where the owner said so
+            elif hasattr(engine, "ask"):
+                engine = coder.reader(engine, *coder.at(application.path, commit), what="the change")
+            shown = room - 600   # what stands around the three texts, and the marks where one was cut
+            size, fitting = lambda text: taken(text, looks), lambda text, most, end=False: within(text, most, end, looks)
+            cut = lambda text, most: text if (kept := fitting(text, most)) == text else kept + "\n(cut here: the rest is longer than can be shown)"
+            task, tests = cut(task, shown // 4), cut(tests, shown // 8)
+            left = shown // 8 - size(tests)
+            if ran and left > 0:
+                tests += "\n\n" + (ran if (kept := fitting(ran, left, end=True)) == ran else "(cut here: only the end of what they said is shown)\n" + kept)
+            first = fitting(change, shown - size(task) - size(tests))
+            if first != change:
+                part = f"it was shown the first {len(first):,} of the change's {len(change):,} characters" + (" and could only look up the rest" if looks else "")
+            inputs = [{"id": "task", "text": task}, {"id": "tests", "text": tests}, {"id": "change", "text": first if first == change else first + "\n(cut here: the rest is longer than can be shown)"}]
             with outside(home, host, name):
                 found = findings_of(engine(app, by, brief, inputs))
         except Exception as error:
