@@ -53,11 +53,12 @@ class LetGo(Kept):
         with unittest.mock.patch.object(service.codehost, "withdraw") as withdraw, unittest.mock.patch.object(run, "drop_branch") as drop:
             self.ask("POST", "/reject", {"token": self.token(), "id": "1", "letting": "yes"})
         withdraw.assert_not_called(); drop.assert_not_called(); self.assertEqual(service.item(self.home, "1")["status"], "held"); self.assertEqual(self.noes(), [])
-    def test_an_effect_that_was_cut_short_is_unknown_and_not_over(self):
+    def test_an_effect_that_was_cut_short_is_let_go_at_once_and_never_sent_again(self):
         self.keep("e1", "outbox", {"text": "Hello"}, run.HELD); self.list()
         def start(st):
             with self.assertRaises(KeyboardInterrupt): st.once("e1", "example", "post", "outbox", unittest.mock.Mock(side_effect=KeyboardInterrupt))
-        self.record(start); said = service.reject(self.home, "e1", "the-owner"); self.assertEqual(said["result"], "unknown"); self.assertIn("can't be told whether it was sent", said["reason"])
+        self.record(start); said = service.reject(self.home, "e1", "the-owner"); self.assertEqual(said["result"], "let go")
+        self.assertIn("can't be told whether it is outside", service.item(self.home, "e1")["reason"]); self.assertEqual(service.inbox(self.home), []); self.assertTrue(self.record(lambda st: st.started("e1")))   # the day's limit goes on counting it
     def test_with_no_owner_named_nobody_lets_go(self):
         item = self.keep("e1", "outbox", {"text": "Hello"}, run.WAITING); (self.home.config / "host.toml").unlink(); self.list()
         self.assertEqual(self.labels(self.need(item)), ["In a terminal"]); self.refused("e1", "the-owner")
