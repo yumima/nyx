@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""An account at TikTok: its figures are read, only as the account itself, nothing is sent there, and it is signed in to once a source names it."""
+"""An account at TikTok: its figures are read, only as the account itself, and it is signed in to once a source names it."""
 import pathlib, re, sys, tomllib, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import connect, connectors, nyx, renewal
@@ -68,8 +68,8 @@ class TikTok(Fixture):
     def test_check_asks_for_nothing_but_the_user(self):
         for at in ("/@acme", "/@acme/figures"): self.assertEqual(self.tiktok("check", at=at), {"as": "Acme"})
         self.assertEqual([(method, path.partition("?")[0]) for method, path, _, _ in self.asked], [ME, ME])
-    def test_nothing_is_sent_there(self):
-        self.assertIn("doesn't act", self.tiktok("act", fails=True)); self.assertEqual(self.asked, [])
+    def test_nothing_is_taken_back_there(self):
+        self.assertIn("doesn't undo", self.tiktok("undo", fails=True)); self.assertEqual(self.asked, [])
 
 
 class Settings(unittest.TestCase):
@@ -82,8 +82,9 @@ class Settings(unittest.TestCase):
     def test_a_place_other_than_the_figures_is_refused_before_anything_is_read(self):
         (wrong,) = self.wrong((SOURCE + JOB).replace("/figures", "")); self.assertIn("sources.tiktok-figures.location must end in /figures", wrong)
         self.assertEqual(self.wrong((SOURCE + JOB).replace("/figures", "/figures/")), [])
-    def test_it_is_no_output(self):
-        (wrong,) = self.wrong(f'[outputs.tiktok]\nconnector = "tiktok"\nlocation = "{HERE}"\nsecret = "tiktok-key"\nmax_a_day = 1\n'); self.assertIn("outputs.tiktok.connector: Nyx has no connector 'tiktok'", wrong)
+    def test_it_is_an_output_at_the_same_place_with_the_same_key(self):
+        output = f'[outputs.tiktok]\nconnector = "tiktok"\nlocation = "{HERE}/figures"\nsecret = "tiktok-key"\nmax_a_day = 1\n'; self.assertEqual(self.wrong(SOURCE + JOB + output), [])
+        (wrong,) = self.wrong(output.replace('secret = "tiktok-key"\n', "")); self.assertIn("outputs.tiktok.secret is needed", wrong)
     def test_each_form_of_an_accounts_address_is_taken(self):
         for address in (TYPED, TYPED + "/", TYPED.replace("www.", ""), HERE): self.assertEqual(connect.account_at(address), ("tiktok", "open.tiktokapis.com", "name"))
 
@@ -114,7 +115,7 @@ class Account(SignIn):
                 self.assertEqual(self.account(address), ["connected: it signs in as name; its key tiktok-key is kept, encrypted for this computer and this account"])
                 self.assertEqual((list(self.kept), self.branches()), ([("example", "tiktok-key")], [])); self.assertEqual(self.now("tiktok-key")["service"], "tiktok")
                 (page,), (form,) = self.pages, self.forms
-                self.assertEqual((page["client_key"], page["scope"], page["code_challenge_method"]), ("the-client", "user.info.basic,user.info.profile,user.info.stats,video.list", "S256"))
+                self.assertEqual((page["client_key"], page["scope"], page["code_challenge_method"]), ("the-client", "user.info.basic,user.info.profile,user.info.stats,video.list,video.upload", "S256"))
                 self.assertRegex(page["code_challenge"], r"^[0-9a-f]{64}$"); self.assertNotIn("client_id", page)
                 self.assertEqual((form["client_key"], form["client_secret"]), ("the-client", "the-client-secret"))
     def test_an_app_without_its_secret_is_refused(self):

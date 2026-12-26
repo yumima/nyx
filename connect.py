@@ -438,8 +438,8 @@ disclosure = "Drafted with AI, approved by a person."
 secret = "{name}-key"
 """},
     "tiktok": {"title": "TikTok", "connector": "tiktok", "does": ("figures",),
-               "needs": "an app of your own at https://developers.tiktok.com, with Login Kit for desktop and the rights user.info.basic, user.info.profile, user.info.stats and video.list; you then sign in in your browser",
-               "terms": "TikTok must approve your app and these rights; it takes no post of words alone, so Nyx reads the account's figures there and posts nothing",
+               "needs": "an app of your own at https://developers.tiktok.com, with Login Kit for desktop and the rights user.info.basic, user.info.profile, user.info.stats, video.list and video.upload; you then sign in in your browser",
+               "terms": "TikTok must approve your app and these rights; it takes no post of words alone: Nyx reads the account's figures there, and an output of your own puts photos in your app's inbox as a draft, which only you post",
                "asks": (("handle", "The account's name, without the @: ", r"[A-Za-z0-9_.]{1,24}"),), "address": "https://open.tiktokapis.com/@{handle}",
                "key": "the sign-in of the account at TikTok, renewed by Nyx", "tables": """[sources.{name}-figures]
 connector = "tiktok"
