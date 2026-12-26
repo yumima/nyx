@@ -99,6 +99,7 @@ nyx desktop --install                          # list Nyx among this account's a
 nyx connect                                    # every engine, key, code host and watcher this computer names or could name, and what each still needs
 nyx connect engine claude-code                 # an installed coding agent, or a model with its key (claude, grok, gemini, openai): tried once, then listed
 nyx connect engine claude-code-strong          # the same program asked as a strong model, for the jobs that plan or decide: no key
+nyx connect job my-app planner claude-code-strong   # one job done by one engine and by no other; --order gives it back to the order in host.toml
 nyx add ~/code/my-app                          # list it on this computer; one with no .nyx is not added yet, and the next step is named; or nyx add owner/name, or the https address of its repository, and Nyx clones it into a folder of its own
 nyx survey ~/code/my-app                       # what it is, how it is built and tested, kept as a report by a model on this computer; it changes nothing
 nyx draft ~/code/my-app                        # Nyx's template as its .nyx, every job off, on the branch nyx/draft-nyx; fill it in, push it and merge it, then pull the main branch into the folder
