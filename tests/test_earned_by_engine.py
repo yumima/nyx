@@ -82,6 +82,20 @@ class EarnedByEngine(Fixture):
         self.assertEqual(self.earned(PLAIN), 3)
         self.record(lambda st: st.db.execute("delete from makers"))   # as items made before their engine was kept
         self.waits(self.made("plain"), 0); self.assertIsNone(self.earned(None))
+    def test_an_engine_whose_model_is_not_named_acts_alone_on_nothing(self):
+        (self.home.config / "host.toml").write_text(HOST.replace('model = "a"\n', "")); self.approved("plain", 3)   # another model may answer by the same name tomorrow
+        self.waits(self.made("plain")); self.assertIsNone(self.earned(("plain", "")))
+    def not_taken(self, status, later):
+        self.approved("plain"); self.approved("other"); self.assertEqual((self.earned(PLAIN), self.earned(OTHER)), (2, 2)); last = self.made("plain"); self.alone(last)
+        self.record(lambda st: (st.set_item(last["id"], status, "no answer"), later and st.say(f"later/{last['id']}", "refused")))
+        self.assertEqual((self.earned(PLAIN), self.earned(OTHER)), (0, 0)); self.waits(self.made("other"), 0)
+    def test_a_post_that_may_have_been_sent_ends_every_engines_row(self): self.not_taken("unknown", False)
+    def test_a_post_the_network_refused_ends_every_engines_row(self): self.not_taken("held", True)
+    def test_a_wrong_one_whose_engine_is_not_known_ends_every_row(self):
+        old = self.made("plain"); self.yes(old)
+        with unittest.mock.patch.object(nyx, "ALONE_AFTER", 9): self.approved("plain"); self.approved("other")
+        self.record(lambda st: st.db.execute("delete from makers where id = ?", (old["id"],))); self.assertEqual((self.earned(PLAIN), self.earned(OTHER)), (2, 2))
+        self.assertEqual(service.undo(self.home, old["id"], "the-owner")["result"], "undone"); self.assertEqual((self.earned(PLAIN), self.earned(OTHER)), (0, 0))
     def test_a_job_that_never_acts_alone_does_the_same_with_either_engine(self):
         (self.app / ".nyx/app.toml").write_text(ALONE.replace('mode = "alone"', 'mode = "approve"')); self.commit("approve")
         self.approved("plain"); self.change()

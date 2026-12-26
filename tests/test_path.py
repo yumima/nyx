@@ -57,7 +57,7 @@ def engine(app, job, instructions, inputs):
 
 ENGINES = {"plain": engine}
 UNIT = "[Service]\nExecStart=\"{python}\" \"{nyx}\" run\n\n[Install]\nWantedBy=default.target\n"
-HOST = 'owner = "the-owner"\n[engines.plain]\nkind = "model"\nruns = "local"\n'
+HOST = 'owner = "the-owner"\n[engines.plain]\nkind = "model"\nruns = "local"\nmodel = "a"\n'
 
 
 class Path(unittest.TestCase):
@@ -90,7 +90,7 @@ class Path(unittest.TestCase):
         def change(n): (self.app / "note.txt").write_text(str(n)); self.commit(f"change {n}"); run.cycle(self.home, ENGINES)
         def earned():
             st = self.home.state()
-            try: return run.earned(st, run.applications(self.home)["example"].config, "post", ("plain", ""))
+            try: return run.earned(st, run.applications(self.home)["example"].config, "post", ("plain", "a"))
             finally: st.db.close()
         with unittest.mock.patch.object(nyx, "ALONE_AFTER", 2):
             item = self.waiting(); self.assertIn("not alone, because the owner of this computer hasn't let", item["reason"]); self.assertEqual(earned(), 0)

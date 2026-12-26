@@ -67,7 +67,7 @@ class MayHaveBeenSent(Fixture):
             self.assertEqual(self.command("posted", id[:8], WHERE)[0], 0); run.cycle(self.home, {"plain": lambda *a: []})
         self.assertEqual((self.now(id)["status"], self.now(id)["reason"], self.now(id)["ref"]), ("done", "it was sent, said the-owner", WHERE))
         self.assertEqual((self.said(id), self.counted(), self.sent(), service.inbox(self.home)), ([("the-owner", "was sent")], 1, [], []))
-        st = self.home.state(); self.assertEqual(run.earned(st, run.applications(self.home)["example"].config, "post", ("plain", "")), 0); st.db.close()
+        st = self.home.state(); self.assertEqual(run.earned(st, run.applications(self.home)["example"].config, "post", ("plain", "a")), 0); st.db.close()
         self.assertIn("1 said was sent", "\n".join(service.report_lines(self.home)))
     def test_a_word_that_it_did_not_closes_it_as_not_sent_and_the_limit_counts_it_no_more(self):
         id = self.unsure(); self.assertEqual(self.counted(), 1)
@@ -112,7 +112,7 @@ class MayHaveBeenSent(Fixture):
         first = self.waiting(); self.yes(first); config = run.applications(self.home)["example"].config
         def earned():
             st = self.home.state()
-            try: return run.earned(st, config, "post", ("plain", ""))
+            try: return run.earned(st, config, "post", ("plain", "a"))
             finally: st.db.close()
         self.assertEqual(earned(), 1); (self.app / "note.txt").write_text("x"); self.commit("next"); id = self.unsure(); self.assertEqual(earned(), 0)
         (self.app / "note.txt").write_text("y"); self.commit("third"); self.yes(self.waiting()); self.assertEqual(earned(), 1)
@@ -122,13 +122,13 @@ class MayHaveBeenSent(Fixture):
         id = self.undoing(); service.posted(self.home, id, "", "the-owner"); (self.app / "note.txt").write_text("x"); self.commit("next"); self.yes(self.waiting())
         def earned():
             st = self.home.state()
-            try: return run.earned(st, run.applications(self.home)["example"].config, "post", ("plain", ""))
+            try: return run.earned(st, run.applications(self.home)["example"].config, "post", ("plain", "a"))
             finally: st.db.close()
         self.assertEqual(earned(), 1); self.assertEqual(service.undo(self.home, id, "the-owner")["result"], "undone"); self.assertEqual(earned(), 0)
     def test_letting_go_of_what_may_have_been_sent_does_not_mend_the_row_either(self):
         self.yes(self.waiting()); (self.app / "note.txt").write_text("x"); self.commit("next"); id, listed = self.unsure(), (self.home.config / "apps").read_text()
         (self.home.config / "apps").write_text(""); self.assertEqual(service.reject(self.home, id, "the-owner")["result"], "let go"); (self.home.config / "apps").write_text(listed)
-        st = self.home.state(); self.assertEqual(run.earned(st, run.applications(self.home)["example"].config, "post", ("plain", "")), 0); st.db.close()
+        st = self.home.state(); self.assertEqual(run.earned(st, run.applications(self.home)["example"].config, "post", ("plain", "a")), 0); st.db.close()
     def test_one_that_was_cut_short_and_then_sent_another_way_is_shown_as_it_was_sent(self):
         item = self.waiting(); st = self.home.state(); st.say(f"way/{item['id']}", json.dumps({"connector": "file", "location": "old.jsonl"}))
         with self.assertRaises(KeyboardInterrupt): st.once(item["id"], "example", "post", "outbox", unittest.mock.Mock(side_effect=KeyboardInterrupt))
@@ -175,7 +175,7 @@ class MayHaveBeenSent(Fixture):
         finally: st.db.close()
     def row(self):
         st = self.home.state()
-        try: return run.earned(st, run.applications(self.home)["example"].config, "post", ("plain", ""))
+        try: return run.earned(st, run.applications(self.home)["example"].config, "post", ("plain", "a"))
         finally: st.db.close()
     def test_one_that_did_not_go_out_is_asked_for_again_and_a_new_yes_sends_the_same_words_once(self):
         id = self.lost(); words = self.now(id)["content"]; self.assertIn(f"nyx posted {id[:8]} --again", self.command("show", id)[1])
@@ -192,7 +192,7 @@ class MayHaveBeenSent(Fixture):
         self.setting(('mode = "approve"', 'mode = "alone"'), ("max_a_day = 2", "max_a_day = 5\nalone = true")); (self.home.config / "host.toml").write_text(test_path.HOST + '[applications.example]\nalone = "open"\n')
         id = self.lost(); st = self.home.state()
         for n in range(nyx.ALONE_AFTER):
-            content = {"text": f"approved {n}"}; st.add_item(f"ok{n}", "example", "post", "outbox", content, ()); st.made_with(f"ok{n}", "plain", ""); st.approve(f"ok{n}", content, "the-owner"); st.set_item(f"ok{n}", "done", "carried out")
+            content = {"text": f"approved {n}"}; st.add_item(f"ok{n}", "example", "post", "outbox", content, ()); st.made_with(f"ok{n}", "plain", "a"); st.approve(f"ok{n}", content, "the-owner"); st.set_item(f"ok{n}", "done", "carried out")
         st.db.close(); self.assertEqual(self.row(), 20)
         self.next("another"); run.cycle(self.home, test_path.ENGINES); self.assertEqual(len(self.sent()), 1)   # any other effect of the job goes out alone now
         self.assertEqual(self.anew(id)["result"], "waiting")
