@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Beside the owner's word on a lesson stands who hears it: which engine its job uses now, and that none outside this computer is told one."""
+import contextlib, html, io, os, pathlib, sys, unittest, unittest.mock
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+import api, engines, nyx, run, service, session, ui
+import test_flow
+
+LOCAL = '[engines.coder]\nkind = "coding"\nruns = "local"\ncommand = ["true"]\n'
+OUTSIDE = LOCAL.replace('runs = "local"', 'runs = "outside"\nmonthly_cap = 50')
+FAR = "so it is told to no one"
+
+
+class LessonReach(test_flow.Fixture):
+    settings, asking = test_flow.Flow.settings, test_flow.Flow.asking
+    def setUp(self):
+        test_flow.Flow.setUp(self); self.asking(); self.proposed("first-lesson", "say why")
+    def proposed(self, source, text, written=None):
+        application, st = run.applications(self.home)["example"], self.home.state()
+        st.lesson_proposed(source, "example", "build", "wrong", text, "the-owner", written or run.instructed(application, "build")); st.db.close()
+    def host(self, text): (self.home.config / "host.toml").write_text('owner = "the-owner"\n' + text)
+    def outside(self):
+        self.host(OUTSIDE); self.settings("[build]\n", "[data]\ncode_may_leave = true\nbusiness_data_may_leave = true\n[build]\n")
+    def tell(self, word="tell"): return service.lesson(self.home, "first-lesson", word, "the-owner")
+    def one(self):
+        (found,) = service.lessons(self.home); return found
+    def page(self): return ui.boxed(service.detail(self.home, "example", "job/build"))
+    def command(self, *words):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}): nyx.main(list(words))
+        return out.getvalue()
+    def session(self):
+        said = []; session.Session(self.home, None, said.append, lambda app, job: []).line("/lessons"); return "\n".join(said)
+    def unknown(self, why):
+        """It is said as not known, with this reason, and no engine is named."""
+        one = self.one(); self.assertEqual((one["engine"], one["local"]), ("", None)); self.assertIn(why, one["unknown"])
+        self.assertEqual(one["reach"], f"which engine its job uses now is not known: {one['unknown']}; a lesson goes to no engine outside this computer")
+        self.assertIn(one["reach"], self.command("lessons"))
+
+    def test_an_engine_on_this_computer_is_named_as_the_one_that_hears_it(self):
+        one = self.one(); self.assertEqual((one["engine"], one["local"], one["unknown"]), ("coder", True, "")); self.assertIn("uses engine coder now, on this computer", one["reach"])
+        said = self.tell(); self.assertEqual(said["result"], "told"); self.assertIn("uses engine coder now, on this computer", said["reason"])
+        self.assertNotIn("engine", self.tell("retire")["reason"])
+    def test_one_outside_is_said_to_hear_nothing_in_every_view(self):
+        self.outside(); said = self.tell(); one = self.one(); words = service.reach_words(one)
+        self.assertEqual((one["engine"], one["local"], one["state"], said["result"]), ("coder", False, "told", "told")); self.assertIn(FAR, words)
+        self.assertIn(f". {words[0].upper()}{words[1:]}", said["reason"])
+        self.assertIn(f"\n          {words}\n", self.command("lessons")); self.assertIn(f"\n            {words}\n", self.session())
+        self.assertIn(html.escape(words), self.page()); self.assertEqual([each["reach"] for each in api.answer(self.home, "/lessons", {})], [words])
+        self.assertNotIn("told to the job on every run", self.page()); self.assertIn("the owner said: tell", self.page())
+        st = self.home.state()
+        try: self.assertEqual(run.told(st, run.applications(self.home)["example"], "build", self.home.host(), "coder"), "")
+        finally: st.db.close()
+    def test_settings_of_this_computer_that_can_not_be_read_leave_it_not_known(self):
+        (self.home.config / "host.toml").write_text("owner = "); self.unknown("")
+    def test_an_outside_engine_at_its_cap_leaves_it_not_known(self):
+        self.outside(); self.host(OUTSIDE.replace("= 50", "= 1")); self.assertIs(self.one()["local"], False)
+        st = self.home.state(); st.start("example", "asked coder"); st.db.commit(); st.db.close()
+        self.unknown("spent this month")
+    def test_a_job_switched_off_or_gone_and_an_application_that_can_not_be_read_leave_it_not_known(self):
+        path = self.app / ".nyx/app.toml"; whole = path.read_text()
+        self.settings("[jobs.build]\nenabled = true", "[jobs.build]\nenabled = false"); self.unknown("its job is switched off")
+        path.write_text(whole.replace("[jobs.build]", "[jobs.other]"))
+        for kind in ("jobs/build.md", "cases/build.toml"): (self.app / ".nyx" / kind).rename(self.app / ".nyx" / kind.replace("build", "other"))
+        self.commit("another name"); self.assertIsNotNone(run.applications(self.home)["example"].config); self.unknown("its job is no longer there")
+        path.write_text("name = "); self.commit("broken"); self.unknown("the settings of its application can't be used now")
+    def test_a_lesson_in_any_state_says_it_and_a_named_engine_is_the_one_said(self):
+        self.host(LOCAL + LOCAL.replace("coder", "second") + '[applications.example.engines]\nbuild = "second"\n')
+        def says(state):
+            one = self.one(); self.assertEqual((one["state"], one["engine"], one["local"]), (state, "second", True)); self.assertIn("uses engine second now", one["reach"]); self.assertIn(one["reach"], self.command("lessons"))
+        says("proposed"); self.tell(); says("told"); self.tell("retire"); says("retired")
+        self.tell(); (self.app / ".nyx/jobs/build.md").write_text("said better\n"); self.commit("new instructions"); says("expired")
+    def test_told_twice_or_under_a_stop_it_is_said_the_same_and_the_ledger_names_no_engine(self):
+        first = self.tell(); self.assertEqual(self.tell(), first)
+        service.stop(self.home, "the-owner"); self.assertEqual(self.tell(), first)
+        lines = [line for line in service.log(self.home, limit=None) if line.get("stage") == "lesson"]
+        self.assertEqual(len(lines), 3); self.assertNotIn("coder", str(lines))
+    def test_the_engine_is_looked_up_once_for_a_job_and_not_at_all_without_a_lesson(self):
+        self.proposed("second-lesson", "say it shortly")
+        with unittest.mock.patch.object(service, "engine_of", wraps=service.engine_of) as asked: self.assertEqual(len(service.lessons(self.home)), 2)
+        self.assertEqual(asked.call_count, 1)
+        st = self.home.state()
+        for source in ("first-lesson", "second-lesson"): st.lesson_dropped(source)
+        st.db.commit(); st.db.close()
+        with unittest.mock.patch.object(engines, "available", side_effect=AssertionError): self.assertEqual(service.lessons(self.home), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
