@@ -167,7 +167,8 @@ def unfit(said):
     if named or param:
         return named
     name = rf"['\"`]?\b({'|'.join(PARAMETERS)})\b['\"`]?"
-    found = re.search(rf"{name}( and ['\"`]?\w+['\"`]?)? (is|are|does|do)(n't| not) (\w+ )?support|{name} (is |are )?unsupported|unsupported (\w+)?:? ?{name}|(\bnot|n't) support(ed)?:? (the )?((parameter|value|argument)s?:? )?{name}", message, re.I)   # the name beside it: a limit "not supported" that mentions one is another matter
+    noun = "( (parameter|argument|option|setting|field)s?)?"
+    found = re.search(rf"{name}{noun}( and ['\"`]?\w+['\"`]?)? (is|are|does|do)(n't| not) (\w+ )?support|{name}{noun} (is |are )?unsupported|unsupported (\w+)?:? ?{name}|(\bnot|n't) support(ed)?:? (the )?((parameter|value|argument)s?:? )?{name}", message, re.I)   # the name beside it: a limit "not supported" that mentions one is another matter
     return next((one for one in found.groups() if one in PARAMETERS), None) if found else None
 
 
