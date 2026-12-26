@@ -11,6 +11,7 @@
   nyx study <application> <job>         a local model proposes one lesson from what people called wrong; it and every lesson told are tested on the job's cases
   nyx survey <application>  a model reads the main branch's files and one report is kept: what the application is, how it is built and tested, who uses it, what is automated, and what is not known; a checkout's path does for one whose .nyx is not usable yet
   nyx survey <folder> --outside <engine>   the same for a project with no .nyx, by that one model outside this computer: it says what is sent and where, and goes on only when you type the engine's name, each time
+  nyx new <folder> "<what it is to be>"   a new application: a git repository there with one commit, your words in its notes, four short questions with a suggested answer each, and a .nyx at rest; nothing is opened at a code host
   nyx draft <checkout>      for an application with no .nyx on its main branch, after a survey: Nyx's template as a .nyx at rest, committed on the branch nyx/draft-nyx of the checkout; nothing is pushed, and only your merge makes it count
   nyx run --once            one cycle: every address in [monitor] urls is asked first, then every enabled job of every application, once
   nyx run --due <app>       one application's due jobs, once: what the loop starts for each application, each minute
@@ -1237,6 +1238,15 @@ def command(home, name, rest, run, service):
         return 3 if said[0].startswith("skipped") else 0
     if name == "survey" and len(rest) == 3 and rest[1] == "--outside" and rest[2]:
         return survey_outside(home, rest[0], rest[2])
+    if name == "new" and len(rest) >= 2:
+        import newapp
+        try:
+            said = newapp.made(home, rest[0], " ".join(rest[1:]), input if sys.stdin.isatty() else None)
+        except (KeyboardInterrupt, EOFError):   # left at a question, or before it was in its place
+            print("\nleft as it was; nothing was made")
+            return CODES["refused"]
+        print("\n".join(said))
+        return CODES["refused"] if said[0].startswith("refused") else 0
     if name == "draft" and len(rest) == 1:
         import service
         said = service.draft(home, rest[0])
