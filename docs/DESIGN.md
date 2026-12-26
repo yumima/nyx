@@ -259,7 +259,9 @@ Nyx stores the yes with a fingerprint of the content. If the content changes aft
 6. marketing drafts;
 7. threads Nyx found to engage with.
 
-Within one rank, the oldest comes first. Every item says why it sits where it does.
+Within one rank, the oldest comes first, and an effect that may have been sent after those that wait for a yes. Every item says why it sits where it does.
+
+**An effect of which it can't be told whether it was sent is asked about,** as one question in `nyx inbox`, the page, the session and the interface for a program: "It may have been sent: <what, and to whom>. Did it go out?", with where to look, its exact words and why it is not known. It is asked only once Nyx has given up asking its network: while Nyx still asks or looks for it, it is held. There are two answers, by the commands that answer a post carried out by hand. `nyx posted <id> [address]` says it went out: it is done, with the reason that the person said so. `nyx posted <id> --not "<why>"` says it did not: it is closed as not posted, with the reason. Neither starts a connector, and nothing sends it again; whoever wants it sent has it proposed anew. The daily limit counts it as sent until a person says it was not. After `nyx undo` of which it can't be told whether it took the effect back, the question is whether it is still there: the first answer says it is, and it is done as before; the second says it is gone, and it is undone. The limit counts it either way, since it was sent. The ledger records who said it and what, and the why stays with the item. An answer given twice, or for any other item, is refused with the reason, and so is a no with `nyx reject`, which could take nothing back. It counts as waiting for the owner everywhere, and an answer earns a job nothing towards acting alone. When its application is no longer listed, the owner of this computer can let it go. What may have been opened at the code host is not asked about: Nyx looks for it there by itself.
 
 **An item** is in one state at a time:
 
@@ -268,14 +270,14 @@ Within one rank, the oldest comes first. Every item says why it sits where it do
 | waiting | a person has to answer. Once a yes is recorded for the exact content, the guard decides at once |
 | held | approved, but a limit or a stop is in the way. Nyx tries again when that clears, and checks everything again then. Also an effect its network took and has not said yet what became of: Nyx asks after it, and never sends it again |
 | yours to post | approved, and handed to a person who posts it by hand. Only their answer closes it |
-| done | carried out, with a reference to where |
-| not posted | a person said they did not post it, and why |
+| done | carried out, with a reference to where, or said by a person to have gone out |
+| not posted | a person said they did not post it, or that it was not sent, and why |
 | draft | its job's mode only lets it show what it would do. Listed under the inbox; nothing happens |
 | refused | the guard said no, for a reason no yes and no waiting can change. Nothing happens |
 | rejected | a person said no. Nothing happens |
 | let go | its application is no longer listed on this computer, and the owner of this computer closed it. Nothing outside is touched, and it counts neither for nor against the job |
-| undone | carried out, then taken back |
-| unknown | started, and it can't be told whether it happened. Never repeated; a person decides |
+| undone | carried out, then taken back, or said by a person to be gone |
+| unknown | started, and it can't be told whether it happened, or whether it was taken back. Never repeated; the inbox asks a person, whose answer closes it. A proposal is looked for at the code host instead |
 
 ### The service: one set of functions
 

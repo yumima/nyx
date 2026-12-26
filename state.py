@@ -429,6 +429,10 @@ class State:
         """Take back the note that an action was started, when it is certain that nothing happened."""
         self.db.execute("delete from actions where id = ? and status = 'intended'", (id,))
 
+    def happened(self, id, result):
+        """Keep, on a person's word, that an action of which it couldn't be told did happen. When it was started stays as it is: the daily limit counts by it."""
+        self.db.execute("update actions set status = 'done', result = ? where id = ? and status = 'intended'", (json.dumps(result), id))
+
     def bring(self, id, counts, at):
         """Keep what an effect brought, as its connector told it now: {name: count}."""
         self.db.execute("insert or replace into brought values (?, ?, ?)", (id, json.dumps(counts, sort_keys=True), at))

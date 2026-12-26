@@ -46,6 +46,7 @@ import state
 WAITING, HELD, DONE, DRAFT, REFUSED, REJECTED, UNDONE, UNKNOWN = "waiting", "held", "done", "draft", "refused", "rejected", "undone", "unknown"
 LET_GO = "let go"   # what an application no longer listed left behind, closed by the owner of this computer: nothing outside was touched, and it says nothing about the job
 YOURS, NOT_POSTED = "yours to post", "not posted"   # an effect a person carries out by hand: handed over after its yes, and closed by that person's answer alone
+WENT_OUT, NOT_SENT, STILL_THERE, GONE = "was sent", "was not sent", "is still there", "is gone"   # a person's word on an effect of which it couldn't be told, kept as word/<its id>
 
 
 @dataclasses.dataclass(frozen=True)
@@ -201,14 +202,16 @@ def due(schedule, last, now, ok=True):
 def earned(st, config, job):
     """How many of a job's latest effects in a row a person said yes to exactly as the job made them. One that was
     rejected, changed before its yes, taken back, judged wrong, not taken by the network, or of which it can't be told
-    whether it happened ends the row; what waits, and what the job carried out alone, is neither counted nor held against it."""
+    whether it happened ends the row; what waits, what the job carried out alone, and what only a person's word says was
+    sent, is neither counted nor held against it. One that a person says was not sent, or could not take back, ends the row too."""
     edited, approved, verdicts, count = st.edited(), st.approved(), st.verdicts(), 0
     mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {})]
     for item in sorted(mine, key=lambda one: (one["changed"], one["id"]), reverse=True):
-        if item["status"] in (REJECTED, UNDONE, UNKNOWN) or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited) \
+        word = st.said_of(f"word/{item['id']}")
+        if item["status"] in (REJECTED, UNDONE, UNKNOWN) or word in (NOT_SENT, STILL_THERE) or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited) \
                 or (item["status"] in (HELD, WAITING, REFUSED) and st.said_of(f"later/{item['id']}") is not None):   # nothing was sent, so it counts towards no limit: a person is asked before more is tried
             break
-        count += item["status"] == DONE and item["id"] in approved and not (st.result(item["id"]) or {}).get("by_hand")   # what a person posted earns nothing, whatever its output is now
+        count += item["status"] == DONE and item["id"] in approved and word is None and not (st.result(item["id"]) or {}).get("by_hand")   # what a person posted earns nothing, whatever its output is now
     return count
 
 
@@ -308,6 +311,8 @@ def carry(home, st, application, item):
     """Ask the guard about one item and do what it allows. Returns the item's new state and the reason."""
     config, where = application.config, application.where(home)
     app, job, kind, id = item["app"], item["job"], item["kind"], item["id"]
+    if kind in config.get("outputs", {}) and item["status"] in (DONE, UNDONE, UNKNOWN, NOT_POSTED, REJECTED, LET_GO):   # an effect that is over, or that may have been sent, is never sent again, whoever comes here with it
+        return item["status"], item["reason"]
     there = None   # what the code host says of a proposal without a reference: asked once for each look
     if item["status"] == UNKNOWN and kind in nyx.PROPOSALS:   # it may be there: the code host is asked before anything else is decided
         there = codehost.find(home, application, item) if "code_host" in config and not codehost.not_ready(home, application, home.host()) else None
