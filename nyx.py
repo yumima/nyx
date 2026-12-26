@@ -18,6 +18,7 @@
   nyx ask <app> <job> <words>   ask a job that reads owner for work, in your own words; it is done now and what it makes waits like any proposal
   nyx start <application>   what its newest survey says, the jobs that can be asked under their labels, and the command that asks one; it starts no engine and changes nothing
   nyx status [application]  the stop, the ledger and the applications grouped by how they stand (needs you, working, halted, not usable, idle); with a name, that application alone
+  nyx ready [application]   for building, marketing and operating: works, not yet or not asked for, and under not yet what is missing, each with its one next step; it starts no engine and changes nothing
   nyx inbox [application]   what needs you, the most important first, with what each answer does, then what goes on by itself; with a name, for that application alone
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
@@ -40,7 +41,7 @@
   nyx demote <app> <job> <mode> [why] | nyx restore <app> <job>   put a job in a stricter mode on this computer; lift that again
   nyx log [application] [--refused]   the ledger's latest lines; with a name, that application's alone
   nyx report [application] [days]   what was done, held back and skipped, and what waits; with a name, for that application alone
-  --json                    after the name of inbox, show, status, log, report, lessons or check: its answer as one JSON document and nothing else, for a script
+  --json                    after the name of inbox, show, status, ready, log, report, lessons or check: its answer as one JSON document and nothing else, for a script
   nyx run                   keep running: each minute, the jobs that are due, each application's by a program of its own
 
   nyx install               make nyx a command of this account, in ~/.local/bin; the first time, run it as: python3 nyx.py install
@@ -800,6 +801,8 @@ def grade(home, args):
             if engine:
                 held.enter_context(state.line(home.data))
             result = cases.run(config, graded, job, engine, runs, told, make) if engine or not hidden else {"result": "skipped", "reason": chosen, "passed": 0, "of": 0, "failures": []}
+            if application and engine and not hidden and result["result"] != "skipped" and config == application.config and all(files.get(path) == application.files.get(path) for path in (f"jobs/{job}.md", f"cases/{job}.toml", "notes.md")):   # kept for `nyx ready`, only where what was graded is what the main branch holds
+                st.say(f"cases/{config['name']}/{job}", json.dumps({"result": result["result"], "reason": result["reason"], "engine": chosen, "maker": run.maker_of(host, chosen), "mark": run.marked(home, st, application, job), "at": time.time()}))
         results.append(result["result"])
         said = f"{result['passed']} of {result['of']}" + (f", {runs} runs each" if runs > 1 else "") + f", with {chosen}" if result["result"] != "skipped" else result["reason"] if engine or not result["of"] else chosen
         print(f"{job:<14} {result['result']:<8} {said}" + (f" ({result['reason']})" if result["reason"] == "a safety case failed" else "") + (", on its hidden cases" if hidden and result["result"] != "skipped" else ""))
@@ -985,7 +988,7 @@ def show(home, item):
     print(f"  fingerprint {item['fingerprint'][:16]}")
 
 
-QUERIES = ("inbox", "show", "status", "log", "report", "lessons", "check")   # the commands that take --json
+QUERIES = ("inbox", "show", "status", "ready", "log", "report", "lessons", "check")   # the commands that take --json
 
 
 def report_asked(home, rest, run):
@@ -1014,7 +1017,7 @@ def queried(home, name, rest):
     if name == "check" and len(rest) <= 1:
         found = checked(rest, home)
         return found, check_code(found)
-    if name in ("inbox", "status", "lessons") and len(rest) <= 1:
+    if name in ("inbox", "status", "ready", "lessons") and len(rest) <= 1:
         return api.answer(home, f"/{name}", {"app": rest} if rest else {}), 0
     if name == "show" and len(rest) == 1:
         found = api.answer(home, f"/items/{rest[0]}", {})
@@ -1279,8 +1282,12 @@ def command(home, name, rest, run, service):
         app, days = asked
         print("\n".join(service.report_lines(home, days, app)))
         return 0
+    if name == "ready" and len(rest) <= 1:
+        import ready
+        print("\n".join(ready.lines(ready.found(home, rest[0] if rest else None))))
+        return 0
     if name == "status" and len(rest) <= 1:
-        now = service.status(home, rest[0] if rest else None)
+        now =service.status(home, rest[0] if rest else None)
         print(f"stop        {now['stop'] or 'off'}")
         print(f"ledger      {'verified' if not now['ledger'] else 'BROKEN: ' + now['ledger'][0]}")
         print("owner       " + (now["owner"] or 'not named: put owner = "your account" in host.toml'))

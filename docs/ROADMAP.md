@@ -13,7 +13,7 @@ Nyx is an AI operator for a small or personal software business. Its agents do t
 - Left to build: nothing. A GitHub App's token for one repository and one hour stands in place of this computer's sign-in or a token the owner keeps, where the application names the App.
 - Done when: a key's value never reaches git, the ledger or a log; a missed run is caught up once; a silent Nyx is noticed from outside. The first two have tests. The third waits for a watcher the owner names: `nyx connect watcher <https address>`. The App's token is tested against a stand-in, its signature checked with the key's public half; no App has been registered.
 
-**☑ 2. Service, command line, session, inbox and report.** Every change the owner can make goes through the guard and into the ledger. `nyx api` answers the same queries to a program on this computer, as JSON, and changes nothing.
+**☑ 2. Service, command line, session, inbox and report.** Every change the owner can make goes through the guard and into the ledger. `nyx api` answers the same queries to a program on this computer, as JSON, and changes nothing. `nyx ready` says what an application still needs before it is built, marketed and operated, each with its one next step.
 
 **☐ 3. Engines.**
 - Built: the adapter; a local model; a local coding agent, sealed; Nyx's own coding hand, which makes any model a coding engine; models outside this computer, asked with the chat completions request or Claude's messages request, each with a key kept encrypted and a monthly cap; the owner's strong engine kept for the jobs that plan, design or decide; one runner for every job's cases.

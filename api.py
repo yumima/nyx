@@ -11,7 +11,8 @@ only this account can read: what it answers holds what the page shows, customers
     GET /status      /inbox  /drafts  /jobs  /agents  /asks  /lessons  /commits  /records
     GET /items/<id>  one item, its ledger lines and, for a proposed pull request, its change
     GET /log?limit=50     GET /report?days=7
-    /status, /inbox, /log and /report take app=<name> and answer for that application alone; a name not listed is 404, with the names that are
+    GET /ready       of each application, whether it can be built, marketed and operated, and what is missing, each with its next step
+    /status, /ready, /inbox, /log and /report take app=<name> and answer for that application alone; a name not listed is 404, with the names that are
     /status holds, for each job, its engine and whether it was named or follows from the order
     /inbox holds everything that is open; in /report, waiting counts what of it is the owner's to answer and queued what goes on by itself
     in /inbox, an effect that may have been sent has "unsure": the question, where to look, why it is not known, its exact words, and the commands that answer it on the Nyx computer
@@ -23,9 +24,10 @@ import os
 import secrets
 import urllib.parse
 
+import ready
 import service
 
-PATHS = ("/status", "/inbox", "/drafts", "/jobs", "/agents", "/asks", "/lessons", "/commits", "/records", "/items/<id>", "/log?limit=50", "/report?days=7")
+PATHS = ("/status", "/ready","/inbox", "/drafts", "/jobs", "/agents", "/asks", "/lessons", "/commits", "/records", "/items/<id>", "/log?limit=50", "/report?days=7")
 MOST = 1000   # ledger lines in one answer
 
 
@@ -68,6 +70,8 @@ def answer(home, path, query):
         return {"nyx": "read-only", "paths": list(PATHS)}
     if path in ("/status", "/inbox", "/lessons"):
         return plain[path](home, app)
+    if path == "/ready":
+        return ready.found(home, app)
     if path in plain:
         return plain[path](home)
     if path == "/log":
