@@ -133,8 +133,8 @@ def close(one, other):
 
 
 PICTURE = "[\U0001F000-\U0001F1E5\U0001F200-\U0001F3FA\U0001F400-\U0001FAFF\u203C\u2049\u2122\u2139\u2190-\u21FF\u2300-\u23FF\u25A0-\u27BF\u2900-\u297F\u2B00-\u2BFF\u3030\u303D\u3297\u3299]"
-DRAWN = f"(?:{PICTURE}\uFE0F?[\U0001F3FB-\U0001F3FF]?[\U000E0020-\U000E007F]*)"
-EMOJI = re.compile(f"[\U0001F1E6-\U0001F1FF]{{2}}|[0-9#*]\uFE0F?\u20E3|[\u00A9\u00AE]\uFE0F|{DRAWN}(?:\u200D{DRAWN})*")   # one as it is seen: a flag, a key, or several joined to one
+DRAWN = f"(?:(?:{PICTURE}|\\S(?=\uFE0F))\uFE0F?[\U0001F3FB-\U0001F3FF]?[\U000E0020-\U000E007F]*)"
+EMOJI = re.compile(f"[\U0001F1E6-\U0001F1FF]{{2}}|[0-9#*]\uFE0F?\u20E3|{DRAWN}(?:\u200D{DRAWN})*")   # one as it is seen: a flag, a key, or several joined to one; U+FE0F after any letter has it drawn as one
 LINKED = re.compile(r"https?://[!-~\u00A1-\u024F\u0400-\u04FF]*[A-Za-z0-9/=_#+\-\u00C0-\u024F\u0400-\u04FF]|(?<![\w@/.\-])(?:[A-Za-z0-9-]+\.)+(?:com|org|net|edu|gov|info|biz|app|dev)\b(?:/[!-~]*[A-Za-z0-9/=_#+\-])?")   # an address, which ends before a sentence's own marks and before a letter of another script; without its https:// only where its ending leaves no doubt
 
 
