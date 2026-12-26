@@ -14,6 +14,11 @@ On a computer with no application it shows three steps, one open at a time, each
 owner's name, an installed coding agent and a project are set here, with buttons. The form that adds a project is also
 at the list of applications, behind a link. A project with no .nyx is surveyed and given a draft of one from there, by
 a model on this computer only; the merge is the person's. No key is ever typed into it: a key is given in a terminal.
+
+The conversation with an application's chief is a page of its own, /chief?only=<application>: a form that stands still, and
+above it, in a frame, what was said, which is asked for anew every 2 seconds while an answer is on its way, so nothing
+reloads under what is being typed. These two alone may be framed, and only by this page; every other answer refuses it.
+The chief is started by Send, or Send again, and by nothing else. No key is typed there either.
 """
 import contextlib
 import html
@@ -127,6 +132,13 @@ a.go { display: inline-block; padding: .45rem 1rem; border-radius: .5rem; backgr
 .strip a:hover { background: var(--pill); color: inherit; } .strip a.on { background: var(--band); color: inherit; font-weight: 600; border-color: var(--line); border-bottom-color: var(--band); box-shadow: inset 0 2.5px 0 var(--tint); }
 .strip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .strip .dot { flex: none; margin: 0; } .strip .count { padding: 0 .5rem; border-radius: 1rem; background: #ff9f0a; color: #1c1c1e; font-size: .75rem; font-weight: 600; }
 .strip ~ .bench { height: calc(100vh - 6.6rem); } .strip + .flows { margin-top: 0; padding-top: 1rem; } .strip + .flows h3 { display: none; }
+a.apart { color: var(--tint); }
+body.chief { display: flex; flex-direction: column; height: 100vh; margin: 0; background: var(--card); } .chief iframe { flex: 1; min-height: 0; width: 100%; border: 0; } .chief > .said { margin: 0; border-radius: 0; overflow-wrap: anywhere; }
+.chief .top { padding: .8rem 1rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; } .chief .top p { margin: .3rem 0; } .chief .ask { max-width: none; padding: .8rem 1rem; border-top: 1px solid var(--line); } .chief .ask p { margin: 0; overflow-wrap: anywhere; } .chief .ask textarea { min-height: 5rem; }
+.ask button.leave { border: 0; background: none; padding: 0; color: var(--tint); font-weight: normal; text-decoration: underline; }
+.talk { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column-reverse; padding: 1rem; } .talk > div { margin-bottom: auto; } .talk p { overflow-wrap: anywhere; }
+.mine, .theirs { white-space: pre-wrap; overflow-wrap: anywhere; } .mine { width: fit-content; max-width: 85%; margin: .8rem 0 .8rem auto; padding: .6rem .9rem; border-radius: 1rem; background: var(--tint); color: #fff; }
+@media (max-width: 1099px) { header { flex-wrap: wrap; } }
 @media (max-width: 720px) { header { flex-wrap: wrap; gap: .5rem; } header form { margin-left: 0; } .bench, .strip ~ .bench, main { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; } nav { border-right: 0; border-bottom: 1px solid var(--line); }
   article { padding: 1rem; } .scroll svg { max-width: none; } .agents { grid-template-columns: minmax(0, 1fr); } td, td:last-child { white-space: normal; overflow-wrap: anywhere; } a, code, p { overflow-wrap: anywhere; }
   .ask select, .ask textarea, .judge input[type=text], input[type=datetime-local] { width: 100%; min-width: 0; max-width: 100%; } .ask, .judge { max-width: 100%; } .judge { flex-wrap: wrap; } }
@@ -1049,9 +1061,10 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
     standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else (f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else "<span>stop off</span>")
     ledger = "" if not now["ledger"] else f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>'
     alone = not now["applications"] and not (app or said or ask) and (front or view == "work")   # the first steps are the page
+    talk = f'<a class="apart" href="{e(chief_at(app))}">Chief</a>' if app else ""
     top = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nyx</title>'
            + ('<meta http-equiv="refresh" content="10">' if view in ("system", "agents") and now["applications"] else '<meta http-equiv="refresh" content="5">' if moving or doing.working and (alone or add and front) else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them, but for the first steps where there is no application, whose own page is kept current while work is under way, when they hold no form
-           f'{FIGURES}<header><b>Nyx</b>{views}{standing}{ledger}{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>{"" if now["applications"] else begin(home, token, doing)}{strip(tabs, view, shown) if tabs else ""}')
+           f'{FIGURES}<header><b>Nyx</b>{views}{standing}{ledger}{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}{talk}</header>{"" if now["applications"] else begin(home, token, doing)}{strip(tabs, view, shown) if tabs else ""}')
     if alone:   # only what still waits for an application no longer listed is under them
         return top + (f'<div class="wide">{listing(found)}</div>' if found else "") + "</html>"
     if front:
@@ -1130,6 +1143,66 @@ def closing(token, work):
             f'<div class="choices">{button("keep", token, "Keep Nyx open")}{button("close", token, "End it and close" if work else "Close Nyx", "halt" if work else "")}</div></section></html>')
 
 
+def chief_at(app, **more):
+    """The address of the conversation with this application's chief."""
+    return "/chief?" + urllib.parse.urlencode({"only": app, **more})
+
+
+def chief_page(home, token, app, item=None, words="", said=""):
+    """The conversation with an application's chief as a whole page: what was said in a frame, which alone is asked for anew,
+    and under it the form, which stands still. `item` is what chief.open_item told of what is open beside the words, `words`
+    what stands in the field, and `said` why nothing was asked. With no application, the ones there are to choose from."""
+    import chief   # here, not at the top: only the conversation needs it
+    top = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Chief</title>'
+           '<link rel="stylesheet" href="/style.css"><body class="chief">')
+    if not app:
+        links = " ".join(f'<a href="{e("/?" + urllib.parse.urlencode({"only": name}))}" target="_top">{e(name)}</a>' for name in run.applications(home))
+        return top + f'{FIGURES}<div class="top">{figure("chief", "people")}<b>Chief</b><p>Each application has a chief of its own. Choose a tab: {links}</p></div></body></html>'
+    about = (f'<input type="hidden" name="about" value="{e(item["id"])}"><p>About: {e(item["title"])} '
+             '<button class="leave" name="leave" value="yes" formnovalidate>leave it out</button></p>') if item else ""   # a button, since a link would lose what is typed
+    return (top + f'<iframe name="talk" title="The conversation" src="{e(chief_at(app, part="talk"))}"></iframe>'
+            + (f'<p class="said failed" role="alert">{e(said)}</p>' if said else "")
+            + f'<form class="ask" method="post" action="/chief-ask"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="only" value="{e(app)}">{about}'
+              f'<textarea name="text" maxlength="{chief.WORDS}" required aria-label="{e("What you ask the chief of " + app)}">\n{e(words)}</textarea><button>Send</button></form></body></html>')
+
+
+def to_mend(why, mend):
+    return f"<p>{e(why)}</p>" + (f"<p>To mend it: <code>{e(mend)}</code></p>" if mend else "")
+
+
+def chief_talk(home, token, app, said=""):
+    """What the frame of that page shows: how the chief stands and what was said, asked for anew only while an answer is on
+    its way. `said` is why a button here did nothing."""
+    import chief   # here, not at the top: only the conversation needs it
+    stands, turns, unread = {"state": "not known", "engine": "", "since": None, "why": "", "mend": ""}, [], ""
+    try:
+        stands = chief.standing(home, app)   # before the turns: one that ends between the two is looked at once more, and never taken for one that died
+        turns = chief.turns(home, app)
+    except chief.Refused as error:
+        unread = to_mend(error.why, error.mend)
+    under = stands["state"] == "answering"
+    def one(turn):
+        about = f'<p class="meta">About: {e(turn["about"]["title"])}</p>' if turn.get("about") else ""
+        if turn["ended"] == "answered":
+            came = f'<div class="theirs">{e(turn["answer"])}</div>'
+        elif under and not turn["ended"] and turn is turns[-1]:
+            came = '<p class="meta"><span class="dot busy"></span>Answering</p>'
+        else:   # one left without an end, with nobody at work on it, is of a Nyx that died
+            came = (f'<p class="meta">{e(chief.ENDED[turn["ended"] or "died"] + (": " + turn["why"] if turn["why"] else ""))}</p>'
+                    + ("" if under else button("chief-again", token, "Send again", "small", only=app, turn=turn["id"])))
+        notes = [*(["Its remote did not answer: this is of the main branch as last fetched."] if turn.get("stale") else []), *filter(None, [turn.get("lost")])]
+        return f'{about}<div class="mine">{e(turn["words"])}</div>{came}' + "".join(f'<p class="meta">{e(note)}</p>' for note in notes)
+    spot = {"ready": "fine", "answering": "busy", "stopped": "wrong", "not set up": "skip"}.get(stands["state"], "")
+    act = button("chief-stop", token, "Stop", "halt small", only=app) if under else button("chief-clear", token, "Clear", "small", only=app) if turns else ""
+    anew = "5;url=" + chief_at(app, part="talk") if said else "2"   # a refusal stands at its button's address, which can't be asked for again, and long enough to be read
+    return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Chief</title>'
+            + (f'<meta http-equiv="refresh" content="{e(anew)}">' if under else "") + f'<link rel="stylesheet" href="/style.css"><body class="chief">{FIGURES}'
+            + f'<div class="top">{figure("chief", "people")}<b>Chief</b> of <a href="{e("/?" + urllib.parse.urlencode({"only": app}))}" target="_top">{e(app)}</a> · '
+            + (e(stands["engine"]) + " · " if stands["engine"] else "") + f'<span class="dot {spot}"></span>{e(stands["state"])}' + (f' since {e(moment(stands["since"], short=True))}' if stands["since"] else "") + f" {act}"
+            + (to_mend(stands["why"], stands["mend"]) if stands["why"] else "") + unread + (f'<p class="said failed" role="alert">{e(said)}</p>' if said else "")
+            + f'</div><div class="talk"><div>{"".join(map(one, turns))}</div></div></body></html>')
+
+
 LONGEST_FORM = 65536   # bytes of one form
 NEWER = 'Nyx was updated since this window was opened, and still runs the earlier version. <a href="/?view=closing">Close it</a>, and open Nyx again.'
 
@@ -1139,11 +1212,12 @@ def handler(home, token, port, beside, window=None):
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *args): pass
 
-        def send(self, code, body, kind="text/html; charset=utf-8", location=None):
+        def send(self, code, body, kind="text/html; charset=utf-8", location=None, framed=False):
+            """`framed` is for the conversation with the chief alone: it may hold a frame, and be in one, of this page and no other."""
             data = body.encode("utf-8")
             self.send_response(code)
-            for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"), ("X-Frame-Options", "DENY"),
-                                ("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'"), ("Referrer-Policy", "no-referrer")):
+            for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"), ("X-Frame-Options", "SAMEORIGIN" if framed else "DENY"),
+                                ("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'" + ("; frame-src 'self'; frame-ancestors 'self'" if framed else "")), ("Referrer-Policy", "no-referrer")):
                 self.send_header(name, value)
             if location:   # after a button, back to the application that was chosen, where one was
                 self.send_header("Location", location + ("&" + urllib.parse.urlencode({"only": self.only}) if getattr(self, "only", "") else ""))
@@ -1160,9 +1234,11 @@ def handler(home, token, port, beside, window=None):
                 return self.send(403, "refused")
             if url.path == "/style.css":
                 return self.send(200, STYLE, "text/css; charset=utf-8")
+            query = urllib.parse.parse_qs(url.query)
+            if url.path == "/chief":
+                return self.chief_shown(*(query.get(name, [""])[0][:200] for name in ("only", "part", "about")))
             if url.path != "/":
                 return self.send(404, "not found")
-            query = urllib.parse.parse_qs(url.query)
             if window:
                 window.loaded = True
                 if query.get("view") == ["closing"]:
@@ -1171,7 +1247,20 @@ def handler(home, token, port, beside, window=None):
                 whole = page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40], query.get("only", [""])[0][:200], beside, query.get("did", [""])[0][:20], query.get("about", [""])[0][:80])
                 self.send(200, whole.replace("</header>", f'</header><p class="said">{NEWER}</p>', 1) if window and window.changed() else whole)
             except service.Unlisted as error:
-                self.send(404, f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><p>{e(str(error))}</p></html>')
+                self.unlisted(error)
+
+        def unlisted(self, error):
+            self.send(404, f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><p>{e(str(error))}</p></html>')
+
+        def chief_shown(self, only, part, about):
+            """The conversation with an application's chief: the page, or the part of it that its frame shows. Opening it asks the chief nothing."""
+            import chief   # here, not at the top: only the conversation needs it
+            try:
+                if only:
+                    service.chosen(home, only)
+            except service.Unlisted as error:
+                return self.unlisted(error)
+            self.send(200, chief_talk(home, token, only) if only and part == "talk" else chief_page(home, token, only, chief.open_item(home, only, about) if only and about else None), framed=True)
 
         def do_POST(self):
             try:
@@ -1200,6 +1289,8 @@ def handler(home, token, port, beside, window=None):
                 finally:
                     window.heard.set()
                 return None
+            if self.path.startswith("/chief-"):
+                return self.to_chief(form)
             who, id, self.only = service.owner(home), form.get("id", ""), form.get("only", "")[:200]
             try:
                 with beside.answering():
@@ -1208,6 +1299,46 @@ def handler(home, token, port, beside, window=None):
                 self.answered(id, f"refused: {error}")
             except state.Busy:
                 self.answered(id, "held: the record is in use on this computer; try again in a moment", "busy")
+
+        def to_chief(self, form):
+            """After a button of the conversation with the chief: back to the conversation, never into the main page, which may not be framed."""
+            import chief   # here, not at the top: only the conversation needs it
+            self.only = ""
+            only, words, item, said, asks = form.get("only", "")[:200], form.get("text", ""), None, "", self.path == "/chief-ask"
+            where = chief_at(only) if asks else chief_at(only, part="talk")
+            if self.path not in ("/chief-ask", "/chief-again", "/chief-stop", "/chief-clear"):
+                return self.send(404, "not found")
+            with beside.answering():
+                try:
+                    service.chosen(home, only)
+                    if asks and form.get("leave") == "yes":   # the words stay, and nothing is asked
+                        return self.send(200, chief_page(home, token, only, None, words), framed=True)
+                    if asks:
+                        item = chief.open_item(home, only, form.get("about", "")[:200])
+                        asking = chief.begin(home, only, words, item)
+                        beside.go(asking.answer)
+                        where = chief_at(only, about=item["id"]) if item else where
+                    elif self.path == "/chief-again":
+                        turn = next((one for one in chief.turns(home, only) if one.get("id") == form.get("turn", "")), None)
+                        if turn is None:
+                            raise chief.Refused("that asking is not kept any more")
+                        asking = chief.begin(home, only, turn["words"], turn["about"])
+                        beside.go(asking.answer)
+                    elif self.path == "/chief-stop":
+                        chief.stop(home, only)
+                    else:
+                        chief.clear(home, only)
+                except service.Unlisted as error:
+                    return self.unlisted(error)
+                except chief.Refused as error:
+                    said = f"refused: {error.why}" + (f". To mend it: {error.mend}" if error.mend else "")
+                except service.ledger.Broken as error:
+                    said = f"refused: {error}"
+                except state.Busy:
+                    said = "refused: the record is in use on this computer; try again in a moment"
+                if not said:
+                    return self.send(303, "", location=where)
+                self.send(200, chief_page(home, token, only, item, words, said) if asks else chief_talk(home, token, only, said), framed=True)
 
         def answered(self, id, said, did=""):
             """After a button: an answer to an item leads back to what needs the owner, where what came of it stands on top; anything else to the pipeline."""
