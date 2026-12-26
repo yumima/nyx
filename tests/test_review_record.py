@@ -60,6 +60,8 @@ class ReviewRecord(Fixture):
         share = {"merged": 3, "compared": 1, "as_proposed": 0, "added": 0.5, "revised": 1, "pending": 1}
         self.assertEqual(service.reviews(self.home), {JOB: share}); self.assertEqual([one["review"] for one in service.by_engine(self.home)[JOB]], [share])
         self.assertEqual(service.review_words(share), "0 of 1 merged went in as proposed; in the median 50% of the merged lines were added at review; beside them 1 revised after changes were asked for, 1 not compared yet")
+        self.record(lambda st: (st.db.execute("update items set marks = 'T' where id = 'a2'"), st.db.execute("update rounds set revised = 0"), st.forget_items(9e12, (run.WAITING,))))   # its words are forgotten, and the numbers stay, also those of a round written before it was marked
+        self.assertEqual(service.reviews(self.home), {JOB: share})
         self.record(lambda st: (st.set_item("a1", run.REJECTED, "closed"), st.set_item("a3", run.REJECTED, "closed")))
         self.assertEqual(service.review_words(service.reviews(self.home)[JOB]), "how much review changed is not known: of 1 merged, 1 revised after changes were asked for")
     def test_the_words_stand_in_the_report_the_status_the_dashboard_and_the_page(self):
