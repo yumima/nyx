@@ -26,7 +26,7 @@ import state
 # are the one place a renewal may go; client, the form field of the client id: 'client_id' or 'client_key'; and
 # secret_in, where the client's secret goes: 'basic' or 'body'.
 # Signing in, which signin.py does, needs further: authorize, the https address of the sign-in page; rights, a tuple, the
-# least the connector needs; between, what separates them in the address: ' ' or ','; proof, how the PKCE challenge is
+# least the connector needs, and to_post, where there are any, those that only an output needs; between, what separates them in the address: ' ' or ','; proof, how the PKCE challenge is
 # written: 'base64url' or 'hex'; needs_secret, whether an app there always has a secret; app, one line that says where the
 # owner makes the app and what to set there, holding {redirect}; and typed, a regular expression with one group, the
 # account's name, for the address a person types.
@@ -36,8 +36,8 @@ SERVICES = {
           "app": "an app of your own at console.x.com with OAuth 2.0 set up, read and write, and this callback address, exactly: {redirect}",
           "typed": r"https://(?:www\.)?x\.com/@?([A-Za-z0-9_]{1,15})/?"},
     "tiktok": {"title": "TikTok", "api": "open.tiktokapis.com", "token": ("open.tiktokapis.com", "/v2/oauth/token/"), "client": "client_key", "secret_in": "body",
-               "authorize": "https://www.tiktok.com/v2/auth/authorize/", "rights": ("user.info.basic", "user.info.profile", "user.info.stats", "video.list", "video.upload"), "between": ",", "proof": "hex", "needs_secret": True,
-               "app": "an app of your own at developers.tiktok.com with Login Kit for desktop, the rights user.info.basic, user.info.profile, user.info.stats, video.list and video.upload, and this redirect address: {redirect}",
+               "authorize": "https://www.tiktok.com/v2/auth/authorize/", "rights": ("user.info.basic", "user.info.profile", "user.info.stats", "video.list"), "to_post": ("video.upload",), "between": ",", "proof": "hex", "needs_secret": True,
+               "app": "an app of your own at developers.tiktok.com with Login Kit for desktop, the rights user.info.basic, user.info.profile, user.info.stats and video.list, for photos video.upload too, and this redirect address: {redirect}",
                "typed": r"https://(?:www\.)?tiktok\.com/@([A-Za-z0-9_.]{1,24})/?"},
 }
 MARGIN = 300      # seconds before its end that a token is renewed

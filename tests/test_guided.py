@@ -64,7 +64,7 @@ class Guided(Fixture):
         self.assertIn(tables.strip(), connect.source_first("tiktok", "ac.me", "tiktok"))   # the command with the address says the same
         (self.app / ".nyx/app.toml").write_text(APP + f"[secrets]\n{key}\n{tables}"); self.commit("figures"); row = next(row for row in connect.connections(self.home)["accounts"] if row["name"] == "tiktok")
         self.assertEqual(row["accounts"][0]["command"], again)
-        for right in connect.renewal.SERVICES["tiktok"]["rights"]:
+        for right in (*connect.renewal.SERVICES["tiktok"]["rights"], "video.upload"):
             for words in (said, connect.renewal.SERVICES["tiktok"]["app"]): self.assertIn(right, words)
         (self.app / ".nyx/app.toml").write_text(APP + f"[secrets]\n{key}\n{tables.partition('[outputs')[0]}"); self.commit("figures alone"); self.said.clear(); self.guided("5", "ac.me")   # who wanted the figures alone is shown the rest
         self.assertIn("[outputs.", self.shown()); self.assertNotIn("[sources.", self.shown())

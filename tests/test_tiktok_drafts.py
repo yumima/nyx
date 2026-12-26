@@ -2,7 +2,7 @@
 """Photos put in the inbox of the owner's TikTok app as a draft: what doesn't fit is never sent, a refusal is certain, and the draft is asked after by its publish id."""
 import pathlib, sys, unittest
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import test_network
+import connectors, test_network
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_network.Network).items() if not name.startswith("test_")})   # its set-up, without its tests
 
@@ -40,12 +40,21 @@ class Drafts(Fixture):
             with self.subTest(answer):
                 self.answers[ME] = answer; said = self.act(); self.assertEqual((said["done"], said["later"]), (False, True))   # certain, and it may go out once the sign-in is mended
         self.assertEqual({path.partition("?")[0] for _, path, *_ in self.asked}, {ME[1]})
+    def test_half_an_emoji_leaves_nothing_unknown(self):
+        self.refuses(INIT, 400, "invalid_param")
+        for more in ({"text": "New export \ud83d"}, {"title": "New \ud83d"}): self.assertEqual(self.act(**more), {"done": False, "why": "TikTok refused it: invalid_param"})
+    def test_for_an_output_the_right_to_put_a_draft_there_is_asked_after(self):
+        check = lambda fails=False, **more: self.ask("tiktok", {"do": "check", "location": self.root + "/@acme", **more}, fails=fails)
+        self.assertEqual(check(), {"as": "acme"}); self.assertEqual(len(self.asked), 1)   # a source needs no such right
+        self.refuses(FETCH, 400, "invalid_publish_id"); self.assertEqual(check(acts=True), {"as": "acme"})
+        self.refuses(FETCH, 401, "scope_not_authorized"); why = connectors.why({}, connectors.Ended(check(fails=True, acts=True).strip())); self.assertTrue(connectors.key_refused(why))   # so signing in again is what is named
+        self.assertNotIn(INIT[1], [path for _, path, *_ in self.asked])
     def test_a_refusal_is_certain_and_says_whether_the_same_draft_may_be_taken_later(self):
         for status, code, later in ((403, "spam_risk_too_many_pending_share", True), (403, "url_ownership_unverified", True), (401, "scope_not_authorized", True), (429, "rate_limit_exceeded", True),
                                     (400, "invalid_param", False), (403, "spam_risk_user_banned_from_posting", False), (200, "invalid_param", False)):
             with self.subTest(code=code, status=status):
                 self.refuses(INIT, status, code)
-                self.assertEqual(self.act(), {"done": False, "why": f"TikTok refused it: {code}", **({"later": True} if later else {})})   # its message, which holds the key, is not in it
+                self.assertEqual(self.act(), {"done": False, "why": f"TikTok refused it: {code}" + (": the photos must lie at a domain you verified for your app there" if code == "url_ownership_unverified" else ""), **({"later": True} if later else {})})   # its message, which holds the key, is not in it
         self.refuses(INIT, 400, "Odd the-key"); self.assertEqual(self.act(), {"done": False, "why": "TikTok refused it: 400"})
         self.answers[INIT] = (429, "slow down", {}); self.assertEqual(self.act(), {"done": False, "why": "TikTok refused it: 429", "later": True})
         self.refuses(INIT, 200, "Odd the-key"); said = self.act(); self.assertIs(said["done"], False); self.assertNotIn("the-key", said["why"])

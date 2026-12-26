@@ -106,6 +106,7 @@ class Account(SignIn):
         key = re.search(r'^tiktok-key = "the sign-in of the account at TikTok, renewed by Nyx"$', said, re.M)[0]; table = said[said.index("[sources."):]
         self.assertEqual(tomllib.loads(table), {"sources": {"tiktok-figures": {"connector": "tiktok", "location": HERE + "/figures", "secret": "tiktok-key"}},
                                                 "outputs": {"tiktok": {"connector": "tiktok", "location": HERE, "secret": "tiktok-key", "max_a_day": 3, "disclosure": "Drafted with AI, approved by a person."}}})
+        self.answer = 200, test_signin.GIVEN | {"scope": ",".join((*SERVICE["rights"], *SERVICE["to_post"]))}
         self.merge_settings(f"[secrets]\n{key}\n{table}"); self.assertIn("connected: it signs in as name", self.account(TYPED)[0])
         second = self.refused(TYPED.replace("name", "second"), ask=never, secret=never)   # its settings can stand beside the first one's
         self.assertIn("[sources.tiktok-2-figures]", second); self.assertIn('secret = "tiktok-2-key"', second)
@@ -116,9 +117,13 @@ class Account(SignIn):
                 self.assertEqual(self.account(address), ["connected: it signs in as name; its key tiktok-key is kept, encrypted for this computer and this account"])
                 self.assertEqual((list(self.kept), self.branches()), ([("example", "tiktok-key")], [])); self.assertEqual(self.now("tiktok-key")["service"], "tiktok")
                 (page,), (form,) = self.pages, self.forms
-                self.assertEqual((page["client_key"], page["scope"], page["code_challenge_method"]), ("the-client", "user.info.basic,user.info.profile,user.info.stats,video.list,video.upload", "S256"))
+                self.assertEqual((page["client_key"], page["scope"], page["code_challenge_method"]), ("the-client", "user.info.basic,user.info.profile,user.info.stats,video.list", "S256"))
                 self.assertRegex(page["code_challenge"], r"^[0-9a-f]{64}$"); self.assertNotIn("client_id", page)
                 self.assertEqual((form["client_key"], form["client_secret"]), ("the-client", "the-client-secret"))
+    def test_the_right_to_put_photos_there_is_asked_for_only_where_an_output_needs_it(self):
+        self.merge_settings(KEY + SOURCE + f'[outputs.tiktok]\nconnector = "tiktok"\nlocation = "{HERE}"\nsecret = "tiktok-key"\nmax_a_day = 1\n')
+        self.assertIn("the service did not give: video.upload", self.refused(TYPED)); self.assertTrue(self.pages[0]["scope"].endswith(",video.list,video.upload"))
+        self.answer = 200, test_signin.GIVEN | {"scope": ",".join((*SERVICE["rights"], *SERVICE["to_post"]))}; self.assertIn("connected: it signs in as name", self.account(TYPED)[0])
     def test_an_app_without_its_secret_is_refused(self):
         self.merge_settings(KEY + SOURCE); self.assertIn("no client secret was given", self.refused(TYPED, typed=("the-client", ""))); self.assertEqual(self.forms, [])
 

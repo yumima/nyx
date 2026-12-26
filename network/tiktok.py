@@ -4,8 +4,8 @@ access token of a sign-in that Nyx renews.
 
 Location: https://open.tiktokapis.com/@<name>/figures, one item a day: how many follow the account, and for each of its
 newest 20 videos how often it was seen, liked, answered and shared. Nothing else is read there.
-Reading and sending ask first whose sign-in it is, and one for another account than the location's ends there. `check` asks that
-alone. TikTok can answer 200 with an error in it, which ends the reading like any other.
+Reading and sending ask first whose sign-in it is, and one for another account than the location's ends there. `check` asks that,
+and for an output whether a draft may be put there. TikTok can answer 200 with an error in it, which ends the reading like any other.
 As an output an effect is {"text": ..., "photos": [https addresses], "title": ...}; title may be left out. TikTok fetches
 the photos itself, JPEG or WebP, from a domain or address prefix the owner verified for their app, and follows no redirect. The draft
 waits in the inbox of TikTok's own app, and only the owner posts it: nothing here does, and nothing takes the draft back.
@@ -68,12 +68,16 @@ def read(request):
 
 
 def check(request):
-    return {"as": me(request)["username"]}
+    """Whose sign-in it is; for an output also whether it may put a draft there, which asking after a draft nobody made tells."""
+    who = me(request)["username"]
+    if request.get("acts") and posting(request, "status/fetch", {"publish_id": "none"})[1] == "scope_not_authorized":
+        raise SystemExit("the network answered with the error scope_not_authorized")
+    return {"as": who}
 
 
 def size(text):
     """How long a text is as TikTok counts it: in UTF-16, where most emoji are 2."""
-    return len(text.encode("utf-16-le")) // 2
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
 
 
 def posting(request, path, body):
@@ -105,7 +109,7 @@ def act(request):
     data, refusal = posting(request, "content/init", {"media_type": "PHOTO", "post_mode": "MEDIA_UPLOAD", "post_info": {"title": title.strip(), "description": text},
                                                       "source_info": {"source": "PULL_FROM_URL", "photo_images": photos, "photo_cover_index": 0}})
     if refusal:
-        raise common.Unfit(f"TikTok refused it: {refusal}", refusal in (*PASSES, "401", "403", "429"))
+        raise common.Unfit(f"TikTok refused it: {refusal}" + (": the photos must lie at a domain you verified for your app there" if refusal == "url_ownership_unverified" else ""), refusal in (*PASSES, "401", "403", "429"))
     return {"taken": data["publish_id"]}
 
 
