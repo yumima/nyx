@@ -340,7 +340,7 @@ class Mail(unittest.TestCase):
             def send_message(self, one): sent.append(one)
         content = {"to": "customer@example.com", "subject": "Re: It will\nnot start", "text": "Thank you. A fix is out.", "reply_to": "<m1@example.com>", "disclosure": "Drafted with AI, approved by a person."}
         done = self.mail.act({"location": "smtps://smtp.example.com", "id": "action-1", "content": content}, Post)
-        self.assertEqual(done, {"done": True, "ref": "mail:<action-1@example.com> to customer@example.com", "undo": None})
+        self.assertEqual(done, {"done": True, "ref": "mail:action-1", "undo": None})
         where, signed, one = sent
         self.assertEqual((where, signed), (("smtp.example.com", 465), ("support@example.com", "the-password")))
         self.assertEqual((one["From"], one["To"], one["Subject"], one["In-Reply-To"]), ("support@example.com", "customer@example.com", "Re: It will not start", "<m1@example.com>"))
