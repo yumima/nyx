@@ -27,6 +27,12 @@ class SameServerWrittenOtherwise(unittest.TestCase):
                       f"https://code.example{chr(64)}other.example/b", f"https://someone{chr(64)}code.example/b", "https://code.example:none/b", "https://code.example.other.example/b", "https:///b", "https://code.example:0/b"):
             with self.subTest(there=there):
                 self.assertIsNone(self.sent_on("https://code.example/repos/a", there))
+        self.assertEqual(self.sent_on("http://[::1]/a", "http://[::1]:80/b"), "http://[::1]:80/b")
+        for first, there in (("http://[::1]/a", "http://[::1].evil.example/b"), ("http://localhost/a", "http://[localhost].evil.example/b")):   # an older Python reads the name between the brackets alone
+            with self.subTest(there=there):
+                try: following = self.sent_on(first, there)
+                except ValueError: following = None   # a newer one takes neither for an address
+                self.assertIsNone(following)
 
 
 if __name__ == "__main__":

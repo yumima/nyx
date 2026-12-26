@@ -93,19 +93,16 @@ class Stays(urllib.request.HTTPRedirectHandler):
 
 
 def server(address):
-    """Which server an address names, however it is written: (scheme, name, port). None where that can't be told, or where it holds a sign-in."""
-    try:
-        parts = urllib.parse.urlsplit(address)
-        return (parts.scheme, parts.hostname, {"https": 443, "http": 80}.get(parts.scheme) if parts.port is None else parts.port) if parts.hostname and "@" not in parts.netloc else None
-    except ValueError:   # a port that is no number
-        return None
+    """Which server an address names, as its own text says it: only capitals and the port that is usual anyway make no difference.
+    Nothing is read into it, so what is asked is what was compared."""
+    parts = urllib.parse.urlsplit(address)
+    return parts.scheme, parts.netloc.lower().removesuffix({"https": ":443", "http": ":80"}.get(parts.scheme, ""))
 
 
 class Within(urllib.request.HTTPRedirectHandler):
     """A question is followed where the same server sends it, as for a repository that has a new name; never to another server, which would be handed the sign-in."""
     def redirect_request(self, request, body, status, words, headers, there):
-        same = server(there) is not None and server(there) == server(request.full_url)
-        return super().redirect_request(request, body, status, words, headers, there) if request.get_method() == "GET" and same else None
+        return super().redirect_request(request, body, status, words, headers, there) if request.get_method() == "GET" and server(there) == server(request.full_url) else None
 
 
 class Past(urllib.request.ProxyHandler):
