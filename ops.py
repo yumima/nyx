@@ -579,6 +579,19 @@ def tested(tree, longest=1800):
     return running.returncode, told.decode("utf-8", "replace")
 
 
+def refused_settings(home, script):
+    """What the version that is now in place refuses in the owner's settings, in lines: its own check is run, since this
+    program may still be the earlier one. [] when it refuses nothing; a check that gives no answer is said too."""
+    try:
+        done = subprocess.run([sys.executable, str(script), "check", "--json"], capture_output=True, text=True, errors="replace", timeout=300, stdin=subprocess.DEVNULL,
+                              cwd=pathlib.Path.home(), env={**os.environ, "NYX_CONFIG": str(home.config), "NYX_DATA": str(home.data)})
+        found = json.loads(done.stdout)
+        wrong = [f"host.toml: {one}" for one in found["host"]] + [f"{app['name'] or app['path']}: {one}" for app in found["applications"] for one in app["problems"]]
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return ["whether your settings fit this version could not be checked: nyx check says it"]
+    return ["this version refuses something in your settings, and what depends on it stays off until it is changed; nyx check says when it is right:", *(f"  {one}" for one in wrong)] if wrong else []
+
+
 def update(repo, home, say=print):
     """Move this copy of Nyx to its newest tagged version, only if that version's own tests pass, and let the loop run it.
     Returns (what happened, ok)."""
@@ -624,14 +637,16 @@ def update(repo, home, say=print):
         return f"{newest} fails its own tests{why}; nothing was updated", False
     if git("checkout", "--quiet", "--detach", newest)[0] != 0:
         return f"{newest} passed, and switching to it failed", False
-    lines, ok = restarted(home, pathlib.Path(repo).resolve() / "nyx.py")
-    return "\n".join([f"now at {newest}", *lines]), ok
+    script = pathlib.Path(repo).resolve() / "nyx.py"
+    lines, ok = restarted(home, script)
+    return "\n".join([f"now at {newest}", *lines, *refused_settings(home, script)]), ok
 
 
 def moved(repo, home):
     """What is left to do once the install command has moved this copy to another version: (lines to say, ok)."""
-    lines, ok = restarted(home, pathlib.Path(repo).resolve() / "nyx.py")
-    return "\n".join(lines), ok
+    script = pathlib.Path(repo).resolve() / "nyx.py"
+    lines, ok = restarted(home, script)
+    return "\n".join([*lines, *refused_settings(home, script)]), ok
 
 
 class Left(Exception):

@@ -592,7 +592,7 @@ class Upkeep(Fixture):
         version("v0.1.10", "self.fail()"); git("tag", "v9"); git("tag", "v9.0.0-rc1"); git("checkout", "-q", "--detach", "v0.1.9")   # numbers, not letters; a tag of another form is no version
         self.assertEqual(update(), ("v0.1.10 fails its own tests: test_x; nothing was updated", False)); self.assertEqual(said, ["v0.1.10 is newer than v0.1.9: running its own tests, a few minutes"])
         self.assertIn("self): pass", (repo / "tests/test_x.py").read_text())
-        git("checkout", "-q", "main"); version("v0.2.0", "pass"); git("checkout", "-q", "--detach", "v0.1.9")
+        git("checkout", "-q", "main"); (repo / "nyx.py").write_text("import json\nprint(json.dumps({'host': [], 'applications': [], 'next': []}))\n"); version("v0.2.0", "pass"); git("checkout", "-q", "--detach", "v0.1.9")
         self.assertEqual(update(), ("now at v0.2.0", True))
         git("commit", "-q", "--allow-empty", "-m", "ahead"); self.assertEqual(update(), ("this copy is newer than v0.2.0, the newest version; nothing was updated", True))
         self.home.data.mkdir(parents=True, exist_ok=True); (self.home.data / "restart").write_text("x")
@@ -604,6 +604,12 @@ class Upkeep(Fixture):
         what, ok = update(); self.assertFalse(ok); self.assertTrue(what.startswith("the newest version can't be asked for: fatal: "), what); self.assertTrue(what.endswith("; nothing was updated"))
         for name in "abcd": (repo / f"{name}.txt").write_text("mine")
         self.assertEqual(update(), ("this copy has changes of its own (a.txt, b.txt, c.txt and 1 more); nothing was updated", False))
+    def test_an_update_says_what_the_new_version_refuses_in_the_settings(self):
+        script = pathlib.Path(nyx.__file__).resolve(); said = lambda script=script: ops.refused_settings(self.home, script); host = self.home.config / "host.toml"
+        host.write_text('owner = "the-owner"\n'); self.assertEqual(said(), [])
+        host.write_text('owner = "the-owner"\nheartbeat = "https://me:word' + chr(64) + 'watch.example/ping"\n'); lines = said(); self.assertIn("this version refuses something in your settings", lines[0]); self.assertEqual(lines[1:], ["  host.toml: heartbeat must be the https address of the owner's watcher, with no sign-in in it"])
+        with unittest.mock.patch.object(ops, "restarted", lambda home, script: (["the service was restarted and runs it"], True)): self.assertEqual(ops.moved(script.parent, self.home), ("\n".join(["the service was restarted and runs it", *lines]), True))
+        self.assertEqual(said(self.root / "none.py"), ["whether your settings fit this version could not be checked: nyx check says it"])
     def test_a_service_of_an_earlier_version_is_noticed_where_the_newest_is_here_already(self):
         import unittest.mock
         repo = pathlib.Path(nyx.__file__).resolve().parent; script, asked = repo / "nyx.py", []
