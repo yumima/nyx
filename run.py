@@ -626,6 +626,8 @@ def further(home, st, application, item):
     if status == REFUSED:
         return handed_back(home, st, application, item, last["base"], f"the guard refused the revision: {decision.reason}")
     reason = decision.reason if status == WAITING else f"a revision is ready, and waits: {decision.reason}"
+    if not decision.allowed:
+        st.unsay(f"hindered/{id}")   # what stood in the way before is over: the next begins anew
     if decision.allowed:
         st.say(f"tried/{id}", f"{content.get('commit')} {time.time()}")   # before it: a push can arrive and its answer be lost, or Nyx be ended in it
         try:
@@ -633,6 +635,7 @@ def further(home, st, application, item):
         except codehost.NotReady as error:   # certain: nothing was pushed
             reason = hindered(st, item, error)
         except Exception:
+            st.unsay(f"hindered/{id}")
             reason = "it can't be told whether the revision arrived; its branch is read before anything is pushed again"
         else:
             return landed(home, st, application, item, last["base"])
