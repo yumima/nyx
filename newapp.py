@@ -20,8 +20,9 @@ import nyx
 import ops
 import run
 import service
+from limits import APP_NOTES
 
-LONGEST = 2000   # characters of the owner's words
+LONGEST = 2000   # characters of the owner's words; fewer where a letter takes several bytes: the notes are held to APP_NOTES
 ANSWER = 200     # characters of one answer
 QUESTIONS = (   # each: the question, its name in the notes, the suggested answer
     ("Who uses it?", "Who uses it", "its owner alone"),
@@ -108,6 +109,18 @@ def notes(words, answers):
                       "", "## Not decided", "", *(left or ["- nothing that was asked"])]) + "\n"
 
 
+def beyond(words, answers, pending=QUESTIONS):
+    """By how many bytes the notes are too long, 0 or less when they fit, whether each pending question is left open or takes its suggestion."""
+    taken = {**answers, **{name: suggested for _, name, suggested in pending}}
+    return max(len(notes(words, one).encode("utf-8")) for one in (answers, taken)) - APP_NOTES
+
+
+def fitting(text, over):
+    """How many of a text's first characters are left when it gives up this many bytes."""
+    data = text.encode("utf-8")
+    return len(data[:max(0, len(data) - over)].decode("utf-8", "ignore"))
+
+
 def files_of(name, owner, words, answers):
     """The files of a new application's .nyx, every job switched off: ({path inside .nyx: bytes}, "") or (None, why not)."""
     files, wrong = service.draft_files(name, "", "", "", new=(owner, words))
@@ -153,11 +166,15 @@ def unfit(home, folder):
     return f"an application named {folder.name} is listed already; each needs its own name" if folder.name in run.applications(home) else ""
 
 
-def answered(ask):
-    """What the person answers to each question: its name in the notes -> the answer. One left open is not in it."""
+def answered(ask, words):
+    """What the person answers to each question: its name in the notes -> the answer. One left open is not in it. An answer the
+    notes have no room for is asked for again, so those before it are kept; Enter and ? always fit."""
     answers = {}
-    for question, name, suggested in QUESTIONS:
-        said = plain(ask(f"{question} [Enter: {suggested}; ?: not decided] "))[:ANSWER].strip()
+    for at, (question, name, suggested) in enumerate(QUESTIONS):
+        asked = f"{question} [Enter: {suggested}; ?: not decided] "
+        said = plain(ask(asked))[:ANSWER].strip()
+        while said and said != "?" and (over := beyond(words, {**answers, name: said}, QUESTIONS[at + 1:])) > 0:
+            said = plain(ask(f"Too long for the notes: only its first {fitting(said, over)} characters fit. {asked}"))[:ANSWER].strip()
         if said != "?":
             answers[name] = said or suggested
     return answers
@@ -223,13 +240,17 @@ def made(home, target, words, ask=None):
         return [f"refused: {home.config / 'host.toml'} names no owner, or can't be used: nyx init <account> writes one, and nyx check says what is wrong with one that is there"]
     if not words or len(words) > LONGEST:
         return [f"refused: say what it is to be in some words, {LONGEST} characters at most"]
+    over = beyond(words, {})
+    if over > 0:   # said before anything is asked
+        fit = fitting(words, over)
+        return [f"refused: what it is to be is {len(words) - fit} characters too long: the first {fit} of its {len(words)} fit into the notes every job is told, which hold {APP_NOTES} bytes, and a letter can take several"]
     try:
         folder = pathlib.Path(target).expanduser()
         folder = folder.parent.resolve() / folder.name
         wrong = unfit(home, folder) or files_of(folder.name, owner, words, {})[1]   # said before anything is asked
         if wrong:
             return [f"refused: {wrong}"]
-        files, wrong = files_of(folder.name, owner, words, answered(ask) if ask else {})
+        files, wrong = files_of(folder.name, owner, words, answered(ask, words) if ask else {})
         if wrong:
             return [f"refused: {wrong}"]
         stop = run.stopped(home)
