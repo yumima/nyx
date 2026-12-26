@@ -351,8 +351,8 @@ class CodeHost(Fixture):
             with self.subTest(word):
                 if word == "merged": subprocess.run(["git", "-C", str(self.bare), "branch", "-q", "-D", item["content"]["branch"]], check=True)
                 pull.update(change, sha=kept["content"]["commit"]); self.assertEqual(stands({**kept, "ref": None}), word)   # told by its commit alone
-                pull["sha"] = "b" * 40; self.assertEqual(stands(kept), word)                                               # and by its address alone: a person added to it
-                self.assertIsNone(stands({**kept, "ref": None}))                                                           # where neither tells, its time does
+                pull["sha"] = "b" * 40; self.assertEqual(stands(kept), word)                                               # and by Nyx's mark in it alone: a person added to it
+                marked, pull["body"] = pull["body"], "nothing"; self.assertIsNone(stands(kept)); pull["body"] = marked      # where neither tells, its time does, and an address kept for it proves nothing
         run.cycle(self.home, {"plain": analyst, "coder": coder})
         found = service.item(self.home, item["id"]); self.assertEqual((found["status"], found["reason"]), ("done", "merged at the code host"))
     def test_an_earlier_changes_on_the_same_branch_name_is_told_apart_with_a_clock_ahead(self):

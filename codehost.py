@@ -243,12 +243,12 @@ def pulls(table, token, repo, branch, into=""):
 
 def its_own(found, item):
     """Those of the pull requests for a branch that can be this item's: a branch's name comes again when the same input does.
-    One whose head is the item's own commit, or whose address Nyx recorded for it, is the item's whatever its time: the
+    One whose head is the item's own commit, or that holds the mark Nyx wrote into it, is the item's whatever its time: the
     code host's clock and this computer's may differ. Of any other, one made before the item is an earlier change's."""
     made = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(item["made"] - 60))
-    commit, ref = item["content"].get("commit"), item.get("ref")
+    commit, mark = item["content"].get("commit"), f"<!-- nyx:{item['id']} -->"
     head = lambda one: one["head"].get("sha") if isinstance(one.get("head"), dict) else None
-    return [one for one in found if commit and head(one) == commit or ref and one.get("html_url") == ref or str(one.get("created_at") or "9") >= made]
+    return [one for one in found if commit and head(one) == commit or mark in str(one.get("body")) or str(one.get("created_at") or "9") >= made]
 
 
 def one_of(found):
