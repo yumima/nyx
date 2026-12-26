@@ -165,7 +165,7 @@ def tip(application, branch):
 
 def run_git(path, *args, env=None):
     return subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True, errors="replace", timeout=300, stdin=subprocess.DEVNULL,
-                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
+                          env={**os.environ, **engines.near(), "GIT_TERMINAL_PROMPT": "0", **(env or {})})
 
 
 def ask(table, token, method, path, body=None):
@@ -349,9 +349,8 @@ def push(application, table, token, *what):
     if token is None:   # this computer's own sign-in, handed to git by the code host's own program
         return run_git(application.path, "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", "push", "--quiet", "--no-verify", there, *what)
     header = "Authorization: Basic " + base64.b64encode(f"x-access-token:{token}".encode()).decode()   # in the environment, never an argument
-    past = {"GIT_CONFIG_KEY_1": "http.proxy", "GIT_CONFIG_VALUE_1": ""} if engines.is_local(there) else {}   # git's own word for none: what goes to this computer goes past any proxy
     return run_git(application.path, "-c", "credential.helper=", "push", "--quiet", "--no-verify", there, *what,
-                   env={"GIT_CONFIG_COUNT": "2" if past else "1", "GIT_CONFIG_KEY_0": "http.extraheader", "GIT_CONFIG_VALUE_0": header, **past})
+                   env={"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.extraheader", "GIT_CONFIG_VALUE_0": header})
 
 
 def open(home, application, item, host=None):

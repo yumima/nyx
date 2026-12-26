@@ -110,7 +110,7 @@ def record(home, **entry):
 
 
 def git(path, *args):
-    return subprocess.run(["git", "-C", str(path), *args], check=True, capture_output=True, encoding="utf-8", errors="replace", timeout=120).stdout.strip()   # a file or a message may be in any encoding
+    return subprocess.run(["git", "-C", str(path), *args], check=True, capture_output=True, encoding="utf-8", errors="replace", timeout=120, env={**os.environ, **engines_module.near()}).stdout.strip()   # a file or a message may be in any encoding
 
 
 def followed(home, application):
@@ -732,8 +732,11 @@ def looking(home, application, job_name, engine):
     def looked(app, job, brief, inputs):
         folder = home.data / "work" / app / f"look-{job_name}"
         cleared(application.path, folder)
-        folder.parent.mkdir(parents=True, exist_ok=True)
-        git(application.path, "worktree", "add", "--quiet", "--force", "--detach", str(folder), application.ref)
+        try:
+            folder.parent.mkdir(parents=True, exist_ok=True)
+            git(application.path, "worktree", "add", "--quiet", "--force", "--detach", str(folder), application.ref)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise engines_module.NotAsked(f"the copy of the main branch it is to look at could not be made ({type(error).__name__})") from None
         try:
             answer = engines_module.parsed(engine.ask(engines_module.FRAME + brief + LOOK, [{"role": "user", "content": json.dumps({"inputs": inputs}, ensure_ascii=False)}], folder=folder))
             return answer["proposals"] if answer and isinstance(answer.get("proposals"), list) else []
@@ -819,6 +822,12 @@ def maker_of(host, name):
     return name, "" if any(pattern.search(model) for pattern in nyx.SECRETS.values()) else model
 
 
+def was_asked(error, sent):
+    """Did the engine have its turn before this went wrong? Not where this computer or a cap stopped the work first, unless it was
+    asked before: `sent` is how many askings the record holds, and one that this computer stopped was noted as it began."""
+    return not isinstance(error, (connectors.NotReady, engines_module.NotAsked)) or sent > isinstance(error, engines_module.NotAsked)
+
+
 def worked(home, st, application, job_name, engines, host, again):
     config, files = application.config, application.files
     app, job = config["name"], config["jobs"][job_name]
@@ -888,6 +897,7 @@ def worked(home, st, application, job_name, engines, host, again):
     fresh = []   # the runs whose answer was given just now, and not taken from what an interrupted one had saved
     def answered(batch, run):
         fresh.append(run)
+        since = time.time()
         try:
             with outside(home, host, chosen):
                 try:
@@ -895,10 +905,9 @@ def worked(home, st, application, job_name, engines, host, again):
                 except engines_module.CutOff as error:   # it was asked for a shorter one already: asked again at the next look it would keep all that comes after it waiting
                     answer = str(error)   # kept in the place of proposals, so that it is never taken for an answer that proposed nothing
         except Exception as error:
-            if not isinstance(error, connectors.NotReady):   # at its cap it was not asked
+            if was_asked(error, st.asked_since(chosen, since, app)):
                 st.turn(app, job_name, *maker, "failed")
             raise
-        st.turn(app, job_name, *maker, "failed" if not isinstance(answer, list) else "made" if answer else "nothing")
         st.note(run, "maker", maker)   # just before the answer is saved: after a crash a saved answer goes with the engine that gave it, whichever is chosen next
         return answer
     own = git(application.path, "rev-parse", "HEAD") in (application.began, git(application.path, "rev-parse", application.ref)) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
@@ -915,6 +924,8 @@ def worked(home, st, application, job_name, engines, host, again):
         step = state.action_id(app, job_name, "run", ids)
         proposals = st.step(step, "decide", lambda: answered(batch, step))
         by = st.noted(step, "maker")
+        if step in fresh:   # what can't be used came to nothing, however much it was
+            st.turn(app, job_name, *maker, "failed" if not isinstance(proposals, list) else "made" if cases.made(job, [one for one in proposals if not unfit(config, job_name, one)]) else "nothing")
         whole, heard = whole and isinstance(proposals, list) and step in fresh, heard + isinstance(proposals, list)   # an answer saved by an earlier look says nothing of what this one no longer finds
         if proposals == engines_module.CUT:
             cut += len(batch)
@@ -1416,12 +1427,16 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         plan = {} if proof or not isinstance(one.get("item"), str) else (keep(lambda st: st.item(one["item"])) or {}).get("content", {})
         files = plan["files"] if plain_files(plan.get("files")) else None
         try:
-            again, seen = "", []
+            again, seen, since = "", [], time.time()
             for attempt in range(TRIES):
                 keep(lambda st: st.start(app, "coding"))   # counted when it starts: a run that fails or changes nothing was still a run
                 try:
-                    with outside(home, host, chosen):
-                        said = engine(app, job_name, brief + wish(one) + again, [given(one), *seen], folder)
+                    try:
+                        with outside(home, host, chosen):
+                            said = engine(app, job_name, brief + wish(one) + again, [given(one), *seen], folder)
+                    except Exception as error:   # beside other tasks an engine is a program, which each try asks once
+                        error.asked = was_asked(error, max(attempt * 2, 0 if width > 1 else keep(lambda st: st.asked_since(chosen, since, app))))
+                        raise
                 except engines_failed as error:   # how an engine ended is its own word. A proof is measured by Nyx, so what it left is measured all the same; any other change is taken only from an engine that finished
                     git(folder, "add", "--all")
                     if not proof or not (git(folder, "status", "--porcelain") or guard.changed_paths(folder, application.ref, "HEAD")):
@@ -1507,7 +1522,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         for one, outcome in zip(wave, outcomes):
             if not isinstance(outcome, BaseException):
                 st.turn(app, job_name, *maker_of(host, chosen), "made" if outcome["changed"] else "nothing")
-            elif isinstance(outcome, engines_failed) and not isinstance(outcome, connectors.NotReady):   # anything else that went wrong is not the engine's
+            elif getattr(outcome, "asked", False):   # what went wrong outside the engine's own work is not the engine's
                 st.turn(app, job_name, *maker_of(host, chosen), "failed")
             if failed is not None:   # one task of the wave failed: as with a task alone, the job ends there, and what the others made is not kept
                 if not isinstance(outcome, BaseException) and outcome["changed"]:

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Each item keeps the engine and model that made it, from Nyx's own choice, and the report counts a job's work by them."""
-import contextlib, io, pathlib, sqlite3, sys, unittest, unittest.mock
+import contextlib, io, pathlib, sqlite3, sys, unittest, unittest.mock, urllib.error
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import api, connectors, nyx, run, service
+import api, connectors, engines, nyx, run, service
 import test_flow, test_path
 
 without_tests = lambda one: {name: value for name, value in vars(one).items() if not name.startswith("test_")}
@@ -99,8 +99,16 @@ class Record(Fixture):
         self.assertEqual(self.engines(), {})   # it was chosen, and never asked
         def full(*given): raise connectors.NotReady("asked 2 of 2 times this month")
         self.cycle("plain", full); self.assertEqual(self.engines(), {})
+        def stopped(*given): raise engines.NotAsked("this computer doesn't hold the engine's key")
+        self.cycle("plain", stopped); self.assertEqual(self.engines(), {})
         def fails(*given): raise TimeoutError
         self.cycle("plain", fails); self.assertIn("  with plain (a): nothing judged yet; asked 1 time of late, of which 1 failed", service.report_lines(self.home))
+    def test_one_that_was_asked_before_its_cap_or_this_computer_stopped_it_did_fail(self):
+        for error, noted, counts in ((connectors.NotReady("at its cap"), 0, False), (connectors.NotReady("at its cap"), 1, True), (engines.NotAsked("no key"), 1, False), (engines.NotAsked("no key"), 2, True), (OSError(), 0, True)):
+            self.assertEqual(run.was_asked(error, noted), counts, (error, noted))
+    def test_what_can_not_be_used_came_to_nothing(self):
+        self.cycle("plain", lambda *given: [{"kind": "outbox", "content": "no table"}, {"kind": "what it likes", "content": {"text": "x"}}])
+        self.assertEqual(self.items(), []); (one,) = self.engines().values(); self.assertEqual((one["asked"], one["nothing"], one["failed"]), (1, 1, 0))
     def test_a_saved_answer_is_no_asking_of_the_engine_chosen_next(self):
         with unittest.mock.patch.object(run, "propose", side_effect=RuntimeError): self.cycle("plain")
         self.cycle("other"); found = self.engines(); self.assertEqual(found["plain"]["asked"], 1); self.assertEqual(found.get("other", {"asked": 0})["asked"], 0)
@@ -116,8 +124,17 @@ class Coding(FlowFixture):
         (item,) = [one for one in self.state_items() if one["kind"] == "pull-request"]
         self.assertEqual(service.item(self.home, item["id"])["made_with"], {"engine": "coder", "model": ""}); self.assertIn("  made with coder\n", shown(self.home, item["id"]))
         self.assertEqual(service.by_engine(self.home)[(item["app"], item["job"])][0]["asked"], 1)
+        def gone(*given): raise urllib.error.URLError("no route")
+        self.happened({"plain": test_flow.analyst, "coder": gone}); st = self.home.state()
+        try: self.assertEqual({key[2]: counts for key, counts in st.turns().items()}["coder"][0], 1)   # nothing new to do: it was not asked
+        finally: st.db.close()
         (found,) = [one for one in self.state_items() if one["job"] == "finder" and one["kind"] == "item"]
         self.assertIn("  made with plain\n", shown(self.home, found["id"]))   # its table names no model
+    def test_a_model_that_does_not_answer_a_coding_job_failed(self):
+        def gone(*given): raise urllib.error.URLError("no route")
+        self.happened({"plain": test_flow.analyst, "coder": gone}); st = self.home.state()
+        try: self.assertEqual({key[2]: counts for key, counts in st.turns().items()}["coder"], (1, 0, 1))
+        finally: st.db.close()
 
 
 if __name__ == "__main__":

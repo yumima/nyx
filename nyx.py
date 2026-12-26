@@ -209,6 +209,15 @@ def signs_in(url):
         return True
 
 
+def web_address(url):
+    """Is this an address urllib can ask: http or https, with a host, a port that exists and no sign-in?"""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        return parts.scheme in ("http", "https") and bool(parts.hostname) and parts.port != 0 and not signs_in(url)
+    except ValueError:
+        return False
+
+
 def s3_problems(where, table):
     """What is wrong with a source that reads files from S3 or a store that speaks its protocol."""
     found, amazon = [], S3_AMAZON.fullmatch(table["location"])
@@ -269,6 +278,8 @@ def shape(config):
             begins = ("imaps://" if section == "sources" else "smtps://") if table["connector"] == "mail" else "https://"
             if table["connector"] in known and table["connector"] not in LOCAL and not table["location"].startswith(begins):   # it reaches that one host and no other
                 found.append(f"{section}.{name}.location must be an address that begins with {begins}: connector {table['connector']!r} reaches that one host")
+            if "://" in table["location"] and signs_in(table["location"]):   # not repeated: what is wrong is recorded
+                found.append(f"{section}.{name}.location must be an address with no sign-in in it; a key goes under secret")
             if table["connector"] in renewal.SERVICES:   # its access token goes to the one host fixed there
                 api = renewal.SERVICES[table["connector"]]["api"]
                 if not table["location"].startswith(f"https://{api}/"):
@@ -302,9 +313,9 @@ def shape(config):
                 found.append(f"jobs.{name}: {source} is read hourly at most" + (", or with a key" if table["connector"] not in ("bluesky", "x", "tiktok") else "") + f": its network allows no more, and schedule {job['schedule']!r} looks more often")
     import codehost   # here, not at the top: it reads this module's settings
     found += codehost.problems(config)
-    if "serve" in config["build"] and "ready_url" not in config["build"]:
+    if "serve" in config["build"] and not config["build"].get("ready_url"):
         found.append("build.serve needs build.ready_url, the address that answers once the application is up")
-    if "ready_url" in config["build"] and not askable_address(config["build"]["ready_url"]):   # it is said again where nothing answers at it
+    if config["build"].get("ready_url") and not web_address(config["build"]["ready_url"]):   # it is said again where nothing answers at it
         found.append("build.ready_url must be an http or https address, with no sign-in in it")
     for name, table in outputs.items():
         if name in NEVER:

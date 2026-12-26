@@ -13,7 +13,7 @@ assert codehost.ask({"api": url}, "a-token", "GET", "/repos")[0] == 200
 assert run.answers(url)
 """
 PUSHED = """import pathlib, sys, types; sys.path.insert(0, sys.argv[1]); import codehost
-try: codehost.push(types.SimpleNamespace(path=pathlib.Path(sys.argv[3]), config={"repo": "owner/name"}), {"connector": "github", "web": sys.argv[2]}, "a-token", "HEAD:refs/heads/x")
+try: codehost.push(types.SimpleNamespace(path=pathlib.Path(sys.argv[3]), config={"repo": "owner/name"}), {"connector": "github", "web": sys.argv[2]}, sys.argv[4] or None, "HEAD:refs/heads/x")
 except Exception as error: print(type(error).__name__)
 """
 
@@ -41,10 +41,10 @@ class PastTheProxy(unittest.TestCase):
     def test_a_push_to_this_computer_goes_past_it_and_one_elsewhere_through_it(self):
         with tempfile.TemporaryDirectory() as folder:
             subprocess.run(["git", "init", "--quiet", folder], check=True); subprocess.run(["git", "-C", folder, "-c", "user.name=a", "-c", "user.email=a@localhost", "commit", "--no-gpg-sign", "--quiet", "--allow-empty", "-m", "x"], check=True)
-            for local in (True, False):
+            for local, token in ((True, "a-token"), (True, ""), (False, "a-token")):   # with no token, this computer's own sign-in
                 (here, asked), (proxy, through) = self.served(), self.served()
                 env = {name: value for name, value in os.environ.items() if not name.lower().endswith("_proxy")} | {"http_proxy": proxy}
-                subprocess.run([sys.executable, "-c", PUSHED, str(pathlib.Path(nyx.__file__).parent), here if local else "http://shop.example", folder], env=env, check=True, capture_output=True, timeout=60)
+                subprocess.run([sys.executable, "-c", PUSHED, str(pathlib.Path(nyx.__file__).parent), here if local else "http://shop.example", folder, token], env=env, check=True, capture_output=True, timeout=60)
                 self.assertEqual((bool(asked), bool(through)), (local, not local))
     def test_a_sign_in_follows_within_one_server_and_goes_to_no_other(self):
         (here, asked), (other, reached) = self.served(), self.served()
@@ -66,7 +66,9 @@ class PastTheProxy(unittest.TestCase):
             signed = "https://me:" + "opensesame" + AT + "watch.example/"
             for wrong in (nyx.host_problems({"owner": "me", "heartbeat": signed}), nyx.host_problems({"owner": "me", "engines": {"far": {"kind": "model", "runs": "outside", "model": "m", "url": signed}}}), codehost.addresses_problems({"api": signed})):
                 self.assertIn("with no sign-in in it", " ".join(wrong)); self.assertNotIn("opensesame", " ".join(wrong))
-        for url, right in (("http://me:" + "opensesame" + AT + "127.0.0.1:8000/", False), ("http://127.0.0.1:8000/health", True)):
+        config, wrong = nyx.load({"app.toml": (APP + f'[sources.news]\nconnector = "feed"\nlocation = "{signed}"\n').encode()}); self.assertIsNone(config)
+        self.assertIn("sources.news.location must be an address with no sign-in in it", " ".join(wrong)); self.assertNotIn("opensesame", " ".join(wrong))
+        for url, right in (("http://me:" + "opensesame" + AT + "127.0.0.1:8000/", False), ("http://127.0.0.1:8000/health", True), ("HTTP://web_app:8080/a#b", True)):
             said = " ".join(nyx.shape(tomllib.loads(APP.replace("[build]\n", f'[build]\nserve = "true"\nready_url = "{url}"\n')))); self.assertNotIn("opensesame", said); self.assertEqual("build.ready_url must be" not in said, right)
 
 
