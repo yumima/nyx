@@ -19,7 +19,7 @@ class RetargetedAfterEarlier(unittest.TestCase):
         config = {"name": "example", "repo": "owner/example", "code_host": {"connector": "github"}}
         application = types.SimpleNamespace(config=config, ref="origin/main", path=pathlib.Path("/nowhere"))
         home = types.SimpleNamespace(host=lambda: {})
-        item = {"kind": "pull-request", "made": MADE, "ref": TURNED["html_url"], "content": {"branch": BRANCH}}
+        item = {"kind": "pull-request", "id": "a1", "made": MADE, "ref": TURNED["html_url"], "content": {"branch": BRANCH}}
         with unittest.mock.patch.object(codehost, "ask", ask):
             return codehost.standing(home, application, item)
 
