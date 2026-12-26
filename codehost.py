@@ -31,6 +31,7 @@ CONNECTORS = ("github", "git")
 WEB, API = "https://github.com", "https://api.github.com"
 REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.][A-Za-z0-9_.-]*")
 WAIT = 30
+LONGEST_ASKED = 20_000   # characters of one review that are kept
 
 
 class NotReady(Exception):
@@ -412,6 +413,55 @@ def standing(home, application, item):
     if not found:   # opened, and since then turned to another branch by a person: what became of it there tells
         found = its_own(pulls(table, token_of(home, config), config["repo"], item["content"]["branch"]) or [], item)
     return one_of(found)[1] if found else None
+
+
+def review(home, application, item, host):
+    """What the authority asks for on the newest commit of an open pull request, read at the code host: {"head": that
+    commit, "asked": [{"by": login, "text": words}]}, with nothing in `asked` when nobody asks for changes. None when
+    nothing is read or it can't be told. Only a review by someone the application names counts, never one by the account
+    the pull request was opened with; comments beside the reviews are never read."""
+    config = application.config
+    table = table_of(home, config) if "code_host" in config else None
+    if not table or table["connector"] != "github" or (host or {}).get("applications", {}).get(config["name"], {}).get("review_rule") == "waived":
+        return None
+    number = str(item.get("ref") or "").rstrip("/").rsplit("/", 1)[-1]
+    token = token_of(home, config) if number.isdigit() else ""
+    if token == "":
+        return None
+    path = f"/repos/{config['repo']}/pulls/{number}"
+    status, pull = ask(table, token, "GET", path)
+    if status != 200 or not isinstance(pull, dict) or pull.get("state") != "open" or f"<!-- nyx:{item['id']} -->" not in str(pull.get("body")):   # one a person opened is theirs
+        return None
+    head = pull["head"].get("sha") if isinstance(pull.get("head"), dict) else None
+    if not isinstance(head, str):
+        return None
+    reviews = []
+    for page in range(1, 11):
+        status, found = ask(table, token, "GET", f"{path}/reviews?per_page=100&page={page}")
+        if status != 200 or not isinstance(found, list):
+            return None
+        reviews += found
+        if len(found) < 100:
+            break
+    else:   # more than is read, and the newest come last
+        return None
+    login = lambda one: one["user"]["login"] if isinstance(one, dict) and isinstance(one.get("user"), dict) and isinstance(one["user"].get("login"), str) else ""
+    named = {name.casefold() for name in config["authority"]["people"] + config["authority"].get("reviewers", [])} - {login(pull).casefold(), ""}
+    last = {login(one).casefold(): one for one in reviews if login(one).casefold() in named and one.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")}   # each one's latest word
+    asked = []
+    for one in last.values():
+        if one["state"] != "CHANGES_REQUESTED" or one.get("commit_id") != head:
+            continue
+        status, remarks = ask(table, token, "GET", f"{path}/reviews/{one.get('id')}/comments?per_page=100")
+        if status == 404:
+            lines = ["(its remarks on single lines could not be read)"]
+        elif status == 200 and isinstance(remarks, list):
+            lines = [f"{each.get('path')}{'' if each.get('line') is None else ', line ' + str(each['line'])}: {each.get('body') or ''}" for each in remarks if isinstance(each, dict)]
+        else:
+            return None
+        text = "\n".join([*([str(one["body"])] if one.get("body") else []), *lines])
+        asked.append({"by": login(one), "text": text if len(text) <= LONGEST_ASKED else text[:LONGEST_ASKED] + "\n(cut here: the review is longer)"})
+    return {"head": head, "asked": asked}
 
 
 def issue_open(home, application, item):
