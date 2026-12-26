@@ -40,6 +40,7 @@ create table if not exists verdicts (id text primary key, verdict text not null 
 create table if not exists runs (app text not null, job text not null, at real not null, ok integer not null, took real, mark text, idle integer);
 create table if not exists turns (app text not null, job text not null, at real not null, engine text not null, model text not null, came text not null);   -- what each asking of an engine came to: made, nothing or failed
 create table if not exists makers (id text primary key, engine text not null, model text not null);   -- which engine and model made an item, as Nyx chose it
+create table if not exists merges (id text primary key, proposed integer, went integer, added integer, why text not null, at real not null);   -- how much review changed of a merged pull request, in lines: proposed, how many of them went in, and added at review; null where it can't be told, and why
 create table if not exists idle (app text not null, job text not null, input text not null, cause text not null, said text not null, at real not null);   -- a coding task nothing came of: the cause as Nyx measured it, and the end of what the engine said
 create table if not exists versions (app text, job text, mark text, main text not null, at real not null, primary key (app, job, mark));
 create table if not exists told (id text primary key, brief text not null);
@@ -669,6 +670,14 @@ class State:
     def makers(self):
         """id -> (engine, model), for every item whose maker is known."""
         return {id: (engine, model) for id, engine, model in self.db.execute("select id, engine, model from makers")}
+
+    def merge_kept(self, id, proposed, went, added, why=""):
+        """Keep how much review changed of a merged pull request, in lines; None for each where it can't be told, and why. The first word on it stays."""
+        self.db.execute("insert into merges (id, proposed, went, added, why, at) values (?, ?, ?, ?, ?, ?) on conflict (id) do nothing", (id, proposed, went, added, why, time.time()))
+
+    def merges(self):
+        """id -> {"proposed", "went", "added", "why"}, for every merged pull request that was compared."""
+        return {id: {"proposed": proposed, "went": went, "added": added, "why": why} for id, proposed, went, added, why in self.db.execute("select id, proposed, went, added, why from merges")}
 
     def made_nothing(self, app, job, input, cause, said):
         """Note that nothing came of a coding task: the cause as Nyx measured it, and the end of what the engine said."""

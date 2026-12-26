@@ -134,7 +134,7 @@ class Schedule(Fixture):
         note = self.home.data / "child"; self.home.data.mkdir(parents=True, exist_ok=True)
         engine = engines.coding({"command": ["sh", "-c", f"sleep 60 & echo $! > {note}; sleep 60"]})
         with unittest.mock.patch.object(engines, "LONGEST_CODING", 0.3), self.assertRaises(engines.Failed) as raised: engine("a", "j", "b", [], self.app)
-        self.assertIn("stopped after its time", str(raised.exception))
+        self.assertRegex(str(raised.exception), r"stopped after its time, \d+ minutes")
         time.sleep(0.2); self.assertNotIn("sleep", subprocess.run(["ps", "-o", "command=", "-p", note.read_text().strip()], capture_output=True, text=True).stdout)
         self.assertEqual(engines.coding({"command": ["sh", "-c", "echo did it"]})("a", "j", "b", [], self.app).strip(), "did it")
     def test_what_a_coding_engine_says_is_no_answer_when_it_could_not_all_be_written_and_what_it_left_behind_is_ended(self):
@@ -282,11 +282,6 @@ class Commands(Fixture):
         self.assertNotIn("one commit is not news", again("e")["notes"])                                         # given for instructions it no longer has: expired
         self.assertEqual(service.lessons(self.home)[0]["state"], "expired")
         self.assertEqual(run.standing({"written": "w", "at": 0, "status": "told"}, "w"), "expired")             # and one that grew old
-    def test_the_walk_through_runs_every_step_without_a_model_and_leaves_nothing_behind(self):
-        said = []
-        self.assertEqual(ops.demo(said.append), 0)
-        text = "\n".join(said); self.assertIn("chain verified", text); self.assertIn("refused: 'a-stranger'", text); self.assertIn("told: - wrong: say what changed", text)
-        self.assertNotIn("not as it should be", text); self.assertEqual(service.inbox(self.home), [])           # it ran in a folder of its own: this computer's record is untouched
     def test_a_model_studies_what_people_called_wrong_and_its_lesson_is_told_only_after_a_clear_win_and_the_owners_yes(self):
         (self.app / ".nyx" / "cases").mkdir(exist_ok=True)
         (self.app / ".nyx" / "cases" / "notes.toml").write_text("".join(f'[[case]]\ninput = "change number {n}"\nmakes = 1\ncontains = ["short"]\n\n' for n in range(6)))

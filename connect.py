@@ -34,6 +34,7 @@ import secrets
 import signin
 import state
 
+STRICT = "--strict-mcp-config"   # Claude Code's word for: only the connectors named in this command, which are none. Without it the owner's own come with their sign-in
 # The engines the owner can connect by name. A model is asked at its maker's address with a key; a coding agent is the
 # maker's own program on this computer, with its own sign-in, started in a room that reaches the network.
 # A model is called strong: it is asked for the jobs that plan, design or decide, and for the others only where no
@@ -43,14 +44,14 @@ KNOWN = {
     "grok": {"kind": "model", "runs": "outside", "monthly_cap": 200, "url": "https://api.x.ai", "key": "grok", "strong": True},
     "gemini": {"kind": "model", "runs": "outside", "monthly_cap": 200, "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "key": "gemini", "strong": True},
     "openai": {"kind": "model", "runs": "outside", "monthly_cap": 200, "url": "https://api.openai.com", "key": "openai", "strong": True},
-    "claude-code": {"kind": "coding", "runs": "outside", "monthly_cap": 200, "command": ["claude", "-p", "{task}", "--permission-mode", "acceptEdits"],
+    "claude-code": {"kind": "coding", "runs": "outside", "monthly_cap": 200, "command": ["claude", "-p", "{task}", "--permission-mode", "acceptEdits", STRICT],
                     "sealed": True, "network": "open", "reads": ["~/.local/share/claude"], "writes": ["~/.claude", "~/.claude.json"]},
     "grok-build": {"kind": "coding", "runs": "outside", "monthly_cap": 200, "command": ["grok", "-p", "{task}", "--permission-mode", "acceptEdits"],
                    "sealed": True, "network": "open", "writes": ["~/.grok"]},
     # The same programs asked as a model, with their own sign-in and no key: each answers a question in an empty folder, or for a job that reads the files in a copy of the main branch
     # and changes nothing. Called strong, so the jobs that plan, design or decide have an engine without a key.
-    "claude-code-strong": {"kind": "model", "runs": "outside", "monthly_cap": 200, "strong": True, "command": ["claude", "-p", "{task}"], "looks": ["--allowedTools", "Bash,Read,Glob,Grep"],   # the words that let it run things, added only where it is started in a copy of the main branch
-                           "only_reads": ["--tools", "Read,Glob,Grep", "--strict-mcp-config", "--restricted"],   # the words that let it only read, added only where it is asked as an application's chief
+    "claude-code-strong": {"kind": "model", "runs": "outside", "monthly_cap": 200, "strong": True, "command": ["claude", "-p", "{task}", STRICT], "looks": ["--allowedTools", "Bash,Read,Glob,Grep"],   # the words that let it run things, added only where it is started in a copy of the main branch
+                           "only_reads": ["--tools", "Read,Glob,Grep", STRICT, "--restricted"],   # the words that let it only read, added only where it is asked as an application's chief
                            "sealed": True, "network": "open", "reads": ["~/.local/share/claude"], "writes": ["~/.claude", "~/.claude.json"]},
     "grok-build-strong": {"kind": "model", "runs": "outside", "monthly_cap": 200, "strong": True, "command": ["grok", "-p", "{task}"],
                           "sealed": True, "network": "open", "writes": ["~/.grok"]},
@@ -1039,7 +1040,7 @@ def engine_rows(home, st, host):
                      "needs": HOW[name] if name in KNOWN and ("key" in KNOWN[name]) == ("key" in setting) else f"an API key, kept under the name {setting['key']}" if "key" in setting
                               else f"its program, {(setting.get('command') or ['none named'])[0]}" if program else "no key",
                      "terms": "its maker charges for what it is asked" if "key" in setting else "",
-                     "counted": setting["runs"] != "local", "asked": st.last_asked(name)})   # an asking of an engine on this computer is not noted: when it was is not known
+                     "counted": setting["runs"] != "local", "asked": st.last_asked(name), "own": own_connectors(setting) if name in listed else ""})   # an asking of an engine on this computer is not noted: when it was is not known
     return rows
 
 
@@ -1104,6 +1105,17 @@ def connections(home, app=None):
     return {"problem": "", "engines": rows, "accounts": listed, "reads": reads}
 
 
+def own_connectors(setting):
+    """What is said of a listed engine whose command starts `claude`, through another program such as `env` too, without
+    the word that keeps the owner's own connectors out, or "". Its `looks` don't count: they are added for some of its work alone."""
+    words = setting.get("command") or []
+    task = next((place for place, word in enumerate(words) if "{task}" in word), len(words))
+    after = next((words[place + 1:] for place, word in enumerate(words[:task]) if pathlib.PurePath(word).name == "claude"), None)
+    if after is None or STRICT in after[:after.index("--") if "--" in after else None]:   # its own words alone: a word before it is another program's, and one after -- is no option
+        return ""
+    return f"The connectors of your own Claude account come with it, past Nyx's guard: add \"{STRICT}\" right after \"claude\" in its command in host.toml to end that."
+
+
 def state_of(home, engines_alone=False):
     """Everything outside Nyx that this computer's settings name or could name, and what each still needs: lines to
     read, each with the one command that finishes it. Nothing is asked of any network for it. With `engines_alone`, what needs no key read."""
@@ -1114,11 +1126,12 @@ def state_of(home, engines_alone=False):
     ready, lines = engines.available(host, home), []
     for name, setting in host.get("engines", {}).items():
         about = f"{setting['kind']} · {setting['runs']}" + (" · strong" if setting.get("strong") else "")
-        why = lacking(home, name, setting, ready)
+        why, own = lacking(home, name, setting, ready), own_connectors(setting)
+        own = own and f" {own}"   # before the command, which ends the line
         if not why:
-            lines.append(f"engine     {name:<18} {about} · listed. To try it: nyx connect engine {name}")
+            lines.append(f"engine     {name:<18} {about} · listed.{own} To try it: nyx connect engine {name}")
         else:
-            lines.append(f"engine     {name:<18} {about} · NOT CONNECTED: {why}. nyx connect engine {name}")
+            lines.append(f"engine     {name:<18} {about} · NOT CONNECTED: {why}.{own} nyx connect engine {name}")
     installed = [name for name, setting in KNOWN.items() if name not in host.get("engines", {}) and setting.get("command") and shutil.which(setting["command"][0])]
     for name in installed:
         lines.append(f"engine     {name:<18} not listed; its program is installed. nyx connect engine {name}")
