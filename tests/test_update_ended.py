@@ -66,8 +66,8 @@ class UpdateEnded(unittest.TestCase):
     def test_a_closed_terminal_and_an_ask_to_end_leave_nothing_behind(self):
         self.newer(LONG)
         note = self.root / "child"
-        for asks in (signal.SIGHUP, signal.SIGTERM):
-            with self.subTest(asks.name):
+        for asks, then in ((signal.SIGHUP, signal.SIGHUP), (signal.SIGTERM, signal.SIGTERM), (signal.SIGINT, signal.SIGHUP), (signal.SIGINT, signal.SIGINT)):   # Ctrl-C and then a closed terminal
+            with self.subTest(f"{asks.name}, {then.name}"):
                 note.unlink(missing_ok=True)
                 program = subprocess.Popen([sys.executable, "-c", UPDATE, str(ROOT), str(self.copy), str(self.root / "config"), str(self.root / "data")], start_new_session=True,
                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env={**os.environ, "CHILD": str(note), "TMPDIR": str(self.places)})
@@ -75,7 +75,7 @@ class UpdateEnded(unittest.TestCase):
                 self.assertTrue(until(note.exists), "the tests of the new version did not start")
                 child = int(note.read_text())
                 self.addCleanup(end_group_of, child)
-                program.send_signal(asks); program.send_signal(asks)   # a terminal that closes may say so twice
+                program.send_signal(asks); program.send_signal(then)   # a terminal that closes may say so twice
                 self.assertNotEqual(program.wait(timeout=20), 0)
                 self.assertTrue(until(lambda: gone(child)), "what the tests started still runs")
                 self.assertEqual(list(self.places.iterdir()), [])
@@ -100,6 +100,15 @@ class UpdateEnded(unittest.TestCase):
             beside = threading.Thread(target=update); beside.start(); beside.join()
         self.assertIs(noted[1], mine)
         self.assertEqual(answers, [("v0.0.2 fails its own tests; nothing was updated", False)] * 2)
+    def test_a_copy_git_was_ended_in_the_middle_of_making_is_taken_away(self):
+        self.newer("raise SystemExit(1)\n"); real = ops.asked
+        def cut(*words, **more):   # what a signal leaves: git's own lock on a copy that is not whole
+            if "add" not in words: return real(*words, **more)
+            real(*words, **more); real("git", "-C", self.copy, "worktree", "lock", words[-2]); (pathlib.Path(words[-2]) / ".git").unlink()
+            raise KeyboardInterrupt
+        with unittest.mock.patch.object(ops, "asked", cut), self.assertRaises(KeyboardInterrupt):
+            ops.update(self.copy, run.Home(self.root / "config", self.root / "data"), say=lambda line: None)
+        self.assertEqual(self.git("worktree", "list", "--porcelain").count("worktree "), 1)
 
 
 if __name__ == "__main__":

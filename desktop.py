@@ -327,13 +327,13 @@ class Shown:
 
 
 @contextlib.contextmanager
-def ended_by_signal(end):
-    """While this lasts, a signal that asks this program to end calls `end` first, so that what it started is ended too."""
+def ended_by_signal(end, *more):
+    """While this lasts, a signal that asks this program to end calls `end` first, so that what it started is ended too. `more` are other signals that do the same."""
     import signal
     if threading.current_thread() is not threading.main_thread():   # only there can a signal be taken
         yield
         return
-    before = {one: signal.signal(one, lambda *told: end()) for one in (signal.SIGTERM, signal.SIGHUP) if signal.getsignal(one) != signal.SIG_IGN}   # `nohup` has it go on when its terminal closes
+    before = {one: signal.signal(one, lambda *told: end()) for one in (signal.SIGTERM, signal.SIGHUP, *more) if signal.getsignal(one) != signal.SIG_IGN}   # `nohup` has it go on when its terminal closes
     try:
         yield
     finally:

@@ -568,14 +568,22 @@ VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 
 
 def once():
-    """What a signal that asks this program to end calls while a version is tested: the first ends it as Ctrl-C does, and
-    a later one changes nothing, so that what the first began to take away is taken away."""
+    """What a signal that asks this program to end calls while a version is tested, Ctrl-C's too: the first ends it as
+    Ctrl-C does, and a later one changes nothing, so that what the first began to take away is taken away."""
     told = []
     def end():
         if not told:
             told.append(True)
             raise KeyboardInterrupt
     return end
+
+
+def taken_away(git, tree):
+    """Remove the working copy a version was tested in, also one git was ended in the middle of making: it is locked until it is whole."""
+    if git("worktree", "remove", "--force", "--force", tree)[0] != 0:   # twice: a locked one too
+        shutil.rmtree(tree, ignore_errors=True)
+        git("worktree", "unlock", tree)
+        git("worktree", "remove", "--force", "--force", tree)   # never `prune`: another copy of the owner's may only be on a disk that is not here now
 
 
 def tested(tree, longest=1800):
@@ -632,18 +640,18 @@ def update(repo, home, say=print):
         lines, ok = restarted(home, script, windows=False) if (home.data / "restart").exists() or outlived(home, script) else ([], True)   # one an earlier update could not make, or did not know of
         return "\n".join([f"already at {newest}" if same else f"this copy is newer than {newest}, the newest version; nothing was updated", *lines]), ok
     say(f"{newest} is newer than {runs or 'this copy, which holds no version'}: running its own tests, a few minutes")
-    with desktop.ended_by_signal(once()), tempfile.TemporaryDirectory() as folder:   # until the folder is gone: a closed terminal may say so twice
+    with desktop.ended_by_signal(once(), signal.SIGINT), tempfile.TemporaryDirectory() as folder:   # until the folder is gone: a closed terminal may say so twice
         tree = pathlib.Path(folder) / "tree"
-        if git("worktree", "add", "--detach", tree, newest)[0] != 0:
-            return f"{newest} can't be checked out; nothing was updated", False
         try:
+            if git("worktree", "add", "--detach", tree, newest)[0] != 0:
+                return f"{newest} can't be checked out; nothing was updated", False
             code, told = tested(tree)
             passed, failed = code == 0, re.findall(r"^(?:FAIL|ERROR): (\S+)", told, re.M)
             why = f": {failed[0]}{f' and {len(failed) - 1} more' if len(failed) > 1 else ''}" if failed else ""
         except subprocess.TimeoutExpired:
             passed, why = False, ": they took longer than 30 minutes"
         finally:
-            git("worktree", "remove", "--force", tree)
+            taken_away(git, tree)
     if not passed:
         return f"{newest} fails its own tests{why}; nothing was updated", False
     if git("checkout", "--quiet", "--detach", newest)[0] != 0:

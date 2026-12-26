@@ -656,7 +656,7 @@ def ask(home, app, job, text, who):
 
 def asks(home, most=30, app=None, but=()):
     """What the owner asked and what became of each, the newest first: {"id", "app", "job", "text", "who", "at", "state", "items", "log"}.
-    State is waiting, working or done; items are what the job made of it, from Nyx's own record; log names what its coding engine said. With `app`, of that application alone; a name nothing is known by raises Unlisted. With `but`, of none of the applications it names."""
+    State is waiting, working (its job is at work, and began after it was asked or read it all the same) or done; items are what the job made of it, from Nyx's own record; log names what its coding engine said. With `app`, of that application alone; a name nothing is known by raises Unlisted. With `but`, of none of the applications it names."""
     if app is not None:
         chosen(home, app)
     st, now, apps, found = home.state(), doing(home), run.applications(home), []
@@ -669,7 +669,8 @@ def asks(home, most=30, app=None, but=()):
             branch = f"nyx/{one['job']}-{short}"
             made = set(st.made_by(state.action_id(one["app"], one["job"], "run", [input])))
             items = [item for item in everything if item["app"] == one["app"] and item["job"] == one["job"] and (item["id"] in made or item["content"].get("branch") == branch)]
-            working = not taken and bool(at_work(now, one["app"], one["job"]))
+            run_now = at_work(now, one["app"], one["job"])
+            working = not taken and run_now is not None and (one["at"] <= run_now["since"] or input in json.loads(st.said_of(f"asked/{one['app']}/{one['job']}") or "[]"))   # one asked later is this run's only where it noted that it read it
             listed = one["app"] in apps and bool(apps[one["app"]].config) and one["job"] in apps[one["app"]].config["jobs"]
             found.append(one | {"state": "done" if taken else "working" if working else "waiting" if listed else "not taken: its job is not there", "items": [shown(item) | {"waits": waiting_for(st, item)} for item in items],
                                 "log": f"{one['job']}-{short}" if output(home, one["app"], f"{one['job']}-{short}") else ""})
