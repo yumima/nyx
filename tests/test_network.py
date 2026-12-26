@@ -286,12 +286,12 @@ class Network(unittest.TestCase):
         made, resolve = [], ("GET", "/xrpc/com.atproto.identity.resolveHandle")
         self.answers[("POST", "/xrpc/com.atproto.repo.createRecord")] = lambda body: made.append(body) or {"uri": "at://did:plc:me/app.bsky.feed.post/3k", "cid": "c"}
         self.answers[resolve] = lambda body: {"did": "did:plc:bob"} if self.asked[-1][1].endswith("?handle=bob.example") else (400, {"error": "InvalidRequest", "message": "Unable to resolve handle"}, {})
-        text = "é @bob.example, see https://example.com/a?b=c. #open-source! #été #2030 a#b @nobody.example"
+        text = "é @bob.example, see Https://example.com/a?b=c. #open-source! #été #2030 a#b @nobody.example"
         act = lambda: self.ask("bluesky", {"do": "act", "location": where, "id": "a1", "content": {"text": text}})
         self.assertTrue(act()["done"])
         (sent,) = made; kind = "app.bsky.richtext.facet#"
         self.assertEqual([(text.encode()[one["index"]["byteStart"]:one["index"]["byteEnd"]].decode(), one["features"]) for one in sent["record"]["facets"]],
-                         [("@bob.example", [{"$type": kind + "mention", "did": "did:plc:bob"}]), ("https://example.com/a?b=c", [{"$type": kind + "link", "uri": "https://example.com/a?b=c"}]),
+                         [("@bob.example", [{"$type": kind + "mention", "did": "did:plc:bob"}]), ("Https://example.com/a?b=c", [{"$type": kind + "link", "uri": "https://example.com/a?b=c"}]),
                           ("#open-source", [{"$type": kind + "tag", "tag": "open-source"}]), ("#été", [{"$type": kind + "tag", "tag": "été"}])])   # a name nobody has stays plain text, and a number is no tag
         self.answers[resolve] = (503, "", {})
         self.assertTrue(act()["done"]); self.assertEqual([one["features"][0]["$type"] for one in made[1]["record"]["facets"]], [kind + "link", kind + "tag", kind + "tag"])   # whose name it is could not be asked: it is sent as it was approved, the name unmarked
