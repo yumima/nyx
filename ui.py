@@ -595,10 +595,12 @@ def crew(found, lines, said=None):
         where = "/?" + urllib.parse.urlencode({"app": agent["app"], "box": "job/" + agent["job"]})
         runs = "".join(f'<span class="dot {"fine" if ran["ok"] else "wrong"}" title="{"did its work" if ran["ok"] else "failed or was skipped"}{" · " + took(ran["took"]) if took(ran["took"]) else ""}"></span>' for ran in agent["runs"][-12:])   # its last runs, oldest first
         last = took(agent["runs"][-1]["took"]) if agent["runs"] and agent["runs"][-1]["at"] >= (agent["ran"] or 0) else ""   # only of the run the line is about: one that found nothing new is not in the list
+        review = service.review_words(agent["review"])
         return (f'<a class="agent" href="{e(where)}"><span class="state"><span class="dot {dot}"></span>{e(word)}</span>{figure("robot", "nyx")}<b>{e(agent["job"])}</b> <small>{e(agent["app"])}</small>'
                 f'<p>{e(agent["purpose"])}</p><p><small>engine</small> {e(service.by_words(agent))} · <small>{e(agent["mode"])} · {e(agent["schedule"]).replace("_", " ")}</small></p>'
                 f'<p><small>reads</small> {e(", ".join(agent["reads"]))} <small>makes</small> {e(", ".join(agent["makes"]))}</p>'
-                f'<p><small>last run</small> {e(moment(agent["ran"]) or "never")}{" · took " + last if last else ""} · {e(agent["last"] or "")}</p><p class="tags">{tags or "<small>no record yet</small>"}<span class="when">{runs}</span></p></a>')
+                f'<p><small>last run</small> {e(moment(agent["ran"]) or "never")}{" · took " + last if last else ""} · {e(agent["last"] or "")}</p><p class="tags">{tags or "<small>no record yet</small>"}<span class="when">{runs}</span></p>'
+                + (f"<p><small>review</small> {e(review)}</p>" if review else "") + "</a>")
     rows = "".join(f"<tr><td>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('app', '')))}</td><td>{e(str(line.get('job', '')))}</td><td>{e(str(line.get('stage', '')))}</td>"
                    f"<td>{e(str(line.get('kind', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td><td>{e(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in lines)
     def told(agent, one):
