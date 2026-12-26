@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""What an engine said of its change is told at the code host "without where things are on this computer", but only the
-home folder is taken out of it. Of an application that is kept anywhere else, such as below /srv, the comment under its
-pull request tells everyone who reads it the whole path of its checkout."""
+"""What an engine said of its change is told at the code host without where things are on this computer: an
+application's folder outside the home folder, such as below /srv, and Nyx's own, are not told there either."""
 import pathlib, sys, types, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import codehost
@@ -31,7 +30,10 @@ class FolderOutsideHome(unittest.TestCase):
     def test_where_the_application_is_kept_is_not_told_at_the_code_host(self):
         text = self.said(f"The total is rounded once now, in {PLACE}/total.py.")
         self.assertIn("The total is rounded once now", text)   # the words themselves are told
-        self.assertNotIn(PLACE, text)
+        self.assertNotIn(PLACE, text); self.assertIn("in shop/total.py.", text)
+    def test_neither_are_nyx_s_own_folders_and_a_longer_name_is_another_folder(self):
+        text = self.said(f"See /srv/nyx-data/work/shop/x.log, /srv/nyx-config/host.toml and {pathlib.Path.home()}/a; {PLACE}-old is not it. It is in {PLACE}.")
+        self.assertIn(f"See <nyx>/work/shop/x.log, <nyx>/host.toml and ~/a; {PLACE}-old is not it. It is in shop.", text)
 
 
 if __name__ == "__main__":

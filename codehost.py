@@ -305,7 +305,7 @@ def open_issue(home, application, item):
         raise NotReady("a plain git remote has no issues")
     title = next((content[name] for name in ("title", "summary", "text") if isinstance(content.get(name), str) and content[name].strip()), "an item from Nyx").splitlines()[0]
     body = f"{words(content)}\n\nOpened by Nyx (job `{item['job']}`).\n\n<!-- nyx:{item['id']} -->"
-    title, body = (text.replace(str(pathlib.Path.home()), "~") for text in (title, body))   # where things are on this computer is no one else's business
+    title, body = (placeless(home, application, text) for text in (title, body))
     held = [what for what, pattern in nyx.SECRETS.items() if pattern.search(title + "\n" + body)]
     if held:   # an issue is read by everyone the repository is open to
         raise NotReady(f"its text holds what looks like {held[0]}; nothing was opened")
@@ -326,7 +326,7 @@ def summary(home, application, id, text, ref=None):
     table, number = table_of(home, config), str(ref or "").rstrip("/").rsplit("/", 1)[-1]
     if table["connector"] != "github" or ref and not number.isdigit():
         raise NotReady("a plain git remote has no issues")
-    body = f"{text}\n\n<!-- nyx:{id} -->".replace(str(pathlib.Path.home()), "~")
+    body = placeless(home, application, f"{text}\n\n<!-- nyx:{id} -->")
     held = [what for what, pattern in nyx.SECRETS.items() if pattern.search(body)]
     if held:   # an issue is read by everyone the repository is open to
         raise NotReady(f"its text holds what looks like {held[0]}; nothing was written")
@@ -387,7 +387,7 @@ def open(home, application, item, host=None):
         raise NotReady(f"the branch could not be pushed: {pushed.stderr.replace(token or 'no key in use', '…').strip()[-200:]}")
     if table["connector"] == "git":
         return {"ref": f"{branch} at the checkout's remote"}
-    body = (f"{told_outside(content)}\n\nThe application's tests on this change: {content.get('tests', 'not run')}\n\n"
+    body = (f"{told_outside(home, application, content)}\n\nThe application's tests on this change: {content.get('tests', 'not run')}\n\n"
             f"Proposed by Nyx (job `{item['job']}`); the change was written by a coding engine. Nyx does not merge: review and merge are the authority's.\n\n<!-- nyx:{item['id']} -->")
     status, made = ask(table, token, "POST", f"/repos/{repo}/pulls", {"title": content.get("title", branch)[:200], "head": branch, "base": main_branch(application), "body": body})
     if status == 201 and isinstance(made, dict) and isinstance(made.get("html_url"), str):
@@ -432,10 +432,20 @@ def revise(home, application, item, host):
         raise NotReady(f"the branch could not be pushed: {pushed.stderr.replace(token or 'no key in use', '…').strip()[-200:]}")
 
 
-def told_outside(content):
+def placeless(home, application, text):
+    """A text without where things are on this computer, which is no one else's business: the application's folder by its
+    name alone, Nyx's own two as <nyx>, the home folder as ~. Each as it is written, and as it is where it is reached through a link."""
+    named = {application.path: pathlib.Path(application.path).name, home.data: "<nyx>", home.config: "<nyx>", pathlib.Path.home(): "~"}
+    places = {str(place): name for path, name in named.items() for place in (pathlib.Path(path), pathlib.Path(path).resolve()) if len(place.parts) > 1}
+    for place in sorted(places, key=len, reverse=True):   # the innermost first: one can lie in another
+        text = re.sub(re.escape(place) + r"(?![\w-])", lambda found: places[place], text)
+    return text
+
+
+def told_outside(home, application, content):
     """What is said of a change, as it may stand at a code host, where others read it: without where things are on this
     computer, and only up to the paragraph that holds what looks like a key: what stands before it, Nyx's own words first, stays."""
-    text = str(content.get("summary", "")).strip().replace(str(pathlib.Path.home()), "~")
+    text = placeless(home, application, str(content.get("summary", "")).strip())
     held = min(((found.start(), what) for what, pattern in nyx.SECRETS.items() if (found := pattern.search(text))), default=None)
     if held is None:
         return text
@@ -449,7 +459,7 @@ def comment(home, application, item):
     status, there = pages(table, token, path)
     if status != 200:
         return False
-    text = f"Revised as asked, in {content['commit'][:12]}.\n\n{told_outside(content)}\n\nThe application's tests on the whole change as it is now: {content.get('tests', 'not run')}\n\n{mark}"
+    text = f"Revised as asked, in {content['commit'][:12]}.\n\n{told_outside(home, application, content)}\n\nThe application's tests on the whole change as it is now: {content.get('tests', 'not run')}\n\n{mark}"
     return any(isinstance(one, dict) and mark in str(one.get("body")) for one in there) or ask(table, token, "POST", path, {"body": text})[0] == 201
 
 
