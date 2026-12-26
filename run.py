@@ -805,20 +805,12 @@ def worked(home, st, application, job_name, engines, host, again):
     if "pull-request" in job["makes"]:
         return coded(home, st, application, job_name, engine, brief, new, host, chosen)
     def answered(batch):
-        nonlocal whole
-        try:
-            with outside(home, host, chosen):
-                return engine(app, job_name, brief + wish(batch[0]), [given(one) for one in batch])
-        except engines_module.CutOff as error:   # asked again the same way it would end the same way, and keep all that comes after it waiting
-            if len(batch) > 1:
-                parts = [answered(half) for half in (batch[:len(batch) // 2], batch[len(batch) // 2:])]
-                return [one for part in parts if isinstance(part, list) for one in part]
-            whole = False
-            record(home, app=app, job=job_name, stage="decide", result="skipped", reason=f"{error}, for one input alone: nothing was made from it")
-            return None
+        with outside(home, host, chosen):
+            return engine(app, job_name, brief + wish(batch[0]), [given(one) for one in batch])
     own = git(application.path, "rev-parse", "HEAD") in (application.began, git(application.path, "rev-parse", application.ref)) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
-    for batch in [*([one] for one in new if "asked" in one), *batches([one for one in new if "asked" not in one], room)]:   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
-        batch = taking(st, app, job_name, batch)
+    left, heard, cut = [*([one] for one in new if "asked" in one), *batches([one for one in new if "asked" not in one], room)], 0, 0
+    while left:   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
+        batch = taking(st, app, job_name, left.pop(0))
         if not batch:
             continue
         ids = [one["id"] for one in batch]
@@ -826,7 +818,15 @@ def worked(home, st, application, job_name, engines, host, again):
         # the saved answer is used again, and every proposal is taken up where it was left.
         # What it is shown is kept first, and as long as its answer: a wrong answer and its input make a case.
         st.step(state.action_id(app, job_name, "run", ids), "input", lambda: [one["text"] if isinstance(one.get("text"), str) else json.dumps({name: value for name, value in one.items() if name != "id"}, ensure_ascii=False, default=str) for one in batch])
-        proposals = st.step(state.action_id(app, job_name, "run", ids), "decide", lambda: answered(batch))
+        try:
+            proposals = st.step(state.action_id(app, job_name, "run", ids), "decide", lambda: answered(batch))
+        except engines_module.CutOff as error:   # asked again the same way it would end the same way, and keep all that comes after it waiting
+            if len(batch) > 1:
+                left[:0] = [batch[:len(batch) // 2], batch[len(batch) // 2:]]
+                continue
+            proposals, cut = None, cut + 1
+            record(home, app=app, job=job_name, stage="decide", result="skipped", reason=f"{error}, for one input alone: nothing was made from it")
+        heard += isinstance(proposals, list)
         step = state.action_id(app, job_name, "run", ids)
         whole = whole and isinstance(proposals, list)
         if not own and isinstance(proposals, list) and any("tests" in one for one in batch):   # what fails only in a checkout that isn't main's own commit is no one else's news
@@ -856,8 +856,11 @@ def worked(home, st, application, job_name, engines, host, again):
         record(home, app=app, job=job_name, stage="verify", result="dropped", count=engine.dropped)
     if getattr(engine, "unchecked", 0):
         record(home, app=app, job=job_name, stage="verify", result="unknown", count=engine.unchecked, reason="the second look gave no clear word: kept, not checked")
+    short = f"skipped: {engines_module.CUT}, for {cut} input{'s' if cut > 1 else ''} alone" if cut else ""
+    if cut and not heard:   # nothing was answered at all, and that is not a run that found nothing
+        return short
     record(home, app=app, job=job_name, stage="decide", result="done", count=len(made))
-    return ", ".join(made) or "made nothing"
+    return "; ".join([", ".join(made) or "made nothing", *([short] if short else [])])
 
 
 UNORDERED = "its after names no other item made with it that is itself kept"

@@ -235,6 +235,7 @@ class Asked(unittest.TestCase):
         for words in ("The input token count exceeds the maximum.", "Invalid key 'x' in response_format"):
             with self.subTest(words=words): self.assertIn("the input may be longer", self.why(self.outside(), (400, {"error": {"code": 400, "message": words, "status": "INVALID_ARGUMENT"}})))
     def test_a_limit_that_only_mentions_a_parameter_and_a_guess_that_did_not_help_are_not_held_against_it(self):
+        for words in ("Model x does not support parameter temperature.", "not supported: temperature", "Unsupported parameter: temperature", "`temperature` isn't supported here", "it doesn't support the temperature parameter"): self.assertEqual(engines.unfit(json.dumps({"error": words})), "temperature", words)
         self.assertIsNone(engines.unfit("This model does not support more than 32768 tokens (messages plus max_tokens)"))
         other = (400, {"error": {"message": "something else"}}); self.why(self.outside("guess"), self.LENGTH, other)
         self.got.clear(); self.answers.append(self.FINE); self.outside("guess").ask("s", []); self.assertEqual(self.sent(), [self.FULL])
@@ -254,6 +255,9 @@ class Asked(unittest.TestCase):
             folder = pathlib.Path(root) / "work"; folder.mkdir(); subprocess.run(["git", "init", "-q", str(folder)], check=True)
             engine = Engine(None, {"write": [{"path": "a.txt", "content": "one\n"}], "summary": "made"}); self.assertIn("made", coder.hand(engine)("shop", "builder", "", [], folder))
             self.assertIn("cut off", engine.turns[1][-1]["content"]); self.assertTrue(all(turn["content"] for turn in engine.turns[1])); self.assertTrue((folder / "a.txt").is_file())
+        engine = Engine(None, None, None)
+        with self.assertRaises(engines.CutOff): coder.reader(engine, lambda: [], None)("shop", "notes", "", [])   # whoever gave it so much gives it less, and it does not use up its askings
+        self.assertEqual(len(engine.turns), 2)
         engine = Engine(None, {"proposals": []}); self.assertEqual(coder.reader(engine, lambda: [], None)("shop", "notes", "", []), []); self.assertIn("cut off", engine.turns[1][-1]["content"])
     def test_a_chat_answer_cut_off_at_its_longest_is_told_so_also_when_it_is_empty(self):
         for content in ('{"proposals": [', "", None):
