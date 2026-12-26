@@ -239,10 +239,16 @@ class MayHaveBeenSent(Fixture):
     def test_whatever_goes_wrong_with_a_later_try_ends_the_row_from_then(self):
         self.setting(("max_a_day = 2", "max_a_day = 9"))
         def words(id): self.assertEqual(service.edit(self.home, id, {**self.now(id)["content"], "text": "Other words."}, "the-owner")["result"], "waiting"); self.yes(self.now(id))
-        def undone(id): self.yes(self.now(id)); st = self.home.state(); st.set_item(id, run.UNDONE, "taken back"); st.db.close()
+        def undone(id): self.yes(self.now(id)); st = self.home.state(); st.undoubted(id); st.set_item(id, run.UNDONE, "taken back"); st.db.close()   # as service.undo leaves it
         for n, end in enumerate((words, undone)):
             with self.subTest(n):
                 self.next(f"lost {n}"); id = self.lost(); self.next(f"next {n}"); self.yes(self.waiting()); self.anew(id); self.assertEqual(self.row(), 1); end(id); self.assertEqual(self.row(), 0)
+    def test_one_judged_wrong_that_is_held_does_not_keep_the_row_at_nothing(self):
+        self.setting(("max_a_day = 2", "max_a_day = 9")); id = self.lost(); self.next("next"); other = self.waiting(); self.anew(id); service.judge(self.home, id, "wrong", "", "the-owner"); self.assertEqual(self.yes(other)["result"], "done"); self.assertEqual(self.row(), 1)
+        st = self.home.state(); st.set_item(id, run.HELD, "until its hour"); st.db.close(); self.assertEqual(self.row(), 1)   # looked at again, with nothing new
+    def test_a_late_word_that_it_is_gone_takes_nothing_from_what_was_earned_since(self):
+        self.setting(("max_a_day = 2", "max_a_day = 9")); id = self.undoing(); self.next("next"); self.yes(self.waiting()); self.assertEqual(self.row(), 1)
+        self.assertIn("said the-owner", service.not_posted(self.home, id, "gone", "the-owner")["reason"]); self.assertEqual(self.now(id)["status"], run.UNDONE); self.assertEqual(self.row(), 1)
     def test_each_try_has_a_name_of_its_own_at_the_network_and_a_no_before_a_new_yes_counts_no_longer(self):
         names, id = [], self.lost(); st = self.home.state(); st.say(f"against/{id}", "the-owner"); st.db.close()
         def act(where, output, name, content): names.append(name); raise OSError("cut off")
