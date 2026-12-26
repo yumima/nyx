@@ -967,7 +967,8 @@ def needed(home, st, item, apps, known):
     host = home.host() or {}
     chiefs = [name for name in config["authority"].get("reviewers", []) if name.casefold() != str(host.get("owner")).casefold()]   # the owner who reviews it themselves is asked
     chiefs = chiefs if host.get("applications", {}).get(app, {}).get("review_rule") != "waived" else []   # what they ask for there is not read
-    unseen = told_once(known, (app, ""), lambda: codehost.lacking(home, application, host))[1] if kind == "pull-request" and place and chiefs else ""
+    word, unseen = told_once(known, (app, ""), lambda: codehost.lacking(home, application, host)) if kind == "pull-request" and place and chiefs else ("", "")
+    unseen = "" if word == "proposals" else unseen   # without leave to push there it still reads what becomes of what is there
     if kind == "pull-request" and place and chiefs and not unseen:
         return wants(False, f"Nothing to do. {' or '.join(chiefs)} reviews this change at {host_of(place)}, and Nyx sees by itself what becomes of it.", [no], there=[place], note=beside(home, st, application, item))
     if kind == "pull-request" and item["ref"]:
