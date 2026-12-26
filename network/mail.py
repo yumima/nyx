@@ -19,6 +19,7 @@ import os
 import re
 import smtplib
 import socket
+import ssl
 import urllib.parse
 
 import common
@@ -37,7 +38,7 @@ def tunnel(host, port):
     while b"\r\n\r\n" not in head:
         data = made.recv(4096)
         if not data or len(head) > 8192:
-            raise SystemExit("the door gave no answer")
+            raise ConnectionError("the server could not be reached")   # the door closes where it can't open the server
         head += data
     if head.split(b"\r\n", 1)[0].split()[1:2] != [b"200"]:
         raise SystemExit("this connector reaches the host of its location and no other")
@@ -45,11 +46,19 @@ def tunnel(host, port):
 
 
 class Mailbox(imaplib.IMAP4_SSL):
+    def __init__(self, host, port):
+        super().__init__(host, port, ssl_context=ssl.create_default_context())   # the library's own checks no certificate, and the password would go to whoever answers
     def _create_socket(self, timeout):
         return self.ssl_context.wrap_socket(tunnel(self.host, self.port), server_hostname=self.host)
 
 
 class Post(smtplib.SMTP_SSL):
+    def __init__(self, host, port):
+        super().__init__(host, port, context=ssl.create_default_context())   # as above
+    begun = False   # whether the letter itself was begun to be given: before that, none can have gone out
+    def data(self, msg):
+        self.begun = True
+        return super().data(msg)
     def _get_socket(self, host, port, timeout):
         return self.context.wrap_socket(tunnel(host, port), server_hostname=self._host)
 
@@ -125,10 +134,57 @@ def act(request, connect=Post):
     if "@" not in account:
         raise common.Unfit("letters are sent from the account, which is an address")
     one = written(request, account)
-    with connect(host, port) as post:
-        post.login(account, password)
-        post.send_message(one)
-    return {"done": True, "ref": f"mail:{one['Message-ID']} to {one['To']}", "undo": None}
+    post, signed, error = None, False, None
+    try:
+        with connect(host, port) as post:
+            try:
+                post.login(account, password)
+                signed = True
+                post.send_message(one)
+            except (OSError, ValueError) as wrong:   # kept here: taking leave of the server can fail too, and would stand in its place
+                error = wrong
+    except (OSError, ValueError) as wrong:
+        error = wrong if post is None else error   # what went wrong only at the leave changes nothing
+    if error is not None:
+        refused = refusal(error)
+        if not signed:
+            raise common.Unfit(f"the mail server {unsigned(error)}", True)
+        if isinstance(error, smtplib.SMTPNotSupportedError):   # both are found before the server is given the letter
+            raise common.Unfit("the mail server takes no letter to an address written like this one")
+        if isinstance(error, ValueError):
+            raise common.Unfit("the letter can't be written as it is: its subject or the letter it answers holds what a mail header can't")
+        if refused:
+            raise common.Unfit(f"the mail server refused the letter with {refused[0]}", refused[1])
+        if not post.begun:
+            raise common.Unfit("the mail server broke off before it was given the letter", True)
+        raise error   # the letter may have gone out
+    return {"done": True, "ref": f"mail:{request['id']}", "undo": None}   # no address: the ledger takes none
+
+
+def refusal(error):
+    """The server's own answer that it doesn't take the letter, so none went out: (its code, whether the same letter may be
+    taken later). None where it gave no such answer."""
+    if isinstance(error, smtplib.SMTPRecipientsRefused):
+        code, words = next(iter(error.recipients.values()))
+    elif isinstance(error, (smtplib.SMTPSenderRefused, smtplib.SMTPDataError)):
+        code, words = error.smtp_code, error.smtp_error
+    else:
+        return None
+    if not 400 <= code <= 599:   # any other answer refuses nothing
+        return None
+    words = words.decode("utf-8", "replace") if isinstance(words, bytes) else str(words)
+    account = (code in (530, 535) or isinstance(error, smtplib.SMTPSenderRefused) and code in (550, 553)   # the account's fault, not the letter's: not signed in, no right to send,
+               or words.lstrip().startswith("5.4.5") or "sender address rejected" in words.lower())   # its day's number is reached, or the right to send asked for only now, as Postfix does
+    return code, code < 500 or account
+
+
+def unsigned(error):
+    """What kept the account from being signed in, in words."""
+    if isinstance(error, smtplib.SMTPAuthenticationError):
+        return "did not take the account and its password: keep the right ones with `nyx key set`"
+    if isinstance(error, ssl.SSLCertVerificationError):
+        return "did not prove its name with its certificate, so it was given no password"
+    return f"could not be reached or signed in to: {type(error).__name__}"
 
 
 def find(request):
