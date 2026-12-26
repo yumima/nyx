@@ -208,6 +208,14 @@ class Uninstall(Fixture):
         seen = []
         with unittest.mock.patch.object(run, "applications", side_effect=lambda *a, **k: seen.append(ops.runs(self.home, "loop")) or {}): run.cycle(self.home, {})
         self.assertEqual((seen[0], ops.runs(self.home, "loop")), (True, False))
+    def test_the_icons_mark_is_kept_in_the_installers_folder_alone_and_ends_with_the_icon(self):
+        self.installed(); mark = lambda: ops.asked("git", "-C", self.program, "config", "--get", "nyx.icon")[1].strip()
+        ops.icon_placed(True); self.assertEqual(mark(), "")   # a copy of the owner's own
+        self.at(self.program, "config", "nyx.installer", "yes"); ops.icon_placed(True); self.assertEqual(mark(), "yes")
+        beside = self.root / "beside"; self.at(self.program, "worktree", "add", "-q", "--detach", str(beside))   # as an update tests a version: its settings are the installed copy's own
+        with unittest.mock.patch.object(ops, "__file__", str(beside / "ops.py")): ops.icon_placed(False)
+        self.assertEqual(mark(), "yes"); self.at(self.program, "worktree", "remove", "--force", str(beside))
+        (self.program / "own.txt").write_text("mine"); self.leave("yes"); self.assertTrue(self.program.exists()); self.assertEqual(mark(), "")   # the folder stays, and the icon is gone
     def test_the_programs_folder_is_known_by_the_installers_mark_and_a_copy_that_is_gone_is_no_hindrance(self):
         self.installed(); gone = self.root / "gone"; self.at(self.program, "worktree", "add", "-q", "--detach", str(gone)); shutil.rmtree(gone)   # as an update that was interrupted leaves it
         self.at(self.program, "config", "status.showUntrackedFiles", "no"); own = self.program / "own.txt"; own.write_text("mine")
