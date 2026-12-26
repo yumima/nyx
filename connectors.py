@@ -6,7 +6,7 @@ Nyx's own, which need nothing but this computer:
   folder   a source: each file in a folder is one item
   file     an output: each effect is one line added to a file
 
-Nyx's own that reach a network, each one program in network/: web, feed, github-issues, github-runs, facebook and s3, which are sources, and
+Nyx's own that reach a network, each one program in network/: web, feed, github-issues, github-runs, facebook, tiktok and s3, which are sources, and
 mastodon, bluesky, x and mail, an account that is read and written from. mcp is both: one tool is read, or one is called to
 carry out an effect.
 
@@ -46,7 +46,7 @@ import state
 LOCAL = nyx.LOCAL
 NETWORK = pathlib.Path(__file__).resolve().with_name("network")   # Nyx's own connectors that reach a network, and what they share
 FURTHER = {"reddit": "www.reddit.com"}   # the one further host a connector of Nyx's own may reach, over https, by the connector's name: where its sign-in is asked for. Fixed here, and no setting names one
-CHECKS = ("mastodon", "bluesky", "x", "facebook", "mail", "s3")   # those of them that say who a key signs in as, or what it opens
+CHECKS = ("mastodon", "bluesky", "x", "tiktok", "facebook", "mail", "s3")   # those of them that say who a key signs in as, or what it opens
 
 
 class NotReady(Exception):
@@ -250,6 +250,7 @@ SAID = (   # what the last line of a connector that ended with an error shows, a
     (r"timed out|TimeoutError", "it gave no answer in time"),
     (r"AUTHENTICATIONFAILED|(?i:login failed|invalid credentials|authentication failed)|^smtplib\.SMTPAuthenticationError", "it refused the sign-in"),
     (r"the network answered \d{3}, number 190\b|^Refusal: the token\b", "it refused the sign-in"),   # as network/facebook.py says it
+    (r"^the network answered with the error (?:access_token_invalid|scope_not_authorized)$", "it refused the sign-in"),   # as network/tiktok.py says it
     (r"the network answered (\d{3})", "it answered {}"),
     (r"^imaplib\.", "its mailbox could not be read"),
     (r"^the tool answered with an error", "its tool answered with an error"),
