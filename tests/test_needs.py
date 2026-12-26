@@ -2,7 +2,7 @@
 """What needs the owner: said once for the window, the terminal and the session, counted apart from what goes on by itself, and what came of each answer."""
 import contextlib, io, os, pathlib, sys, time, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connectors, nyx, run, service, session, state
+import api, connectors, nyx, run, service, session, state
 import test_ui
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in {**vars(test_ui.Fixture), **vars(test_ui.Page)}.items() if not name.startswith("test_")})   # its page and its set-up, without its tests
@@ -183,6 +183,13 @@ class Shown(Kept):
         body = self.ask("GET", "/")[1]
         for text in ("1 needs you</a>", "2 go on by themselves", 'href="/?only=example&amp;view=needs"', 'Needs you <span class="count due">1</span>'): self.assertIn(text, body)
         service.reject(self.home, "e1", "the-owner"); (one,) = service.projects(self.home); self.assertEqual((one["state"], one["waiting"], one["queued"]), ("idle", 0, 2)); self.assertNotIn("count due", self.ask("GET", "/")[1])
+    def test_the_report_counts_the_same_and_names_the_rest(self):
+        self.three()
+        for app in (None, "example"): self.assertIn("Waiting for you: 1; 2 go on by themselves.", service.report_lines(self.home, app=app)[0])
+        told = api.answer(self.home, "/report", {}); self.assertEqual((told["waiting"], told["queued"], len(api.answer(self.home, "/inbox", {}))), (1, 2, 3))
+        service.reject(self.home, "e1", "the-owner"); self.assertIn("Waiting for you: 0; 2 go on by themselves.", service.report_lines(self.home)[0])
+    def test_with_nothing_that_goes_on_by_itself_the_report_names_none(self):
+        self.keep("e1", "outbox", {"text": "Hello"}, run.WAITING); self.assertTrue(service.report_lines(self.home)[0].endswith("Waiting for you: 1."))
     def test_the_view_has_a_card_for_each_and_the_rest_folded(self):
         self.three(); body = self.ask("GET", "/?view=needs")[1]
         for text in ("Send this post to outbox.jsonl?", '<pre class="sent">Hello\n\nDrafted with AI, approved by a person.</pre>', 'aria-label="Approve now: Hello"', 'aria-label="Reject: Hello"', "Goes on by itself (2)", 'href="/?item=e1"'): self.assertIn(text, body)
