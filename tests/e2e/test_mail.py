@@ -103,6 +103,10 @@ class Mail(world.World):
         self.cycles(); self.nyx("approve", id, typed=["y"], code=4); self.cycles()
         self.assertEqual([name for name, _ in self.post.asked].count("DATA"), 1); self.assertEqual(len(self.post.letters), 1)
         self.assertIn("it can't be told whether it happened", self.nyx("show", id)); self.assertIn("verified", self.nyx("status"))
+    def test_a_letter_that_could_not_be_sent_is_known_not_to_be_and_keeps_its_yes(self):
+        self.connected(letter("m1", "It crashes.")); _, ids = self.made(reply("Thank you.")); (id,) = ids.values()
+        self.post.away = True; self.nyx("approve", id, typed=["y"], code=3); self.post.away = False; self.assertEqual(self.post.letters, [])
+        shown = self.nyx("show", id); self.assertIn("nothing was sent", shown); self.assertIn("could not be reached", shown); self.assertNotIn("can't be told", shown)
     def test_letters_in_another_writing_in_html_and_too_large_are_read_as_far_as_they_can_be(self):
         large = letter("m4", "A long story. " * 80_000, subject="A long one")
         self.connected(letter("m1", "Die Größe stimmt nicht.".encode("iso-8859-1"), "=?iso-8859-1?Q?Gr=F6=DFe?=", "text/plain; charset=iso-8859-1"), letter("m2", "Не работает".encode("koi8-r"), kind="text/plain; charset=koi8-r"),

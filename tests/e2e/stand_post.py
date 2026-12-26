@@ -8,11 +8,13 @@ class Stand:
     host = "smtp.example.com"
     def __init__(self):
         self.account, self.password, self.asked, self.letters = stand_mail.ACCOUNT, stand_mail.PASSWORD, [], []   # asked: (the command, what followed it)
+        self.away = False
         self.cut = False   # after a letter's last line the connection is closed with no answer, the letter taken
     def listen(self, certificate, key, after): return stand_mail.listen(self.talk, certificate, key, after)
     def talk(self, read, write):
         def say(*lines): write("".join(f"{line}\r\n" for line in lines).encode())
         signed, sender, to = False, None, []
+        if self.away: return   # the call is taken, and nobody speaks
         say(f"220 {self.host} ESMTP ready")
         while line := read():
             name, _, rest = line.decode().rstrip("\r\n").partition(" ")

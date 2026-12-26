@@ -19,6 +19,7 @@ import os
 import re
 import smtplib
 import socket
+import ssl
 import urllib.parse
 
 import common
@@ -37,7 +38,7 @@ def tunnel(host, port):
     while b"\r\n\r\n" not in head:
         data = made.recv(4096)
         if not data or len(head) > 8192:
-            raise SystemExit("the door gave no answer")
+            raise ConnectionError("the server could not be reached")   # the door closes where it can't open the server
         head += data
     if head.split(b"\r\n", 1)[0].split()[1:2] != [b"200"]:
         raise SystemExit("this connector reaches the host of its location and no other")
@@ -45,11 +46,15 @@ def tunnel(host, port):
 
 
 class Mailbox(imaplib.IMAP4_SSL):
+    def __init__(self, host, port):
+        super().__init__(host, port, ssl_context=ssl.create_default_context())   # the library's own checks no certificate, and the password would go to whoever answers
     def _create_socket(self, timeout):
         return self.ssl_context.wrap_socket(tunnel(self.host, self.port), server_hostname=self.host)
 
 
 class Post(smtplib.SMTP_SSL):
+    def __init__(self, host, port):
+        super().__init__(host, port, context=ssl.create_default_context())   # as above
     def _get_socket(self, host, port, timeout):
         return self.context.wrap_socket(tunnel(host, port), server_hostname=self._host)
 
@@ -125,10 +130,39 @@ def act(request, connect=Post):
     if "@" not in account:
         raise common.Unfit("letters are sent from the account, which is an address")
     one = written(request, account)
-    with connect(host, port) as post:
-        post.login(account, password)
-        post.send_message(one)
-    return {"done": True, "ref": f"mail:{one['Message-ID']} to {one['To']}", "undo": None}
+    signed = taken = False
+    try:
+        with connect(host, port) as post:
+            post.login(account, password)
+            signed = True
+            post.send_message(one)
+            taken = True
+    except (OSError, ValueError) as error:
+        code = refusal(error)
+        if not signed:
+            raise common.Unfit(f"the mail server {unsigned(error)}", True) from None
+        if isinstance(error, (smtplib.SMTPNotSupportedError, ValueError)):   # found before the server was told of the letter
+            raise common.Unfit("the mail server takes no letter to an address written like this one") from None
+        if code is not None:
+            raise common.Unfit(f"the mail server refused the letter with {code}", 400 <= code < 500) from None
+        if not taken:   # it broke off: the letter may have gone out
+            raise
+    return {"done": True, "ref": f"mail:{request['id']}", "undo": None}   # no address: the ledger takes none
+
+
+def refusal(error):
+    """The server's own code where it answered that it doesn't take the letter, so none went out; None where it gave no such answer."""
+    code = next(iter(error.recipients.values()))[0] if isinstance(error, smtplib.SMTPRecipientsRefused) else error.smtp_code if isinstance(error, (smtplib.SMTPSenderRefused, smtplib.SMTPDataError)) else None
+    return code if code is not None and 400 <= code <= 599 else None   # any other answer refuses nothing
+
+
+def unsigned(error):
+    """What kept the account from being signed in, in words."""
+    if isinstance(error, smtplib.SMTPAuthenticationError):
+        return "did not take the account and its password: keep the right ones with `nyx key set`"
+    if isinstance(error, ssl.SSLCertVerificationError):
+        return "did not prove its name with its certificate, so it was given no password"
+    return f"could not be reached or signed in to: {type(error).__name__}"
 
 
 def find(request):

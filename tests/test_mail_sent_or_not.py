@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""The mail connector tells what is certain from what is not, gives its password only to the server it was asked to reach, and names no address where the ledger would refuse it."""
+import contextlib, importlib.util, os, pathlib, shutil, smtplib, socket, ssl, subprocess, sys, tempfile, threading, unittest, unittest.mock
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+import connectors, nyx
+
+
+class Mail(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, str(connectors.NETWORK)); self.addCleanup(sys.path.remove, str(connectors.NETWORK))
+        spec = importlib.util.spec_from_file_location("nyx_mail_told", connectors.NETWORK / "mail.py"); self.mail = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.mail)
+        patch = unittest.mock.patch.dict(os.environ, {"NYX_SECRET": "support@" + "corp.test:the-password", "HTTPS_PROXY": ""}); patch.start(); self.addCleanup(patch.stop)
+    def act(self, connect=None, login=None, send=None, leave=None):
+        """One letter through a server that fails at the step given."""
+        def step(error):
+            if error is not None: raise error
+        class Post:
+            def __init__(self, host, port): step(connect)
+            def __enter__(self): return self
+            def __exit__(self, *args): step(leave)
+            def login(self, account, password): step(login)
+            def send_message(self, one): step(send)
+        return self.mail.act({"location": "smtps://smtp.example.com", "id": "one", "content": {"to": "sam@" + "customer.test", "text": "Thank you."}}, Post)
+    def test_where_nothing_was_sent_it_says_so_and_whether_it_may_be_sent_later(self):
+        for passing, step in ((True, {"connect": ConnectionRefusedError()}), (True, {"connect": ssl.SSLCertVerificationError()}), (True, {"login": smtplib.SMTPAuthenticationError(535, b"no")}),
+                              (True, {"send": smtplib.SMTPDataError(451, b"later")}), (True, {"send": smtplib.SMTPRecipientsRefused({"sam": (450, b"later")})}),
+                              (False, {"send": smtplib.SMTPDataError(554, b"no")}), (False, {"send": smtplib.SMTPRecipientsRefused({"sam": (550, b"nobody")})}), (False, {"send": smtplib.SMTPSenderRefused(553, b"no", "me")}), (False, {"send": smtplib.SMTPNotSupportedError()})):
+            with self.subTest(step=step):
+                with self.assertRaises(self.mail.common.Unfit) as said: self.act(**step)
+                self.assertEqual(said.exception.passing, passing)
+    def test_where_it_broke_off_nothing_certain_is_said_and_a_letter_that_was_taken_is_done(self):
+        for error in (smtplib.SMTPServerDisconnected("gone"), TimeoutError(), ConnectionResetError(), smtplib.SMTPDataError(-1, b"garbled"), smtplib.SMTPDataError(252, b"odd")):
+            with self.assertRaises(type(error)): self.act(send=error)
+        self.assertTrue(self.act(leave=smtplib.SMTPResponseException(500, b"odd"))["done"])
+    def test_a_server_the_seals_door_can_not_open_is_one_that_was_not_reached(self):
+        with socket.create_server(("127.0.0.1", 0)) as door:
+            def shut():
+                with door.accept()[0] as one: one.recv(4096)   # as the door does: it closes, and says nothing
+            threading.Thread(target=shut, daemon=True).start()
+            with unittest.mock.patch.dict(os.environ, {"HTTPS_PROXY": f"http://127.0.0.1:{door.getsockname()[1]}"}), self.assertRaises(self.mail.common.Unfit) as said:
+                self.mail.act({"location": "smtps://smtp.example.com", "id": "one", "content": {"to": "sam@example.com", "text": "Thank you."}})
+        self.assertTrue(said.exception.passing); self.assertIn("could not be reached", str(said.exception))
+    def test_a_password_that_is_not_taken_is_said_in_words(self):
+        with self.assertRaises(self.mail.common.Unfit) as said: self.act(login=smtplib.SMTPAuthenticationError(535, b"no"))
+        self.assertIn("did not take the account and its password", str(said.exception))
+    def test_its_reference_is_one_the_ledger_takes(self):
+        ref = self.act()["ref"]; self.assertEqual(ref, "mail:one"); self.assertFalse([what for what, pattern in nyx.SECRETS.items() if pattern.search(ref)])
+    @unittest.skipUnless(shutil.which("openssl"), "needs openssl")
+    def test_a_server_that_does_not_prove_its_name_is_told_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            pem, key = f"{folder}/a.pem", f"{folder}/a.key"
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key, "-out", pem, "-days", "2", "-subj", "/CN=other", "-addext", "subjectAltName=DNS:other.example.com"], check=True, capture_output=True)
+            for trusted in (None, pem):   # one that nobody vouches for, and one that is vouched for under another name
+                for reach, greeting in ((self.mail.Mailbox, b"* OK ready\r\n"), (self.mail.Post, b"220 ready\r\n")):
+                    with self.subTest(trusted=bool(trusted), reach=reach.__name__):
+                        heard, door = [], socket.create_server(("127.0.0.1", 0)); context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); context.load_cert_chain(pem, key)
+                        def serve():
+                            with contextlib.suppress(OSError), door.accept()[0] as raw, context.wrap_socket(raw, server_side=True) as one: one.sendall(greeting); heard.append(one.recv(100))
+                        thread = threading.Thread(target=serve, daemon=True); thread.start()
+                        with unittest.mock.patch.dict(os.environ, {"SSL_CERT_FILE": trusted} if trusted else {}), unittest.mock.patch.object(self.mail, "tunnel", lambda host, port: socket.create_connection(door.getsockname(), timeout=10)):
+                            with self.assertRaises(ssl.SSLCertVerificationError): reach("mail.example.com", 1)
+                        thread.join(10); door.close(); self.assertFalse(any(heard), heard)
+
+
+if __name__ == "__main__":
+    unittest.main()
