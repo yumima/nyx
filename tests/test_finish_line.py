@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A task may carry its finish line: the builder is told it last, the reviewer answers each sentence, and the pull request lists them."""
-import contextlib, io, os, pathlib, sys, unittest, unittest.mock
+import contextlib, io, json, os, pathlib, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import engines, nyx, run, service
+import codehost, coder, engines, nyx, run, service
 import test_flow
 from test_reviewed_before import CRITIC, FINDING, WISE
 
@@ -47,9 +47,9 @@ class FinishLine(test_flow.Fixture):
     def plans(self): return [one for one in self.state_items() if one["job"] == "plan"]
 
     def test_only_one_to_eight_plain_sentences_are_a_finish_line(self):
-        for wrong in ("It holds.", [], None, [1], [""], [f"It holds {number}." for number in range(9)], ["x" * 301], ["It\nholds."], ["It holds. "], ["It holds.", "It holds."]):
+        for wrong in ("It holds.", [], None, [1], [""], [f"It holds {number}." for number in range(9)], ["x" * 301], ["It\nholds."], ["It holds. "], ["It\u2028holds."], ["It\x07holds."], ["It holds.", "It holds."]):
             with self.subTest(wrong=wrong): self.assertIs(run.plain_done(wrong), False)
-        for right in (["It holds."], [f"It holds {number}." for number in range(8)], ["x" * 300]): self.assertIs(run.plain_done(right), True)
+        for right in (["It holds."], [f"It holds {number}." for number in range(8)], ["x" * 300], ["The fee is 12\u202f%, in\u00a0all."]): self.assertIs(run.plain_done(right), True)
 
     def test_an_item_with_no_such_list_is_refused_where_it_is_made_with_the_one_that_comes_after_it(self):
         self.assertIsNone(self.build({"title": "A", "done": "It holds."}, {"title": "B", "after": "A"}, {"title": "C", "files": "a.txt", "done": []}))
@@ -81,8 +81,8 @@ class FinishLine(test_flow.Fixture):
         brief, inputs = self.coded[1]; self.assertEqual([one["id"] for one in inputs][1:], ["review", "done"]); self.assertEqual(inputs[1]["text"], f"- the finish line is not met: {DONE[1]}")
         self.assertEqual(inputs[-1]["text"], LINES); self.assertTrue(brief.endswith(run.FINISH))
         for asked, shown in self.given: self.assertIn(run.FINISH_ASKED, asked); self.assertEqual(shown[-1], {"id": "done", "text": LINES})
-        self.assertTrue(pull["content"]["summary"].startswith("Reviewed by critic before it was opened: nothing found, after 1 revision(s).\n\n"
-            f"The task's finish line:\n- holds: {DONE[0]}\n- holds: {DONE[1]}\n- can't tell: {DONE[2]}\n\nChanged beyond the files its task names: \"a.txt\".\n\n{SAID}"), pull["content"]["summary"])
+        self.assertTrue(pull["content"]["summary"].startswith("Changed beyond the files its task names: \"a.txt\".\n\nReviewed by critic before it was opened: nothing found, after 1 revision(s).\n\n"
+            f"The task's finish line:\n- holds: {DONE[0]}\n- holds: {DONE[1]}\n- can't tell: {DONE[2]}\n\n{SAID}"), pull["content"]["summary"])
 
     def test_what_never_holds_is_proposed_with_the_sentence_in_the_lead(self):
         self.reviewed(); pull = self.build({"title": "a change", "done": DONE}, answers=[answered("holds", "does not hold", "holds")]); summary = pull["content"]["summary"]
@@ -113,6 +113,34 @@ class FinishLine(test_flow.Fixture):
             (item,) = self.plans(); st = self.home.state(); st.edit_item(item["id"], {"title": "a change", "done": "It holds."}); st.set_item(item["id"], run.DONE, ""); st.db.close()
         (self.home.config / "host.toml").write_text(test_flow.HOST + 'plans = "ask"\n'); pull =self.build({"title": "a change", "done": DONE}, between=spoils)
         self.assertEqual(pull["content"]["summary"], f"The task's finish line can't be read as a list of sentences, so it was not checked.\n\n{SAID}"); self.assertNotIn(run.FINISH, self.coded[0][0])
+
+    def test_an_engine_that_must_cut_its_task_cuts_the_rest_and_never_the_finish_line(self):
+        line, long = run.finish_line(DONE), [{"id": "plan/1", "text": "a long spec " * 900}, {"id": "review", "text": "found " * 900}]
+        folder = pathlib.Path(self.home.data) / "work-here"; folder.mkdir(parents=True)
+        said = engines.coding({"command": ["printf", "%s", "{task}"], "room": 4000})("example", "build", "Do it.", long + line, folder)
+        self.assertIn("(cut here:", said); self.assertTrue(said.endswith(json.dumps(line[0], ensure_ascii=False)), said[-300:]); self.assertIn("a long spec", said)
+        turns = []
+        def ask(system, given): turns.extend(given); return '{"nothing": "no"}'
+        coder.hand(engines.asking(ask, 4000))("example", "build", "Do it.", long + line, self.app)
+        self.assertIn(json.dumps(line[0], ensure_ascii=False) + "\n\nThe files of the folder:", turns[0]["content"]); self.assertIn("(cut here:", turns[0]["content"])
+        with self.assertRaises(engines.TooLong): engines.coding({"command": ["printf", "%s", "{task}"], "room": 1200})("example", "build", "Do it.", long + run.finish_line(["x" * 300]), folder)
+
+    def test_a_sentence_that_is_left_out_at_a_code_host_takes_nothing_else_with_it(self):
+        self.reviewed(); done = ["A mail to help" + "@" + "shop.org is answered.", "It holds."]
+        pull = self.build({"title": "a change", "done": done, "files": ["b.txt"]}, answers=[answered("does not hold", "holds")])
+        there = codehost.told_outside(self.home, run.applications(self.home)["example"], pull["content"])
+        for words in ('"a.txt"', "- does not hold: sentence 1 of the task, left out here: it holds what looks like", "- holds: It holds.", SAID): self.assertIn(words, there)
+        self.assertNotIn("shop.org", there); self.assertIn(done[0], self.coded[1][1][1]["text"])   # the builder is told it as it is
+
+    def test_what_does_not_hold_is_counted_with_the_findings(self):
+        self.reviewed(); self.build({"title": "a change", "done": DONE}, answers=[answered("does not hold", "does not hold", "holds", findings=[FINDING]), answered("holds", "holds", "can't tell")])
+        self.assertEqual(sorted(line["count"] for line in service.log(self.home, limit=None) if line.get("stage") == "review"), [0, 3])
+
+    def test_a_job_that_proves_a_fault_is_held_to_it_too(self):
+        self.settings('reads = ["owner", "plan"]\nmakes = ["pull-request"]', 'reads = ["owner", "plan"]\nmakes = ["pull-request"]\nproof = true')
+        self.settings('"echo all good"', '"test ! -f test_new.sh"')
+        pull = self.build({"title": "a fault", "done": DONE}, files=lambda number: {"test_new.sh": "exit 1\n"})
+        self.assertTrue(self.coded[0][0].endswith(run.FINISH)); self.assertIn(f"- not reviewed: {DONE[0]}\n", pull["content"]["summary"])
 
     def test_an_edit_is_held_to_the_same_rule(self):
         (self.home.config / "host.toml").write_text(test_flow.HOST + 'plans = "ask"\n')

@@ -56,6 +56,10 @@ class Revisions(Fixture):
         ((brief, inputs),) = told; self.assertNotIn("Say why.", brief); self.assertIn("fixed.txt is missing", inputs[0]["text"]); self.assertEqual(inputs[1], {"id": "review", "text": "chief:\nSay why."})   # its task, and the reviewer's words as data
         head = self.head(); self.flow(self.engine()); self.assertEqual((self.head(), self.started), (head, [])); self.assertIn("1 of 2", self.now()["reason"])
         self.assertEqual(self.record(lambda st: st.edited()), set())   # no person changed it
+    def test_the_finish_line_is_listed_as_not_reviewed_for_a_commit_no_job_reviewed(self):
+        self.begun(); plan = service.item(self.home, self.item["content"]["for"])
+        self.record(lambda st: st.edit_item(plan["id"], {**plan["content"], "done": ["It holds."]})); self.flow(says)
+        self.assertIn("The task's finish line:\n- not reviewed: It holds.\n", self.now()["content"]["summary"])
     def test_a_push_whose_answer_was_lost_is_found_and_not_made_again(self):
         first = self.begun(); push, calls = codehost.push, []
         def lost(*given): calls.append(given[3:]); done = push(*given); done.returncode = 1; return done

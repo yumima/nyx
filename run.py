@@ -34,6 +34,7 @@ import threading
 import time
 import traceback
 import tomllib
+import unicodedata
 
 import cases
 import coder
@@ -759,7 +760,7 @@ def revised(home, st, application, job_name, engines, host, id):
             return
         handed_back(home, st, application, item, base, f"a revision came to nothing: {outcome['cause']}")
         return
-    content = {**item["content"], "commit": outcome["commit"], "tests": outcome["checked"], "summary": outcome["first"] + (ended_with(str(outcome["said"])) or "The engine said nothing about its change."),
+    content = {**item["content"], "commit": outcome["commit"], "tests": outcome["checked"], "summary": outcome["first"] + finish_words(outcome) + (ended_with(str(outcome["said"])) or "The engine said nothing about its change."),
                "paths": guard.changed_paths(application.path, application.ref, outcome["commit"])}
     if config["jobs"][job_name].get("proof"):
         content = {name: value for name, value in content.items() if name != "alone"} | {"failure": outcome["shown"], **({"alone": outcome["alone"]} if outcome["alone"] else {})}
@@ -1409,8 +1410,8 @@ DONE_LONG = 300   # characters of one of them
 
 
 def plain_done(done):
-    """Is this a list of one to eight sentences, each on one line, with no two the same?"""
-    return isinstance(done, list) and 1 <= len(done) <= DONE_MOST and all(isinstance(one, str) and one != "" and one == one.strip() and one.isprintable() and len(one) <= DONE_LONG for one in done) and len(set(done)) == len(done)
+    """Is this a list of one to eight sentences, each on one line, with no two the same? Any space a line can hold is one, a no-break space too."""
+    return isinstance(done, list) and 1 <= len(done) <= DONE_MOST and all(isinstance(one, str) and one != "" and one == one.strip() and all(each.isprintable() or unicodedata.category(each) == "Zs" for each in one) and len(one) <= DONE_LONG for one in done) and len(set(done)) == len(done)
 
 
 def unfit(config, job_name, proposal):
@@ -1824,7 +1825,21 @@ def done_answers(proposals, sentences):
 
 def finish_line(sentences):
     """A task's finish line as the last input of whoever makes or reviews its change: no input where the task has none."""
-    return [{"id": "done", "text": "\n".join(f"{number}. {one}" for number, one in enumerate(sentences, 1))}] if sentences else []
+    return [{"id": engines_module.FINISH_LINE, "text": "\n".join(f"{number}. {one}" for number, one in enumerate(sentences, 1))}] if sentences else []
+
+
+def shown_sentence(done, number):
+    """One sentence as a pull request lists it. One that holds what is left out at a code host is named by its number: there everything after it would be left out with it."""
+    held = next((what for what, pattern in nyx.SECRETS.items() if pattern.search(done[number])), None)
+    return done[number] if held is None else f"sentence {number + 1} of the task, left out here: it holds what looks like {held}"
+
+
+def finish_words(outcome, answers=None):
+    """What a pull request says of its task's finish line: each sentence with its answer, or as not reviewed where there is none for this very commit; "" when the task has none."""
+    if outcome.get("garbled"):
+        return "The task's finish line can't be read as a list of sentences, so it was not checked.\n\n"
+    done = outcome.get("done") or []
+    return "The task's finish line:\n" + "\n".join(f"- {answer}: {shown_sentence(done, number)}" for number, answer in enumerate(answers or ["not reviewed"] * len(done))) + "\n\n" if done else ""
 
 
 def found_words(findings):
@@ -1917,7 +1932,8 @@ def asked_to_review(home, st, application, job_name, one, outcome, engines, host
         return (None, None, "its answer was not in the form asked for") if found is None else (found, done_answers(said, finish), part)
 
     findings, answers, why = asked()
-    record(home, app=app, job=by, stage="review", **({"result": "skipped", "reason": why[:200]} if findings is None else {"result": "partly", "reason": why, "count": len(findings)} if why else {"result": "done", "count": len(findings)}))   # how many, and never their words
+    count = len(findings or ()) + (answers or []).count(FAILS)
+    record(home, app=app, job=by, stage="review", **({"result": "skipped", "reason": why[:200]} if findings is None else {"result": "partly", "reason": why, "count": count} if why else {"result": "done", "count": count}))   # how many, and never their words
     return findings, answers, why
 
 
@@ -1937,7 +1953,8 @@ def read_over(home, st, application, job_name, engine, brief, one, outcome, engi
         findings, answers, why = asked_to_review(home, st, application, job_name, one, outcome, engines, host, chosen)
         if findings is None:
             return (outcome, f"Not reviewed as it is now: {why}. What {by} found before its last revision is at the end.", f"What {by} found before the last revision:\n{earlier}", None) if made else (outcome, f"Not reviewed: {why}.", "", None)
-        unmet = [f"- the finish line is not met: {sentence}" for sentence, answer in zip(outcome["done"], answers) if answer == FAILS]
+        failed = [number for number, answer in enumerate(answers) if answer == FAILS]
+        unmet = [f"- the finish line is not met: {outcome['done'][number]}" for number in failed]
         if not findings and not unmet:
             return outcome, (f"Reviewed only in part by {by} before it was opened, since {why}: nothing found in that part" if why else f"Reviewed by {by} before it was opened: nothing found") + (f",{after}" if made else "") + ".", "", answers
         words, reason = "\n".join([*([found_words(findings)] if findings else []), *unmet]), ""
@@ -1954,7 +1971,7 @@ def read_over(home, st, application, job_name, engine, brief, one, outcome, engi
             count = sum(each.get("more", 1) for each in findings)
             stands = [*([f"{count} finding(s) still stand{after}, listed at the end"] if findings else []), *([f"{len(unmet)} sentence(s) of the task's finish line do not hold{after}"] if unmet else [])]
             return (outcome, f"{by} reviewed this before it was opened, and {', and '.join(stands)}." + (f" It was not revised further: {reason}." if reason else "") + (f" It was reviewed only in part, since {why}." if why else "")
-                    + ("\n\n" + "\n".join(unmet) if unmet else ""),   # a paragraph of its own: a sentence that is left out at a code host doesn't take the words before it along
+                    + ("\n\n" + "\n".join(f"- the finish line is not met: {shown_sentence(outcome['done'], number)}" for number in failed) if failed else ""),
                     f"What {by} found, which still stands:\n{found_words(findings)}" if findings else "", answers)
         accounts.append(str(new["said"]))
         share = SUMMARY // len(accounts) - 60   # each has its part of the room, so that what the change does is not lost behind its last revision
@@ -2060,9 +2077,10 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             git(application.path, "worktree", "add", "--quiet", "--force", *(["-B", branch, str(folder), application.ref] if revising is None else ["--detach", str(folder), start]))
         with contextlib.suppress(OSError):
             pathlib.Path(str(folder) + ".log").unlink()   # what an earlier task of this name left: this one's words start clean
-        plan = {} if proof or not isinstance(one.get("item"), str) else (keep(lambda st: st.item(one["item"])) or {}).get("content", {})
+        wanted = (keep(lambda st: st.item(one["item"])) or {}).get("content", {}) if isinstance(one.get("item"), str) else {}
+        plan = {} if proof else wanted   # a proof is new test files, whatever files its task names
         files = plan["files"] if plain_files(plan.get("files")) else None
-        finish = plan["done"] if plain_done(plan.get("done")) else []
+        finish = wanted["done"] if plain_done(wanted.get("done")) else []
         try:
             again, seen, since = "", [], time.time()
             for attempt in range(TRIES):
@@ -2140,7 +2158,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         said_kept(home, app, folder)
         with checkout:
             git(application.path, "worktree", "remove", "--force", str(folder))
-        return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone, "cause": cause, "commit": commit, "ran": after["text"][-TAIL:] if after else "", "done": finish, "garbled": "done" in plan and not finish,
+        return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone, "cause": cause, "commit": commit, "ran": after["text"][-TAIL:] if after else "", "done": finish, "garbled": "done" in wanted and not finish,
                 "first": f"Changed beyond the files its task names: {listed(beyond)}.\n\n" if beyond else "The files its task names can't be read as a list of paths, so what it changed was not compared with them.\n\n" if "files" in plan and files is None else ""}
 
     def beside(one):
@@ -2195,12 +2213,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             else:
                 outcome, lead, listed_last, answers = read_over(home, st, application, job_name, engine, brief, one, {**outcome, "commit": outcome["commit"] or git(application.path, "rev-parse", branch)}, engines or {}, host, chosen)
                 branch, changed, said, checked, shown, alone = (outcome[name] for name in ("branch", "changed", "said", "checked", "shown", "alone"))
-                line, lead = "", f"{lead}\n\n" if lead else ""
-                if outcome["done"]:
-                    line = "The task's finish line:\n" + "\n".join(f"- {answer}: {sentence}" for answer, sentence in zip(answers or ["not reviewed"] * len(outcome["done"]), outcome["done"])) + "\n\n"
-                elif outcome["garbled"]:
-                    line = "The task's finish line can't be read as a list of sentences, so it was not checked.\n\n"
-                content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": (lead + line + outcome["first"] if line else outcome["first"] + lead) + (ended_with(str(said)) or "The engine said nothing about its change.") + (f"\n\n{listed_last}" if listed_last else ""), "tests": checked,
+                content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": outcome["first"] + (f"{lead}\n\n" if lead else "") + finish_words(outcome, answers) + (ended_with(str(said)) or "The engine said nothing about its change.") + (f"\n\n{listed_last}" if listed_last else ""), "tests": checked,
                            "commit": git(application.path, "rev-parse", branch), **({"for": one["item"]} if "item" in one else {}),
                            **({"proof": "Nyx saw the tests pass without these files and fail with them. Whether they fail for the right reason is the reviewer's to judge.", "failure": shown, **({"alone": alone} if alone else {})} if proof else {}),
                            "paths": guard.changed_paths(application.path, application.ref, branch)}
