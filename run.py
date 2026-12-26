@@ -804,10 +804,16 @@ def worked(home, st, application, job_name, engines, host, again):
         brief += "\n\nNot read this time, so what it holds is unknown: " + "; ".join(unread) + "."
     if "pull-request" in job["makes"]:
         return coded(home, st, application, job_name, engine, brief, new, host, chosen)
-    def answered(batch):
+    fresh = []   # the runs whose answer was given just now, and not taken from what an interrupted one had saved
+    def answered(batch, run):
+        fresh.append(run)
         with outside(home, host, chosen):
-            return engine(app, job_name, brief + wish(batch[0]), [given(one) for one in batch])
+            try:
+                return engine(app, job_name, brief + wish(batch[0]), [given(one) for one in batch])
+            except engines_module.CutOff as error:   # it was asked for a shorter one already: asked again at the next look it would keep all that comes after it waiting
+                return str(error)   # kept in the place of proposals, so that it is never taken for an answer that proposed nothing
     own = git(application.path, "rev-parse", "HEAD") in (application.began, git(application.path, "rev-parse", application.ref)) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
+    heard = cut = 0
     for batch in [*([one] for one in new if "asked" in one), *batches([one for one in new if "asked" not in one], room)]:   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
         batch = taking(st, app, job_name, batch)
         if not batch:
@@ -817,9 +823,13 @@ def worked(home, st, application, job_name, engines, host, again):
         # the saved answer is used again, and every proposal is taken up where it was left.
         # What it is shown is kept first, and as long as its answer: a wrong answer and its input make a case.
         st.step(state.action_id(app, job_name, "run", ids), "input", lambda: [one["text"] if isinstance(one.get("text"), str) else json.dumps({name: value for name, value in one.items() if name != "id"}, ensure_ascii=False, default=str) for one in batch])
-        proposals = st.step(state.action_id(app, job_name, "run", ids), "decide", lambda: answered(batch))
         step = state.action_id(app, job_name, "run", ids)
-        whole = whole and isinstance(proposals, list)
+        proposals = st.step(step, "decide", lambda: answered(batch, step))
+        whole, heard = whole and isinstance(proposals, list) and step in fresh, heard + isinstance(proposals, list)   # an answer saved by an earlier look says nothing of what this one no longer finds
+        if proposals == engines_module.CUT:
+            cut += len(batch)
+            if st.news(f"cut/{step}", proposals):   # said once, however often this run is taken up again
+                record(home, app=app, job=job_name, stage="decide", result="skipped", count=len(batch), reason=f"{proposals}, twice: nothing was made from what it was given")
         if not own and isinstance(proposals, list) and any("tests" in one for one in batch):   # what fails only in a checkout that isn't main's own commit is no one else's news
             kept = [one for one in proposals if not (isinstance(one, dict) and one.get("kind") in nyx.PROPOSALS)]
             if len(kept) < len(proposals):
@@ -847,8 +857,11 @@ def worked(home, st, application, job_name, engines, host, again):
         record(home, app=app, job=job_name, stage="verify", result="dropped", count=engine.dropped)
     if getattr(engine, "unchecked", 0):
         record(home, app=app, job=job_name, stage="verify", result="unknown", count=engine.unchecked, reason="the second look gave no clear word: kept, not checked")
-    record(home, app=app, job=job_name, stage="decide", result="done", count=len(made))
-    return ", ".join(made) or "made nothing"
+    left = f"skipped: {engines_module.CUT}, twice, for {cut} input{'s' if cut > 1 else ''}" if cut else ""
+    if cut and not heard:   # nothing was answered at all, and that is not a run that found nothing
+        return left
+    record(home, app=app, job=job_name, stage="decide", result="done", count=len(made), **({"reason": f"made {len(made)}; {left}"} if left else {}))
+    return "; ".join([", ".join(made) or "made nothing", *([left] if left else [])])
 
 
 UNORDERED = "its after names no other item made with it that is itself kept"
@@ -1694,7 +1707,7 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
             with noted(home, name, job_name):
                 did = work(home, st, application, job_name, engines, host, again=bool(only))
             happened.append((name, job_name, did))
-            st.ran(name, job_name, now)
+            st.ran(name, job_name, now, ok=not did.startswith(f"skipped: {engines_module.CUT}"))
             if not only and not did.startswith(("nothing new", "skipped", "held: ")):   # "held" alone is a pull request it proposed; with a reason, the job itself was
                 moved_on(home, st, application)
             if not did.startswith("nothing new"):   # also where it says besides which source it could not read
