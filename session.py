@@ -27,7 +27,7 @@ COMMANDS = (
     ("Decide", "show", (), "<number>", "One waiting item in full"),
     ("Decide", "approve", ("a",), "<number> [<date> <hour>]", "Say yes to one item's exact content, at once or for a time"),
     ("Decide", "reject", ("r",), "<number>", "Say no; nothing happens"),
-    ("Decide", "posted", (), "<number> [address] | --not <why>", "It was posted or sent, or not"),
+    ("Decide", "posted", (), "<number> [address] | --not <why> | --again", "It was posted, or not"),
     ("Decide", "again", (), "<number>", "Have a plan nothing came of built again"),
     ("Decide", "judge", (), "<n|id> right|wrong [why]", "Was what an agent made right?"),
     ("Decide", "undo", ("u",), "<id>", "Take back an effect that was carried out"),
@@ -116,7 +116,7 @@ def overview(home, say, app=None):
         for line in service.answer_lines(item["need"]):
             say(f"         {here(line, number)}")
         for line in service.doubt_lines(item["unsure"]) if "unsure" in item else ():   # what may have been sent, or may still be there
-            say(f"         {line}")
+            say(f"         {line if line.startswith('│') else here(line, number)}")   # its own words stay as they are
     return waiting
 
 
@@ -313,6 +313,10 @@ class Session:
             chosen = self.numbered(rest[0], ids=True)
             if chosen:
                 self.answer(service.not_posted(home, chosen["id"], unquoted(rest[2:]), self.who))
+        elif name == "posted" and len(rest) == 2 and rest[1] == "--again":
+            chosen = self.numbered(rest[0], ids=True)
+            if chosen:
+                self.answer(service.ask_anew(home, chosen["id"], self.who))
         elif name == "posted" and len(rest) in (1, 2) and "--not" not in rest:
             chosen = self.numbered(rest[0], ids=True)
             if chosen:

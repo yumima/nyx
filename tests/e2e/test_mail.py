@@ -106,6 +106,15 @@ class Mail(world.World):
         said = self.nyx("inbox"); self.assertIn(f"It may have been sent: a letter to {SAM}. Did it go out?", said); self.assertIn("│ Thank you.", said); self.assertEqual([one["unsure"]["ask"] for one in self.items("letter")], ["Did it go out?"])
         self.nyx("posted", id); self.assertIn("it was sent, said me", self.nyx("show", id)); self.nyx("posted", id, "--not", "it is not there", code=4); self.cycles()   # the person's word closes it, once
         self.assertEqual(self.items("letter"), []); self.assertEqual(len(self.post.letters), 1); self.assertIn("verified", self.nyx("status"))
+    def test_a_letter_lost_on_its_way_is_asked_for_again_and_goes_out_once_after_a_new_yes(self):
+        self.connected(letter("m1", "It crashes.")); _, ids = self.made(reply("Thank you.")); (id,) = ids.values()
+        self.post.cut = True; self.nyx("approve", id, typed=["y"], code=5); self.post.cut = False; self.post.letters.clear()   # the connection broke off, and the letter reached nobody
+        self.assertIn(f"nyx posted {id} --again", self.nyx("inbox")); self.nyx("posted", id, "--again", code=4)   # not before a person said that it did not go out
+        self.assertIn(f"nyx posted {id} --again", self.nyx("posted", id, "--not", "Sam has no letter")); self.cycles(); self.assertEqual(self.post.letters, [])
+        self.assertIn("it waits for a new yes", self.nyx("posted", id, "--again", code=3)); self.nyx("posted", id, "--again", code=4)
+        self.cycles(); self.assertEqual(self.post.letters, []); self.assertIn(f"Send this letter to {SAM}?", self.nyx("inbox"))   # the first yes counts no longer
+        self.nyx("approve", id, typed=["y"]); self.cycles(); self.assertEqual(self.sent(), [self.as_sent("Thank you.")])
+        self.assertEqual([name for name, _ in self.post.asked].count("DATA"), 2); self.assertEqual(self.items("letter"), []); self.assertIn("verified", self.nyx("status"))
     def test_a_letter_that_could_not_be_sent_is_known_not_to_be_and_keeps_its_yes(self):
         self.connected(letter("m1", "It crashes.")); _, ids = self.made(reply("Thank you.")); (id,) = ids.values()
         self.post.away = True; self.nyx("approve", id, typed=["y"], code=3); self.post.away = False; self.assertEqual(self.post.letters, [])
