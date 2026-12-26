@@ -207,12 +207,14 @@ def earned(st, config, job):
     edited, approved, verdicts, doubted, count = st.edited(), st.approved(), st.verdicts(), st.doubted(), 0   # one that was doubted stands where it became so: an answer given late takes nothing from what came after it
     mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {})]
     def stood(one):
-        """When this one ends the row, or counts in it. One that was doubted does so where it became so, unless a later try of it came to nothing: that is news of its own."""
-        verdict, _, _, at = verdicts.get(one["id"], ("", "", "", 0))
-        if verdict == "wrong" and at >= float(st.said_of(f"try/{one['id']}") or "inf"):   # said of the later try, and not of the first
-            return at
-        news = one["status"] in (UNKNOWN, REJECTED) or one["status"] in (HELD, WAITING, REFUSED) and st.said_of(f"later/{one['id']}") is not None
-        return one["changed"] if news else doubted.get(one["id"], one["changed"])
+        """When this one ends the row, or counts in it. One that was doubted does so where it became so, unless something
+        else came of it later. Of one that was asked for again, a wrong verdict and a change of its words count from the
+        newest that is known of it, whichever try they were of: at worst a person is asked once more than needed."""
+        id, status, wrong = one["id"], one["status"], verdicts.get(one["id"], ("",))[0] == "wrong"
+        news = status in (UNKNOWN, REJECTED, UNDONE) or status in (HELD, WAITING, REFUSED) and st.said_of(f"later/{id}") is not None
+        if st.said_of(f"try/{id}") is not None and (wrong or status == DONE and id in edited):
+            return max(one["changed"], verdicts[id][3] if wrong else 0)
+        return one["changed"] if news else doubted.get(id, one["changed"])
     for item in sorted(mine, key=lambda one: (stood(one), one["id"]), reverse=True):
         if item["status"] in (REJECTED, UNDONE, UNKNOWN) or item["id"] in doubted or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited) \
                 or (item["status"] in (HELD, WAITING, REFUSED) and st.said_of(f"later/{item['id']}") is not None):   # nothing was sent, so it counts towards no limit: a person is asked before more is tried
