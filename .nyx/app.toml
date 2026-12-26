@@ -85,6 +85,18 @@ enabled = true
 purpose = "make the change a task spells out, and propose it"
 reads = ["owner", "planner"]
 makes = ["pull-request"]
+reviewed_by = "critic"
+mode = "draft"
+schedule = "on_new"
+
+# The review before a change is proposed: what the critic finds goes back to the builder, twice at most, and what still
+# stands is said in the pull request. It holds nothing back, and is done only by an engine the owner called strong.
+[jobs.critic]
+enabled = true
+purpose = "read a change before it is proposed, and find what goes wrong with it"
+reads = ["builder"]
+makes = ["report"]
+strong = true
 mode = "draft"
 schedule = "on_new"
 
