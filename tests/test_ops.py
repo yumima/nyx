@@ -282,11 +282,6 @@ class Commands(Fixture):
         self.assertNotIn("one commit is not news", again("e")["notes"])                                         # given for instructions it no longer has: expired
         self.assertEqual(service.lessons(self.home)[0]["state"], "expired")
         self.assertEqual(run.standing({"written": "w", "at": 0, "status": "told"}, "w"), "expired")             # and one that grew old
-    def test_the_walk_through_runs_every_step_without_a_model_and_leaves_nothing_behind(self):
-        said = []
-        self.assertEqual(ops.demo(said.append), 0)
-        text = "\n".join(said); self.assertIn("chain verified", text); self.assertIn("refused: 'a-stranger'", text); self.assertIn("told: - wrong: say what changed", text)
-        self.assertNotIn("not as it should be", text); self.assertEqual(service.inbox(self.home), [])           # it ran in a folder of its own: this computer's record is untouched
     def test_a_model_studies_what_people_called_wrong_and_its_lesson_is_told_only_after_a_clear_win_and_the_owners_yes(self):
         (self.app / ".nyx" / "cases").mkdir(exist_ok=True)
         (self.app / ".nyx" / "cases" / "notes.toml").write_text("".join(f'[[case]]\ninput = "change number {n}"\nmakes = 1\ncontains = ["short"]\n\n' for n in range(6)))

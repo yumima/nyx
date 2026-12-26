@@ -3,7 +3,7 @@
 """nyx: a control framework for agents that build a software application and operate the business around it. See docs/DESIGN.md.
 
   nyx check [checkout]      is an application's .nyx usable? With no path: every application in ~/.config/nyx/apps
-  nyx demo                  walk through a cycle, a yes, the ledger and a lesson on a made-up application; needs no model
+  nyx demo [part | --list]  walk through what Nyx does, on made-up applications in a folder that is deleted; needs no model, account or network. With a name, that part alone; --list names the parts
   nyx cases <checkout> [--runs n]   grade every job on its cases, with the engine a cycle would use; a job that makes pull requests on the change it makes
   nyx cases <checkout> --hidden     the same on the hidden cases, kept in the folder host.toml names as hidden: only counts are said; nyx compare takes --hidden too
   nyx compare <checkout> <job> <file>   the job as it is against the job with the instructions in <file>, on its cases
@@ -850,8 +850,9 @@ def usage(name, rest=()):
 def operate(home, name, rest):
     """The commands that look after Nyx itself."""
     import getpass, keys, ledger, ops
-    if name == "demo" and not rest:
-        return ops.demo()
+    if name == "demo" and len(rest) <= 1:
+        import demo
+        return demo.main(rest)
     if name == "ledger" and rest == ["repair"]:
         print(ledger.repair(home.ledger))
         return 0
