@@ -44,6 +44,10 @@ class ConnectJob(Fixture):
         with contextlib.redirect_stdout(out), unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}): code = nyx.main(list(args))
         return code, out.getvalue()
 
+    def test_a_name_is_taken_back_when_its_job_or_its_application_is_gone(self):
+        self.host.write_text(HOST + TABLE + 'renamed = "other"\n\n[applications.gone.engines]\npost = "other"\n')
+        connect.job(self.home, "example", "renamed"); connect.job(self.home, "gone", "post")
+        self.assertNotIn("= \"other\"\n", self.host.read_text().replace(HOST, "")); self.assertIn("has no job 'renamed'", self.refused("example", "renamed")); self.assertIn("no application named 'gone'", self.refused("gone", "post"))
     def test_a_job_is_named_in_a_table_of_its_own_and_every_other_line_stays(self):
         said = connect.job(self.home, "example", "post", "other")
         self.assertEqual(said, ["post of example is done by other, and by no other engine", "  example: notes → plain", "  example: post → other"])

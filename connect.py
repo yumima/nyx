@@ -298,6 +298,10 @@ def given(home, name=None):
 def job(home, app, job, name=None):
     """Name the engine that does one job of an application in host.toml, or with no name take that away again, so that
     the job follows the order of host.toml. What `nyx check` would refuse is refused here, and then nothing is written."""
+    order = f"{job} of {app} takes the first engine allowed, in the order of host.toml"
+    if name is None and run.named_engine(settings(home)[2], app, job) is not None:   # a name is taken back whatever became of the job or its application since
+        renewed(home, lambda text, host: naming(text, host, app, job, None))
+        return [order, *given(home)]
     application = run.applications(home).get(app)
     if application is None:
         raise Refused(f"no application named {app!r} is listed: nyx add <folder | owner/name>")
@@ -311,7 +315,7 @@ def job(home, app, job, name=None):
             raise Refused(why)
     renewed(home, lambda text, host: naming(text, host, app, job, name))
     return [f"{job} of {app} is done by {name}, and by no other engine" if name is not None
-            else f"{job} of {app} takes the first engine allowed, in the order of host.toml", *given(home)]
+            else order, *given(home)]
 
 
 def toml_key(word):
