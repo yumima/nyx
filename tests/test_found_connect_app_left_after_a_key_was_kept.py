@@ -36,6 +36,12 @@ class LeftAfterAKeyWasKept(test_connect.Fixture):
             self.assertEqual(self.kept, {("example", "first_key"): "a value"})   # the first key was kept, and stays so
             self.assertIn("key first_key: kept", out.getvalue())
             self.assertNotIn("nothing was changed", out.getvalue())
+            self.assertIn("first_key stays kept, and nothing else was changed: nyx connect app example goes on", out.getvalue())
+    def test_leaving_at_the_first_question_changes_nothing(self):
+        (self.app / ".nyx/app.toml").write_text(APP + TWO_KEYS); self.commit("two accounts"); out = io.StringIO()
+        with contextlib.redirect_stdout(out), unittest.mock.patch.object(sys, "stdin", unittest.mock.Mock(isatty=lambda: True)), unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}), \
+                unittest.mock.patch("getpass.getpass", side_effect=EOFError): self.assertEqual(nyx.main(["connect", "app", "example"]), 4)
+        self.assertEqual(self.kept, {}); self.assertIn("left as it was; nothing was changed", out.getvalue())
 
 
 if __name__ == "__main__":

@@ -70,6 +70,10 @@ def agents_here():
     return [name for name in AGENTS if shutil.which(KNOWN[name]["command"][0])]
 
 
+class Left(Exception):
+    """The person left in the middle, when something was changed already. Its words say what."""
+
+
 class Refused(Exception):
     """Something could not be connected; nothing was changed. Its words say why, and what to do."""
 
@@ -374,7 +378,21 @@ KEY_FORMS = {"s3": "<access key id>:<secret>, of a user that can only list and r
 
 def application(home, name, say=print, secret=None):
     """Connect one application: each key its .nyx names that this computer doesn't hold is asked for and kept, then
-    every source, output and its code host is asked once, with nothing sent. Returns how many of them are not connected."""
+    every source, output and its code host is asked once, with nothing sent. Returns how many of them are not connected.
+    Left in the middle, a key that was typed stays kept, and that is said."""
+    found_out = []   # what each trial showed, for Nyx's record
+    try:
+        return asked_and_tried(home, name, say, secret, found_out)
+    except (KeyboardInterrupt, EOFError):
+        kept = [one[1] for one in found_out if one[0] == "key_changed"]
+        if not kept:
+            raise
+        noted(home, name, [("key_changed", key) for key in kept])
+        raise Left(f"left before all was tried; {', '.join(kept)} stays kept, and nothing else was changed: nyx connect app {name} goes on") from None
+
+
+def asked_and_tried(home, name, say, secret, found_out):
+    """What `application` does; what it finds out is added to `found_out` as it goes."""
     if name not in run.applications(home):
         raise Refused(f"no application named {name!r} is listed: nyx add <folder | owner/name>")
     stop = run.stopped(home, name)
@@ -386,7 +404,6 @@ def application(home, name, say=print, secret=None):
     if found.config is None:
         raise Refused(f"its .nyx is not usable: {found.problems[0]}" + (f" (and {len(found.problems) - 1} more: nyx check {found.path})" if len(found.problems) > 1 else ""))
     config, where, open_ = found.config, found.where(home), 0
-    found_out = []   # what each trial showed, for Nyx's record
     app_key = config.get("code_host", {}).get("secret") if "app" in config.get("code_host", {}) else None
     signs = {}   # each key that is a sign-in Nyx renews, and the account it signs in to
     for table_ in (*config.get("outputs", {}).values(), *config.get("sources", {}).values()):
