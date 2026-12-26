@@ -258,6 +258,7 @@ class Asked(unittest.TestCase):
         engine = Engine(None, None, None)
         with self.assertRaises(engines.CutOff): coder.reader(engine, lambda: [], None)("shop", "notes", "", [])   # whoever gave it so much gives it less, and it does not use up its askings
         self.assertEqual(len(engine.turns), 2)
+        engine = Engine({"read": [{"path": "a"}]}, None, {"proposals": []}); self.assertEqual(coder.reader(engine, lambda: [], lambda folder, path: (None, "no"), 2)("shop", "notes", "", []), [])   # cut off at its last asking: asked for a shorter one all the same
         engine = Engine(None, {"proposals": []}); self.assertEqual(coder.reader(engine, lambda: [], None)("shop", "notes", "", []), []); self.assertIn("cut off", engine.turns[1][-1]["content"])
     def test_a_chat_answer_cut_off_at_its_longest_is_told_so_also_when_it_is_empty(self):
         for content in ('{"proposals": [', "", None):

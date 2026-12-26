@@ -217,11 +217,13 @@ def reader(engine, names, lines, steps=STEPS):
             + "\n\nThe files of the main branch:\n" + (listed if len(listed) <= room else listed[:room] + "\n(cut here: there are more)")
         turns, system = [{"role": "user", "content": first}], SIGHT % {"ASKED": ASKED, "STEPS": steps} + brief
         cut = False
-        for step in range(steps):
+        for step in range(steps + 1):
+            if step == steps and not cut:   # one asking more only for an answer that was cut off at the last
+                break
             try:
                 words, cut = engine.ask(system, fitted(turns, room * HELD)), False
             except engines.CutOff:
-                if cut or step == steps - 1:   # asked for a shorter one, and still too long: whoever gave it so much can give it less
+                if cut:   # asked for a shorter one, and still too long: whoever gave it so much can give it less
                     raise
                 words, cut = "(cut off)", True
             answer = engines.parsed(words)
