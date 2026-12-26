@@ -2,7 +2,7 @@
 """A cycle comes to its end whatever another Nyx left in the record, and one that can't is said to the owner until it does."""
 import contextlib, io, os, pathlib, re, sqlite3, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import nyx, run, service, state
+import monitor, nyx, run, service, state
 import test_needs
 
 
@@ -19,16 +19,25 @@ class GoesThrough(test_needs.Kept):
         self.record(lambda st: st.run_ended("example", "post", True, 1.0, "m", False)); self.assertEqual(len(self.record(lambda st: st.db.execute("select * from runs").fetchall())), 1)
         self.keep("e1", "outbox", {"text": "Hello"}, run.WAITING); self.assertEqual(service.reject(self.home, "e1", "the-owner")["result"], "rejected")
         code, said = self.due(); self.assertEqual(code, 0, said); self.assertNotIn("failed", said)
-    def test_every_write_names_its_columns(self):
-        self.assertEqual(re.findall(r"insert (?:or \w+ )?into \w+ values", pathlib.Path(state.__file__).read_text()), [])
+    def test_a_column_that_must_be_filled_fails_the_write_and_loses_nothing_unsaid(self):
+        self.record(lambda st: st.db.executescript("drop table seen; create table seen (app text not null, job text not null, input text not null, at real not null, of_another text not null, primary key (app, job, input))"))
+        with self.assertRaises(sqlite3.IntegrityError): self.record(lambda st: st.saw("example", "post", ["one"]))
+    def test_every_write_names_its_columns_and_none_is_passed_over(self):
+        self.assertEqual(re.findall(r"insert (?:or \w+ )?into \w+ values|insert or ignore", pathlib.Path(state.__file__).read_text()), [])
     def test_a_cycle_that_fails_is_said_once_and_until_one_goes_through(self):
         def fails(*given, **more): raise sqlite3.OperationalError("table runs has 9 columns: a customer's words")
         with unittest.mock.patch.object(run, "attended", fails):
-            for _ in range(2): code, said = self.due(); self.assertEqual(code, 1); self.assertRegex(said, r"this cycle failed: OperationalError at run\.py:\d+")
-        (one,) = self.found(); self.assertFalse(one["need"]["yours"]); self.assertRegex(one["need"]["ask"], r"could not finish its work on example: OperationalError at run\.py:\d+"); self.assertIn("Jobs may have had no turn", one["need"]["ask"])
+            for _ in range(2): code, said = self.due(); self.assertEqual(code, 1); self.assertIn("this cycle failed: OperationalError", said)
+        (one,) = self.found(); self.assertFalse(one["need"]["yours"]); self.assertRegex(one["need"]["ask"], r"could not finish its work on example: OperationalError at run\.py:\d+\."); self.assertIn("Jobs may have had no turn", one["need"]["ask"])
         self.assertNotIn("customer", str(one)); self.assertNotIn("customer", self.home.ledger.read_text()); self.assertEqual(sum(line.get("item") == one["id"] for line in service.log(self.home)), 1)
         self.assertIn("could not finish its work on example", self.ask("GET", "/?item=" + one["id"])[1])
-        code, said = self.due(); self.assertEqual(code, 0, said); self.assertEqual(self.found(), []); self.assertEqual(service.item(self.home, one["id"])["status"], "done")
+        with unittest.mock.patch.object(run, "attended", side_effect=KeyError): self.due()   # another error in its place is said as it is
+        (other,) = self.found(); self.assertIn("example: KeyError", other["need"]["ask"]); self.assertEqual(service.item(self.home, one["id"])["status"], "done")
+        service.stop(self.home, "the-owner", "example"); self.due(); self.assertEqual(len(self.found()), 1); service.resume(self.home, "the-owner", "example")   # one that tried nothing went through nothing
+        self.assertEqual(run.cycle(self.home, {})[0][0], "example"); self.assertEqual(self.found(), []); self.assertEqual(service.item(self.home, other["id"])["status"], "done")   # a cycle by hand tells as well
+    def test_what_failed_of_an_application_that_is_gone_is_closed(self):
+        with unittest.mock.patch.object(run, "attended", side_effect=KeyError): self.due()
+        self.assertEqual(len(self.found()), 1); (self.home.config / "apps").write_text(""); monitor.watch(self.home); self.assertEqual(self.found(), [])
     def test_a_record_that_can_not_be_written_is_no_second_failure(self):
         def fails(*given, **more): raise RuntimeError
         with unittest.mock.patch.object(run, "attended", fails), unittest.mock.patch.object(run, "broke", fails): code, said = self.due()

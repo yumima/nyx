@@ -246,7 +246,7 @@ class State:
 
     def grown(self):
         """A record written before a table gained a column gets that column, empty: nothing kept is lost or changed.
-        One that has a column more, from another Nyx, keeps it: every write here names the columns it fills.
+        One that has a column more, from another Nyx, keeps it: every write here names the columns it fills. Where that one can't be left empty the write fails, and is never passed over as if the row were there.
         What a column means is never converted, and none is taken away; a change of that kind needs a person."""
         wanted = sqlite3.connect(":memory:")
         wanted.executescript(SCHEMA)
@@ -334,7 +334,7 @@ class State:
     def add_item(self, id, app, job, kind, content, marks):
         """Keep something a job made. The same thing made twice is kept once; says whether it was new."""
         now = time.time()
-        return self.db.execute("insert or ignore into items (id, app, job, kind, content, marks, status, reason, ref, made, changed) values (?, ?, ?, ?, ?, ?, 'new', '', null, ?, ?)",
+        return self.db.execute("insert into items (id, app, job, kind, content, marks, status, reason, ref, made, changed) values (?, ?, ?, ?, ?, ?, 'new', '', null, ?, ?) on conflict do nothing",
                                (id, app, job, kind, json.dumps(content, sort_keys=True), "".join(sorted(marks)), now, now)).rowcount == 1
 
     def item(self, id):
@@ -378,7 +378,7 @@ class State:
     def edit_item(self, id, content):
         """Change what a waiting item says. An earlier yes was for other content, so it no longer counts."""
         self.db.execute("update items set content = ?, changed = ? where id = ?", (json.dumps(content, sort_keys=True), time.time(), id))
-        self.db.execute("insert or ignore into edited (id) values (?)", (id,))
+        self.db.execute("insert into edited (id) values (?) on conflict do nothing", (id,))
 
     def edited(self):
         """The ids of the items a person changed."""
@@ -637,7 +637,7 @@ class State:
 
     def made_with(self, id, engine, model):
         """Note which engine and model made an item. The first maker of an item stays."""
-        self.db.execute("insert or ignore into makers (id, engine, model) values (?, ?, ?)", (id, engine, model))
+        self.db.execute("insert into makers (id, engine, model) values (?, ?, ?) on conflict do nothing", (id, engine, model))
 
     def makers(self):
         """id -> (engine, model), for every item whose maker is known."""
@@ -657,7 +657,7 @@ class State:
 
     def version_seen(self, app, job, mark, main):
         """Note the first time a job was told this: the commit the main branch was at, and when."""
-        self.db.execute("insert or ignore into versions (app, job, mark, main, at) values (?, ?, ?, ?, ?)", (app, job, mark, main, time.time()))
+        self.db.execute("insert into versions (app, job, mark, main, at) values (?, ?, ?, ?, ?) on conflict do nothing", (app, job, mark, main, time.time()))
 
     def versions(self, app, job):
         """Everything a job was ever told, newest first: its mark, the main branch's commit then, when, and how the runs
@@ -673,7 +673,7 @@ class State:
 
     def saw(self, app, job, inputs):
         """Remember that a job has worked through these inputs, so it is never handed them again."""
-        self.db.executemany("insert or ignore into seen (app, job, input, at) values (?, ?, ?, ?)", [(app, job, one, time.time()) for one in inputs])
+        self.db.executemany("insert into seen (app, job, input, at) values (?, ?, ?, ?) on conflict do nothing", [(app, job, one, time.time()) for one in inputs])
 
     def unsaw(self, app, job, input):
         """Forget that a job worked through this input, also where it came back to the job under a mark, so it is handed it once more."""
@@ -789,7 +789,7 @@ class State:
 
     def tell(self, id, brief):
         """Note which instructions an item was made on: the mark of what its job was told, the first time the item was made."""
-        self.db.execute("insert or ignore into told (id, brief) values (?, ?)", (id, brief))
+        self.db.execute("insert into told (id, brief) values (?, ?) on conflict do nothing", (id, brief))
 
     def told(self):
         """id -> the mark of the instructions it was made on, for every item that has one."""
