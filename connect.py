@@ -360,7 +360,7 @@ def application(home, name, say=print, secret=None):
                     said = "not tried: its connector can't say who it signs in as without sending something, so the first effect will show"   # unknown, and said so
             except connectors.NotReady as error:
                 said, open_ = f"not connected: {str(error).removeprefix('not connected: ')}", open_ + 1
-                if ("secret" in settings_ or kind == "output") and not connectors.not_ready(where, settings_):   # a key that is missing was not tried
+                if ("secret" in settings_ or kind == "output") and not isinstance(error, connectors.Unsigned) and not connectors.not_ready(where, settings_):   # a key that is missing was not tried, nor one whose renewal waits for what may pass
                     found_out.append(("signed_in", settings_, "", connectors.why(settings_, error), one if kind == "output" else ""))
             except Exception as error:
                 said, open_ = f"not connected: it could not be read ({type(error).__name__}); the address, or the key, is not taken", open_ + 1
@@ -1008,9 +1008,9 @@ def connections(home, app=None):
     return {"problem": "", "engines": rows, "accounts": listed, "reads": reads}
 
 
-def state_of(home):
+def state_of(home, engines_alone=False):
     """Everything outside Nyx that this computer's settings name or could name, and what each still needs: lines to
-    read, each with the one command that finishes it. Nothing is asked of any network for it."""
+    read, each with the one command that finishes it. Nothing is asked of any network for it. With `engines_alone`, what needs no key read."""
     try:
         _, _, host = settings(home)
     except Refused as error:
@@ -1029,6 +1029,8 @@ def state_of(home):
     others = [name for name, setting in KNOWN.items() if name not in host.get("engines", {}) and name not in installed]
     if others:
         lines.append(f"engine     not listed: {', '.join(others)}. nyx connect engine <name>")
+    if engines_alone:
+        return lines
     for name, found in run.applications(home).items():
         if found.config is None:
             lines.append(f"app        {name:<14} NOT USABLE: {found.problems[0]}" + (f" (and {len(found.problems) - 1} more)" if len(found.problems) > 1 else "") + f". nyx check {found.path}")

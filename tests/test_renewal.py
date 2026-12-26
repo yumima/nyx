@@ -104,7 +104,7 @@ class Renewal(Fixture):
         with renewal.one(self.home, "example", "social-key"), unittest.mock.patch.object(renewal, "PATIENCE", 0): self.assertIn("being renewed by another program", self.refused())
         self.assertEqual(self.forms, [])
     def test_a_renewal_that_is_refused_or_not_answered_ends_in_a_new_sign_in_and_is_not_tried_again(self):
-        for answer, why in (((400, {"error": "invalid_grant", "error_description": "refresh-old is not known"}), "refused"), ((400, {"error": "invalid_request"}), "refused"), ((403, {"error": "unauthorized_client"}), "refused"), ((401, {}), "refused"),
+        for answer, why in (((400, {"error": "invalid_grant", "error_description": "refresh-old is not known"}), "refused"), ((400, {"error": "invalid_request"}), "refused"), ((403, {"error": "unauthorized_client"}), "refused"), ((403, {"error": "access_denied"}), "refused"), ((401, {}), "refused"),
                             ((400, {}), "unanswered"), ((400, {"error": ["invalid_grant"]}), "unanswered"), ((404, "<html>"), "unanswered"), ((500, {"error": "invalid_grant"}), "unanswered"),   # it may have been spent
                             ((None, None), "unanswered"), ((500, {}), "unanswered"), ((302, {}), "unanswered"),
                             ((200, {"token_type": "bearer"}), "unanswered"), ((200, []), "unanswered")):
@@ -140,6 +140,13 @@ class Renewal(Fixture):
                     self.assertEqual(self.answers, []); self.assertEqual(stands(), said)
             os.utime(path, (first, first)); self.assertEqual(stands(), "connected as name")
             keys.put(self.home, "example", "social-key", renewal.wrapped(self.record())); self.assertEqual(stands(), "not tried yet")
+    def test_a_renewal_that_may_pass_is_no_finding_of_a_trial(self):
+        noted = []
+        with unittest.mock.patch.object(connectors, "check", side_effect=connectors.Unsigned("the service takes no more requests now")), unittest.mock.patch.object(connect, "noted", lambda home, name, found: noted.extend(found)):
+            self.assertGreater(connect.application(self.home, "example", lambda line: None), 0)
+            self.assertEqual([one for one in noted if one[0] == "signed_in"], [])
+        with unittest.mock.patch.object(connectors, "check", side_effect=connectors.NotReady("the sign-in failed")), unittest.mock.patch.object(connect, "noted", lambda home, name, found: noted.extend(found)):
+            connect.application(self.home, "example", lambda line: None); self.assertTrue([one for one in noted if one[0] == "signed_in"])
     def test_a_sign_in_that_is_held_and_lost_is_listed_as_not_connected(self):
         path = keys.place(self.home, "example", "social-key"); path.parent.mkdir(parents=True, exist_ok=True); path.write_text("not read")
         listed = lambda: next(line for line in connect.state_of(self.home) if line.startswith("app  "))
