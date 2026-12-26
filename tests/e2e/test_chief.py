@@ -23,9 +23,10 @@ class Chief(world.World):
     def setUp(self):
         super().setUp(); self.github.bare, self.github.env = self.remote, self.env
         with (self.home / ".gitconfig").open("a") as config: config.write(f'[url "{self.top}/shop"]\ninsteadOf = https://github.com/me/shop\n')   # git's own push to the code host reaches the test's bare repository
-    def ready(self, planner=False):
+    def ready(self, planner=False, reviewers=("chief",)):
         """The application names GitHub as its code host, with a key that is typed once, and a coding agent does the builder's work."""
         settings = self.app / ".nyx/app.toml"; text = settings.read_text().replace('connector = "git"', 'connector = "github"\nsecret = "github"')
+        if reviewers: text = text.replace('people = ["me"]\n', 'people = ["me"]\nreviewers = [' + ", ".join(f'"{one}"' for one in reviewers) + ']\n')
         if planner:
             text = text.replace('reads = ["owner"]', 'reads = ["owner", "planner"]') + PLANNER; (self.app / ".nyx/jobs/planner.md").write_text("Plan what is asked.\n")
             (self.app / ".nyx/cases/planner.toml").write_text('[[case]]\ninput = "A new price."\nmakes = 1\n')
@@ -99,6 +100,18 @@ class Chief(world.World):
         shown = self.nyx("show", id); self.assertIn("pull-request · unknown", shown); self.assertIn("it can't be told whether it was opened", shown); self.assertNotIn(pull["html_url"], shown)
         self.nyx("run", "--once"); (item,) = self.items("pull-request"); self.assertEqual((item["id"][:8], item["status"], item["ref"]), (id, "held", pull["html_url"]))
         self.nyx("run", "--once"); self.only(); self.opened(1)
+
+    def test_a_strangers_review_does_nothing(self):
+        self.ready(reviewers=()); self.nyx("ask", "shop", "builder", "Make the price 12."); pull, id = self.only(); number, head = pull["number"], pull["head"]["sha"]
+        self.chief("ask for changes", number); self.does(self.github.chief, "POST", f"/issues/{number}/comments", {"body": "Make the price 13."})
+        for _ in range(2): self.nyx("run", "--once")
+        self.assertEqual(self.pull(number)["head"]["sha"], head); self.opened(1)
+        self.assertIn("review and merge are theirs", self.nyx("show", id)); self.assertNotIn("changes asked", self.nyx("report"))
+
+    def test_changes_a_named_reviewer_asks_for_are_noted_once(self):
+        self.ready(); self.nyx("ask", "shop", "builder", "Make the price 12."); pull, _ = self.only(); self.chief("ask for changes", pull["number"])
+        for _ in range(2): self.nyx("run", "--once")
+        self.assertIn("1 act changes asked", self.nyx("report"))
 
     def test_the_stand_in_refuses_what_github_refuses(self):
         self.ready(); before = self.main(); self.nyx("ask", "shop", "builder", "Make the price 12."); pull, _ = self.only(); number, branch, nyx, chief = pull["number"], pull["head"]["ref"], self.github.key, self.github.chief

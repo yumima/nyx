@@ -356,7 +356,7 @@ def carry(home, st, application, item):
                 record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason, ref=item["ref"])
                 drop_branch(application, branch)
                 return status, reason
-            return item["status"], item["reason"]
+            return reviewed(home, st, application, item) if stands == "open" else (item["status"], item["reason"])
         ours = kind in config["jobs"].get(job, {}).get("makes", ()) and isinstance(branch, str) and guard.BRANCH.fullmatch(branch)   # any other the guard refuses, whatever is there under its name
         if there is None and ours and "code_host" in config and not codehost.not_ready(home, application, home.host()):   # a person may have opened its branch themselves, and merged it with more in it
             there = codehost.find(home, application, item)
@@ -461,6 +461,32 @@ def carry(home, st, application, item):
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, ref=ref or "", **({} if ref else {"reason": reason}), **({"by": "nyx, alone"} if decision.reason.startswith("alone: ") else {}))
     st.set_item(id, status, reason, ref)
     return status, reason
+
+
+def reviewed(home, st, application, item):
+    """Keep what the authority asks to have changed in an open pull request, of the very commit Nyx proposed, and say that
+    it was asked. The words are kept in the state alone. Returns the item's new state and the reason."""
+    id, ref, found = item["id"], item["ref"], codehost.review(home, application, item, home.host())
+    if found is None or st.said_of(f"no/{id}") is not None:   # after a person's no it waits for that no to be heard there, and says so
+        return item["status"], item["reason"]
+    head, asked = found["head"], found["asked"]
+    if not asked or head != item["content"].get("commit"):
+        last = (st.rounds(id) or [None])[-1]
+        if last is None or last["stands"] != "asked":
+            return item["status"], item["reason"]
+        reason = f"open for the authority at {ref}: review and merge are theirs"
+        with st.whole():   # taken back by who asked, or answered by a commit of their own
+            st.round_dropped(id, last["base"])
+            st.set_item(id, HELD, reason)
+        return HELD, reason
+    who = ", ".join(one["by"] for one in asked)
+    st.round_asked(id, head, who, "\n\n".join(f"{one['by']}:\n{one['text']}" for one in asked))
+    reason = f"open for the authority at {ref}: {who} asked for changes"
+    if (item["status"], item["reason"]) != (HELD, reason):   # it stands as it stood, and is not changed anew at each look
+        st.set_item(id, HELD, reason)
+    if st.news(f"asked/{id}", head):   # said once for each commit
+        record(home, app=item["app"], job=item["job"], stage="act", item=id, kind=item["kind"], result="changes asked", by=who, ref=ref)
+    return HELD, reason
 
 
 def ahead(st, item):
