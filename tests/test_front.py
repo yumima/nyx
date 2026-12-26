@@ -28,7 +28,7 @@ class Shown(Two):
         item = service.inbox(self.home, "another")[0]
         self.assertIn(item["fingerprint"], self.ask(f"/?item={item['id']}")[1])   # an item's link still opens it
         status, body = self.ask("/?only=another")
-        self.assertEqual(status, 200); self.assertIn(f'<a href="/?only=another&amp;item={item["id"]}" aria-label="Details: ', body); self.assertIn("needs you", body); self.assertNotIn("example", body.split("</header>")[1])
+        self.assertEqual(status, 200); self.assertIn(f'<a href="/?only=another&amp;item={item["id"]}" aria-label="Details: ', body); self.assertIn("needs you", body); self.assertNotIn("example", self.below(body))
         self.assertIn("Nothing needs you", self.ask("/?only=example")[1])
         status, body = self.ask("/?only=" + urllib.parse.quote("<b>nobody</b>"))
         self.assertEqual(status, 404); self.assertIn("another", body); self.assertIn("example", body); self.assertIn("&lt;b&gt;nobody", body); self.assertNotIn("<b>nobody", body)
