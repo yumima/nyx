@@ -437,6 +437,15 @@ max_a_day = 3
 disclosure = "Drafted with AI, approved by a person."
 secret = "{name}-key"
 """},
+    "tiktok": {"title": "TikTok", "connector": "tiktok", "does": ("figures",),
+               "needs": "an app of your own at https://developers.tiktok.com, with Login Kit for desktop and the rights user.info.basic, user.info.profile, user.info.stats and video.list; you then sign in in your browser",
+               "terms": "TikTok must approve your app and these rights; it takes no post of words alone, so Nyx reads the account's figures there and posts nothing",
+               "asks": (("handle", "The account's name, without the @: ", r"[A-Za-z0-9_.]{1,24}"),), "address": "https://open.tiktokapis.com/@{handle}",
+               "key": "the sign-in of the account at TikTok, renewed by Nyx", "tables": """[sources.{name}-figures]
+connector = "tiktok"
+location = "https://open.tiktokapis.com/@{handle}/figures"
+secret = "{name}-key"
+"""},
     "mail": {"title": "a mailbox", "connector": "mail", "does": ("read", "post"), "terms": "",
              "needs": "the mailbox's address and its password as one value, <address>:<password>; where the provider wants an app password, one from its own page, such as https://myaccount.google.com/apppasswords",
              "asks": (("reads", "The server letters are read from, such as imap.example.com: ", HOST), ("sends", "The server letters are sent through, such as smtp.example.com: ", HOST)),
@@ -618,16 +627,12 @@ def signed_in_again(home, name, found, tables, who, halted, ask, secret, say):
 
 def source_first(network, who, called):
     """What is said of an account at a service that is only read, while no source names it: the settings to add, under this name."""
-    title, api = renewal.SERVICES[network]["title"], renewal.SERVICES[network]["api"]
-    return f"""an account at {title} is only read, and no source names this one yet. Add this to .nyx/app.toml, merge it into its main branch, and run the same command again:
+    row = NETWORKS[network]
+    return f"""an account at {row['title']} is only read, and no source names this one yet. Add this to .nyx/app.toml, merge it into its main branch, and run the same command again:
 under [secrets], which is written once in the file:
-{called}-key = "the sign-in of the account at {title}, renewed by Nyx"
+{called}-key = "{row['key']}"
 
-[sources.{called}-figures]
-connector = "{network}"
-location = "https://{api}/@{who}/figures"
-secret = "{called}-key"
-"""
+{row['tables'].format(name=called, handle=who)}"""
 
 
 def account(home, name, address, say=print, secret=None, open=None, ask=None):
@@ -795,7 +800,7 @@ def guided(home, ask, secret, say=print):
     missing = [block for block, table in wanted if known(table) is None]
     renews = row["connector"] in renewal.SERVICES   # its key is made by signing in, and never typed
     anew = lambda key: f"nyx connect account {name} {row['address'].format(**answers)}" if renews else f"nyx key set {name} {key}"
-    if "address" in row and len(missing) == len(wanted):
+    if "address" in row and network in service.ACCOUNTS and len(missing) == len(wanted):   # one that is only read has its source merged first
         for line in account(home, name, row["address"].format(**answers), say, secret, ask=ask):
             say(line)
         return 0
@@ -815,7 +820,7 @@ def guided(home, ask, secret, say=print):
     say("\n\n".join(block.strip() for block in missing) + "\n")
     if kept in held:   # `nyx connect app` asks only for a key that is not here, and the one that is may lack a right the new part needs
         say(f"3. Its key {kept} is kept on this computer. If step 1 gave you another: {anew(kept)}")
-    say(f"{4 if kept in held else 3}. Then: nyx connect app {name}" + (", which tries it" if kept in held else ", which says how to sign in" if renews else ", which asks for the key and tries it" if "key" in row else ", which says how it stands"))
+    say(f"{4 if kept in held else 3}. Then: " + (f"{anew(kept)}, which signs you in in your browser" if renews and kept not in held else f"nyx connect app {name}") + (", which tries it" if kept in held else "" if renews else ", which asks for the key and tries it" if "key" in row else ", which says how it stands"))
     say("A job reads or writes there once its reads or makes names it. Nothing was changed.")
     return 0
 
