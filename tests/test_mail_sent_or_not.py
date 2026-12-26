@@ -27,7 +27,9 @@ class Mail(unittest.TestCase):
                               (True, {"send": smtplib.SMTPDataError(451, b"later")}), (True, {"send": smtplib.SMTPRecipientsRefused({"sam": (450, b"later")})}),
                               (False, {"send": smtplib.SMTPRecipientsRefused({"sam": (550, b"nobody")}), "leave": smtplib.SMTPResponseException(421, b"bye")}), (False, {"send": smtplib.SMTPSenderRefused(552, b"5.3.4 too large", "me")}),
                               (True, {"send": smtplib.SMTPServerDisconnected("gone"), "given": False}), (True, {"send": smtplib.SMTPRecipientsRefused({"sam": (252, b"odd")}), "given": False}),
-                              (False, {"send": smtplib.SMTPDataError(554, b"no")}), (False, {"send": smtplib.SMTPRecipientsRefused({"sam": (550, b"nobody")})}), (True, {"send": smtplib.SMTPSenderRefused(550, b"no", "me")}), (True, {"send": smtplib.SMTPDataError(550, b"5.4.5 Daily user sending limit exceeded")}), (True, {"send": smtplib.SMTPDataError(530, b"sign in")}), (False, {"send": smtplib.SMTPDataError(550, b"5.7.1 taken for spam")}), (False, {"send": smtplib.SMTPNotSupportedError()})):
+                              (False, {"send": smtplib.SMTPDataError(554, b"no")}), (False, {"send": smtplib.SMTPRecipientsRefused({"sam": (550, b"nobody")})}), (True, {"send": smtplib.SMTPSenderRefused(550, b"no", "me")}), (True, {"send": smtplib.SMTPDataError(550, b"5.4.5 Daily user sending limit exceeded")}), (True, {"send": smtplib.SMTPDataError(530, b"sign in")}), (False, {"send": smtplib.SMTPDataError(550, b"5.7.1 taken for spam")}),
+                              (False, {"send": smtplib.SMTPSenderRefused(501, b"5.5.4 invalid parameter", "me")}), (True, {"send": smtplib.SMTPRecipientsRefused({"sam": (553, b"5.7.1 Sender address rejected: not owned by user")})}),
+                              (False, {"send": UnicodeEncodeError("ascii", "\u00e9", 0, 1, "no")}), (False, {"send": smtplib.SMTPNotSupportedError()})):
             with self.subTest(step=step):
                 with self.assertRaises(self.mail.common.Unfit) as said: self.act(**step)
                 self.assertEqual(said.exception.passing, passing)

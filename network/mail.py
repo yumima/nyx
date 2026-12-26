@@ -149,8 +149,10 @@ def act(request, connect=Post):
         refused = refusal(error)
         if not signed:
             raise common.Unfit(f"the mail server {unsigned(error)}", True)
-        if isinstance(error, (smtplib.SMTPNotSupportedError, ValueError)):   # found before the server was told of the letter
+        if isinstance(error, smtplib.SMTPNotSupportedError):   # both are found before the server is given the letter
             raise common.Unfit("the mail server takes no letter to an address written like this one")
+        if isinstance(error, ValueError):
+            raise common.Unfit("the letter can't be written as it is: its subject or the letter it answers holds what a mail header can't")
         if refused:
             raise common.Unfit(f"the mail server refused the letter with {refused[0]}", refused[1])
         if not post.begun:
@@ -171,7 +173,8 @@ def refusal(error):
     if not 400 <= code <= 599:   # any other answer refuses nothing
         return None
     words = words.decode("utf-8", "replace") if isinstance(words, bytes) else str(words)
-    account = isinstance(error, smtplib.SMTPSenderRefused) and code != 552 or code in (530, 535) or words.lstrip().startswith("5.4.5")   # the account's fault, not the letter's: not signed in, no right to send, or its day's number is reached; 552 is a letter too large
+    account = (code in (530, 535) or isinstance(error, smtplib.SMTPSenderRefused) and code in (550, 553)   # the account's fault, not the letter's: not signed in, no right to send,
+               or words.lstrip().startswith("5.4.5") or "sender address rejected" in words.lower())   # its day's number is reached, or the right to send asked for only now, as Postfix does
     return code, code < 500 or account
 
 
