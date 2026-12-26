@@ -27,6 +27,7 @@
   nyx posted <id> [address]   say that you posted an item that is yours to post, with the address of the post where there is one
   nyx posted <id> --not "<why>"   say that you did not post it, and why
                             the same two answer an effect of which Nyx can't tell whether it was sent, or whether it was taken back: it did go out or is still there, or not; nothing is sent again
+  nyx posted <id> --again   have an effect that you said did not go out wait for a yes once more; it is sent only after that new yes
   nyx judge <id> right|wrong [why]   say whether what a job made was right; a job's record is counted from this
   nyx lessons [app]         the reasons given with verdicts, each a lesson for its job: waiting for you, told, retired or expired
   nyx lesson <id> tell|retire   let a job be told one lesson from now on, or take it away again
@@ -1332,6 +1333,8 @@ def command(home, name, rest, run, service):
         result = service.again(home, rest[0], who)
     elif name == "posted" and len(rest) >= 3 and rest[1] == "--not":
         result = service.not_posted(home, rest[0], " ".join(rest[2:]), who)
+    elif name == "posted" and len(rest) == 2 and rest[1] == "--again":   # one that was not sent waits for a yes once more
+        result = service.ask_anew(home, rest[0], who)
     elif name == "posted" and len(rest) in (1, 2) and "--not" not in rest:   # what a person carried out by hand, in their own word
         result = service.posted(home, rest[0], rest[1] if len(rest) == 2 else "", who)
     elif name == "judge" and len(rest) >= 2:   # a person's word on what a job made: how its work is measured

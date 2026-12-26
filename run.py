@@ -206,7 +206,15 @@ def earned(st, config, job):
     carried out alone, is neither counted nor held against it."""
     edited, approved, verdicts, doubted, count = st.edited(), st.approved(), st.verdicts(), st.doubted(), 0   # one that was doubted stands where it became so: an answer given late takes nothing from what came after it
     mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {})]
-    for item in sorted(mine, key=lambda one: (doubted.get(one["id"], one["changed"]), one["id"]), reverse=True):
+    def stood(one):
+        """When this one ends the row, or counts in it. One that was doubted does so where it became so, unless something
+        else came of it later. One that was asked for again and judged wrong, whichever try that was
+        of, does so from when it was asked for or judged, the later of the two, or from when it was sent after all; a look at one that is held moves none of them."""
+        id, status, again, verdict = one["id"], one["status"], st.said_of(f"try/{one['id']}"), verdicts.get(one["id"], ("",))
+        news = status in (UNKNOWN, REJECTED) or status in (HELD, WAITING, REFUSED) and st.said_of(f"later/{id}") is not None or again is not None and status == DONE and (id in edited or verdict[0] == "wrong")
+        since = one["changed"] if news else doubted.get(id, one["changed"])
+        return max(since, float(again), verdict[3]) if again is not None and verdict[0] == "wrong" else since
+    for item in sorted(mine, key=lambda one: (stood(one), one["id"]), reverse=True):
         if item["status"] in (REJECTED, UNDONE, UNKNOWN) or item["id"] in doubted or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited) \
                 or (item["status"] in (HELD, WAITING, REFUSED) and st.said_of(f"later/{item['id']}") is not None):   # nothing was sent, so it counts towards no limit: a person is asked before more is tried
             break
@@ -233,11 +241,19 @@ def agreed(config, item):
     return item["content"] if output is None else {"content": item["content"], "way": {name: output[name] for name in WAY if name in output}}
 
 
+def tried_as(st, id):
+    """What a connector is told an effect is called. A network keeps such a name for a while and takes a second one like it
+    for the first, so one that a person asked for again has another name for each try, made from when they asked."""
+    again = st.said_of(f"try/{id}")
+    return id if again is None else state.action_id(id, "try", again)
+
+
 def situation(home, st, config, item):
     """What only this computer knows, for the guard."""
     app, day = config["name"], datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
+    anew = st.said_of(f"word/{item['id']}") == NOT_SENT   # it was tried before and itself ended the row: nothing earned since lets it go out alone, so the guard asks for a yes
     return {
-        "earned": earned(st, config, item["job"]) if item["kind"] in config.get("outputs", {}) else None,
+        "earned": None if item["kind"] not in config.get("outputs", {}) else 0 if anew else earned(st, config, item["job"]),
         "alone": (home.host() or {}).get("applications", {}).get(app, {}).get("alone") == "open",
         "plans": (home.host() or {}).get("applications", {}).get(app, {}).get("plans"),
         "stop": stopped(home, app),
@@ -284,7 +300,7 @@ def looked(home, st, application, item, took):
     try:
         if output is None or where_to(agreed(application.config, item)["way"]) != where_to(took["way"]):   # another place or another account knows nothing of it
             raise ValueError("its output's settings changed since")
-        ref = st.once(id, app, job, kind, None, lambda id: connectors.look(application.where(home), output, id, put_to(item["content"], took["way"]), st.started(id), took["taken"]))["ref"]
+        ref = st.once(id, app, job, kind, None, lambda id: connectors.look(application.where(home), output, tried_as(st, id), put_to(item["content"], took["way"]), st.started(id), took["taken"]))["ref"]
         status, reason = DONE, BY_ITSELF if took["alone"] else "carried out"
     except connectors.Taken:
         status, reason = (UNKNOWN, f"the network took it, and has not said within {SETTLED // 3600} hours what became of it") if late else (HELD, TAKEN)
@@ -340,7 +356,7 @@ def carry(home, st, application, item):
                 record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason, ref=item["ref"])
                 drop_branch(application, branch)
                 return status, reason
-            return item["status"], item["reason"]
+            return reviewed(home, st, application, item) if stands == "open" else (item["status"], item["reason"])
         ours = kind in config["jobs"].get(job, {}).get("makes", ()) and isinstance(branch, str) and guard.BRANCH.fullmatch(branch)   # any other the guard refuses, whatever is there under its name
         if there is None and ours and "code_host" in config and not codehost.not_ready(home, application, home.host()):   # a person may have opened its branch themselves, and merged it with more in it
             there = codehost.find(home, application, item)
@@ -415,9 +431,9 @@ def carry(home, st, application, item):
         content, said = put_to(item["content"], output), True
         def sent():   # the way it goes out is kept as it goes: should it not be told whether it went, a person is shown these words and this place, whatever the settings say by then
             st.say(f"way/{id}", json.dumps(agreed(config, item)["way"]))
-            return connectors.act(where, output, id, content)
+            return connectors.act(where, output, tried_as(st, id), content)
         try:
-            ref = st.once(id, app, job, kind, sent, lambda id: connectors.find(where, output, id, content, st.started(id)))["ref"]
+            ref = st.once(id, app, job, kind, sent, lambda id: connectors.find(where, output, tried_as(st, id), content, st.started(id)))["ref"]
             reason = BY_ITSELF if decision.reason.startswith("alone: ") else "carried out"
         except connectors.Taken as error:   # its name is kept first: from then on it is only asked after, see `looked`
             status, reason = HELD, TAKEN
@@ -445,6 +461,32 @@ def carry(home, st, application, item):
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, ref=ref or "", **({} if ref else {"reason": reason}), **({"by": "nyx, alone"} if decision.reason.startswith("alone: ") else {}))
     st.set_item(id, status, reason, ref)
     return status, reason
+
+
+def reviewed(home, st, application, item):
+    """Keep what the authority asks to have changed in an open pull request, of the very commit Nyx proposed, and say that
+    it was asked. The words are kept in the state alone. Returns the item's new state and the reason."""
+    id, ref, found = item["id"], item["ref"], codehost.review(home, application, item, home.host())
+    if found is None or st.said_of(f"no/{id}") is not None:   # after a person's no it waits for that no to be heard there, and says so
+        return item["status"], item["reason"]
+    head, asked = found["head"], found["asked"]
+    if not asked or head != item["content"].get("commit"):
+        last = (st.rounds(id) or [None])[-1]
+        if last is None or last["stands"] != "asked":
+            return item["status"], item["reason"]
+        reason = f"open for the authority at {ref}: review and merge are theirs"
+        with st.whole():   # taken back by who asked, or answered by a commit of their own
+            st.round_dropped(id, last["base"])
+            st.set_item(id, HELD, reason)
+        return HELD, reason
+    who = ", ".join(one["by"] for one in asked)
+    st.round_asked(id, head, who, "\n\n".join(f"{one['by']}:\n{one['text']}" for one in asked))
+    reason = f"open for the authority at {ref}: {who} asked for changes"
+    if (item["status"], item["reason"]) != (HELD, reason):   # it stands as it stood, and is not changed anew at each look
+        st.set_item(id, HELD, reason)
+    if st.news(f"asked/{id}", head):   # said once for each commit
+        record(home, app=item["app"], job=item["job"], stage="act", item=id, kind=item["kind"], result="changes asked", by=who, ref=ref)
+    return HELD, reason
 
 
 def ahead(st, item):

@@ -47,6 +47,7 @@ create table if not exists asks (id text primary key, app text not null, job tex
 create table if not exists brought (id text primary key, counts text not null, at real not null);   -- what an effect brought, in numbers, as its connector last told
 create table if not exists used (engine text not null, at real not null, tokens_in integer not null, tokens_out integer not null);   -- what an outside model's address counted for one answer
 create table if not exists edited (id text primary key);   -- the items a person changed before saying yes
+create table if not exists rounds (item text, base text, who text not null, asked text not null, stands text not null, at real not null, primary key (item, base));   -- what was asked for of a pull request, one row for each commit it was asked of
 create table if not exists tries (app text not null, address text not null, at real not null, ok integer);   -- the monitor's askings: 1 it answered, 0 it did not, null when no address answered at all
 create table if not exists readings (app text, job text, source text, thing text, input text, times integer not null, last integer not null, at real not null,
     primary key (app, job, source, thing, input));   -- what a job read of each thing of a source; last is 1 for what it was handed of it the last time, at when
@@ -367,6 +368,19 @@ class State:
         """The ids of the items a person changed."""
         return {row[0] for row in self.db.execute("select id from edited")}
 
+    def rounds(self, id):
+        """What was asked for of a pull request, the oldest first: [{"base", "who", "asked", "stands", "at"}], base being the commit it was asked of."""
+        return [dict(zip(("base", "who", "asked", "stands", "at"), row)) for row in self.db.execute("select base, who, asked, stands, at from rounds where item = ? order by at, rowid", (id,))]
+
+    def round_asked(self, id, base, who, asked):
+        """Keep what is asked for of one commit of a pull request. Said anew, the later words stand, while nothing came of the earlier ones yet."""
+        self.db.execute("insert into rounds (item, base, who, asked, stands, at) values (?, ?, ?, ?, 'asked', ?) "
+                        "on conflict (item, base) do update set who = excluded.who, asked = excluded.asked where rounds.stands = 'asked'", (id, base, who, asked, time.time()))
+
+    def round_dropped(self, id, base):
+        """What was asked for of this commit was taken back before anything came of it."""
+        self.db.execute("delete from rounds where item = ? and base = ? and stands = 'asked'", (id, base))
+
     def approved(self):
         """The ids of the items a person said yes to."""
         return {row[0] for row in self.db.execute("select distinct id from approvals")}
@@ -380,6 +394,7 @@ class State:
         old = [(id, content) for id, content in old if id not in asked]
         for id, content in old:
             made_for = json.loads(content).get("for")
+            self.db.execute("update rounds set asked = '' where item = ?", (id,))   # first: one that is emptied is not looked at again
             self.db.execute("update items set content = ? where id = ?", (json.dumps({"forgotten": True, **({"for": made_for} if isinstance(made_for, str) else {})}), id))
         return len(old)
 
@@ -405,6 +420,10 @@ class State:
     def say(self, about, what):
         self.db.execute("insert or replace into said values (?, ?)", (about, what))
 
+    def unsay(self, about):
+        """Forget what was last said about a thing."""
+        self.db.execute("delete from said where about = ?", (about,))
+
     def against(self):
         """The ids of the effects a person said no to, or wanted taken back, though it couldn't be told whether they are outside."""
         return {row[0] for row in self.db.execute("select substr(about, 9) from said where about like 'against/%'")}
@@ -414,7 +433,7 @@ class State:
         return {id: float(at) for id, at in self.db.execute("select substr(about, 9), what from said where about like 'doubted/%'")}
 
     def undoubted(self, id):
-        self.db.execute("delete from said where about = ?", (f"doubted/{id}",))
+        self.unsay(f"doubted/{id}")
 
     def last_seen(self, app, job, start):
         """The newest input a job was given whose id begins like this, or None."""
