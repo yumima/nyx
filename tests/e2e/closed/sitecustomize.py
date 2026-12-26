@@ -6,6 +6,7 @@ import json
 import os
 import socket
 import subprocess
+import time
 
 STANDS = json.loads(os.environ.get("NYX_E2E_STANDS", "{}"))   # host -> the stand-in's port on this computer
 STRAYS, TRUST = os.environ.get("NYX_E2E_STRAYS"), os.environ.get("SSL_CERT_FILE")
@@ -49,5 +50,8 @@ class Sealed(Popen):
         super().__init__(words, *given, **named)
 
 
+if os.environ.get("NYX_E2E_SOON"):   # a test that would wait minutes for Nyx's own pauses: each is a second at most, and what follows it is the same
+    sleep = time.sleep
+    time.sleep = lambda seconds: sleep(min(seconds, 1))
 if STRAYS:
     socket.create_connection, socket.socket.connect, socket.socket.sendall, subprocess.Popen = to_stand_in, near, said, Sealed
