@@ -21,7 +21,7 @@ def no(status, detail="no"): return status, {"title": "No", "status": status, "d
 class X(Fixture):
     def setUp(self):
         Fixture.setUp(self)
-        self.answers[ME] = {"data": {"id": "100", "username": "Acme", "public_metrics": {"followers_count": 12, "following_count": 3, "tweet_count": 40}}}   # a name counts in any case
+        self.answers[ME] = {"data": {"id": "100", "username": "Acme", "public_metrics": {"followers_count": 12, "following_count": 3, "post_count": 40}}}   # a name counts in any case
         self.answers[SEND] = {"data": {"id": "500", "text": "x"}}
     def tearDown(self):
         for _, path, _, headers in self.asked:

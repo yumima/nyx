@@ -56,6 +56,11 @@ class Guided(Fixture):
         found = lambda: next(row for row in connect.connections(self.home)["accounts"] if row["name"] == "x")["accounts"][0]["command"]
         self.assertEqual(found(), "")   # it stands well: nothing is to be done
         self.kept.clear(); self.assertEqual(found(), "nyx connect account example https://api.x.com/@acme")
+    def test_signing_in_again_is_offered_only_where_it_mends_something(self):
+        table = {"connector": "x", "location": "https://api.x.com/@acme"}; again = "nyx connect account example https://api.x.com/@acme"
+        for ok, said, command in ((False, "its key x-key is missing", again), (False, "output x: its key was refused: it answered 401", again), (False, "it can't be used now: not connected: sign in again: nyx", again), (False, "it can't be used now: it answered 503", "nyx connect app example"), (None, "not tried yet", "nyx connect app example")):
+            with self.subTest(said): self.assertEqual(connect.mends("example", table, {"ok": ok, "said": said}), command)
+        self.assertEqual(connect.mends("example", {**table, "connector": "mastodon"}, {"ok": False, "said": "its key x-key is missing"}), "nyx connect app example")
     def test_a_page_that_is_read_is_shown_what_posting_needs_with_the_key_it_has(self):
         (self.app / ".nyx/app.toml").write_text(APP + '[secrets]\nfacebook-key = "a token"\n' + "".join(f'[sources.{name}]\nconnector = "facebook"\nlocation = "https://graph.facebook.com/1000{end}"\nsecret = "facebook-key"\n' for name, end in (("a", ""), ("b", "/figures")))); self.commit("a page")
         self.guided("3", "1000"); added = self.shown().split("2. Add")[1]

@@ -80,7 +80,7 @@ def read(request):
     if common.figures_of(request["location"])[0]:
         about, name = account.get("public_metrics") or {}, account["username"]
         posts = listed(root, account, "tweets", exclude="retweets", post_fields="created_at,entities,note_post,public_metrics").get("data") or []
-        lines = [f"figures of {name} on {common.today()}", common.said(common.counts(followers=about.get("followers_count"), following=about.get("following_count"), posts=about.get("tweet_count"))),
+        lines = [f"figures of {name} on {common.today()}", common.said(common.counts(followers=about.get("followers_count"), following=about.get("following_count"), posts=about.get("post_count"))),
                  *(f"\npost {one['id']} of {str(one.get('created_at', ''))[:10]}, {address(name, one['id'])}: {common.said(brought(one.get('public_metrics') or {}))}\n{as_written(one)[:200]}" for one in posts)]
         return {"items": [{"id": f"figures@{common.today()}", "at": common.today(), "text": "\n".join(lines)[:20_000]}]}
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - DAYS * 86400))

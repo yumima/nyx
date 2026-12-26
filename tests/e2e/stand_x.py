@@ -30,7 +30,7 @@ class Stand:
         if not self.access or headers.get("Authorization") != f"Bearer {self.access}": raise stands.Refused(401, title="Unauthorized", status=401, detail="Unauthorized")
         metrics = {"reply_count": 1, "repost_count": 0, "quote_count": 0, "like_count": 4}
         shown = lambda id: {"id": id, "text": self.posts[id]["text"], "created_at": self.posts[id]["at"], "public_metrics": metrics}
-        if method == "GET" and path == "/2/users/me": return {"data": {"id": self.id, "username": self.name, "name": "Acme", "public_metrics": {"followers_count": 12, "following_count": 3, "tweet_count": len(self.posts)}}}
+        if method == "GET" and path == "/2/users/me": return {"data": {"id": self.id, "username": self.name, "name": "Acme", "public_metrics": {"followers_count": 12, "following_count": 3, "post_count": len(self.posts)}}}
         if method == "GET" and path == f"/2/users/{self.id}/mentions":
             return {"data": [{"id": self.mention, "author_id": "7", "created_at": stands.now(), "text": f"@{self.name} Does it run offline?"}], "includes": {"users": [{"id": "7", "username": "sam", "name": "Sam"}]}, "meta": {"result_count": 1}}
         if method == "GET" and path == f"/2/users/{self.id}/tweets": return {"data": [shown(id) for id in reversed(self.posts)], "meta": {"result_count": len(self.posts)}} if self.posts else {"meta": {"result_count": 0}}

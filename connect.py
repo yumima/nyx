@@ -889,7 +889,8 @@ def standing(home, st, app, tables, held):
 
 def mends(app, table, stands):
     """The command that goes on with a connection that doesn't stand well: for a sign-in that Nyx renews and that is missing or was refused, signing in."""
-    return f"nyx connect account {app} {state.account_of(table)}" if table["connector"] in renewal.SERVICES and stands["ok"] is False else f"nyx connect app {app}"
+    of_the_key = stands["ok"] is False and any(words in stands["said"] for words in ("is missing", "its key was refused", "sign in again"))   # a service that didn't answer, or credits that ran out, is not mended by signing in
+    return f"nyx connect account {app} {state.account_of(table)}" if table["connector"] in renewal.SERVICES and of_the_key else f"nyx connect app {app}"
 
 
 def engine_rows(home, st, host):
