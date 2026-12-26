@@ -5,12 +5,14 @@ See docs/DESIGN.md, sections 5 and 6.
     row = suggest.make(home, item, apps)            # asks an engine, where none was asked yet
     found = suggest.of(home, item, apps, need)      # what is shown of an item: it asks none
     print("\\n".join(suggest.lines(found)))
+    suggest.past(home, "shop")                      # asks about items the owner answered already, and says how often it was right
 
 It is advice and nothing else: nothing here answers, approves or sends. The engine is asked once for an item as it
 stands, which is its content, its state and the answers offered, and what came of it is kept in the state.
 What stands beside a suggestion, in `careful`, is Nyx's own word and never the engine's.
 """
 import contextlib
+import dataclasses
 import datetime
 import functools
 import json
@@ -40,7 +42,15 @@ LONGEST = 300         # characters of each text of a suggestion
 SUGGESTED, UNTOLD, NOTHING = "suggested", "can't tell", "nothing"   # what an asking came to
 NOT_ASKED = "not asked"   # no engine had its turn, and nothing is kept
 CUT = "(cut here: the rest is longer than there is room for)"
+COMMIT = re.compile(r"[0-9a-f]{40,64}")
 NEXT = "it is asked for at Nyx's next look"
+
+# How often suggestions agreed with the owner, for each application, kind, engine and model.
+LATEST = 20           # answered suggestions that count, the newest
+FEW = 10              # with fewer answered it is said that they are too few
+BAR = 0.8             # with that many answered, the share that agreed below which none of the kind is shown
+WORDS = {service.APPROVE: "yes", service.NOW: "yes", service.LATER: "yes", service.THERE: "yes", service.REJECT: "no", service.WITHDRAW: "no", service.LET_GO: "no",
+         service.REWORD: "words", service.AGAIN: "again"}   # what each offered answer comes to, in the words the owner's own is kept in
 
 # What Nyx itself says beside a suggestion. The words are a fixed English list: they warn too often rather than too seldom.
 WATCHED = ("**/guard.py", "**/limits.py", *guard.GUARDED)
@@ -164,6 +174,30 @@ def decided(st, app):
     return found
 
 
+def word_of(kind, label, does):
+    """What a suggested answer comes to: yes, no, words or again; "" for one that is not counted. The line that merges a pull request is a yes."""
+    if label == service.COMMAND:
+        return "yes" if kind == "pull-request" and does.startswith("git -C ") and " merge --no-edit " in does else ""
+    return WORDS.get(label, "")
+
+
+def agreement(st):
+    """How often the owner answered what was suggested: {(app, kind, engine, model): (agreed, of)}, over the latest LATEST answered of each."""
+    found = {}
+    for row in st.suggestions_answered():
+        word = word_of(row["kind"], row["label"], row["does"])
+        if word:
+            found.setdefault((row["app"], row["kind"], row["engine"], row["model"]), []).append(word == row["answered"])
+    return {key: (sum(agreed[:LATEST]), len(agreed[:LATEST])) for key, agreed in found.items()}
+
+
+def measured(agreed, answers):
+    """The same for one of them, in words."""
+    if not answers:
+        return "none of this kind is answered yet, so how good it is is not known"
+    return f"agreed with you in {agreed} of {answers}" + (", too few to lean on" if answers < FEW else "")
+
+
 def size(part, program=False):
     """How much room one part takes as it is handed over: its characters and, for a program, more where they take many bytes, since what a program is told is held to a number of bytes."""
     whole = json.dumps(part, ensure_ascii=False)
@@ -201,46 +235,70 @@ def cut_to(part, room, program=False):
     return shorter(low), True
 
 
-def gathered(home, st, application, item, need, host, engine, room):
-    """What the engine of this name is shown of an item: (its parts, each {"id", "text"}, the names of those that were cut). What
-    is most needed comes first, so what is longer than the room loses its end. Nothing that carries a mark the item
-    doesn't is among it, no folder of this computer, no key's name and no account of who asked; the owner's notes and
-    the reasons of their verdicts go to no engine outside this computer, nor do the rules for the code and its tests where the code may not."""
-    config, app, kind, content = application.config, item["app"], item["kind"], item["content"]
-    local, written = host["engines"][engine]["runs"] == "local", lambda value: json.dumps(value, ensure_ascii=False, sort_keys=True)
-    fits = lambda other: set(other["marks"]) <= set(item["marks"]) and other["content"].get("forgotten") is not True
-    code = local or config["visibility"] == "public" or config.get("data", {}).get("code_may_leave", False)
-    parts = [("question", "\n".join([need["ask"], *([need["note"]] if need["note"] else []), "The answers offered:", *(f"{number}: {one['label']}: {one['does']}" for number, one in choices(need).items())])),
-             ("item", written({"kind": kind, "job": item["job"], "state": item["status"], "content": content})),
-             ("guard", service.ruling(home, st, application, item, service.owner(home), running=True).reason)]
-    branch = content.get("branch") if kind == "pull-request" else None
-    branch = branch if isinstance(branch, str) and guard.BRANCH.fullmatch(branch) else None
-    if kind == "pull-request":   # read with git, never taken from what an engine said
-        try:
-            touches = "\n".join(guard.changed_paths(application.path, application.ref, branch)) if branch else ""
-        except (OSError, subprocess.SubprocessError):
-            touches = ""
-        parts.append(("touches", touches or "not known"))
-    job, output = config["jobs"][item["job"]], config.get("outputs", {}).get(kind)
+def settled(config, item, code):
+    """What the settings say of the job that made an item and of where the item goes: {"job": {...}, ...}. The rules for the code and its tests only with `code`."""
+    job, output = config["jobs"][item["job"]], config.get("outputs", {}).get(item["kind"])
     about = {"job": {name: job[name] for name in ("purpose", "reads", "makes", "mode")}, **({"paths": config["paths"], "tests on each commit": config["tests"]["on_commit"]} if code else {})}
     if output:   # where it goes as a host alone: a location can hold more than a place
         host_there = service.host_of(output["location"])
         about["output"] = {"connector": output["connector"], "host": host_there if host_there != output["location"] else "none", **{name: output[name] for name in ("max_a_day", "approvals", "disclosure") if name in output}}
-    parts.append(("settings", written(about)))
-    answers, verdicts = decided(st, app), st.verdicts()
+    return about
+
+
+def still(value, now):
+    """Of what the settings said, what they say today too: a table loses the entries that were changed or taken out since."""
+    return {name: still(one, now[name]) if isinstance(one, dict) and isinstance(now[name], dict) else one for name, one in value.items() if name in now and (one == now[name] or isinstance(one, dict) and isinstance(now[name], dict))}
+
+
+def still_noted(application, today):
+    """An application as it was, with only those lines of its notes that stand in its notes today: what its owner took out since goes to no engine outside this computer."""
+    noted = lambda files: {name: text.decode("utf-8", "replace").splitlines() for name, text in files.items() if name == "notes.md" or name.startswith("notes/")}
+    lines = {line for text in noted(today.files).values() for line in text}
+    files = application.files | {name: "\n".join(line for line in text if line in lines).strip().encode() for name, text in noted(application.files).items()}
+    return dataclasses.replace(application, files=files, config={**application.config, "notes": {name: note for name, note in application.config.get("notes", {}).items() if files.get(f"notes/{name}.md") and name in today.config.get("notes", {})}})
+
+
+def gathered(home, st, application, item, need, host, engine, room, before=None, today=None):
+    """What the engine of this name is shown of an item: (its parts, each {"id", "text"}, the names of those that were cut). What
+    is most needed comes first, so what is longer than the room loses its end. Nothing that carries a mark the item
+    doesn't is among it, no folder of this computer, no key's name and no account of who asked; the owner's notes and
+    the reasons of their verdicts go to no engine outside this computer, nor do the rules for the code and its tests where the code may not.
+    With `before`, a time, it is gathered as it was then, for `past`: what is known only as of today, the guard's word and
+    the owner's notes, is left out, and so is each answer given since; a pull request is read from its commit, since its branch may be gone.
+    `today` is then the application as it is now: of its notes and settings of that time, an engine outside this computer is shown only what still stands."""
+    config, app, kind, content = application.config, item["app"], item["kind"], item["content"]
+    local, written = host["engines"][engine]["runs"] == "local", lambda value: json.dumps(value, ensure_ascii=False, sort_keys=True)
+    if today is not None and not local:
+        application = still_noted(application, today)
+    fits = lambda other: set(other["marks"]) <= set(item["marks"]) and other["content"].get("forgotten") is not True
+    code = local or config["visibility"] == "public" or config.get("data", {}).get("code_may_leave", False)
+    parts = [("question", "\n".join([need["ask"], *([need["note"]] if need["note"] else []), "The answers offered:", *(f"{number}: {one['label']}: {one['does']}" for number, one in choices(need).items())])),
+             ("item", written({"kind": kind, "job": item["job"], "state": item["status"], "content": content})),
+             *([("guard", service.ruling(home, st, application, item, service.owner(home), running=True).reason)] if before is None else [])]
+    head = content.get("branch" if before is None else "commit") if kind == "pull-request" else None
+    head = head if isinstance(head, str) and (guard.BRANCH if before is None else COMMIT).fullmatch(head) else None
+    if kind == "pull-request":   # read with git, never taken from what an engine said
+        try:
+            touches = "\n".join(guard.changed_paths(application.path, application.ref, head)) if head else ""
+        except (OSError, subprocess.SubprocessError):
+            touches = ""
+        parts.append(("touches", touches or "not known"))
+    about = settled(config, item, code)
+    parts.append(("settings", written(about if today is None or local else still(about, settled(today.config, item, code)))))
+    answers, verdicts = {id: one for id, one in decided(st, app).items() if before is None or one[1] < before}, {id: one for id, one in st.verdicts().items() if before is None or one[3] < before}
     alike = sorted((one for one in st.items(app=app) if one["id"] in answers and one["id"] != item["id"] and (one["job"], one["kind"]) == (item["job"], kind) and fits(one)), key=lambda one: -answers[one["id"]][1])[:LIKE]
     why = lambda one: f" ({service.plain_line(verdicts[one['id']][2])})" if local and one["id"] in verdicts and verdicts[one["id"]][2] else ""
     parts.append(("answered before", "\n".join(f"{answers[one['id']][0]}: {service.plain_line(service.title(one))[:LONGEST]}{why(one)}" for one in alike) or "nothing like it yet"))
-    made = st.made_from(item["id"])
+    made = st.made_from(item["id"], before)
     texts = [unsigned(text) for text in made[0]] if made else []
-    parts.append(("notes", (run.own_notes(application.files) + cases.known(config, application.files, [{"text": written(content)}, *({"text": text} for text in texts)]) + run.remembered(home, host, engine)).strip() or "none"))
+    parts.append(("notes", (run.own_notes(application.files) + cases.known(application.config, application.files, [{"text": written(content)}, *({"text": text} for text in texts)]) + (run.remembered(home, host, engine) if before is None else "")).strip() or "none"))
     if kind == "pull-request" and isinstance(content.get("for"), str):   # Nyx wrote it there; in anything else it is the word of whoever made the item
         task = st.item(content["for"])
         parts.append(("task", written(task["content"]) if task and task["app"] == app and fits(task) else "not shown"))
     parts.append(("made from", "\n\n".join(texts) or "not kept"))
     if kind == "pull-request":
         try:
-            change = run.git(application.path, "diff", "--no-color", "--no-ext-diff", "--ignore-submodules=none", f"{application.ref}...{branch}", "--") if branch else None
+            change = run.git(application.path, "diff", "--no-color", "--no-ext-diff", "--ignore-submodules=none", f"{application.ref}...{head}", "--") if head else None
         except (OSError, subprocess.SubprocessError):
             change = None
         parts.append(("change", "can't be read" if change is None else change or "it changes nothing"))
@@ -372,7 +430,7 @@ def newly(home, item, apps, asked, by_itself):
             if not sent and isinstance(error, (state.Busy, ledger.Broken)):   # the asking could not be counted or written down, and was not made
                 raise
             words = service.plain_line(str(error)) if isinstance(error, (connectors.NotReady, engines.NotAsked, engines.Failed, state.Busy)) else type(error).__name__
-            broke = not isinstance(error, (connectors.NotReady, engines.CutOff))   # a stop, a full count or a change of the item is no failure, and an answer that was too long would be again
+            broke = not isinstance(error, (connectors.NotReady, engines.CutOff, engines.Declined))   # a stop, a full count or a change of the item is no failure, and an answer that was too long or declined would be again
             if broke:
                 with state.keeping(st) as record:
                     record.say(f"unadvised/{item['id']}", json.dumps([stands, words[:LONGEST], time.time()]))
@@ -480,10 +538,16 @@ def take(item, need, option):
     return need["place"] if label == service.THERE else option["does"]
 
 
-def shown(home, st, application, item, need, row):
-    """What came of an asking as every interface shows it, with what its answer does as things stand now, the line that gives it, and what Nyx says beside it."""
-    found = {name: row.get(name, "") for name in ("came", "label", "does", "then", "take", "why", "wrong_if", "missing", "cut", "engine", "model")}
-    if row["came"] == SUGGESTED:
+def shown(home, st, application, item, need, row, counts=None):
+    """What came of an asking as every interface shows it, with what its answer does as things stand now, the line that
+    gives it, how often such suggestions agreed with the owner, and what Nyx says beside it. `counts` is what `agreement`
+    found, where it was read already. Of a kind that agreed too seldom the suggestion is held back: its row stays and is counted, so the kind can come back."""
+    found = {name: row.get(name, "") for name in ("came", "label", "does", "then", "take", "why", "wrong_if", "missing", "cut", "engine", "model", "measured")}
+    agreed, answers = (agreement(st) if counts is None else counts).get((row["app"], row["kind"], row["engine"], row["model"]), (0, 0)) if row["came"] == SUGGESTED else (0, 0)
+    if answers >= FEW and agreed < BAR * answers:
+        found |= came_to(NOTHING, missing=f"for this kind it agreed with you in only {agreed} of the last {answers}", cut="")
+    elif row["came"] == SUGGESTED:
+        found["measured"] = measured(agreed, answers)
         option = next((one for one in need["options"] if told(one) == [row["label"], row["does"]]), {"label": row["label"], "does": row["does"]})
         found |= {"then": service.plain_line(option["does"]), "take": service.plain_line(take(item, need, option))}
     return found | {"careful": careful(home, st, application, item) if application is not None and application.config is not None else []}
@@ -491,7 +555,7 @@ def shown(home, st, application, item, need, row):
 
 def of(home, item, apps, need, known=None):
     """What is suggested for one item, or why nothing is: {"came", "label", "does", "then", "take", "why", "wrong_if",
-    "missing", "cut", "engine", "model", "careful"}, each a text but the last, which is Nyx's own sentences. None for an
+    "missing", "cut", "engine", "model", "measured", "careful"}, each a text but the last, which is Nyx's own sentences; `measured` is how often such suggestions agreed with the owner. None for an
     item that is not the owner's to answer. It starts no engine and changes nothing. `known` holds what was read once for one look at many items."""
     if not need["yours"]:
         return None
@@ -503,7 +567,7 @@ def of(home, item, apps, need, known=None):
         stands = mark(st, item, need)
         last = failed(st, item["id"], stands)
         row = st.suggestion(item["id"], stands) or came_to(NOTHING, missing=allowed(home, st, application, item, need, host, ready)[1] or (f"{last[0]}; it is tried again within the hour" if last else NEXT))
-        return shown(home, st, application, item, need, row)
+        return shown(home, st, application, item, need, row, service.told_once(known, "agreement", lambda: agreement(st)))
     finally:
         st.db.close()
 
@@ -527,7 +591,175 @@ def lines(found):
     if found is None:
         return []
     if found["came"] == SUGGESTED:
-        said = [f"suggested by {found['engine']}: {found['label']}", f"its reason: {says(found['why'])}", f"wrong if, it says: {says(found['wrong_if'])}", f"then: {found['then']}", f"to take it: {found['take']}"]
+        said = [f"suggested by {found['engine']}: {found['label']}", f"its reason: {says(found['why'])}", found["measured"], f"wrong if, it says: {says(found['wrong_if'])}", f"then: {found['then']}", f"to take it: {found['take']}"]
     else:
         said = [f"{found['engine']} can't tell; it lacks: {says(found['missing'])}" if found["came"] == UNTOLD else f"no suggestion: {found['missing']}"]
     return [*said, *([f"it was shown only a part of: {found['cut']}"] if found["cut"] else []), *(f"Nyx notes: {line}" for line in found["careful"])]
+
+
+# The trial on the past: what an engine would have suggested for items that are answered already.
+
+def as_it_was(application, at):
+    """The application as its main branch had it at this time, or None when there was none, it can't be used or it has another name."""
+    return as_of(application, "-1", "--first-parent", f"--before={int(at)}", application.ref)
+
+
+def as_of(application, *which):
+    """The application as it was at the one commit that git's rev-list finds by these words, or None as for `as_it_was`."""
+    try:
+        commit = run.git(application.path, "rev-list", *which)
+        files = nyx.read_main(application.path, commit) if commit else {}
+        config, wrong = nyx.load(files)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return dataclasses.replace(application, ref=commit, config=config, problems=wrong, files=files) if config and config["name"] == application.config["name"] else None
+
+
+def was_offered(config, item):
+    """A question and two answers for an item that is over, by its kind alone, or None. Never what service.need says of it now: that would tell what became of it."""
+    if item["kind"] in config.get("outputs", {}):
+        return service.wants(True, "Send this?", [(service.NOW, "it is sent at once, exactly as shown"), (service.REJECT, "nothing is sent")])
+    if item["kind"] == "pull-request":
+        return service.wants(True, "Review this change and merge it?", [(service.THERE, "it is merged"), (service.REJECT, "it is closed and not merged")])
+    if item["kind"] == "item":
+        return service.wants(True, "Build this task?", [(service.APPROVE, "it is built"), (service.REJECT, "it is not built")])
+    return None
+
+
+def triable(st, application, item):
+    """What an answered item is tried with: (the application as it was when the item was made, what was offered, ""), or (None, None, why it is left out)."""
+    left, now, commit = lambda why: (None, None, why), application.config, item["content"].get("commit")
+    if item["content"].get("forgotten") is True:
+        return left("its words are no longer kept")
+    if item["id"] in st.edited():
+        return left("its words were changed before the answer, and what stood before is not kept")
+    if item["kind"] == "item" and item["status"] == run.REJECTED and item["id"] in st.yeses() and item["id"] not in st.verdicts():
+        return left("it had a yes that was taken back later, so it was answered in two ways")
+    if st.rounds(item["id"]):
+        return left("changes were asked for, and it is no longer what it was")
+    if item["kind"] == "pull-request":
+        try:
+            run.git(application.path, "rev-parse", "--verify", "--quiet", f"{commit if isinstance(commit, str) and COMMIT.fullmatch(commit) else ''}^{{commit}}")
+        except (OSError, subprocess.SubprocessError):
+            return left("its commit can't be read")
+    then = as_it_was(application, item["made"])
+    if then is not None and item["kind"] == "pull-request":
+        try:
+            if run.git(application.path, "merge-base", then.ref, commit) == commit:   # merged with no commit of its own, the change is older than the item and stands in the main branch of that time: it is shown against the commit it was made on
+                then = as_of(application, "-1", f"{commit}~1")
+            if then is not None and "paths" in item["content"] and set(guard.changed_paths(application.path, then.ref, commit)) != set(item["content"]["paths"]):
+                return left("its change can't be told from the main branch any more")
+        except (OSError, subprocess.SubprocessError):
+            return left("its commit can't be read")
+    if then is None or item["job"] not in then.config["jobs"] or item["job"] not in now["jobs"]:
+        return left("the settings it was made under can't be used, or its job is no longer there")
+    need = was_offered(then.config, item)
+    if need is None:
+        return left("nothing tells what was offered for its kind")
+    return dataclasses.replace(then, config={**then.config, "visibility": now["visibility"], "data": now.get("data", {})}), need, ""   # what may leave this computer is today's to say
+
+
+def tried(home, st, then, today, item, need, host, name, engine, went):
+    """What this engine suggests for an answered item, shown as it was when it was made, and whether the engine itself
+    failed: (what came, True or False). `went` grows by one for each request that goes out. Raises NotReady where a cap or a stop ends the trial."""
+    app, first, local = item["app"], len(went), host["engines"][name]["runs"] == "local"
+    def sending(goes):
+        if not goes:
+            went.pop()
+        if len(went) == first:   # before it goes out, and once for each item
+            with state.keeping(st):
+                run.record(home, app=app, job=item["job"], stage="suggest", item=item["id"], kind=item["kind"], engine=name, result="tried" if goes else NOT_ASKED)
+        if goes:
+            went.append(item["id"])
+    try:
+        parts, _ = gathered(home, st, then, item, need, host, name, getattr(engine, "room", engines.ROOM), before=item["made"], today=today)
+        turns = [{"role": "user", "content": json.dumps({"inputs": parts}, ensure_ascii=False)}]
+        with state.line(home.data) if local else contextlib.nullcontext():
+            stop = run.stopped(home, app)
+            if stop is not None:   # put on while this waited in the line
+                raise connectors.NotReady(f"stopped: {stop}")
+            return parsed(asked_once(home, st, app, name, host, engine, turns, False, sending), choices(need)), False
+    except (connectors.NotReady, state.Busy, ledger.Broken):
+        raise
+    except Exception as error:
+        words = service.plain_line(str(error)) if isinstance(error, engines.Failed) else type(error).__name__
+        return came_to(NOT_ASKED if len(went) == first else NOTHING, missing=words), len(went) > first and not isinstance(error, (engines.CutOff, engines.Declined))   # an answer that was too long or declined is this item's; any other failure would be the next one's too
+
+
+@service.recorded
+def past(home, app, kind="", most=10, asked=None, say=print, agree=lambda engine: False):
+    """Ask what a strong engine would have suggested for the newest `most` items people answered already, each shown as
+    it was when it was made, and say how often it was right. Before any is shown to an engine outside this computer, what
+    that takes is said, and `agree` is called with the engine's name: only a True goes on. Nothing of it is kept but a
+    line of the ledger for each asking. Returns how many requests went out."""
+    application = next((one for one in service.chosen(home, app).values() if one.config is not None), None)
+    if application is None:
+        say(f"nothing is tried: the settings of {app} can't be used now")
+        return 0
+    app, host, st = application.config["name"], home.host(), home.state()
+    try:
+        answers, chosen, left, went, right, wrong, untold, unusable, ended = decided(st, app), [], {}, [], 0, [], 0, {}, ""
+        for id in sorted(answers, key=lambda id: -answers[id][1]):
+            item = st.item(id)
+            if kind and item["kind"] != kind:
+                continue
+            if len(chosen) == most:
+                break
+            then, need, why = triable(st, application, item)
+            if why:
+                left[why] = left.get(why, 0) + 1
+            else:
+                chosen.append(({**item, "status": run.WAITING, "reason": "", "ref": None}, then, need))
+        say(f"It asks about {len(chosen)} item(s) of {app} that people answered, the newest first.")
+        ready = engines.available(host, home) if asked is None else asked
+        may = lambda item, need: allowed(home, st, application, item, need, host, ready, by_itself=False)
+        outside = [name for name in (may(item, need)[0] for item, _, need in chosen) if name is not None and host["engines"][name]["runs"] != "local"]
+        agreed = set()
+        for name in dict.fromkeys(outside):
+            say(f"{outside.count(name)} of them would be shown to {name}, which runs outside this computer: each item's words and what it was made from, as for a suggestion. "
+                f"Each takes at least one request of its month, of which {st.asked_since(name, run.month())} of {host['engines'][name].get('monthly_cap', 0)} are used.")
+            if not agree(name):
+                say("nothing was asked")
+                return 0
+            agreed.add(name)
+        for reached, (item, then, need) in enumerate(chosen):
+            before = len(went)
+            try:
+                name, why = may(item, need)
+                if name is not None and host["engines"][name]["runs"] != "local" and name not in agreed:
+                    name, why = None, f"the next would go to {name}, which was not agreed to"
+                if name is None:
+                    raise connectors.NotReady(why)
+                came, broke = tried(home, st, then, application, item, need, host, name, ready[name], went)
+            except (connectors.NotReady, state.Busy, ledger.Broken) as error:   # what was counted so far is said all the same
+                ended = service.plain_line(str(error)) or "the record can't be written now"
+                if len(went) > before:
+                    unusable[ended] = unusable.get(ended, 0) + 1
+                    reached += 1
+                break
+            if came["came"] == SUGGESTED:
+                if word_of(item["kind"], came["label"], came["does"]) == answers[item["id"]][0]:
+                    right += 1
+                else:
+                    wrong.append(f"{item['id'][:8]} {service.plain_line(service.title(item))[:80]}: suggested {came['label']}, and the answer was {answers[item['id']][0]}")
+            elif came["came"] == UNTOLD:
+                untold += 1
+            elif came["came"] == NOT_ASKED:
+                left[came["missing"]] = left.get(came["missing"], 0) + 1
+            else:
+                unusable[came["missing"]] = unusable.get(came["missing"], 0) + 1
+            if broke:
+                ended, reached = f"{name} failed: {came['missing']}", reached + 1
+                break
+        if ended:
+            say(f"it ends here: {ended}")
+        say(f"right in {right} of {right + len(wrong)}" if right or wrong else "no answer was suggested, so how often it is right is not known" if went else "nothing was asked")
+        if untold:
+            say(f"it could not tell: {untold}")
+        if ended and len(chosen) > reached:
+            say(f"not reached: {len(chosen) - reached}")
+        for line in (*(f"no usable answer: {count}, {why}" for why, count in unusable.items()), *(f"left out: {count}, {why}" for why, count in left.items()), *wrong):
+            say(line)
+        return len(went)
+    finally:
+        st.db.close()

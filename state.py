@@ -59,9 +59,9 @@ create table if not exists signed (app text, connector text, location text, key 
 create table if not exists reads (app text, source text, location text not null, at real not null, primary key (app, source));   -- when a source was last read, and where it was then
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 create table if not exists suggested (item text, mark text, app text not null, job text not null, kind text not null, engine text not null, model text not null, content text not null, status text not null,
-    came text not null, label text not null, does text not null, why text not null, wrong_if text not null, missing text not null, cut text not null, at real not null, primary key (item, mark));   -- what a strong engine suggested for an item as it stood then, which is its mark; content is a fingerprint, never the words
+    came text not null, label text not null, does text not null, why text not null, wrong_if text not null, missing text not null, cut text not null, at real not null, answered text not null, answered_at real not null, primary key (item, mark));   -- what a strong engine suggested for an item as it stood then, which is its mark; content is a fingerprint, never the words; answered is what the owner then said, yes, no, words or again, and '' while they said nothing
 """
-SUGGESTION = ("item", "mark", "app", "job", "kind", "engine", "model", "content", "status", "came", "label", "does", "why", "wrong_if", "missing", "cut", "at")   # the columns of `suggested`
+SUGGESTION = ("item", "mark", "app", "job", "kind", "engine", "model", "content", "status", "came", "label", "does", "why", "wrong_if", "missing", "cut", "at")   # the columns of `suggested` that hold the suggestion; the answer to it stands beside them
 
 
 class Busy(Exception):
@@ -284,11 +284,12 @@ class State:
         """The ids of the items one run made, from Nyx's own record."""
         return [name[5:] for (name,) in self.db.execute("select name from steps where run = ? and name like 'made/%'", (run,))]
 
-    def made_from(self, id):
+    def made_from(self, id, by=None):
         """What Nyx kept of the run that made an item: (the texts the engine was shown, the ids of everything made from them);
-        None when nothing is kept, which is so once steps are forgotten."""
+        None when nothing is kept, which is so once steps are forgotten. With `by`, a time, None too when that run was
+        shown its texts later: it only found the same again."""
         row = self.db.execute("select run from steps where name = ? order by at limit 1", (f"made/{id}",)).fetchone()   # the first run that made it: the one a person judged it from
-        shown = row and self.db.execute("select result from steps where run = ? and name = 'input'", (row[0],)).fetchone()
+        shown = row and self.db.execute("select result from steps where run = ? and name = 'input' and (? is null or at <= ?)", (row[0], by, by)).fetchone()
         if not shown:
             return None
         return json.loads(shown[0]), [name[5:] for (name,) in self.db.execute("select name from steps where run = ? and name like 'made/%'", (row[0],))]
@@ -429,7 +430,26 @@ class State:
 
     def keep_suggestion(self, row):
         """Keep what an engine suggested for an item as it stood: one for each mark, the latest."""
-        self.db.execute(f"insert into suggested ({', '.join(SUGGESTION)}) values ({', '.join('?' * len(SUGGESTION))}) on conflict (item, mark) do update set {', '.join(f'{name} = excluded.{name}' for name in SUGGESTION if name not in ('item', 'mark'))}", [row[name] for name in SUGGESTION])
+        self.db.execute(f"insert into suggested ({', '.join(SUGGESTION)}, answered, answered_at) values ({', '.join('?' * len(SUGGESTION))}, '', 0)"
+                        f" on conflict (item, mark) do update set {', '.join(f'{name} = excluded.{name}' for name in (*SUGGESTION, 'answered', 'answered_at') if name not in ('item', 'mark'))}", [row[name] for name in SUGGESTION])
+
+    def was_suggested(self, id):
+        """Was anything ever suggested for this item?"""
+        return self.db.execute("select 1 from suggested where item = ? and came = 'suggested'", (id,)).fetchone() is not None
+
+    def suggestion_answered(self, item, word, mark=None):
+        """Keep what the owner answered beside the suggestion for this item as it stood, which is its mark; without one,
+        beside the newest asking about it in this state and with these words. An asking that suggested nothing takes no
+        answer and passes it to no older one, and one suggestion is answered once."""
+        if mark is None:
+            row = self.db.execute("select mark from suggested where item = ? and content = ? and status = ? order by at desc limit 1", (item["id"], digest(item["content"]), item["status"])).fetchone()
+            mark = row[0] if row else ""
+        self.db.execute("update suggested set answered = ?, answered_at = ? where item = ? and mark = ? and came = 'suggested' and answered = ''", (word, time.time(), item["id"], mark))
+
+    def suggestions_answered(self):
+        """Every suggestion the owner answered, with that answer, the newest answer first."""
+        names = (*SUGGESTION, "answered", "answered_at")
+        return [dict(zip(names, row)) for row in self.db.execute(f"select {', '.join(names)} from suggested where answered != '' order by answered_at desc, rowid desc")]
 
     def suggestion(self, item, mark):
         """What was suggested for an item as this mark says it stood, or None."""

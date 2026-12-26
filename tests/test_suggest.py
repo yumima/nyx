@@ -167,7 +167,7 @@ class Suggest(test_needs.Kept):
             out = io.StringIO()
             with contextlib.redirect_stdout(out), unittest.mock.patch.object(engines, "available", return_value={"wise": engine}), unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}): return nyx.main(list(words)), out.getvalue()
         code, said = typed("suggest", "e1")
-        self.assertEqual((code, said), (0, "suggested by wise: Approve now\nits reason: “It says what shipped.”\nwrong if, it says: “it did not ship”\nthen: it is sent at once, exactly as shown\nto take it: nyx approve e1\n")); self.assertEqual(self.sent(), [])
+        self.assertEqual((code, said), (0, "suggested by wise: Approve now\nits reason: “It says what shipped.”\nnone of this kind is answered yet, so how good it is is not known\nwrong if, it says: “it did not ship”\nthen: it is sent at once, exactly as shown\nto take it: nyx approve e1\n")); self.assertEqual(self.sent(), [])
         code, said = typed("suggest", "zz"); self.assertEqual(code, 4); self.assertIn("no single item begins with 'zz'", said)
         self.host(strong=False); service.edit(self.home, "e1", {"text": "Other words"}, "the-owner"); code, said = typed("suggest", "e1"); self.assertEqual(code, 3); self.assertIn("no suggestion: no engine is called strong", said)
 
