@@ -35,19 +35,19 @@ class Views(Two):
     def test_each_view_shows_the_chosen_application_alone_and_every_link_and_form_keeps_it(self):
         before = (self.home.data / "ledger.jsonl").read_bytes()
         for view in VIEWS:
-            status, body = self.ask(f"/?view={view}&only=another"); rest = body.split("</header>")[1]
-            self.assertEqual(status, 200, view); self.assertNotIn("example", rest, view); self.assertIn("another", rest, view); self.assertIn("example", self.ask(f"/?view={view}")[1].split("</header>")[1], view)
+            status, body = self.ask(f"/?view={view}&only=another"); rest, header = self.below(body), body.split("</header>")[0]
+            self.assertEqual(status, 200, view); self.assertNotIn("example", rest, view); self.assertIn("another", rest, view); self.assertIn("example", self.below(self.ask(f"/?view={view}")[1]), view)
             for name in VIEWS: self.assertIn(f'<a class="tab{" on" if name == view else ""}" href="/?only=another&amp;view={name}">', body)
-            self.assertIn('<a class="tab" href="/">All applications</a>', body); self.assertEqual(body.count('href="/"'), 1); self.assertIn('<a class="tab" href="/?only=another">another</a>', body)
-            self.assertEqual(body.count('href="/?'), body.count('href="/?only=another'), view)   # every link of the page keeps it
+            self.assertIn('<a class="tab" href="/">Applications</a><a class="tab" href="/?only=another">another</a>', body); self.assertNotIn("All applications", body); self.assertEqual(body.count('href="/"'), 1)
+            for part in (rest, header): self.assertEqual(part.count('href="/?'), part.count('href="/?only=another'), view)   # every link of the page keeps it, but for the other tabs
             self.assertEqual(body.count("</form>"), body.count('<input type="hidden" name="only" value="another"></form>'), view)   # and so does every form
             status, body = self.ask(f"/?view={view}&only=" + urllib.parse.quote("<b>nobody</b>"))
             self.assertEqual(status, 404, view); self.assertIn("another", body); self.assertIn("example", body); self.assertNotIn("<b>nobody", body); self.assertNotIn('action="/resume"', body)
-        self.assertIn('<a class="tab on" href="/?only=another">another</a>', self.ask("/?only=another")[1])
-        body = self.ask("/?view=agents")[1]; self.assertIn('<a class="tab" href="/?view=pipeline">Pipeline</a>', body); self.assertIn('<a class="tab" href="/">Applications</a>', body); self.assertNotIn("only", body)
+        self.assertIn('<a class="tab" href="/">Applications</a><a class="tab on" href="/?only=another">another</a>', self.ask("/?only=another")[1].split("</header>")[0])
+        body = self.ask("/?view=agents")[1]; self.assertIn('<a class="tab" href="/?view=pipeline">Pipeline</a>', body); self.assertIn('<a class="tab" href="/">Applications</a>', body); self.assertNotIn("only=", body.split("</header>")[0]); self.assertNotIn("only=", self.below(body))
         body = self.ask("/?view=pipeline&only=another")[1]
         self.assertIn(f'href="/?only=another&amp;item={service.inbox(self.home, "another")[0]["id"]}"', body); self.assertNotIn(service.inbox(self.home, "example")[0]["id"], body); self.assertIn('Needs you <span class="count due">1</span>', body)   # as many as the link leads to
-        both = self.ask("/?view=pipeline&app=another&box=job%2Fpost")[1].split("</header>")[1]; self.assertIn("example", both)   # a box opened from all applications narrows nothing
+        body = self.ask("/?view=pipeline&app=another&box=job%2Fpost")[1]; self.assertNotIn("example", self.below(body)); self.assertIn('Needs you <span class="count due">2</span>', body)   # a box opens its application's tab, and chooses none
         self.assertEqual(self.ask("/?only=" + "x" * 300)[0], 404); self.assertEqual(self.ask("/?view=agents&only=" + urllib.parse.quote("/" * 100))[0], 404)   # a name too long to ask a file for is not a known one
         self.assertEqual((self.home.data / "ledger.jsonl").read_bytes(), before)
     def test_a_button_leads_back_to_the_chosen_application_and_one_off_the_list_and_halted_says_so(self):

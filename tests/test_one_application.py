@@ -27,6 +27,9 @@ class Two(Fixture):
         with contextlib.redirect_stdout(out), unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}):
             code = nyx.main(list(args))
         return code, out.getvalue()
+    def below(self, body):
+        """What a page shows under its header and under the tabs of the applications, where it has them."""
+        rest = body.split("</header>")[1]; return rest.split("</div>", 1)[1] if rest.startswith('<div class="strip"') else rest
 
 
 class One(Two):
