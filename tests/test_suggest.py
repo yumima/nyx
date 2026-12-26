@@ -2,7 +2,7 @@
 """A suggestion for one item: asked of a strong engine alone, within what may leave, once for an item as it stands, and never an answer."""
 import contextlib, io, json, os, pathlib, sys, time, tomllib, types, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import engines, nyx, run, service, suggest
+import engines, nyx, run, service, state, suggest
 import test_needs, test_path
 
 GOOD = json.dumps({"answer": "1", "why": "It says what shipped.", "wrong_if": "it did not ship", "missing": ""})
@@ -79,6 +79,57 @@ class Suggest(test_needs.Kept):
         found = self.make("2", room=2000); (system, turns) = self.asked[-1]
         self.assertEqual(found["cut"], "change"); self.assertTrue(self.parts()["change"].endswith(suggest.CUT)); self.assertLessEqual(len(system) + len(turns[0]["content"]), 5 * 2000)
         self.assertIn("it was shown only a part of: change", suggest.lines(found, self.need(service.item(self.home, "2"))))
+    def test_no_folder_no_keys_name_and_no_account_of_this_computer_is_shown(self):
+        self.pull("1"); found = service.need(self.home, service.item(self.home, "1"), run.applications(self.home)); self.assertIn(str(self.app), " ".join(one["does"] for one in found["options"]))   # the line that merges it
+        self.make("1"); self.assertIn("git -C example ", self.parts()["question"]); self.assertNotIn(str(self.app), json.dumps(self.asked)); self.assertNotIn(str(self.root), json.dumps(self.asked))
+        self.assertEqual(suggest.without_keys({"code_host": {"secret": "host-key"}, "outputs": {"a": {"secret": "post"}}, "sources": {"b": {"connector": "web"}}}, "The key host-key is missing: nyx key set shop post, posts"), "The key <a key> is missing: nyx key set shop <a key>, posts")
+        self.assertEqual(json.loads(suggest.unsigned('{"asked": "Make it 12.", "by": "someone"}')), {"asked": "Make it 12."}); self.assertEqual(suggest.unsigned('{"by": "a stranger"}'), '{"by": "a stranger"}')
+    def test_the_task_is_nyxs_own_word_and_of_the_same_application(self):
+        self.record(lambda st: st.add_item("far", "elsewhere", "post", "item", {"title": "Someone else's plan"}, ())); self.keep("near", "item", {"title": "The plan it is for"}, run.DONE)
+        self.keep("e1", "outbox", {"text": "Hello", "for": "near"}, run.WAITING); self.make("e1"); self.assertNotIn("task", self.parts()); self.assertNotIn("The plan it is for", self.asked[-1][1][0]["content"])
+        for id, other, shown in (("1", "far", "not shown"), ("2", "near", "The plan it is for")):
+            self.pull(id, ref=test_needs.PULL); self.record(lambda st: st.edit_item(id, st.item(id)["content"] | {"for": other})); self.make(id); self.assertIn(shown, self.parts()["task"]); self.assertNotIn("Someone else", self.asked[-1][1][0]["content"])
+    def test_what_a_private_application_lets_leave_is_told_apart(self):
+        self.host("outside"); self.settings('visibility = "public"', 'visibility = "private"')
+        self.pull("1", ref=test_needs.PULL); self.record(lambda st: st.db.execute("update items set marks = 'P' where id = '1'")); self.refused("1", "doesn't let its code leave")
+        self.settings(more="\n[data]\ncode_may_leave = true\n"); self.assertEqual(self.make("1")["came"], "suggested"); self.assertIn('"paths"', self.parts()["settings"])   # its own code alone
+        self.record(lambda st: st.db.execute("update items set marks = 'PU' where id = '1'")); self.asked.clear(); self.record(lambda st: st.db.execute("delete from suggested")); self.refused("1", "carries business data")   # and a stranger's words beside it
+    def test_the_rules_of_code_that_may_not_leave_stay_here(self):
+        self.effect(); item, apps = service.item(self.home, "e1"), run.applications(self.home); app = apps["example"]; app.config["visibility"] = "private"; st = self.home.state()
+        try:
+            for runs, there in (("outside", False), ("local", True)):
+                self.host(runs); parts, _ = suggest.gathered(self.home, st, app, item, service.need(self.home, item, apps), self.home.host(), "wise", 9000); self.assertEqual('"paths"' in {one["id"]: one["text"] for one in parts}["settings"], there)
+        finally: st.db.close()
+    def test_another_question_about_the_same_item_is_asked_anew(self):
+        self.pull("1", ref=test_needs.PULL); self.make("1"); self.make("1"); self.assertEqual(len(self.asked), 1)
+        self.record(lambda st: (st.round_asked("1", "a" * 40, "chief", "chief:\nSay why."), st.round_handed("1", "a" * 40, "it came to nothing"))); self.make("1"); self.assertEqual(len(self.asked), 2)
+        self.keep("p1", "item", {"title": "a plan"}, run.WAITING); marks = set()
+        for note in (None, '["fix", "no file", 1.0]', '["fix", "no file", 2.0]'):   # the same cause, a second time
+            if note: self.record(lambda st: st.say("nothing/p1", note))
+            marks.add(self.record(lambda st: suggest.mark(st, st.item("p1"), {"ask": "Build it?", "options": []})))
+        self.assertEqual(len(marks), 3); self.assertEqual(self.record(lambda st: service.came_to_nothing(st, "p1")), ("fix", "no file"))
+    def test_two_at_once_and_one_answered_meanwhile_ask_no_engine(self):
+        self.effect()
+        with state.working(self.home.data, "suggestion e1"): self.refused("e1", "being asked about it now")
+        real = state.line
+        @contextlib.contextmanager
+        def long(folder):
+            with real(folder): service.reject(self.home, "e1", "the-owner"); yield
+        with unittest.mock.patch.object(state, "line", long): self.refused("e1", "it changed before it was asked about")
+    def test_what_went_out_is_in_the_ledger_whatever_becomes_of_it(self):
+        self.host("outside"); self.effect(); said = lambda: [line["result"] for line in service.log(self.home) if line.get("stage") == "suggest"]
+        def unfit(system, turns): self.asked.append(1); raise engines.Unfit("no such setting")
+        with unittest.mock.patch.object(run, "over", side_effect=lambda *given: "asked 1 of 1 times this month" if self.asked else ""):   # reached by the first request, which the engine refused
+            found = suggest.make(self.home, service.item(self.home, "e1"), run.applications(self.home), {"wise": types.SimpleNamespace(ask=unfit)})
+        self.assertEqual((len(self.asked), found["came"], found["missing"]), (1, "nothing", "asked 1 of 1 times this month")); self.assertEqual(sorted(said()), ["asked", "nothing"])
+        def busy(system, turns): raise state.Busy("the record is in use")
+        self.host("outside"); found = suggest.make(self.home, service.item(self.home, "e1"), run.applications(self.home), {"wise": types.SimpleNamespace(ask=busy)}); self.assertEqual((found["came"], found["missing"]), ("nothing", "the record is in use"))
+    def test_words_that_take_many_bytes_are_cut_to_what_a_program_takes(self):
+        self.effect(); self.record(lambda st: st.db.execute("update items set marks = '' where id = 'e1'")); app = run.applications(self.home)["example"]; item = service.item(self.home, "e1"); st = self.home.state()
+        try:
+            with unittest.mock.patch.object(st, "made_from", return_value=(["\u4f60" * 90000], ())): parts, cut = suggest.gathered(self.home, st, app, item, service.need(self.home, item, {"example": app}), self.home.host(), "wise", 15000)
+        finally: st.db.close()
+        self.assertEqual(cut, ["made from"]); self.assertLess(len(json.dumps({"inputs": parts}, ensure_ascii=False).encode()) + len(suggest.SYSTEM), engines.LONGEST_ASKING)
     def test_an_item_there_is_no_room_for_is_not_asked_about(self):
         self.effect(); self.refused("e1", "room in its [engines] table", room=100)
     def test_what_was_suggested_is_emptied_with_the_items_words(self):

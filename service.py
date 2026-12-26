@@ -1454,7 +1454,7 @@ def left_open(st, id):
 def came_to_nothing(st, id):
     """The job that last took a plan up and made no change of it, and why: (job, why), or None when no such reason is kept."""
     kept = st.said_of(f"nothing/{id}")
-    return tuple(json.loads(kept)) if kept else None
+    return tuple(json.loads(kept)[:2]) if kept else None   # when it was stands behind them
 
 
 def taker(home, st, config, item):

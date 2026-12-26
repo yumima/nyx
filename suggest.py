@@ -10,12 +10,15 @@ stands, which is its content, its state and the answers offered, and what came o
 """
 import contextlib
 import datetime
+import functools
 import json
+import re
 import subprocess
 import time
 import types
 
 import cases
+import codehost
 import coder
 import connectors
 import engines
@@ -51,9 +54,11 @@ def told(option):
     return [option["label"], option["does"] if option["label"] in (service.COMMAND, service.SETTING) else ""]
 
 
-def mark(item, need):
-    """A short mark of an item as it stands: another content, state, reference or offered answer is asked about anew."""
-    return state.digest([item["content"], item["status"], item["ref"], [told(one) for one in need["options"]]])[:16]
+def mark(st, item, need):
+    """A short mark of an item as it stands: another content, state, reference, question or offered answer is asked about
+    anew, and so is one that was built in vain or reviewed since."""
+    rounds = [[one["base"], one["stands"]] for one in st.rounds(item["id"])[-1:]]
+    return state.digest([item["content"], item["status"], item["ref"], need["ask"], [told(one) for one in need["options"]], st.said_of(f"nothing/{item['id']}") or "", rounds])[:16]
 
 
 def left_to_you(item, need, application):
@@ -104,7 +109,9 @@ def allowed(home, st, application, item, need, host, ready, by_itself=True):
     reads = guard.readings(maker, config) if maker else None
     if reads is None:
         return None, "it can't be told what this item was made from"
-    job = {"enabled": True, "purpose": "suggest an answer to one item", "reads": [*reads, *(["code"] if item["kind"] == "pull-request" else [])], "makes": ["report"], "mode": "shadow", "schedule": "weekly", "strong": True}
+    marks = list(item["marks"])
+    own = marks == ["P"] and config["visibility"] != "public"   # every source leaves a U, so a P alone comes of a private application's own code, tests and askings: those are judged by whether its code may leave
+    job = {"enabled": True, "purpose": "suggest an answer to one item", "reads": [*reads, *(["code"] if own or item["kind"] == "pull-request" else [])], "makes": ["report"], "mode": "shadow", "schedule": "weekly", "strong": True}
     chosen, reason = None, "no engine is called strong: strong = true in host.toml"
     for name, setting in host.get("engines", {}).items():
         if setting.get("strong") is not True or setting["kind"] != "model":
@@ -113,7 +120,7 @@ def allowed(home, st, application, item, need, host, ready, by_itself=True):
             reason = f"engine {name!r} can't be started on this computer"
             continue
         outside = setting["runs"] != "local"
-        decision = guard.engine(name, NAME, {**config, "jobs": {NAME: job}}, host, {"marks": list(item["marks"]), "spent_this_month": {name: st.asked_since(name, run.month())} if outside else {}})
+        decision = guard.engine(name, NAME, {**config, "jobs": {NAME: job}}, host, {"marks": [] if own else marks, "spent_this_month": {name: st.asked_since(name, run.month())} if outside else {}})
         reason = decision.reason if not decision.allowed else run.over(st, app, name, run.own_cap(host, app)) if outside else ""
         if not reason:
             chosen = name
@@ -146,8 +153,24 @@ def decided(st, app):
 
 
 def size(part):
-    """How much room one part takes as it is handed over."""
-    return len(json.dumps(part, ensure_ascii=False)) + 2
+    """How much room one part takes as it is handed over: its characters, or more where they take many bytes, since a program's asking is held to a number of bytes."""
+    whole = json.dumps(part, ensure_ascii=False)
+    return max(len(whole), len(whole.encode()) * 2 // 3) + 2
+
+
+def without_keys(config, text):
+    """A text without the names the application gives its keys."""
+    names = {table["secret"] for table in [config.get("code_host", {}), *config.get("sources", {}).values(), *config.get("outputs", {}).values()] if isinstance(table.get("secret"), str)}
+    return re.sub(rf"(?<![\w-])(?:{'|'.join(map(re.escape, sorted(names, key=len, reverse=True)))})(?![\w-])", "<a key>", text) if names else text
+
+
+def unsigned(text):
+    """What an item was made from, without the account of who asked for it."""
+    try:
+        asking = json.loads(text)
+    except ValueError:
+        return text
+    return json.dumps({name: value for name, value in asking.items() if name != "by"}, ensure_ascii=False) if isinstance(asking, dict) and "asked" in asking else text
 
 
 def cut_to(part, room):
@@ -165,10 +188,12 @@ def cut_to(part, room):
 def gathered(home, st, application, item, need, host, engine, room):
     """What the engine of this name is shown of an item: (its parts, each {"id", "text"}, the names of those that were cut). What
     is most needed comes first, so what is longer than the room loses its end. Nothing that carries a mark the item
-    doesn't is among it, and a person's own words go to no engine outside this computer."""
+    doesn't is among it, no folder of this computer, no key's name and no account of who asked; the owner's notes and
+    the reasons of their verdicts go to no engine outside this computer, nor do the rules for the code and its tests where the code may not."""
     config, app, kind, content = application.config, item["app"], item["kind"], item["content"]
     local, written = host["engines"][engine]["runs"] == "local", lambda value: json.dumps(value, ensure_ascii=False, sort_keys=True)
     fits = lambda other: set(other["marks"]) <= set(item["marks"]) and other["content"].get("forgotten") is not True
+    code = local or config["visibility"] == "public" or config.get("data", {}).get("code_may_leave", False)
     parts = [("question", "\n".join([need["ask"], *([need["note"]] if need["note"] else []), "The answers offered:", *(f"{number}: {one['label']}: {one['does']}" for number, one in choices(need).items())])),
              ("item", written({"kind": kind, "job": item["job"], "state": item["status"], "content": content})),
              ("guard", service.ruling(home, st, application, item, service.owner(home), running=True).reason)]
@@ -181,7 +206,7 @@ def gathered(home, st, application, item, need, host, engine, room):
             touches = ""
         parts.append(("touches", touches or "not known"))
     job, output = config["jobs"][item["job"]], config.get("outputs", {}).get(kind)
-    about = {"job": {name: job[name] for name in ("purpose", "reads", "makes", "mode")}, "paths": config["paths"], "tests on each commit": config["tests"]["on_commit"]}
+    about = {"job": {name: job[name] for name in ("purpose", "reads", "makes", "mode")}, **({"paths": config["paths"], "tests on each commit": config["tests"]["on_commit"]} if code else {})}
     if output:   # where it goes as a host alone: a location can hold more than a place
         host_there = service.host_of(output["location"])
         about["output"] = {"connector": output["connector"], "host": host_there if host_there != output["location"] else "none", **{name: output[name] for name in ("max_a_day", "approvals", "disclosure") if name in output}}
@@ -191,11 +216,11 @@ def gathered(home, st, application, item, need, host, engine, room):
     why = lambda one: f" ({service.plain_line(verdicts[one['id']][2])})" if local and one["id"] in verdicts and verdicts[one["id"]][2] else ""
     parts.append(("answered before", "\n".join(f"{answers[one['id']][0]}: {service.plain_line(service.title(one))[:LONGEST]}{why(one)}" for one in alike) or "nothing like it yet"))
     made = st.made_from(item["id"])
-    texts = made[0] if made else []
+    texts = [unsigned(text) for text in made[0]] if made else []
     parts.append(("notes", (run.own_notes(application.files) + cases.known(config, application.files, [{"text": written(content)}, *({"text": text} for text in texts)]) + run.remembered(home, host, engine)).strip() or "none"))
-    if isinstance(content.get("for"), str):
+    if kind == "pull-request" and isinstance(content.get("for"), str):   # Nyx wrote it there; in anything else it is the word of whoever made the item
         task = st.item(content["for"])
-        parts.append(("task", written(task["content"]) if task and fits(task) else "not shown"))
+        parts.append(("task", written(task["content"]) if task and task["app"] == app and fits(task) else "not shown"))
     parts.append(("made from", "\n\n".join(texts) or "not kept"))
     if kind == "pull-request":
         try:
@@ -203,7 +228,8 @@ def gathered(home, st, application, item, need, host, engine, room):
         except (OSError, subprocess.SubprocessError):
             change = None
         parts.append(("change", "can't be read" if change is None else change or "it changes nothing"))
-    parts = [{"id": name, "text": coder.sound(text)} for name, text in parts]
+    named = {"question", "guard", "settings"}   # what Nyx says itself; a word of the change that is also a key's name stays
+    parts = [{"id": name, "text": coder.sound(codehost.placeless(home, application, without_keys(config, text) if name in named else text))} for name, text in parts]
     first, later = parts[:2], parts[2:]
     least = [size({"id": one["id"], "text": CUT}) for one in later]   # kept free for each that is still to come: one with no room left is at least said to be cut
     left = coder.HELD * room - len(SYSTEM) - len('{"inputs": []}') - sum(map(size, first))
@@ -237,9 +263,15 @@ def parsed(words, offered):
     return came_to(SUGGESTED, label=label, does=does, why=said["why"], wrong_if=said["wrong_if"])
 
 
-def asked_once(home, st, app, name, host, engine, turns, by_itself):
-    """The engine's words for one asking. A busy model is not asked again; only one that refused a parameter is, without it."""
-    plain, setting = types.SimpleNamespace(ask=getattr(engine, "once", engine.ask), room=getattr(engine, "room", engines.ROOM)), host["engines"][name]
+def asked_once(home, st, app, name, host, engine, turns, by_itself, sending):
+    """The engine's words for one asking. A busy model is not asked again; only one that refused a parameter is, without it.
+    `sending` is called as each request goes out, after it was counted."""
+    once, setting = getattr(engine, "once", engine.ask), host["engines"][name]
+    @functools.wraps(once)
+    def goes_out(*given, **more):
+        sending()
+        return once(*given, **more)
+    plain = types.SimpleNamespace(ask=goes_out, room=getattr(engine, "room", engines.ROOM))
     if setting["runs"] != "local":
         plain = run.counted(st, app, name, plain, setting.get("monthly_cap", 0), run.own_cap(host, app))
     for left in range(len(engines.PARAMETERS), -1, -1):
@@ -259,12 +291,22 @@ def asked_once(home, st, app, name, host, engine, turns, by_itself):
 def make(home, item, apps, asked=None, by_itself=False):
     """The suggestion for one item as it stands: the one that is kept, or a new one. Returns its row, or {"came": "not asked",
     "missing": why} where no engine was asked. The caller doesn't hold the one lock: an engine takes its time."""
+    with contextlib.ExitStack() as held:
+        try:
+            held.enter_context(state.working(home.data, f"suggestion {item['id']}"))   # two at once would both be asked, and counted
+        except state.Busy:
+            return {"came": NOT_ASKED, "missing": "an engine is being asked about it now"}
+        return newly(home, item, apps, asked, by_itself)
+
+
+def newly(home, item, apps, asked, by_itself):
+    """What `make` returns, by the one who may ask about this item now."""
     if not service.asks_something(home, item, apps):
         return {"came": NOT_ASKED, "missing": f"it is {item['status']}, and nothing is to be answered"}
     st = home.state()
     try:
         app, application, need = item["app"], apps.get(item["app"]), service.need(home, item, apps)
-        stands, host = mark(item, need), home.host()
+        stands, host = mark(st, item, need), home.host()
         kept = st.suggestion(item["id"], stands)
         if kept and (by_itself or kept["came"] != NOTHING):   # one that came to nothing is tried again only when the owner asks
             return kept
@@ -272,7 +314,13 @@ def make(home, item, apps, asked=None, by_itself=False):
         name, why = allowed(home, st, application, item, need, host, ready, by_itself)
         if name is None:
             return {"came": NOT_ASKED, "missing": why}
-        engine, local, cut = ready[name], host["engines"][name]["runs"] == "local", []
+        engine, local, cut, sent = ready[name], host["engines"][name]["runs"] == "local", [], []
+        entry = {"app": app, "job": item["job"], "stage": "suggest", "item": item["id"], "kind": item["kind"], "engine": name}   # none of its words: the ledger holds no text
+        def sending():
+            if not sent:
+                with state.keeping(st):   # said before it goes out, so that it was shown to an engine is known whatever happens then
+                    run.record(home, **entry, result="asked")
+            sent.append(True)
         try:
             parts, cut = gathered(home, st, application, item, need, host, name, getattr(engine, "room", engines.ROOM))
             turns = [{"role": "user", "content": json.dumps({"inputs": parts}, ensure_ascii=False)}]
@@ -280,18 +328,23 @@ def make(home, item, apps, asked=None, by_itself=False):
                 stop = run.stopped(home, app)
                 if stop is not None:   # put on while this waited in the line
                     raise connectors.NotReady(f"stopped: {stop}")
-                came = parsed(asked_once(home, st, app, name, host, engine, turns, by_itself), choices(need))
-        except (connectors.NotReady, engines.NotAsked) as error:
-            return {"came": NOT_ASKED, "missing": str(error)}
-        except state.Busy:   # the record is in use, so the asking could not be counted, and was not made
-            raise
+                now = service.item(home, item["id"])
+                if now is None or mark(st, now, service.need(home, now, apps)) != stands:   # answered or changed while this waited
+                    raise connectors.NotReady("it changed before it was asked about: look at it again")
+                came = parsed(asked_once(home, st, app, name, host, engine, turns, by_itself, sending), choices(need))
+        except (connectors.NotReady, engines.NotAsked, state.Busy) as error:
+            if not sent and isinstance(error, state.Busy):   # the record is in use, so the asking could not be counted, and was not made
+                raise
+            if not sent:
+                return {"came": NOT_ASKED, "missing": str(error)}
+            came = came_to(NOTHING, missing=service.plain_line(str(error))[:LONGEST])   # it was asked, and no answer could be taken
         except Exception as error:
             came = came_to(NOTHING, missing=service.plain_line(error)[:LONGEST] if isinstance(error, engines.Failed) else type(error).__name__)
         row = {"item": item["id"], "mark": stands, "app": app, "job": item["job"], "kind": item["kind"], "engine": name, "model": run.maker_of(host, name)[1],
                "content": state.digest(item["content"]), "status": item["status"], **came, "cut": ", ".join(cut), "at": time.time()}
         with state.keeping(st) as record:
             record.keep_suggestion(row)
-            run.record(home, app=app, job=item["job"], stage="suggest", item=item["id"], kind=item["kind"], result=came["came"], engine=name)   # none of its words: the ledger holds no text
+            run.record(home, **entry, result=came["came"])
         return row
     finally:
         st.db.close()
