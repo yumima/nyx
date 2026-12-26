@@ -248,7 +248,7 @@ def graph(home, apps=None, listed=None, app=None):
             return 0 if job in seen else 1 + max([depth(read, (*seen, job)) for read in enabled[job]["reads"] if read in enabled and read not in nyx.OWN_READINGS and read not in config.get("sources", {})] or [0])
         nodes, edges, host_table = [], [], config.get("code_host")
         for job, values in enabled.items():
-            engine, picked = run.choose(ready, job, config, host)
+            engine, picked = run.choose(ready, job, config, host, st, name)   # with the record, as a cycle chooses: without it every engine outside this computer is refused
             about = listed[(name, job)]
             nodes.append({"id": f"job/{job}", "kind": "job", "name": job, "column": depth(job), "mode": about["mode"], "schedule": about["schedule"], "ran": about["ran"],
                           "ok": about["ok"], "last": about["last"], "engine": picked if engine else "", "problem": "" if engine else picked,
@@ -1860,6 +1860,8 @@ def studied(home, name, job, asked, unasked):
     if stop or not config["jobs"][job]["enabled"]:   # no engine is started while a stop is on, nor for a job that is switched off
         return [f"skipped: {stop or 'the job is not enabled'}"]
     host = home.host()
+    if (host or {}).get("engines", {}).get(named := run.named_engine(host, name, job), {}).get("runs", "local") != "local":
+        return [f"skipped: engine {named!r}, named for this job in host.toml, runs outside this computer, and a lesson goes to no such engine"]
     engine, chosen = run.choose(engines.available(host, home) if asked is None else asked, job, config, host)
     if engine is None:
         return [f"skipped: {chosen}"]

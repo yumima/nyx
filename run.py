@@ -74,11 +74,8 @@ class Home:
 
     def host(self):
         """The owner's settings on this computer, or None when they are missing or unusable."""
-        try:
-            host = tomllib.loads((self.config / "host.toml").read_text(encoding="utf-8"))
-        except (OSError, tomllib.TOMLDecodeError):
-            return None
-        if nyx.host_problems(host):
+        host = nyx.read_host(self.config / "host.toml")[0]
+        if host is None:   # the folders kept out of every room stay kept out
             return None
         seal.keep_out([host["hidden"]] if "hidden" in host else [])   # the hidden cases: there in no room this program starts
         return host
@@ -746,8 +743,30 @@ def looking(home, application, job_name, engine):
     return looked
 
 
+def named_engine(host, app, job_name):
+    """The engine the owner names for this job of this application in host.toml, or None."""
+    return (host or {}).get("applications", {}).get(app, {}).get("engines", {}).get(job_name)
+
+
+def refused_name(config, host, job_name, name):
+    """Why this engine may not do this job by the settings alone, as the guard says it, or "". What was spent is left out: it is taken as nothing yet."""
+    if job_name not in config["jobs"]:
+        return f"the application has no job {job_name!r}"
+    decision = guard.engine(name, job_name, config, host, {"marks": [], "spent_this_month": {name: 0}})
+    if decision.allowed and own_cap(host, config["name"]) == 0 and host["engines"][name].get("runs") != "local":
+        return f"application {config['name']!r} may ask no engine outside this computer: its own monthly_cap is 0"
+    return "" if decision.allowed else decision.reason
+
+
+def refused_names(config, host):
+    """One line for each engine the owner names for a job of this application that the settings alone refuse."""
+    named = (host or {}).get("applications", {}).get(config["name"], {}).get("engines", {})
+    return [f"jobs.{job}: engine {name!r}, named for it in host.toml, is refused: {why}" for job, name in named.items() if (why := refused_name(config, host, job, name))]
+
+
 def choose(engines, job_name, config, host, st=None, app=None):
     """The first engine of the right kind the owner listed that is here and that the guard allows for this job; or the reason there is none.
+    Where the owner names an engine for this job, that one alone is looked at: when it can't do it, no other is tried.
     A job marked strong takes only an engine the owner called strong; every other job takes such an engine last.
     A job that makes pull requests takes a coding engine, or where none is there a model, which changes files by Nyx's own hand; every other job needs a model. With the state given, an engine
     that runs outside this computer is held to its monthly cap, which counts how often Nyx asked it; without, how often
@@ -757,6 +776,13 @@ def choose(engines, job_name, config, host, st=None, app=None):
     own = own_cap(host, app)
     reason = f"no {'coding engine or model' if coding else 'model engine'} is set up"
     listed = list((host or {}).get("engines", {}).items())
+    named = named_engine(host, app, job_name)
+    if named is not None:
+        why = refused_name(config, host, job_name, named)
+        if why:
+            return None, f"engine {named!r}, named for this job in host.toml, is refused: {why}"
+        listed = [(named, host["engines"][named])]
+        reason = f"engine {named!r}, named for this job in host.toml, can't be started on this computer"
     spared = not config["jobs"][job_name].get("strong", False)   # work that is spelled out goes to a strong engine only where no other can take it
     order = lambda one: (spared and one[1].get("strong", False) is True, coding and one[1]["kind"] != "coding")   # then a program made for coding before a model, each in the owner's order
     for name, setting in sorted(listed, key=order):
@@ -1664,7 +1690,7 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
     ledger.ready(home.ledger)   # nothing is started that could not be recorded
     found = applications(home, fetch=True, only=named)   # each remote is asked before the lock is taken
     with state.lock(home.data, patient=True):
-        st, host = home.state(), home.host()
+        st, host, unusable = home.state(), home.host(), nyx.read_host(home.config / "host.toml")[1]
         try:
             import service   # here, not at the top: it reads this module
             listed = found if named is None else applications(home)   # every one, also where this cycle is of one alone
@@ -1680,11 +1706,11 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
                     continue
                 config, wrong = application.config, application.problems
                 stop = stopped(home, name)
-                standing = wrong[0] if config is None else f"stopped: {stop}" if stop else ""
+                standing = wrong[0] if config is None else f"stopped: {stop}" if stop else "host.toml can't be used as it is: nyx check says why" if unusable else ""   # what is wrong with it is not recorded: it can repeat what the file holds
                 if st.news(f"load/{name}", standing, unsaid=""):
                     record(home, app=name, stage="load", result="skipped" if standing else "running", reason=standing)
-                if standing:   # nothing is read, and no engine is started, while a stop is on or the settings are not usable
-                    happened.append((name, "", "skipped: stopped" if config is not None else f"skipped: {standing}"))
+                if standing:   # nothing is read, no engine is started and no job has had its turn, while a stop is on or the settings are not usable
+                    happened.append((name, "", "skipped: stopped" if config is not None and stop else f"skipped: {standing}"))
                     continue
                 try:
                     with state.working(home.data, name):

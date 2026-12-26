@@ -287,7 +287,8 @@ def given(home, name=None):
                 else:
                     why = next((decision.reason for job, values in application.config["jobs"].items() if values["enabled"]
                                 for decision in [guard.engine(name, job, application.config, host, {"marks": [], "spent_this_month": {name: st.asked_since(name, run.month())}})] if not decision.allowed), None)
-                    lines.append(f"  {app}: it is given no job" + (f": {why}" if why else ": another engine listed before it takes them"))
+                    others = [f"{other!r} for {job}" for job, values in application.config["jobs"].items() if values["enabled"] and (other := run.named_engine(host, app, job)) not in (None, name)]
+                    lines.append(f"  {app}: it is given no job: " + (why or (f"host.toml names {', '.join(others)}" if others else "another engine listed before it takes them")))
         finally:
             st.db.close()
     return lines
