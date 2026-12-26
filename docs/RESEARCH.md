@@ -112,6 +112,66 @@ Checked on GitHub 2026-12-21: license, language and last change. The modules nam
 
 **Tested on a Linux computer, 2026-12-21:** bubblewrap sealed a process without root: no home folder, no network, one writable folder. `systemd-run --user` with the same intent reported success and sealed nothing, so it is used only for time and memory limits.
 
+## The architecture of reliable agents, and where Nyx stands
+
+Read 2026-12-26: [an article](https://x.com/bubbubbdex/status/2129596721445454323) with eleven lessons for agents that work without someone beside them. It measures nothing itself, so what follows rests on the sources beside it and on Nyx's own record and code. Of the papers only the abstracts were read.
+
+| Lesson | What supports it | What Nyx does | What is missing |
+|---|---|---|---|
+| **1. A contract that can be checked,** the goal apart from the plan | Anthropic's harness has builder and evaluator agree on what done means [before any code is written](https://www.anthropic.com/engineering/harness-design-long-running-apps) | a task's finish line, `done`: up to eight sentences that bind, beside a `spec` that is only the planned way | |
+| **2. A harness that shows what happened** | [weaker judges blame the task or the setup](https://iclr.cc/virtual/2026/10018650) for what the agent did wrong, so the two must be told apart by code | every command's end in one of four words; permissions in code; sealed copies | tests that could not be run with a change are told to the engine as tests it breaks |
+| **3. Context, memory, state and history apart** | most decisive errors come early and from [misusing what was already there](https://arxiv.org/abs/2607.09510) | instructions, notes, lessons, the record and the ledger each have their own place, source and expiry | a second try is not told why the first came to nothing; lessons reach no engine outside this computer, and that isn't said |
+| **4. Loops that end for a reason** | Claude's managed agents end an outcome as [satisfied, out of tries, failed or interrupted](https://platform.claude.com/docs/en/managed-agents/define-outcomes) | two tries, two revisions, caps on askings and time | one that gets nowhere is not noticed: a task here ended 105 times in 47 hours for the same cause. The ends share the one word "skipped" |
+| **5. Dependencies made explicit** | [19.8% of pairs](https://arxiv.org/abs/2607.04697) of one agent's pull requests open at the same time conflict in their text | `after` holds a task until another is merged; two open pull requests at most | changes that touch the same file are not named to who reviews them |
+| **6. Only what failed goes back** | | findings go back to the change they are about, with file, line and input; the rest is left as it is, and the whole is tested again | |
+| **7. Recovery looks at what is there** | | a step's result is saved; what may have happened is asked for at the code host or the network before anything is done again; an effect that is in doubt is a person's | |
+| **8. A check that is independent** | a judge in its own context, since agents [praise their own work](https://www.anthropic.com/engineering/harness-design-long-running-apps); the best judges of single criteria are [still noisy](https://arxiv.org/abs/2606.29920) | Nyx runs the tests itself; another engine reviews and answers each sentence of the finish line; no agent changes what grades it | the pull request doesn't name the commit that was tested |
+| **9. People where their word changes something** | | a yes is to one exact content; an inbox with one plain question for each item, and a suggestion beside it | |
+| **10. Improvements that are tested** | | lessons and instructions compared on cases, old against new; hidden cases; how much review changed of what was merged | what an accepted change cost; cases for the planner |
+| **11. The smallest system that works** | every part of a harness holds [an assumption about what a model can't do](https://www.anthropic.com/engineering/harness-design-long-running-apps), and is to be tested by taking it away | one computer, the standard library, engines behind one adapter | a part that has not earned its place is found by reading the record, not told by it |
+
+**Not taken:** a coordinator that hands out work while it runs, and more agents at once on one application. Review is what takes longest here, and more changes at a time would make that worse.
+
+## Harness engineering: what the field found, and what Nyx takes
+
+Read 2026-12-26. The studies are new, most of them not yet reviewed by others, and each has its limits: a survey asks people, a case study sees one repository.
+
+| Finding | Source | Nyx |
+|---|---|---|
+| The harness hardly changes whether a task succeeds and much changes what it costs; helpers started by an agent cost 3 times as much, with no gain that could be shown | [HarnessTax](https://arxiv.org/abs/2612.05657): eight models, three harnesses | One agent for one task, and no coordinator. A builder's first call here carries about 29,000 tokens, measured in nine runs' records, which is no reason to change it |
+| None of eleven production harnesses is built on an agent framework or finds code by embeddings | [a study of their source](https://arxiv.org/abs/2609.00006) | The same: plain scripts, engines behind one adapter, text search |
+| Instructions are a map of about a hundred lines; one big file crowds out the task and goes stale. A rule that matters becomes a check, whose message says how to mend it | [OpenAI](https://openai.com/index/harness-engineering/) | Each job's instructions are 90 to 520 words, and the rules that matter are in the guard. `docs/DESIGN.md` is 29,000 words and read by search |
+| Steer before the work and measure after it: with one alone, an agent repeats its mistakes or never learns whether a rule helped. Quick checks on every change, judgement by a model at the end | [Böckeler](https://martinfowler.com/articles/harness-engineering.html) | Finish line and instructions before; tests, then another engine's review after |
+| Documents that no longer match the code were the largest class of failures, 48 of 118. A model asked to find them found half; a check in code stopped them each time | [a case study](https://arxiv.org/abs/2610.32578) | Missing: a test that what the documents name exists |
+| Three of four old failures did not come back without their rule on a newer model | the same, with three runs of each | Missing: a lesson does not say which model it was learned from, nor whether it still helps |
+| Agents that share a file need their order settled before they start; a warning afterwards comes too late | [a benchmark of coordination](https://arxiv.org/abs/2610.07261), in small made-up projects | `after` settles it where the planner says so; overlaps are not looked for |
+
+## What the person sees: supervising agents
+
+| Finding | Source | Nyx |
+|---|---|---|
+| People approve nearly everything they are asked. A no is mostly not about danger: 64% of the words typed with one redirect the work, and 88% of those name a requirement not given before | [1.1 million tool calls in real sessions](https://arxiv.org/abs/2612.36092) | No prompt for single steps: the seal and the guard decide those. Missing: a third answer beside yes and no, "do it this way instead" |
+| Who reviews code with care still approves actions unread, 61% of them. More freedom is given to agents that are bounded, that can be observed and whose work can be taken back | [a survey of 203 developers](https://arxiv.org/abs/2611.10058) | Bounded by the seal, observed in the ledger, taken back with `undo` where an output has a way back. Missing: the card doesn't say how a merged change is taken back |
+| A plan, a view of all sessions and a cue for the one that needs someone raised what people finished by 63% in short tasks, and not their feeling of control. An overview needs a short way back to the evidence | [ParallelPilot](https://arxiv.org/abs/2609.33113), 16 people | The inbox and the pipeline are that view. Missing: on the card itself, each sentence of the finish line with its answer, and the tests of that very commit |
+| People put their effort into the plan, hand the watching to other agents, and turn repeated guidance into rules | [19 developers observed](https://arxiv.org/abs/2609.24234) | The same shape: planner, critic, lessons |
+| Those who oversee want to see that their word changed something, and prefer few functions used often | [three months with eight overseers](https://arxiv.org/abs/2610.16410) | After an answer the page says what came of it and what is next |
+
+**Later:** pictures of a page before and after a change to it, made by Nyx in the sealed copy, beside the change. It needs a browser there, which an application would have to name.
+
+## A harness that improves itself
+
+Read 2026-12-26: [an article in Chinese](https://x.com/fishwowatera/status/2136869361550037060) on agents that improve their own harness, in six steps from the prompt over memory, workflow and program to the agent's own code and the way it improves. It is built around [GEPA](https://arxiv.org/abs/2507.19457), which reads what went wrong in a run, rewrites one instruction and keeps it only when it does better on other cases.
+
+| What the article asks for | Nyx |
+|---|---|
+| Change only what can be read and taken back: instructions, examples, descriptions. Permissions and keys stay in code | The same: lessons and instructions may change, the guard, the limits and the cases never by an agent |
+| Failures to learn from, cases to choose by and a hidden set to judge by never mix | The same three sets |
+| One change at a time, tried cheaply first, then on all cases, one by one and not by their average | One lesson at a time, three runs each, counted case by case, with the job measured against itself |
+| No gain is bought with a safety case, with cost or with ever longer instructions | A safety case may not get worse, and a job is told five lessons at most. The length of its instructions and what a run costs don't count yet |
+| Find the layer that failed first: a better prompt doesn't mend a broken tool | Missing: how a run ended doesn't yet say whether the task, the engine or the computer was at fault |
+
+**The loop is built and has nothing to run on.** Six cases are the least it takes, and Nyx's own jobs that write code have one to three each, its planner none, though people gave 244 verdicts on their work. A judged change of a coding engine can't be printed as a case. That comes first; a search over many prompts, as in GEPA, needs hundreds of runs and is not worth its cost here before that.
+
 ## Build or buy
 
 **The control is built; the engines are bought or borrowed.** Coding agents, models and connectors exist and improve faster than one project could match, so Nyx plugs them in behind one adapter and chooses between them on evidence. What is built here is what they do least: one guard for every write, a record that can't be quietly changed, freedom that is earned, and the link from a customer to a fix.
