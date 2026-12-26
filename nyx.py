@@ -20,6 +20,7 @@
   nyx status [application]  the stop, the ledger and the applications grouped by how they stand (needs you, working, halted, not usable, idle); with a name, that application alone
   nyx inbox [application]   what needs you, the most important first, with what each answer does, then what goes on by itself; with a name, for that application alone
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
+  nyx suggest <id>          ask an engine you called strong which answer it would give to one item that needs you, and why; you decide, and nothing is answered, approved or sent
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
   nyx approve <id> --at "<date> <hour>"   the same yes for a time: the effect is carried out then, if the stop and the limits allow it then
   nyx reject <id>           say no; nothing happens. A plan that has its yes too, until a job takes it up, or once no change came of it
@@ -531,18 +532,21 @@ def host_problems(host):
     # proposals = "open": Nyx pushes its own branches for it and opens their pull requests and issues at its code host.
     # review_rule = "waived": the owner accepts that its main branch has no rule requiring a review; Nyx still pushes only its own branches.
     # monthly_cap = <number>: this application's askings of each engine outside this computer in a month, beside the engine's own cap; absent, it has no cap of its own.
+    # suggestions = <number>: how many suggestions a day Nyx asks for by itself for this application; 0 switches them off; more than Nyx's own number counts as that number.
     # plans = "ask": what a job that reads owner plans, its items, waits for a yes before another job builds it; absent, such an item is kept at once.
     # engines = {<job> = "<engine>"}: that job is done by that engine and by no other. Only the shape is checked here: a wrong name skips its job, and no other.
     grants = host.get("applications", {})
-    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "engines"}
-                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "engines"))
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines"}
+                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines"))
                                          for grant in grants.values()):
-        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", monthly_cap, engines, keeps, reads, and web and api, the addresses of its code host']
+        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", monthly_cap, suggestions, engines, keeps, reads, and web and api, the addresses of its code host']
     for name, grant in grants.items():
         if "engines" in grant and (not isinstance(grant["engines"], dict) or not all(isinstance(engine, str) and engine for engine in grant["engines"].values())):
             return [f"applications.{name}.engines must be a table of job = the engine that does it"]
         if "monthly_cap" in grant and (type(grant["monthly_cap"]) is not int or grant["monthly_cap"] < 0):
             return [f"applications.{name}.monthly_cap must be a whole number, 0 or more: how often this application may ask each engine outside this computer in a month"]
+        if "suggestions" in grant and (type(grant["suggestions"]) is not int or grant["suggestions"] < 0):
+            return [f"applications.{name}.suggestions must be a whole number, 0 or more: how many suggestions a day Nyx asks for by itself for this application"]
     # keeps: the variables of this computer's environment that are handed on to an application's commands, or to a coding
     # engine, though they look like keys. Everything else that looks like one is withheld.
     if any("keeps" in table and (not isinstance(table["keeps"], list) or not all(isinstance(name, str) and name for name in table["keeps"]))
@@ -1060,7 +1064,7 @@ def main(args):
             import ops, session
             mark = ops.marked(home, "open")   # held until this program ends
             return session.run(home)
-        if name in ("ui", "api", "session", "connect", "cases", "survey", "study"):   # what works for a while without a cycle
+        if name in ("ui", "api", "session", "connect", "cases", "survey", "study", "suggest"):   # what works for a while without a cycle
             import ops
             mark = ops.marked(home, "open")   # held until this program ends
         return command(home, name, rest, run, service)
@@ -1356,6 +1360,16 @@ def command(home, name, rest, run, service):
         for line in service.timeline(home, item["id"]):
             print(f"  {line['stage']:<7} {line.get('result', '')} {line.get('reason', '')}")
         return 0
+    if name == "suggest" and len(rest) == 1:   # advice on one item: it answers, approves and sends nothing
+        import suggest
+        item = service.item(home, rest[0])
+        if item is None:
+            print(f"nyx: no single item begins with {rest[0]!r}")
+            return 4
+        apps = run.applications(home)
+        found = suggest.make(home, item, apps)
+        print("\n".join(suggest.lines(found, service.need(home, item, apps))))
+        return 0 if found["came"] in (suggest.SUGGESTED, suggest.UNTOLD) else 3
     if name == "log" and (asked := log_asked(rest)):
         app, refused = asked
         for line in service.log(home, refused=refused, app=app):

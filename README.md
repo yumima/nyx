@@ -113,6 +113,7 @@ nyx connect account my-app https://x.com/name  # an account at X: you sign in in
 nyx check                                      # validate every path listed in ~/.config/nyx/apps
 nyx run --once                                 # one cycle: every enabled job of every application
 nyx inbox                                      # what needs you and what each answer does; then show, approve, reject, again <id>
+nyx suggest <id>                               # which answer an engine you called strong would give to one of them, and why; you decide
 nyx status                                     # stop, ledger, applications; also stop, resume, log, report
 nyx ui                                         # the admin page, on this computer only
 nyx desktop                                    # open Nyx: the same page in a window of its own, its agents at work while it is open
