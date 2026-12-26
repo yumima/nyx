@@ -13,14 +13,13 @@ ICON = "Nyx's icon in the dock"
 
 GIT = '''#!/bin/sh
 case "$*" in
-    *"config nyx.icon yes") touch "$2/.git/icon" ;;
     *"config nyx.icon") [ -f "$2/.git/icon" ] && echo yes ;;
     clone*) for last; do :; done; mkdir -p "$last/.git"; cp "$FAKE_NYX" "$last/nyx.py" ;;
     *rev-parse*) echo 1234567 ;;
     *" tag "*) echo v1.0.0 ;;
 esac
 '''
-NYX = 'import os, sys\nwith open(os.environ["FAKE_LOG"], "a") as log: log.write(" ".join(sys.argv[1:]) + "\\n")\n'
+NYX = 'import os, pathlib, sys\nif sys.argv[1] == "desktop": pathlib.Path(__file__).with_name(".git").joinpath("icon").touch()\nwith open(os.environ["FAKE_LOG"], "a") as log: log.write(" ".join(sys.argv[1:]) + "\\n")\n'
 
 
 class Programs:
@@ -184,7 +183,9 @@ class Icons(Fixture):
         broken = NYX + 'sys.exit(1 if sys.argv[1] == "install" else 0)\n'
         fake.write_text(broken); self.assertEqual(run("four", 1, DISPLAY=":0"), (["install"], False))          # it stopped before the icon
         (self.root / "four/.local/share/nyx/nyx.py").write_text(NYX); self.assertEqual(run("four", DISPLAY=":0"), (["install", "desktop --install"], True)); fake.write_text(NYX)
-        self.assertEqual(run("three", WAYLAND_DISPLAY="wayland-0"), (["install", "desktop --install"], True))
+        fake.write_text(NYX.replace(".touch()", "") + 'sys.exit(1 if sys.argv[1] == "desktop" else 0)\n')   # it could not be put there: the next install tries again
+        for _ in range(2): self.assertEqual(run("five", DISPLAY=":0"), (["install", "desktop --install"], False))
+        fake.write_text(NYX); self.assertEqual(run("three", WAYLAND_DISPLAY="wayland-0"), (["install", "desktop --install"], True))
 
 
 if __name__ == "__main__":

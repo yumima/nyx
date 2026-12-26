@@ -423,6 +423,14 @@ def asked(*words, wait=60):
     return done.returncode, done.stdout, next((line for line in said if line.startswith(("fatal:", "error:"))), said[-1])[:200]   # git ends with advice, after what went wrong
 
 
+def icon_placed(there):
+    """Keep in the installer's own folder whether Nyx's icon was put in place, so that the installer does it once and one
+    that was taken off stays off. A copy that is not the installer's is not written to."""
+    here = pathlib.Path(__file__).resolve().parent
+    if asked("git", "-C", here, "config", "--get", "nyx.installer")[1].strip() == "yes":
+        asked("git", "-C", here, "config", *(("nyx.icon", "yes") if there else ("--unset-all", "nyx.icon")))
+
+
 def loop_file():
     """Where this account's systemd or launchd finds what keeps the loop running, whether or not it is there."""
     if MAC:
@@ -590,13 +598,15 @@ def update(repo, home, say=print):
         if git("worktree", "add", "--detach", tree, newest)[0] != 0:
             return f"{newest} can't be checked out; nothing was updated", False
         try:
-            passed = subprocess.run([sys.executable, "-m", "unittest", "discover", "tests"], cwd=tree, capture_output=True, timeout=900).returncode == 0
+            done = subprocess.run([sys.executable, "tests"], cwd=tree, capture_output=True, timeout=1800)
+            passed, failed = done.returncode == 0, re.findall(r"^(?:FAIL|ERROR): (\S+)", done.stderr.decode("utf-8", "replace"), re.M)
+            why = f": {failed[0]}{f' and {len(failed) - 1} more' if len(failed) > 1 else ''}" if failed else ""
         except subprocess.TimeoutExpired:
-            passed = False
+            passed, why = False, ": they took longer than 30 minutes"
         finally:
             git("worktree", "remove", "--force", tree)
     if not passed:
-        return f"{newest} fails its own tests; nothing was updated", False
+        return f"{newest} fails its own tests{why}; nothing was updated", False
     if git("checkout", "--quiet", "--detach", newest)[0] != 0:
         return f"{newest} passed, and switching to it failed", False
     lines, ok = restarted(home, pathlib.Path(repo).resolve() / "nyx.py")
@@ -752,6 +762,7 @@ def leaving(home, purge):
             raise Left(f"Nyx is still in the dock: {wrong}")
         for path in entry:
             emptied(path) if path.is_dir() and not path.is_symlink() else path.unlink(missing_ok=True)
+        icon_placed(False)   # where the program's folder stays, a later install puts it there again
     if entry or docked:
         steps.append(("window's entry", [*entry, *(["Nyx's icon in the dock"] if docked else [])], drop_entry))
     if os.path.lexists(command):

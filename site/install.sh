@@ -96,8 +96,7 @@ if [ -n "$before" ] && [ "$before" != "$(git -C "$dir" rev-parse HEAD)" ]; then 
 fi
 # Its icon, once: one that was taken off the desktop or the dock stays off.
 if [ "$(git -C "$dir" config nyx.icon || true)" != yes ] && { [ "$system" = Darwin ] || [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; }; then
-    if "$py" "$dir/nyx.py" desktop --install; then say "Open Nyx from its icon."; fi
-    git -C "$dir" config nyx.icon yes
+    if "$py" "$dir/nyx.py" desktop --install; then say "Open Nyx from its icon."; fi   # it keeps the mark itself, where it did it
 fi
 say ""
 say "Next:  nyx demo             a cycle, a yes and the record, on a made-up application"

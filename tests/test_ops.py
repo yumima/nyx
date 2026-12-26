@@ -567,7 +567,7 @@ class Upkeep(Fixture):
         self.assertIn("never does", ops.recover(new, self.root / "odd.tgz")[0]); self.assertIn("can't be read", ops.recover(new, self.root / "none.tgz")[0])
         self.assertFalse(new.data.exists()); self.assertFalse(new.config.exists())
     def test_an_update_switches_only_to_a_version_whose_own_tests_pass(self):
-        repo = self.root / "nyx-copy"; (repo / "tests").mkdir(parents=True)
+        repo = self.root / "nyx-copy"; (repo / "tests").mkdir(parents=True); (repo / "tests/__main__.py").write_text('import unittest\nunittest.main(None, None, ["", "discover", "tests"])\n')
         def git(*args): subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True)
         def version(tag, body):
             (repo / "tests/test_x.py").write_text(f"import unittest\nclass T(unittest.TestCase):\n    def test_x(self): {body}\n"); git("add", "-A"); git("commit", "-qm", tag); git("tag", tag)
@@ -578,7 +578,7 @@ class Upkeep(Fixture):
         far = self.root / "far"; subprocess.run(["git", "init", "-q", "--bare", str(far)], check=True, capture_output=True); git("remote", "add", "upstream", str(far))
         self.assertEqual(update(), ("already at v0.1.9", True))
         version("v0.1.10", "self.fail()"); git("tag", "v9"); git("tag", "v9.0.0-rc1"); git("checkout", "-q", "--detach", "v0.1.9")   # numbers, not letters; a tag of another form is no version
-        self.assertEqual(update(), ("v0.1.10 fails its own tests; nothing was updated", False)); self.assertEqual(said, ["v0.1.10 is newer than v0.1.9: running its own tests, a few minutes"])
+        self.assertEqual(update(), ("v0.1.10 fails its own tests: test_x; nothing was updated", False)); self.assertEqual(said, ["v0.1.10 is newer than v0.1.9: running its own tests, a few minutes"])
         self.assertIn("self): pass", (repo / "tests/test_x.py").read_text())
         git("checkout", "-q", "main"); version("v0.2.0", "pass"); git("checkout", "-q", "--detach", "v0.1.9")
         self.assertEqual(update(), ("now at v0.2.0", True))
