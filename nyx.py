@@ -201,6 +201,23 @@ def askable_address(url):
         return False
 
 
+def signs_in(url):
+    """Does this address carry a sign-in? Nyx takes none: such an address is repeated in errors, and by a proxy. One that can't be read may."""
+    try:
+        return "@" in urllib.parse.urlsplit(url).netloc
+    except ValueError:
+        return True
+
+
+def web_address(url):
+    """Is this an address urllib can ask: http or https, with a host, a port that exists, no sign-in, and every letter outside plain ASCII written with %?"""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        return bool(re.fullmatch("[!-~]+", url)) and parts.scheme in ("http", "https") and bool(parts.hostname) and parts.port != 0 and not signs_in(url)
+    except ValueError:
+        return False
+
+
 def s3_problems(where, table):
     """What is wrong with a source that reads files from S3 or a store that speaks its protocol."""
     found, amazon = [], S3_AMAZON.fullmatch(table["location"])
@@ -261,6 +278,8 @@ def shape(config):
             begins = ("imaps://" if section == "sources" else "smtps://") if table["connector"] == "mail" else "https://"
             if table["connector"] in known and table["connector"] not in LOCAL and not table["location"].startswith(begins):   # it reaches that one host and no other
                 found.append(f"{section}.{name}.location must be an address that begins with {begins}: connector {table['connector']!r} reaches that one host")
+            if "://" in table["location"] and signs_in(table["location"]):   # not repeated: what is wrong is recorded
+                found.append(f"{section}.{name}.location must be an address with no sign-in in it; a key goes under secret")
             if table["connector"] in renewal.SERVICES:   # its access token goes to the one host fixed there
                 api = renewal.SERVICES[table["connector"]]["api"]
                 if not table["location"].startswith(f"https://{api}/"):
@@ -294,8 +313,10 @@ def shape(config):
                 found.append(f"jobs.{name}: {source} is read hourly at most" + (", or with a key" if table["connector"] not in ("bluesky", "x", "tiktok") else "") + f": its network allows no more, and schedule {job['schedule']!r} looks more often")
     import codehost   # here, not at the top: it reads this module's settings
     found += codehost.problems(config)
-    if "serve" in config["build"] and "ready_url" not in config["build"]:
+    if "serve" in config["build"] and not config["build"].get("ready_url"):
         found.append("build.serve needs build.ready_url, the address that answers once the application is up")
+    if config["build"].get("ready_url") and not web_address(config["build"]["ready_url"]):   # it is said again where nothing answers at it
+        found.append("build.ready_url must be an http or https address, with no sign-in in it, and any space or letter outside plain ASCII written with %")
     for name, table in outputs.items():
         if name in NEVER:
             found.append(f"outputs.{name}: no job may {name}")
@@ -326,7 +347,7 @@ def shape(config):
                   for pattern in config["paths"][which] if pattern.startswith("/") or ".." in pattern.split("/")]
     if MONITOR in config["jobs"]:
         found.append(f"jobs.{MONITOR}: this name is Nyx's own: what its monitor finds stands under it")
-    found += [f"monitor.urls: {url!r} must be an http or https address, with no sign-in in it" for url in config["monitor"]["urls"] if not askable_address(url)]
+    found += [f"monitor.urls: number {place} of the list must be an http or https address, with no sign-in in it" for place, url in enumerate(config["monitor"]["urls"], 1) if not askable_address(url)]   # not repeated here: it can carry a password
     for name, job in config["jobs"].items():
         where = f"jobs.{name}: "
         for source in job["reads"]:
@@ -501,8 +522,8 @@ def host_problems(host):
     # hidden: a folder of cases no engine is ever shown outside a grading and no room holds, <application>/<job>.toml. Grading on them says only counts.
     if "hidden" in host and not (isinstance(host["hidden"], str) and host["hidden"].startswith(("/", "~/"))):
         return ["hidden must be the path of the folder that holds the hidden cases, from / or from ~/"]
-    if "heartbeat" in host and not (isinstance(host["heartbeat"], str) and host["heartbeat"].startswith("https://")):   # where the loop says each minute that it is alive
-        return ["heartbeat must be the https address of the owner's watcher"]
+    if "heartbeat" in host and not (isinstance(host["heartbeat"], str) and host["heartbeat"].startswith("https://") and not signs_in(host["heartbeat"])):   # where the loop says each minute that it is alive
+        return ["heartbeat must be the https address of the owner's watcher, with no sign-in in it"]
     # What the owner lets one application do on this computer. tests = "open": its test commands run here as they are.
     # tests = "sealed": they run in a room: its checkout to change, the system's files and what `reads` names to read,
     # nothing else of the home folder, and no network.
@@ -556,6 +577,8 @@ def host_problems(host):
             import engines   # here, not at the top: a model that answers from elsewhere does not run on this computer
             if not engines.is_local(engine["url"]):
                 found.append(f"engines.{name}: runs = \"local\" needs an address on this computer, and its url is not one")   # not repeated here: it can carry a password
+        if isinstance(engine, dict) and isinstance(engine.get("url"), str) and signs_in(engine["url"]):
+            found.append(f"engines.{name}: its url must be an address with no sign-in in it; a key is kept with `nyx key set engines <name>`")
         if isinstance(engine, dict) and isinstance(engine.get("url"), str) and engine.get("runs") != "local" and not engine["url"].startswith("https://"):
             found.append(f"engines.{name}: a model outside this computer is asked over https only")   # what it is sent, and its key, cross the network
         if isinstance(engine, dict) and ("speaks" in engine or "key" in engine):
@@ -945,6 +968,9 @@ def show(home, item):
         print(f"  found {item['times']} time(s){', and no longer' if item['over'] else ''}")
     if "verdict" in item:
         print(f"  judged {item['verdict']['verdict']} by {item['verdict']['who']}{': ' + item['verdict']['why'] if item['verdict']['why'] else ''}")
+    if "made_with" in item:
+        by = item["made_with"]
+        print("  made with " + (by["engine"] + (f" ({by['model']})" if by["model"] else "") if by else "an engine that is not known"))
     print("  content")
     for line in json.dumps(item["content"], indent=2, ensure_ascii=False, sort_keys=True).splitlines():
         print(f"  │ {line}")

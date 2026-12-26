@@ -77,7 +77,7 @@ A public repository exposes `.nyx/` to everyone: it must not contain secrets or 
 
 ![How a job improves in Nyx: an agent does its job, the guard decides on what it proposes, the chief or the owner judges the work with a reason, Nyx keeps the record, and the owner decides what the job learns. Lessons return to the agent on every run.](docs/learning.svg)
 
-- A job's record is counted from people's verdicts, per job and per version of what the job is told. An earlier version that did better is named; going back is a merge. Four in five wrong, of five or more judged, puts the job in shadow.
+- A job's record is counted from people's verdicts, per job, per engine and model, and per version of what the job is told. An earlier version that did better is named; going back is a merge. Four in five wrong, of five or more judged, puts the job in shadow.
 - The reason given with a verdict is kept as a lesson. A job is told it only after the owner's yes, and only by an engine on this computer. It expires when the job's instructions change.
 - `nyx study <application> <job>`, and the loop once a week, has a local model study what people called wrong and propose one lesson. A lesson a model wrote is told only after a clear win on the job's cases and the owner's yes. Each lesson already told is measured against the job without it.
 - `nyx case <id>` prints a judged item as a case for the job's case file. `nyx compare` runs a job's cases under its present and under changed instructions, three runs each, and measures the present ones twice to know the noise.

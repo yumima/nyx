@@ -106,7 +106,8 @@ class Connect(Fixture):
         with self.assertRaises(connect.Refused) as raised: self.engine("far")
         self.assertIn("names no model: write it there", str(raised.exception))
         self.host.write_text('heartbeat = "https://name:word' + chr(64) + 'watch.example.com/beat"\n' + before)   # chr(64): written whole, it would read as an address that signs in
-        self.assertEqual(connect.state_of(self.home)[-1], "watcher    named: watch.example.com")                # never the name and password an address can carry
+        said = " ".join(connect.state_of(self.home)); self.assertIn("with no sign-in in it", said); self.assertNotIn("word", said)   # refused, and never repeated
+        self.host.write_text('heartbeat = "https://watch.example.com/beat"\n' + before); self.assertEqual(connect.state_of(self.home)[-1], "watcher    named: watch.example.com")
     def test_settings_that_are_not_usable_are_not_added_to(self):
         self.host.write_text(HOST + "odd = 1\n")
         with self.assertRaises(connect.Refused) as raised: self.engine("grok")

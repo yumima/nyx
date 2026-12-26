@@ -62,8 +62,8 @@ def problems(config):
 
 def addresses_problems(grant):
     """What is wrong with the addresses the owner gives for one application's code host, in host.toml."""
-    return [f"{name} must be an https address" for name in ("web", "api")   # a sign-in is never sent in the clear, except to this computer itself
-            if name in grant and not (isinstance(grant[name], str) and (grant[name].startswith(("https://", "file://")) or engines.is_local(grant[name])))]
+    return [f"{name} must be an https address, with no sign-in in it" for name in ("web", "api")   # a sign-in is never sent in the clear, except to this computer itself
+            if name in grant and not (isinstance(grant[name], str) and (grant[name].startswith(("https://", "file://")) or engines.is_local(grant[name])) and not nyx.signs_in(grant[name]))]
 
 
 def table_of(home, config):
@@ -165,7 +165,7 @@ def tip(application, branch):
 
 def run_git(path, *args, env=None):
     return subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True, errors="replace", timeout=300, stdin=subprocess.DEVNULL,
-                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
+                          env={**os.environ, **engines.near(), "GIT_TERMINAL_PROMPT": "0", **(env or {})})
 
 
 def ask(table, token, method, path, body=None):
@@ -182,7 +182,7 @@ def ask(table, token, method, path, body=None):
                                      headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
                                               "User-Agent": "nyx", "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=WAIT) as response:
+        with engines.WITHIN.open(request, timeout=WAIT) as response:
             return response.status, json.loads(response.read() or b"null")
     except urllib.error.HTTPError as error:
         try:
