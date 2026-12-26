@@ -354,7 +354,7 @@ def carry(home, st, application, item):
                 drop_branch(application, branch)
                 return status, reason
             return reviewed(home, st, application, item) if stands == "open" else (item["status"], item["reason"])
-        ours =kind in config["jobs"].get(job, {}).get("makes", ()) and isinstance(branch, str) and guard.BRANCH.fullmatch(branch)   # any other the guard refuses, whatever is there under its name
+        ours = kind in config["jobs"].get(job, {}).get("makes", ()) and isinstance(branch, str) and guard.BRANCH.fullmatch(branch)   # any other the guard refuses, whatever is there under its name
         if there is None and ours and "code_host" in config and not codehost.not_ready(home, application, home.host()):   # a person may have opened its branch themselves, and merged it with more in it
             there = codehost.find(home, application, item)
         if there is state.ABSENT:   # the one that was closed is no longer there
@@ -478,7 +478,8 @@ def reviewed(home, st, application, item):
     who = ", ".join(one["by"] for one in asked)
     st.round_asked(id, head, who, "\n\n".join(f"{one['by']}:\n{one['text']}" for one in asked))
     reason = f"open for the authority at {ref}: {who} asked for changes"
-    st.set_item(id, HELD, reason)
+    if (item["status"], item["reason"]) != (HELD, reason):   # it stands as it stood, and is not changed anew at each look
+        st.set_item(id, HELD, reason)
     if st.news(f"asked/{id}", head):   # said once for each commit
         record(home, app=item["app"], job=item["job"], stage="act", item=id, kind=item["kind"], result="changes asked", by=who, ref=ref)
     return HELD, reason
