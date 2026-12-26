@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The code host: Nyx pushes its own branch and opens one pull request, only where a review is required, and never merges."""
-import http.server, json, pathlib, shutil, subprocess, sys, threading, unittest, unittest.mock
+import http.server, json, pathlib, shutil, subprocess, sys, threading, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import codehost, nyx, run, service
 import test_flow
@@ -24,7 +24,7 @@ class Host:
                 if self.path.endswith("/rulesets/7"): return self.answer(200, {"enforcement": "active", "current_user_can_bypass": host.bypass})
                 if self.path.endswith("/protection"): return self.answer(404, {"message": "Branch not protected" if host.review is not None else "Not Found"})
                 if host.refuse and method == "POST": return self.answer(host.refuse, {"message": "Resource not accessible"})
-                if method == "GET" and "/pulls?" in self.path: return self.answer(200, [one for one in host.pulls if one["head"] in self.path.replace("%3A", ":").replace("%2F", "/") and ("&base=" not in self.path or self.path.endswith(f"&base={one['base']}"))])
+                if method == "GET" and "/pulls?" in self.path: return self.answer(200, [{**one, "head": {"ref": one["head"], "sha": one.get("sha")}} for one in host.pulls if one["head"] in self.path.replace("%3A", ":").replace("%2F", "/") and ("&base=" not in self.path or self.path.endswith(f"&base={one['base']}"))])
                 if method == "POST" and self.path.endswith("/pulls"):
                     host.pulls.append({"number": len(host.pulls) + 1, "html_url": f"https://code.example/owner/example/pull/{len(host.pulls) + 1}", "state": "open", "merged_at": None, "head": body["head"], **body})
                     return self.answer(201, host.pulls[-1])
@@ -331,6 +331,41 @@ class CodeHost(Fixture):
         item, pull = self.waiting(); pull.update(state="closed", merged_at="2020-01-02T00:00:00Z", created_at="2020-01-01T00:00:00Z")
         found, _ = self.look(item); self.assertEqual(found["status"], "held"); self.assertIn("/pull/2", found["ref"]); self.assertEqual(self.branches(), [item["content"]["branch"]])
         self.assertEqual(self.look(item)[0]["status"], "held")   # and the earlier one says nothing of it later
+    def before(self, item, seconds): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(item["made"] - seconds))   # the code host's time, that long before the item was made by this computer's clock
+    OPEN, SQUASHED = {"state": "open", "merged_at": None}, {"state": "closed", "merged_at": "2030-01-01T00:00:00Z"}
+    def test_with_a_clock_three_minutes_ahead_what_nyx_opened_is_found_after_a_start_cut_short(self):
+        for change, status in ((self.OPEN, "held"), (self.SQUASHED, "done")):
+            with self.subTest(status):
+                self.tearDown(); self.doCleanups(); self.setUp()
+                item = self.proposal(); (pull,) = self.host.pulls; pull.update(change, sha=item["content"]["commit"], created_at=self.before(item, 180))
+                if status == "done": subprocess.run(["git", "-C", str(self.bare), "branch", "-q", "-D", item["content"]["branch"]], check=True)
+                st = self.home.state()   # cut short after it was opened and before that was kept
+                st.db.execute("update items set status = 'unknown', ref = null where id = ?", (item["id"],)); st.db.execute("update actions set status = 'intended', result = null where id = ?", (item["id"],)); st.db.close()
+                run.cycle(self.home, {"plain": analyst, "coder": coder})
+                found = service.item(self.home, item["id"]); self.assertEqual((found["status"], found["ref"]), (status, pull["html_url"])); self.assertEqual(len(self.host.made("POST")), 1)
+    def test_with_a_clock_three_minutes_ahead_what_became_of_it_is_still_read(self):
+        item = self.proposal(); (pull,) = self.host.pulls; pull["created_at"] = self.before(item, 180); application = run.applications(self.home)["example"]
+        (kept,) = [one for one in self.state_items() if one["id"] == item["id"]]; self.assertEqual(kept["ref"], pull["html_url"])
+        stands = lambda one: codehost.standing(self.home, application, one)
+        for change, word in ((self.OPEN, "open"), (self.SQUASHED, "merged")):
+            with self.subTest(word):
+                if word == "merged": subprocess.run(["git", "-C", str(self.bare), "branch", "-q", "-D", item["content"]["branch"]], check=True)
+                pull.update(change, sha=kept["content"]["commit"]); self.assertEqual(stands({**kept, "ref": None}), word)   # told by its commit alone
+                pull["sha"] = "b" * 40; self.assertEqual(stands(kept), word)                                               # and by its address alone: a person added to it
+                self.assertIsNone(stands({**kept, "ref": None}))                                                           # where neither tells, its time does
+        run.cycle(self.home, {"plain": analyst, "coder": coder})
+        found = service.item(self.home, item["id"]); self.assertEqual((found["status"], found["reason"]), ("done", "merged at the code host"))
+    def test_an_earlier_changes_on_the_same_branch_name_is_told_apart_with_a_clock_ahead(self):
+        item, earlier = self.waiting(); earlier.update(self.SQUASHED, sha="a" * 40, created_at=self.before(item, 600))
+        found, _ = self.look(item); self.assertEqual(found["status"], "held"); self.assertIn("/pull/2", found["ref"])
+        own = self.host.pulls[1]; own.update(sha=item["content"]["commit"], created_at=self.before(item, 180))
+        (kept,) = [one for one in self.state_items() if one["id"] == item["id"]]; application = run.applications(self.home)["example"]
+        self.assertEqual(codehost.standing(self.home, application, kept), "open"); self.assertEqual(codehost.find(self.home, application, kept), {"ref": own["html_url"], "stands": "open"})
+        own["state"] = "closed"; self.assertEqual(codehost.standing(self.home, application, kept), "closed")   # the earlier one's merge is not its own
+    def test_a_refused_pull_request_never_takes_an_earlier_changes_address(self):
+        item, earlier = self.waiting(); earlier.update(self.SQUASHED, sha="a" * 40, created_at=self.before(item, 600)); self.host.refuse = 403
+        found, _ = self.look(item)
+        self.assertEqual((found["status"], found["ref"]), ("held", None)); self.assertIn("refused the pull request (403)", found["reason"]); self.assertEqual(self.there(), [])
     def test_one_reopened_beside_a_newer_closed_one_stays_open(self):
         item, pull = self.waiting(); self.host.pulls.insert(0, {**pull, "number": 2, "html_url": pull["html_url"][:-1] + "2", "state": "closed"})
         for _ in range(2): found, _ = self.look(item); self.assertEqual((found["status"], found["ref"]), ("held", pull["html_url"]))

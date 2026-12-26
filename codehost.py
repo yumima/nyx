@@ -242,9 +242,13 @@ def pulls(table, token, repo, branch, into=""):
 
 
 def its_own(found, item):
-    """Those of the pull requests for a branch that can be this item's: a branch's name comes again when the same input does, and one made before the item is an earlier change's."""
+    """Those of the pull requests for a branch that can be this item's: a branch's name comes again when the same input does.
+    One whose head is the item's own commit, or whose address Nyx recorded for it, is the item's whatever its time: the
+    code host's clock and this computer's may differ. Of any other, one made before the item is an earlier change's."""
     made = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(item["made"] - 60))
-    return [one for one in found if str(one.get("created_at") or "9") >= made]
+    commit, ref = item["content"].get("commit"), item.get("ref")
+    head = lambda one: one["head"].get("sha") if isinstance(one.get("head"), dict) else None
+    return [one for one in found if commit and head(one) == commit or ref and one.get("html_url") == ref or str(one.get("created_at") or "9") >= made]
 
 
 def one_of(found):
@@ -381,9 +385,10 @@ def open(home, application, item, host=None):
         return {"ref": made["html_url"]}
     if 400 <= status < 500:
         there = pulls(table, token, repo, branch)
-        if there:   # it is there already: the one Nyx opened before
-            return {"ref": there[0]["html_url"]}
-        if there == [] and push(application, table, token, "--delete", f"refs/heads/{branch}").returncode == 0:   # refused, and the branch is taken back
+        own = [one for one in there or [] if one.get("state") == "open"] or its_own(there or [], item)   # an open one holds what was just pushed; an earlier change's closed one is never recorded as this item's
+        if own:   # it is there already: the one Nyx opened before
+            return {"ref": own[0]["html_url"]}
+        if there is not None and push(application, table, token, "--delete", f"refs/heads/{branch}").returncode == 0:   # refused, and the branch is taken back
             raise NotReady(f"the code host refused the pull request ({status}): {str((made or {}).get('message', ''))[:200]}")
     raise RuntimeError("the code host gave no clear answer")
 
