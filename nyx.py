@@ -509,12 +509,15 @@ def host_problems(host):
     # review_rule = "waived": the owner accepts that its main branch has no rule requiring a review; Nyx still pushes only its own branches.
     # monthly_cap = <number>: this application's askings of each engine outside this computer in a month, beside the engine's own cap; absent, it has no cap of its own.
     # plans = "ask": what a job that reads owner plans, its items, waits for a yes before another job builds it; absent, such an item is kept at once.
+    # engines = {<job> = "<engine>"}: that job is done by that engine and by no other. Only the shape is checked here: a wrong name skips its job, and no other.
     grants = host.get("applications", {})
-    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap"}
-                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap"))
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "engines"}
+                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "engines"))
                                          for grant in grants.values()):
-        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", monthly_cap, keeps, reads, and web and api, the addresses of its code host']
+        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", monthly_cap, engines, keeps, reads, and web and api, the addresses of its code host']
     for name, grant in grants.items():
+        if "engines" in grant and (not isinstance(grant["engines"], dict) or not all(isinstance(engine, str) and engine for engine in grant["engines"].values())):
+            return [f"applications.{name}.engines must be a table of job = the engine that does it"]
         if "monthly_cap" in grant and (type(grant["monthly_cap"]) is not int or grant["monthly_cap"] < 0):
             return [f"applications.{name}.monthly_cap must be a whole number, 0 or more: how often this application may ask each engine outside this computer in a month"]
     # keeps: the variables of this computer's environment that are handed on to an application's commands, or to a coding
@@ -573,24 +576,28 @@ def host_problems(host):
 
 
 def checked(args, home):
-    """What `nyx check` finds: {"applications": [{"name", "path", "usable", "problems"}], "next": the lines that say what to do next}."""
+    """What `nyx check` finds: {"applications": [{"name", "path", "usable", "problems", "refused"}], "next": the lines that say what to do next}.
+    refused: the engines host.toml names for its jobs that the settings alone refuse."""
+    import run   # here, not at the top: it imports this module
     apps = [pathlib.Path(args[0]).expanduser().resolve()] if args else app_paths()
     if not apps:
         return {"applications": [], "next": [f"No applications listed in {apps_file()}. Copy examples/template/.nyx into your repository to start."]}
-    found = [{"name": app.name, "path": str(app), "usable": not wrong, "problems": wrong} for app, wrong in ((app, problems(app)) for app in apps)]
+    host = home.host()
+    found = [{"name": app.name, "path": str(app), "usable": not wrong, "problems": wrong, "refused": [] if wrong else run.refused_names(load(read_folder(app))[0], host)}
+             for app, wrong in ((app, problems(app)) for app in apps)]
     return {"applications": found, "next": way_on(home, args[0]) if args else []}
 
 
 def check_code(found):
-    """What `nyx check` exits with: 0 only when there is an application and every one is usable."""
-    return 0 if found["applications"] and all(app["usable"] for app in found["applications"]) else 1
+    """What `nyx check` exits with: 0 only when there is an application, every one is usable and no engine named for a job is refused."""
+    return 0 if found["applications"] and all(app["usable"] and not app["refused"] for app in found["applications"]) else 1
 
 
 def check(args, home):
     found = checked(args, home)
     for app in found["applications"]:
-        print(f"{app['name']}: {'ok' if app['usable'] else 'NOT USABLE'}")
-        for line in app["problems"]:
+        print(f"{app['name']}: {'NOT USABLE' if not app['usable'] else 'usable, but an engine named for a job is refused' if app['refused'] else 'ok'}")
+        for line in [*app["problems"], *app["refused"]]:
             print(f"  - {line}")
     for line in found["next"]:
         print(line)

@@ -704,8 +704,28 @@ def looking(home, application, job_name, engine):
     return looked
 
 
+def named_engine(host, app, job_name):
+    """The engine the owner names for this job of this application in host.toml, or None."""
+    return (host or {}).get("applications", {}).get(app, {}).get("engines", {}).get(job_name)
+
+
+def refused_name(config, host, job_name, name):
+    """Why this engine may not do this job by the settings alone, as the guard says it, or "". What was spent is left out: it is taken as nothing yet."""
+    if job_name not in config["jobs"]:
+        return f"the application has no job {job_name!r}"
+    decision = guard.engine(name, job_name, config, host, {"marks": [], "spent_this_month": {name: 0}})
+    return "" if decision.allowed else decision.reason
+
+
+def refused_names(config, host):
+    """One line for each engine the owner names for a job of this application that the settings alone refuse."""
+    named = (host or {}).get("applications", {}).get(config["name"], {}).get("engines", {})
+    return [f"jobs.{job}: engine {name!r}, named for it in host.toml, is refused: {why}" for job, name in named.items() if (why := refused_name(config, host, job, name))]
+
+
 def choose(engines, job_name, config, host, st=None, app=None):
     """The first engine of the right kind the owner listed that is here and that the guard allows for this job; or the reason there is none.
+    Where the owner names an engine for this job, that one alone is looked at: when it can't do it, no other is tried.
     A job marked strong takes only an engine the owner called strong; every other job takes such an engine last.
     A job that makes pull requests takes a coding engine, or where none is there a model, which changes files by Nyx's own hand; every other job needs a model. With the state given, an engine
     that runs outside this computer is held to its monthly cap, which counts how often Nyx asked it; without, how often
@@ -715,6 +735,13 @@ def choose(engines, job_name, config, host, st=None, app=None):
     own = own_cap(host, app)
     reason = f"no {'coding engine or model' if coding else 'model engine'} is set up"
     listed = list((host or {}).get("engines", {}).items())
+    named = named_engine(host, app, job_name)
+    if named is not None:
+        why = refused_name(config, host, job_name, named)
+        if why:
+            return None, f"engine {named!r}, named for this job in host.toml, is refused: {why}"
+        listed = [(named, host["engines"][named])]
+        reason = f"engine {named!r}, named for this job in host.toml, can't be started on this computer"
     spared = not config["jobs"][job_name].get("strong", False)   # work that is spelled out goes to a strong engine only where no other can take it
     order = lambda one: (spared and one[1].get("strong", False) is True, coding and one[1]["kind"] != "coding")   # then a program made for coding before a model, each in the owner's order
     for name, setting in sorted(listed, key=order):
