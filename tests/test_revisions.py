@@ -162,6 +162,8 @@ class Revisions(Fixture):
             self.flow(says); self.assertFalse(self.need()["yours"]); began = self.record(lambda st: st.said_of(f"hindered/{self.item['id']}"))
             self.flow(self.engine()); self.assertEqual(self.record(lambda st: st.said_of(f"hindered/{self.item['id']}")), began); self.assertIn("after 1 ms", self.now()["reason"])
             with unittest.mock.patch.object(run, "AGAIN", 0): self.assertTrue(self.need()["yours"])
+        with unittest.mock.patch.object(codehost, "revise", side_effect=RuntimeError): self.flow(self.engine())
+        self.assertIsNone(self.record(lambda st: st.said_of(f"hindered/{self.item['id']}")))   # that one is over, and a later one begins anew
     def test_what_is_ready_is_not_made_again_for_a_request_less_or_remarks_that_cannot_be_read(self):
         self.ids = [1, 2]; first = self.begun(); branch = self.item["content"]["branch"]; self.at(self.app, "worktree", "add", "-q", str(self.root / "look"), branch); self.flow(says)
         self.ids = [1]; self.words[first] = "(its remarks on single lines could not be read)"; self.at(self.app, "worktree", "remove", str(self.root / "look"))
