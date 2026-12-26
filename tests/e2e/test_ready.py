@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """From an application that was just added to one that is built: `nyx ready` names each next step until a change was merged."""
-import pathlib, sys, unittest
+import html, json, pathlib, sys, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import world
 
@@ -17,6 +17,13 @@ class Ready(world.World):
         said = self.nyx("ready", "shop"); self.assertIn("  build    not yet\n", said); self.assertIn(f"      nyx show {change['id'][:8]}\n", said)
         self.merge(change["content"]["branch"]); self.nyx("run", "--once")
         self.assertIn("  build    works: a pull request was merged on", self.nyx("ready", "shop"))
+    def test_the_applications_page_says_the_same(self):
+        self.begin(); page, ask = self.page()
+        status, body = ask("GET", "/?only=shop"); self.assertEqual(status, 200)
+        for words in ("Is it ready?", "never tried for real"): self.assertIn(words, body)
+        (one,) = json.loads(self.nyx("ready", "shop", "--json")); lacks = [lack["what"] for kind in one["kinds"] for lack in kind["missing"]]
+        self.assertTrue(lacks)
+        for what in lacks: self.assertIn(what, html.unescape(body))
 
 
 if __name__ == "__main__":

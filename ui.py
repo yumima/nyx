@@ -31,6 +31,7 @@ import urllib.parse
 import engines
 import keys
 import ops
+import ready
 import run
 import service
 import state
@@ -595,10 +596,12 @@ def crew(found, lines, said=None):
         where = "/?" + urllib.parse.urlencode({"app": agent["app"], "box": "job/" + agent["job"]})
         runs = "".join(f'<span class="dot {"fine" if ran["ok"] else "wrong"}" title="{"did its work" if ran["ok"] else "failed or was skipped"}{" · " + took(ran["took"]) if took(ran["took"]) else ""}"></span>' for ran in agent["runs"][-12:])   # its last runs, oldest first
         last = took(agent["runs"][-1]["took"]) if agent["runs"] and agent["runs"][-1]["at"] >= (agent["ran"] or 0) else ""   # only of the run the line is about: one that found nothing new is not in the list
+        review = service.review_words(agent["review"])
         return (f'<a class="agent" href="{e(where)}"><span class="state"><span class="dot {dot}"></span>{e(word)}</span>{figure("robot", "nyx")}<b>{e(agent["job"])}</b> <small>{e(agent["app"])}</small>'
                 f'<p>{e(agent["purpose"])}</p><p><small>engine</small> {e(service.by_words(agent))} · <small>{e(agent["mode"])} · {e(agent["schedule"]).replace("_", " ")}</small></p>'
                 f'<p><small>reads</small> {e(", ".join(agent["reads"]))} <small>makes</small> {e(", ".join(agent["makes"]))}</p>'
-                f'<p><small>last run</small> {e(moment(agent["ran"]) or "never")}{" · took " + last if last else ""} · {e(agent["last"] or "")}</p><p class="tags">{tags or "<small>no record yet</small>"}<span class="when">{runs}</span></p></a>')
+                f'<p><small>last run</small> {e(moment(agent["ran"]) or "never")}{" · took " + last if last else ""} · {e(agent["last"] or "")}</p><p class="tags">{tags or "<small>no record yet</small>"}<span class="when">{runs}</span></p>'
+                + (f"<p><small>review</small> {e(review)}</p>" if review else "") + "</a>")
     rows = "".join(f"<tr><td>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('app', '')))}</td><td>{e(str(line.get('job', '')))}</td><td>{e(str(line.get('stage', '')))}</td>"
                    f"<td>{e(str(line.get('kind', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td><td>{e(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in lines)
     def told(agent, one):
@@ -972,10 +975,21 @@ def listing(found):
     return groups
 
 
-def project(about, needs, drafts, made=(), start=None, token=""):
+def readiness(kinds):
+    """Whether one application can be built, marketed and operated, `kinds` as ready.found tells them: each with what shows that it
+    works, or what is missing and the step that mends it. It holds no button: a step is taken in a terminal or at the code host."""
+    def drawn(kind):
+        proof = f': {e(kind["proof"])}' if kind["state"] == ready.WORKS else ""
+        lacks = "".join(f'<li>{e(lack["what"])}<br><code>{e(lack["next"])}</code></li>' for lack in kind["missing"])
+        return f'<p><b>{e(kind["kind"])}</b> {e(kind["state"])}{proof}</p>' + (f"<ul>{lacks}</ul>" if lacks else "")
+    return f'<h2>Is it ready?</h2>{"".join(drawn(kind) for kind in kinds)}' if kinds else ""
+
+
+def project(about, needs, drafts, made=(), start=None, token="", kinds=()):
     """One application's page: how it stands, what needs the owner there (`needs`, the cards as `needing` draws them), what it only showed and what its agents made, by kind.
     With `start`, what service.start says of it, between the drafts and what was made: its newest survey in a few lines,
-    the jobs that can be asked under their labels, and the form that asks one."""
+    the jobs that can be asked under their labels, and the form that asks one. With `kinds`, whether it is ready, as `readiness`
+    draws it, directly after the drafts."""
     def asking():
         named = lambda group: e(group["label"] or "no label")
         survey = (f'<p class="meta">survey of {e(moment(start["survey"]["at"]))}{"".join(f"<br>{e(field)}: {e(text)}" for field, text in start["survey"]["lines"])}</p>' if start["survey"]
@@ -1000,7 +1014,7 @@ def project(about, needs, drafts, made=(), start=None, token=""):
     return (f'<h2><span class="dot {SPOTS[about["state"]]}"></span>{e(about["name"])}</h2><p class="meta">{facts}</p>'
             + (f'<p class="stopped">Halted: {e(about["stop"])}</p>' if about["stop"] else "") + (f'<p>{e(about["problem"])}</p>' if about["problem"] else "") + (f"<p>{e(ALL_OFF)}</p>" if about["on"] == 0 else "")
             + f'<h3>Needs you</h3>{needs or "<p class=meta>Nothing needs you.</p>"}' + (f'<h3>Drafts: nothing happens with these</h3>{rows(drafts)}' if drafts else "")
-            + (asking() if start is not None else "")
+            + readiness(kinds) + (asking() if start is not None else "")
             + (f'<h2>What its agents made</h2>{"".join(listed(group) for group in made)}' if made else ""))
 
 
@@ -1061,7 +1075,8 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
         if about is None:   # known by what the record holds of it, and nothing of it waits
             stop = service.guard.stop_reason(None, home.stop_file) or service.run.stopped_alone(home, app) or ""
             about = {"name": app, "usable": False, "on": None, "problem": "no application is listed by this name now", "state": "halted" if stop else "idle", "waiting": 0, "queued": 0, "doing": None, "ran": None, "stop": stop}
-        return top + f'<div class="wide">{project(about, needing(home, token, here, app), service.drafts(home, app), service.made(home, app), service.start(home, app), token)}</div></html>'
+        kinds = next((one["kinds"] for one in ready.found(home, app)), ())
+        return top + f'<div class="wide">{project(about, needing(home, token, here, app), service.drafts(home, app), service.made(home, app), service.start(home, app), token, kinds)}</div></html>'
     if view == "needs":   # what came of the last answer stands on top, then the next card
         box_said = outcome(token, service.came(home, did, about, said), did) if said else ""
         return top + f'<div class="wide">{box_said}{needing(home, token, here, app or "")}</div></html>'

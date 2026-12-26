@@ -14,8 +14,10 @@ import io
 import json
 import os
 import pathlib
+import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 
 import ledger
@@ -102,6 +104,10 @@ class Tour:
     def skip(self, title, why):
         self.skipped += 1
         self.say(f"\n-  {title}\n   skipped: {why}")
+
+
+class CantShow(Exception):
+    """This part can't be shown on this computer; why is its text."""
 
 
 class Place:
@@ -198,9 +204,111 @@ def a_cycle(tour, place):
     tour.step("The next commit: the job is told the lesson after its instructions", "say what changed" in last, f"the end of what notes was told: {last}")
 
 
+# In place of `gh`, the code host's own program: it answers what Nyx asks it for, and keeps what was opened in one file beside it.
+GH = '''import json, pathlib, sys, time, urllib.parse
+words, kept = sys.argv[1:], pathlib.Path(__file__).with_name("opened.json")
+if words[:1] != ["api"]:
+    sys.exit("this stand-in answers `gh api` alone")
+def answer(status, found):
+    print(f"HTTP/2.0 {status} said\\n\\n{json.dumps(found)}")
+    sys.exit(0 if status < 400 else 1)
+method, address = words[words.index("--method") + 1:][:2]
+path, _, query = address.partition("?")
+_, owner, name, what = path.split("/", 3)
+opened = json.loads(kept.read_text()) if kept.exists() else []
+if method == "GET" and what == "rules/branches/main":
+    answer(200, [{"type": "pull_request", "ruleset_id": 1, "parameters": {"required_approving_review_count": 1}}])
+if method == "GET" and what == "rulesets/1":
+    answer(200, {"enforcement": "active", "current_user_can_bypass": "never"})
+if method == "GET" and what == "pulls":
+    head = urllib.parse.parse_qs(query)["head"][0]
+    answer(200, [one for one in opened if head == f"{owner}:{one['branch']}"])
+if method == "GET" and what.endswith("/reviews"):
+    answer(200, [])
+if method == "GET" and what.startswith("pulls/"):
+    answer(200, opened[int(what.split("/")[1]) - 1])
+if method == "POST" and what == "pulls":
+    asked = json.load(sys.stdin)
+    opened.append({"html_url": f"https://code.example/{owner}/{name}/pull/{len(opened) + 1}", "state": "open", "merged_at": None, "title": asked["title"], "body": asked["body"],
+                   "branch": asked["head"], "head": {}, "user": {"login": "nyx"}, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    kept.write_text(json.dumps(opened))
+    answer(201, opened[-1])
+answer(404, {"message": "Not Found"})
+'''
+CODE_HOST = '[code_host]\nconnector = "github"\n'
+
+
+def code_host(place, name, settings, files=None, tests=()):
+    """An application with a repository at a stand-in for the code host: a small program in the place of `gh`, found first
+    until the part ends, and a folder that holds the repository."""
+    there = place.root / "host"
+    there.mkdir()
+    (there / "answers.py").write_text(GH)
+    (there / "gh").write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(there / "answers.py"))} "$@"\n')
+    (there / "gh").chmod(0o755)
+    os.environ["PATH"] = f"{there}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
+    if shutil.which("gh") != str(there / "gh"):   # no program may be started from the folder, or its name splits the list: a `gh` of the owner's own, signed in, would answer in its place
+        raise CantShow(f"the stand-in for the code host can't be started from {there}")
+    place.grant(name, f'proposals = "open"\ntests = "open"\nweb = {json.dumps(f"file://{there}")}\n')
+    app, bare = place.app(name, CODE_HOST + settings, files, tests), there / "you" / f"{name}.git"
+    bare.mkdir(parents=True)
+    place.git(bare, "init", "-q", "--bare", "-b", "main")
+    place.git(app, "remote", "add", "origin", str(bare))
+    place.git(app, "push", "-q", "origin", "main")
+    return bare
+
+
+def merged(place, bare, branch):
+    """What the chief does at the code host: a branch comes onto the main branch there, by a merge commit."""
+    chief = place.root / "chief"
+    place.git(place.root, "clone", "-q", str(bare), str(chief))
+    place.git(chief, "merge", "-q", "--no-ff", "-m", "merged by the chief", f"origin/{branch}")
+    place.git(chief, "push", "-q", "origin", "main")
+
+
+def a_plan(tour, place):
+    bare = code_host(place, "demo", job("planner", "owner", "item", schedule="on_new", more='same = ["title"]\n') + job("builder", "planner", "pull-request", schedule="on_new"),
+                     {"price.txt": "10\n", "test.sh": 'test "$(cat price.txt)" -gt 0\n'}, ["sh test.sh"])
+    def engine(app, job, brief, inputs):
+        return [{"kind": "item", "content": {"title": "the price is 12", "spec": "Write 12 into price.txt."}}]
+    def hand(app, job, brief, inputs, folder):
+        (folder / "price.txt").write_text("12\n")
+        return "The price is 12 now."
+    words = "The price should be 12."
+    asked = service.ask(place.home, "demo", "planner", words, "you")
+    went = place.cycle(engine, hand)
+    (task,), (pull,) = place.items("item"), place.items("pull-request")
+    change = pull["content"]
+    tour.step("You ask in your own words, and the planner makes a task of it", (asked["result"], task["status"]) == ("asked", "done"), f"you: {words}", went[0], f"the task: {task['content']['title']}. {task['content']['spec']}")
+    tour.step("The builder makes the change on a branch of its own, and Nyx runs the application's tests on it", change["paths"] == ["price.txt"] and "1 passed, 0 failed" in change["tests"],
+              f"{change['branch']} changes {', '.join(change['paths'])}", change["tests"])
+    tour.step("It is proposed as a pull request at a stand-in for the code host", pull["status"] == "held" and pull["ref"], pull["reason"])
+    merged(place, bare, change["branch"])
+    place.cycle(engine, hand)
+    pull = place.now(pull)
+    tour.step("The chief merges it there, which Nyx never does, and the next cycle sees it by itself", pull["status"] == "done", f"{pull['status']}: {pull['reason']}")
+
+
+def a_failing_test(tour, place):
+    code_host(place, "demo", job("tester", "tests", "item", more='same = ["test"]\n') + job("fixer", "tester", "pull-request", schedule="on_new"),
+              {"price.txt": "0\n", "test.sh": 'test "$(cat price.txt)" -gt 0 || { echo "the price is not above 0"; exit 1; }\n'}, ["sh test.sh"])
+    def engine(app, job, brief, inputs):   # it reads what the tests said, as a model would
+        return [{"kind": "item", "content": {"test": "sh test.sh", "title": "the price is not above 0"}}] if "result: failed" in json.dumps(inputs) else []
+    def hand(app, job, brief, inputs, folder):
+        (folder / "price.txt").write_text("10\n")
+        return "The price is above 0 again."
+    place.cycle(engine, hand)
+    ran = next(line for line in service.log(place.home, limit=None) if line.get("stage") == "test")
+    (found,), (pull,) = place.items("item"), place.items("pull-request")
+    tour.step("Nyx runs the tests on the main branch, one fails, and the tester says which", ran["result"] == "failed", f"sh test.sh on the main branch: {ran['result']}", f"the tester's item: {found['content']['title']}")
+    tour.step("The fixer proposes a change, with which the tests pass", "1 passed, 0 failed" in pull["content"]["tests"] and pull["ref"], pull["content"]["title"], pull["content"]["tests"], pull["reason"])
+
+
 # Every part, in the order it is shown: name -> (its function, what it shows, the commands for it).
 PARTS = {
     "cycle": (a_cycle, "a cycle, a yes, the ledger and a lesson", "nyx run --once, nyx inbox, nyx approve <id>, nyx log, nyx judge <id>, nyx lesson <id> tell"),
+    "plan": (a_plan, "your words become a task, a change, a pull request and a merge", "nyx ask <application> <job> <words>, nyx show <id>"),
+    "test": (a_failing_test, "a test that fails on the main branch is found, and fixed", "nyx run <application> <job>"),
 }
 
 
@@ -225,6 +333,8 @@ def main(words, say=print):
             try:
                 with apart(), tempfile.TemporaryDirectory(prefix="nyx-demo-") as folder:
                     part(tour, Place(folder))
+            except CantShow as error:
+                tour.skip("This part", str(error))
             except Exception as error:   # the other parts are still shown
                 tour.step("This part ended in an error", False, f"{type(error).__name__}: {error}")
         ended.append((name, commands, "" if tour.count > count and tour.wrong == wrong else "   <- not as it should be" if tour.wrong > wrong else "   (skipped)"))
