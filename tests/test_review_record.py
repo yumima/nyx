@@ -7,10 +7,10 @@ import test_path
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})   # its set-up, without its tests
 JOB, ONE, TWO = ("example", "post"), ("plain", "a"), ("other", "b")
-FIRST = "1 of 3 merged went in as proposed; in the median 20% of the merged lines were added at review; 1 more could not be compared"
+FIRST = "1 of 3 merged went in as proposed; in the median 20% of the merged lines were added at review; beside them 1 could not be compared"
 SECOND = "how much review changed is not known: none of 1 merged could be compared"
-BOTH = FIRST.replace("1 more", "2 more")
-FIRST_SHARE, SECOND_SHARE = ({"merged": 4, "compared": 3, "as_proposed": 1, "added": 0.2}, {"merged": 1, "compared": 0, "as_proposed": 0, "added": None})
+BOTH = FIRST.replace("them 1", "them 2")
+FIRST_SHARE, SECOND_SHARE = ({"merged": 4, "compared": 3, "as_proposed": 1, "added": 0.2, "revised": 0, "pending": 0}, {"merged": 1, "compared": 0, "as_proposed": 0, "added": None, "revised": 0, "pending": 0})
 ALL = FIRST_SHARE | {"merged": 5}
 UNKNOWN = (None, None, None, "it was rebased")
 
@@ -47,10 +47,21 @@ class ReviewRecord(Fixture):
         self.assertEqual(service.reviews(self.home, "another"), {})
         self.assertEqual([service.review_words(found[name]) for name in ("plain", "other")], [FIRST, SECOND]); self.assertNotIn("0%", SECOND)
     def test_one_not_compared_yet_is_not_known_and_nothing_merged_says_nothing(self):
-        self.pull("b1", TWO); self.assertEqual(service.reviews(self.home), {JOB: SECOND_SHARE})
+        self.pull("b1", TWO); self.assertEqual(service.reviews(self.home), {JOB: SECOND_SHARE | {"pending": 1}})
+        self.assertEqual(service.review_words(service.reviews(self.home)[JOB]), "how much review changed is not known: of 1 merged, 1 not compared yet")
         self.assertEqual(service.review_words(service.review_share([], {})), "")
         self.pull("a1", ONE, (3, 3, 0)); self.pull("b2", TWO, (3, 3, 0)); self.record(lambda st: st.set_item("b1", run.REJECTED, "closed"))
         self.assertEqual(service.review_words(service.reviews(self.home)[JOB]), "2 of 2 merged went in as proposed; in the median 0% of the merged lines were added at review")
+    def test_one_made_anew_after_changes_were_asked_for_is_counted_by_itself_and_for_no_engine(self):
+        self.pull("a1", ONE, (10, 5, 5)); self.pull("a2", ONE, (10, 10, 0)); self.pull("a3", ONE)
+        self.record(lambda st: (st.round_asked("a2", "1" * 40, "chief", "other words"), st.round_asked("a1", "1" * 40, "chief", "taken back later")))
+        self.assertEqual(service.reviews(self.home)[JOB]["revised"], 0)   # asked for, and nothing made of it yet
+        self.record(lambda st: (st.round_made("a2", "1" * 40, {"title": "a2", "commit": "2" * 40}), st.round_pushed("a2", "1" * 40)))
+        share = {"merged": 3, "compared": 1, "as_proposed": 0, "added": 0.5, "revised": 1, "pending": 1}
+        self.assertEqual(service.reviews(self.home), {JOB: share}); self.assertEqual([one["review"] for one in service.by_engine(self.home)[JOB]], [share])
+        self.assertEqual(service.review_words(share), "0 of 1 merged went in as proposed; in the median 50% of the merged lines were added at review; beside them 1 revised after changes were asked for, 1 not compared yet")
+        self.record(lambda st: (st.set_item("a1", run.REJECTED, "closed"), st.set_item("a3", run.REJECTED, "closed")))
+        self.assertEqual(service.review_words(service.reviews(self.home)[JOB]), "how much review changed is not known: of 1 merged, 1 revised after changes were asked for")
     def test_the_words_stand_in_the_report_the_status_the_dashboard_and_the_page(self):
         self.assertNotIn("review</small>", ui.crew(service.agents(self.home), [])); self.assertNotIn("merged", self.command("status") + self.dashboard())
         self.fill(); lines = service.report_lines(self.home)
@@ -68,7 +79,7 @@ class ReviewRecord(Fixture):
         self.pull("b1", TWO, UNKNOWN); self.assertEqual(reviewed(), (SECOND_SHARE,) * 3); self.assertIn('"added": null', json.dumps(ask("/status")))
         self.record(lambda st: st.db.execute("delete from items")); self.fill(); self.assertEqual(reviewed(), (ALL,) * 3)
         self.assertEqual({one["engine"]: one["review"] for one in ask("/report")["by_engine"]["example · post"]}, {"plain": FIRST_SHARE, "other": SECOND_SHARE})
-        self.assertEqual({one["job"]: one["review"] for one in ask("/agents")}["notes"], {"merged": 0, "compared": 0, "as_proposed": 0, "added": None})
+        self.assertEqual({one["job"]: one["review"] for one in ask("/agents")}["notes"], {"merged": 0, "compared": 0, "as_proposed": 0, "added": None, "revised": 0, "pending": 0})
     def test_right_and_wrong_and_what_was_earned_are_the_same_without_it(self):
         self.fill(); self.pull("d1", ONE)
         self.record(lambda st: (st.add_item("e1", *JOB, "outbox", {"text": "x"}, ()), st.made_with("e1", *ONE), st.approve("e1", {"text": "x"}, "the-owner"), st.set_item("e1", run.DONE, "sent")))

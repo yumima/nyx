@@ -2106,26 +2106,32 @@ def said(counts, job=""):
     return (f"{job}: " if job else "") + (", ".join(parts) or "nothing judged yet") + few
 
 
-def review_share(items, merges):
+def review_share(items, merges, revised=()):
     """How much review changed of the pull requests among these items that were merged: {"merged", "compared",
-    "as_proposed", "added"}. `merges` is what `state.merges` holds. `added` is the median, over those that could be
-    compared, of the share of the lines that reached the main branch which came at review; None, not 0, when none
-    could be. One that a person took over is not the job's own work, and is passed over."""
+    "as_proposed", "added", "revised", "pending"}. `merges` is what `state.merges` holds. `added` is the median, over
+    those that were compared, of the share of the lines that reached the main branch which came at review; None, not 0,
+    when none was. One of `revised` was made anew when changes were asked for, by whichever engine did the work then: its
+    last change is not the one that was proposed, so it is counted by itself and in none of the numbers. `pending` are
+    those Nyx has not compared yet. One that a person took over is not the job's own work, and is passed over."""
     merged = [item["id"] for item in items if item["kind"] == "pull-request" and item["status"] == run.DONE and item["reason"] != run.TAKEN_OVER]
-    known = [merges[id] for id in merged if id in merges and merges[id]["proposed"] is not None]   # in each at least one line reached the main branch: `run.went_in` compares no other
+    once = [id for id in merged if id not in revised]
+    known = [merges[id] for id in once if id in merges and merges[id]["proposed"] is not None]   # in each at least one line reached the main branch: `run.went_in` compares no other
     return {"merged": len(merged), "compared": len(known), "as_proposed": sum(one["went"] == one["proposed"] and one["added"] == 0 for one in known),
-            "added": statistics.median(one["added"] / (one["went"] + one["added"]) for one in known) if known else None}
+            "added": statistics.median(one["added"] / (one["went"] + one["added"]) for one in known) if known else None,
+            "revised": len(merged) - len(once), "pending": sum(id not in merges for id in once)}
 
 
 def review_words(share):
     """The same in words, for every interface; "" when nothing was merged."""
     if not share["merged"]:
         return ""
+    left = share["merged"] - share["compared"] - share["revised"] - share["pending"]
+    if not share["compared"] and left == share["merged"]:
+        return f"how much review changed is not known: none of {left} merged could be compared"
+    others = [f"{count} {words}" for count, words in ((share["revised"], "revised after changes were asked for"), (share["pending"], "not compared yet"), (left, "could not be compared")) if count]
     if not share["compared"]:
-        return f"how much review changed is not known: none of {share['merged']} merged could be compared"
-    left = share["merged"] - share["compared"]
-    return (f"{share['as_proposed']} of {share['compared']} merged went in as proposed; in the median {round(share['added'] * 100)}% of the merged lines were added at review"
-            + (f"; {left} more could not be compared" if left else ""))
+        return f"how much review changed is not known: of {share['merged']} merged, {', '.join(others)}"
+    return f"{share['as_proposed']} of {share['compared']} merged went in as proposed; in the median {round(share['added'] * 100)}% of the merged lines were added at review" + (f"; beside them {', '.join(others)}" if others else "")
 
 
 def reviews(home, app=None):
@@ -2133,13 +2139,13 @@ def reviews(home, app=None):
     job with at least one. With `app`, of that application alone."""
     st = home.state()
     try:
-        items, merges = st.items(app=app), st.merges()
+        items, merges, revised = st.items(app=app), st.merges(), st.revised()
     finally:
         st.db.close()
     made = {}
     for item in items:
         made.setdefault((item["app"], item["job"]), []).append(item)
-    shares = {key: review_share(mine, merges) for key, mine in made.items()}
+    shares = {key: review_share(mine, merges, revised) for key, mine in made.items()}
     return {key: share for key, share in shares.items() if share["merged"]}
 
 
@@ -2158,7 +2164,7 @@ def by_engine(home, app=None):
     stands under None, last, and counts for no engine. With `app`, of that application alone."""
     st = home.state()
     try:
-        items, makers, verdicts, against, merges = st.items(app=app), st.makers(), st.verdicts(), st.against(), st.merges()
+        items, makers, verdicts, against, merges, revised = st.items(app=app), st.makers(), st.verdicts(), st.against(), st.merges(), st.revised()
         turns = {key: counts for key, counts in st.turns().items() if app in (None, key[0])}
     finally:
         st.db.close()
@@ -2171,7 +2177,7 @@ def by_engine(home, app=None):
         which, job, engine, model = key
         record = tally(groups[key], verdicts, against).get((which, job)) or dict.fromkeys(("right", "wrong", "refused", "open", "unjudged"), 0)
         times, nothing, failed = turns.get(key, (0, 0, 0))
-        found.setdefault((which, job), []).append({"engine": engine, "model": model, "record": record, "asked": times, "nothing": nothing, "failed": failed, "review": review_share(groups[key], merges)})
+        found.setdefault((which, job), []).append({"engine": engine, "model": model, "record": record, "asked": times, "nothing": nothing, "failed": failed, "review": review_share(groups[key], merges, revised)})
     return found
 
 
