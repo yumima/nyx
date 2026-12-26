@@ -319,13 +319,13 @@ def started(words, **how):
     process = subprocess.Popen(words, start_new_session=True, **how)
     STARTED.difference_update([one for one in list(STARTED) if one.returncode is not None])
     STARTED.add(process)
-    if OVER.is_set():   # it came between
-        stopped(signal.SIGKILL)
+    if OVER.is_set():   # it came between: it alone is ended here, the others have been asked and keep their time
+        stopped(signal.SIGKILL, [process])
     return process
 
 
-def stopped(sign):
-    for process in list(STARTED):   # copied in one step: another thread may be starting one
+def stopped(sign, those=None):
+    for process in list(STARTED if those is None else those):   # copied in one step: another thread may be starting one
         if process.returncode is None:
             with contextlib.suppress(OSError):
                 os.killpg(process.pid, sign)
@@ -334,8 +334,9 @@ def stopped(sign):
 def over():
     """Nyx is being ended: every program started here is asked to end, and made to a little later, by the timer that is returned. Whoever waits for one goes on then."""
     OVER.set()
-    stopped(signal.SIGTERM)
-    last = threading.Timer(10, stopped, (signal.SIGKILL,))
+    those = list(STARTED)   # these alone: what comes between is ended where it is started
+    stopped(signal.SIGTERM, those)
+    last = threading.Timer(10, stopped, (signal.SIGKILL, those))
     last.daemon = True
     last.start()
     return last

@@ -71,7 +71,7 @@ A job makes one of three kinds of thing, and the guard treats each kind identica
 
 What operations work on is read the same way: a mailbox, issues, pages and feeds, JSON files in S3, a server that speaks MCP. Mail is answered after a yes to the exact letter.
 
-Marketing through social media is a set of such jobs: plan, write, publish, listen, measure. Nyx has connectors for Mastodon, Bluesky and a Facebook Page; for RedNote and Reddit it writes the post and the owner posts it by hand; and one tool of a server that speaks MCP can be an output too. Each account is one output with a daily limit, and every post and reply is released by a yes to its exact text, until the job has earned acting alone. Nyx reads `.nyx/` only from the default branch.
+Marketing through social media is a set of such jobs: plan, write, publish, listen, measure. Nyx has connectors for Mastodon, Bluesky, X and a Facebook Page; for RedNote and Reddit it writes the post and the owner posts it by hand; and one tool of a server that speaks MCP can be an output too. Each account is one output with a daily limit, and every post and reply is released by a yes to its exact text, until the job has earned acting alone. Nyx reads `.nyx/` only from the default branch.
 
 A public repository exposes `.nyx/` to everyone: it must not contain secrets or customer text.
 
@@ -110,9 +110,10 @@ nyx add ~/code/my-app                          # again, once its .nyx is merged:
 nyx connect app my-app                         # its keys are asked for and kept; each source, output and its code host is asked once, with nothing sent
 nyx connect account                            # choose from the accounts that can be connected, by number, and be taken through it step by step
 nyx connect account my-app https://bsky.social/@name.example.com   # an account at Bluesky or Mastodon, or a Facebook Page as https://graph.facebook.com/<page id>: its key is asked for and tried, its settings go on a branch only you push and merge
+nyx connect account my-app https://x.com/name  # an account at X: you sign in in your browser, through an app of your own there, and Nyx renews the sign-in; X charges for each use
 nyx check                                      # validate every path listed in ~/.config/nyx/apps
 nyx run --once                                 # one cycle: every enabled job of every application
-nyx inbox                                      # what needs you and what each answer does; then show, approve, reject <id>
+nyx inbox                                      # what needs you and what each answer does; then show, approve, reject, again <id>
 nyx status                                     # stop, ledger, applications; also stop, resume, log, report
 nyx ui                                         # the admin page, on this computer only
 nyx desktop                                    # open Nyx: the same page in a window of its own, its agents at work while it is open

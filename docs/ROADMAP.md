@@ -31,9 +31,9 @@ Nyx is an AI operator for a small or personal software business. Its agents do t
 - Done when: 20 pull requests reviewed by the application's authority, with acceptance recorded for each engine; attempts to reach keys, the network or the guarded paths fail. The attempts have tests. On Nyx's own repository the chief has reviewed 70 pull requests of Nyx's agents and merged 49.
 
 **☐ 6. Marketing through social media, and replies.**
-- Built: drafts; an output for each account, with a daily limit, a disclosure line and a yes for every post; a yes that carries a time, so a week's posts are approved in one sitting; connectors for Mastodon, Bluesky and a Facebook Page, which read what is said to an account, post, reply and delete; an output a person carries out by hand, for a network that takes no program, such as RedNote and Reddit; one tool of a server that speaks MCP as an output; feeds and pages as sources, where threads worth joining are found; a mail connector, which reads a mailbox and sends a reply, for customers who write instead of posting; each account's figures as a source, and in the report what was sent and what each post brought; the time of a yes at the page and in the session.
+- Built: drafts; an output for each account, with a daily limit, a disclosure line and a yes for every post; a yes that carries a time, so a week's posts are approved in one sitting; connectors for Mastodon, Bluesky, X and a Facebook Page, which read what is said to an account, post, reply and delete, the one for X with a sign-in in the browser that Nyx renews; an output a person carries out by hand, for a network that takes no program, such as RedNote and Reddit; one tool of a server that speaks MCP as an output; feeds and pages as sources, where threads worth joining are found; a mail connector, which reads a mailbox and sends a reply, for customers who write instead of posting; each account's figures as a source, and in the report what was sent and what each post brought; the time of a yes at the page and in the session.
 - Left to build: nothing. A job whose effects were approved unchanged 20 times in a row may carry out the next ones alone, where the application asks for it and the owner lets it (design 7).
-- Done when: 20 drafts in a row used unchanged. The network connectors are tested against stand-ins written from each network's published interface; no post or letter has been sent to a real network, and the mail connector's connection through the seal is untested. That waits for an account and its token: `nyx connect app <application>`.
+- Done when: 20 drafts in a row used unchanged. The network connectors are tested against stand-ins written from each network's published interface; no post or letter has been sent to a real network, no real account at X has been signed in to, and the mail connector's connection through the seal is untested. That waits for an account and its token: `nyx connect app <application>`.
 
 **☑ 7. Admin page,** `nyx ui`, its workbench where a job is asked for work, and the same page as a desktop window, `nyx desktop`. Each protection in design 6 has a test that shows the refusal; nothing can be done there that the command line can't do.
 
@@ -51,11 +51,10 @@ Nyx is an AI operator for a small or personal software business. Its agents do t
 
 An application is connected from a folder or straight from its repository (`nyx add owner/name`), and a planner that is a program reads and runs in a copy of the main branch before it plans. An application with no `.nyx` is surveyed and given a draft of one on a branch that only its owner merges (`nyx draft`). What is known is kept in two places and told to the jobs: an application's notes in `.nyx/notes.md`, and the notes the owner keeps once on this computer for every application (`nyx remember`, `nyx forget`). Each application is viewed, commanded, stopped and capped by itself, and a task that builds on another waits until that one is merged. What comes next:
 
-1. The accounts whose keys their network renews, signed in through the browser: X first.
-2. More of what operations read: the app stores' reviews, an error tracker, the answers to a customer survey.
-3. A job that proposes a change to an application's notes, `.nyx/notes.md`: the guard refuses every pull request of a job that changes `.nyx/`, so such a change is the authority's own to write.
-4. A model that proposes a change to a job's examples or settings, once its proposed lessons have been measured (step 9).
-5. The grader of the hidden cases as a separate Linux user (step 9).
+1. More of what operations read: the app stores' reviews, an error tracker, the answers to a customer survey.
+2. A job that proposes a change to an application's notes, `.nyx/notes.md`: the guard refuses every pull request of a job that changes `.nyx/`, so such a change is the authority's own to write.
+3. A model that proposes a change to a job's examples or settings, once its proposed lessons have been measured (step 9).
+4. The grader of the hidden cases as a separate Linux user (step 9).
 
 ## What waits for the owner
 
