@@ -50,11 +50,11 @@ class Asked(CodeHost):
     def test_a_named_reviewers_words_are_returned_with_their_remarks_on_lines(self):
         remarks = 200, [{"path": "price.py", "line": 3, "body": "Why 12?", "pull_request_review_id": 1}, {"path": "old.py", "line": None, "original_line": 7, "body": "Gone?", "pull_request_review_id": 1},
                         {"path": "whole.py", "line": None, "body": "All of it.", "pull_request_review_id": 1}, {"path": "price.py", "line": 4, "body": "A stranger's.", "pull_request_review_id": 9}]
-        self.assertEqual(self.review(said(), remarks=remarks), {"head": HEAD, "asked": [{"by": "chief", "text": "Say why.\nprice.py, line 3: Why 12?\nold.py, line 7: Gone?\nwhole.py: All of it."}]})
+        self.assertEqual(self.review(said(), remarks=remarks), {"head": HEAD, "asked": [{"by": "chief", "text": "Say why.\nprice.py, line 3: Why 12?\nold.py, line 7: Gone?\nwhole.py: All of it.", "ids": [1]}]})
         self.assertIn(("GET", f"{PULL}/comments?per_page=100&page=1"), self.asked)
 
     def test_the_capitals_of_a_login_do_not_matter(self):
-        self.assertEqual(self.review(said(by="Chief"))["asked"], [{"by": "Chief", "text": "Say why."}])
+        self.assertEqual(self.review(said(by="Chief"))["asked"], [{"by": "Chief", "text": "Say why.", "ids": [1]}])
 
     def test_nobody_else_and_nothing_older_counts(self):
         self.nobody()
@@ -67,9 +67,9 @@ class Asked(CodeHost):
         self.nobody({**said(), "user": None}, "no review")
 
     def test_every_request_a_reviewer_still_stands_by_is_kept(self):
-        self.assertEqual(self.review(said(), said(id=2, body="Also rename it."))["asked"], [{"by": "chief", "text": "Say why.\nAlso rename it."}])
-        self.assertEqual(self.review(said(), said("DISMISSED", id=2))["asked"], [{"by": "chief", "text": "Say why."}])
-        self.assertEqual(self.review(said(), said("APPROVED", id=2), said(id=3, body="One more."))["asked"], [{"by": "chief", "text": "One more."}])
+        self.assertEqual(self.review(said(), said(id=2, body="Also rename it."))["asked"], [{"by": "chief", "text": "Say why.\nAlso rename it.", "ids": [1, 2]}])
+        self.assertEqual(self.review(said(), said("DISMISSED", id=2))["asked"], [{"by": "chief", "text": "Say why.", "ids": [1]}])
+        self.assertEqual(self.review(said(), said("APPROVED", id=2), said(id=3, body="One more."))["asked"], [{"by": "chief", "text": "One more.", "ids": [3]}])
         many = 200, [{"path": "a.py", "line": n, "body": "x", "pull_request_review_id": 1} for n in range(130)]
         self.assertEqual(self.review(said(), remarks=many)["asked"][0]["text"].count("a.py"), 130)
 

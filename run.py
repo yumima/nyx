@@ -478,11 +478,16 @@ def reviewed(home, st, application, item):
         return landed(home, st, application, item, last["base"])
     who, words = ", ".join(one["by"] for one in asked), "\n\n".join(f"{one['by']}:\n{one['text']}" for one in asked)
     if stands == "pushed" and head == commit:
-        described(home, st, application, item)
+        told_there(home, st, application, item)
     if stands == "made" and head == last["base"] and asked:
-        if words == last["asked"]:
+        if not more_asked(st, id, asked):
             return further(home, st, application, item)
-        item, stands = unmade(st, application, item), "asked"   # more was asked for since it was made: it is made again, of all of it
+        if st.said_of(f"tried/{id}") == commit and time.time() - item["changed"] < LAG:   # its push may have arrived, and the code host not say so yet
+            return item["status"], item["reason"]
+        stuck = codehost.moved(application, item["content"].get("branch"), commit, last["base"])
+        if stuck:
+            return kept_back(st, item, stuck)
+        item, stands = unmade(st, application, item), "asked"   # it is made again, of all that is asked for
         commit = item["content"].get("commit")
     if stands == "pushed" and head == last["base"]:   # the commit Nyx made before this one
         if time.time() - last["at"] < LAG:   # the code host has not caught up with the push yet
@@ -500,6 +505,7 @@ def reviewed(home, st, application, item):
             st.set_item(id, HELD, reason)
         return HELD, reason
     st.round_asked(id, head, who, words)
+    st.say(f"reviews/{id}", json.dumps(sorted(str(one) for each in asked for one in each["ids"])))
     reason = f"open for the authority at {ref}: {who} asked for changes"
     if item["status"] == HELD and item["reason"].startswith(f"{reason}; "):   # with why it is not revised yet
         reason = item["reason"]
@@ -537,11 +543,24 @@ def barred(home, st, application, job):
     return codehost.not_ready(home, application, host)
 
 
-def described(home, st, application, item):
-    """Have the pull request say what its revision is and what its tests said, for whoever reviews it: once, and again at the next look where the code host did not take it."""
+def told_there(home, st, application, item):
+    """Say under the pull request what its revision is and what its tests said, for whoever reviews it: once, and tried again at the next look where that failed."""
     commit = item["content"].get("commit")
-    if st.said_of(f"described/{item['id']}") != commit and codehost.describe(home, application, item):
-        st.say(f"described/{item['id']}", commit)
+    if st.said_of(f"told/{item['id']}") != commit and stopped(home, item["app"]) is None and not codehost.not_ready(home, application, home.host()) and codehost.comment(home, application, item):
+        st.say(f"told/{item['id']}", commit)
+
+
+def more_asked(st, id, asked):
+    """Does a reviewer ask for changes in a review that what is made or being made was not made from? One that was taken back, or whose remarks can't be read just now, is no more."""
+    return bool({str(one) for each in asked for one in each["ids"]} - set(json.loads(st.said_of(f"reviews/{id}") or "[]")))
+
+
+def kept_back(st, item, why):
+    """A revision that is ready can't be added to its pull request, for a reason a person can put right. Returns the item's state and the reason."""
+    reason = f"a revision is ready, and can't be added yet: {why}"
+    if item["reason"] != reason:
+        st.set_item(item["id"], item["status"], reason)
+    return item["status"], reason
 
 
 def unmade(st, application, item):
@@ -573,7 +592,7 @@ def landed(home, st, application, item, base):
     with st.whole():
         st.round_pushed(id, base)
         st.set_item(id, HELD, reason)
-    described(home, st, application, item)
+    told_there(home, st, application, item)
     record(home, app=item["app"], job=item["job"], stage="act", item=id, kind=item["kind"], result="revised", count=count, ref=item["ref"])
     return HELD, reason
 
@@ -587,10 +606,7 @@ def further(home, st, application, item):
     if stuck is None:
         return handed_back(home, st, application, item, last["base"], "its branch in the checkout holds another change")
     if stuck:
-        reason = f"a revision is ready, and waits: {stuck}"
-        if (item["status"], item["reason"]) != (item["status"], reason):
-            st.set_item(id, item["status"], reason)
-        return item["status"], reason
+        return kept_back(st, item, stuck)
     action, now = question(home, st, application, item)
     decision = guard.decide(action, config, now)
     off = not config["jobs"].get(job, {}).get("enabled", False)
@@ -604,8 +620,9 @@ def further(home, st, application, item):
         try:
             codehost.revise(home, application, item, home.host())
         except codehost.NotReady as error:   # certain: nothing was pushed
-            reason = f"a revision is ready, and waits: {error}"
+            reason = f"a revision is ready, and can't be added yet: {error}"
         except Exception:
+            st.say(f"tried/{id}", content.get("commit"))
             reason = "it can't be told whether the revision arrived; its branch is read before anything is pushed again"
         else:
             return landed(home, st, application, item, last["base"])
@@ -687,8 +704,11 @@ def revised(home, st, application, job_name, engines, host, id):
     if not still_asked(st, item, base):   # answered by a person meanwhile: what was made is dropped
         return
     if not outcome["changed"]:
-        carry(home, st, application, st.item(id))   # the code host is read anew: it may have been taken back, or more asked for
-        if not still_asked(st, item, base) or last_round(st, id)["asked"] != last["asked"]:
+        found = codehost.review(home, application, item, home.host())   # read anew: it may have been taken back, or more asked for
+        if found is None:
+            raise connectors.NotReady("the code host gave no answer")
+        if found["head"] != base or not found["asked"] or more_asked(st, id, found["asked"]):
+            carry(home, st, application, st.item(id))
             return
         handed_back(home, st, application, item, base, f"a revision came to nothing: {outcome['cause']}")
         return

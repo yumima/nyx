@@ -366,13 +366,6 @@ def unruled(home, application, host, table, token):
                                 f"{main_branch(application)}; the owner can accept that with [applications.{app}] review_rule = \"waived\" in host.toml")
 
 
-def described(item):
-    """What a pull request says of itself: what the engine said of the change, what the application's tests said, and whose work it is."""
-    content = item["content"]
-    return (f"{content.get('summary', '').strip()}\n\nThe application's tests on this change: {content.get('tests', 'not run')}\n\n"
-            f"Proposed by Nyx (job `{item['job']}`); the change was written by a coding engine. Nyx does not merge: review and merge are the authority's.\n\n<!-- nyx:{item['id']} -->")
-
-
 def open(home, application, item, host=None):
     """Push the proposal's branch and open its pull request. Returns {"ref": where it is}. Raises NotReady when it is
     certain that nothing is left opened; any other error means it can't be told."""
@@ -394,7 +387,9 @@ def open(home, application, item, host=None):
         raise NotReady(f"the branch could not be pushed: {pushed.stderr.replace(token or 'no key in use', '…').strip()[-200:]}")
     if table["connector"] == "git":
         return {"ref": f"{branch} at the checkout's remote"}
-    status, made = ask(table, token, "POST", f"/repos/{repo}/pulls", {"title": content.get("title", branch)[:200], "head": branch, "base": main_branch(application), "body": described(item)})
+    body = (f"{content.get('summary', '').strip()}\n\nThe application's tests on this change: {content.get('tests', 'not run')}\n\n"
+            f"Proposed by Nyx (job `{item['job']}`); the change was written by a coding engine. Nyx does not merge: review and merge are the authority's.\n\n<!-- nyx:{item['id']} -->")
+    status, made = ask(table, token, "POST", f"/repos/{repo}/pulls", {"title": content.get("title", branch)[:200], "head": branch, "base": main_branch(application), "body": body})
     if status == 201 and isinstance(made, dict) and isinstance(made.get("html_url"), str):
         return {"ref": made["html_url"]}
     if 400 <= status < 500:
@@ -437,10 +432,11 @@ def revise(home, application, item, host):
         raise NotReady(f"the branch could not be pushed: {pushed.stderr.replace(token or 'no key in use', '…').strip()[-200:]}")
 
 
-def describe(home, application, item):
-    """Have an open pull request say what its newest commit is and what its tests said. Returns whether it does now."""
-    config, number = application.config, str(item.get("ref") or "").rstrip("/").rsplit("/", 1)[-1]
-    return ask(table_of(home, config), token_of(home, config), "PATCH", f"/repos/{config['repo']}/pulls/{number}", {"body": described(item)})[0] == 200
+def comment(home, application, item):
+    """Say under an open pull request what its newest commit, a revision, changed and what its tests said: the words above it are of the first one, and may hold a person's own. Returns whether it is said."""
+    config, content, number = application.config, item["content"], str(item.get("ref") or "").rstrip("/").rsplit("/", 1)[-1]
+    text = (f"Revised as asked, in {content['commit'][:12]}.\n\n{content.get('summary', '').strip()}\n\nThe application's tests on the whole change as it is now: {content.get('tests', 'not run')}")
+    return ask(table_of(home, config), token_of(home, config), "POST", f"/repos/{config['repo']}/issues/{number}/comments", {"body": text})[0] == 201
 
 
 def moved(application, branch, old, new):
@@ -458,7 +454,7 @@ def moved(application, branch, old, new):
             return ""
         if at not in ("", old):
             return None
-        if f"branch {ref}" in trees.stdout.splitlines():   # moved under a person's working folder, their files would show its work undone
+        if any(f"branch {ref}" in (tree := one.splitlines()) and not any(line.startswith("prunable") for line in tree) for one in trees.stdout.split("\n\n")):   # moved under a person's working folder, their files would show its work undone
             return "its branch is checked out in a working folder: go to another branch there"
         return "" if run_git(application.path, "update-ref", ref, new, at or "0" * len(new)).returncode == 0 else "git could not move its branch"
     except (OSError, subprocess.TimeoutExpired):
@@ -488,7 +484,7 @@ def standing(home, application, item):
 
 def review(home, application, item, host):
     """What the authority asks for on the newest commit of an open pull request, read at the code host: {"head": that
-    commit, "asked": [{"by": login, "text": words}]}, with nothing in `asked` when nobody asks for changes. None when
+    commit, "asked": [{"by": login, "text": words, "ids": those of their reviews}]}, with nothing in `asked` when nobody asks for changes. None when
     nothing is read or it can't be told. Only a review by someone the application names counts, never one by the account
     the pull request was opened with; comments beside the reviews are never read."""
     config = application.config
@@ -545,7 +541,7 @@ def review(home, application, item, host):
             parts += ["(its remarks on single lines could not be read)"] if remarks is None else [line(each) for each in remarks if isinstance(each, dict) and each.get("pull_request_review_id") == one.get("id")]
             text = "\n".join(parts)
             texts.append(text if len(text) <= LONGEST_ASKED else text[:LONGEST_ASKED] + "\n(cut here: the review is longer)")   # each by itself, so none pushes out another
-        asked.append({"by": login(mine[-1]), "text": "\n".join(texts)})
+        asked.append({"by": login(mine[-1]), "text": "\n".join(texts), "ids": [one.get("id") for one in mine]})
     return {"head": head, "asked": asked}
 
 

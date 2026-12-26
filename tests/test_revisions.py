@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A pull request is revised as its reviewer asks, by one further commit on its branch and twice at most, and is then handed back with the reason."""
-import pathlib, subprocess, sys, unittest, unittest.mock
+import pathlib, shutil, subprocess, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import codehost, run, service, state
 import test_codehost
@@ -19,10 +19,10 @@ def says(app, job, brief, inputs, folder):
 class Revisions(Fixture):
     def setUp(self):
         super().setUp()
-        self.words, self.shows = {}, None   # what is asked for of each commit; another head than the branch's, where the code host tells one
+        self.ids, self.words, self.shows = [1], {}, None   # what is asked for of each commit; another head than the branch's, where the code host tells one
         def review(home, application, item, host):
             head = self.shows or self.head()
-            return {"head": head, "asked": [{"by": "chief", "text": self.words[head]}] if head in self.words else []}
+            return {"head": head, "asked": [{"by": "chief", "text": self.words[head], "ids": self.ids}] if head in self.words else []}
         patch = unittest.mock.patch.object(codehost, "review", review); patch.start(); self.addCleanup(patch.stop)
         self.started = []
     def engine(self, does=says):
@@ -52,7 +52,7 @@ class Revisions(Fixture):
     def test_asked_once_it_is_one_further_commit_on_the_same_branch(self):
         first = self.begun(); told = []
         def looks(app, job, brief, inputs, folder): told.append((brief, inputs)); return says(app, job, brief, inputs, folder)
-        self.flow(looks); self.revised(first); self.assertEqual(len(self.host.made("POST")), 1)
+        self.flow(looks); self.revised(first); self.assertEqual([path.rsplit("/", 1)[1] for _, path, _, _ in self.host.made("POST")], ["pulls", "comments"])
         ((brief, inputs),) = told; self.assertNotIn("Say why.", brief); self.assertIn("fixed.txt is missing", inputs[0]["text"]); self.assertEqual(inputs[1], {"id": "review", "text": "chief:\nSay why."})   # its task, and the reviewer's words as data
         head = self.head(); self.flow(self.engine()); self.assertEqual((self.head(), self.started), (head, [])); self.assertIn("1 of 2", self.now()["reason"])
         self.assertEqual(self.record(lambda st: st.edited()), set())   # no person changed it
@@ -119,7 +119,7 @@ class Revisions(Fixture):
         self.assertEqual(self.rounds()[-1]["stands"], "made"); self.flow(self.engine()); self.assertEqual(self.started, []); self.revised(first)
     def test_what_is_asked_for_while_a_revision_is_made_is_part_of_it(self):
         first, told = self.begun(), []
-        def more(app, job, brief, inputs, folder): told.append(inputs[1]["text"]); self.words[first] = "Say why. And when."; return says(app, job, brief, inputs, folder)
+        def more(app, job, brief, inputs, folder): told.append(inputs[1]["text"]); self.words[first], self.ids = "Say why. And when.", [1, 2]; return says(app, job, brief, inputs, folder)
         self.flow(more); self.as_before(first); self.assertEqual(self.rounds()[-1]["asked"], "chief:\nSay why. And when.")   # the one made of half of it goes nowhere
         self.flow(more); self.assertEqual(told, ["chief:\nSay why.", "chief:\nSay why. And when."]); self.revised(first)
     def test_a_request_taken_back_while_the_engine_finds_nothing_to_do_hands_nothing_back(self):
@@ -131,18 +131,39 @@ class Revisions(Fixture):
         self.flow(self.engine()); self.assertIn("1 of 2", self.now()["reason"])
         with unittest.mock.patch.object(run, "LAG", 0): self.flow(self.engine())
         self.assertIn("taken back to the commit before the revision, so Nyx hands it back", self.now()["reason"]); self.assertTrue(self.need()["yours"]); self.assertEqual((self.started, self.head()), ([], first))
-    def test_the_pull_request_says_what_the_revisions_tests_said(self):
-        self.begun(); body = lambda: self.host.pulls[0]["body"]; before = body()
-        self.settings('"echo all good"', '"echo all good", "echo once more"')
-        with unittest.mock.patch.object(codehost, "describe", return_value=False): self.flow(says)   # the code host doesn't take it
-        self.assertEqual(body(), before); self.flow(self.engine()); self.assertEqual(self.started, [])
-        self.assertIn("3 passed", body()); self.assertIn("said why", body()); self.assertIn(f"<!-- nyx:{self.item['id']} -->", body())
-        written = len(self.host.made("PATCH")); self.flow(self.engine()); self.assertEqual(len(self.host.made("PATCH")), written)   # once
+    def test_what_a_revision_changed_and_what_its_tests_said_is_a_comment_and_a_persons_words_stay(self):
+        self.begun(); self.host.pulls[0]["body"] += "\nCloses #12"; before = self.host.pulls[0]["body"]
+        self.settings('"echo all good"', '"echo all good", "echo once more"'); host = self.home.config / "host.toml"; kept = host.read_text()
+        with unittest.mock.patch.object(codehost, "comment", return_value=False): self.flow(says)   # the code host doesn't take it
+        host.write_text(kept.replace('proposals = "open"', 'proposals = "no"')); self.flow(self.engine()); self.assertEqual(self.host.said, [])   # nothing is said there without the owner's leave
+        host.write_text(kept)
+        for _ in range(2): self.flow(self.engine())
+        (said,) = self.host.said; self.assertIn("3 passed", said); self.assertIn("said why", said); self.assertIn(self.head()[:12], said); self.assertEqual((self.host.pulls[0]["body"], self.started), (before, []))
+    def test_what_is_ready_is_not_made_again_for_a_request_less_or_remarks_that_cannot_be_read(self):
+        self.ids = [1, 2]; first = self.begun(); branch = self.item["content"]["branch"]; self.at(self.app, "worktree", "add", "-q", str(self.root / "look"), branch); self.flow(says)
+        self.ids = [1]; self.words[first] = "(its remarks on single lines could not be read)"; self.at(self.app, "worktree", "remove", str(self.root / "look"))
+        self.flow(self.engine()); self.assertEqual(self.started, []); self.revised(first)
+    def test_a_push_that_may_have_arrived_is_waited_for_before_it_is_made_again(self):
+        first = self.begun(); push = codehost.push
+        def lost(*given): done = push(*given); done.returncode = 1; return done
+        with unittest.mock.patch.object(codehost, "push", lost): self.flow(says)
+        self.shows = first; self.words[first], self.ids = "And when.", [1, 2]; self.flow(self.engine()); self.assertEqual((self.started, self.rounds()[-1]["stands"]), ([], "made"))   # the code host is slow to show it
+        self.shows = None; self.flow(self.engine()); self.assertEqual(self.started, []); self.revised(first)
+    def test_nothing_is_handed_back_while_the_code_host_gives_no_answer(self):
+        first = self.begun(); real = codehost.review
+        def meanwhile(*given): away.start(); return "nothing to do"
+        away = unittest.mock.patch.object(codehost, "review", return_value=None); self.flow(meanwhile); away.stop()
+        self.assertEqual(self.rounds()[-1]["stands"], "asked"); self.assertIn("not revised yet: the code host gave no answer", self.now()["reason"]); self.as_before(first)
+    def test_a_yes_to_a_revision_that_was_dropped_meanwhile_is_not_said_to_be_opened(self):
+        first = self.begun(); self.record(lambda st: (st.db.execute("update items set marks = 'U' where id = ?", (self.item["id"],)), st.approve(self.item["id"], self.item["content"], "the-owner")))
+        self.flow(says); found = self.now(); self.words[first], self.ids = "And when.", [1, 2]
+        did = service.approve(self.home, found["id"], found["fingerprint"], "the-owner"); told = service.came(self.home, "approve", found["id"], f"{did['result']}: {did['reason']}")
+        self.assertEqual((told["tone"], told["done"]), ("bad", "This revision was not added.")); self.assertIn("revises it by itself", told["next"]); self.as_before(first)
     def test_a_branch_that_is_checked_out_is_not_moved_and_one_that_is_gone_is_made_anew(self):
         first = self.begun(); branch = self.item["content"]["branch"]; self.at(self.app, "worktree", "add", "-q", str(self.root / "look"), branch)
-        self.flow(says); self.assertIn("a revision is ready, and waits: its branch is checked out", self.now()["reason"]); self.assertEqual((self.local(), self.head()), (first, first)); self.assertEqual(self.at(self.root / "look", "status", "--porcelain"), "")
-        self.at(self.app, "worktree", "remove", str(self.root / "look")); self.flow(self.engine()); self.assertEqual(self.started, []); self.revised(first)
-        second = self.head(); self.ask(); self.at(self.app, "branch", "-D", branch); self.flow(says); self.revised(second, 2)
+        self.flow(says); self.assertIn("can't be added yet: its branch is checked out", self.now()["reason"]); need = self.need(); self.assertTrue(need["yours"]); self.assertIn("go to another branch there", need["ask"]); self.assertEqual((self.local(), self.head()), (first, first)); self.assertEqual(self.at(self.root / "look", "status", "--porcelain"), "")
+        shutil.move(self.root / "look", self.root / "gone"); self.flow(self.engine()); self.assertEqual(self.started, []); self.revised(first)   # a folder that is no more stands in nobody's way
+        second = self.head(); self.ask(); self.at(self.app, "worktree", "prune"); self.at(self.app, "branch", "-D", branch); self.flow(says); self.revised(second, 2)
     def test_what_goes_wrong_with_one_ends_nothing_else(self):
         first = self.begun(); real, broken = codehost.moved, unittest.mock.Mock(side_effect=OSError)
         with unittest.mock.patch.object(codehost, "moved", broken): did = self.flow(self.engine())
