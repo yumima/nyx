@@ -184,6 +184,8 @@ def refusal(error):
 
 def unsigned(error):
     """What kept the account from being signed in, in words."""
+    if isinstance(error, smtplib.SMTPAuthenticationError) and not 500 <= error.smtp_code <= 599:   # any other answer says nothing of the password
+        return f"put the sign-in off for now, with {error.smtp_code}"
     if isinstance(error, smtplib.SMTPAuthenticationError):
         return "did not take the account and its password: keep the right ones with `nyx key set`"
     if isinstance(error, ssl.SSLCertVerificationError):
