@@ -15,7 +15,8 @@ class CapitalsInAServerName(unittest.TestCase):
         self.assertEqual(self.at("https://Social.Example/@acme"), (None, "social.example", "acme"))   # any other server's name is read so
         x, tiktok = ("x", "api.x.com", "acme"), ("tiktok", "open.tiktokapis.com", "acme")
         for small, typed, account in (("https://x.com/acme", "https://X.com/acme", x), ("https://x.com/@acme", "https://X.com/@acme", x),
-                                      ("https://www.tiktok.com/@acme", "https://www.TikTok.com/@acme", tiktok)):
+                                      ("https://www.tiktok.com/@acme", "https://www.TikTok.com/@acme", tiktok), ("https://x.com/acme", "Https://x.com/acme", x),
+                                      ("https://graph.facebook.com/1000", "Https://Graph.Facebook.com/1000", ("facebook", "graph.facebook.com", "1000"))):
             with self.subTest(typed):
                 self.assertEqual(self.at(small), account)
                 self.assertEqual(self.at(typed), account, "a capital in the server's name makes it another account, or none")
