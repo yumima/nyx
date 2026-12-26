@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The monitor, end to end, as far as it goes within seconds: an address that answers, one that failed once, a stop and
-a redirect. An address is down only after a second try a minute later, and no setting shortens that minute: the item of
-one that is down, and its end, are tested in tests/test_monitor.py."""
+"""The monitor, end to end: an address that answers, one that failed once, one that is down until it answers again, a stop
+and a redirect. An address is down only after a second try a minute later; the closed world makes that minute a second
+where a test asks for it (NYX_E2E_SOON)."""
 import pathlib, subprocess, sys, time, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import world
@@ -32,6 +32,14 @@ class Monitor(world.World):
                     self.assertEqual(self.items(), []); self.assertNotIn(address, self.nyx("inbox", code=None))
                     self.assertEqual(self.paths(), ["/"]); self.assertIsNone(running.poll(), "it did not wait for a second try")
                 finally: running.terminate(); running.wait(30)   # not killed: the loop ends the programs it started
+    def test_one_that_is_down_is_one_item_until_it_answers_and_the_next_outage_is_a_new_one(self):
+        address = self.monitored(); self.env["NYX_E2E_SOON"] = "yes"; self.site.says["/"] = 503
+        for _ in range(3): self.assertIn(f"{address}: down", self.nyx("run", "--once"))   # one outage, however many rounds
+        (item,) = self.items(); self.assertEqual((item["content"]["address"], item["content"]["what"], item["status"]), (address, "down", "waiting")); id = item["id"][:8]; self.assertEqual(self.paths(), ["/"] * 6)
+        inbox = self.nyx("inbox"); self.assertIn(id, inbox); self.assertIn(f"{address} is down", inbox); self.assertIn("503", self.nyx("show", id))
+        page, ask = self.page(); status, text = ask("GET", "/?view=needs"); self.assertEqual(status, 200); self.assertIn(f"{address} is down", text); page.kill()
+        self.site.says.clear(); self.assertIn(f"{address}: up\n", self.nyx("run", "--once")); self.assertEqual(self.items(), []); self.assertIn("it answers again", self.nyx("show", id))
+        self.site.says["/"] = 500; self.assertIn(f"{address}: down", self.nyx("run", "--once")); (second,) = self.items(); self.assertNotEqual(second["id"][:8], id); self.assertIn("verified", self.nyx("status"))
     def test_under_a_stop_no_address_is_asked(self):
         address = self.monitored(); self.site.says["/"] = 500
         for stop in (("stop",), ("stop", "shop")):   # of everything, and of this application alone
