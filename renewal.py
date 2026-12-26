@@ -30,7 +30,12 @@ import state
 # written: 'base64url' or 'hex'; needs_secret, whether an app there always has a secret; app, one line that says where the
 # owner makes the app and what to set there, holding {redirect}; and typed, a regular expression with one group, the
 # account's name, for the address a person types.
-SERVICES = {}
+SERVICES = {
+    "x": {"title": "X", "api": "api.x.com", "token": ("api.x.com", "/2/oauth2/token"), "client": "client_id", "secret_in": "basic",
+          "authorize": "https://x.com/i/oauth2/authorize", "rights": ("tweet.read", "tweet.write", "users.read", "offline.access"), "between": " ", "proof": "base64url", "needs_secret": False,
+          "app": "an app of your own at console.x.com with OAuth 2.0 set up, read and write, and this callback address, exactly: {redirect}",
+          "typed": r"https://(?:www\.)?x\.com/@?([A-Za-z0-9_]{1,15})/?"},
+}
 MARGIN = 300      # seconds before its end that a token is renewed
 WAIT = 20         # seconds for one network step
 PATIENCE = 60     # seconds to wait for a key's lock

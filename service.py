@@ -11,6 +11,7 @@ import contextlib
 import datetime
 import functools
 import hashlib
+import importlib.util
 import itertools
 import json
 import os
@@ -761,7 +762,7 @@ def at_host(home, config):
 
 def answered_name(st, item, output, reply_to):
     """Who wrote the post a reply answers, from the line Nyx's own connector put above it; else the post's own name."""
-    kept = st.made_from(item["id"]) if output["connector"] in ("mastodon", "bluesky", "facebook") else None
+    kept = st.made_from(item["id"]) if output["connector"] in ("mastodon", "bluesky", "x", "facebook") else None
     names = (re.match(rf"(?:status|post|comment) {re.escape(reply_to)}(?: on post \S+)? by ([^,\n]+)", text) for text in (kept[0] if kept else ()))
     named = {found.group(1) for found in names if found}   # an answer under a comment is answered by that comment's name: with several authors, whose words these answer can't be told
     return (named.pop() if len(named) == 1 else reply_to)[:80]
@@ -1104,7 +1105,7 @@ def effect(home, item):
     return bool(config) and item["kind"] in config.get("outputs", {})
 
 
-WORDS_ALONE = {"mastodon": None, "bluesky": 300, "mail": None}   # Nyx's own connectors that send words and nothing else of an effect, each with the most characters it takes; None where Nyx knows no number
+WORDS_ALONE = {"mastodon": None, "bluesky": 300, "x": 280, "mail": None}   # Nyx's own connectors that send words and nothing else of an effect, each with the most characters it takes; None where Nyx knows no number
 
 NAMES_WHOM = "The network tells only those a reply names. Where these words don't name whom they answer, “@” and that account's name is put before them; a reply to a private or direct post is sent as private or direct."
 
@@ -1126,6 +1127,15 @@ def disclosed(output, content):
     return content, content["text"].strip() + (f"\n\n{line}" if there else ""), "disclosure" in output or there
 
 
+@functools.cache
+def shared():
+    """What Nyx's own network connectors share, network/common.py, to count a text here as they do there."""
+    spec = importlib.util.spec_from_file_location("nyx_network_common", connectors.NETWORK / "common.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def sending(home, item, apps=None):
     """An effect as its output sends it: {"to", "reply_to", "subject", "words", "length", "most", "problem", "rest", "whole", "more"}.
     `words` is its text with the output's disclosure line after it, as network/common.py puts them together, and `length`
@@ -1136,11 +1146,12 @@ def sending(home, item, apps=None):
     if output is None or output["connector"] == "mcp" or not isinstance(text, str) or not text.strip():   # a tool is given each field by itself: see `calling`
         return None
     (content, words, told), mail, plain = disclosed(output, item["content"]), output["connector"] == "mail", lambda value: " ".join(str(value or "").split())
-    most = WORDS_ALONE.get(output["connector"])
+    most, long = WORDS_ALONE.get(output["connector"]), shared().weighed(words) if output["connector"] == "x" else len(words)
+    ways = " as X counts them" if output["connector"] == "x" else ""
     apart = {"text", "reply_to"} | ({"disclosure"} if told else set()) | ({"to", "subject"} if mail else set())
     return {"to": plain(content.get("to")) or "nobody" if mail else re.sub(r"//[^/@]*@", "//", output["location"]).split("?")[0],   # an address can carry a name and a password
-            "reply_to": plain(content.get("reply_to")), "subject": plain(content.get("subject")) or "(no subject)" if mail else "", "words": words, "length": len(words), "most": most,
-            "problem": f"a post there is at most {most} characters, and this one has {len(words)} with its disclosure line" if most and len(words) > most
+            "reply_to": plain(content.get("reply_to")), "subject": plain(content.get("subject")) or "(no subject)" if mail else "", "words": words, "length": long, "most": most,
+            "problem": f"a post there is at most {most} characters{ways}, and this one has {long} with its disclosure line" if most and long > most
                        else "a letter goes to one address, and this one names none or more" if mail and not one_address(content.get("to")) else "",
             "rest": {name: value for name, value in item["content"].items() if name not in apart}, "whole": output["connector"] not in WORDS_ALONE,
             "more": NAMES_WHOM if output["connector"] == "mastodon" and content.get("reply_to") else ""}
@@ -2418,6 +2429,7 @@ ACCOUNT_BRANCH = "nyx/account-"   # and the account's name in the settings: the 
 ACCOUNTS = {   # per network: its name, what its key is, the most characters a post is told to have (room is left for the disclosure line), a post as a source shows it, and that post's name
     "bluesky": ("Bluesky", "an app password of the account", 240, "post at://did:plc:example/app.bsky.feed.post/3kexample by sam.example.com", "at://did:plc:example/app.bsky.feed.post/3kexample"),
     "mastodon": ("Mastodon", "an access token of the account, with the rights read and write", 420, "status 109876543210 by sam, https://social.example.com/@sam/109876543210", "109876543210"),
+    "x": ("X", "the sign-in of the account, renewed by Nyx", "230 (each Chinese, Japanese or Korean letter and each emoji counts as two)", "post 1890000000000000000 by sam, https://x.com/sam/status/1890000000000000000", "1890000000000000000"),
     "facebook": ("Facebook", "a Page access token of the owner's own app", 420, "comment 122_456 on post 1000_122 by Sam, https://www.facebook.com/122_456", "122_456"),
 }
 ACCOUNT_TABLES = """
