@@ -118,6 +118,7 @@ nyx inbox                                      # what needs you and what each an
 nyx suggest <id>                               # which answer an engine you called strong would give to one of them, and why; you decide
 nyx suggest --past my-app                      # how often that engine would have been right on what is answered already
 nyx status                                     # stop, ledger, applications; also stop, resume, log, report
+nyx ready my-app                               # whether it can be built, marketed and operated, and what is missing, each with its next step
 nyx ui                                         # the admin page, on this computer only
 nyx desktop                                    # open Nyx: the same page in a window of its own, its agents at work while it is open
 nyx ask <app> <job> <words>                    # ask a job that reads owner for work, in your own words

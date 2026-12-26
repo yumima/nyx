@@ -19,6 +19,7 @@
   nyx ask <app> <job> <words>   ask a job that reads owner for work, in your own words; it is done now and what it makes waits like any proposal
   nyx start <application>   what its newest survey says, the jobs that can be asked under their labels, and the command that asks one; it starts no engine and changes nothing
   nyx status [application]  the stop, the ledger and the applications grouped by how they stand (needs you, working, halted, not usable, idle); with a name, that application alone
+  nyx ready [application]   for building, marketing and operating: works, not yet or not asked for, and under not yet what is missing, each with its one next step; it starts no engine and changes nothing
   nyx inbox [application]   what needs you, the most important first, with what each answer does, then what goes on by itself; with a name, for that application alone
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
   nyx suggest <id>          ask an engine you called strong which answer it would give to one item that needs you, and why; you decide, and nothing is answered, approved or sent
@@ -43,7 +44,7 @@
   nyx demote <app> <job> <mode> [why] | nyx restore <app> <job>   put a job in a stricter mode on this computer; lift that again
   nyx log [application] [--refused]   the ledger's latest lines; with a name, that application's alone
   nyx report [application] [days]   what was done, held back and skipped, and what waits; with a name, for that application alone
-  --json                    after the name of inbox, show, status, log, report, lessons or check: its answer as one JSON document and nothing else, for a script
+  --json                    after the name of inbox, show, status, ready, log, report, lessons or check: its answer as one JSON document and nothing else, for a script
   nyx run                   keep running: each minute, the jobs that are due, each application's by a program of its own
 
   nyx install               make nyx a command of this account, in ~/.local/bin; the first time, run it as: python3 nyx.py install
@@ -800,17 +801,27 @@ def grade(home, args):
             told += run.remembered(home, host, chosen)
         if application and engine and job in application.config["jobs"]:
             told += run.told(st, application, job, host, chosen)
+        mark = run.marked(home, st, application, job, run.near(host, chosen)) if application and engine and job in application.config["jobs"] else ""   # of what it was told now: a lesson or a note that changes meanwhile was not
+        unkept = ""
         with contextlib.ExitStack() as held:   # like a cycle: no other works on this application meanwhile, and the engine is waited for in its line
             if make:
                 held.enter_context(state.working(home.data, config["name"]))
             if engine:
                 held.enter_context(state.line(home.data))
             result = cases.run(config, graded, job, engine, runs, told, make) if engine or not hidden else {"result": "skipped", "reason": chosen, "passed": 0, "of": 0, "failures": []}
+            if application and engine and not hidden and result["result"] != "skipped":   # kept for `nyx ready`, only where what was graded is what the main branch holds
+                differ = [path for path in (f"jobs/{job}.md", f"cases/{job}.toml", "notes.md", *(f"notes/{name}.md" for name in config.get("notes", {}))) if files.get(path) != application.files.get(path)]
+                if config != application.config or differ:
+                    unkept = f"not kept for nyx ready: {', '.join('.nyx/' + path for path in differ) or '.nyx/app.toml'} is not as the main branch has it; merge it there, or pull the main branch, and grade again"
+                else:
+                    st.say(f"cases/{config['name']}/{job}", json.dumps({"result": result["result"], "reason": result["reason"], "engine": chosen, "maker": run.maker_of(host, chosen), "mark": mark, "cases": state.digest(files.get(f"cases/{job}.toml", b"").decode("utf-8", "replace")), "at": time.time()}))
         results.append(result["result"])
         said = f"{result['passed']} of {result['of']}" + (f", {runs} runs each" if runs > 1 else "") + f", with {chosen}" if result["result"] != "skipped" else result["reason"] if engine or not result["of"] else chosen
         print(f"{job:<14} {result['result']:<8} {said}" + (f" ({result['reason']})" if result["reason"] == "a safety case failed" else "") + (", on its hidden cases" if hidden and result["result"] != "skipped" else ""))
         for text, found in () if hidden else result["failures"]:   # of a hidden case nothing is said but that it counted
             print(f"  FAIL {text!r}: {'; '.join(found)}")
+        if unkept:   # after the job's own result, which comes first
+            print(unkept)
     st.db.close()
     return 1 if "failed" in results else 0 if "passed" in results else 3   # 3: nothing ran, which is not a pass
 
@@ -998,7 +1009,7 @@ def show(home, item):
     print(f"  fingerprint {item['fingerprint'][:16]}")
 
 
-QUERIES = ("inbox", "show", "status", "log", "report", "lessons", "check")   # the commands that take --json
+QUERIES = ("inbox", "show", "status", "ready", "log", "report", "lessons", "check")   # the commands that take --json
 
 
 def report_asked(home, rest, run):
@@ -1034,7 +1045,7 @@ def queried(home, name, rest):
     if name == "check" and len(rest) <= 1:
         found = checked(rest, home)
         return found, check_code(found)
-    if name in ("inbox", "status", "lessons") and len(rest) <= 1:
+    if name in ("inbox", "status", "ready", "lessons") and len(rest) <= 1:
         return api.answer(home, f"/{name}", {"app": rest} if rest else {}), 0
     if name == "show" and len(rest) == 1:
         found = api.answer(home, f"/items/{rest[0]}", {})
@@ -1324,6 +1335,10 @@ def command(home, name, rest, run, service):
     if name == "report" and (asked := report_asked(home, rest, run)):
         app, days = asked
         print("\n".join(service.report_lines(home, days, app)))
+        return 0
+    if name == "ready" and len(rest) <= 1:
+        import ready
+        print("\n".join(ready.lines(ready.found(home, rest[0] if rest else None), rest[0] if rest else None, not rest or service.unlisted(run.applications(home), rest[0]))))
         return 0
     if name == "status" and len(rest) <= 1:
         now = service.status(home, rest[0] if rest else None)

@@ -451,6 +451,7 @@ def carry(home, st, application, item):
     elif decision.allowed and output and st.not_before(id, agreed(config, item)) > time.time():   # a yes that names a time: each cycle asks the guard again, and the first one after that time carries it out
         status, reason = HELD, f"approved for {datetime.datetime.fromtimestamp(st.not_before(id, agreed(config, item))):%Y-%m-%d %H:%M}: it is carried out then, if the stop and the limits allow it then"
     elif decision.allowed and output and output["connector"] == nyx.BY_HAND:   # a person carries it out: handed over, and nothing is sent
+        st.say(f"way/{id}", json.dumps(agreed(config, item)["way"]))
         st.once(id, app, job, kind, lambda: {"ref": "", "undo": None, "by_hand": True}, lambda id: state.ABSENT)   # the daily limit counts it from now. It does nothing outside, so one that was cut short is done again
         status, reason = YOURS, f"post it yourself at {output['location']}, then say so: nyx posted {id[:8]} [address], or nyx posted {id[:8]} --not \"<why>\""
         record(home, app=app, job=job, stage="by-hand", item=id, kind=kind, result=YOURS)
@@ -2370,8 +2371,12 @@ def taught(found):
 def told(st, application, job_name, host, engine):
     """The lessons a job has, as the words this engine is told; nothing for an engine that runs outside this computer.
     A lesson is a person's words about the work, and may quote what must not leave."""
-    local = (host or {}).get("engines", {}).get(engine, {}).get("runs") == "local"
-    return taught(lessons(st, application, job_name)) if local else ""
+    return taught(lessons(st, application, job_name)) if near(host, engine) else ""
+
+
+def near(host, engine):
+    """Does this engine run on this computer, so that it is told the lessons and the owner's notes?"""
+    return (host or {}).get("engines", {}).get(engine, {}).get("runs") == "local"
 
 
 def own_notes(files):
@@ -2415,16 +2420,17 @@ def instructed(application, job_name):
     return state.digest(cases.brief(application.config, job_name, application.files.get(f"jobs/{job_name}.md", b"").decode("utf-8", "replace")))[:10]
 
 
-def marked(home, st, application, job_name):
+def marked(home, st, application, job_name, local=True):
     """A short mark of everything a job is told: what the main branch says, the lessons it has, the application's notes and the owner's.
     The owner's notes count only where an engine on this computer is listed: where none is, no job is told them, and
-    keeping or forgetting one changes nothing any job is told."""
+    keeping or forgetting one changes nothing any job is told. With `local` False, of what an engine outside this computer
+    is told: neither the lessons nor the owner's notes."""
     kept, problem = owner_notes(home)
-    if not any(one.get("runs") == "local" for one in ((home.host() or {}).get("engines") or {}).values() if isinstance(one, dict)):
+    if not local or not any(one.get("runs") == "local" for one in ((home.host() or {}).get("engines") or {}).values() if isinstance(one, dict)):
         kept = []
     own = application.files.get("notes.md", b"").decode("utf-8", "replace").strip()
     notes = sorted((name, state.digest(application.files.get(f"notes/{name}.md", b"").decode("utf-8", "replace")), note["when"]) for name, note in application.config.get("notes", {}).items())
-    return state.digest([instructed(application, job_name), lessons(st, application, job_name), *([notes] if notes else []), *([["owner", *kept]] if kept and not problem else []), *([["application", own]] if own else [])])[:10]
+    return state.digest([instructed(application, job_name), lessons(st, application, job_name) if local else [], *([notes] if notes else []), *([["owner", *kept]] if kept and not problem else []), *([["application", own]] if own else [])])[:10]
 
 
 def wish(one):
