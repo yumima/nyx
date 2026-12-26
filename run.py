@@ -74,11 +74,8 @@ class Home:
 
     def host(self):
         """The owner's settings on this computer, or None when they are missing or unusable."""
-        try:
-            host = tomllib.loads((self.config / "host.toml").read_text(encoding="utf-8"))
-        except (OSError, tomllib.TOMLDecodeError):
-            return None
-        if nyx.host_problems(host):
+        host = nyx.read_host(self.config / "host.toml")[0]
+        if host is None:   # the folders kept out of every room stay kept out
             return None
         seal.keep_out([host["hidden"]] if "hidden" in host else [])   # the hidden cases: there in no room this program starts
         return host
@@ -206,7 +203,15 @@ def earned(st, config, job):
     carried out alone, is neither counted nor held against it."""
     edited, approved, verdicts, doubted, count = st.edited(), st.approved(), st.verdicts(), st.doubted(), 0   # one that was doubted stands where it became so: an answer given late takes nothing from what came after it
     mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {})]
-    for item in sorted(mine, key=lambda one: (doubted.get(one["id"], one["changed"]), one["id"]), reverse=True):
+    def stood(one):
+        """When this one ends the row, or counts in it. One that was doubted does so where it became so, unless something
+        else came of it later. One that was asked for again and judged wrong, whichever try that was
+        of, does so from when it was asked for or judged, the later of the two, or from when it was sent after all; a look at one that is held moves none of them."""
+        id, status, again, verdict = one["id"], one["status"], st.said_of(f"try/{one['id']}"), verdicts.get(one["id"], ("",))
+        news = status in (UNKNOWN, REJECTED) or status in (HELD, WAITING, REFUSED) and st.said_of(f"later/{id}") is not None or again is not None and status == DONE and (id in edited or verdict[0] == "wrong")
+        since = one["changed"] if news else doubted.get(id, one["changed"])
+        return max(since, float(again), verdict[3]) if again is not None and verdict[0] == "wrong" else since
+    for item in sorted(mine, key=lambda one: (stood(one), one["id"]), reverse=True):
         if item["status"] in (REJECTED, UNDONE, UNKNOWN) or item["id"] in doubted or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited) \
                 or (item["status"] in (HELD, WAITING, REFUSED) and st.said_of(f"later/{item['id']}") is not None):   # nothing was sent, so it counts towards no limit: a person is asked before more is tried
             break
@@ -233,11 +238,19 @@ def agreed(config, item):
     return item["content"] if output is None else {"content": item["content"], "way": {name: output[name] for name in WAY if name in output}}
 
 
+def tried_as(st, id):
+    """What a connector is told an effect is called. A network keeps such a name for a while and takes a second one like it
+    for the first, so one that a person asked for again has another name for each try, made from when they asked."""
+    again = st.said_of(f"try/{id}")
+    return id if again is None else state.action_id(id, "try", again)
+
+
 def situation(home, st, config, item):
     """What only this computer knows, for the guard."""
     app, day = config["name"], datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
+    anew = st.said_of(f"word/{item['id']}") == NOT_SENT   # it was tried before and itself ended the row: nothing earned since lets it go out alone, so the guard asks for a yes
     return {
-        "earned": earned(st, config, item["job"]) if item["kind"] in config.get("outputs", {}) else None,
+        "earned": None if item["kind"] not in config.get("outputs", {}) else 0 if anew else earned(st, config, item["job"]),
         "alone": (home.host() or {}).get("applications", {}).get(app, {}).get("alone") == "open",
         "plans": (home.host() or {}).get("applications", {}).get(app, {}).get("plans"),
         "stop": stopped(home, app),
@@ -284,7 +297,7 @@ def looked(home, st, application, item, took):
     try:
         if output is None or where_to(agreed(application.config, item)["way"]) != where_to(took["way"]):   # another place or another account knows nothing of it
             raise ValueError("its output's settings changed since")
-        ref = st.once(id, app, job, kind, None, lambda id: connectors.look(application.where(home), output, id, put_to(item["content"], took["way"]), st.started(id), took["taken"]))["ref"]
+        ref = st.once(id, app, job, kind, None, lambda id: connectors.look(application.where(home), output, tried_as(st, id), put_to(item["content"], took["way"]), st.started(id), took["taken"]))["ref"]
         status, reason = DONE, BY_ITSELF if took["alone"] else "carried out"
     except connectors.Taken:
         status, reason = (UNKNOWN, f"the network took it, and has not said within {SETTLED // 3600} hours what became of it") if late else (HELD, TAKEN)
@@ -340,7 +353,7 @@ def carry(home, st, application, item):
                 record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason, ref=item["ref"])
                 drop_branch(application, branch)
                 return status, reason
-            return item["status"], item["reason"]
+            return reviewed(home, st, application, item) if stands == "open" else (item["status"], item["reason"])
         ours = kind in config["jobs"].get(job, {}).get("makes", ()) and isinstance(branch, str) and guard.BRANCH.fullmatch(branch)   # any other the guard refuses, whatever is there under its name
         if there is None and ours and "code_host" in config and not codehost.not_ready(home, application, home.host()):   # a person may have opened its branch themselves, and merged it with more in it
             there = codehost.find(home, application, item)
@@ -415,9 +428,9 @@ def carry(home, st, application, item):
         content, said = put_to(item["content"], output), True
         def sent():   # the way it goes out is kept as it goes: should it not be told whether it went, a person is shown these words and this place, whatever the settings say by then
             st.say(f"way/{id}", json.dumps(agreed(config, item)["way"]))
-            return connectors.act(where, output, id, content)
+            return connectors.act(where, output, tried_as(st, id), content)
         try:
-            ref = st.once(id, app, job, kind, sent, lambda id: connectors.find(where, output, id, content, st.started(id)))["ref"]
+            ref = st.once(id, app, job, kind, sent, lambda id: connectors.find(where, output, tried_as(st, id), content, st.started(id)))["ref"]
             reason = BY_ITSELF if decision.reason.startswith("alone: ") else "carried out"
         except connectors.Taken as error:   # its name is kept first: from then on it is only asked after, see `looked`
             status, reason = HELD, TAKEN
@@ -445,6 +458,32 @@ def carry(home, st, application, item):
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, ref=ref or "", **({} if ref else {"reason": reason}), **({"by": "nyx, alone"} if decision.reason.startswith("alone: ") else {}))
     st.set_item(id, status, reason, ref)
     return status, reason
+
+
+def reviewed(home, st, application, item):
+    """Keep what the authority asks to have changed in an open pull request, of the very commit Nyx proposed, and say that
+    it was asked. The words are kept in the state alone. Returns the item's new state and the reason."""
+    id, ref, found = item["id"], item["ref"], codehost.review(home, application, item, home.host())
+    if found is None or st.said_of(f"no/{id}") is not None:   # after a person's no it waits for that no to be heard there, and says so
+        return item["status"], item["reason"]
+    head, asked = found["head"], found["asked"]
+    if not asked or head != item["content"].get("commit"):
+        last = (st.rounds(id) or [None])[-1]
+        if last is None or last["stands"] != "asked":
+            return item["status"], item["reason"]
+        reason = f"open for the authority at {ref}: review and merge are theirs"
+        with st.whole():   # taken back by who asked, or answered by a commit of their own
+            st.round_dropped(id, last["base"])
+            st.set_item(id, HELD, reason)
+        return HELD, reason
+    who = ", ".join(one["by"] for one in asked)
+    st.round_asked(id, head, who, "\n\n".join(f"{one['by']}:\n{one['text']}" for one in asked))
+    reason = f"open for the authority at {ref}: {who} asked for changes"
+    if (item["status"], item["reason"]) != (HELD, reason):   # it stands as it stood, and is not changed anew at each look
+        st.set_item(id, HELD, reason)
+    if st.news(f"asked/{id}", head):   # said once for each commit
+        record(home, app=item["app"], job=item["job"], stage="act", item=id, kind=item["kind"], result="changes asked", by=who, ref=ref)
+    return HELD, reason
 
 
 def ahead(st, item):
@@ -704,8 +743,30 @@ def looking(home, application, job_name, engine):
     return looked
 
 
+def named_engine(host, app, job_name):
+    """The engine the owner names for this job of this application in host.toml, or None."""
+    return (host or {}).get("applications", {}).get(app, {}).get("engines", {}).get(job_name)
+
+
+def refused_name(config, host, job_name, name):
+    """Why this engine may not do this job by the settings alone, as the guard says it, or "". What was spent is left out: it is taken as nothing yet."""
+    if job_name not in config["jobs"]:
+        return f"the application has no job {job_name!r}"
+    decision = guard.engine(name, job_name, config, host, {"marks": [], "spent_this_month": {name: 0}})
+    if decision.allowed and own_cap(host, config["name"]) == 0 and host["engines"][name].get("runs") != "local":
+        return f"application {config['name']!r} may ask no engine outside this computer: its own monthly_cap is 0"
+    return "" if decision.allowed else decision.reason
+
+
+def refused_names(config, host):
+    """One line for each engine the owner names for a job of this application that the settings alone refuse."""
+    named = (host or {}).get("applications", {}).get(config["name"], {}).get("engines", {})
+    return [f"jobs.{job}: engine {name!r}, named for it in host.toml, is refused: {why}" for job, name in named.items() if (why := refused_name(config, host, job, name))]
+
+
 def choose(engines, job_name, config, host, st=None, app=None):
     """The first engine of the right kind the owner listed that is here and that the guard allows for this job; or the reason there is none.
+    Where the owner names an engine for this job, that one alone is looked at: when it can't do it, no other is tried.
     A job marked strong takes only an engine the owner called strong; every other job takes such an engine last.
     A job that makes pull requests takes a coding engine, or where none is there a model, which changes files by Nyx's own hand; every other job needs a model. With the state given, an engine
     that runs outside this computer is held to its monthly cap, which counts how often Nyx asked it; without, how often
@@ -715,6 +776,13 @@ def choose(engines, job_name, config, host, st=None, app=None):
     own = own_cap(host, app)
     reason = f"no {'coding engine or model' if coding else 'model engine'} is set up"
     listed = list((host or {}).get("engines", {}).items())
+    named = named_engine(host, app, job_name)
+    if named is not None:
+        why = refused_name(config, host, job_name, named)
+        if why:
+            return None, f"engine {named!r}, named for this job in host.toml, is refused: {why}"
+        listed = [(named, host["engines"][named])]
+        reason = f"engine {named!r}, named for this job in host.toml, can't be started on this computer"
     spared = not config["jobs"][job_name].get("strong", False)   # work that is spelled out goes to a strong engine only where no other can take it
     order = lambda one: (spared and one[1].get("strong", False) is True, coding and one[1]["kind"] != "coding")   # then a program made for coding before a model, each in the owner's order
     for name, setting in sorted(listed, key=order):
@@ -1634,7 +1702,7 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
     ledger.ready(home.ledger)   # nothing is started that could not be recorded
     found = applications(home, fetch=True, only=named)   # each remote is asked before the lock is taken
     with state.lock(home.data, patient=True):
-        st, host = home.state(), home.host()
+        st, host, unusable = home.state(), home.host(), nyx.read_host(home.config / "host.toml")[1]
         try:
             import service   # here, not at the top: it reads this module
             listed = found if named is None else applications(home)   # every one, also where this cycle is of one alone
@@ -1650,11 +1718,11 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
                     continue
                 config, wrong = application.config, application.problems
                 stop = stopped(home, name)
-                standing = wrong[0] if config is None else f"stopped: {stop}" if stop else ""
+                standing = wrong[0] if config is None else f"stopped: {stop}" if stop else "host.toml can't be used as it is: nyx check says why" if unusable else ""   # what is wrong with it is not recorded: it can repeat what the file holds
                 if st.news(f"load/{name}", standing, unsaid=""):
                     record(home, app=name, stage="load", result="skipped" if standing else "running", reason=standing)
-                if standing:   # nothing is read, and no engine is started, while a stop is on or the settings are not usable
-                    happened.append((name, "", "skipped: stopped" if config is not None else f"skipped: {standing}"))
+                if standing:   # nothing is read, no engine is started and no job has had its turn, while a stop is on or the settings are not usable
+                    happened.append((name, "", "skipped: stopped" if config is not None and stop else f"skipped: {standing}"))
                     continue
                 try:
                     with state.working(home.data, name):

@@ -248,7 +248,7 @@ def graph(home, apps=None, listed=None, app=None):
             return 0 if job in seen else 1 + max([depth(read, (*seen, job)) for read in enabled[job]["reads"] if read in enabled and read not in nyx.OWN_READINGS and read not in config.get("sources", {})] or [0])
         nodes, edges, host_table = [], [], config.get("code_host")
         for job, values in enabled.items():
-            engine, picked = run.choose(ready, job, config, host)
+            engine, picked = run.choose(ready, job, config, host, st, name)   # with the record, as a cycle chooses: without it every engine outside this computer is refused
             about = listed[(name, job)]
             nodes.append({"id": f"job/{job}", "kind": "job", "name": job, "column": depth(job), "mode": about["mode"], "schedule": about["schedule"], "ran": about["ran"],
                           "ok": about["ok"], "last": about["last"], "engine": picked if engine else "", "problem": "" if engine else picked,
@@ -667,7 +667,8 @@ NAMED = {"bluesky": "Bluesky", "x": "X", "facebook": "Facebook"}   # networks a 
 def doubt(home, st, config, item):
     """What a person is asked of an effect that may have been sent, or that may still be there after `undo`: {"said": what
     may be, and to whom, "ask": the question, "look": where to look, "why": why it is not known, "place": its address or
-    "", "fields": [(name, words)], its exact words, "answers": [{"label", "does"}]}. None for any other item."""
+    "", "fields": [(name, words)], its exact words, "answers": [{"label", "does"}], "again": how one that did not go out
+    is asked for again, or ""}. None for any other item."""
     if not doubtful(item):
         return None
     way, back = st.said_of(f"way/{item['id']}"), st.result(item["id"]) is not None   # one with a result was carried out, so what is not known is whether it was taken back
@@ -685,10 +686,12 @@ def doubt(home, st, config, item):
                       }.get(connector, (f"a reply to {answered_name(st, item, output, short(content['reply_to']))} at {where}" if short(content.get("reply_to")) else f"a post to {where}", f"the account's own page at {where}"))
     does = f"nyx posted {item['id'][:8]}"
     labels = (STAYS, IS_GONE) if back else (SENT, UNSENT)
+    answered = config is not None and owner(home) in config["authority"]["people"]   # no answer is offered that would be refused
     return {"said": plain_line(f"It may still be there: {what}, which was to be taken back." if back else f"It may have been sent: {what}."),
             "ask": "Is it still there?" if back else "Did it go out?", "look": plain_line(look), "why": plain_line(item["reason"]) or "no reason is known", "place": linked(item["ref"]),
             "fields": worded(output or {}, content),
-            "answers": [] if config is None or owner(home) not in config["authority"]["people"] else [   # none that would be refused
+            "again": once_more(item["id"]) if answered and not back else "",
+            "answers": [] if not answered else [
                         {"label": labels[0], "does": does if back else f"{does} [address]"}, {"label": labels[1], "does": f'{does} --not "<why>"'}]}
 
 
@@ -708,10 +711,13 @@ def looking(unsure):
     return f"Look at: {unsure['look']}. Why it is not known: {unsure['why']}. Nothing is sent again, whatever you answer."
 
 
+def once_more(id): return f"One that did not go out can be asked for again after that, and then waits for a new yes: nyx posted {id[:8]} --again"
+
+
 def doubt_lines(unsure):
-    """Its exact words, for a terminal: each field by its name, and nothing a terminal would act on."""
+    """What follows its answers in a terminal: that it can be asked for again, and its exact words, each field by its name, and nothing a terminal would act on."""
     plain = lambda text: "".join(mark if mark.isprintable() else " " for mark in text)
-    return ["its exact words:", *(line for name, words in unsure["fields"] for line in (f"{plain(name)}:", *(f"│ {plain(one)}" for one in words.splitlines())))]
+    return [*([unsure["again"]] if unsure["again"] else []), "its exact words:", *(line for name, words in unsure["fields"] for line in (f"{plain(name)}:", *(f"│ {plain(one)}" for one in words.splitlines())))]
 
 
 # What can be answered to an open item. An interface knows each answer by these words, and gives it its own form.
@@ -721,6 +727,7 @@ ANSWERS = (APPROVE, NOW, LATER, REWORD, REJECT, AGAIN, WITHDRAW)   # what only a
 LET_GO, LETS_GO = "Let it go", "Nyx forgets it here; its branch and anything open at the code host stay as they are"   # the answer of the owner of this computer alone, to what an application no longer listed left behind
 COMMAND, SETTING = "In a terminal", "In host.toml"   # what the owner types or writes themselves: what it `does` is that line
 SENT, UNSENT, STAYS, IS_GONE = "It went out", "It did not go out", "It is still there", "It is gone"   # the answers to an effect that may have been sent, and to one that may have been taken back: what each `does` is a line to type too
+ASK_ANEW = "Ask me again"   # the button beside an effect that a person said was not sent
 ENDS = {   # how each limit that holds a proposal back comes to an end
     "open_pull_requests": "Nothing to do. It opens by itself when one of the open ones is merged or closed.",
     "coding_tasks_a_day": "Nothing to do. It opens by itself tomorrow: today's coding tasks are used up.",
@@ -1017,21 +1024,49 @@ def undoable(home, item, apps=None):
     return isinstance(result, dict) and result.get("undo") is not None
 
 
+def not_anew(st, config, item):
+    """Why an effect can't be taken back to waiting for a new yes; "" when it can: a person said that it was not sent, and its words and its output are still there."""
+    id = item["id"]
+    if item["status"] != run.NOT_POSTED:
+        return f"only an effect that a person said was not sent is asked for again: it is {item['status']}" + (f", {item['reason']}" if item["reason"] else "")
+    if st.said_of(f"word/{id}") != run.NOT_SENT or st.result(id) is not None:   # one with a result was handed over or carried out since: a second start would do nothing
+        return "only an effect that a person said was not sent is asked for again: this one was a person's to post"
+    if config is None:
+        return f"no application that can be used is listed as {item['app']} now"
+    if item["kind"] not in config.get("outputs", {}):
+        return f"the settings of {item['app']} name no output {item['kind']} now"
+    return "its words are no longer kept, so there is nothing to send" if item["content"].get("forgotten") is True else ""
+
+
+def can_ask_anew(home, item, apps=None):
+    """Can the owner have this effect asked about once more? For the interfaces, which offer it only then."""
+    if item["status"] != run.NOT_POSTED:
+        return False
+    config = settings(run.applications(home) if apps is None else apps, item["app"])
+    if config is None or owner(home) not in config["authority"]["people"]:
+        return False
+    st = home.state()
+    try:
+        return not not_anew(st, config, item)
+    finally:
+        st.db.close()
+
+
 def came(home, did, id, said):
     """What came of an answer to one item, for the person who gave it: {"tone", "done", "title", "next", "place", "undo",
-    "item"}. `did` is approve, reject, again, edit, undo, judge, posted or not-posted, or busy when the record was in use; `said` is what the
+    "anew", "item"}, `anew` being whether it can be asked for again. `did` is approve, reject, again, edit, undo, judge, posted, not-posted or posted-again, or busy when the record was in use; `said` is what the
     command answered, "<result>: <reason>". What was done is told from the record as it is now; `said` gives only the
     words of a refusal. Tone is good, soon (kept, and not over) or bad (refused, failed or not known)."""
     result, _, reason = said.partition(": ")
     reason, found, apps = plain_line(reason), item(home, id) if id else None, run.applications(home)
     stops = reason + ("" if reason.endswith((".", "?", "!")) or not reason else ".")
-    def told(tone, done, then, place="", undo=False):
-        return {"tone": tone, "done": done, "next": then, "title": title(found)[:80] if found else "", "place": place, "undo": undo, "item": found}
+    def told(tone, done, then, place="", undo=False, anew=False):
+        return {"tone": tone, "done": done, "next": then, "title": title(found)[:80] if found else "", "place": place, "undo": undo, "anew": anew, "item": found}
     if found is None:
         return told("bad", "Nothing was changed.", stops)
     status, config, st = found["status"], settings(apps, found["app"]), home.state()
     try:
-        word = st.said_of(f"word/{found['id']}") if did in ("posted", "not-posted") else None   # what a person said of an effect that may have been sent, or may have been taken back
+        word = st.said_of(f"word/{found['id']}") if did in ("posted", "not-posted") and not (st.result(found["id"]) or {}).get("by_hand") else None   # what a person said of an effect that may have been sent, or may have been taken back
     finally:
         st.db.close()
     output, about = (config or {}).get("outputs", {}).get(found["kind"]), need(home, found, apps) if asks_something(home, found, apps) else None
@@ -1045,8 +1080,11 @@ def came(home, did, id, said):
         return told("bad", "It was not taken back.", f"{stops} It is still at {where}: try again later.", place, undoable(home, found, apps))
     if did == "edit" and status == run.WAITING:
         return told("good", "The new words are kept.", "They wait for your yes: the card is below.")
+    if did == "posted-again" and status == run.WAITING:
+        return told("good", "It waits for your yes again.", "Nothing is sent before that: the card is below.")
     if word and status in (run.DONE, run.NOT_POSTED, run.UNDONE):
-        return told("good", f"Kept: it {word}.", "It is closed, and nothing is sent again." + (" Whoever wants it sent has it proposed anew." if word == run.NOT_SENT else ""), place, undoable(home, found, apps))
+        anew = can_ask_anew(home, found, apps)
+        return told("good", f"Kept: it {word}.", "It is closed, and nothing is sent again" + (" by itself. It can be asked for again, and then waits for a new yes." if anew else "."), place, undoable(home, found, apps), anew)
     if status == run.YOURS:
         return told("soon", "Your yes is kept, and this is yours to post.", about["ask"])
     if status == run.NOT_POSTED:
@@ -1248,7 +1286,9 @@ def calling(home, item, apps=None):
 
 def as_sent(home, item):
     """The same for a terminal, in lines: a yes there is to what is sent, with the line its output adds, as at the page; of
-    an effect that may have been sent, that, where to look and its words. [] for an item that sends nothing."""
+    an effect that may have been sent, that, where to look and its words; of one that was not sent, how it is asked for again. [] for an item that sends nothing."""
+    if can_ask_anew(home, item):
+        return [once_more(item["id"])]
     unsure = doubting(home, item)
     if unsure:
         found = need(home, item, run.applications(home))   # with no answer that would be refused
@@ -1621,7 +1661,7 @@ def found_out(home, st, found, there, who, ref, why):
             st.say(f"against/{id}", who)
         st.set_item(id, status, reason, ref)
         run.record(home, app=found["app"], job=found["job"], stage="said", item=id, kind=found["kind"], by=who, result=word, ref=ref or "")
-    return answer(status, reason)
+    return answer(status, f"{reason.rstrip('.')}. {once_more(id)}" if word == run.NOT_SENT else reason)
 
 
 @recorded
@@ -1641,6 +1681,36 @@ def not_posted(home, id, why, who):
     if not why:
         return answer(run.REFUSED, "say why it was not posted")
     return closed(home, id, who, run.NOT_POSTED, f"not posted, said {who}: {why}", why=why)
+
+
+@recorded
+def ask_anew(home, id, who):
+    """A person has an effect that was not sent wait for a yes once more. Nothing is sent here and no connector is started:
+    every yes given before is taken away, so the guard asks for a new one. The word on the first try and the doubt it
+    ended stay, and the job's record counts by them."""
+    with state.lock(home.data):
+        st = home.state()
+        try:
+            found = st.find_item(id)
+            if found is None:
+                return answer(run.REFUSED, f"no single item begins with {id!r}")
+            config = settings(run.applications(home), found["app"])
+            why = not_anew(st, config, found)
+            if why:
+                return answer(run.REFUSED, why)
+            if not who or who not in config["authority"]["people"]:
+                return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
+            reason = f"it was not sent before, said {who}: it waits for a new yes"
+            with st.whole():   # its state, the yes it had and the ledger's line, or none of them
+                st.unapprove(found["id"])
+                for about in ("later", "way", "act", "guard", "against"):   # of the first try: when to try again, the way it went out, what was recorded once, and a no that the new yes takes the place of
+                    st.unsay(f"{about}/{found['id']}")
+                st.say(f"try/{found['id']}", str(time.time()))
+                st.set_item(found["id"], run.WAITING, reason)
+                run.record(home, app=found["app"], job=found["job"], stage="said", item=found["id"], kind=found["kind"], by=who, result="asked anew")
+            return answer(run.WAITING, reason)
+        finally:
+            st.db.close()
 
 
 VERDICTS = ("right", "wrong")
@@ -1793,6 +1863,8 @@ def studied(home, name, job, asked, unasked):
     if stop or not config["jobs"][job]["enabled"]:   # no engine is started while a stop is on, nor for a job that is switched off
         return [f"skipped: {stop or 'the job is not enabled'}"]
     host = home.host()
+    if (host or {}).get("engines", {}).get(named := run.named_engine(host, name, job), {}).get("runs", "local") != "local":
+        return [f"skipped: engine {named!r}, named for this job in host.toml, runs outside this computer, and a lesson goes to no such engine"]
     engine, chosen = run.choose(engines.available(host, home) if asked is None else asked, job, config, host)
     if engine is None:
         return [f"skipped: {chosen}"]
@@ -1952,7 +2024,7 @@ def edit(home, id, content, who, fingerprint=None):
                 return answer(run.REFUSED, run.NO_FILES)
             if fingerprint is not None and fingerprint != state.digest(found["content"]):
                 return answer(run.REFUSED, "the content is not the one you were shown; look at the item again")
-            title =lambda words: " ".join(words.split()) if isinstance(words, str) else None
+            title = lambda words: " ".join(words.split()) if isinstance(words, str) else None
             made = st.made_from(found["id"])
             if found["kind"] == "item" and title(content.get("title")) != title(found["content"].get("title")) and any(
                     title((st.item(other) or {"content": {}})["content"].get("after")) == title(found["content"].get("title")) for other in (made[1] if made else []) if other != found["id"]):

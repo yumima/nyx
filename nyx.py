@@ -27,6 +27,7 @@
   nyx posted <id> [address]   say that you posted an item that is yours to post, with the address of the post where there is one
   nyx posted <id> --not "<why>"   say that you did not post it, and why
                             the same two answer an effect of which Nyx can't tell whether it was sent, or whether it was taken back: it did go out or is still there, or not; nothing is sent again
+  nyx posted <id> --again   have an effect that you said did not go out wait for a yes once more; it is sent only after that new yes
   nyx judge <id> right|wrong [why]   say whether what a job made was right; a job's record is counted from this
   nyx lessons [app]         the reasons given with verdicts, each a lesson for its job: waiting for you, told, retired or expired
   nyx lesson <id> tell|retire   let a job be told one lesson from now on, or take it away again
@@ -325,7 +326,7 @@ def shape(config):
                   for pattern in config["paths"][which] if pattern.startswith("/") or ".." in pattern.split("/")]
     if MONITOR in config["jobs"]:
         found.append(f"jobs.{MONITOR}: this name is Nyx's own: what its monitor finds stands under it")
-    found += [f"monitor.urls: {url!r} must be an http or https address, with no sign-in in it" for url in config["monitor"]["urls"] if not askable_address(url)]
+    found += [f"monitor.urls: number {place} of the list must be an http or https address, with no sign-in in it" for place, url in enumerate(config["monitor"]["urls"], 1) if not askable_address(url)]   # not repeated here: it can carry a password
     for name, job in config["jobs"].items():
         where = f"jobs.{name}: "
         for source in job["reads"]:
@@ -509,12 +510,15 @@ def host_problems(host):
     # review_rule = "waived": the owner accepts that its main branch has no rule requiring a review; Nyx still pushes only its own branches.
     # monthly_cap = <number>: this application's askings of each engine outside this computer in a month, beside the engine's own cap; absent, it has no cap of its own.
     # plans = "ask": what a job that reads owner plans, its items, waits for a yes before another job builds it; absent, such an item is kept at once.
+    # engines = {<job> = "<engine>"}: that job is done by that engine and by no other. Only the shape is checked here: a wrong name skips its job, and no other.
     grants = host.get("applications", {})
-    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap"}
-                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap"))
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "engines"}
+                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "engines"))
                                          for grant in grants.values()):
-        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", monthly_cap, keeps, reads, and web and api, the addresses of its code host']
+        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", monthly_cap, engines, keeps, reads, and web and api, the addresses of its code host']
     for name, grant in grants.items():
+        if "engines" in grant and (not isinstance(grant["engines"], dict) or not all(isinstance(engine, str) and engine for engine in grant["engines"].values())):
+            return [f"applications.{name}.engines must be a table of job = the engine that does it"]
         if "monthly_cap" in grant and (type(grant["monthly_cap"]) is not int or grant["monthly_cap"] < 0):
             return [f"applications.{name}.monthly_cap must be a whole number, 0 or more: how often this application may ask each engine outside this computer in a month"]
     # keeps: the variables of this computer's environment that are handed on to an application's commands, or to a coding
@@ -551,7 +555,7 @@ def host_problems(host):
         if isinstance(engine, dict) and engine.get("runs") == "local" and isinstance(engine.get("url"), str):
             import engines   # here, not at the top: a model that answers from elsewhere does not run on this computer
             if not engines.is_local(engine["url"]):
-                found.append(f"engines.{name}: runs = \"local\" needs an address on this computer, and {engine['url']!r} is not one")
+                found.append(f"engines.{name}: runs = \"local\" needs an address on this computer, and its url is not one")   # not repeated here: it can carry a password
         if isinstance(engine, dict) and isinstance(engine.get("url"), str) and engine.get("runs") != "local" and not engine["url"].startswith("https://"):
             found.append(f"engines.{name}: a model outside this computer is asked over https only")   # what it is sent, and its key, cross the network
         if isinstance(engine, dict) and ("speaks" in engine or "key" in engine):
@@ -573,25 +577,57 @@ def host_problems(host):
 
 
 def checked(args, home):
-    """What `nyx check` finds: {"applications": [{"name", "path", "usable", "problems"}], "next": the lines that say what to do next}."""
+    """What `nyx check` finds: {"applications": [{"name", "path", "usable", "problems", "refused"}], "host": what is wrong with
+    host.toml, "next": the lines that say what to do next}. refused: the engines host.toml names for its jobs that the settings alone refuse."""
+    import run   # here, not at the top: it imports this module
     apps = [pathlib.Path(args[0]).expanduser().resolve()] if args else app_paths()
     if not apps:
-        return {"applications": [], "next": [f"No applications listed in {apps_file()}. Copy examples/template/.nyx into your repository to start."]}
-    found = [{"name": app.name, "path": str(app), "usable": not wrong, "problems": wrong} for app, wrong in ((app, problems(app)) for app in apps)]
-    return {"applications": found, "next": way_on(home, args[0]) if args else []}
+        return {"applications": [], "host": [], "next": [f"No applications listed in {apps_file()}. Copy examples/template/.nyx into your repository to start."]}
+    host = home.host()
+    found = [{"name": app.name, "path": str(app), "usable": not wrong, "problems": wrong, "refused": [] if wrong else run.refused_names(load(read_folder(app))[0], host)}
+             for app, wrong in ((app, problems(app)) for app in apps)]
+    return {"applications": found, "host": host_wrong(home, [*apps, *app_paths(home.config / "apps")]), "next": way_on(home, args[0]) if args else []}
+
+
+def read_host(path):
+    """The owner's settings on this computer and what is wrong with them: (the settings, []), (None, why not), or (None, []) where there are none."""
+    try:
+        host = tomllib.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, []
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        return None, [f"can't be read: {getattr(error, 'strerror', None) or error}"]
+    wrong = host_problems(host)
+    return (None, wrong) if wrong else (host, [])
+
+
+def host_wrong(home, apps):
+    """What is wrong with host.toml, where there is one: that it can't be used, so that no job of any application finds an
+    engine, or that it names engines for the jobs of an application that none of these calls itself."""
+    host, wrong = read_host(home.config / "host.toml")
+    if host is None:
+        return wrong
+    configs = [None if problems(app) else load(read_folder(app))[0] for app in apps]
+    if None in configs:   # one whose name can't be told may be the one that is meant
+        return []
+    names = sorted({config["name"] for config in configs})
+    return [f"applications.{name}.engines is for no application here: the name is the one its app.toml gives, and these are {', '.join(names)}"
+            for name, grant in host.get("applications", {}).items() if "engines" in grant and name not in names]
 
 
 def check_code(found):
-    """What `nyx check` exits with: 0 only when there is an application and every one is usable."""
-    return 0 if found["applications"] and all(app["usable"] for app in found["applications"]) else 1
+    """What `nyx check` exits with: 0 only when there is an application, every one is usable, no engine named for a job is refused and host.toml can be used as it is."""
+    return 0 if found["applications"] and not found["host"] and all(app["usable"] and not app["refused"] for app in found["applications"]) else 1
 
 
 def check(args, home):
     found = checked(args, home)
     for app in found["applications"]:
-        print(f"{app['name']}: {'ok' if app['usable'] else 'NOT USABLE'}")
-        for line in app["problems"]:
+        print(f"{app['name']}: {'NOT USABLE' if not app['usable'] else 'usable, but an engine named for a job is refused' if app['refused'] else 'ok'}")
+        for line in [*app["problems"], *app["refused"]]:
             print(f"  - {line}")
+    for line in found["host"]:
+        print(f"host.toml: {line}")
     for line in found["next"]:
         print(line)
     return check_code(found)
@@ -1328,6 +1364,8 @@ def command(home, name, rest, run, service):
         result = service.again(home, rest[0], who)
     elif name == "posted" and len(rest) >= 3 and rest[1] == "--not":
         result = service.not_posted(home, rest[0], " ".join(rest[2:]), who)
+    elif name == "posted" and len(rest) == 2 and rest[1] == "--again":   # one that was not sent waits for a yes once more
+        result = service.ask_anew(home, rest[0], who)
     elif name == "posted" and len(rest) in (1, 2) and "--not" not in rest:   # what a person carried out by hand, in their own word
         result = service.posted(home, rest[0], rest[1] if len(rest) == 2 else "", who)
     elif name == "judge" and len(rest) >= 2:   # a person's word on what a job made: how its work is measured

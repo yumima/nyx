@@ -74,8 +74,11 @@ DIRECT = urllib.request.build_opener(Stays)
 
 
 def is_local(url):
-    """Does this address stay on this computer?"""
-    return urllib.parse.urlsplit(url).hostname in ("127.0.0.1", "localhost", "::1")
+    """Does this address stay on this computer? One that can't be read is taken to leave it."""
+    try:
+        return urllib.parse.urlsplit(url).hostname in ("127.0.0.1", "localhost", "::1")
+    except ValueError:
+        return False
 
 
 SPEAKS = {"chat": "/v1/chat/completions", "messages": "/v1/messages"}   # the two requests a model is asked with; the second is Claude's own
@@ -452,7 +455,8 @@ def available(host, home=None):
     """name -> function, for every engine in host.toml that can be started. One that can't is left out, and its jobs are
     skipped: a model with a key is one of them where Nyx's own folders are not given."""
     found = {}
-    seal.keep_out([host["hidden"]] if isinstance((host or {}).get("hidden"), str) else [])   # the hidden cases: there in no room
+    if host:   # settings that can't be read take nothing out of what is kept from every room
+        seal.keep_out([host["hidden"]] if isinstance(host.get("hidden"), str) else [])   # the hidden cases: there in no room
     for name, setting in (host or {}).get("engines", {}).items():
         if setting["kind"] == "model" and setting.get("command"):   # a program in a model's place
             if shutil.which(setting["command"][0]):
