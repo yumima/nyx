@@ -182,7 +182,7 @@ def ask(table, token, method, path, body=None):
                                      headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
                                               "User-Agent": "nyx", "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=WAIT) as response:
+        with engines.OPEN.open(request, timeout=WAIT) as response:
             return response.status, json.loads(response.read() or b"null")
     except urllib.error.HTTPError as error:
         try:
