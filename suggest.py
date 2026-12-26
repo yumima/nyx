@@ -245,8 +245,13 @@ def gathered(home, st, application, item, need, host, engine, room):
         parts.append(("change", "can't be read" if change is None else change or "it changes nothing"))
     rounds, places = st.rounds(item["id"]), lambda text: codehost.placeless(home, application, text)
     parts = [{"id": name, "text": coder.sound(nameless(config, places(text), rounds) if name in ("question", "guard") else places(text))} for name, text in parts]
+    if kind == "pull-request":   # it is judged by its change: only what is short, or says what was asked for, comes before that
+        early = ("question", "item", "guard", "touches", "settings", "task", "change")
+        parts.sort(key=lambda one: early.index(one["id"]) if one["id"] in early else len(early))
     first, later = parts[:2], parts[2:]
     program = "command" in host["engines"][engine]
+    if program and "room" not in host["engines"][engine]:   # the owner set no smaller one, so it is handed as much as one asking of a program holds
+        room = engines.LONGEST_ASKING // 8
     least = [size({"id": one["id"], "text": CUT}, program) for one in later]   # kept free for each that is still to come: one with no room left is at least said to be cut
     left = (room if local else coder.HELD * room) - len(SYSTEM) - len('{"inputs": []}') - sum(size(one, program) for one in first)   # outside, as much as a coding conversation holds; here, what the owner's own model takes at once
     if left < sum(least):
