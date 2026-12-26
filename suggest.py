@@ -23,6 +23,7 @@ import coder
 import connectors
 import engines
 import guard
+import ledger
 import nyx
 import run
 import service
@@ -57,7 +58,7 @@ def told(option):
 def mark(st, item, need):
     """A short mark of an item as it stands: another content, state, reference, question or offered answer is asked about
     anew, and so is one that was built in vain or reviewed since."""
-    rounds = [[one["base"], one["stands"]] for one in st.rounds(item["id"])[-1:]]
+    rounds = [[one["base"], one["stands"], one["who"], one["asked"]] for one in st.rounds(item["id"])[-1:]]
     return state.digest([item["content"], item["status"], item["ref"], need["ask"], [told(one) for one in need["options"]], st.said_of(f"nothing/{item['id']}") or "", rounds])[:16]
 
 
@@ -152,16 +153,20 @@ def decided(st, app):
     return found
 
 
-def size(part):
-    """How much room one part takes as it is handed over: its characters, or more where they take many bytes, since a program's asking is held to a number of bytes."""
+def size(part, program=False):
+    """How much room one part takes as it is handed over: its characters and, for a program, more where they take many bytes, since what a program is told is held to a number of bytes."""
     whole = json.dumps(part, ensure_ascii=False)
-    return max(len(whole), len(whole.encode()) * 2 // 3) + 2
+    return max(len(whole), len(whole.encode()) * 2 // 3 if program else 0) + 2
 
 
-def without_keys(config, text):
-    """A text without the names the application gives its keys."""
-    names = {table["secret"] for table in [config.get("code_host", {}), *config.get("sources", {}).values(), *config.get("outputs", {}).values()] if isinstance(table.get("secret"), str)}
-    return re.sub(rf"(?<![\w-])(?:{'|'.join(map(re.escape, sorted(names, key=len, reverse=True)))})(?![\w-])", "<a key>", text) if names else text
+def nameless(config, text, rounds):
+    """What Nyx says of an item without the name of a key it speaks of, and without the accounts of its reviewers."""
+    keys = {table["secret"] for table in [config.get("code_host", {}), *config.get("sources", {}).values(), *config.get("outputs", {}).values()] if isinstance(table.get("secret"), str)}
+    if keys:   # only where a sentence of Nyx's speaks of a key: one can be named with any word
+        text = re.sub(rf"(\b[Kk]ey (?:set \S+ )?)'?(?:{'|'.join(map(re.escape, sorted(keys, key=len, reverse=True)))})(?![\w-])'?", r"\1<name>", text)
+    for name in {name for one in rounds for name in one["who"].split(", ") if name}:
+        text = re.sub(rf"(?<![\w-]){re.escape(name)}(?= asked for changes|, |: )", "a reviewer", text)
+    return text
 
 
 def unsigned(text):
@@ -173,15 +178,15 @@ def unsigned(text):
     return json.dumps({name: value for name, value in asking.items() if name != "by"}, ensure_ascii=False) if isinstance(asking, dict) and "asked" in asking else text
 
 
-def cut_to(part, room):
+def cut_to(part, room, program=False):
     """The part, or as much of its beginning as there is room for, which then says that it was cut: (the part, whether it was cut)."""
-    if size(part) <= room:
+    if size(part, program) <= room:
         return part, False
     shorter = lambda length: {**part, "text": (part["text"][:length] + "\n" if length else "") + CUT}
     low, high = 0, len(part["text"])
     while low < high:
         middle = (low + high + 1) // 2
-        low, high = (middle, high) if size(shorter(middle)) <= room else (low, middle - 1)
+        low, high = (middle, high) if size(shorter(middle), program) <= room else (low, middle - 1)
     return shorter(low), True
 
 
@@ -228,17 +233,18 @@ def gathered(home, st, application, item, need, host, engine, room):
         except (OSError, subprocess.SubprocessError):
             change = None
         parts.append(("change", "can't be read" if change is None else change or "it changes nothing"))
-    named = {"question", "guard", "settings"}   # what Nyx says itself; a word of the change that is also a key's name stays
-    parts = [{"id": name, "text": coder.sound(codehost.placeless(home, application, without_keys(config, text) if name in named else text))} for name, text in parts]
+    rounds, places = st.rounds(item["id"]), lambda text: codehost.placeless(home, application, text)
+    parts = [{"id": name, "text": coder.sound(nameless(config, places(text), rounds) if name in ("question", "guard") else places(text))} for name, text in parts]
     first, later = parts[:2], parts[2:]
-    least = [size({"id": one["id"], "text": CUT}) for one in later]   # kept free for each that is still to come: one with no room left is at least said to be cut
-    left = coder.HELD * room - len(SYSTEM) - len('{"inputs": []}') - sum(map(size, first))
+    program = "command" in host["engines"][engine]
+    least = [size({"id": one["id"], "text": CUT}, program) for one in later]   # kept free for each that is still to come: one with no room left is at least said to be cut
+    left = (room if local else coder.HELD * room) - len(SYSTEM) - len('{"inputs": []}') - sum(size(one, program) for one in first)   # outside, as much as a coding conversation holds; here, what the owner's own model takes at once
     if left < sum(least):
         raise engines.NotAsked(f"the item is longer than engine {engine!r} has room for: room in its [engines] table says how much it takes")
     shown, cut = first, []
     for place, one in enumerate(later):
-        one, shorter = cut_to(one, left - sum(least[place + 1:]))
-        shown, cut, left = [*shown, one], [*cut, *([one["id"]] if shorter else [])], left - size(one)
+        one, shorter = cut_to(one, left - sum(least[place + 1:]), program)
+        shown, cut, left = [*shown, one], [*cut, *([one["id"]] if shorter else [])], left - size(one, program)
     return shown, cut
 
 
@@ -265,12 +271,16 @@ def parsed(words, offered):
 
 def asked_once(home, st, app, name, host, engine, turns, by_itself, sending):
     """The engine's words for one asking. A busy model is not asked again; only one that refused a parameter is, without it.
-    `sending` is called as each request goes out, after it was counted."""
+    `sending` is called with True as each request goes out, after it was counted, and with False where it was not made after all."""
     once, setting = getattr(engine, "once", engine.ask), host["engines"][name]
     @functools.wraps(once)
     def goes_out(*given, **more):
-        sending()
-        return once(*given, **more)
+        sending(True)
+        try:
+            return once(*given, **more)
+        except engines.NotAsked:
+            sending(False)
+            raise
     plain = types.SimpleNamespace(ask=goes_out, room=getattr(engine, "room", engines.ROOM))
     if setting["runs"] != "local":
         plain = run.counted(st, app, name, plain, setting.get("monthly_cap", 0), run.own_cap(host, app))
@@ -293,9 +303,9 @@ def make(home, item, apps, asked=None, by_itself=False):
     "missing": why} where no engine was asked. The caller doesn't hold the one lock: an engine takes its time."""
     with contextlib.ExitStack() as held:
         try:
-            held.enter_context(state.working(home.data, f"suggestion {item['id']}"))   # two at once would both be asked, and counted
+            held.enter_context(state.working(home.data / "suggestions", item["id"][:2]))   # two at once would both be asked, and counted. In a folder of its own, for no application is worked on, and by two letters, so that its files stay few
         except state.Busy:
-            return {"came": NOT_ASKED, "missing": "an engine is being asked about it now"}
+            return {"came": NOT_ASKED, "missing": "an engine is being asked for a suggestion now: try again in a moment"}
         return newly(home, item, apps, asked, by_itself)
 
 
@@ -316,11 +326,14 @@ def newly(home, item, apps, asked, by_itself):
             return {"came": NOT_ASKED, "missing": why}
         engine, local, cut, sent = ready[name], host["engines"][name]["runs"] == "local", [], []
         entry = {"app": app, "job": item["job"], "stage": "suggest", "item": item["id"], "kind": item["kind"], "engine": name}   # none of its words: the ledger holds no text
-        def sending():
+        def sending(goes):
+            if not goes:
+                sent.pop()
             if not sent:
                 with state.keeping(st):   # said before it goes out, so that it was shown to an engine is known whatever happens then
-                    run.record(home, **entry, result="asked")
-            sent.append(True)
+                    run.record(home, **entry, result="asked" if goes else NOT_ASKED)
+            if goes:
+                sent.append(True)
         try:
             parts, cut = gathered(home, st, application, item, need, host, name, getattr(engine, "room", engines.ROOM))
             turns = [{"role": "user", "content": json.dumps({"inputs": parts}, ensure_ascii=False)}]
@@ -332,14 +345,13 @@ def newly(home, item, apps, asked, by_itself):
                 if now is None or mark(st, now, service.need(home, now, apps)) != stands:   # answered or changed while this waited
                     raise connectors.NotReady("it changed before it was asked about: look at it again")
                 came = parsed(asked_once(home, st, app, name, host, engine, turns, by_itself, sending), choices(need))
-        except (connectors.NotReady, engines.NotAsked, state.Busy) as error:
-            if not sent and isinstance(error, state.Busy):   # the record is in use, so the asking could not be counted, and was not made
-                raise
-            if not sent:
-                return {"came": NOT_ASKED, "missing": str(error)}
-            came = came_to(NOTHING, missing=service.plain_line(str(error))[:LONGEST])   # it was asked, and no answer could be taken
         except Exception as error:
-            came = came_to(NOTHING, missing=service.plain_line(error)[:LONGEST] if isinstance(error, engines.Failed) else type(error).__name__)
+            if not sent and isinstance(error, (state.Busy, ledger.Broken)):   # the asking could not be counted or written down, and was not made
+                raise
+            words = service.plain_line(str(error)) if isinstance(error, (connectors.NotReady, engines.NotAsked, engines.Failed, state.Busy)) else type(error).__name__
+            if not sent:
+                return {"came": NOT_ASKED, "missing": words}
+            came = came_to(NOTHING, missing=words[:LONGEST])   # it was asked, and no answer could be taken
         row = {"item": item["id"], "mark": stands, "app": app, "job": item["job"], "kind": item["kind"], "engine": name, "model": run.maker_of(host, name)[1],
                "content": state.digest(item["content"]), "status": item["status"], **came, "cut": ", ".join(cut), "at": time.time()}
         with state.keeping(st) as record:

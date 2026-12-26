@@ -2,7 +2,7 @@
 """A suggestion for one item: asked of a strong engine alone, within what may leave, once for an item as it stands, and never an answer."""
 import contextlib, io, json, os, pathlib, sys, time, tomllib, types, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import engines, nyx, run, service, state, suggest
+import engines, nyx, ops, run, service, state, suggest
 import test_needs, test_path
 
 GOOD = json.dumps({"answer": "1", "why": "It says what shipped.", "wrong_if": "it did not ship", "missing": ""})
@@ -76,13 +76,16 @@ class Suggest(test_needs.Kept):
         self.assertEqual((found["came"], found["label"], found["cut"]), ("suggested", "Open it there", ""))
         self.assertEqual(parts["touches"], "1.txt"); self.assertIn("deleted file", parts["change"]); self.assertIn("a/1.txt", parts["change"]); self.assertIn("no: change 0", parts["answered before"])
         self.pull("2", ref=test_needs.PULL); (self.app / "big.txt").write_text("a line of it\n" * 4000); self.commit("big"); self.branch("nyx/fix-2")
-        found = self.make("2", room=2000); (system, turns) = self.asked[-1]
+        self.host("outside"); found = self.make("2", room=2000); (system, turns) = self.asked[-1]
         self.assertEqual(found["cut"], "change"); self.assertTrue(self.parts()["change"].endswith(suggest.CUT)); self.assertLessEqual(len(system) + len(turns[0]["content"]), 5 * 2000)
         self.assertIn("it was shown only a part of: change", suggest.lines(found, self.need(service.item(self.home, "2"))))
     def test_no_folder_no_keys_name_and_no_account_of_this_computer_is_shown(self):
         self.pull("1"); found = service.need(self.home, service.item(self.home, "1"), run.applications(self.home)); self.assertIn(str(self.app), " ".join(one["does"] for one in found["options"]))   # the line that merges it
         self.make("1"); self.assertIn("git -C example ", self.parts()["question"]); self.assertNotIn(str(self.app), json.dumps(self.asked)); self.assertNotIn(str(self.root), json.dumps(self.asked))
-        self.assertEqual(suggest.without_keys({"code_host": {"secret": "host-key"}, "outputs": {"a": {"secret": "post"}}, "sources": {"b": {"connector": "web"}}}, "The key host-key is missing: nyx key set shop post, posts"), "The key <a key> is missing: nyx key set shop <a key>, posts")
+        config = {"code_host": {"secret": "host-key"}, "outputs": {"a": {"secret": "post"}}, "sources": {"b": {"connector": "web"}}}
+        for text, told in (("The key host-key is missing.\n1: In a terminal: nyx key set shop post < <the key's file>", "The key <name> is missing.\n1: In a terminal: nyx key set shop <name> < <the key's file>"),
+                           ("the key 'post' is not kept", "the key <name> is not kept"), ("Send this post? A key of ours, and the key posts.", "Send this post? A key of ours, and the key posts.")): self.assertEqual(suggest.nameless(config, text, []), told)
+        self.assertEqual(suggest.nameless(config, "ann, bo asked for changes: “ann: no bo: yes, says ann”.", [{"who": "ann, bo"}]), "a reviewer, a reviewer asked for changes: “a reviewer: no a reviewer: yes, says ann”.")
         self.assertEqual(json.loads(suggest.unsigned('{"asked": "Make it 12.", "by": "someone"}')), {"asked": "Make it 12."}); self.assertEqual(suggest.unsigned('{"by": "a stranger"}'), '{"by": "a stranger"}')
     def test_the_task_is_nyxs_own_word_and_of_the_same_application(self):
         self.record(lambda st: st.add_item("far", "elsewhere", "post", "item", {"title": "Someone else's plan"}, ())); self.keep("near", "item", {"title": "The plan it is for"}, run.DONE)
@@ -102,7 +105,8 @@ class Suggest(test_needs.Kept):
         finally: st.db.close()
     def test_another_question_about_the_same_item_is_asked_anew(self):
         self.pull("1", ref=test_needs.PULL); self.make("1"); self.make("1"); self.assertEqual(len(self.asked), 1)
-        self.record(lambda st: (st.round_asked("1", "a" * 40, "chief", "chief:\nSay why."), st.round_handed("1", "a" * 40, "it came to nothing"))); self.make("1"); self.assertEqual(len(self.asked), 2)
+        for count, words in ((2, "Say why."), (3, "Close it.")):   # other words on the same commit
+            self.record(lambda st: st.round_asked("1", "a" * 40, "some-login", "some-login:\n" + words)); self.make("1"); self.assertEqual(len(self.asked), count); self.assertIn(words, self.parts()["question"]); self.assertNotIn("some-login", json.dumps(self.asked))
         self.keep("p1", "item", {"title": "a plan"}, run.WAITING); marks = set()
         for note in (None, '["fix", "no file", 1.0]', '["fix", "no file", 2.0]'):   # the same cause, a second time
             if note: self.record(lambda st: st.say("nothing/p1", note))
@@ -110,7 +114,7 @@ class Suggest(test_needs.Kept):
         self.assertEqual(len(marks), 3); self.assertEqual(self.record(lambda st: service.came_to_nothing(st, "p1")), ("fix", "no file"))
     def test_two_at_once_and_one_answered_meanwhile_ask_no_engine(self):
         self.effect()
-        with state.working(self.home.data, "suggestion e1"): self.refused("e1", "being asked about it now")
+        with state.working(self.home.data / "suggestions", "e1"): self.refused("e1", "being asked for a suggestion now"); self.assertFalse(ops.held(self.home))   # and no cycle is said to be at work
         real = state.line
         @contextlib.contextmanager
         def long(folder):
@@ -122,12 +126,17 @@ class Suggest(test_needs.Kept):
         with unittest.mock.patch.object(run, "over", side_effect=lambda *given: "asked 1 of 1 times this month" if self.asked else ""):   # reached by the first request, which the engine refused
             found = suggest.make(self.home, service.item(self.home, "e1"), run.applications(self.home), {"wise": types.SimpleNamespace(ask=unfit)})
         self.assertEqual((len(self.asked), found["came"], found["missing"]), (1, "nothing", "asked 1 of 1 times this month")); self.assertEqual(sorted(said()), ["asked", "nothing"])
+        def unsent(system, turns): raise engines.NotAsked("this computer doesn't hold the engine's key")
+        self.effect("e2", "Hi"); found = suggest.make(self.home, service.item(self.home, "e2"), run.applications(self.home), {"wise": types.SimpleNamespace(ask=unsent)}, by_itself=True)
+        self.assertEqual((found["came"], found["missing"]), ("not asked", "this computer doesn't hold the engine's key")); self.assertEqual(self.record(lambda st: st.db.execute("select count(*) from suggested where item = 'e2'").fetchone()[0]), 0); self.assertEqual(sorted(said()), ["asked", "asked", "not asked", "nothing"])
+        with unittest.mock.patch.object(suggest, "gathered", side_effect=OSError): self.assertEqual(self.make("e2")["came"], "not asked")   # what goes wrong here before anything went out is kept as no answer
         def busy(system, turns): raise state.Busy("the record is in use")
         self.host("outside"); found = suggest.make(self.home, service.item(self.home, "e1"), run.applications(self.home), {"wise": types.SimpleNamespace(ask=busy)}); self.assertEqual((found["came"], found["missing"]), ("nothing", "the record is in use"))
     def test_words_that_take_many_bytes_are_cut_to_what_a_program_takes(self):
         self.effect(); self.record(lambda st: st.db.execute("update items set marks = '' where id = 'e1'")); app = run.applications(self.home)["example"]; item = service.item(self.home, "e1"); st = self.home.state()
         try:
-            with unittest.mock.patch.object(st, "made_from", return_value=(["\u4f60" * 90000], ())): parts, cut = suggest.gathered(self.home, st, app, item, service.need(self.home, item, {"example": app}), self.home.host(), "wise", 15000)
+            host = self.home.host(); host["engines"]["wise"] |= {"runs": "outside", "command": ["wise", "{task}"]}
+            with unittest.mock.patch.object(st, "made_from", return_value=(["\u4f60" * 90000], ())): parts, cut = suggest.gathered(self.home, st, app, item, service.need(self.home, item, {"example": app}), host, "wise", 15000)
         finally: st.db.close()
         self.assertEqual(cut, ["made from"]); self.assertLess(len(json.dumps({"inputs": parts}, ensure_ascii=False).encode()) + len(suggest.SYSTEM), engines.LONGEST_ASKING)
     def test_an_item_there_is_no_room_for_is_not_asked_about(self):
