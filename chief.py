@@ -283,6 +283,8 @@ def begin(home, app, words, about=None):
             held.enter_context(state.working(folder(home), app))
         except state.Busy:
             raise Refused("the chief is answering already: one asking at a time") from None
+        if engines.OVER.is_set():   # its remote can take long to answer, and Nyx was closed meanwhile: nothing is counted
+            raise Refused("Nyx is being closed")
         file_of(home, app, "stop").unlink(missing_ok=True)   # one that was meant for an earlier asking
         why, mend = halted(home, app)
         if why is not None:
