@@ -964,12 +964,15 @@ def needed(home, st, item, apps, known):
     place = linked(item["ref"])
     if st.said_of(f"no/{id}") is not None:
         return wants(True, "You said no to this, and the code host did not hear it yet.", [(REJECT, "Nyx tries again to close it and to remove its branch")], place)
-    chiefs = config["authority"].get("reviewers", [])
-    if kind == "pull-request" and place and chiefs:
+    host = home.host() or {}
+    chiefs = [name for name in config["authority"].get("reviewers", []) if name.casefold() != str(host.get("owner")).casefold()]   # the owner who reviews it themselves is asked
+    chiefs = chiefs if host.get("applications", {}).get(app, {}).get("review_rule") != "waived" else []   # what they ask for there is not read
+    unseen = told_once(known, (app, ""), lambda: codehost.lacking(home, application, host))[1] if kind == "pull-request" and place and chiefs else ""
+    if kind == "pull-request" and place and chiefs and not unseen:
         return wants(False, f"Nothing to do. {' or '.join(chiefs)} reviews this change at {host_of(place)}, and Nyx sees by itself what becomes of it.", [no], there=[place], note=beside(home, st, application, item))
     if kind == "pull-request" and item["ref"]:
         goes_on = "once merged, Nyx sees it by itself and goes on with what waited for it"
-        return (wants(True, f"Review this change and merge it at {host_of(place)}.", [(THERE, goes_on), no], place, note=beside(home, st, application, item)) if place
+        return (wants(True, f"Review this change and merge it at {host_of(place)}." + (f" Nyx can't follow it there: {unseen}." if unseen else ""), [(THERE, goes_on), no], place, note=beside(home, st, application, item)) if place
                 else wants(True, "Review this change and merge it: its branch is at the checkout's remote.", [(COMMAND, merging(application, content.get("branch"))), no], note=beside(home, st, application, item)))
     closed = st.said_of(f"closed/{id}") if kind == "pull-request" else None
     if closed:   # a person opened its branch and closed it: Nyx does not open it again, and what becomes of it is theirs to say
