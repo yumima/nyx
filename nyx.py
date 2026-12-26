@@ -586,7 +586,7 @@ def checked(args, home):
     host = home.host()
     found = [{"name": app.name, "path": str(app), "usable": not wrong, "problems": wrong, "refused": [] if wrong else run.refused_names(load(read_folder(app))[0], host)}
              for app, wrong in ((app, problems(app)) for app in apps)]
-    return {"applications": found, "host": host_wrong(home, [*apps, *app_paths()]), "next": way_on(home, args[0]) if args else []}
+    return {"applications": found, "host": host_wrong(home, [*apps, *app_paths(home.config / "apps")]), "next": way_on(home, args[0]) if args else []}
 
 
 def host_wrong(home, apps):

@@ -76,7 +76,7 @@ class Home:
         """The owner's settings on this computer, or None when they are missing or unusable."""
         try:
             host = tomllib.loads((self.config / "host.toml").read_text(encoding="utf-8"))
-        except (OSError, tomllib.TOMLDecodeError):
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
             return None
         if nyx.host_problems(host):
             return None

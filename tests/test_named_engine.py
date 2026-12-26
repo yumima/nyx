@@ -115,6 +115,7 @@ class NamedEngine(Fixture):
         (self.home.config / "host.toml").write_text(HOST + '[applications.my-folder.engines]\npost = "other"\n')
         (line,) = self.host_said(); self.assertIn("applications.my-folder.engines is for no application here", line); self.assertIn("these are example", line)
         (self.home.config / "host.toml").write_text("owner = "); (line,) = self.host_said(); self.assertIn("can't be read", line)
+        (self.home.config / "host.toml").write_bytes("# caf\u00e9".encode("latin-1")); (line,) = self.host_said(); self.assertIn("can't be read", line)
         (self.home.config / "host.toml").unlink(); self.assertEqual(self.host_said(), [])
     def test_the_applications_own_cap_of_none_is_said_beforehand(self):
         self.name(FAR + "[applications.example]\nmonthly_cap = 0\n", post="far"); (line,) = self.refused(); self.assertIn("its own monthly_cap is 0", line)
