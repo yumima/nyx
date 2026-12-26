@@ -437,13 +437,20 @@ max_a_day = 3
 disclosure = "Drafted with AI, approved by a person."
 secret = "{name}-key"
 """},
-    "tiktok": {"title": "TikTok", "connector": "tiktok", "does": ("figures",),
-               "needs": "an app of your own at https://developers.tiktok.com, with Login Kit for desktop and the rights user.info.basic, user.info.profile, user.info.stats and video.list; you then sign in in your browser",
-               "terms": "TikTok must approve your app and these rights; it takes no post of words alone, so Nyx reads the account's figures there and posts nothing",
+    "tiktok": {"title": "TikTok", "connector": "tiktok", "does": ("figures", "photo drafts"),
+               "needs": "an app of your own at https://developers.tiktok.com, with Login Kit for desktop and the rights user.info.basic, user.info.profile, user.info.stats, video.list; you then sign in in your browser. For photos, also the right video.upload and a domain of yours that is verified for the app, where they lie",
+               "terms": "TikTok must approve your app and these rights; it takes no post of words alone: Nyx puts photos with their text in your inbox in the TikTok app, as a draft that only you post, five a day at most that you have not posted. For the figures alone, leave the output out",
                "asks": (("handle", "The account's name, without the @: ", r"[A-Za-z0-9_.]{1,24}"),), "address": "https://open.tiktokapis.com/@{handle}",
                "key": "the sign-in of the account at TikTok, renewed by Nyx", "tables": """[sources.{name}-figures]
 connector = "tiktok"
 location = "https://open.tiktokapis.com/@{handle}/figures"
+secret = "{name}-key"
+
+[outputs.{name}]
+connector = "tiktok"
+location = "https://open.tiktokapis.com/@{handle}"
+max_a_day = 3
+disclosure = "Drafted with AI, approved by a person."
 secret = "{name}-key"
 """},
     "mail": {"title": "a mailbox", "connector": "mail", "does": ("read", "post"), "terms": "",
@@ -548,10 +555,11 @@ def signed_in(where, table):
     return plain(who), plain(note) if isinstance(note, str) else ""
 
 
-def browsed(network, ask, secret, say, halted):
+def browsed(network, ask, secret, say, halted, acts=True):
     """Sign in to a service whose key Nyx renews, in a browser: the value to keep as its key. Under a stop, also one put on
-    while the owner is at the page, the service is asked for nothing."""
+    while the owner is at the page, the service is asked for nothing. `acts` says that an output uses the key, which may need more rights."""
     service = renewal.SERVICES[network]
+    service = {**service, "rights": service["rights"] + (service.get("to_post", ()) if acts else ())}
     say(service["app"].replace("{redirect}", signin.redirect()))
     client = secret("client id (not shown): ").strip()
     if not client:
@@ -597,7 +605,7 @@ def signed_in_again(home, name, found, tables, who, halted, ask, secret, say):
     every_ = (*found.config.get("outputs", {}).values(), *found.config.get("sources", {}).values())
     if who is None:   # a place that is no account, such as a search: another table of the same key may name the account
         who = next((named[1] for one in every_ if one.get("secret") == key and (named := named_by(state.account_of(one)))), None)
-    value = browsed(table_["connector"], ask, secret, say, halted)
+    value = browsed(table_["connector"], ask, secret, say, halted, acts="max_a_day" in table_)
     halted()   # one put on while the service finished the sign-in
     fresh = f"{key}-new-{secrets.token_hex(8)}"   # a name of this run alone, so what is tried is what is kept
     try:
@@ -626,9 +634,9 @@ def signed_in_again(home, name, found, tables, who, halted, ask, secret, say):
 
 
 def source_first(network, who, called):
-    """What is said of an account at a service that is only read, while no source names it: the settings to add, under this name."""
+    """What is said of an account Nyx writes no settings for, while none name it: the settings to add, under this name."""
     row = NETWORKS[network]
-    return f"""an account at {row['title']} is only read, and no source names this one yet. Add this to .nyx/app.toml, merge it into its main branch, and run the same command again:
+    return f"""no settings name this account at {row['title']} yet. To know: {row['terms']}. Add this to .nyx/app.toml, merge it into its main branch, and run the same command again:
 under [secrets], which is written once in the file:
 {called}-key = "{row['key']}"
 
@@ -639,7 +647,7 @@ def account(home, name, address, say=print, secret=None, open=None, ask=None):
     """Connect one account at Mastodon, Bluesky or X, or one Facebook Page: its key is kept once it signed in as that
     account, and its settings are committed on a branch of the application's checkout, which only the owner pushes and
     merges. At a service whose key Nyx renews the owner signs in in a browser, and signs in again with the same command.
-    One that is only read, such as TikTok, is signed in to once a source in the settings names it.
+    One Nyx writes no settings for, such as one at TikTok, is signed in to once they name it.
     Returns what was done and what comes next, in lines; raises Refused when nothing was."""
     import service   # here, not at the top: it reads this module's neighbours
     def halted():
@@ -670,7 +678,7 @@ def account(home, name, address, say=print, secret=None, open=None, ask=None):
             return signed_in_again(home, name, found, tables, who, halted, ask, secret, say)
         if who is None:
             raise Refused(f"{address[:200]!r} is no account's address, and the settings of {name} name no such place: {FORMS}")
-        if network not in service.ACCOUNTS:   # no settings are written for one that is only read
+        if network not in service.ACCOUNTS:   # no settings are written for it, so they come first
             raise Refused(source_first(network, who, service.account_name(found.config, found.files, network, keys.held(home, name))))
     there = next((one for one, table_ in found.config.get("outputs", {}).items() if same_account(table_["location"], address)), None)
     if there:
@@ -800,7 +808,7 @@ def guided(home, ask, secret, say=print):
     missing = [block for block, table in wanted if known(table) is None]
     renews = row["connector"] in renewal.SERVICES   # its key is made by signing in, and never typed
     anew = lambda key: f"nyx connect account {name} {row['address'].format(**answers)}" if renews else f"nyx key set {name} {key}"
-    if "address" in row and network in service.ACCOUNTS and len(missing) == len(wanted):   # one that is only read has its source merged first
+    if "address" in row and network in service.ACCOUNTS and len(missing) == len(wanted):   # where none are written for it, the settings are merged first
         for line in account(home, name, row["address"].format(**answers), say, secret, ask=ask):
             say(line)
         return 0
