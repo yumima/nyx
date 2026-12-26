@@ -1066,7 +1066,7 @@ def came(home, did, id, said):
         return told("bad", "Nothing was changed.", stops)
     status, config, st = found["status"], settings(apps, found["app"]), home.state()
     try:
-        word = st.said_of(f"word/{found['id']}") if did in ("posted", "not-posted") else None   # what a person said of an effect that may have been sent, or may have been taken back
+        word = st.said_of(f"word/{found['id']}") if did in ("posted", "not-posted") and not (st.result(found["id"]) or {}).get("by_hand") else None   # what a person said of an effect that may have been sent, or may have been taken back
     finally:
         st.db.close()
     output, about = (config or {}).get("outputs", {}).get(found["kind"]), need(home, found, apps) if asks_something(home, found, apps) else None
@@ -1700,8 +1700,9 @@ def ask_anew(home, id, who):
             reason = f"it was not sent before, said {who}: it waits for a new yes"
             with st.whole():   # its state, the yes it had and the ledger's line, or none of them
                 st.unapprove(found["id"])
-                for about in ("later", "way", "act", "guard"):   # of the first try: when to try again, the way it went out, and what was recorded once
+                for about in ("later", "way", "act", "guard", "against"):   # of the first try: when to try again, the way it went out, what was recorded once, and a no that the new yes takes the place of
                     st.unsay(f"{about}/{found['id']}")
+                st.say(f"try/{found['id']}", str(int(st.said_of(f"try/{found['id']}") or 0) + 1))
                 st.set_item(found["id"], run.WAITING, reason)
                 run.record(home, app=found["app"], job=found["job"], stage="said", item=found["id"], kind=found["kind"], by=who, result="asked anew")
             return answer(run.WAITING, reason)

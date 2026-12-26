@@ -206,7 +206,10 @@ def earned(st, config, job):
     carried out alone, is neither counted nor held against it."""
     edited, approved, verdicts, doubted, count = st.edited(), st.approved(), st.verdicts(), st.doubted(), 0   # one that was doubted stands where it became so: an answer given late takes nothing from what came after it
     mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {})]
-    stood = lambda one: one["changed"] if one["status"] == UNKNOWN else doubted.get(one["id"], one["changed"])   # one that can't be told now ends the row now, also where an earlier try of it was doubted
+    def stood(one):
+        """When this one ends the row, or counts in it. One that was doubted does so where it became so, unless a later try of it came to nothing: that is news of its own."""
+        news = one["status"] in (UNKNOWN, REJECTED) or verdicts.get(one["id"], ("",))[0] == "wrong" or one["status"] in (HELD, WAITING, REFUSED) and st.said_of(f"later/{one['id']}") is not None
+        return one["changed"] if news else doubted.get(one["id"], one["changed"])
     for item in sorted(mine, key=lambda one: (stood(one), one["id"]), reverse=True):
         if item["status"] in (REJECTED, UNDONE, UNKNOWN) or item["id"] in doubted or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited) \
                 or (item["status"] in (HELD, WAITING, REFUSED) and st.said_of(f"later/{item['id']}") is not None):   # nothing was sent, so it counts towards no limit: a person is asked before more is tried
@@ -232,6 +235,13 @@ def agreed(config, item):
     """What a yes to this item is to: its content and, for an effect, the way it goes out. When its output's settings change after the yes, it is asked for again."""
     output = config.get("outputs", {}).get(item["kind"])
     return item["content"] if output is None else {"content": item["content"], "way": {name: output[name] for name in WAY if name in output}}
+
+
+def tried_as(st, id):
+    """What a connector is told an effect is called. A network keeps such a name for a while and takes a second one like it
+    for the first, so one that a person asked for again has another name for each try."""
+    again = st.said_of(f"try/{id}")
+    return id if again is None else state.action_id(id, "try", again)
 
 
 def situation(home, st, config, item):
@@ -286,7 +296,7 @@ def looked(home, st, application, item, took):
     try:
         if output is None or where_to(agreed(application.config, item)["way"]) != where_to(took["way"]):   # another place or another account knows nothing of it
             raise ValueError("its output's settings changed since")
-        ref = st.once(id, app, job, kind, None, lambda id: connectors.look(application.where(home), output, id, put_to(item["content"], took["way"]), st.started(id), took["taken"]))["ref"]
+        ref = st.once(id, app, job, kind, None, lambda id: connectors.look(application.where(home), output, tried_as(st, id), put_to(item["content"], took["way"]), st.started(id), took["taken"]))["ref"]
         status, reason = DONE, BY_ITSELF if took["alone"] else "carried out"
     except connectors.Taken:
         status, reason = (UNKNOWN, f"the network took it, and has not said within {SETTLED // 3600} hours what became of it") if late else (HELD, TAKEN)
@@ -417,9 +427,9 @@ def carry(home, st, application, item):
         content, said = put_to(item["content"], output), True
         def sent():   # the way it goes out is kept as it goes: should it not be told whether it went, a person is shown these words and this place, whatever the settings say by then
             st.say(f"way/{id}", json.dumps(agreed(config, item)["way"]))
-            return connectors.act(where, output, id, content)
+            return connectors.act(where, output, tried_as(st, id), content)
         try:
-            ref = st.once(id, app, job, kind, sent, lambda id: connectors.find(where, output, id, content, st.started(id)))["ref"]
+            ref = st.once(id, app, job, kind, sent, lambda id: connectors.find(where, output, tried_as(st, id), content, st.started(id)))["ref"]
             reason = BY_ITSELF if decision.reason.startswith("alone: ") else "carried out"
         except connectors.Taken as error:   # its name is kept first: from then on it is only asked after, see `looked`
             status, reason = HELD, TAKEN

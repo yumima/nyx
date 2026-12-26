@@ -157,6 +157,11 @@ class MayHaveBeenSent(Fixture):
         id = self.unsure(); self.assertEqual(service.not_posted(self.home, id, "it is not there", "the-owner")["result"], "not posted"); return id
     def anew(self, id, who="the-owner"):
         with self.nothing_started(): return service.ask_anew(self.home, id, who)
+    def name(self, id):
+        """What the network was told it is called, the last time."""
+        st = self.home.state()
+        try: return run.tried_as(st, id)
+        finally: st.db.close()
     def next(self, words):
         (self.app / "note.txt").write_text(words); self.commit(words)
     def setting(self, *swaps):
@@ -182,7 +187,7 @@ class MayHaveBeenSent(Fixture):
         self.assertEqual((self.sent(), self.counted(), self.said(id)), ([], 0, [("the-owner", "was not sent"), ("the-owner", "asked anew")]))
         (one,) = service.inbox(self.home); self.assertEqual(one["id"], id); self.assertNotIn("unsure", one)
         self.assertEqual(self.yes(one)["result"], "done"); run.cycle(self.home, test_path.ENGINES)
-        (line,) = self.sent(); self.assertEqual((line["id"], line["content"]), (id, {**words, "disclosure": LINE})); self.assertEqual((self.counted(), service.inbox(self.home), service.status(self.home)["ledger"]), (1, [], []))
+        (line,) = self.sent(); self.assertEqual((line["id"], line["content"]), (self.name(id), {**words, "disclosure": LINE})); self.assertEqual((self.counted(), service.inbox(self.home), service.status(self.home)["ledger"]), (1, [], []))
     def test_a_job_that_earned_acting_alone_does_not_send_it_again_without_a_yes(self):
         self.setting(('mode = "approve"', 'mode = "alone"'), ("max_a_day = 2", "max_a_day = 5\nalone = true")); (self.home.config / "host.toml").write_text(test_path.HOST + '[applications.example]\nalone = "open"\n')
         id = self.lost(); st = self.home.state()
@@ -194,7 +199,7 @@ class MayHaveBeenSent(Fixture):
         with self.nothing_started():
             run.cycle(self.home, test_path.ENGINES); status, reason = self.carried(id)
         self.assertEqual(status, "waiting"); self.assertIn("waits for a yes", reason); self.assertIn("0 of the job's latest effects in a row", reason); self.assertEqual(len(self.sent()), 1)
-        self.assertEqual(self.yes(self.now(id))["result"], "done"); self.assertEqual([line["id"] for line in self.sent()].count(id), 1)
+        self.assertEqual(self.yes(self.now(id))["result"], "done"); self.assertEqual([line["id"] for line in self.sent()].count(self.name(id)), 1)
     def test_only_one_that_was_not_sent_is_asked_for_again_once_and_by_a_person_the_application_names(self):
         id = self.lost()
         for who in ("a-stranger", "", None): self.assertIn("not among the people", self.anew(id, who)["reason"])
@@ -219,6 +224,22 @@ class MayHaveBeenSent(Fixture):
     def test_asking_for_it_again_leaves_the_row_towards_acting_alone_as_it_was(self):
         self.setting(("max_a_day = 2", "max_a_day = 5")); self.yes(self.waiting()); self.next("next"); id = self.lost(); self.next("third"); self.yes(self.waiting()); self.assertEqual(self.row(), 1)
         self.anew(id); self.assertEqual(self.row(), 1); self.assertEqual(self.yes(self.now(id))["result"], "done"); self.assertEqual(self.row(), 1)   # broken where it was, and neither mended nor broken anew
+    def test_a_second_try_that_got_a_no_or_was_judged_wrong_breaks_the_row_from_then(self):
+        self.setting(("max_a_day = 2", "max_a_day = 9"))
+        for n, end in enumerate((lambda id: service.reject(self.home, id, "the-owner"), lambda id: (self.yes(self.now(id)), service.judge(self.home, id, "wrong", "", "the-owner")))):
+            with self.subTest(n):
+                self.next(f"lost {n}"); id = self.lost(); self.next(f"next {n}"); self.yes(self.waiting()); self.anew(id); self.assertEqual(self.row(), 1); end(id); self.assertEqual(self.row(), 0)
+    def test_each_try_has_a_name_of_its_own_at_the_network_and_a_no_before_a_new_yes_counts_no_longer(self):
+        names, id = [], self.lost(); st = self.home.state(); st.say(f"against/{id}", "the-owner"); st.db.close()
+        def act(where, output, name, content): names.append(name); raise OSError("cut off")
+        for n in range(2):
+            self.anew(id)
+            with unittest.mock.patch.object(connectors, "act", act): self.yes(self.now(id))
+            service.not_posted(self.home, id, "not there", "the-owner")
+        self.assertEqual(len({id, *names}), 3); self.anew(id); self.yes(self.now(id)); self.assertEqual({name: count for name, count in service.records(self.home)["example", "post"].items() if name in ("right", "wrong")}, {"right": 1, "wrong": 0})
+    def test_one_posted_by_hand_the_second_time_is_told_as_that(self):
+        id = self.lost(); self.setting(('connector = "file"\nlocation = "outbox.jsonl"', 'connector = "by-hand"\nlocation = "https://post.example.com/new"')); self.anew(id); self.assertEqual(self.yes(self.now(id))["result"], "yours to post")
+        self.assertEqual(service.posted(self.home, id, "", "the-owner")["result"], "done"); self.assertNotIn("not sent", service.came(self.home, "posted", id, "done: posted")["done"])
     def test_a_second_try_that_cant_be_told_breaks_the_row_from_then(self):
         self.setting(("max_a_day = 2", "max_a_day = 5")); id = self.lost(); self.next("next"); self.yes(self.waiting()); self.anew(id); self.assertEqual(self.row(), 1)
         with unittest.mock.patch.object(connectors, "act", side_effect=OSError("cut off")): self.yes(self.now(id))
