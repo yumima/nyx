@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Every test of tests/, a file at a time in a program of its own and a few files beside one another: python3 tests.
 The same tests as `python3 -m unittest discover tests`, in a fifth of the time. What failed is told as unittest tells it."""
-import concurrent.futures, os, pathlib, re, subprocess, sys, time
+import concurrent.futures, os, pathlib, re, subprocess, sys, tempfile, time
 HERE = pathlib.Path(__file__).resolve().parent
 LONGEST = 600   # seconds the tests of one file may take
 PLAIN = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}   # the person's own git settings, a name or a signature on each commit, are no part of a test: what test_0_plain_git.py says where all run in one program
@@ -9,7 +9,12 @@ BESIDE = 6      # files at once: tests that send signals and wait for clocks nee
 
 
 def one(path):
-    try: done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(HERE), "-p", path.name], cwd=HERE.parent, env={**os.environ, **PLAIN}, capture_output=True, text=True, errors="replace", timeout=LONGEST)
+    with tempfile.TemporaryDirectory(prefix="nyx-tests-", ignore_cleanup_errors=True) as own:   # the owner's Nyx is no part of a test: one that names no home has an empty one here
+        return ran(path, {"NYX_CONFIG": f"{own}/config", "NYX_DATA": f"{own}/data"})
+
+
+def ran(path, own):
+    try: done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(HERE), "-p", path.name], cwd=HERE.parent, env={**os.environ, **PLAIN, **own}, capture_output=True, text=True, errors="replace", timeout=LONGEST)
     except subprocess.TimeoutExpired: return path.name, None, f"ERROR: {path.name}\nit didn't end in {LONGEST} seconds\n"
     return path.name, done.returncode, done.stderr
 
