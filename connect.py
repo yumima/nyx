@@ -489,7 +489,7 @@ def account_at(address):
     for network, service in renewal.SERVICES.items():
         if found := re.fullmatch(service["typed"], address):
             return network, service["api"], found[1]
-        if (found := re.fullmatch(f"https://({HOST})/@({NAME})/?", address)) and found[1].lower() == service["api"]:   # as `sign in again` names it
+        if (found := re.fullmatch(f"https://({HOST})/@([A-Za-z0-9_.-]+)/?", address)) and found[1].lower() == service["api"]:   # as `sign in again` names it; a name there may begin with a dot
             return network, service["api"], found[2]
     if found := re.fullmatch(f"@({NAME})@({HOST})", address):
         return None, found[2].lower(), found[1]   # often no more than the end of its accounts' names, and the server is elsewhere: it is asked
