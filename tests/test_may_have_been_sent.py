@@ -2,7 +2,7 @@
 """An effect of which it can't be told whether it was sent: every interface asks the person, takes their word, and nothing is ever sent again."""
 import contextlib, io, json, os, pathlib, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import api, connectors, nyx, run, service, session
+import api, connectors, nyx, run, service, session, state
 import test_path, test_ui
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in {**vars(test_path.Path), **vars(test_ui.Page)}.items() if not name.startswith("test_")})
@@ -108,13 +108,25 @@ class MayHaveBeenSent(Fixture):
         self.assertEqual((service.inbox(self.home), self.counted()), ([], 1))
     def record(self): return {name: count for name, count in service.records(self.home)["example", "post"].items() if name in ("right", "wrong")}
     def test_a_word_that_it_went_out_does_not_mend_the_row_towards_acting_alone(self):
+        path = self.app / ".nyx/app.toml"; path.write_text(path.read_text().replace("max_a_day = 2", "max_a_day = 5")); self.commit("more a day")
         first = self.waiting(); self.yes(first); config = run.applications(self.home)["example"].config
         def earned():
             st = self.home.state()
             try: return run.earned(st, config, "post")
             finally: st.db.close()
         self.assertEqual(earned(), 1); (self.app / "note.txt").write_text("x"); self.commit("next"); id = self.unsure(); self.assertEqual(earned(), 0)
-        service.posted(self.home, id, "", "the-owner"); self.assertEqual(earned(), 0)
+        (self.app / "note.txt").write_text("y"); self.commit("third"); self.yes(self.waiting()); self.assertEqual(earned(), 1)
+        service.posted(self.home, id, "", "the-owner"); self.assertEqual(earned(), 1)   # it broke the row where it became unknown, and the late answer takes nothing from what came after
+    def test_letting_go_of_what_may_have_been_sent_does_not_mend_the_row_either(self):
+        self.yes(self.waiting()); (self.app / "note.txt").write_text("x"); self.commit("next"); id, listed = self.unsure(), (self.home.config / "apps").read_text()
+        (self.home.config / "apps").write_text(""); self.assertEqual(service.reject(self.home, id, "the-owner")["result"], "let go"); (self.home.config / "apps").write_text(listed)
+        st = self.home.state(); self.assertEqual(run.earned(st, run.applications(self.home)["example"].config, "post"), 0); st.db.close()
+    def test_one_that_was_cut_short_and_then_sent_another_way_is_shown_as_it_was_sent(self):
+        item = self.waiting(); st = self.home.state(); st.say(f"way/{item['id']}", json.dumps({"connector": "file", "location": "old.jsonl"}))
+        with self.assertRaises(KeyboardInterrupt): st.once(item["id"], "example", "post", "outbox", unittest.mock.Mock(side_effect=KeyboardInterrupt))
+        st.db.close()
+        with unittest.mock.patch.object(connectors, "find", return_value=state.ABSENT), unittest.mock.patch.object(connectors, "act", side_effect=OSError): self.yes(item)
+        self.assertIn(SAID, self.command("inbox")[1])
     def test_what_a_person_wanted_gone_or_said_no_to_never_counts_as_right(self):
         id = self.undoing(); service.posted(self.home, id, "", "the-owner"); self.assertEqual(self.record(), {"right": 0, "wrong": 1})
         (self.app / "note.txt").write_text("x"); self.commit("next"); item = self.waiting()
