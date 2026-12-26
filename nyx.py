@@ -51,7 +51,8 @@
   nyx connect app <application>   each key its .nyx names is asked for and kept; then every source, output and its code host is asked once, with nothing sent
   nyx connect account       choose an account to connect from a list, by number, and be taken through it step by step
   nyx connect account <application> <address>   an account at Mastodon or Bluesky, as https://<server>/@<name>, @<name>@<instance> or @<name.example.com>, at X, as https://x.com/<name>, or a Facebook Page, as https://graph.facebook.com/<page id>: its key is asked for,
-                            kept once it signed in, and its settings are committed on the branch nyx/account-<network> of the checkout; nothing is pushed, and only your merge makes it count
+                            kept once it signed in, and its settings are committed on the branch nyx/account-<network> of the checkout; nothing is pushed, and only your merge makes it count.
+                            At TikTok, as https://www.tiktok.com/@<name>, for a source its settings name: you sign in in your browser, and no branch is made
   nyx connect watcher <https address>   name your watcher for the heartbeat, once it took one
   nyx key set|drop <app> <name>   keep or drop a key's value; it is typed in, never passed as an argument
   nyx key set|drop engines <name> the same for an engine's key, the one its [engines] table names as key
@@ -100,9 +101,9 @@ SECRETS = {
 #
 # A source carries U (text written by strangers) and P (private data). Nyx's own connectors are listed
 # here; a connector an application brings (./connectors/...) counts as both.
-SOURCE_CONNECTORS = {"folder": "U", "web": "U", "feed": "U", "github-issues": "U", "github-runs": "U", "mastodon": "U", "bluesky": "U", "x": "U", "facebook": "U", "mail": "U", "mcp": "U", "s3": "U"}   # folder: files in a folder on this computer; the others: network/<name>.py
+SOURCE_CONNECTORS = {"folder": "U", "web": "U", "feed": "U", "github-issues": "U", "github-runs": "U", "mastodon": "U", "bluesky": "U", "x": "U", "tiktok": "U", "facebook": "U", "mail": "U", "mcp": "U", "s3": "U"}   # folder: files in a folder on this computer; the others: network/<name>.py
 BY_HAND = "by-hand"   # the output a person carries out; Nyx hands the finished text over and sends nothing
-OUTPUT_CONNECTORS = ("file", "mastodon", "bluesky", "x", "facebook", "mail", "mcp", BY_HAND)   # Nyx's own connectors for effects. file: one line per effect, in a file on this computer; by-hand: no program; the others: network/<name>.py
+OUTPUT_CONNECTORS = ("file", "mastodon", "bluesky", "x", "facebook", "mail", "mcp", "tiktok", BY_HAND)   # Nyx's own connectors for effects. file: one line per effect, in a file on this computer; by-hand: no program; the others: network/<name>.py
 REACHES = {"https": 443, "imaps": 993, "smtps": 465}   # how a connector's location may begin, and the port it reaches when the location names none
 LOCAL = ("folder", "file")                   # connectors that touch this computer's own files
 OWN = "./connectors/"
@@ -262,6 +263,8 @@ def shape(config):
                 api = renewal.SERVICES[table["connector"]]["api"]
                 if not table["location"].startswith(f"https://{api}/"):
                     found.append(f"{section}.{name}.location must be an address that begins with https://{api}/: connector {table['connector']!r} reaches that host alone")
+                elif section == "sources" and table["connector"] == "tiktok" and not table["location"].rstrip("/").endswith("/figures"):
+                    found.append(f"{section}.{name}.location must end in /figures: nothing but an account's figures is read at TikTok")
                 if "secret" not in table:
                     found.append(f"{section}.{name}.secret is needed: connector {table['connector']!r} signs in with a key Nyx renews")
             # A local connector works only inside the folder Nyx keeps for this application, so no plug-in can point it elsewhere.
@@ -285,8 +288,8 @@ def shape(config):
     for name, job in config["jobs"].items():   # a network counts how often it is asked: an account's sign-ins in a day, an address's looks without a key in an hour
         for source in job["reads"] if job["schedule"] in OFTEN else ():
             table = sources.get(source, {})
-            if table.get("connector") in ("bluesky", "x") or table.get("connector") in ("github-issues", "github-runs") and "secret" not in table:
-                found.append(f"jobs.{name}: {source} is read hourly at most" + (", or with a key" if table["connector"] not in ("bluesky", "x") else "") + f": its network allows no more, and schedule {job['schedule']!r} looks more often")
+            if table.get("connector") in ("bluesky", "x", "tiktok") or table.get("connector") in ("github-issues", "github-runs") and "secret" not in table:
+                found.append(f"jobs.{name}: {source} is read hourly at most" + (", or with a key" if table["connector"] not in ("bluesky", "x", "tiktok") else "") + f": its network allows no more, and schedule {job['schedule']!r} looks more often")
     import codehost   # here, not at the top: it reads this module's settings
     found += codehost.problems(config)
     if "serve" in config["build"] and "ready_url" not in config["build"]:
