@@ -138,7 +138,7 @@ def loop(home, say, every=60, start=None, sleep=None):
     import run
     def program(name):
         import desktop   # as the window starts its loop: the program ends when this one is gone, however that went
-        return desktop.tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run", "--due", name], stdin=subprocess.DEVNULL)
+        return desktop.tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run", "--due", name], home=home, stdin=subprocess.DEVNULL)
     start, sleep, started = start or program, sleep or time.sleep, {}
     running = marked(home, "loop")
     try:
