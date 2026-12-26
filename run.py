@@ -206,7 +206,8 @@ def earned(st, config, job):
     carried out alone, is neither counted nor held against it."""
     edited, approved, verdicts, doubted, count = st.edited(), st.approved(), st.verdicts(), st.doubted(), 0   # one that was doubted stands where it became so: an answer given late takes nothing from what came after it
     mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {})]
-    for item in sorted(mine, key=lambda one: (doubted.get(one["id"], one["changed"]), one["id"]), reverse=True):
+    stood = lambda one: one["changed"] if one["status"] == UNKNOWN else doubted.get(one["id"], one["changed"])   # one that can't be told now ends the row now, also where an earlier try of it was doubted
+    for item in sorted(mine, key=lambda one: (stood(one), one["id"]), reverse=True):
         if item["status"] in (REJECTED, UNDONE, UNKNOWN) or item["id"] in doubted or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited) \
                 or (item["status"] in (HELD, WAITING, REFUSED) and st.said_of(f"later/{item['id']}") is not None):   # nothing was sent, so it counts towards no limit: a person is asked before more is tried
             break
@@ -236,8 +237,9 @@ def agreed(config, item):
 def situation(home, st, config, item):
     """What only this computer knows, for the guard."""
     app, day = config["name"], datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
+    anew = st.said_of(f"word/{item['id']}") == NOT_SENT   # it was tried before and itself ended the row: nothing earned since lets it go out alone, so the guard asks for a yes
     return {
-        "earned": earned(st, config, item["job"]) if item["kind"] in config.get("outputs", {}) else None,
+        "earned": None if item["kind"] not in config.get("outputs", {}) else 0 if anew else earned(st, config, item["job"]),
         "alone": (home.host() or {}).get("applications", {}).get(app, {}).get("alone") == "open",
         "plans": (home.host() or {}).get("applications", {}).get(app, {}).get("plans"),
         "stop": stopped(home, app),

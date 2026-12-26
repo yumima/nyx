@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""An effect of which it can't be told whether it was sent: every interface asks the person, takes their word, and nothing is ever sent again."""
-import contextlib, io, json, os, pathlib, sys, unittest, unittest.mock
+"""An effect of which it can't be told whether it was sent: every interface asks the person, takes their word, and nothing is sent again without a new yes."""
+import contextlib, io, json, os, pathlib, sys, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import api, connectors, nyx, run, service, session, state
 import test_path, test_ui
@@ -151,6 +151,95 @@ class MayHaveBeenSent(Fixture):
         id = self.unsure(); (self.home.config / "apps").write_text("")
         for text in (self.command("show", id)[1], json.dumps(api.answer(self.home, "/inbox", {}))): self.assertIn("It may have been sent", text); self.assertNotIn("nyx posted", text)
         self.assertIn("Let it go", self.command("show", id)[1])
+
+    def lost(self):
+        """The id of one a person said did not go out."""
+        id = self.unsure(); self.assertEqual(service.not_posted(self.home, id, "it is not there", "the-owner")["result"], "not posted"); return id
+    def anew(self, id, who="the-owner"):
+        with self.nothing_started(): return service.ask_anew(self.home, id, who)
+    def next(self, words):
+        (self.app / "note.txt").write_text(words); self.commit(words)
+    def setting(self, *swaps):
+        path = self.app / ".nyx/app.toml"; text = path.read_text()
+        for old, new in swaps: self.assertIn(old, text); text = text.replace(old, new)
+        path.write_text(text); self.commit("other settings")
+    def carried(self, id):
+        """What the guard and the runner make of it now, with nobody asked."""
+        st = self.home.state()
+        try: return run.carry(self.home, st, run.applications(self.home)["example"], st.item(id))
+        finally: st.db.close()
+    def row(self):
+        st = self.home.state()
+        try: return run.earned(st, run.applications(self.home)["example"].config, "post")
+        finally: st.db.close()
+    def test_one_that_did_not_go_out_is_asked_for_again_and_a_new_yes_sends_the_same_words_once(self):
+        id = self.lost(); words = self.now(id)["content"]; self.assertIn(f"nyx posted {id[:8]} --again", self.command("show", id)[1])
+        st = self.home.state(); st.say(f"later/{id}", str(time.time() + 900)); st.say(f"way/{id}", json.dumps({"connector": "file", "location": "old.jsonl"})); st.db.close()   # what the first try left behind
+        with self.nothing_started():
+            code, said = self.command("posted", id[:8], "--again"); self.assertEqual(code, 3); self.assertIn("waiting: it was not sent before, said the-owner: it waits for a new yes", said)
+            self.assertEqual((self.now(id)["status"], self.now(id)["reason"]), ("waiting", "it was not sent before, said the-owner: it waits for a new yes"))
+            run.cycle(self.home, test_path.ENGINES); self.assertEqual(self.carried(id)[0], "waiting")   # the yes it had counts no longer
+        self.assertEqual((self.sent(), self.counted(), self.said(id)), ([], 0, [("the-owner", "was not sent"), ("the-owner", "asked anew")]))
+        (one,) = service.inbox(self.home); self.assertEqual(one["id"], id); self.assertNotIn("unsure", one)
+        self.assertEqual(self.yes(one)["result"], "done"); run.cycle(self.home, test_path.ENGINES)
+        (line,) = self.sent(); self.assertEqual((line["id"], line["content"]), (id, {**words, "disclosure": LINE})); self.assertEqual((self.counted(), service.inbox(self.home), service.status(self.home)["ledger"]), (1, [], []))
+    def test_a_job_that_earned_acting_alone_does_not_send_it_again_without_a_yes(self):
+        self.setting(('mode = "approve"', 'mode = "alone"'), ("max_a_day = 2", "max_a_day = 5\nalone = true")); (self.home.config / "host.toml").write_text(test_path.HOST + '[applications.example]\nalone = "open"\n')
+        id = self.lost(); st = self.home.state()
+        for n in range(nyx.ALONE_AFTER):
+            content = {"text": f"approved {n}"}; st.add_item(f"ok{n}", "example", "post", "outbox", content, ()); st.approve(f"ok{n}", content, "the-owner"); st.set_item(f"ok{n}", "done", "carried out")
+        st.db.close(); self.assertEqual(self.row(), 20)
+        self.next("another"); run.cycle(self.home, test_path.ENGINES); self.assertEqual(len(self.sent()), 1)   # any other effect of the job goes out alone now
+        self.assertEqual(self.anew(id)["result"], "waiting")
+        with self.nothing_started():
+            run.cycle(self.home, test_path.ENGINES); status, reason = self.carried(id)
+        self.assertEqual(status, "waiting"); self.assertIn("waits for a yes", reason); self.assertIn("0 of the job's latest effects in a row", reason); self.assertEqual(len(self.sent()), 1)
+        self.assertEqual(self.yes(self.now(id))["result"], "done"); self.assertEqual([line["id"] for line in self.sent()].count(id), 1)
+    def test_only_one_that_was_not_sent_is_asked_for_again_once_and_by_a_person_the_application_names(self):
+        id = self.lost()
+        for who in ("a-stranger", "", None): self.assertIn("not among the people", self.anew(id, who)["reason"])
+        listed = (self.home.config / "apps").read_text(); (self.home.config / "apps").write_text(""); self.assertEqual(self.anew(id)["result"], "refused"); self.assertIn("no application that can be used is listed as example", self.anew(id)["reason"])
+        (self.home.config / "apps").write_text(listed); self.assertEqual(self.now(id)["status"], "not posted"); self.assertEqual(len(self.said(id)), 1)
+        self.assertEqual(self.anew(id)["result"], "waiting"); again = self.anew(id); self.assertEqual(again["result"], "refused"); self.assertIn("it is waiting", again["reason"]); self.assertEqual(len(self.said(id)), 2)
+        self.assertEqual(service.reject(self.home, id, "the-owner")["result"], "rejected"); self.assertIn("it is rejected", self.anew(id)["reason"])   # a no ends it
+        self.next("one that went out"); sent = self.unsure(); self.assertIn("it is unknown", self.anew(sent)["reason"]); service.posted(self.home, sent, "", "the-owner"); self.assertIn("it is done, it was sent", self.anew(sent)["reason"])
+        st = self.home.state()
+        for name, content in (("forgotten", {"forgotten": True}), ("by-hand", {"text": "one"}), ("no-word", {"text": "two"})):
+            st.add_item(name, "example", "post", "outbox", content, ()); st.set_item(name, "not posted", "not posted, said the-owner: no")
+            if name != "no-word": st.say(f"word/{name}", run.NOT_SENT)
+        st.once("by-hand", "example", "post", "outbox", lambda: {"ref": "", "undo": None, "by_hand": True}); st.db.close()   # handed to a person the second time, who said they did not post it
+        for name, why in (("forgotten", "no longer kept"), ("by-hand", "a person's to post"), ("no-word", "a person's to post")): self.assertEqual(self.anew(name)["result"], "refused"); self.assertIn(why, self.anew(name)["reason"])
+        self.assertEqual(self.sent(), [])
+    def test_the_limit_counts_each_new_try_once_and_a_second_doubt_is_asked_about_like_the_first(self):
+        id = self.lost(); self.assertEqual(self.counted(), 0); self.anew(id); self.assertEqual(self.counted(), 0)
+        with unittest.mock.patch.object(connectors, "act", side_effect=OSError("cut off")): self.assertEqual(self.yes(self.now(id))["result"], "unknown")
+        self.assertEqual(self.counted(), 1); (one,) = service.inbox(self.home); self.assertEqual((one["id"], one["unsure"]["said"]), (id, SAID)); self.assertEqual(self.anew(id)["result"], "refused")
+        service.not_posted(self.home, id, "not there either", "the-owner"); self.assertEqual(self.counted(), 0); self.assertEqual(self.anew(id)["result"], "waiting")
+        self.assertEqual(self.yes(self.now(id))["result"], "done"); self.assertEqual((self.counted(), len(self.sent())), (1, 1))
+    def test_asking_for_it_again_leaves_the_row_towards_acting_alone_as_it_was(self):
+        self.setting(("max_a_day = 2", "max_a_day = 5")); self.yes(self.waiting()); self.next("next"); id = self.lost(); self.next("third"); self.yes(self.waiting()); self.assertEqual(self.row(), 1)
+        self.anew(id); self.assertEqual(self.row(), 1); self.assertEqual(self.yes(self.now(id))["result"], "done"); self.assertEqual(self.row(), 1)   # broken where it was, and neither mended nor broken anew
+    def test_a_second_try_that_cant_be_told_breaks_the_row_from_then(self):
+        self.setting(("max_a_day = 2", "max_a_day = 5")); id = self.lost(); self.next("next"); self.yes(self.waiting()); self.anew(id); self.assertEqual(self.row(), 1)
+        with unittest.mock.patch.object(connectors, "act", side_effect=OSError("cut off")): self.yes(self.now(id))
+        self.assertEqual(self.row(), 0); service.not_posted(self.home, id, "not there", "the-owner"); self.assertEqual(self.row(), 0)
+    def test_the_page_offers_it_where_the_closed_item_is_shown_and_after_the_answer(self):
+        button, id = 'action="/posted-again"', self.unsure(); body = self.ask("GET", "/?view=needs")[1]; self.assertIn("Ask me again", body); self.assertNotIn(button, body)   # the question keeps its two answers, and says what can follow the second
+        where = self.ask("POST", "/not-posted", {"token": self.token(), "id": id, "why": "not there"})[2]
+        for page in (where, f"/?item={id}"): body = self.ask("GET", page)[1]; self.assertIn(button, body); self.assertIn(">Ask me again</button>", body)
+        self.assertEqual(self.ask("POST", "/posted-again", {"id": id})[0], 403); self.assertEqual(self.now(id)["status"], "not posted")   # not without the page's token
+        with self.nothing_started(): where = self.ask("POST", "/posted-again", {"token": self.token(), "id": id})[2]
+        self.assertEqual(self.now(id)["status"], "waiting"); body = self.ask("GET", where)[1]; self.assertIn("It waits for your yes again.", body); self.assertIn('action="/approve"', body)
+        self.assertNotIn(button, self.ask("GET", f"/?item={id}")[1])
+    def test_one_that_is_gone_after_it_was_taken_back_is_not_offered_again(self):
+        id = self.undoing(); self.assertNotIn("--again", self.command("inbox")[1]); self.assertNotIn("Ask me again", self.ask("GET", "/?view=needs")[1])
+        where = self.ask("POST", "/not-posted", {"token": self.token(), "id": id, "why": "I looked"})[2]; self.assertEqual(self.now(id)["status"], "undone")
+        for page in (where, f"/?item={id}"): self.assertNotIn("Ask me again", self.ask("GET", page)[1])
+        self.assertNotIn("--again", self.command("show", id)[1]); self.assertEqual(self.anew(id)["result"], "refused")
+    def test_the_terminal_and_the_session_say_how_and_the_session_does_it(self):
+        id = self.unsure(); self.assertIn(f"nyx posted {id[:8]} --again", self.command("inbox")[1]); self.assertIn("/posted 1 --again", self.sit(""))
+        with self.nothing_started(): said = self.sit("", "/posted 1 --not not there", "/posted 1 --again")
+        self.assertIn(f"/posted {id[:8]} --again", said); self.assertIn("  waiting: it was not sent before, said the-owner: it waits for a new yes", said); self.assertEqual(self.now(id)["status"], "waiting")
 
 
 class Whom(unittest.TestCase):
