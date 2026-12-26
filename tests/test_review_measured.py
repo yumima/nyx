@@ -82,16 +82,48 @@ class ReviewMeasured(Fixture):
         self.numbers(item, 3, 3, 0); self.assertIsNone(self.record(lambda st: st.said_of(f"compare/{item['id']}")))
     def test_what_nobody_said_in_a_week_is_kept_as_unknown(self):
         item = self.proposal(); self.squash(item); self.cycle(None); self.assertEqual(self.rows(), {})
-        with unittest.mock.patch.object(run, "AGAIN", 0), unittest.mock.patch.object(run, "COMPARED_FOR", 0): self.cycle(None)
+        with unittest.mock.patch.object(run, "AGAIN", 0), unittest.mock.patch.object(run, "COMPARED_FOR", 0):
+            self.cycle(None); self.assertEqual(self.rows(), {})   # a week in which Nyx hardly looked is no week of tries
+            with unittest.mock.patch.object(run, "COMPARED_TRIES", 3): self.cycle(None)
         self.unknown(item, "did not say in a week")
     def test_one_that_fails_stops_neither_the_next_nor_the_cycle(self):
         item = self.proposal(); sha, real = self.squash(item), run.went_in
         self.record(lambda st: (st.add_item("other", "example", "fix", "pull-request", item["content"], ()), st.set_item("other", run.DONE, "merged at the code host", REF)))
-        def fails(home, application, one):
+        def fails(home, application, one, others):
             if one["id"] == item["id"]: raise OSError("no answer")
-            return real(home, application, one)
+            return real(home, application, one)   # the two have one commit here
         with unittest.mock.patch.object(run, "went_in", fails): _, happened = self.cycle(sha)
         self.assertEqual(self.rows(), {"other": {"proposed": 3, "went": 3, "added": 0, "why": ""}}); self.assertIn("fix", [job for _, job, _ in happened])
+    def test_changes_that_came_in_one_merge_are_unknown_and_one_merged_beside_it_is_not(self):
+        item = self.proposal(); self.landing(); self.git("checkout", "-q", "-b", "both"); (self.app / "big.txt").write_text("a\nb\n"); self.git("add", "-A"); self.git("commit", "-qm", "another change"); other = run.git(self.app, "rev-parse", "HEAD")
+        self.record(lambda st: (st.add_item("other", "example", "fix", "pull-request", {**item["content"], "commit": other, "branch": "nyx/other"}, ()), st.set_item("other", run.HELD, "open")))
+        self.git("merge", "-q", "--no-ff", "--no-edit", item["content"]["branch"]); self.landing(); self.git("merge", "-q", "--no-ff", "--no-edit", "both"); self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.cycle(); self.unknown(item, "in one merge with other changes")
+    def test_one_a_person_opened_from_the_branch_is_looked_for_at_the_code_host(self):
+        for found, why in (({"ref": REF, "stands": "merged"}, ""), (run.state.ABSENT, "no code host says where"), (None, None)):
+            with self.subTest(found):
+                item = self.proposal() if not self.state_items() else next(one for one in self.state_items() if one["kind"] == "pull-request")
+                if self.main() == run.git(self.app, "rev-parse", item["content"]["commit"] + "^"): self.sha = self.squash(item)
+                application, seen = run.applications(self.home)["example"], []
+                def named(home, application, one): seen.append(one["ref"]); return self.sha
+                with unittest.mock.patch.object(codehost, "find", return_value=found), unittest.mock.patch.object(codehost, "merge_commit", named), unittest.mock.patch.object(codehost, "not_ready", return_value=""):
+                    if why: self.assertRaisesRegex(run.Untold, why, run.went_in, self.home, application, item | {"ref": None})
+                    else: self.assertEqual(run.went_in(self.home, application, item | {"ref": None}), None if why is None else (3, 3, 0)); self.assertEqual(seen, [] if why is None else [REF])
+    def test_git_that_gives_no_answer_is_asked_again(self):
+        item = self.proposal(); sha, real = self.squash(item), run.subprocess.run
+        for word in ("cat-file", "merge-base", "rev-list"):
+            def broken(words, *given, **named):
+                done = real(words, *given, **named)
+                if word in words and "--is-ancestor" not in words: done.returncode = 137
+                return done
+            with self.subTest(word), unittest.mock.patch.object(run.subprocess, "run", broken), unittest.mock.patch.object(codehost, "merge_commit", return_value=sha), unittest.mock.patch.object(codehost, "not_ready", return_value=""):
+                self.assertIsNone(run.went_in(self.home, run.applications(self.home)["example"], item | {"ref": REF}))
+    def test_the_record_is_free_while_git_and_the_code_host_are_asked(self):
+        item = self.proposal(); sha, real, free = self.squash(item), run.went_in, []
+        def looks(*given):
+            free.append((str(self.home.data), run.state.threading.get_ident()) in run.state.AWAY); return real(*given)
+        with unittest.mock.patch.object(run, "went_in", looks): self.cycle(sha)
+        self.assertEqual(free, [True]); self.numbers(item, 3, 3, 0)
     def test_the_code_host_only_names_a_commit(self):
         item = self.proposal() | {"ref": REF}; application, sha = run.applications(self.home)["example"], "b" * 40
         for answer, said in (((200, {"merged": True, "merge_commit_sha": sha}), sha), ((200, {"merged": False, "merge_commit_sha": sha}), ""), ((500, None), None), ((200, []), None),

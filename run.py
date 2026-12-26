@@ -895,10 +895,17 @@ def arrived(home, application, item, commit):
         if not brought:
             raise Untold("the commit that brought it can't be found")
         return brought[-1]   # the oldest: every later one only holds it
-    if not item["ref"] or application.config.get("code_host", {}).get("connector") != "github":
+    if application.config.get("code_host", {}).get("connector") != "github":
         raise Untold("it was squashed, and no code host says where")
     if codehost.not_ready(home, application, home.host()):
         return None
+    if not item["ref"]:   # a person opened it from the branch, and its change was here before Nyx looked for it
+        opened = codehost.find(home, application, item)
+        if opened is None:
+            return None
+        if opened == state.ABSENT or opened.get("stands") != "merged":
+            raise Untold("it was squashed, and no code host says where")
+        item = {**item, "ref": opened["ref"]}
     sha = codehost.merge_commit(home, application, item)
     if sha is None:
         return None
@@ -915,20 +922,31 @@ def arrived(home, application, item, commit):
     return sha
 
 
-def went_in(home, application, item):
+def went_in(home, application, item, others=()):
     """How much review changed of a merged pull request, read with git: (lines proposed, how many of them went in, lines
     added at review), or None when it can't be told now. Raises Untold when it never can be. What the main branch got is
-    compared with the first parent of the commit that brought it, which leaves the main branch's own moves out."""
+    compared with the first parent of the commit that brought it, which leaves the main branch's own moves out. `others`
+    are the commits of the other pull requests: where one merge brought one of them too, whose lines are whose can't be told."""
     path, commit = application.path, item["content"].get("commit")
     ask = lambda *args: subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True, timeout=120)
-    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40,64}", commit) or ask("cat-file", "-e", f"{commit}^{{commit}}").returncode:
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40,64}", commit):
+        raise Untold("its commit is no longer in the checkout")
+    known = subprocess.run(["git", "-C", str(path), "cat-file", "--batch-check=%(objecttype)"], input=f"{commit}\n", capture_output=True, text=True, timeout=120)
+    if known.returncode:   # git gave no answer, which is not a no
+        return None
+    if known.stdout.strip() != "commit":
         raise Untold("its commit is no longer in the checkout")
     there = arrived(home, application, item, commit)
     if there is None:
         return None
+    brought = ask("rev-list", f"{there}^1..{there}")
     base = ask("merge-base", f"{there}^1", commit)
+    if brought.returncode or base.returncode not in (0, 1):
+        return None
     if base.returncode:
         raise Untold("its base is gone")
+    if set(brought.stdout.split()) & (set(others) - {commit}):
+        raise Untold("it came in one merge with other changes, so which lines are its own can't be told")
     ours, theirs = patch_lines(path, base.stdout.strip(), commit), patch_lines(path, f"{there}^1", there)
     if not ours or not theirs:
         raise Untold("there are no lines to compare")
@@ -937,31 +955,34 @@ def went_in(home, application, item):
 
 
 COMPARED_AT_ONCE = 5         # how many merged pull requests are compared in one cycle
-COMPARED_FOR = 7 * 86400     # seconds a comparison that can't be made now is tried again
+COMPARED_FOR = 7 * 86400     # seconds a comparison that can't be made now is tried again, at least
+COMPARED_TRIES = 20          # and how often, at least: days on which Nyx did not run are no tries
 
 
 def compared(home, st, application):
     """Keep with each merged pull request how much its review changed, a few each cycle, the newest first. It is only
     measured: no rule reads it, and the ledger is not written. What goes wrong with one stops neither the next nor the cycle."""
     known, now, waiting = st.merges(), time.time(), []
+    commits = {item["id"]: item["content"].get("commit") for item in st.items(app=application.config["name"]) if item["kind"] == "pull-request"}
     for item in sorted(st.items(DONE, app=application.config["name"]), key=lambda one: -one["changed"]):
         if item["kind"] == "pull-request" and item["reason"] != TAKEN_OVER and item["id"] not in known:
-            first, _, last = (st.said_of(f"compare/{item['id']}") or "").partition(" ")
-            if not last or now - float(last) >= AGAIN:
-                waiting.append((item, float(first or now)))
-    for item, first in waiting[:COMPARED_AT_ONCE]:
+            first, last, tries = map(float, (st.said_of(f"compare/{item['id']}") or f"{now} 0 0").split())
+            if now - last >= AGAIN:
+                waiting.append((item, first, int(tries) + 1))
+    for item, first, tries in waiting[:COMPARED_AT_ONCE]:
         id, why = item["id"], ""
         try:
-            numbers = went_in(home, application, item)
+            with state.away(home.data):   # git and the code host can take their time: a person's yes doesn't wait for them
+                numbers = went_in(home, application, item, {commit for other, commit in commits.items() if commit and other != id})
         except Untold as error:
             numbers, why = None, str(error)
         except Exception:   # git or the code host gave no answer: tried again like one that can't be told now
             numbers = None
         if numbers is None and not why:
-            if now - first < COMPARED_FOR:
-                st.say(f"compare/{id}", f"{first} {now}")
+            if now - first < COMPARED_FOR or tries < COMPARED_TRIES:
+                st.say(f"compare/{id}", f"{first} {now} {tries}")
                 continue
-            why = "the code host or the main branch did not say in a week"
+            why = "the code host or the main branch did not say in a week and more"
         st.merge_kept(id, *(numbers or (None, None, None)), why)
         st.unsay(f"compare/{id}")
 
