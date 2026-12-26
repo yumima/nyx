@@ -97,8 +97,8 @@ class ByHand(Fixture):
     def test_it_earns_nothing_towards_acting_alone(self):
         id = self.handed(); service.posted(self.home, id, "", "the-owner"); st = self.home.state()
         try:
-            config = run.applications(self.home)["example"].config; self.assertEqual(run.earned(st, config, "post"), 0)
-            config["outputs"]["outbox"] |= {"connector": "mastodon"}; self.assertEqual(run.earned(st, config, "post"), 0)   # nor once the same output posts by itself
+            config = run.applications(self.home)["example"].config; self.assertEqual(run.earned(st, config, "post", ("plain", "a")), 0)
+            config["outputs"]["outbox"] |= {"connector": "mastodon"}; self.assertEqual(run.earned(st, config, "post", ("plain", "a")), 0)   # nor once the same output posts by itself
         finally: st.db.close()
     def test_the_words_handed_over_are_the_ones_the_yes_was_given_to(self):
         for own in ("Its own line.", "", None):
