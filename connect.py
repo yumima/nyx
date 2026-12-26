@@ -616,10 +616,25 @@ def signed_in_again(home, name, found, tables, who, halted, ask, secret, say):
             *(f"  its key {one} is not signed in: run the same command again for it" for one in left)]
 
 
+def source_first(network, who, called):
+    """What is said of an account at a service that is only read, while no source names it: the settings to add, under this name."""
+    title, api = renewal.SERVICES[network]["title"], renewal.SERVICES[network]["api"]
+    return f"""an account at {title} is only read, and no source names this one yet. Add this to .nyx/app.toml, merge it into its main branch, and run the same command again:
+under [secrets], which is written once in the file:
+{called}-key = "the sign-in of the account at {title}, renewed by Nyx"
+
+[sources.{called}-figures]
+connector = "{network}"
+location = "https://{api}/@{who}/figures"
+secret = "{called}-key"
+"""
+
+
 def account(home, name, address, say=print, secret=None, open=None, ask=None):
     """Connect one account at Mastodon, Bluesky or X, or one Facebook Page: its key is kept once it signed in as that
     account, and its settings are committed on a branch of the application's checkout, which only the owner pushes and
     merges. At a service whose key Nyx renews the owner signs in in a browser, and signs in again with the same command.
+    One that is only read, such as TikTok, is signed in to once a source in the settings names it.
     Returns what was done and what comes next, in lines; raises Refused when nothing was."""
     import service   # here, not at the top: it reads this module's neighbours
     def halted():
@@ -650,6 +665,8 @@ def account(home, name, address, say=print, secret=None, open=None, ask=None):
             return signed_in_again(home, name, found, tables, who, halted, ask, secret, say)
         if who is None:
             raise Refused(f"{address[:200]!r} is no account's address, and the settings of {name} name no such place: {FORMS}")
+        if network not in service.ACCOUNTS:   # no settings are written for one that is only read
+            raise Refused(source_first(network, who, service.account_name(found.config, found.files, network, keys.held(home, name))))
     there = next((one for one, table_ in found.config.get("outputs", {}).items() if same_account(table_["location"], address)), None)
     if there:
         raise Refused(f"the output {there} names {address} already: nyx connect app {name} asks for its key and tries it")
