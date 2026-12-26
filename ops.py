@@ -11,6 +11,7 @@ import pathlib
 import re
 import shlex
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -425,9 +426,9 @@ def asked(*words, wait=60):
 
 def icon_placed(there):
     """Keep in the installer's own folder whether Nyx's icon was put in place, so that the installer does it once and one
-    that was taken off stays off. A copy that is not the installer's is not written to."""
+    that was taken off stays off. A copy that is not the installer's is not written to, nor one an update tests, which shares its settings."""
     here = pathlib.Path(__file__).resolve().parent
-    if asked("git", "-C", here, "config", "--get", "nyx.installer")[1].strip() == "yes":
+    if (here / ".git").is_dir() and asked("git", "-C", here, "config", "--get", "nyx.installer")[1].strip() == "yes":
         asked("git", "-C", here, "config", *(("nyx.icon", "yes") if there else ("--unset-all", "nyx.icon")))
 
 
@@ -564,6 +565,18 @@ def window(home):
 VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 
 
+def tested(tree, longest=1800):
+    """Run a version's own tests in its folder: (the exit code, what they said of what failed). When they are ended, for their time or by the person, every program they started ends too."""
+    with subprocess.Popen([sys.executable, "tests"], cwd=tree, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True) as running:
+        try:
+            told = running.communicate(timeout=longest)[1]
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.killpg(running.pid, signal.SIGKILL)
+            raise
+    return running.returncode, told.decode("utf-8", "replace")
+
+
 def update(repo, home, say=print):
     """Move this copy of Nyx to its newest tagged version, only if that version's own tests pass, and let the loop run it.
     Returns (what happened, ok)."""
@@ -598,8 +611,8 @@ def update(repo, home, say=print):
         if git("worktree", "add", "--detach", tree, newest)[0] != 0:
             return f"{newest} can't be checked out; nothing was updated", False
         try:
-            done = subprocess.run([sys.executable, "tests"], cwd=tree, capture_output=True, timeout=1800)
-            passed, failed = done.returncode == 0, re.findall(r"^(?:FAIL|ERROR): (\S+)", done.stderr.decode("utf-8", "replace"), re.M)
+            code, told = tested(tree)
+            passed, failed = code == 0, re.findall(r"^(?:FAIL|ERROR): (\S+)", told, re.M)
             why = f": {failed[0]}{f' and {len(failed) - 1} more' if len(failed) > 1 else ''}" if failed else ""
         except subprocess.TimeoutExpired:
             passed, why = False, ": they took longer than 30 minutes"

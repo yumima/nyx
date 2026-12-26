@@ -566,6 +566,17 @@ class Upkeep(Fixture):
         with tarfile.open(self.root / "odd.tgz", "w:gz") as tar: tar.add(self.app / "CHANGELOG.md" if (self.app / "CHANGELOG.md").exists() else self.home.config / "apps", "../../escape")
         self.assertIn("never does", ops.recover(new, self.root / "odd.tgz")[0]); self.assertIn("can't be read", ops.recover(new, self.root / "none.tgz")[0])
         self.assertFalse(new.data.exists()); self.assertFalse(new.config.exists())
+    def test_tests_that_take_too_long_end_with_every_program_they_started(self):
+        tree = self.root / "slow"; (tree / "tests").mkdir(parents=True)
+        (tree / "tests/__main__.py").write_text("import pathlib, subprocess, sys, time\nchild = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\npathlib.Path('child').write_text(str(child.pid))\ntime.sleep(60)\n")
+        with self.assertRaises(subprocess.TimeoutExpired): ops.tested(tree, longest=3)
+        child = int((tree / "child").read_text())
+        def ended():
+            done = subprocess.run(["ps", "-o", "stat=", "-p", str(child)], capture_output=True, text=True); return done.returncode != 0 or done.stdout.strip().startswith("Z")
+        for _ in range(100):
+            if ended(): break
+            time.sleep(0.1)
+        self.assertTrue(ended())
     def test_an_update_switches_only_to_a_version_whose_own_tests_pass(self):
         repo = self.root / "nyx-copy"; (repo / "tests").mkdir(parents=True); (repo / "tests/__main__.py").write_text('import unittest\nunittest.main(None, None, ["", "discover", "tests"])\n')
         def git(*args): subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True)
