@@ -6,6 +6,7 @@ import test_network
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_network.Network).items() if not name.startswith("test_")})   # its set-up, without its tests
 
+ME = ("GET", "/v2/user/info/")
 INIT, FETCH = ("POST", "/v2/post/publish/content/init/"), ("POST", "/v2/post/publish/status/fetch/")
 FINE = {"code": "ok", "message": "", "log_id": "1"}
 PHOTO, LINE = "https://photos.example.com/export.jpg", "Drafted with AI, approved by a person."
@@ -14,16 +15,16 @@ PHOTO, LINE = "https://photos.example.com/export.jpg", "Drafted with AI, approve
 class Drafts(Fixture):
     def setUp(self):
         Fixture.setUp(self)
-        self.answers[INIT] = {"data": {"publish_id": "p-1"}, "error": FINE}
+        self.answers[INIT] = {"data": {"publish_id": "p-1"}, "error": FINE}; self.answers[ME] = {"data": {"user": {"username": "acme"}}, "error": FINE}
     def act(self, fails=False, **more):
         content = {"text": "Export works on phones.", "photos": [PHOTO], "disclosure": LINE, **more}
-        return self.ask("tiktok", {"do": "act", "location": self.root + "/", "id": "a", "content": content}, fails=fails)
+        return self.ask("tiktok", {"do": "act", "location": self.root + "/@acme", "id": "a", "content": content}, fails=fails)
     def find(self, **more): return self.ask("tiktok", {"do": "find", "location": self.root + "/", "id": "a", "content": {"text": "x"}, "since": 1893578400, **more})
     def refuses(self, place, status, code): self.answers[place] = (status, {"data": {}, "error": {"code": code, "message": "no: the-key", "log_id": "1"}}, {})
 
     def test_photos_with_their_text_are_taken_as_a_draft(self):
         self.assertEqual(self.act(title=" Export "), {"taken": "p-1"})
-        ((method, path, body, headers),) = self.asked
+        (whose, (method, path, body, headers)) = self.asked; self.assertEqual((whose[0], whose[1].partition("?")[0]), ME)
         self.assertEqual(((method, path), headers["Authorization"]), (INIT, "Bearer the-key"))
         self.assertEqual(body, {"media_type": "PHOTO", "post_mode": "MEDIA_UPLOAD", "post_info": {"title": "Export", "description": f"Export works on phones.\n\n{LINE}"},
                                 "source_info": {"source": "PULL_FROM_URL", "photo_images": [PHOTO], "photo_cover_index": 0}})
@@ -34,6 +35,11 @@ class Drafts(Fixture):
             with self.subTest(str(wrong)[:60]):
                 said = self.act(**wrong); self.assertIs(said["done"], False); self.assertTrue(said["why"]); self.assertNotIn("later", said)
         self.assertEqual(self.asked, [])
+    def test_nothing_is_sent_with_the_sign_in_of_another_account(self):
+        for answer in ({"data": {"user": {"username": "other"}}, "error": FINE}, {"data": {}, "error": {"code": "access_token_invalid"}}, (401, {"error": {"code": "access_token_invalid"}}, {}), (500, "", {})):
+            with self.subTest(answer):
+                self.answers[ME] = answer; said = self.act(); self.assertEqual((said["done"], said["later"]), (False, True))   # certain, and it may go out once the sign-in is mended
+        self.assertEqual({path.partition("?")[0] for _, path, *_ in self.asked}, {ME[1]})
     def test_a_refusal_is_certain_and_says_whether_the_same_draft_may_be_taken_later(self):
         for status, code, later in ((403, "spam_risk_too_many_pending_share", True), (403, "url_ownership_unverified", True), (401, "scope_not_authorized", True), (429, "rate_limit_exceeded", True),
                                     (400, "invalid_param", False), (403, "spam_risk_user_banned_from_posting", False), (200, "invalid_param", False)):

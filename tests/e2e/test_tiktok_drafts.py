@@ -10,7 +10,7 @@ Journey = type("Journey", (world.World,), {name: value for name, value in vars(t
 TEXT, PHOTO, LINE = "Export works on phones now.", "https://photos.example.com/export.jpg", "Drafted with AI, approved by a person."
 SETTINGS = f'''[outputs.tiktok]
 connector = "tiktok"
-location = "{test_tiktok.HERE}/figures"
+location = "{test_tiktok.HERE}"
 secret = "tiktok-key"
 max_a_day = 2
 disclosure = "{LINE}"
@@ -34,7 +34,7 @@ class Drafts(Journey):
         self.nyx("run", "shop", "photo-posts"); (one,) = self.items("tiktok"); id = one["id"][:8]; self.grok.says = lambda words: {"proposals": []}
         shown = self.nyx("show", id)
         for words in (TEXT, PHOTO, LINE): self.assertIn(words, shown)
-        self.assertIn("Put this in the inbox of your TikTok app, as a draft?", self.nyx("inbox"))
+        self.assertIn("Put this in your inbox in the TikTok app, as a draft you post yourself?", self.nyx("inbox"))
         self.nyx("approve", id, typed=["n"], code=3); self.assertEqual(self.tiktok.drafts, [])   # a no to the question sends nothing
         self.nyx("approve", id, typed=["y"], code=3); (sent,) = self.tiktok.drafts
         self.assertEqual((sent["post_info"], sent["source_info"]["photo_images"]), ({"title": "Export", "description": f"{TEXT}\n\n{LINE}"}, [PHOTO]))

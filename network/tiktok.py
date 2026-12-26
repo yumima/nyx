@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""An account at TikTok, its figures read and photos put in its app's inbox as a draft, through TikTok's own API and the
+"""An account at TikTok, its figures read and photos put in its inbox as a draft, through TikTok's own API and the
 access token of a sign-in that Nyx renews.
 
 Location: https://open.tiktokapis.com/@<name>/figures, one item a day: how many follow the account, and for each of its
 newest 20 videos how often it was seen, liked, answered and shared. Nothing else is read there.
-Reading asks first whose sign-in it is, and one for another account than the location's ends there. `check` asks that
+Reading and sending ask first whose sign-in it is, and one for another account than the location's ends there. `check` asks that
 alone. TikTok can answer 200 with an error in it, which ends the reading like any other.
 As an output an effect is {"text": ..., "photos": [https addresses], "title": ...}; title may be left out. TikTok fetches
-the photos itself, from a domain or address prefix the owner verified for their app, and follows no redirect. The draft
-waits in the app's inbox, and only the owner posts it: nothing here does, and nothing takes the draft back.
+the photos itself, JPEG or WebP, from a domain or address prefix the owner verified for their app, and follows no redirect. The draft
+waits in the inbox of TikTok's own app, and only the owner posts it: nothing here does, and nothing takes the draft back.
 """
 import re
 import time
@@ -22,21 +22,31 @@ PASSES = ("access_token_invalid", "scope_not_authorized", "rate_limit_exceeded",
           "spam_risk_too_many_posts", "app_version_check_failed", "url_ownership_unverified")   # refusals that say nothing against the post
 
 
-def told(url, method="GET", body=None):
-    answer = common.told(url, method, body, common.bearer())
+def word(text):
+    """A word of the network's own, such as the name of an error; "" for anything else."""
+    return text if isinstance(text, str) and re.fullmatch(r"[a-z_]{1,60}", text) else ""
+
+
+def named(answer):
+    """The code of the error an answer holds, "ok" where all went well; None when it holds none."""
     error = answer.get("error") if isinstance(answer, dict) else None
-    code = error.get("code") if isinstance(error, dict) else None
+    return error.get("code") if isinstance(error, dict) else None
+
+
+def told(url, method="GET", body=None, wrong=SystemExit):
+    answer = common.told(url, method, body, common.bearer())
+    code = named(answer)
     if code != "ok":
-        raise SystemExit(f"the network answered with the error {code}" if isinstance(code, str) and re.fullmatch(r"[a-z_]{1,40}", code) else "the network answered with an error")
+        raise wrong(f"the network answered with the error {word(code)}" if word(code) else "the network answered with an error")
     return answer
 
 
-def me(request):
-    """The account the token signs in as; the program ends when that is not the location's."""
+def me(request, wrong=SystemExit):
+    """The account the token signs in as; raises `wrong` when that is not the location's."""
     root, path = common.root(common.figures_of(request["location"])[1])
-    user = told(f"{root}/v2/user/info/?fields=username,follower_count,following_count,likes_count,video_count")["data"]["user"]
+    user = told(f"{root}/v2/user/info/?fields=username,follower_count,following_count,likes_count,video_count", wrong=wrong)["data"]["user"]
     if user["username"].lower() != path.strip("/").lstrip("@").lower():
-        raise SystemExit("the sign-in is for another account")
+        raise wrong("the sign-in is for another account")
     return user
 
 
@@ -61,20 +71,9 @@ def check(request):
     return {"as": me(request)["username"]}
 
 
-def word(text):
-    """A word of the network's own, such as the name of an error; "" for anything else."""
-    return text if isinstance(text, str) and re.fullmatch(r"[a-z_]{1,60}", text) else ""
-
-
 def size(text):
     """How long a text is as TikTok counts it: in UTF-16, where most emoji are 2."""
     return len(text.encode("utf-16-le")) // 2
-
-
-def named(answer):
-    """The code of the error an answer holds, "ok" where all went well; None when it holds none."""
-    error = answer.get("error") if isinstance(answer, dict) else None
-    return error.get("code") if isinstance(error, dict) else None
 
 
 def posting(request, path, body):
@@ -101,6 +100,8 @@ def act(request):
         raise common.Unfit(f"a text there is at most {WORDS} characters, and this one has {size(text)} with its disclosure line")
     if not isinstance(photos, list) or not 1 <= len(photos) <= PHOTOS or not all(isinstance(one, str) and re.fullmatch(r"https://[^\s/@]+/\S+", one) for one in photos):
         raise common.Unfit(f"a draft there has 1 to {PHOTOS} photos, each the https address of a picture with no sign-in in it")
+    with common.before(common.bearer()):
+        me(request, lambda why: common.Unfit(why, True))
     data, refusal = posting(request, "content/init", {"media_type": "PHOTO", "post_mode": "MEDIA_UPLOAD", "post_info": {"title": title.strip(), "description": text},
                                                       "source_info": {"source": "PULL_FROM_URL", "photo_images": photos, "photo_cover_index": 0}})
     if refusal:

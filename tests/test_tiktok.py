@@ -49,7 +49,7 @@ class TikTok(Fixture):
     def test_an_error_answered_with_200_ends_it_and_an_odd_code_is_not_repeated(self):
         for place in (ME, VIDEOS):
             for error, said in (({"code": "access_token_invalid"}, "the network answered with the error access_token_invalid"), ({"code": "Odd the-words"}, "the network answered with an error"),
-                                ({"code": "a" * 41}, "the network answered with an error"), ({"code": 7}, "the network answered with an error"), (None, "the network answered with an error")):
+                                ({"code": "a" * 61}, "the network answered with an error"), ({"code": 7}, "the network answered with an error"), (None, "the network answered with an error")):
                 with self.subTest(place=place, error=error):
                     before = self.answers[place]; self.answers[place] = {**before, "error": error}
                     self.assertEqual(self.tiktok(fails=True).strip(), said); self.answers[place] = before
@@ -104,7 +104,8 @@ class Account(SignIn):
         said = self.refused(TYPED, ask=never, secret=never); never.assert_not_called(); self.assertEqual((self.said, self.forms, self.asked), ([], [], []))
         self.assertIn(".nyx/app.toml", said); self.assertIn("run the same command again", said)
         key = re.search(r'^tiktok-key = "the sign-in of the account at TikTok, renewed by Nyx"$', said, re.M)[0]; table = said[said.index("[sources."):]
-        self.assertEqual(tomllib.loads(table), {"sources": {"tiktok-figures": {"connector": "tiktok", "location": HERE + "/figures", "secret": "tiktok-key"}}})
+        self.assertEqual(tomllib.loads(table), {"sources": {"tiktok-figures": {"connector": "tiktok", "location": HERE + "/figures", "secret": "tiktok-key"}},
+                                                "outputs": {"tiktok": {"connector": "tiktok", "location": HERE, "secret": "tiktok-key", "max_a_day": 3, "disclosure": "Drafted with AI, approved by a person."}}})
         self.merge_settings(f"[secrets]\n{key}\n{table}"); self.assertIn("connected: it signs in as name", self.account(TYPED)[0])
         second = self.refused(TYPED.replace("name", "second"), ask=never, secret=never)   # its settings can stand beside the first one's
         self.assertIn("[sources.tiktok-2-figures]", second); self.assertIn('secret = "tiktok-2-key"', second)
