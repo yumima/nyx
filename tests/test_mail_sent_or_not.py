@@ -10,11 +10,12 @@ class Mail(unittest.TestCase):
         sys.path.insert(0, str(connectors.NETWORK)); self.addCleanup(sys.path.remove, str(connectors.NETWORK))
         spec = importlib.util.spec_from_file_location("nyx_mail_told", connectors.NETWORK / "mail.py"); self.mail = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.mail)
         patch = unittest.mock.patch.dict(os.environ, {"NYX_SECRET": "support@" + "corp.test:the-password", "HTTPS_PROXY": ""}); patch.start(); self.addCleanup(patch.stop)
-    def act(self, connect=None, login=None, send=None, leave=None):
+    def act(self, connect=None, login=None, send=None, leave=None, given=True):
         """One letter through a server that fails at the step given."""
         def step(error):
             if error is not None: raise error
         class Post:
+            begun = given
             def __init__(self, host, port): step(connect)
             def __enter__(self): return self
             def __exit__(self, *args): step(leave)
@@ -24,6 +25,8 @@ class Mail(unittest.TestCase):
     def test_where_nothing_was_sent_it_says_so_and_whether_it_may_be_sent_later(self):
         for passing, step in ((True, {"connect": ConnectionRefusedError()}), (True, {"connect": ssl.SSLCertVerificationError()}), (True, {"login": smtplib.SMTPAuthenticationError(535, b"no")}),
                               (True, {"send": smtplib.SMTPDataError(451, b"later")}), (True, {"send": smtplib.SMTPRecipientsRefused({"sam": (450, b"later")})}),
+                              (False, {"send": smtplib.SMTPRecipientsRefused({"sam": (550, b"nobody")}), "leave": smtplib.SMTPResponseException(421, b"bye")}), (False, {"send": smtplib.SMTPSenderRefused(552, b"5.3.4 too large", "me")}),
+                              (True, {"send": smtplib.SMTPServerDisconnected("gone"), "given": False}), (True, {"send": smtplib.SMTPRecipientsRefused({"sam": (252, b"odd")}), "given": False}),
                               (False, {"send": smtplib.SMTPDataError(554, b"no")}), (False, {"send": smtplib.SMTPRecipientsRefused({"sam": (550, b"nobody")})}), (True, {"send": smtplib.SMTPSenderRefused(550, b"no", "me")}), (True, {"send": smtplib.SMTPDataError(550, b"5.4.5 Daily user sending limit exceeded")}), (True, {"send": smtplib.SMTPDataError(530, b"sign in")}), (False, {"send": smtplib.SMTPDataError(550, b"5.7.1 taken for spam")}), (False, {"send": smtplib.SMTPNotSupportedError()})):
             with self.subTest(step=step):
                 with self.assertRaises(self.mail.common.Unfit) as said: self.act(**step)
@@ -32,6 +35,19 @@ class Mail(unittest.TestCase):
         for error in (smtplib.SMTPServerDisconnected("gone"), TimeoutError(), ConnectionResetError(), smtplib.SMTPDataError(-1, b"garbled"), smtplib.SMTPDataError(252, b"odd")):
             with self.assertRaises(type(error)): self.act(send=error)
         self.assertTrue(self.act(leave=smtplib.SMTPResponseException(500, b"odd"))["done"])
+    def test_a_letter_is_begun_only_when_its_own_words_are_given(self):
+        for breaks, begun in ((b"MAIL", False), (b"RCPT", False), (b".", True)):
+            with self.subTest(breaks=breaks):
+                ours, theirs = socket.socketpair(); self.addCleanup(ours.close); post = self.mail.Post.__new__(self.mail.Post); smtplib.SMTP.__init__(post, local_hostname="here"); post.sock = ours
+                def serve():
+                    with theirs, theirs.makefile("rb") as read:
+                        for line in read:
+                            if line.strip().upper().startswith(breaks) and (breaks != b"." or line == b".\r\n"): return
+                            if line.startswith((b"ehlo", b"mail", b"rcpt", b"MAIL", b"RCPT")): theirs.sendall(b"250 done\r\n")
+                            elif line.lower().startswith(b"data"): theirs.sendall(b"354 go on\r\n")
+                threading.Thread(target=serve, daemon=True).start()
+                with self.assertRaises(smtplib.SMTPServerDisconnected): post.sendmail("me@example.com", ["sam@example.com"], b"Subject: x\r\n\r\nThank you.\r\n")
+                self.assertEqual(post.begun, begun)
     def test_a_server_the_seals_door_can_not_open_is_one_that_was_not_reached(self):
         with socket.create_server(("127.0.0.1", 0)) as door:
             def shut():
