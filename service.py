@@ -1494,6 +1494,14 @@ def came_to_nothing(st, id):
     return tuple(json.loads(kept)[:2]) if kept else None   # when it was stands behind them
 
 
+def keep_cause(st, id):
+    """The question to the owner is answered, and why nothing came of the plan stays for the next attempt."""
+    kept = st.said_of(f"nothing/{id}")
+    if kept:
+        st.say(f"earlier/{id}", kept)
+        st.say(f"nothing/{id}", "")
+
+
 def taker(home, st, config, item):
     """How far a plan came with the jobs that read it: (word, the job, the same in a few words). The word is "became" when
     a pull request was made for it, "at work" while a job works on it, "nothing" when a job that makes pull requests took
@@ -1653,7 +1661,7 @@ def again(home, id, who):
                     st.say(f"let-through/{found['id']}", "yes")
                 st.unsaw(found["app"], job, f"{found['job']}/{found['id']}")
                 st.set_item(found["id"], run.DONE, found["reason"], found["ref"])   # as of now: the 90 days its words are kept begin again
-                st.say(f"nothing/{found['id']}", "")
+                keep_cause(st, found["id"])
                 run.record(home, app=found["app"], job=found["job"], stage="again", item=found["id"], kind=found["kind"], by=who, reason=f"{job} is to take it up once more")
             return answer(run.DONE, next_run(home, config, found, job))
         finally:
