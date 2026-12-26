@@ -144,7 +144,7 @@ class Revisions(Fixture):
         for _ in range(3): self.flow(self.engine())
         self.assertEqual(len(self.host.said), 1)
     def test_neither_a_key_nor_this_computers_folders_are_told_at_the_code_host(self):
-        key = "gh" + "p_" + "a1B2" * 9; told = lambda text: codehost.told_outside({"summary": text})
+        key = "gh" + "p_" + "a1B2" * 9; told = lambda text: codehost.told_outside(self.home, run.applications(self.home)["example"], {"summary": text})
         self.assertNotIn(key, told(f"It printed {key}.")); self.assertIn("left out", told(f"It printed {key}.")); self.assertRegex(told(f"Changed beyond its files.\n\nIt works.\n\nIt printed {key}.\n\nMore of it."), r"^Changed beyond its files\.\n\nIt works\.\n\nThe rest of what the engine said is left out: it holds what looks like [^\n]*\.$"); self.assertEqual(told(f"In {pathlib.Path.home()}/x."), "In ~/x.")
     def test_remarks_that_can_be_read_after_all_have_it_made_again(self):
         self.ids = ["1?"]; first = self.begun(); branch = self.item["content"]["branch"]; self.at(self.app, "worktree", "add", "-q", str(self.root / "look"), branch); self.flow(says)
