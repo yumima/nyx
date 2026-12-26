@@ -2,7 +2,7 @@
 """Each item keeps the engine and model that made it, from Nyx's own choice, and the report counts a job's work by them."""
 import contextlib, io, pathlib, sqlite3, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import api, nyx, run, service
+import api, connectors, nyx, run, service
 import test_flow, test_path
 
 without_tests = lambda one: {name: value for name, value in vars(one).items() if not name.startswith("test_")}
@@ -48,7 +48,7 @@ class Record(Fixture):
         self.assertIn("  made with plain (a)\n", shown(self.home, first["id"])); self.assertIn("  made with other (b)\n", shown(self.home, second["id"]))
     def test_the_report_counts_right_and_wrong_for_each_engine(self):
         self.judged(); found = self.engines()
-        self.assertEqual({name: (one["model"], one["record"]["right"], one["record"]["wrong"], one["runs"]) for name, one in found.items()}, {"plain": ("a", 1, 0, 1), "other": ("b", 0, 1, 1)})
+        self.assertEqual({name: (one["model"], one["record"]["right"], one["record"]["wrong"], one["asked"]) for name, one in found.items()}, {"plain": ("a", 1, 0, 1), "other": ("b", 0, 1, 1)})
         said = "\n".join(service.report_lines(self.home))
         self.assertIn(f"example · post: 1 right, 1 wrong{FEW}\n", said); self.assertIn(f"  with plain (a): 1 right{FEW}", said); self.assertIn(f"  with other (b): 1 wrong{FEW}", said)
         self.assertIn(("example", "post"), api.answer(self.home, "/report", {})["by_engine"])
@@ -57,8 +57,8 @@ class Record(Fixture):
         nothing = lambda app, job, instructions, inputs: []
         self.assertIn(("example", "post", "made nothing"), self.cycle("plain", nothing)); self.change("more")
         self.assertTrue(all(what.startswith("skipped: ") for app, job, what in run.cycle(self.home, {})))
-        (one,) = self.engines().values(); self.assertEqual((one["engine"], one["runs"], one["nothing"], one["failed"]), ("plain", 1, 1, 0))
-        said = "\n".join(service.report_lines(self.home)); self.assertIn("example · post: nothing judged yet\n  with plain (a): nothing judged yet; made nothing in 1 of 1 runs, among the job's last 50", said)
+        (one,) = self.engines().values(); self.assertEqual((one["engine"], one["asked"], one["nothing"], one["failed"]), ("plain", 1, 1, 0))
+        said = "\n".join(service.report_lines(self.home)); self.assertIn("example · post: nothing judged yet\n  with plain (a): nothing judged yet; asked 1 time of late, of which 1 came to nothing", said)
     def test_what_an_answer_says_of_its_engine_changes_nothing(self):
         self.cycle("plain", lambda app, job, instructions, inputs: [{"kind": "outbox", "content": {"text": "x", "engine": "best"}, "engine": "best"}] if job == "post" else [])
         (item,) = self.items(); self.assertEqual(self.makers(), {item["id"]: PLAIN})
@@ -76,7 +76,7 @@ class Record(Fixture):
         first, second = self.judged(); line = lambda: next(one for one in service.report_lines(self.home) if one.startswith("example · post: ") and "judged" in one); before = line()
         st = self.home.state(); st.db.execute("delete from makers"); st.db.close()
         listed = service.report(self.home)["by_engine"][("example", "post")]; self.assertEqual([one["engine"] for one in listed], ["other", "plain", None])
-        self.assertEqual([(one["record"]["right"], one["record"]["wrong"]) for one in listed], [(0, 0), (0, 0), (1, 1)]); self.assertEqual((listed[-1]["model"], listed[-1]["runs"]), (None, 0))
+        self.assertEqual([(one["record"]["right"], one["record"]["wrong"]) for one in listed], [(0, 0), (0, 0), (1, 1)]); self.assertEqual((listed[-1]["model"], listed[-1]["asked"]), (None, 0))
         self.assertEqual(line(), before); self.assertIn(f"  with an engine that is not known: 1 right, 1 wrong{FEW}", service.report_lines(self.home))
         self.assertIsNone(service.item(self.home, first["id"])["made_with"]); self.assertIn("  made with an engine that is not known\n", shown(self.home, first["id"]))
     def test_a_record_from_before_opens_and_its_runs_count_for_no_engine(self):
@@ -84,19 +84,38 @@ class Record(Fixture):
         old = sqlite3.connect(path); old.execute("drop table runs")
         old.execute("create table runs (app text not null, job text not null, at real not null, ok integer not null, took real, mark text, idle integer)")
         old.execute("insert into runs values ('example', 'post', 1, 1, 2.5, 'm', 1)"); old.commit(); old.close()
-        st = self.home.state(); self.assertEqual(st.last_runs("example", "post"), [{"at": 1.0, "ok": True, "took": 2.5}]); self.assertEqual(st.runs_by(), {}); st.db.close()
+        st = self.home.state(); self.assertEqual(st.last_runs("example", "post"), [{"at": 1.0, "ok": True, "took": 2.5}]); self.assertEqual(st.turns(), {})
+        st.db.execute("insert into runs values ('example', 'post', 2, 1, 2.5, 'm', 0)"); st.db.close()   # a window of an earlier Nyx, still open, goes on writing its runs
         self.assertEqual(service.by_engine(self.home), {})
-        self.cycle("plain"); self.assertEqual(self.engines()["plain"]["runs"], 1)
-    def test_a_programs_model_is_told_by_the_words_of_its_command(self):
-        host = {"engines": {"c": {"kind": "coding", "command": ["claude", "-p", "{task}", "--model", "x"]}, "m": {"kind": "model", "model": "a"}, "bare": {"kind": "model"}}}
-        self.assertEqual([run.maker_of(host, name) for name in ("c", "m", "bare")], [("c", "claude -p --model x"), ("m", "a"), ("bare", "")])
+        self.cycle("plain"); self.assertEqual(self.engines()["plain"]["asked"], 1)
+    def test_a_programs_model_is_the_one_its_command_names_and_nothing_else_of_it_is_kept(self):
+        key = "ghp_" + "a1B2" * 9
+        host = {"engines": {"c": {"kind": "coding", "model": "left over", "command": ["env", f"SOME_KEY={key}", "claude", "-p", "{task}", "--model", "x"]}, "one": {"kind": "coding", "command": ["agent", "--model=y"]},
+                            "none": {"kind": "coding", "model": "left over", "command": ["python3", "-m", "agent"]}, "last": {"kind": "coding", "command": ["agent", "--model"]}, "key": {"kind": "coding", "command": ["agent", "--model", key]},
+                            "m": {"kind": "model", "model": "a"}, "bare": {"kind": "model"}}}
+        self.assertEqual({name: run.maker_of(host, name)[1] for name in host["engines"]}, {"c": "x", "one": "y", "none": "", "last": "", "key": "", "m": "a", "bare": ""})
+    def test_an_engine_that_was_not_asked_counts_nothing_and_one_that_only_fails_is_said(self):
+        with unittest.mock.patch.object(run, "sense", side_effect=connectors.NotReady("a source can't be read")): self.cycle("plain")
+        self.assertEqual(self.engines(), {})   # it was chosen, and never asked
+        def full(*given): raise connectors.NotReady("asked 2 of 2 times this month")
+        self.cycle("plain", full); self.assertEqual(self.engines(), {})
+        def fails(*given): raise TimeoutError
+        self.cycle("plain", fails); self.assertIn("  with plain (a): nothing judged yet; asked 1 time of late, of which 1 failed", service.report_lines(self.home))
+    def test_a_saved_answer_is_no_asking_of_the_engine_chosen_next(self):
+        with unittest.mock.patch.object(run, "propose", side_effect=RuntimeError): self.cycle("plain")
+        self.cycle("other"); found = self.engines(); self.assertEqual(found["plain"]["asked"], 1); self.assertEqual(found.get("other", {"asked": 0})["asked"], 0)
+    def test_one_asked_often_pushes_out_no_other(self):
+        st = self.home.state(); st.turn("example", "post", "plain", "a", "made")
+        for _ in range(60): st.turn("example", "post", "other", "b", "nothing")
+        self.assertEqual(st.turns(), {("example", "post", "plain", "a"): (1, 0, 0), ("example", "post", "other", "b"): (50, 50, 0)}); st.db.close()
 
 
 class Coding(FlowFixture):
     def test_a_proposed_change_has_the_coding_engine_as_its_maker(self):
         self.happened({"plain": test_flow.analyst, "coder": test_flow.coder})
         (item,) = [one for one in self.state_items() if one["kind"] == "pull-request"]
-        self.assertEqual(service.item(self.home, item["id"])["made_with"], {"engine": "coder", "model": "true"})
+        self.assertEqual(service.item(self.home, item["id"])["made_with"], {"engine": "coder", "model": ""}); self.assertIn("  made with coder\n", shown(self.home, item["id"]))
+        self.assertEqual(service.by_engine(self.home)[(item["app"], item["job"])][0]["asked"], 1)
         (found,) = [one for one in self.state_items() if one["job"] == "finder" and one["kind"] == "item"]
         self.assertIn("  made with plain\n", shown(self.home, found["id"]))   # its table names no model
 

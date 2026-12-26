@@ -809,9 +809,14 @@ def work(home, st, application, job_name, engines, host, again=False):
 
 def maker_of(host, name):
     """The engine and model that do a job's work, from the owner's own table and never from an answer: (name, model). A
-    program's model is told by the words of its command, since Nyx can't see which model it asks; "" where neither is named."""
+    program's model is the one its command names with --model, and nothing else of the command is kept: it can hold
+    a key. "" where none is named: Nyx can't see which model a program asks."""
     table = (host or {}).get("engines", {}).get(name, {})
-    return name, table.get("model") or " ".join(word for word in table.get("command", ()) if word not in ("{task}", "{folder}"))
+    if "command" not in table:
+        return name, table.get("model", "")
+    words = table["command"]
+    model = next((word.partition("=")[2] if word.startswith("--model=") else after for word, after in zip(words, [*words[1:], ""]) if word == "--model" or word.startswith("--model=")), "")
+    return name, "" if any(pattern.search(model) for pattern in nyx.SECRETS.values()) else model
 
 
 def worked(home, st, application, job_name, engines, host, again):
@@ -824,7 +829,6 @@ def worked(home, st, application, job_name, engines, host, again):
         return f"skipped: {chosen}"
     st.news(f"engine/{app}/{job_name}", "")
     maker = maker_of(host, chosen)
-    st.say(f"by/{app}/{job_name}", json.dumps(maker))   # for the record of this run, however it ends
     if "files" in job["reads"] and "pull-request" not in job["makes"] and hasattr(engine, "ask"):   # it looks before it answers, and changes nothing
         # A program is started where the files are only in a room, where it can change nothing of the repository, and only
         # where the owner lets this application's tests run open on this computer: there it will run them. Else it is shown the files as text.
@@ -884,11 +888,17 @@ def worked(home, st, application, job_name, engines, host, again):
     fresh = []   # the runs whose answer was given just now, and not taken from what an interrupted one had saved
     def answered(batch, run):
         fresh.append(run)
-        with outside(home, host, chosen):
-            try:
-                answer = engine(app, job_name, brief + wish(batch[0]), [given(one) for one in batch])
-            except engines_module.CutOff as error:   # it was asked for a shorter one already: asked again at the next look it would keep all that comes after it waiting
-                answer = str(error)   # kept in the place of proposals, so that it is never taken for an answer that proposed nothing
+        try:
+            with outside(home, host, chosen):
+                try:
+                    answer = engine(app, job_name, brief + wish(batch[0]), [given(one) for one in batch])
+                except engines_module.CutOff as error:   # it was asked for a shorter one already: asked again at the next look it would keep all that comes after it waiting
+                    answer = str(error)   # kept in the place of proposals, so that it is never taken for an answer that proposed nothing
+        except Exception as error:
+            if not isinstance(error, connectors.NotReady):   # at its cap it was not asked
+                st.turn(app, job_name, *maker, "failed")
+            raise
+        st.turn(app, job_name, *maker, "failed" if not isinstance(answer, list) else "made" if answer else "nothing")
         st.note(run, "maker", maker)   # just before the answer is saved: after a crash a saved answer goes with the engine that gave it, whichever is chosen next
         return answer
     own = git(application.path, "rev-parse", "HEAD") in (application.began, git(application.path, "rev-parse", application.ref)) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
@@ -1489,12 +1499,16 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         if not wave:
             continue
         if len(wave) == 1:
-            outcomes = [task(wave[0])]
+            outcomes = [beside(wave[0])]
         else:   # each in a copy and on a branch of its own; the record is free meanwhile
             with state.away(home.data), concurrent.futures.ThreadPoolExecutor(len(wave)) as pool:
                 outcomes = list(pool.map(beside, wave))
         failed = next((outcome for outcome in outcomes if isinstance(outcome, BaseException)), None)
         for one, outcome in zip(wave, outcomes):
+            if not isinstance(outcome, BaseException):
+                st.turn(app, job_name, *maker_of(host, chosen), "made" if outcome["changed"] else "nothing")
+            elif isinstance(outcome, engines_failed) and not isinstance(outcome, connectors.NotReady):   # anything else that went wrong is not the engine's
+                st.turn(app, job_name, *maker_of(host, chosen), "failed")
             if failed is not None:   # one task of the wave failed: as with a task alone, the job ends there, and what the others made is not kept
                 if not isinstance(outcome, BaseException) and outcome["changed"]:
                     git(application.path, "branch", "--quiet", "-D", outcome["branch"])
@@ -1781,7 +1795,6 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
         if due_only and not due(job["schedule"], st.last_ran(name, job_name)[0], now, st.last_ran(name, job_name)[1]):
             continue
         began, mark = time.time(), None
-        st.say(f"by/{name}/{job_name}", "null")   # until an engine is chosen, this run has none
         try:
             mark = marked(home, st, application, job_name)
             st.version_seen(name, job_name, mark, git(application.path, "rev-parse", "--short", application.ref))
@@ -1792,10 +1805,10 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
             if not only and not did.startswith(("nothing new", "skipped", "held: ")):   # "held" alone is a pull request it proposed; with a reason, the job itself was
                 moved_on(home, st, application)
             if not did.startswith("nothing new"):   # also where it says besides which source it could not read
-                st.run_ended(name, job_name, not did.startswith("skipped"), time.time() - began, mark, "made nothing" in did, maker=json.loads(st.said_of(f"by/{name}/{job_name}")))
+                st.run_ended(name, job_name, not did.startswith("skipped"), time.time() - began, mark, "made nothing" in did)
         except Exception as error:   # an engine that fails, a source that can't be read: this job only
             reason = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
-            st.run_ended(name, job_name, False, time.time() - began, mark, maker=json.loads(st.said_of(f"by/{name}/{job_name}")))
+            st.run_ended(name, job_name, False, time.time() - began, mark)
             st.ran(name, job_name, now, ok=False)   # it waits for its next time; it is not tried again each minute
             record(home, app=name, job=job_name, stage="decide", result="skipped", reason=reason)
             happened.append((name, job_name, f"skipped: {reason}"))

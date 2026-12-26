@@ -1975,16 +1975,16 @@ def records(home):
 
 
 def by_engine(home, app=None):
-    """Every job's record for each engine and model that did its work: {(app, job): [{"engine", "model", "record", "runs",
-    "nothing", "failed"}]}, the runs being those the record still keeps. What was made by an engine that is not known
+    """Every job's record for each engine and model that did its work: {(app, job): [{"engine", "model", "record", "asked",
+    "nothing", "failed"}]}: how often it was asked, of its last fifty for that job, and how many of those came to nothing or failed. What was made by an engine that is not known
     stands under None, last, and counts for no engine. With `app`, of that application alone."""
     st = home.state()
     try:
         items, makers, verdicts, against = st.items(app=app), st.makers(), st.verdicts(), st.against()
-        runs = {key: counts for key, counts in st.runs_by().items() if app in (None, key[0])}
+        turns = {key: counts for key, counts in st.turns().items() if app in (None, key[0])}
     finally:
         st.db.close()
-    groups = {key: [] for key in runs}
+    groups = {key: [] for key in turns}
     for item in items:
         if item["job"] != nyx.MONITOR:
             groups.setdefault((item["app"], item["job"], *makers.get(item["id"], (None, None))), []).append(item)
@@ -1992,15 +1992,16 @@ def by_engine(home, app=None):
     for key in sorted(groups, key=lambda key: (key[0], key[1], key[2] is None, key[2] or "", key[3] or "")):
         which, job, engine, model = key
         record = tally(groups[key], verdicts, against).get((which, job)) or dict.fromkeys(("right", "wrong", "refused", "open", "unjudged"), 0)
-        ran, nothing, failed = runs.get(key, (0, 0, 0))
-        found.setdefault((which, job), []).append({"engine": engine, "model": model, "record": record, "runs": ran, "nothing": nothing, "failed": failed})
+        times, nothing, failed = turns.get(key, (0, 0, 0))
+        found.setdefault((which, job), []).append({"engine": engine, "model": model, "record": record, "asked": times, "nothing": nothing, "failed": failed})
     return found
 
 
 def engine_words(one):
     """One engine's part of a job's record, in words."""
     who = "an engine that is not known" if one["engine"] is None else one["engine"] + (f" ({one['model']})" if one["model"] else "")
-    return f"with {who}: {said(one['record'])}" + (f"; made nothing in {one['nothing']} of {one['runs']} runs, among the job's last 50" if one["runs"] else "")
+    came = [f"{one[name]} {words}" for name, words in (("nothing", "came to nothing"), ("failed", "failed")) if one[name]]
+    return f"with {who}: {said(one['record'])}" + (f"; asked {one['asked']} time{'s' if one['asked'] > 1 else ''} of late" + (f", of which {' and '.join(came)}" if came else "") if one["asked"] else "")
 
 
 @recorded
@@ -2203,7 +2204,7 @@ def report_lines(home, days=7, app=None):
     kept, judged = records(home), []
     tells = lambda counts: any(counts.get(name) for name in ("right", "wrong", "refused", "unjudged"))
     for which, job in sorted({*kept, *told["by_engine"]}):
-        counts, engines_of = kept.get((which, job), {}), [one for one in told["by_engine"].get((which, job), []) if tells(one["record"]) or one["nothing"]]
+        counts, engines_of = kept.get((which, job), {}), [one for one in told["by_engine"].get((which, job), []) if tells(one["record"]) or one["nothing"] or one["failed"]]
         if app in (None, which) and (tells(counts) or engines_of):
             judged += [f"{which} · {said(counts, job)}", *(f"  {engine_words(one)}" for one in engines_of)]
     asked = cost_lines(home)
