@@ -889,7 +889,7 @@ def standing(home, st, app, tables, held):
     """How the sources and outputs that sign in at one place with one key stand, from Nyx's record alone: {"ok": True,
     False, or None when nothing tells, "said": in words, "read": when one of them was last read, or None}. `tables` lists
     them, each as (sources or outputs, its name, its table). All stand well only when each does, and one that failed is
-    said first. What was found before the key was last kept says nothing of the key that is there now."""
+    said first. What was found before the key was last kept says nothing of the key that is there now; a renewal is no new key."""
     key = tables[0][2].get("secret")
     reads = [at for section, name, table in tables if section == "sources" and (at := st.last_read(app, name, table["location"]))]
     told = lambda ok, said: {"ok": ok, "said": said, "read": max(reads, default=None)}
@@ -1027,9 +1027,11 @@ def state_of(home):
             continue
         config, held = found.config, keys.held(home, name)
         missing = [key for key in config.get("secrets", {}) if key not in held]
+        signs = {table_["secret"]: table_ for table_ in (*config.get("sources", {}).values(), *config.get("outputs", {}).values()) if table_["connector"] in renewal.SERVICES}
+        lost = [why.removeprefix("not connected: ") for key, table_ in signs.items() if key not in missing and (why := renewal.lacks(home, name, table_))]   # held, and of no use: it names the command that signs in again
         reaches = [one for tables in (config.get("sources", {}), config.get("outputs", {})) for one, table_ in tables.items() if table_["connector"] not in (*connectors.LOCAL, nyx.BY_HAND)]
         wrong = codehost.not_ready(home, found, host) if "code_host" in config else ""
-        needs = ([f"{len(missing)} key(s) not kept ({', '.join(missing)})"] if missing else []) + ([f"code host: {wrong}"] if wrong else [])
+        needs = ([f"{len(missing)} key(s) not kept ({', '.join(missing)})"] if missing else []) + lost + ([f"code host: {wrong}"] if wrong else [])
         has = ([f"{len(reaches)} source(s) and output(s) at a network"] if reaches else []) + ([] if wrong else ["code host ready" if "code_host" in config else "no code host named"])
         lines.append(f"app        {name:<14} " + ("NOT CONNECTED: " + "; ".join(needs) + ". " if needs else "") + ("; ".join(has) + ". " if has else "") + f"To try each: nyx connect app {name}")
         lines += [f"by hand    {name:<14} {one}: you post it yourself at {table_['location']}; it needs no key" for one, table_ in config.get("outputs", {}).items() if table_["connector"] == nyx.BY_HAND]

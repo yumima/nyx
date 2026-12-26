@@ -46,6 +46,7 @@ PATIENCE = 60     # seconds to wait for a key's lock
 MOST = 65536      # bytes read of an answer
 LONGEST = 315360000   # seconds a token may last: ten years
 TEXTS = ("service", "client", "secret", "access", "refresh", "why")   # the fields of a record that are text; `ends` is a number
+REFUSALS = ("invalid_grant", "invalid_client", "unauthorized_client", "invalid_request", "unsupported_grant_type", "invalid_scope")   # OAuth 2.0's own words for a refusal (RFC 6749, 5.2); X says invalid_request of a refresh token that is used up
 CHANGED = "its sign-in was changed meanwhile"
 UNREAD = "its key can't be read now"
 UNKEPT = (keys.Unavailable, OSError, ValueError)   # what keeping a key raises when it was not kept
@@ -221,6 +222,7 @@ def access(home, app, table):
         now = time.time()
         if record["ends"] - now > MARGIN:
             return record["access"]
+        since = keys.kept_at(home, app, name)   # after the record was read: a key the owner keeps from here on is seen as another by `mark`
         marked = {**record, "why": "unanswered"}
 
         def mark():
@@ -232,9 +234,10 @@ def access(home, app, table):
                 raise Later(CHANGED)
 
         def keep(new):
-            """Keep what came of it in the marked record's place, unless somebody signed in anew or dropped the key: looked at and written in one hold."""
+            """Keep what came of it in the marked record's place, unless somebody signed in anew or dropped the key: looked at and written in one hold.
+            A sign-in that still holds keeps its time, so that what was found of it still counts; one that is refused or left marked does not."""
             try:
-                same = keys.replace(home, app, name, wrapped(marked), wrapped(new))
+                same = keys.replace(home, app, name, wrapped(marked), wrapped(new), 0 if new["why"] else since)
             except UNKEPT:   # the mark stays
                 raise ended() from None
             if not same:
@@ -249,11 +252,14 @@ def access(home, app, table):
         if status == 429:
             keep(record)
             raise Later("the service takes no more requests now")
-        if 400 <= status < 500:
+        if status == 401 or 400 <= status < 500 and answer is not None and answer.get("error") in REFUSALS:
             keep({**record, "why": "refused"})
             raise ended()
+        if status in (403, 408):   # turned away before it was carried out, by the service's edge or for coming too slowly: the refresh token is not spent
+            keep(record)
+            raise Later("the service did not take the request to renew the sign-in")
         new = taken(answer, now, record["refresh"]) if status == 200 else None
-        if new is None:   # the refresh token may be spent: the mark stays
+        if new is None:   # the refresh token may be spent, after any other 4xx too: the mark stays
             raise ended()
         keep({**record, "access": new[0], "refresh": new[1], "ends": new[2]})
         return new[0]
