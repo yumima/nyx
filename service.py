@@ -2208,6 +2208,8 @@ def edit(home, id, content, who, fingerprint=None):
                 return answer(run.REFUSED, "an item's content is a set of named fields")
             if found["kind"] == "item" and "files" in content and run.planned(config, found["job"]) and not run.plain_files(content["files"]):
                 return answer(run.REFUSED, run.NO_FILES)
+            if found["kind"] == "item" and "done" in content and run.planned(config, found["job"]) and not run.plain_done(content["done"]):
+                return answer(run.REFUSED, run.NO_DONE)
             if fingerprint is not None and fingerprint != state.digest(found["content"]):
                 return answer(run.REFUSED, "the content is not the one you were shown; look at the item again")
             title = lambda words: " ".join(words.split()) if isinstance(words, str) else None
