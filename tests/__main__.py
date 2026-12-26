@@ -10,7 +10,7 @@ BESIDE = 6      # files at once: tests that send signals and wait for clocks nee
 
 def one(path):
     with tempfile.TemporaryDirectory(prefix="nyx-tests-", ignore_cleanup_errors=True) as own:   # the owner's Nyx is no part of a test: one that names no home has an empty one here
-        return ran(path, {"NYX_CONFIG": f"{own}/config", "NYX_DATA": f"{own}/data"})
+        return ran(path, {"NYX_CONFIG": f"{own}/config", "NYX_DATA": f"{own}/data", "NYX_OWNERS": os.environ.get("NYX_CONFIG", "~/.config/nyx")})   # test_public.py alone reads the last: the names that may not be here
 
 
 def ran(path, own):

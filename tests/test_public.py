@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """This repository is public. Nothing about anyone's own applications may be in it."""
-import pathlib, re, subprocess, sys, unittest
+import os, pathlib, re, shutil, subprocess, sys, tempfile, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -20,13 +20,32 @@ def repository(path):
     return (path / done.stdout.strip()).resolve() if done.returncode == 0 else path.resolve()
 
 
+def names(apps):
+    """What the applications listed there are called, by their folders and by their own settings; this repository, when Nyx looks after itself, is no private application."""
+    found = set()
+    for app in nyx.app_paths(apps):
+        if repository(app) != repository(ROOT):
+            found |= {app.name, *(config["name"] for config in (nyx.load(files)[0] for files in (nyx.read_folder(app), nyx.on_main(app)) if files) if config)}
+    return sorted(found)
+
+
 class Public(unittest.TestCase):
     def test_no_file_that_git_would_publish_is_private(self):
-        names = [app.name for app in nyx.app_paths() if repository(app) != repository(ROOT)]   # this repository, when Nyx looks after itself, is no private application
+        private = names(pathlib.Path(os.environ.get("NYX_OWNERS") or os.environ.get("NYX_CONFIG", "~/.config/nyx")).expanduser() / "apps")
         files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
         files = [f for f in files if f and (ROOT / f).is_file()]
         self.assertIn("nyx.py", files)
-        self.assertEqual({f: found for f in files if (found := leaks(f + "\n" + (ROOT / f).read_text(encoding="utf-8"), names))}, {})
+        self.assertEqual({f: found for f in files if (found := leaks(f + "\n" + (ROOT / f).read_text(encoding="utf-8"), private))}, {})
+
+    def test_an_application_is_looked_for_by_its_folder_and_by_its_own_name(self):
+        with tempfile.TemporaryDirectory() as folder:
+            app = pathlib.Path(folder) / "someone-shop-copy"; shutil.copytree(ROOT / "examples/template/.nyx", app / ".nyx")
+            settings = app / ".nyx/app.toml"; settings.write_text(re.sub(r'(?m)^name = .*$', 'name = "my-shop"', settings.read_text(encoding="utf-8"), count=1), encoding="utf-8")
+            (pathlib.Path(folder) / "apps").write_text(f"{app}\n{ROOT}\n", encoding="utf-8")
+            self.assertEqual(names(pathlib.Path(folder) / "apps"), ["my-shop", "someone-shop-copy"])
+    def test_the_runner_tells_where_the_owners_list_is(self):
+        if "NYX_OWNERS" in os.environ: self.assertNotEqual(os.environ["NYX_OWNERS"], os.environ["NYX_CONFIG"])
+        self.assertIn('"NYX_OWNERS": os.environ.get("NYX_CONFIG", "~/.config/nyx")', (ROOT / "tests/__main__.py").read_text(encoding="utf-8"))
 
     def test_it_can_fail(self):
         self.assertEqual(leaks("see /ho" + "me/sam/notes"), ["a home folder"])
