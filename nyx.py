@@ -1196,6 +1196,11 @@ def chief_asked(home, app, rest, service):
         return refused(error.why, error.mend)
     if turn["ended"] == "answered":
         print(plain(turn["answer"]))
+    if turn["stale"]:
+        print("(its remote did not answer: this is of the main branch as last fetched)")
+    if turn.get("lost"):
+        print(f"({plain(turn['lost'])})")
+    if turn["ended"] == "answered":
         return 0
     print(chief.ENDED[turn["ended"]] + (f": {plain(turn['why'])}" if turn["why"] else "") + f"\nyour words are kept: nyx chief {app} --again")
     return 1
