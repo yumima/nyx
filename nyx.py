@@ -930,6 +930,9 @@ def operate(home, name, rest):
         except connect.Refused as error:
             print(f"not connected: {error}\nNothing was changed.")
             return 4
+        except connect.Left as error:
+            print(f"\n{error}")
+            return 4
         except (KeyboardInterrupt, EOFError):
             print("\nleft as it was; nothing was changed")
             return 4
