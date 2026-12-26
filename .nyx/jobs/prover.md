@@ -27,6 +27,12 @@ Work in this order, and no other:
   licence line, a doc line that says what is wrong, `unittest`, and the same two lines that put the repository on the path.
 - The test must fail now because the code is wrong, and pass once the code is right. A test that fails because of its
   own mistake, a missing import or a wrong path, proves nothing.
+- What the test sets up has to be right by Nyx's own rules: settings that are accepted, an address and a commit of the form
+  the code takes, a stand-in that doesn't call itself, and no network. Ask of its first line that can fail: does it fail
+  through the defect, or through what I set up? Only the first is a proof.
+- What a command of the owner does on purpose is no defect where it breaks none of the rules above. Nor is it one that the
+  code lacks something you would like it to have: name the doc line, the sentence of the design, the rule or the case that
+  goes wrong.
 - You can't run it; Nyx will. It has to fail with an assertion about the defect, so trace by hand what each line of it
   does before you write it down.
 - Change no file that is there. Never touch the code, another test, `.nyx/` or `examples/`.
