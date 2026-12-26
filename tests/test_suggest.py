@@ -31,6 +31,9 @@ class Suggest(test_needs.Kept):
         service.edit(self.home, "e1", {"text": "Other words"}, "the-owner"); self.make("e1"); self.assertEqual(len(self.asked), 2)
         last = [line for line in service.log(self.home) if line.get("stage") == "suggest"][-1]
         self.assertEqual((last["item"], last["result"], last["engine"]), ("e1", "suggested", "wise")); self.assertNotIn("shipped", json.dumps(last))
+    def test_a_purge_knows_what_it_leaves_as_nyxs_own(self):
+        self.effect(); self.make("e1"); names = [one.name for one in self.home.data.iterdir()]; self.assertIn("suggestions", names)
+        for name in names: self.assertTrue(ops.MADE["data"].fullmatch(name), name)
     def test_a_time_is_never_offered(self):
         self.effect(); self.make("e1"); question = self.parts()["question"]
         self.assertIn("The answers offered:\n1: Approve now: ", question); self.assertIn("4: Reject: nothing is sent", question); self.assertNotIn("Approve for a time", question)
