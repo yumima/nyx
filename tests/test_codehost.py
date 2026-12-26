@@ -10,7 +10,7 @@ from test_flow import analyst, coder
 class Host:
     """A code host in miniature: it answers the few requests Nyx makes, and keeps what was asked."""
     def __init__(self):
-        self.asked, self.pulls, self.review, self.broken, self.bypass, self.refuse = [], [], True, False, "never", 0
+        self.lost = False; self.asked, self.pulls, self.said, self.review, self.broken, self.bypass, self.refuse = [], [], [], True, False, "never", 0
         host = self
         class Handler(http.server.BaseHTTPRequestHandler):
             def log_message(self, *args): pass
@@ -25,6 +25,8 @@ class Host:
                 if self.path.endswith("/protection"): return self.answer(404, {"message": "Branch not protected" if host.review is not None else "Not Found"})
                 if host.refuse and method == "POST": return self.answer(host.refuse, {"message": "Resource not accessible"})
                 if method == "GET" and "/pulls?" in self.path: return self.answer(200, [{**one, "head": {"ref": one["head"], "sha": one.get("sha")}} for one in host.pulls if one["head"] in self.path.replace("%3A", ":").replace("%2F", "/") and ("&base=" not in self.path or self.path.endswith(f"&base={one['base']}"))])
+                if method == "POST" and self.path.endswith("/comments"): host.said.append(body["body"]); return self.answer(500 if host.lost else 201, {})
+                if method == "GET" and "/issues/" in self.path and "/comments?" in self.path: return self.answer(200, [{"body": one} for one in host.said])
                 if method == "POST" and self.path.endswith("/pulls"):
                     host.pulls.append({"number": len(host.pulls) + 1, "html_url": f"https://code.example/owner/example/pull/{len(host.pulls) + 1}", "state": "open", "merged_at": None, "head": body["head"], **body})
                     return self.answer(201, host.pulls[-1])
