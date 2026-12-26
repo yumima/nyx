@@ -18,6 +18,7 @@ import os
 import pathlib
 import re
 import shlex
+import statistics
 import subprocess
 import tempfile
 import time
@@ -203,7 +204,8 @@ def by_words(about):
 
 def status(home, app=None):
     """Where things stand: the stop, the ledger, the owner, how many items are in each state, the addresses that are
-    down, and each application's jobs, with the engine of each as `engine_of` tells it. With `app`, the items and the applications are that application's alone."""
+    down, and each application's jobs, with the engine of each as `engine_of` tells it and, as `review`, how much review
+    changed of what each had merged, where it had something merged. With `app`, the items and the applications are that application's alone."""
     apps = chosen(home, app)
     st = home.state()
     counts = {name: len(st.items(name, app=app)) for name in (run.WAITING, run.HELD, run.YOURS, run.DRAFT, run.DONE, run.NOT_POSTED, run.UNDONE, run.REFUSED, run.REJECTED, run.LET_GO, run.UNKNOWN)}
@@ -211,10 +213,12 @@ def status(home, app=None):
     ready = engines.available(host, home)
     does = {name: {job: engine_of(ready, job, one.config, host, st, name) for job, values in one.config["jobs"].items() if values["enabled"]} if one.config else {} for name, one in apps.items()}
     st.db.close()
+    reviewed = reviews(home, app)
     return {"down": fallen, "stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home, apps).items() if app in (None, name)}, "ledger": ledger.verify(home.ledger), "owner": owner(home), "items": counts,
             "applications": {name: {"usable": config is not None, "problems": wrong,
                                     "jobs": {job: values["mode"] for job, values in config["jobs"].items() if values["enabled"]} if config else {},
-                                    "engines": does[name]}
+                                    "engines": does[name],
+                                    "review": {job: reviewed[name, job] for job, values in config["jobs"].items() if values["enabled"] and (name, job) in reviewed} if config else {}}
                              for name, (config, wrong) in ((name, (one.config, one.problems)) for name, one in apps.items())}}
 
 
@@ -448,16 +452,17 @@ def at_work(now, app, job):
 
 def agents(home, lines=None, app=None):
     """Every enabled job as the agent it is: what it is for, who does its work, what it is doing now, how its last runs
-    went and what became of what it made. The applications and the ledger are read once, so all of it is of one moment. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
+    went, what became of what it made and, as `review`, how much review changed of what was merged. The applications and the ledger are read once, so all of it is of one moment. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
     apps, lines = chosen(home, app), log(home, limit=None) if lines is None else lines
-    listed, now, record, found = jobs(home, apps, lines), doing(home), records(home), []
+    listed, now, record, reviewed, found = jobs(home, apps, lines), doing(home), records(home), reviews(home, app), []
     pictures = {one["app"]: {node["name"]: node for node in one.get("nodes", []) if node["kind"] == "job"} for one in graph(home, apps, listed)}
     st = home.state()
     for one in listed:
         node, values = pictures[one["app"]][one["job"]], apps[one["app"]].config["jobs"][one["job"]]
         running = at_work(now, one["app"], one["job"])
         found.append(one | {"purpose": values["purpose"], "reads": values["reads"], "makes": values["makes"], "engine": node["engine"], "named": node["named"], "problem": node["problem"],
-                            "state": standing(one, node["problem"], bool(running)), "since": running["since"] if running else None, "runs": st.last_runs(one["app"], one["job"], 50), "outputs": outputs(home, one["app"], one["job"], bool(running)), "record": record.get((one["app"], one["job"]), {})})
+                            "state": standing(one, node["problem"], bool(running)), "since": running["since"] if running else None, "runs": st.last_runs(one["app"], one["job"], 50), "outputs": outputs(home, one["app"], one["job"], bool(running)), "record": record.get((one["app"], one["job"]), {}),
+                            "review": reviewed.get((one["app"], one["job"])) or review_share([], {})})
     st.db.close()
     return found
 
@@ -2101,6 +2106,49 @@ def said(counts, job=""):
     return (f"{job}: " if job else "") + (", ".join(parts) or "nothing judged yet") + few
 
 
+def review_share(items, merges, revised=()):
+    """How much review changed of the pull requests among these items that were merged: {"merged", "compared",
+    "as_proposed", "added", "revised", "pending"}. `merges` is what `state.merges` holds. `added` is the median, over
+    those that were compared, of the share of the lines that reached the main branch which came at review; None, not 0,
+    when none was. One of `revised` was made anew when changes were asked for, by whichever engine did the work then: its
+    last change is not the one that was proposed, so it is counted by itself and in none of the numbers. `pending` are
+    those Nyx has not compared yet. One that a person took over is not the job's own work, and is passed over."""
+    merged = [item["id"] for item in items if item["kind"] == "pull-request" and item["status"] == run.DONE and item["reason"] != run.TAKEN_OVER]
+    once = [id for id in merged if id not in revised]
+    known = [merges[id] for id in once if id in merges and merges[id]["proposed"] is not None]   # in each at least one line reached the main branch: `run.went_in` compares no other
+    return {"merged": len(merged), "compared": len(known), "as_proposed": sum(one["went"] == one["proposed"] and one["added"] == 0 for one in known),
+            "added": statistics.median(one["added"] / (one["went"] + one["added"]) for one in known) if known else None,
+            "revised": len(merged) - len(once), "pending": sum(id not in merges for id in once)}
+
+
+def review_words(share):
+    """The same in words, for every interface; "" when nothing was merged."""
+    if not share["merged"]:
+        return ""
+    left = share["merged"] - share["compared"] - share["revised"] - share["pending"]
+    if not share["compared"] and left == share["merged"]:
+        return f"how much review changed is not known: none of {left} merged could be compared"
+    others = [f"{count} {words}" for count, words in ((share["revised"], "revised after changes were asked for"), (share["pending"], "not compared yet"), (left, "could not be compared")) if count]
+    if not share["compared"]:
+        return f"how much review changed is not known: of {share['merged']} merged, {', '.join(others)}"
+    return f"{share['as_proposed']} of {share['compared']} merged went in as proposed; in the median {round(share['added'] * 100)}% of the merged lines were added at review" + (f"; beside them {', '.join(others)}" if others else "")
+
+
+def reviews(home, app=None):
+    """How much review changed of each job's merged pull requests: {(app, job): what `review_share` tells}, for every
+    job with at least one. With `app`, of that application alone."""
+    st = home.state()
+    try:
+        items, merges, revised = st.items(app=app), st.merges(), st.revised()
+    finally:
+        st.db.close()
+    made = {}
+    for item in items:
+        made.setdefault((item["app"], item["job"]), []).append(item)
+    shares = {key: review_share(mine, merges, revised) for key, mine in made.items()}
+    return {key: share for key, share in shares.items() if share["merged"]}
+
+
 def records(home):
     """Every job's record: what became of what it made."""
     st = home.state()
@@ -2111,11 +2159,12 @@ def records(home):
 
 def by_engine(home, app=None):
     """Every job's record for each engine and model that did its work: {(app, job): [{"engine", "model", "record", "asked",
-    "nothing", "failed"}]}: how often it was asked, of its last fifty for that job, and how many of those came to nothing or failed. What was made by an engine that is not known
+    "nothing", "failed", "review"}]}: how often it was asked, of its last fifty for that job, how many of those came to nothing or failed, and
+    how much review changed of what was merged, as `review_share` tells it. What was made by an engine that is not known
     stands under None, last, and counts for no engine. With `app`, of that application alone."""
     st = home.state()
     try:
-        items, makers, verdicts, against = st.items(app=app), st.makers(), st.verdicts(), st.against()
+        items, makers, verdicts, against, merges, revised = st.items(app=app), st.makers(), st.verdicts(), st.against(), st.merges(), st.revised()
         turns = {key: counts for key, counts in st.turns().items() if app in (None, key[0])}
     finally:
         st.db.close()
@@ -2128,7 +2177,7 @@ def by_engine(home, app=None):
         which, job, engine, model = key
         record = tally(groups[key], verdicts, against).get((which, job)) or dict.fromkeys(("right", "wrong", "refused", "open", "unjudged"), 0)
         times, nothing, failed = turns.get(key, (0, 0, 0))
-        found.setdefault((which, job), []).append({"engine": engine, "model": model, "record": record, "asked": times, "nothing": nothing, "failed": failed})
+        found.setdefault((which, job), []).append({"engine": engine, "model": model, "record": record, "asked": times, "nothing": nothing, "failed": failed, "review": review_share(groups[key], merges, revised)})
     return found
 
 
@@ -2136,7 +2185,8 @@ def engine_words(one):
     """One engine's part of a job's record, in words."""
     who = "an engine that is not known" if one["engine"] is None else one["engine"] + (f" ({one['model']})" if one["model"] else "")
     came = [f"{one[name]} {words}" for name, words in (("nothing", "came to nothing"), ("failed", "failed")) if one[name]]
-    return f"with {who}: {said(one['record'])}" + (f"; asked {one['asked']} time{'s' if one['asked'] > 1 else ''} of late" + (f", of which {' and '.join(came)}" if came else "") if one["asked"] else "")
+    review = review_words(one["review"])
+    return f"with {who}: {said(one['record'])}" + (f"; asked {one['asked']} time{'s' if one['asked'] > 1 else ''} of late" + (f", of which {' and '.join(came)}" if came else "") if one["asked"] else "") + (f"; {review}" if review else "")
 
 
 @recorded
@@ -2339,7 +2389,7 @@ def report(home, days=7, app=None):
     nothing, {(app, job): [[cause, count]]}, what was sent and what it brought, how the monitored addresses answered, what a person was
     to post and left open, however many days the report covers, and how many lines of the ledger can't be read. Of what
     is open now, `waiting` counts what is the owner's, as `need` says it, and `queued` the rest, which goes on by itself.
-    `by_engine` is each job's record for each engine and model, over all its time, `revisions` how the open pull requests of which changes were asked for stand, and `suggestions` how often the latest suggestions agreed with the owner.
+    `by_engine` is each job's record for each engine and model, over all its time, `review` how much review changed of each job's merged pull requests, over all its time too, `revisions` how the open pull requests of which changes were asked for stand, and `suggestions` how often the latest suggestions agreed with the owner.
     With `app`, of that application alone; the ledger's check and the count of its unread lines stay this computer's."""
     since, counted, idle = time.time() - days * 86400, {}, {}
     for line in log(home, limit=None, app=app):
@@ -2350,7 +2400,7 @@ def report(home, days=7, app=None):
             if line["result"] == "made nothing":
                 idle.setdefault(key, []).append(line)
     yours = [item["need"]["yours"] for item in needs(home, app)]
-    return {"days": days, "ledger": ledger.verify(home.ledger), "unread": unread(home), "counted": counted, "nothing": {key: causes(lines) for key, lines in idle.items()}, "sent": sent(home, days, app), "addresses": addresses(home, days, app), "unposted": unposted(home, app), "revisions": revisions(home, app), "by_engine": by_engine(home, app), "suggestions": suggestions(home, app), "waiting": sum(yours), "queued": len(yours) - sum(yours)}
+    return {"days": days, "ledger": ledger.verify(home.ledger), "unread": unread(home), "counted": counted, "nothing": {key: causes(lines) for key, lines in idle.items()}, "sent": sent(home, days, app), "addresses": addresses(home, days, app), "unposted": unposted(home, app), "revisions": revisions(home, app), "by_engine": by_engine(home, app), "review": reviews(home, app), "suggestions": suggestions(home, app), "waiting": sum(yours), "queued": len(yours) - sum(yours)}
 
 
 def report_lines(home, days=7, app=None):
@@ -2376,7 +2426,8 @@ def report_lines(home, days=7, app=None):
     for which, job in sorted({*kept, *told["by_engine"]}):
         counts, engines_of = kept.get((which, job), {}), [one for one in told["by_engine"].get((which, job), []) if tells(one["record"]) or one["nothing"] or one["failed"]]
         if app in (None, which) and (tells(counts) or engines_of):
-            judged += [f"{which} · {said(counts, job)}", *(f"  {engine_words(one)}" for one in engines_of)]
+            review = review_words(told["review"].get((which, job)) or review_share([], {}))
+            judged += [f"{which} · {said(counts, job)}" + (f"; {review}" if review else ""), *(f"  {engine_words(one)}" for one in engines_of)]
     asked = cost_lines(home)
     if app is not None:   # an engine is this computer's: of its lines, one application is shown only the count against its own cap
         asked = [line.strip() for line in asked if line.startswith(f"  {app}: ")]
