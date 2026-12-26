@@ -264,6 +264,11 @@ class State:
         self.db.execute("insert into steps values (?, ?, ?, ?)", (run, name, json.dumps(result), time.time()))
         return result
 
+    def kept(self, run, name):
+        """The saved result of a step, or None when there is none. Nothing is done and nothing is saved."""
+        row = self.db.execute("select result from steps where run = ? and name = ?", (run, name)).fetchone()
+        return json.loads(row[0]) if row else None
+
     def made_by(self, run):
         """The ids of the items one run made, from Nyx's own record."""
         return [name[5:] for (name,) in self.db.execute("select name from steps where run = ? and name like 'made/%'", (run,))]
