@@ -949,6 +949,9 @@ def operate(home, name, rest):
             connect.noted(home, rest[1], [("key_changed", rest[2])])
             print(f"kept {rest[2]} for {rest[1]}, encrypted for this computer and this account")
             return 0
+        except (KeyboardInterrupt, EOFError):
+            print("\nnyx: no value was given; nothing was kept")
+            return 4
         except (keys.Unavailable, ValueError) as error:
             print(f"nyx: {error}; nothing was kept")
             return 4
@@ -1406,7 +1409,11 @@ def command(home, name, rest, run, service):
             fingerprint = item["fingerprint"] if item["fingerprint"].startswith(rest[2]) and len(rest[2]) >= 16 else rest[2]
         elif sys.stdin.isatty():
             show(home, item)
-            fingerprint = item["fingerprint"] if input("Approve this exact content? [y/N] ").strip().lower() == "y" else None
+            try:
+                fingerprint = item["fingerprint"] if input("Approve this exact content? [y/N] ").strip().lower() == "y" else None
+            except (KeyboardInterrupt, EOFError):   # left at the question: only a y is a yes
+                print()
+                fingerprint = None
         else:
             print("nyx: say which content you approve: --content <fingerprint from nyx show>")
             return 4
