@@ -567,6 +567,17 @@ def window(home):
 VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 
 
+def once():
+    """What a signal that asks this program to end calls while a version is tested: the first ends it as Ctrl-C does, and
+    a later one changes nothing, so that what the first began to take away is taken away."""
+    told = []
+    def end():
+        if not told:
+            told.append(True)
+            raise KeyboardInterrupt
+    return end
+
+
 def tested(tree, longest=1800):
     """Run a version's own tests in its folder: (the exit code, what they said of what failed). When they are ended, for their time or by the person, every program they started ends too."""
     with subprocess.Popen([sys.executable, "tests"], cwd=tree, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True) as running:
@@ -621,7 +632,7 @@ def update(repo, home, say=print):
         lines, ok = restarted(home, script, windows=False) if (home.data / "restart").exists() or outlived(home, script) else ([], True)   # one an earlier update could not make, or did not know of
         return "\n".join([f"already at {newest}" if same else f"this copy is newer than {newest}, the newest version; nothing was updated", *lines]), ok
     say(f"{newest} is newer than {runs or 'this copy, which holds no version'}: running its own tests, a few minutes")
-    with tempfile.TemporaryDirectory() as folder:
+    with desktop.ended_by_signal(once()), tempfile.TemporaryDirectory() as folder:   # until the folder is gone: a closed terminal may say so twice
         tree = pathlib.Path(folder) / "tree"
         if git("worktree", "add", "--detach", tree, newest)[0] != 0:
             return f"{newest} can't be checked out; nothing was updated", False
