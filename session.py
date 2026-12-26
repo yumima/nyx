@@ -10,6 +10,7 @@ import re
 
 import service
 import state
+import suggest
 
 # Every command: (group, name, other names, what follows it, what it does). The list is the menu, the search and the help.
 COMMANDS = (
@@ -115,6 +116,8 @@ def overview(home, say, app=None):
         text = service.title(item)
         say(f"  {number}  {item['status']:<8} {item['app']} · {item['job']} · {item['kind']:<10} {text[:60]}")
         say(f"       {here(item['need']['ask'], number)}")
+        for line in suggest.lines(item["suggestion"]):   # an engine's words stay as they are
+            say(f"         {line}")
         for line in service.answer_lines(item["need"]):
             say(f"         {here(line, number)}")
         for line in service.doubt_lines(item["unsure"]) if "unsure" in item else ():   # what may have been sent, or may still be there

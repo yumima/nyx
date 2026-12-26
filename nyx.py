@@ -1154,11 +1154,13 @@ def command(home, name, rest, run, service):
             return 4
         return 0
     if name == "run" and len(rest) == 2 and rest[0] == "--due":   # one application's due jobs, once: the loop starts one of these for each application
-        import engines
+        import engines, suggest
         try:
             for app, job, what in run.cycle(home, engines.available(home.host(), home), due_only=True, app=rest[1]):
                 print(f"{app:<16} {job:<14} {what}", flush=True)
             for line in service.studies(home, rest[1]):   # weekly at most, a job whose work people called wrong since is studied
+                print(line, flush=True)
+            for line in suggest.look(home, rest[1]):   # a few times a day at most, a strong engine is asked about what needs the owner
                 print(line, flush=True)
         except state.Busy:
             print(f"{rest[1]:<16} held: the record is in use, or another cycle is working on it; tried again in a minute", flush=True)
@@ -1304,6 +1306,7 @@ def command(home, name, rest, run, service):
                       + (" · last ran " + time.strftime("%b %d %H:%M", time.localtime(one["ran"])) if one["ran"] else ""))
         return 0
     if name == "inbox" and len(rest) <= 1:
+        import suggest
         found = service.needs(home, rest[0] if rest else None)
         for yours, heading in ((True, "needs you:"), (False, "goes on by itself; nothing to answer:")):   # what is the owner's first
             mine = [item for item in found if item["need"]["yours"] == yours]
@@ -1311,7 +1314,7 @@ def command(home, name, rest, run, service):
                 print(heading)
             for item in mine:
                 print(f"{item['id'][:8]}  {item['status']:<8} {item['app']} · {item['job']} · {item['kind']}   {service.asked_of(item)}")
-                for line in service.answer_lines(item["need"]):
+                for line in [*suggest.lines(item["suggestion"]), *service.answer_lines(item["need"])]:
                     print(f"            {line}")
                 if "hand" in item:   # what a person posts themselves: unindented, so that it can be copied as it is
                     print(f"  post it at: {item['hand']['address']}")
@@ -1368,7 +1371,7 @@ def command(home, name, rest, run, service):
             return 4
         apps = run.applications(home)
         found = suggest.make(home, item, apps)
-        print("\n".join(suggest.lines(found, service.need(home, item, apps))))
+        print("\n".join(suggest.lines(suggest.made(home, item, apps, found))))
         return 0 if found["came"] in (suggest.SUGGESTED, suggest.UNTOLD) else 3
     if name == "log" and (asked := log_asked(rest)):
         app, refused = asked

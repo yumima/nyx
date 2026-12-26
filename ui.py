@@ -34,6 +34,7 @@ import ops
 import run
 import service
 import state
+import suggest
 
 # One small figure for each kind of actor, the same as in the README's pictures; a page uses one by its name.
 FIGURES = '<svg class="figures" width="0" height="0" aria-hidden="true"><defs><symbol id="person" viewBox="0 0 32 32"><circle class="flat" cx="16" cy="10.5" r="6.5"/><path class="flat" d="M3.5,30 C3.5,22 9.5,19 16,19 C22.500,19 28.5,22 28.5,30 z"/></symbol><symbol id="robot" viewBox="0 0 32 32"><path class="line" d="M16,7 V3.5"/><circle class="flat" cx="16" cy="3" r="2.2"/><rect class="flat" x="1.5" y="13.5" width="4" height="7" rx="2"/><rect class="flat" x="26.5" y="13.5" width="4" height="7" rx="2"/><rect class="flat" x="5" y="7" width="22" height="20" rx="7"/><circle class="eye" cx="11.8" cy="15.5" r="2.8"/><circle class="eye" cx="20.2" cy="15.5" r="2.8"/><path class="mark thin" d="M12,21.5 q4,2.6 8,0"/></symbol><symbol id="chief" viewBox="0 0 32 32"><path class="flat" d="M8,7 L10.5,1.5 L16,5 L21.5,1.5 L24,7 z"/><rect class="flat" x="1.500" y="14.5" width="4" height="7" rx="2"/><rect class="flat" x="26.5" y="14.5" width="4" height="7" rx="2"/><rect class="flat" x="5" y="8" width="22" height="20" rx="7"/><circle class="eye" cx="11.8" cy="16.5" r="2.8"/><circle class="eye" cx="20.2" cy="16.5" r="2.8"/><path class="mark thin" d="M12,22.5 q4,2.6 8,0"/></symbol><symbol id="shield" viewBox="0 0 32 32"><path class="flat" d="M16,2.5 L27.5,7 V15 C27.5,22.5 22.5,27.5 16,30 C9.5,27.5 4.500,22.5 4.500,15 V7 z"/><path class="mark" d="M10.5,16 l4,4 l7.5,-8.5"/></symbol><symbol id="core" viewBox="0 0 32 32"><path class="line" d="M11,3 V8 M16,3 V8 M21,3 V8 M11,24 V29 M16,24 V29 M21,24 V29 M3,11 H8 M3,16 H8 M3,21 H8 M24,11 H29 M24,16 H29 M24,21 H29"/><rect class="flat" x="7" y="7" width="18" height="18" rx="4"/><rect class="eye" x="12" y="12" width="8" height="8" rx="2"/></symbol><symbol id="window" viewBox="0 0 32 32"><rect class="flat" x="2.5" y="5" width="27" height="22" rx="5"/><rect class="eye" x="5.500" y="12" width="21" height="12" rx="2.5"/><circle class="eye" cx="7.5" cy="8.6" r="1.3"/><circle class="eye" cx="11.5" cy="8.6" r="1.3"/></symbol><symbol id="prompt" viewBox="0 0 32 32"><rect class="flat" x="2.5" y="5" width="27" height="22" rx="5"/><path class="mark mid" d="M9,12.5 l5,3.5 l-5,3.5 M17,20 h6"/></symbol><symbol id="branch" viewBox="0 0 32 32"><path class="line" d="M9,10 V22 M23,13 C23,19 9,16 9,22"/><circle class="flat" cx="9" cy="7" r="3.8"/><circle class="flat" cx="9" cy="25" r="3.8"/><circle class="flat" cx="23" cy="10" r="3.8"/></symbol><symbol id="globe" viewBox="0 0 32 32"><circle class="line" cx="16" cy="16" r="12.5"/><ellipse class="line" cx="16" cy="16" rx="5.5" ry="12.5"/><path class="line thin" d="M4,16 H28 M6,9.5 H26 M6,22.5 H26"/></symbol></defs></svg>'
@@ -114,6 +115,7 @@ pre.copy { user-select: all; } .hand .judge { align-items: flex-end; max-width: 
 .picks { display: flex; flex-wrap: wrap; gap: .4rem; max-height: 14rem; overflow-y: auto; } .ask .picks button { background: var(--card); color: inherit; border-color: var(--line); font-weight: normal; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
 header a.count { text-decoration: none; } .need p { margin: .1rem 0; font-size: .85rem; } .need code, .begin code { overflow-wrap: anywhere; } .scroll { overflow-x: auto; }
 .wanted, .came { max-width: 46rem; margin: 0 0 1rem; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow-wrap: anywhere; } .wanted p, .came p { margin: .3rem 0; } .closely { border-left: 4px solid #ff9f0a; padding-left: .6rem; overflow-wrap: anywhere; }
+.suggested { max-width: 46rem; margin: .6rem 0; padding: .6rem .9rem; border-radius: .6rem; background: var(--pill); overflow-wrap: anywhere; } .suggested p { margin: .2rem 0; }
 .ways { display: flex; flex-wrap: wrap; gap: .9rem 1.4rem; align-items: flex-start; margin: .9rem 0; } .way { max-width: 100%; } .way > small { display: block; max-width: 15rem; margin-top: .3rem; color: var(--soft); } .way code { display: block; margin-top: .2rem; overflow-wrap: anywhere; } .way details { margin: 0; } .way summary { padding: .45rem 0; cursor: pointer; } .way .later { margin: 0; }
 a.go { display: inline-block; padding: .45rem 1rem; border-radius: .5rem; background: var(--tint); color: #fff; text-decoration: none; }
 .came { border-left-width: 5px; } .came.good { border-color: #30a46c; background: color-mix(in srgb, #30a46c 14%, var(--card)); } .came.soon { border-color: #ff9f0a; background: color-mix(in srgb, #ff9f0a 14%, var(--card)); } .came.bad { border-color: #e5484d; background: color-mix(in srgb, #e5484d 14%, var(--card)); }
@@ -140,11 +142,27 @@ def called(item):
     return service.title(item)[:80] or item["kind"]
 
 
-def answers(token, item, need):
+def suggested(one):
+    """What suggest.of says of an item, directly under its question: the suggestion with its reason, or why there is none, then Nyx's own sentences. "" for None."""
+    if one is None:
+        return ""
+    if one["came"] == suggest.SUGGESTED:
+        said = f'<p><b>{e("Suggested: " + one["label"])}</b></p><p>{e(one["why"])}</p><p>{e("Then: " + one["then"])}</p><p>{e("Wrong if: " + one["wrong_if"])}</p>'
+    else:
+        begins = "It can't tell: " if one["came"] == suggest.UNTOLD else "No suggestion: "
+        said = f'<p>{e(begins + one["missing"])}</p>'
+    return (f'<div class="suggested">{said}' + (f'<p class="meta">{e("It was shown only a part of: " + one["cut"])}</p>' if one["cut"] else "")
+            + "".join(f'<p class="closely">{e(line)}</p>' for line in one["careful"]) + "</div>")
+
+
+def answers(token, item, need, one=None):
     """The answers to one open item side by side, each with what it does in small words under it, the main one filled.
-    `need` is what service.need says of it: what it doesn't offer has no button."""
+    `need` is what service.need says of it: what it doesn't offer has no button. `one` is what suggest.of says of it: the answer it suggests comes first."""
     if (item["status"] == run.YOURS or service.doubtful(item)) and any(option["does"].startswith("nyx posted ") for option in need["options"]):   # where the terminal takes the person's answer, this page does too
         return by_hand(token, item, need)
+    options = need["options"]
+    if one and one["came"] == suggest.SUGGESTED:
+        options = sorted(options, key=lambda option: suggest.told(option) != [one["label"], one["does"]])   # the others keep their order
     def way(option, first):
         label, does = option["label"], option["does"]
         spoken, css = f"{label}: {called(item)}", "small" if not need["yours"] else "go" if first else ""
@@ -161,11 +179,11 @@ def answers(token, item, need):
         elif label in (service.REJECT, service.LET_GO, service.WITHDRAW):
             form = button("reject", token, label, css, spoken, id=item["id"], **({"letting": "yes"} if label == service.LET_GO else {}))
         elif label == service.THERE:
-            form = f'<a class="go" href="{e(need["place"])}" rel="noreferrer noopener" aria-label="{e(spoken)}">{e(label)}</a>'
+            form = f'<a class="{css}" href="{e(need["place"])}" rel="noreferrer noopener" aria-label="{e(spoken)}">{e(label)}</a>'
         else:   # a line the owner types or writes: no button does it
             return f'<div class="way"><b>{e(label)}</b><code>{e(does)}</code></div>'
         return f'<div class="way">{form}<small>{e(does)}</small></div>'
-    return f'<div class="ways">{"".join(way(option, at == 0) for at, option in enumerate(need["options"]))}</div>' if need["options"] else ""
+    return f'<div class="ways">{"".join(way(option, at == 0) for at, option in enumerate(options))}</div>' if options else ""
 
 
 def by_hand(token, item, need):
@@ -227,7 +245,7 @@ def calls(call):
 
 
 def card(home, token, item, apps):
-    """One item that is the owner's to answer: its application, the question, what it is about, and the answers. A yes is
+    """One item that is the owner's to answer: its application, the question, what is suggested, what it is about, and the answers. A yes is
     to the exact content, so all of that is there: an effect's words in full, anything else folded."""
     need, sent, call = item["need"], service.sending(home, item, apps), service.calling(home, item, apps)
     if item.get("hand"):
@@ -242,7 +260,7 @@ def card(home, token, item, apps):
     else:
         yes = any(option["label"] in (service.APPROVE, service.NOW, service.AGAIN) for option in need["options"])
         about = two_lines(item) + (f"<details><summary>All of it</summary>{fields(item['content'])}</details>" if yes else "")
-    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p><h2>{e(need["ask"])}</h2>{noted(need)}{about}{answers(token, item, need)}'
+    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p><h2>{e(need["ask"])}</h2>{suggested(item["suggestion"])}{noted(need)}{about}{answers(token, item, need, item["suggestion"])}'
             f'<p><a href="/?item={e(item["id"])}" aria-label="{e("Details: " + called(item))}">Details</a></p></section>')
 
 
@@ -286,7 +304,8 @@ def whole(home, token, item):
     need = service.need(home, item, apps) if service.asks_something(home, item, apps) else None
     if need:
         there = "".join(f' <a href="{e(address)}" rel="noreferrer noopener">{e(address)}</a>' for address in need["there"])
-        head = f'<h2>{e(need["ask"])}{there}</h2>{noted(need)}{answers(token, item, need)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR else "")
+        one = suggest.of(home, item, apps, need)
+        head = f'<h2>{e(need["ask"])}{there}</h2>{suggested(one)}{noted(need)}{answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR else "")
     else:
         withdraw = button("reject", token, service.WITHDRAW, "", f"Withdraw: {called(item)}", id=item["id"]) if service.can_withdraw(home, item, apps) else ""
         head = f'<h2>{e(service.title(item)[:120] or item["kind"])}</h2><p>{e(item["reason"])}</p>{undoing(token, item) if service.undoable(home, item, apps) else ""}{asking_anew(token, item) if service.can_ask_anew(home, item, apps) else ""}{withdraw}'
