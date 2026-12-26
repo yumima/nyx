@@ -81,7 +81,7 @@ class Suggest(test_needs.Kept):
         self.pull("2", ref=test_needs.PULL); (self.app / "big.txt").write_text("a line of it\n" * 4000); self.commit("big"); self.branch("nyx/fix-2")
         self.host("outside"); found = self.make("2", room=2000); (system, turns) = self.asked[-1]
         self.assertEqual(found["cut"], "change"); self.assertTrue(self.parts()["change"].endswith(suggest.CUT)); self.assertLessEqual(len(system) + len(turns[0]["content"]), 5 * 2000)
-        self.assertIn("it was shown only a part of: change", suggest.lines(found, self.need(service.item(self.home, "2"))))
+        item = service.item(self.home, "2"); self.assertIn("it was shown only a part of: change", suggest.lines(suggest.of(self.home, item, run.applications(self.home), self.need(item))))
     def test_no_folder_no_keys_name_and_no_account_of_this_computer_is_shown(self):
         self.pull("1"); found = service.need(self.home, service.item(self.home, "1"), run.applications(self.home)); self.assertIn(str(self.app), " ".join(one["does"] for one in found["options"]))   # the line that merges it
         self.make("1"); self.assertIn("git -C example ", self.parts()["question"]); self.assertNotIn(str(self.app), json.dumps(self.asked)); self.assertNotIn(str(self.root), json.dumps(self.asked))
@@ -142,6 +142,14 @@ class Suggest(test_needs.Kept):
             with unittest.mock.patch.object(st, "made_from", return_value=(["\u4f60" * 90000], ())): parts, cut = suggest.gathered(self.home, st, app, item, service.need(self.home, item, {"example": app}), host, "wise", 15000)
         finally: st.db.close()
         self.assertEqual(cut, ["made from"]); self.assertLess(len(json.dumps({"inputs": parts}, ensure_ascii=False).encode()) + len(suggest.SYSTEM), engines.LONGEST_ASKING)
+    def test_the_change_is_shown_before_what_matters_less_and_a_program_is_handed_all_it_takes(self):
+        self.pull("2", ref=test_needs.PULL); (self.app / "big.txt").write_text("a line of it\n" * 4200); self.commit("big"); self.branch("nyx/fix-2"); item, apps = service.item(self.home, "2"), run.applications(self.home); st = self.home.state()
+        try:
+            for table, whole in (({"command": ["wise", "{task}"]}, True), ({"command": ["wise", "{task}"], "room": 9000}, False), ({}, False)):   # 63,000 characters as it is handed over
+                host = self.home.host(); host["engines"]["wise"] = {"kind": "model", "runs": "outside", "strong": True, **table}
+                parts, cut = suggest.gathered(self.home, st, apps["example"], item, service.need(self.home, item, apps), host, "wise", 9000); names = [one["id"] for one in parts]
+                self.assertEqual("change" not in cut, whole); self.assertLess(names.index("change"), min(names.index(one) for one in ("answered before", "notes", "made from")))
+        finally: st.db.close()
     def test_an_item_there_is_no_room_for_is_not_asked_about(self):
         self.effect(); self.refused("e1", "room in its [engines] table", room=100)
     def test_what_was_suggested_is_emptied_with_the_items_words(self):
@@ -159,7 +167,7 @@ class Suggest(test_needs.Kept):
             out = io.StringIO()
             with contextlib.redirect_stdout(out), unittest.mock.patch.object(engines, "available", return_value={"wise": engine}), unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}): return nyx.main(list(words)), out.getvalue()
         code, said = typed("suggest", "e1")
-        self.assertEqual((code, said), (0, "suggested: Approve now. It says what shipped.\nthen: it is sent at once, exactly as shown\nwrong if: it did not ship\n")); self.assertEqual(self.sent(), [])
+        self.assertEqual((code, said), (0, "suggested by wise: Approve now\nits reason: “It says what shipped.”\nwrong if, it says: “it did not ship”\nthen: it is sent at once, exactly as shown\nto take it: nyx approve e1\n")); self.assertEqual(self.sent(), [])
         code, said = typed("suggest", "zz"); self.assertEqual(code, 4); self.assertIn("no single item begins with 'zz'", said)
         self.host(strong=False); service.edit(self.home, "e1", {"text": "Other words"}, "the-owner"); code, said = typed("suggest", "e1"); self.assertEqual(code, 3); self.assertIn("no suggestion: no engine is called strong", said)
 

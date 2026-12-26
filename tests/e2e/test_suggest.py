@@ -27,9 +27,9 @@ class Suggest(world.World):
         with open(self.config / "host.toml", "a") as host: host.write('\n[applications.shop]\nplans = "ask"\n')
         self.nyx("ask", "shop", "planner", "the price should be 12")
         (item,) = self.items("item"); self.assertEqual(item["status"], "waiting")
-        said = self.nyx("suggest", item["id"][:8]); self.assertIn("suggested: Approve. It is small and was asked for.", said); self.assertIn("wrong if: the price was agreed with a customer", said)
+        said = self.nyx("suggest", item["id"][:8]); self.assertIn("suggested by grok: Approve\nits reason: “It is small and was asked for.”\nwrong if, it says: “the price was agreed with a customer”", said)
         (after,) = self.items("item"); self.assertEqual((after["id"], after["status"]), (item["id"], "waiting"))
-        asked = len(self.grok.asked); self.assertIn("suggested: Approve", self.nyx("suggest", item["id"][:8])); self.assertEqual(len(self.grok.asked), asked)
+        asked = len(self.grok.asked); self.assertIn("suggested by grok: Approve", self.nyx("suggest", item["id"][:8])); self.assertEqual(len(self.grok.asked), asked)
 
 
 if __name__ == "__main__":

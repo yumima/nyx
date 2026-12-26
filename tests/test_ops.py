@@ -433,8 +433,8 @@ class Commands(Fixture):
             def poll(self): return self.over
             def terminate(self): self.told.append("terminate"); self.over = -15
             def wait(self, timeout): self.told.append("wait")
-        started, minutes = [], []
-        def start(name): started.append(Program(name)); return started[-1]
+        started, advice, minutes = [], [], []
+        def start(name, *words): one = Program(name); (advice if words == ("suggest", "--due") else started).append(one); return one
         def sleep(seconds):
             minutes.append(seconds)
             if len(minutes) == 2: started[0].over = 0                 # its work is done: the next minute it is started again
@@ -444,6 +444,7 @@ class Commands(Fixture):
         (self.home.config / "apps").write_text(f"{self.app}\n{other}\n")
         with self.assertRaises(KeyboardInterrupt): ops.loop(self.home, print, start=start, sleep=sleep)
         self.assertEqual([one.name for one in started], ["example", "another", "example"])   # one at work is left to it: no second program for it
+        self.assertEqual([(one.name, one.told) for one in advice], [("example", ["terminate", "wait"]), ("another", ["terminate", "wait"])])   # advice is asked for beside it: neither waits for the other
         self.assertEqual([one.told for one in started], [[], ["terminate", "wait"], ["terminate", "wait"]])   # however the loop ends, what it started ends with it
     def test_one_applications_due_jobs_are_done_by_a_program_of_their_own(self):
         os.environ["NYX_CONFIG"], os.environ["NYX_DATA"] = str(self.home.config), str(self.home.data)

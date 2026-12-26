@@ -579,6 +579,10 @@ class State:
         """Note that something costly was started, whatever becomes of it."""
         self.db.execute("insert into started values (?, ?, ?)", (app, what, time.time()))
 
+    def unstart(self, app, what):
+        """Take the latest start of this back: it was not made after all."""
+        self.db.execute("delete from started where rowid = (select max(rowid) from started where app = ? and what = ?)", (app, what))
+
     def asked_since(self, engine, since, app=None):
         """How many times an engine that runs outside this computer was asked since a time; with an application's name, by that application alone."""
         return self.db.execute("select count(*) from started where what = ? and at >= ? and (? is null or app = ?)", (f"asked {engine}", since, app, app)).fetchone()[0]
