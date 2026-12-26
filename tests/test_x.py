@@ -80,7 +80,7 @@ class X(Fixture):
             with self.subTest(kind): self.answers[SEND] = 422, {"type": f"https://api.x.com/2/problems/{kind}", "detail": "no"}, {}; self.act(fails=True, text="x")
     def test_a_text_is_as_long_as_x_says(self):
         family, link = "\U0001F468\u200D\U0001F469\u200D\U0001F467\u200D\U0001F466", "https://example.com/a?b=c"
-        for text, long in ((family, 2), ("\U0001F44D\U0001F3FD", 2), ("\U0001F1E9\U0001F1EA\U0001F1EB\U0001F1F7", 4), ("\u2764\uFE0F", 2), ("1\uFE0F\u20E3", 2), ("123 #1", 6), ("cafe\u0301", 4), ("\u6c49\u5b57", 4), (link, 23), (f"({link}).", 26), (f"{link}\uff0c" + "\u6c49" * 10, 45), (f"{link}\u6c49", 25),
+        for text, long in ((family, 2), ("\U0001F44D\U0001F3FD", 2), ("\U0001F1E9\U0001F1EA\U0001F1EB\U0001F1F7", 4), ("\u2764\uFE0F", 2), ("1\uFE0F\u20E3", 2), ("\u00A9\uFE0F", 2), ("\u00A9", 1), ("\u24C2\uFE0F", 2), ("a\uFE0F", 3), ("5\uFE0F", 3), ("\u6c49\uFE0F", 4), ("123 #1", 6), ("cafe\u0301", 4), ("\u6c49\u5b57", 4), (link, 23), (f"({link}).", 26), (f"{link}\uff0c" + "\u6c49" * 10, 45), (f"{link}\u6c49", 25),
                            ("see example.com/new now", 31), ("example.com", 23), ("Node.js and main.py", 19), ("a@example.com", 13), ("x" * 270 + family, 272)):
             with self.subTest(text): self.assertEqual(service.shared().weighed(text), long)
     def test_what_is_read_is_what_was_written(self):
