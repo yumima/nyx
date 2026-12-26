@@ -124,6 +124,13 @@ class Chief(world.World):
         self.assertNotEqual(head, first); self.assertEqual(self.github.git("rev-parse", f"{head}~1"), first); self.assertEqual(self.github.git("show", f"{branch}:asked.txt"), "asked"); self.only(); self.opened(1, 1); self.assertIn("1 of 2", self.nyx("show", id))
         self.chief("merge", number); self.nyx("run", "--once"); self.assertIn("builder: 1 right", self.nyx("report")); self.opened(1, 1)
 
+    def test_what_was_asked_and_what_is_left_is_said_wherever_the_item_is_shown(self):
+        words = "Say in the test why the price is 12."
+        self.ready(); self.revises(); self.nyx("ask", "shop", "builder", "Make the price 12."); pull, id = self.only(); self.chief("ask for changes", pull["number"], words); self.nyx("run", "--once")
+        shown = self.nyx("show", id); self.assertIn(words, shown); self.assertIn("Revisions made: 1; left: 1.", shown); self.assertIn(words, self.nyx("inbox"))
+        (item,) = self.items("pull-request"); _, ask = self.page(); status, text = ask("GET", f"/?item={item['id']}"); self.assertEqual(status, 200); self.assertIn("Changes asked for", text); self.assertIn(words, text)
+        report = self.nyx("report"); self.assertIn("1 revision(s) made, 1 left", report); self.assertNotIn(words, report)
+
     def test_a_third_request_for_changes_is_handed_back(self):
         self.ready(); self.revises(); self.nyx("ask", "shop", "builder", "Make the price 12."); pull, id = self.only(); number, heads = pull["number"], [pull["head"]["sha"]]
         for _ in range(3): self.chief("ask for changes", number); self.nyx("run", "--once"); heads.append(self.pull(number)["head"]["sha"])

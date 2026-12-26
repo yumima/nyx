@@ -92,6 +92,8 @@ def card(home, item, say):
     say(f"{item['id'][:8]}  {item['app']} · {item['job']} · {item['kind']} · {item['status']}")
     if item["reason"]:
         say(f"  {here(item['reason'])}")
+    for line in service.rounds_told(item):   # a reviewer's words stay as they are
+        say(f"  {line}")
     for line in json.dumps(item["content"], indent=2, ensure_ascii=False, sort_keys=True).splitlines():
         say(f"  │ {line}")
     for line in service.as_sent(home, item):
