@@ -1436,9 +1436,14 @@ def strayed(changed, added, files):
     return [path for path in changed if not named(path) and not (path in added and guard.matches(path, guard.TESTS))]
 
 
+def looks_like(text):
+    """What this text holds that is left out at a code host with everything after it: "a key", "an email address"; None when nothing."""
+    return next((what for what, pattern in nyx.SECRETS.items() if pattern.search(text)), None)
+
+
 def listed(paths):
-    """Paths as words, each in quotes: at most twenty, and how many more."""
-    return ", ".join(json.dumps(path) for path in paths[:20]) + (f" and {len(paths) - 20} more" if len(paths) > 20 else "")
+    """Paths as words, each in quotes: at most twenty, and how many more. A name with an @ in it, as pictures for sharp screens have, which would be left out at a code host and take the words after it along, is said to be one."""
+    return ", ".join(json.dumps(path) if (what := looks_like(json.dumps(path))) is None else f"one whose name holds what looks like {what}" for path in paths[:20]) + (f" and {len(paths) - 20} more" if len(paths) > 20 else "")
 
 
 def ordered(proposals):
@@ -1830,7 +1835,7 @@ def finish_line(sentences):
 
 def shown_sentence(done, number):
     """One sentence as a pull request lists it. One that holds what is left out at a code host is named by its number: there everything after it would be left out with it."""
-    held = next((what for what, pattern in nyx.SECRETS.items() if pattern.search(done[number])), None)
+    held = looks_like(done[number])
     return done[number] if held is None else f"sentence {number + 1} of the task, left out here: it holds what looks like {held}"
 
 

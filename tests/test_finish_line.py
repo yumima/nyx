@@ -132,6 +132,11 @@ class FinishLine(test_flow.Fixture):
         for words in ('"a.txt"', "- does not hold: sentence 1 of the task, left out here: it holds what looks like", "- holds: It holds.", SAID): self.assertIn(words, there)
         self.assertNotIn("shop.org", there); self.assertIn(done[0], self.coded[1][1][1]["text"])   # the builder is told it as it is
 
+    def test_a_file_name_that_looks_like_an_address_takes_nothing_else_with_it(self):
+        icon = "icon" + "@" + "2x.png"; self.reviewed()
+        pull = self.build({"title": "a change", "done": DONE, "files": ["b.txt"]}, answers=[answered("holds", "holds", "holds")], files=lambda number: {"a.txt": "1\n", icon: "x\n"})
+        there = codehost.told_outside(self.home, run.applications(self.home)["example"], pull["content"]); self.assertEqual(there, pull["content"]["summary"].strip())
+        self.assertIn('names: "a.txt", one whose name holds what looks like an email address.', there); self.assertIn(icon, pull["content"]["paths"])   # which one is kept with the item
     def test_what_does_not_hold_is_counted_with_the_findings(self):
         self.reviewed(); self.build({"title": "a change", "done": DONE}, answers=[answered("does not hold", "does not hold", "holds", findings=[FINDING]), answered("holds", "holds", "can't tell")])
         self.assertEqual(sorted(line["count"] for line in service.log(self.home, limit=None) if line.get("stage") == "review"), [0, 3])
