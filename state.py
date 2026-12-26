@@ -273,7 +273,7 @@ class State:
 
     def note(self, run, name, result):
         """Keep a result with a run's steps; the last one written counts."""
-        self.db.execute("insert or replace into steps (run, name, result, at) values (?, ?, ?, ?)", (run, name, json.dumps(result), time.time()))
+        self.db.execute("insert into steps (run, name, result, at) values (?, ?, ?, ?) on conflict (run, name) do update set result = excluded.result, at = excluded.at", (run, name, json.dumps(result), time.time()))
 
     def noted(self, run, name):
         """What `note` last kept under this name, or None."""
@@ -429,7 +429,7 @@ class State:
 
     def keep_suggestion(self, row):
         """Keep what an engine suggested for an item as it stood: one for each mark, the latest."""
-        self.db.execute(f"insert or replace into suggested ({', '.join(SUGGESTION)}) values ({', '.join('?' * len(SUGGESTION))})", [row[name] for name in SUGGESTION])
+        self.db.execute(f"insert into suggested ({', '.join(SUGGESTION)}) values ({', '.join('?' * len(SUGGESTION))}) on conflict (item, mark) do update set {', '.join(f'{name} = excluded.{name}' for name in SUGGESTION if name not in ('item', 'mark'))}", [row[name] for name in SUGGESTION])
 
     def suggestion(self, item, mark):
         """What was suggested for an item as this mark says it stood, or None."""
@@ -456,12 +456,12 @@ class State:
         return (row[0], bool(row[1])) if row else (None, True)
 
     def ran(self, app, job, at, ok=True):
-        self.db.execute("insert or replace into ran (app, job, at, ok) values (?, ?, ?, ?)", (app, job, at, int(ok)))
+        self.db.execute("insert into ran (app, job, at, ok) values (?, ?, ?, ?) on conflict (app, job) do update set at = excluded.at, ok = excluded.ok", (app, job, at, int(ok)))
 
     def news(self, about, what, unsaid=None):
         """Is this different from what was last said about the same thing? A running Nyx records a standing condition once, not each minute."""
         row = self.db.execute("select what from said where about = ?", (about,)).fetchone()
-        self.db.execute("insert or replace into said (about, what) values (?, ?)", (about, what))
+        self.db.execute("insert into said (about, what) values (?, ?) on conflict (about) do update set what = excluded.what", (about, what))
         return (row[0] if row else unsaid) != what   # `unsaid` is what goes without saying before anything was said
 
     def said_of(self, about):
@@ -470,7 +470,7 @@ class State:
         return row[0] if row else None
 
     def say(self, about, what):
-        self.db.execute("insert or replace into said (about, what) values (?, ?)", (about, what))
+        self.db.execute("insert into said (about, what) values (?, ?) on conflict (about) do update set what = excluded.what", (about, what))
 
     def unsay(self, about):
         """Forget what was last said about a thing."""
@@ -517,7 +517,7 @@ class State:
 
     def bring(self, id, counts, at):
         """Keep what an effect brought, as its connector told it now: {name: count}."""
-        self.db.execute("insert or replace into brought (id, counts, at) values (?, ?, ?)", (id, json.dumps(counts, sort_keys=True), at))
+        self.db.execute("insert into brought (id, counts, at) values (?, ?, ?) on conflict (id) do update set counts = excluded.counts, at = excluded.at", (id, json.dumps(counts, sort_keys=True), at))
 
     def brought(self):
         """id -> (what the effect brought, when that was told), for every effect whose figures are known."""
@@ -691,7 +691,7 @@ class State:
             self.db.execute("begin immediate")
             try:
                 self.db.execute("update readings set last = 0 where app = ? and job = ? and source = ? and thing = ?", where)
-                self.db.execute("insert or replace into readings (app, job, source, thing, input, times, last, at) values (?, ?, ?, ?, ?, ?, 1, ?)", (*where, input, times, now))
+                self.db.execute("insert into readings (app, job, source, thing, input, times, last, at) values (?, ?, ?, ?, ?, ?, 1, ?) on conflict (app, job, source, thing, input) do update set times = excluded.times, last = excluded.last, at = excluded.at", (*where, input, times, now))
                 self.db.execute("commit")
             except BaseException:
                 self.db.execute("rollback")
@@ -724,7 +724,7 @@ class State:
     def signed_in(self, app, table, who, why="", output=""):
         """Keep how the last sign-in tried with a source's key ended: as whom, or with an empty `who` why it failed, in
         Nyx's own words. What an output's own trial found is kept under the `output`'s name, apart: a key may read and not post."""
-        self.db.execute("insert or replace into signed (app, connector, location, key, who, why, at) values (?, ?, ?, ?, ?, ?, ?)", (app, f"{output}>{table['connector']}" if output else table["connector"], account_of(table), table.get("secret", ""), who, why, time.time()))
+        self.db.execute("insert into signed (app, connector, location, key, who, why, at) values (?, ?, ?, ?, ?, ?, ?) on conflict (app, connector, location, key) do update set who = excluded.who, why = excluded.why, at = excluded.at", (app, f"{output}>{table['connector']}" if output else table["connector"], account_of(table), table.get("secret", ""), who, why, time.time()))
 
     def forget_sign_in(self, app, table):
         """What was kept of a sign-in is over."""
@@ -750,7 +750,7 @@ class State:
 
     def was_read(self, app, source, location):
         """Keep that a source was read now, and where it was."""
-        self.db.execute("insert or replace into reads (app, source, location, at) values (?, ?, ?, ?)", (app, source, location, time.time()))
+        self.db.execute("insert into reads (app, source, location, at) values (?, ?, ?, ?) on conflict (app, source) do update set location = excluded.location, at = excluded.at", (app, source, location, time.time()))
 
     def last_read(self, app, source, location):
         """When a source was last read at this location; None when it never was, as for one whose location was changed since."""
@@ -759,7 +759,7 @@ class State:
 
     def approve(self, id, content, who, later=0):
         """Record a yes. It belongs to one action and to the exact content the person saw, and may name a time the effect is carried out at."""
-        self.db.execute("insert or replace into approvals (id, content, who, at, later) values (?, ?, ?, ?, ?)", (id, digest(content), who, time.time(), later))
+        self.db.execute("insert into approvals (id, content, who, at, later) values (?, ?, ?, ?, ?) on conflict (id, content, who) do update set at = excluded.at, later = excluded.later", (id, digest(content), who, time.time(), later))
 
     def not_before(self, id, content):
         """The time before which this content is not carried out: the latest any yes to it names; 0 when none names one."""
@@ -785,7 +785,7 @@ class State:
             raise ValueError(f"unknown mode {mode!r}")
         now = self.demoted(app).get(job)
         if now is None or RANK.index(mode) < RANK.index(now):
-            self.db.execute("insert or replace into demotions (app, job, mode, reason, at) values (?, ?, ?, ?, ?)", (app, job, mode, reason, time.time()))
+            self.db.execute("insert into demotions (app, job, mode, reason, at) values (?, ?, ?, ?, ?) on conflict (app, job) do update set mode = excluded.mode, reason = excluded.reason, at = excluded.at", (app, job, mode, reason, time.time()))
 
     def tell(self, id, brief):
         """Note which instructions an item was made on: the mark of what its job was told, the first time the item was made."""
@@ -799,7 +799,7 @@ class State:
         """Keep the reason of a verdict as a lesson that waits for the owner: one for each judged item, with the mark of
         the instructions the job had then. The same words again change nothing; other words wait for a yes of their own."""
         if not self.db.execute("select 1 from lessons where source = ? and verdict = ? and text = ?", (source, verdict, text)).fetchone():
-            self.db.execute("insert or replace into lessons (source, app, job, verdict, text, who, at, written, status, decided, tested, without) values (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', '', '', '')", (source, app, job, verdict, text, who, time.time(), written))
+            self.db.execute("insert into lessons (source, app, job, verdict, text, who, at, written, status, decided, tested, without) values (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', '', '', '') on conflict (source) do update set app = excluded.app, job = excluded.job, verdict = excluded.verdict, text = excluded.text, who = excluded.who, at = excluded.at, written = excluded.written, status = excluded.status, decided = excluded.decided, tested = excluded.tested, without = excluded.without", (source, app, job, verdict, text, who, time.time(), written))
 
     def lesson_dropped(self, source):
         """Forget a lesson that no longer stands, as when its verdict has no reason any more, so the same words can be proposed anew."""
@@ -823,7 +823,7 @@ class State:
 
     def judge(self, id, verdict, who, why):
         """What a person of the authority said of one item a job made. Their latest word is the one that stands."""
-        self.db.execute("insert or replace into verdicts (id, verdict, who, why, at) values (?, ?, ?, ?, ?)", (id, verdict, who, why, time.time()))
+        self.db.execute("insert into verdicts (id, verdict, who, why, at) values (?, ?, ?, ?, ?) on conflict (id) do update set verdict = excluded.verdict, who = excluded.who, why = excluded.why, at = excluded.at", (id, verdict, who, why, time.time()))
 
     def verdicts(self):
         """id -> (verdict, who, why, when) for every item a person judged."""
@@ -836,7 +836,7 @@ class State:
     def restore(self, app, job):
         """Lift a demotion. Only the owner's command calls this; no job can."""
         self.db.execute("delete from demotions where app = ? and job = ?", (app, job))
-        self.db.execute("insert or replace into said (about, what) values (?, ?)", (f"restored/{app}/{job}", repr(time.time())))   # its record counts from here
+        self.db.execute("insert into said (about, what) values (?, ?) on conflict (about) do update set what = excluded.what", (f"restored/{app}/{job}", repr(time.time())))   # its record counts from here
 
     def restored(self, app, job):
         """When a job's demotion was last lifted; 0 when it never was."""
