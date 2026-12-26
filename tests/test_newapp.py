@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A new application begun from its owner's words: one commit in a folder that held nothing, every job off, and the way to its first merge."""
-import contextlib, io, os, pathlib, subprocess, sys, unittest, unittest.mock
+import contextlib, io, itertools, os, pathlib, subprocess, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import ledger, newapp, nyx, ops, run, service
 import test_path
@@ -59,6 +59,24 @@ class New(Fixture):
         self.nothing(self.made(target=self.app / "dates"), "lies in a git repository", self.app / "dates")
         self.nothing(self.made(target=self.root / "nowhere" / "dates"), "is not a folder", self.root / "nowhere")
         (self.root / "other").mkdir(); self.nothing(self.made(target=self.root / "other" / "example"), "listed already", self.root / "other" / "example")
+    def test_words_too_long_in_bytes_are_refused_before_a_question_and_told_how_many_fit(self):
+        def ask(question): self.fail("nothing is asked")
+        for letter, many in (("\u5b57", 1300), ("\u0436", 1990), ("\U0001F4C5", 1000)):
+            said = newapp.made(self.home, str(self.dates), letter * many, ask); self.nothing(said, "characters too long"); self.assertNotIn("notes.md", said[0])
+            fit = int(said[0].split("the first ")[1].split()[0]); self.assertIn(f"is {many - fit} characters too long", said[0])
+            self.nothing(self.made(letter * (fit + 1)), "is 1 characters too long")
+        self.assertTrue(self.made(letter * fit)[0].startswith("made: "))   # and that many do fit
+    def test_an_answer_with_no_room_is_asked_for_again_and_the_others_are_kept(self):
+        words, asked, typed = "\u5b57" * 1200, [], iter(("me", "\u7b54" * 100, "\u7b54" * 5, "", "?"))
+        def ask(question): asked.append(question); return next(typed)
+        self.assertTrue(newapp.made(self.home, str(self.dates), words, ask)[0].startswith("made: ")); self.assertEqual(len(asked), 5)
+        self.assertTrue(asked[2].startswith("Too long for the notes")); self.assertIn("What does it run on?", asked[2])
+        text = (self.dates / ".nyx/notes.md").read_text(encoding="utf-8"); self.assertIn("- Who uses it: me\n", text); self.assertIn("- What it runs on: " + "\u7b54" * 5 + "\n", text)
+    def test_at_the_last_byte_enter_and_the_question_mark_always_fit(self):
+        words = "\u5b57" * 1300; words = words[:newapp.fitting(words, newapp.beyond(words, {}))]; words += "x" * -newapp.beyond(words, {}); self.assertEqual(newapp.beyond(words, {}), 0)
+        for typed in itertools.product(("", "?"), repeat=4):
+            left = iter(typed); answers = newapp.answered(lambda question: next(left), words)
+            self.assertLessEqual(len(newapp.notes(words, answers).encode("utf-8")), nyx.APP_NOTES); self.assertIsNone(next(left, None))
     def test_a_folder_that_holds_something_or_a_link_is_left_as_it_is(self):
         self.dates.mkdir(); (self.dates / "mine.txt").write_text("mine"); (said,) = self.made(); self.assertIn("nyx add", said)
         self.assertEqual([one.name for one in self.dates.iterdir()], ["mine.txt"])
