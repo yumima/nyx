@@ -208,7 +208,8 @@ def earned(st, config, job):
     mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {})]
     def stood(one):
         """When this one ends the row, or counts in it. One that was doubted does so where it became so, unless a later try of it came to nothing: that is news of its own."""
-        news = one["status"] in (UNKNOWN, REJECTED) or verdicts.get(one["id"], ("",))[0] == "wrong" or one["status"] in (HELD, WAITING, REFUSED) and st.said_of(f"later/{one['id']}") is not None
+        wrong = verdicts.get(one["id"], ("",))[0] == "wrong" and st.said_of(f"try/{one['id']}") is not None and verdicts[one["id"]][3] >= one["changed"]   # said of the later try, and not of the first
+        news = one["status"] in (UNKNOWN, REJECTED) or wrong or one["status"] in (HELD, WAITING, REFUSED) and st.said_of(f"later/{one['id']}") is not None
         return one["changed"] if news else doubted.get(one["id"], one["changed"])
     for item in sorted(mine, key=lambda one: (stood(one), one["id"]), reverse=True):
         if item["status"] in (REJECTED, UNDONE, UNKNOWN) or item["id"] in doubted or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited) \

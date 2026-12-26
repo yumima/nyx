@@ -229,6 +229,9 @@ class MayHaveBeenSent(Fixture):
         for n, end in enumerate((lambda id: service.reject(self.home, id, "the-owner"), lambda id: (self.yes(self.now(id)), service.judge(self.home, id, "wrong", "", "the-owner")))):
             with self.subTest(n):
                 self.next(f"lost {n}"); id = self.lost(); self.next(f"next {n}"); self.yes(self.waiting()); self.anew(id); self.assertEqual(self.row(), 1); end(id); self.assertEqual(self.row(), 0)
+    def test_a_verdict_on_the_first_try_takes_nothing_from_what_was_earned_since(self):
+        self.setting(("max_a_day = 2", "max_a_day = 9")); id = self.unsure(); self.next("next"); self.yes(self.waiting()); self.assertEqual(self.row(), 1)
+        service.not_posted(self.home, id, "not there", "the-owner"); service.judge(self.home, id, "wrong", "", "the-owner"); self.assertEqual(self.row(), 1); self.anew(id); self.assertEqual(self.row(), 1)
     def test_each_try_has_a_name_of_its_own_at_the_network_and_a_no_before_a_new_yes_counts_no_longer(self):
         names, id = [], self.lost(); st = self.home.state(); st.say(f"against/{id}", "the-owner"); st.db.close()
         def act(where, output, name, content): names.append(name); raise OSError("cut off")
