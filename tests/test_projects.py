@@ -37,7 +37,7 @@ class Status(Two):
         code, said = self.command("status"); lines = said.splitlines()
         self.assertEqual(code, 0); self.assertEqual([line.split()[0] for line in lines[:4]], ["stop", "ledger", "owner", "items"])
         self.assertEqual([line.split(" · ")[0].split()[0] if not line.endswith(":") else line for line in lines[4:]], ["needs you:", "another", "idle:", "example"])
-        self.assertIn("post approve · 1 waiting · last ran ", lines[5]); self.assertNotIn("waiting", lines[7]); self.assertIn("notes draft · post approve · last ran ", lines[7])
+        self.assertIn("notes draft (no engine: no model engine is set up) · post approve (no engine: no model engine is set up) · 1 waiting · last ran ", lines[5]); self.assertNotIn("waiting", lines[7]); self.assertIn("notes draft (no engine: no model engine is set up) · post approve (no engine: no model engine is set up) · last ran ", lines[7])
         service.stop(self.home, "the-owner", "example")
         lines = self.command("status")[1].splitlines(); self.assertEqual(lines[6], "halted:"); self.assertIn("STOPPED", lines[7]); self.assertIn("nyx resume example", lines[7])
         self.assertNotIn("needs you:", self.command("status", "another")[1])   # with a name, as it was: no groups
