@@ -19,7 +19,10 @@ class WayNotTaken(unittest.TestCase):
             def login(self, account, password): raise smtplib.SMTPAuthenticationError(504, b"5.5.4 Unrecognized authentication type")   # what smtplib raises for every answer that signs nobody in
         with self.assertRaises(self.mail.common.Unfit) as said:
             self.mail.act({"location": "smtps://smtp.example.com", "id": "one", "content": {"to": "sam@example.com", "text": "Thank you."}}, Post)
-        self.assertNotIn("did not take the account and its password", str(said.exception))
+        self.assertNotIn("did not take the account and its password", str(said.exception)); self.assertIn("answered 504", str(said.exception))
+    def test_only_the_answers_that_are_of_the_password_are_told_as_that(self):
+        for code, words in ((535, "its password"), (534, "its password"), (530, "its password"), (454, "for now"), (421, "for now"), (504, "answered 504"), (503, "answered 503")):
+            with self.subTest(code=code): self.assertIn(words, self.mail.unsigned(smtplib.SMTPAuthenticationError(code, b"no")))
 
 
 if __name__ == "__main__":
