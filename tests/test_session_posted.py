@@ -37,6 +37,13 @@ class Posted(Base):
         self.sit(f'nyx posted {id[:8]} --not "the site was down"'); self.assertEqual(self.now(id)["reason"], "not posted, said the-owner: the site was down")
         other = self.made(title="Another")["id"]; self.assertIn("rejected: ", self.sit(f"nyx reject {other[:8]}")); self.assertEqual(self.now(other)["status"], "rejected")
         self.sit("nyx run example post"); self.assertEqual(self.ran, [("example", "post")])
+    def test_a_stop_as_a_terminal_takes_it_is_of_everything_in_a_session_of_one_application_too(self):
+        self.sit("nyx stop", app="example"); self.assertTrue(self.home.stop_file.exists()); self.assertFalse(self.home.stop_of("example").exists())
+        self.sit("nyx resume", app="example"); self.assertFalse(self.home.stop_file.exists())
+        self.sit("/stop", app="example"); self.assertFalse(self.home.stop_file.exists()); self.assertTrue(self.home.stop_of("example").exists())
+    def test_p_is_still_a_plan(self):
+        with unittest.mock.patch.object(session.Session, "command") as command: session.Session(self.home, lambda _: "", lambda _: None, lambda *_: []).line("/p add a dark mode")
+        command.assert_called_once_with("plan", ["add", "a", "dark", "mode"])
     def test_an_applications_name_after_it_is_taken_too(self):
         self.sit("nyx stop example"); self.assertTrue(self.home.stop_of("example").exists()); self.assertFalse(self.home.stop_file.exists())
         self.sit("nyx resume example"); self.assertFalse(self.home.stop_of("example").exists())

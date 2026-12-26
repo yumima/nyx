@@ -14,7 +14,7 @@ import state
 # Every command: (group, name, other names, what follows it, what it does). The list is the menu, the search and the help.
 COMMANDS = (
     ("Work", "new", ("ask",), "<words>", "New task for the chosen agent"),
-    ("Work", "plan", (), "<words>", "Ask for a plan: tasks spelled out, no file changed"),
+    ("Work", "plan", ("p",), "<words>", "Ask for a plan: tasks spelled out, no file changed"),
     ("Work", "agent", ("to",), "[app/job]", "Choose the agent your words go to"),
     ("Work", "asks", ("tasks", "sessions"), "", "What you asked, and what became of each"),
     ("Work", "view", (), "<number>", "One asking: what was made of it and what its engine said"),
@@ -346,8 +346,9 @@ class Session:
         """A line that begins with the word nyx, its other words given: carried out where the session has the command of
         that name and takes what follows it, else said to be typed in a terminal. No agent is asked anything for it."""
         name, rest = (words[0], words[1:]) if words else ("", [])
-        if name in OF_ONE and len(rest) == 1 and self.app in (None, rest[0]) and not rest[0].startswith("-") and not (name == "report" and rest[0].isdigit()):   # a number after report is its days
-            kept, self.app = self.app, rest[0]
+        whole = name in ("stop", "resume") and not rest   # of everything, as in a terminal, also in a session of one application, where /stop is that one's
+        if whole or name in OF_ONE and len(rest) == 1 and self.app in (None, rest[0]) and not rest[0].startswith("-") and not (name == "report" and rest[0].isdigit()):   # a number after report is its days
+            kept, self.app = self.app, None if whole else rest[0]
             try:
                 return self.command(name, [])
             except service.Unlisted as error:
