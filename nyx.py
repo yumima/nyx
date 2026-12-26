@@ -1358,9 +1358,14 @@ def command(home, name, rest, run, service):
         print("owner       " + (now["owner"] or 'not named: put owner = "your account" in host.toml'))
         print("items       " + (" · ".join(f"{count} {state}" for state, count in now["items"].items() if count) or "none"))
         said = lambda app, about: f"{app:<16} " + ((f"STOPPED: {now['alone'][app]}. nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode} ({service.by_words(about['engines'][job])})" for job, mode in about["jobs"].items()) or "no job is switched on") if about["usable"] else f"NOT USABLE: {about['problems'][0]}") + (f" · DOWN: {', '.join(now['down'][app])}" if app in now["down"] else "")
+        def reviewed(about):   # under an application's line: how much review changed of what each of its jobs had merged
+            for job, share in about["review"].items():
+                if service.review_words(share):
+                    print(f"  {job}: {service.review_words(share)}")
         if rest:
             for app, about in now["applications"].items():
                 print(said(app, about))
+                reviewed(about)
             return 0
         listed = [one for one in service.projects(home) if one["name"] in now["applications"]]
         for state in service.STATES:   # grouped by how each stands, those that need the owner first
@@ -1370,6 +1375,7 @@ def command(home, name, rest, run, service):
             for one in mine:
                 print(said(one["name"], now["applications"][one["name"]]) + (f" · {one['waiting']} waiting" if one["waiting"] else "") + (f" · {service.on_their_own(one['queued'])}" if one["queued"] else "") + (f" · working on {one['doing']['job']}" if one["doing"] else "")
                       + (" · last ran " + time.strftime("%b %d %H:%M", time.localtime(one["ran"])) if one["ran"] else ""))
+                reviewed(now["applications"][one["name"]])
         return 0
     if name == "inbox" and len(rest) <= 1:
         import suggest
