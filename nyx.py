@@ -636,7 +636,7 @@ def host_wrong(home, apps):
         return []
     names = sorted({config["name"] for config in configs})
     return [f"applications.{name}.engines is for no application here: the name is the one its app.toml gives, and these are {', '.join(names)}"
-            for name, grant in host.get("applications", {}).items() if "engines" in grant and name not in names]
+            for name, grant in host.get("applications", {}).items() if grant.get("engines") and name not in names]   # an empty table names none
 
 
 def check_code(found):
