@@ -1166,14 +1166,27 @@ def command(home, name, rest, run, service):
         try:
             for app, job, what in run.cycle(home, engines.available(home.host(), home), due_only=True, app=rest[1]):
                 print(f"{app:<16} {job:<14} {what}", flush=True)
-            for line in service.studies(home, rest[1]):   # weekly at most, a job whose work people called wrong since is studied
-                print(line, flush=True)
+            try:
+                for line in service.studies(home, rest[1]):   # weekly at most, a job whose work people called wrong since is studied
+                    print(line, flush=True)
+            except (state.Busy, ledger.Broken):
+                raise
+            except Exception as error:   # the jobs had their turn: no failed cycle, and not passed over either
+                run.record(home, app=rest[1], stage="study", result="failed", reason=type(error).__name__)
+                print(f"{rest[1]:<16} the study of what was called wrong failed: {type(error).__name__}", flush=True)
         except state.Busy:
             print(f"{rest[1]:<16} held: the record is in use, or another cycle is working on it; tried again in a minute", flush=True)
             return CODES["held"]
         except ledger.Incomplete:   # said by main, with the command that repairs it
             raise
         except Exception as error:   # said, and the loop tries again in a minute
+            if not getattr(error, "told", False):   # it failed before it came to the application, so nobody has said it yet
+                with contextlib.suppress(Exception):
+                    st = home.state()
+                    try:
+                        run.broke(home, st, rest[1], error)
+                    finally:
+                        st.db.close()
             print(f"{rest[1]:<16} this cycle failed: {type(error).__name__}", flush=True)
             return 1
         return 0
