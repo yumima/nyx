@@ -139,8 +139,10 @@ class Kept(CodeHost):
         self.assertEqual([one["asked"] for one in self.st.rounds("a1")], ["chief:\nSay why."])
         self.assertEqual(look(said(), said("APPROVED", id=2)), (run.HELD, f"open for the authority at {REF}: review and merge are theirs"))
         self.assertEqual(self.st.rounds("a1"), [])
-        look(said()); self.pull["head"] = {"sha": EARLIER}   # the reviewer put it right in a commit of their own
-        self.assertEqual(look(said()), (run.HELD, f"open for the authority at {REF}: review and merge are theirs")); self.assertEqual(self.st.rounds("a1"), [])
+        look(said()); self.pull["head"] = {"sha": EARLIER}   # the reviewer put it right in a commit of their own: it is theirs from then on
+        for _ in range(2):
+            self.assertEqual(look(said()), (run.HELD, f"open for the authority at {REF}: its branch holds a commit Nyx did not make, so Nyx hands it back; what becomes of it is theirs"))
+        self.assertEqual((self.st.rounds("a1")[-1]["base"], self.st.rounds("a1")[-1]["stands"]), (EARLIER, "handed")); self.assertEqual([line["result"] for line in lines].count("handed back"), 1)
         self.pull["head"] = {"sha": HEAD}; self.st.say("no/a1", "me"); self.st.set_item("a1", run.HELD, "me said no, but it is still open there")
         self.assertEqual(look(said()), (run.HELD, "me said no, but it is still open there"))   # a no that was not heard yet is not talked over
 

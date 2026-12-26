@@ -906,6 +906,9 @@ def needed(home, st, item, apps, known):
         done, most = st.started_since(kind, day, app), min(output["max_a_day"], nyx.EFFECTS_A_DAY)
     if kind == "pull-request" and run.merged(application, content.get("commit")):
         return wants(False, "Its change is in the main branch. Nyx closes this by itself at its next look.")
+    revision = revision_needs(home, st, item, application, no) if kind == "pull-request" and item["ref"] and st.said_of(f"no/{id}") is None else None
+    if revision:
+        return revision
     if item["status"] == run.WAITING:
         return effect_waits(home, st, item, apps, output, no, known) if output else proposal_waits(home, st, item, application, no, known)
     if output and st.taken_as(id) is not None:   # its network has it: nothing is sent any more, only asked after
@@ -967,6 +970,25 @@ def needed(home, st, item, apps, known):
     if not reached and (st.said_of(f"guard/{id}") or "").startswith("False/"):   # what it was last kept back by is over: a limit or a stop, and nothing was tried since
         return wants(False, "Nothing to do. It goes on by itself at Nyx's next look.", [no])
     return wants(True, item["reason"] or "This waits for you, and no reason is known.", [no], place)
+
+
+def revision_needs(home, st, item, application, no):
+    """What an open pull request needs of which changes were asked for; None where none were, or where they are made and there."""
+    place, last, job = linked(item["ref"]), run.last_round(st, item["id"]), item["job"]
+    host, stands = host_of(place or item["ref"]), last["stands"] if last else ""
+    paused = ", once you let Nyx run again" if run.stopped(home, item["app"]) is not None else ""
+    there = (THERE, "once merged, Nyx sees it by itself and goes on with what waited for it")
+    if item["status"] == run.WAITING:
+        return wants(True, f"Put this revised change into its pull request at {host}?", [(APPROVE, "Nyx adds it there as a further commit" + paused), no], place, note=closely(home, st, application, item))
+    if stands == "asked" and application.config["jobs"].get(job, {}).get("enabled", False):
+        return wants(False, f"Nothing to do. Changes were asked for, and {job} revises it by itself{paused}.", [no], place)
+    if stands == "asked":
+        return wants(True, f"Changes were asked for, and {job} is switched off. Switch it on, or finish the change at {host}.", [there, no], place, note=closely(home, st, application, item))
+    if stands == "made":
+        return wants(False, "Nothing to do. A revision is ready, and Nyx adds it to its pull request by itself.", [no], place)
+    if stands == "handed":
+        return wants(True, f"Nyx hands this back: {last['why']}. Review it, and merge or close it at {host}.", [there, no], place, note=closely(home, st, application, item))
+    return None
 
 
 def effect_waits(home, st, item, apps, output, no, known):

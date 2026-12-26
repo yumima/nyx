@@ -353,24 +353,32 @@ def push(application, table, token, *what):
                    env={"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.extraheader", "GIT_CONFIG_VALUE_0": header})
 
 
+def unruled(home, application, host, table, token):
+    """Why nothing may be pushed for want of a review rule at the code host; "" when something may.
+    What signs Nyx in can push, so the line against merging unreviewed is the code host's own rule. Without it nothing
+    is pushed, unless the owner has written on this computer that they accept a main branch with no such rule. A plain
+    remote can't be asked, so it always needs the owner's word."""
+    app = application.config["name"]
+    if (host or {}).get("applications", {}).get(app, {}).get("review_rule") == "waived":
+        return ""
+    required = None if table["connector"] == "git" else reviewed(table, token, application.config["repo"], main_branch(application))
+    return "" if required else (f"the code host {'does not require' if required is False else 'did not say whether it requires'} a review, binding this sign-in too, before a change reaches "
+                                f"{main_branch(application)}; the owner can accept that with [applications.{app}] review_rule = \"waived\" in host.toml")
+
+
 def open(home, application, item, host=None):
     """Push the proposal's branch and open its pull request. Returns {"ref": where it is}. Raises NotReady when it is
     certain that nothing is left opened; any other error means it can't be told."""
     config, content = application.config, item["content"]
-    app, table, branch = config["name"], table_of(home, config), content["branch"]
+    table, branch = table_of(home, config), content["branch"]
     if not guard.BRANCH.fullmatch(branch):
         raise NotReady("the branch is not one of Nyx's own")
     token, repo = token_of(home, config), config["repo"]
     if token == "":
         raise NotReady(unsigned(home, config, token))
-    # What signs Nyx in can push, so the line against merging unreviewed is the code host's own rule. Without it nothing
-    # is pushed, unless the owner has written on this computer that they accept a main branch with no such rule. A plain
-    # remote can't be asked, so it always needs the owner's word.
-    if (host or {}).get("applications", {}).get(app, {}).get("review_rule") != "waived":
-        required = None if table["connector"] == "git" else reviewed(table, token, repo, main_branch(application))
-        if not required:
-            raise NotReady(f"the code host {'does not require' if required is False else 'did not say whether it requires'} a review, binding this sign-in too, before a change reaches "
-                           f"{main_branch(application)}; the owner can accept that with [applications.{app}] review_rule = \"waived\" in host.toml")
+    why = unruled(home, application, host, table, token)
+    if why:
+        raise NotReady(why)
     commit = content.get("commit")
     if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40,64}", commit) or tip(application, branch) != commit:
         raise NotReady("the branch no longer holds the change this item describes")   # what is pushed is what was shown, or nothing
@@ -392,6 +400,36 @@ def open(home, application, item, host=None):
         if there is not None and push(application, table, token, "--delete", f"refs/heads/{branch}").returncode == 0:   # refused, and the branch is taken back
             raise NotReady(f"the code host refused the pull request ({status}): {str((made or {}).get('message', ''))[:200]}")
     raise RuntimeError("the code host gave no clear answer")
+
+
+def revise(home, application, item, host):
+    """Push one further commit, the item's, to the branch of its open pull request; never forced, so a branch that holds
+    anything else is left as it is. Raises NotReady when it is certain that nothing was pushed; any other error means it can't be told."""
+    why = not_ready(home, application, host)
+    if why:
+        raise NotReady(why)
+    config, content = application.config, item["content"]
+    table, branch, commit, repo = table_of(home, config), content.get("branch"), content.get("commit"), config["repo"]
+    number = str(item.get("ref") or "").rstrip("/").rsplit("/", 1)[-1]
+    if table["connector"] != "github" or not number.isdigit():
+        raise NotReady("only a pull request at a code host is revised")
+    if not isinstance(branch, str) or not guard.BRANCH.fullmatch(branch):
+        raise NotReady("the branch is not one of Nyx's own")
+    token = token_of(home, config)
+    why = unsigned(home, config, token) or unruled(home, application, host, table, token)
+    if why:
+        raise NotReady(why)
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40,64}", commit) or tip(application, branch) != commit:
+        raise NotReady("the branch no longer holds the change this item describes")
+    pushed = push(application, table, token, f"{commit}:refs/heads/{branch}")
+    if pushed.returncode == 0:
+        return
+    status, pull = ask(table, token, "GET", f"/repos/{repo}/pulls/{number}")   # it may have arrived though git says otherwise
+    head = pull["head"].get("sha") if status == 200 and isinstance(pull, dict) and isinstance(pull.get("head"), dict) else None
+    if not isinstance(head, str):
+        raise RuntimeError("the code host gave no clear answer")
+    if head != commit:
+        raise NotReady(f"the branch could not be pushed: {pushed.stderr.replace(token or 'no key in use', '…').strip()[-200:]}")
 
 
 def standing(home, application, item):
