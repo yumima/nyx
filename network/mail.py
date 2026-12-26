@@ -138,22 +138,32 @@ def act(request, connect=Post):
             post.send_message(one)
             taken = True
     except (OSError, ValueError) as error:
-        code = refusal(error)
+        refused = refusal(error)
         if not signed:
             raise common.Unfit(f"the mail server {unsigned(error)}", True) from None
         if isinstance(error, (smtplib.SMTPNotSupportedError, ValueError)):   # found before the server was told of the letter
             raise common.Unfit("the mail server takes no letter to an address written like this one") from None
-        if code is not None:
-            raise common.Unfit(f"the mail server refused the letter with {code}", 400 <= code < 500) from None
+        if refused:
+            raise common.Unfit(f"the mail server refused the letter with {refused[0]}", refused[1]) from None
         if not taken:   # it broke off: the letter may have gone out
             raise
     return {"done": True, "ref": f"mail:{request['id']}", "undo": None}   # no address: the ledger takes none
 
 
 def refusal(error):
-    """The server's own code where it answered that it doesn't take the letter, so none went out; None where it gave no such answer."""
-    code = next(iter(error.recipients.values()))[0] if isinstance(error, smtplib.SMTPRecipientsRefused) else error.smtp_code if isinstance(error, (smtplib.SMTPSenderRefused, smtplib.SMTPDataError)) else None
-    return code if code is not None and 400 <= code <= 599 else None   # any other answer refuses nothing
+    """The server's own answer that it doesn't take the letter, so none went out: (its code, whether the same letter may be
+    taken later). None where it gave no such answer."""
+    if isinstance(error, smtplib.SMTPRecipientsRefused):
+        code, words = next(iter(error.recipients.values()))
+    elif isinstance(error, (smtplib.SMTPSenderRefused, smtplib.SMTPDataError)):
+        code, words = error.smtp_code, error.smtp_error
+    else:
+        return None
+    if not 400 <= code <= 599:   # any other answer refuses nothing
+        return None
+    words = words.decode("utf-8", "replace") if isinstance(words, bytes) else str(words)
+    account = isinstance(error, smtplib.SMTPSenderRefused) or code in (530, 535) or words.lstrip().startswith("5.4.5")   # the account's fault, not the letter's: not signed in, no right to send, or its day's number is reached
+    return code, code < 500 or account
 
 
 def unsigned(error):
