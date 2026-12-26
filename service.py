@@ -920,8 +920,11 @@ def needed(home, st, item, apps, known):
     place = linked(item["ref"])
     if st.said_of(f"no/{id}") is not None:
         return wants(True, "You said no to this, and the code host did not hear it yet.", [(REJECT, "Nyx tries again to close it and to remove its branch")], place)
+    chiefs = config["authority"].get("reviewers", [])
+    if kind == "pull-request" and place and chiefs:
+        return wants(False, f"Nothing to do. {' or '.join(chiefs)} reviews this change at {host_of(place)}, and Nyx sees by itself what becomes of it.", [no], there=[place])
     if kind == "pull-request" and item["ref"]:
-        goes_on = "once merged, Nyx sees it by itself and goes on with what waited for it"
+        goes_on ="once merged, Nyx sees it by itself and goes on with what waited for it"
         return (wants(True, f"Review this change and merge it at {host_of(place)}.", [(THERE, goes_on), no], place, note=closely(home, st, application, item)) if place
                 else wants(True, "Review this change and merge it: its branch is at the checkout's remote.", [(COMMAND, merging(application, content.get("branch"))), no], note=closely(home, st, application, item)))
     closed = st.said_of(f"closed/{id}") if kind == "pull-request" else None
