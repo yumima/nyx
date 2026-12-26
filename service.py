@@ -1702,7 +1702,7 @@ def ask_anew(home, id, who):
                 st.unapprove(found["id"])
                 for about in ("later", "way", "act", "guard", "against"):   # of the first try: when to try again, the way it went out, what was recorded once, and a no that the new yes takes the place of
                     st.unsay(f"{about}/{found['id']}")
-                st.say(f"try/{found['id']}", str(int(st.said_of(f"try/{found['id']}") or 0) + 1))
+                st.say(f"try/{found['id']}", str(time.time()))
                 st.set_item(found["id"], run.WAITING, reason)
                 run.record(home, app=found["app"], job=found["job"], stage="said", item=found["id"], kind=found["kind"], by=who, result="asked anew")
             return answer(run.WAITING, reason)
