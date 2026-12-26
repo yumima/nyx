@@ -17,6 +17,11 @@ class ChiefsOwn(Kept):
         item = self.pull("1", ref=PULL); self.named(); found = self.need(item)
         self.assertEqual((found["yours"], found["there"], self.labels(found)), (False, [PULL], ["Reject"])); self.assertIn("chief reviews this change at code.example", found["ask"])
         self.assertEqual(self.counted(), (0, 1))
+    def test_a_revision_that_needs_a_yes_and_one_handed_back_stay_the_owners_and_one_that_is_there_the_chiefs(self):
+        item = self.pull("1", ref=PULL); self.named(); base = "a" * 40; self.record(lambda st: st.round_asked("1", base, "chief", "chief:\nSay why.")); self.record(lambda st: st.round_pushed("1", base))
+        found = self.need(item); self.assertFalse(found["yours"]); self.assertIn("chief asked for changes: “Say why.”. Revisions made: 1; left: 1.", found["note"])
+        waits = item | {"status": "waiting"}; self.assertEqual((self.need(waits)["yours"], self.labels(self.need(waits))[0]), (True, "Approve"))
+        self.record(lambda st: st.round_handed("1", "b" * 40, "a revision came to nothing")); found = self.need(item); self.assertTrue(found["yours"]); self.assertIn("Nyx hands this back", found["ask"])
     def test_a_no_the_code_host_did_not_hear_is_the_owners_again(self):
         item = self.pull("1", ref=PULL); self.named(); self.record(lambda st: st.say("no/1", "the-owner"))
         found = self.need(item); self.assertTrue(found["yours"]); self.assertIn("You said no", found["ask"])

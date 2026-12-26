@@ -83,6 +83,38 @@ def with_times(st, item):
     return item | ({"times": seen[0], "last": seen[1], "over": seen[2] is not None} if seen else {})
 
 
+def with_rounds(st, item, host, config):
+    """A pull request with what was asked for of it and what came of that, under "rounds": {"asked": [{"who", "text", "at",
+    "stands"}], "made": revisions at the code host, "left": how many Nyx may still make, "handed": why it was handed
+    back, or ""}. An open one whose reviews are not read, since the owner waived the review rule, has {"unread": True}.
+    Any other item is returned as it is, and so is one at a plain git remote, which has no reviews."""
+    connector = (config or {}).get("code_host", {}).get("connector")
+    if item["kind"] != "pull-request" or connector == "git":
+        return item
+    if connector == "github" and item["ref"] and item["status"] in (run.WAITING, run.HELD) and (host or {}).get("applications", {}).get(item["app"], {}).get("review_rule") == "waived":
+        return item | {"rounds": {"unread": True}}
+    rounds = st.rounds(item["id"])
+    if not rounds:
+        return item
+    made, last = sum(one["stands"] == "pushed" for one in rounds), rounds[-1]
+    return item | {"rounds": {"asked": [{"who": one["who"], "text": one["asked"].removeprefix(f"{one['who']}:\n"), "at": one["at"], "stands": one["stands"]} for one in rounds if one["who"]],   # the words of one reviewer are kept under their name, which is said already
+                              "made": made, "left": 0 if last["stands"] == "handed" else max(0, nyx.REVISIONS - made), "handed": last["why"] if last["stands"] == "handed" else ""}}
+
+
+UNREAD = "Changes asked for there are not read: the review rule is waived for this application in host.toml."
+
+
+def rounds_told(item):
+    """The same in lines, for a terminal and the page: who asked and their words, then the counts, then why it was handed back. [] for an item without."""
+    rounds = item.get("rounds")
+    if not rounds:
+        return []
+    if "unread" in rounds:
+        return [UNREAD]
+    return [*(plain_line(f"{one['who']} asked for changes") + (f": {plain_line(one['text'])}" if one["text"] else "") + (" (revised)" if one["stands"] == "pushed" else "") for one in rounds["asked"]),   # the words are emptied with the item's content
+            f"Revisions made: {rounds['made']}; left: {rounds['left']}.", *([f"Handed back: {plain_line(rounds['handed'])}."] if rounds["handed"] else [])]
+
+
 def waiting_for(st, item):
     """What an item that comes after another waits for, in a few words, from Nyx's own record; "" when nothing holds it back."""
     word, first, why = run.held_back(st, item["app"], item) if item["kind"] == "item" else ("", None, "")
@@ -661,6 +693,8 @@ def inbox(home, app=None, apps=None):
         unsure = doubt(home, st, settings(apps, item["app"]), item)
         if unsure:
             items.append(shown(item) | {"rank": rank(item, settings(apps, item["app"])), "listed": item["app"] in apps, "unsure": unsure})
+    host = home.host()
+    items = [with_rounds(st, item, host, settings(apps, item["app"])) for item in items]
     st.db.close()
     for item in items:   # what a person is to post themselves carries where, and the words to copy
         hand = handed(settings(apps, item["app"]), item)
@@ -831,6 +865,16 @@ def closely(home, st, application, item):
     return ("Look closely: it " + found.reason.removeprefix("for the authority: ") if found.allowed else f"Look closely: Nyx can't tell what it touches: {found.reason}")[:400] + "."
 
 
+def beside(home, st, application, item):
+    """What stands beside the question of an open pull request: what `closely` says and, where changes were asked for, who
+    asked last, the beginning of their words, and how many revisions were made and are left."""
+    look, rounds = closely(home, st, application, item), with_rounds(st, item, home.host(), application.config).get("rounds", {})
+    if "asked" not in rounds:
+        return look
+    last = [f"{one['who']} asked for changes: “{plain_line(one['text'])[:200]}”." for one in rounds["asked"][-1:]]
+    return " ".join(part for part in (look, *last, f"Revisions made: {rounds['made']}; left: {rounds['left']}.") if part)
+
+
 def linked(ref): return ref if isinstance(ref, str) and ref.startswith("https://") else ""
 
 
@@ -922,11 +966,11 @@ def needed(home, st, item, apps, known):
         return wants(True, "You said no to this, and the code host did not hear it yet.", [(REJECT, "Nyx tries again to close it and to remove its branch")], place)
     chiefs = config["authority"].get("reviewers", [])
     if kind == "pull-request" and place and chiefs:
-        return wants(False, f"Nothing to do. {' or '.join(chiefs)} reviews this change at {host_of(place)}, and Nyx sees by itself what becomes of it.", [no], there=[place])
+        return wants(False, f"Nothing to do. {' or '.join(chiefs)} reviews this change at {host_of(place)}, and Nyx sees by itself what becomes of it.", [no], there=[place], note=beside(home, st, application, item))
     if kind == "pull-request" and item["ref"]:
-        goes_on ="once merged, Nyx sees it by itself and goes on with what waited for it"
-        return (wants(True, f"Review this change and merge it at {host_of(place)}.", [(THERE, goes_on), no], place, note=closely(home, st, application, item)) if place
-                else wants(True, "Review this change and merge it: its branch is at the checkout's remote.", [(COMMAND, merging(application, content.get("branch"))), no], note=closely(home, st, application, item)))
+        goes_on = "once merged, Nyx sees it by itself and goes on with what waited for it"
+        return (wants(True, f"Review this change and merge it at {host_of(place)}.", [(THERE, goes_on), no], place, note=beside(home, st, application, item)) if place
+                else wants(True, "Review this change and merge it: its branch is at the checkout's remote.", [(COMMAND, merging(application, content.get("branch"))), no], note=beside(home, st, application, item)))
     closed = st.said_of(f"closed/{id}") if kind == "pull-request" else None
     if closed:   # a person opened its branch and closed it: Nyx does not open it again, and what becomes of it is theirs to say
         return wants(True, f"This was closed at {host_of(closed)} without a merge, and Nyx does not open it again.",
@@ -982,19 +1026,20 @@ def revision_needs(home, st, item, application, no):
     paused = ", once you let Nyx run again" if run.stopped(home, item["app"]) is not None else ""
     there = (THERE, "once merged, Nyx sees it by itself and goes on with what waited for it")
     barred = run.barred(home, st, application, job) if stands in ("asked", "made") else ""
-    theirs = lambda ask: wants(True, ask, [there, no], place, note=closely(home, st, application, item))
+    note = beside(home, st, application, item) if last else ""
+    theirs = lambda ask: wants(True, ask, [there, no], place, note=note)
     if barred:
         return theirs(("Changes were asked for, and Nyx can't make them" if stands == "asked" else "A revision is ready, and Nyx can't add it to its pull request") + f": {barred}. Put that right, or finish the change at {host}.")
     if stands == "made" and "can't be added yet: " in item["reason"] and time.time() - float((st.said_of(f"hindered/{item['id']}") or "").partition(" ")[2] or 0) >= run.AGAIN:   # what passes by itself has passed by then
         return theirs(f"A revision is ready, and Nyx can't add it to its pull request: {item['reason'].partition('yet: ')[2]}. Nyx tries again by itself.")
     if item["status"] == run.WAITING and set(st.approved_by(item["id"], run.agreed(application.config, item))) & set(application.config["authority"]["people"]):
-        return wants(False, f"Nothing to do. Your yes is kept, and Nyx adds this revision once {host} answers{paused}.", [no], place)
+        return wants(False, f"Nothing to do. Your yes is kept, and Nyx adds this revision once {host} answers{paused}.", [no], place, note=note)
     if item["status"] == run.WAITING:
-        return wants(True, f"Put this revised change into its pull request at {host}?", [(APPROVE, "Nyx adds it there as a further commit" + paused), no], place, note=closely(home, st, application, item))
+        return wants(True, f"Put this revised change into its pull request at {host}?", [(APPROVE, "Nyx adds it there as a further commit" + paused), no], place, note=note or closely(home, st, application, item))
     if stands == "asked":
-        return wants(False, f"Nothing to do. Changes were asked for, and {job} revises it by itself{paused}.", [no], place)
+        return wants(False, f"Nothing to do. Changes were asked for, and {job} revises it by itself{paused}.", [no], place, note=note)
     if stands == "made":
-        return wants(False, "Nothing to do. A revision is ready, and Nyx adds it to its pull request by itself.", [no], place)
+        return wants(False, "Nothing to do. A revision is ready, and Nyx adds it to its pull request by itself.", [no], place, note=note)
     if stands == "handed":
         return theirs(f"Nyx hands this back: {last['why']}. Review it, and merge or close it at {host}.")
     return None
@@ -1202,8 +1247,11 @@ def item(home, id):
     if found and found["job"] != nyx.MONITOR:   # what Nyx itself found, no engine made
         by = st.makers().get(found["id"])
         found["made_with"] = {"engine": by[0], "model": by[1]} if by else None
+    found = shown(found) if found else None
+    if found and found["kind"] == "pull-request":
+        found = with_rounds(st, found, home.host(), settings(run.applications(home), found["app"]))
     st.db.close()
-    return shown(found) if found else None
+    return found
 
 
 def timeline(home, id):
@@ -2214,12 +2262,27 @@ def unposted(home, app=None):
         st.db.close()
 
 
+def revisions(home, app=None):
+    """The open pull requests of which changes were asked for, or that were handed back, the oldest first, in numbers and
+    without a reviewer's words: {"id", "app", "job", "asked", "made", "left", "handed"}, asked being how often. One whose
+    reviews are not read is left out. With `app`, of that application alone."""
+    st, host, apps, found = home.state(), home.host(), run.applications(home), []
+    try:
+        for item in st.items(run.WAITING, run.HELD, app=app):
+            rounds = with_rounds(st, item, host, settings(apps, item["app"])).get("rounds", {})
+            if "asked" in rounds:
+                found.append({"id": item["id"], "app": item["app"], "job": item["job"], "asked": len(rounds["asked"]), "made": rounds["made"], "left": rounds["left"], "handed": rounds["handed"]})
+    finally:
+        st.db.close()
+    return found
+
+
 def report(home, days=7, app=None):
     """What happened in the last days, counted from the ledger: {(app, job): {result: count}}, why coding tasks came to
     nothing, {(app, job): [[cause, count]]}, what was sent and what it brought, how the monitored addresses answered, what a person was
     to post and left open, however many days the report covers, and how many lines of the ledger can't be read. Of what
     is open now, `waiting` counts what is the owner's, as `need` says it, and `queued` the rest, which goes on by itself.
-    `by_engine` is each job's record for each engine and model, over all its time.
+    `by_engine` is each job's record for each engine and model, over all its time, and `revisions` how the open pull requests of which changes were asked for stand.
     With `app`, of that application alone; the ledger's check and the count of its unread lines stay this computer's."""
     since, counted, idle = time.time() - days * 86400, {}, {}
     for line in log(home, limit=None, app=app):
@@ -2230,7 +2293,7 @@ def report(home, days=7, app=None):
             if line["result"] == "made nothing":
                 idle.setdefault(key, []).append(line)
     yours = [item["need"]["yours"] for item in needs(home, app)]
-    return {"days": days, "ledger": ledger.verify(home.ledger), "unread": unread(home), "counted": counted, "nothing": {key: causes(lines) for key, lines in idle.items()}, "sent": sent(home, days, app), "addresses": addresses(home, days, app), "unposted": unposted(home, app), "by_engine": by_engine(home, app), "waiting": sum(yours), "queued": len(yours) - sum(yours)}
+    return {"days": days, "ledger": ledger.verify(home.ledger), "unread": unread(home), "counted": counted, "nothing": {key: causes(lines) for key, lines in idle.items()}, "sent": sent(home, days, app), "addresses": addresses(home, days, app), "unposted": unposted(home, app), "revisions": revisions(home, app), "by_engine": by_engine(home, app), "waiting": sum(yours), "queued": len(yours) - sum(yours)}
 
 
 def report_lines(home, days=7, app=None):
@@ -2241,6 +2304,7 @@ def report_lines(home, days=7, app=None):
         lines.append(left_out(told["unread"]) + ".")
     lines += [f"{one['app']} · {one['address']}: {uptime(one)}" for one in sorted(told["addresses"], key=lambda one: not one["down"])]
     lines += [f"{one['app']} · {one['kind']} · {one['id'][:8]}: yours to post for {one['days']} days, and not answered: nyx posted {one['id'][:8]} [address], or nyx posted {one['id'][:8]} --not \"<why>\"" for one in told["unposted"]]
+    lines += [f"{one['app']} · {one['job']} · {one['id'][:8]}: changes asked for {one['asked']} time(s), {one['made']} revision(s) made, {one['left']} left" + (f"; handed back: {plain_line(one['handed'])}" if one["handed"] else "") for one in told["revisions"]]
     for (which, job), counts in sorted(told["counted"].items()):
         lines.append(f"{which or 'this computer'}{' · ' + job if job else ''}: " + ", ".join(f"{count} {name}" for name, count in sorted(counts.items())))
         if told["nothing"].get((which, job)):
