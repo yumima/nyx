@@ -220,7 +220,7 @@ def earned(st, config, job, maker):
         return max(since, float(again), verdict[3]) if again is not None and verdict[0] == "wrong" else since
     for item in sorted(mine, key=lambda one: (stood(one), one["id"]), reverse=True):
         made_by = makers.get(item["id"])
-        if item["status"] == UNKNOWN or item["id"] in doubted or (item["status"] in (HELD, WAITING, REFUSED) and st.said_of(f"later/{item['id']}") is not None):   # nothing was sent, so it counts towards no limit: a person is asked before more is tried
+        if item["status"] == UNKNOWN or item["id"] in doubted or (item["status"] in (HELD, WAITING, REFUSED, REJECTED, LET_GO) and st.said_of(f"later/{item['id']}") is not None):   # nothing was sent, so it counts towards no limit: a person is asked before more is tried
             break
         if made_by != maker and made_by and made_by[1]:   # another's work
             continue

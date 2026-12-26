@@ -91,6 +91,8 @@ class EarnedByEngine(Fixture):
         self.assertEqual((self.earned(PLAIN), self.earned(OTHER)), (0, 0)); self.waits(self.made("other"), 0)
     def test_a_post_that_may_have_been_sent_ends_every_engines_row(self): self.not_taken("unknown", False)
     def test_a_post_the_network_refused_ends_every_engines_row(self): self.not_taken("held", True)
+    def test_a_persons_no_to_what_the_network_refused_mends_no_row(self): self.not_taken("rejected", True)
+    def test_letting_go_of_what_the_network_refused_mends_no_row(self): self.not_taken("let go", True)
     def test_a_wrong_one_whose_engine_is_not_known_ends_every_row(self):
         old = self.made("plain"); self.yes(old)
         with unittest.mock.patch.object(nyx, "ALONE_AFTER", 9): self.approved("plain"); self.approved("other")
