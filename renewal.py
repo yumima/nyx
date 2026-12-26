@@ -38,7 +38,7 @@ SERVICES = {
     "tiktok": {"title": "TikTok", "api": "open.tiktokapis.com", "token": ("open.tiktokapis.com", "/v2/oauth/token/"), "client": "client_key", "secret_in": "body",
                "authorize": "https://www.tiktok.com/v2/auth/authorize/", "rights": ("user.info.basic", "user.info.profile", "user.info.stats", "video.list"), "between": ",", "proof": "hex", "needs_secret": True,
                "app": "an app of your own at developers.tiktok.com with Login Kit for desktop, the rights user.info.basic, user.info.profile, user.info.stats and video.list, and this redirect address: {redirect}",
-               "typed": r"https://www\.tiktok\.com/@([A-Za-z0-9_.]{1,24})/?"},
+               "typed": r"https://(?:www\.)?tiktok\.com/@([A-Za-z0-9_.]{1,24})/?"},
 }
 MARGIN = 300      # seconds before its end that a token is renewed
 WAIT = 20         # seconds for one network step

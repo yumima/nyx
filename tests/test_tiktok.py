@@ -53,6 +53,14 @@ class TikTok(Fixture):
                 with self.subTest(place=place, error=error):
                     before = self.answers[place]; self.answers[place] = {**before, "error": error}
                     self.assertEqual(self.tiktok(fails=True).strip(), said); self.answers[place] = before
+    def test_a_sign_in_refused_in_a_200_is_mended_by_signing_in_again(self):
+        table = {"connector": "tiktok", "location": HERE + "/figures"}
+        for code, words in (("access_token_invalid", "it refused the sign-in"), ("scope_not_authorized", "it refused the sign-in"), ("internal_error", None)):
+            with self.subTest(code):
+                self.answers[ME] = {"data": {}, "error": {"code": code}}
+                why = connectors.why(table, connectors.Ended(self.tiktok(fails=True).strip())); self.assertEqual(connectors.key_refused(why), words is not None)
+                command = connect.mends("example", table, {"ok": False, "said": f"its key was refused: {why}" if connectors.key_refused(why) else f"it can't be used now: {why}"})
+                self.assertEqual(command, f"nyx connect account example {HERE}" if words else "nyx connect app example")
     def test_another_account_and_another_place_are_refused(self):
         for do in ("read", "check"): self.assertIn("the sign-in is for another account", self.tiktok(do, fails=True, at="/@other/figures"))
         self.assertEqual({path.partition("?")[0] for _, path, _, _ in self.asked}, {ME[1]}); self.asked.clear()
@@ -71,10 +79,13 @@ class Settings(unittest.TestCase):
         self.assertEqual(self.wrong(SOURCE + JOB), []); self.assertIn("tiktok", connectors.CHECKS)
         (wrong,) = self.wrong((SOURCE + JOB).replace("open.tiktokapis.com", "www.tiktok.com")); self.assertIn("sources.tiktok-figures.location must be an address that begins with https://open.tiktokapis.com/", wrong)
         (wrong,) = self.wrong((SOURCE + JOB).replace('"hourly"', '"every_5_minutes"')); self.assertIn("jobs.numbers: tiktok-figures is read hourly at most: its network", wrong)
+    def test_a_place_other_than_the_figures_is_refused_before_anything_is_read(self):
+        (wrong,) = self.wrong((SOURCE + JOB).replace("/figures", "")); self.assertIn("sources.tiktok-figures.location must end in /figures", wrong)
+        self.assertEqual(self.wrong((SOURCE + JOB).replace("/figures", "/figures/")), [])
     def test_it_is_no_output(self):
         (wrong,) = self.wrong(f'[outputs.tiktok]\nconnector = "tiktok"\nlocation = "{HERE}"\nsecret = "tiktok-key"\nmax_a_day = 1\n'); self.assertIn("outputs.tiktok.connector: Nyx has no connector 'tiktok'", wrong)
     def test_each_form_of_an_accounts_address_is_taken(self):
-        for address in (TYPED, TYPED + "/", HERE): self.assertEqual(connect.account_at(address), ("tiktok", "open.tiktokapis.com", "name"))
+        for address in (TYPED, TYPED + "/", TYPED.replace("www.", ""), HERE): self.assertEqual(connect.account_at(address), ("tiktok", "open.tiktokapis.com", "name"))
 
 
 class Account(SignIn):

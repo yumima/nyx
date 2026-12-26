@@ -250,6 +250,7 @@ SAID = (   # what the last line of a connector that ended with an error shows, a
     (r"timed out|TimeoutError", "it gave no answer in time"),
     (r"AUTHENTICATIONFAILED|(?i:login failed|invalid credentials|authentication failed)|^smtplib\.SMTPAuthenticationError", "it refused the sign-in"),
     (r"the network answered \d{3}, number 190\b|^Refusal: the token\b", "it refused the sign-in"),   # as network/facebook.py says it
+    (r"^the network answered with the error (?:access_token_invalid|scope_not_authorized)$", "it refused the sign-in"),   # as network/tiktok.py says it
     (r"the network answered (\d{3})", "it answered {}"),
     (r"^imaplib\.", "its mailbox could not be read"),
     (r"^the tool answered with an error", "its tool answered with an error"),

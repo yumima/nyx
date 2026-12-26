@@ -263,6 +263,8 @@ def shape(config):
                 api = renewal.SERVICES[table["connector"]]["api"]
                 if not table["location"].startswith(f"https://{api}/"):
                     found.append(f"{section}.{name}.location must be an address that begins with https://{api}/: connector {table['connector']!r} reaches that host alone")
+                elif section == "sources" and table["connector"] == "tiktok" and not table["location"].rstrip("/").endswith("/figures"):
+                    found.append(f"{section}.{name}.location must end in /figures: nothing but an account's figures is read at TikTok")
                 if "secret" not in table:
                     found.append(f"{section}.{name}.secret is needed: connector {table['connector']!r} signs in with a key Nyx renews")
             # A local connector works only inside the folder Nyx keeps for this application, so no plug-in can point it elsewhere.
