@@ -968,6 +968,8 @@ def show(home, item):
     print(f"{item['id'][:8]}  {item['app']} · {item['job']} · {item['kind']} · {item['status']}")
     if item["reason"]:
         print(f"  {item['reason']}")
+    for line in service.rounds_told(item):
+        print(f"  {line}")
     if "times" in item:
         print(f"  found {item['times']} time(s){', and no longer' if item['over'] else ''}")
     if "verdict" in item:
