@@ -69,15 +69,30 @@ class Revised(Fixture):
         self.settings('"echo all good"', '"test ! -f broken.txt"')
         made = self.revised(self.earlier(), writes("broken.txt"))
         self.assertEqual((made["changed"], made["commit"]), ([], "")); self.assertIn("it breaks tests", made["cause"])
-    def test_newer_work_of_the_main_branch_that_an_engine_merged_shows_among_what_changed(self):
-        item = self.earlier()
+    def test_newer_work_of_the_main_branch_that_an_engine_merged_stays_the_main_branchs(self):
+        item = self.earlier(); self.settings('"echo all good"', '"test ! -f newer.txt"')   # and what the main branch broke itself is not the revision's
         (self.app / "newer.txt").write_text("somebody else's\n"); self.commit("the main branch goes on")
         def engine(app, job, brief, inputs, folder):
             subprocess.run(["git", "-C", str(folder), "-c", "user.name=e", "-c", "user.email=e@example.com", "merge", "-q", "--no-edit", "main"], check=True, capture_output=True)
             return writes("more.txt")(app, job, brief, inputs, folder)
         made = self.revised(item, engine)
-        self.assertEqual(made["changed"], ["fixed.txt", "more.txt", "newer.txt"])   # what the commit holds is what is told, and what the guard will see
-        self.assertEqual(made["changed"], run.guard.changed_paths(self.app, "main", made["commit"])); self.assertEqual(self.parents(made["commit"]), [item["content"]["commit"]])
+        self.assertEqual((made["changed"], made["cause"]), (["fixed.txt", "more.txt"], "")); self.assertEqual(made["changed"], run.guard.changed_paths(self.app, "main", made["commit"]))   # what is told is what the guard will see
+        self.assertEqual(self.parents(made["commit"]), [item["content"]["commit"], run.git(self.app, "rev-parse", "main")])
+    def test_what_an_engine_undoes_of_the_main_branch_it_merged_shows(self):
+        item = self.earlier()
+        (self.app / "newer.txt").write_text("somebody else's\n"); self.commit("the main branch goes on")
+        def engine(app, job, brief, inputs, folder):
+            subprocess.run(["git", "-C", str(folder), "-c", "user.name=e", "-c", "user.email=e@example.com", "merge", "-q", "--no-edit", "main"], check=True, capture_output=True)
+            (pathlib.Path(folder) / "newer.txt").unlink(); return "merged"
+        self.assertEqual(self.revised(item, engine)["changed"], ["fixed.txt", "newer.txt"])
+    def test_a_branch_an_engine_went_to_is_not_moved(self):
+        item = self.earlier(); run.git(self.app, "branch", "mine"); mine = run.git(self.app, "rev-parse", "mine")
+        def goes(branch):
+            def engine(app, job, brief, inputs, folder):
+                subprocess.run(["git", "-C", str(folder), "switch", "-q", branch], check=True, capture_output=True); return "went there"
+            return engine
+        self.assertEqual(self.revised(item, goes(item["content"]["branch"]))["cause"], "it changed no file")   # `revised` holds that branch to its commit
+        self.revised(item, goes("mine")); self.assertEqual(run.git(self.app, "rev-parse", "mine"), mine)
     def test_a_proof_whose_engine_fails_before_it_did_anything_is_a_failure(self):
         item = self.earlier(); self.settings("[jobs.fix]", "[jobs.fix]\nproof = true"); self.settings('"test -f fixed.txt", ', "")
         def fails(*told): raise engines.Failed("out of steps")
@@ -90,6 +105,7 @@ class Revised(Fixture):
         before = count(); self.assertTrue(self.revised(item, writes("more.txt"))["commit"]); self.assertEqual(count(), before + 1)
         def never(*told): raise AssertionError("asked beyond the day's number")
         made = self.revised(item, never)
+        self.assertEqual(set(made), {"branch", "changed", "said", "checked", "shown", "alone", "cause", "commit", "first"})   # as any other outcome
         self.assertEqual((made["changed"], made["commit"], made["cause"]), ([], "", "held: coding tasks a day: 2 of 2")); self.assertEqual(count(), before + 1)
     def test_an_engine_that_fails_takes_nothing_of_the_earlier_change(self):
         def fails(*told): raise RuntimeError("it gave up")

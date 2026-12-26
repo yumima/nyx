@@ -1455,10 +1455,13 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 git(folder, "add", "--all")
                 if git(folder, "status", "--porcelain"):
                     git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit", "--no-gpg-sign", "--quiet", "--no-verify", "-m", f"nyx: {job_name} for {one['id'][:60]}")
-                if revising is not None:   # whatever the engine committed, merged or rewrote, it is one further commit on the earlier one, and that is what is measured
-                    git(folder, "reset", "--quiet", "--hard", git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit-tree", "HEAD^{tree}", "-p", start, "-m", f"nyx: {job_name}, revised as its reviewer asked"))
+                if revising is not None:   # whatever the engine committed or rewrote, it is one further commit on the earlier one, and that is what is measured
+                    git(folder, "checkout", "--quiet", "--detach")   # an engine can have gone to a branch, which is not Nyx's to move
+                    base = git(folder, "merge-base", application.ref, "HEAD")
+                    newer = [] if git(folder, "merge-base", base, start) == base else ["-p", base]   # it took in newer work of the main branch: that stays the main branch's
+                    git(folder, "reset", "--quiet", "--hard", git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit-tree", "HEAD^{tree}", "-p", start, *newer, "-m", f"nyx: {job_name}, revised as its reviewer asked"))
                 changed = guard.changed_paths(folder, application.ref, "HEAD")   # read with git, whether the engine committed or Nyx did
-                if revising is not None and git(folder, "rev-parse", "HEAD^{tree}") == git(folder, "rev-parse", f"{start}^{{tree}}"):   # the earlier change as it was: nothing came of the asking
+                if revising is not None and not newer and git(folder, "rev-parse", "HEAD^{tree}") == git(folder, "rev-parse", f"{start}^{{tree}}"):   # the earlier change as it was: nothing came of the asking
                     changed = []
                 checked, broke, unsure, alone, after = "not run on this change" + (f": {barred}" if barred else ""), "", "", "", None
                 if changed:
@@ -1520,7 +1523,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
 
     if revising is not None:
         if most is not None and st.starts_since(app, "coding", day) >= most:
-            return {"changed": [], "commit": "", "cause": f"held: coding tasks a day: {most} of {most}"}
+            return {**dict.fromkeys(("branch", "said", "checked", "shown", "alone", "commit", "first"), ""), "changed": [], "cause": f"held: coding tasks a day: {most} of {most}"}
         outcome = beside(new[0])
         if not isinstance(outcome, BaseException) or getattr(outcome, "asked", False):   # counted for the engine like any other task
             st.turn(app, job_name, *maker_of(host, chosen), "failed" if isinstance(outcome, BaseException) else "made" if outcome["changed"] else "nothing")
