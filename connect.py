@@ -1039,7 +1039,7 @@ def engine_rows(home, st, host):
                      "needs": HOW[name] if name in KNOWN and ("key" in KNOWN[name]) == ("key" in setting) else f"an API key, kept under the name {setting['key']}" if "key" in setting
                               else f"its program, {(setting.get('command') or ['none named'])[0]}" if program else "no key",
                      "terms": "its maker charges for what it is asked" if "key" in setting else "",
-                     "counted": setting["runs"] != "local", "asked": st.last_asked(name)})   # an asking of an engine on this computer is not noted: when it was is not known
+                     "counted": setting["runs"] != "local", "asked": st.last_asked(name), "own": own_connectors(setting) if name in listed else ""})   # an asking of an engine on this computer is not noted: when it was is not known
     return rows
 
 
@@ -1105,12 +1105,14 @@ def connections(home, app=None):
 
 
 def own_connectors(setting):
-    """What `nyx connect` says of a listed engine whose command starts `claude` without the word that keeps the owner's
-    own connectors out, or ""."""
-    words = [*(setting.get("command") or []), *setting.get("looks", [])]
-    if not words or pathlib.Path(words[0]).name != "claude" or STRICT in words:
+    """What is said of a listed engine whose command starts `claude`, through another program such as `env` too, without
+    the word that keeps the owner's own connectors out, or "". Its `looks` don't count: they are added for some of its work alone."""
+    words = setting.get("command") or []
+    task = next((place for place, word in enumerate(words) if "{task}" in word), len(words))
+    after = next((words[place + 1:] for place, word in enumerate(words[:task]) if pathlib.PurePath(word).name == "claude"), None)
+    if after is None or STRICT in after[:after.index("--") if "--" in after else None]:   # its own words alone: a word before it is another program's, and one after -- is no option
         return ""
-    return f". The connectors of your own Claude account come with it, past Nyx's guard: add \"{STRICT}\" at the end of its command in host.toml to end that"
+    return f"The connectors of your own Claude account come with it, past Nyx's guard: add \"{STRICT}\" right after \"claude\" in its command in host.toml to end that."
 
 
 def state_of(home, engines_alone=False):
@@ -1123,11 +1125,12 @@ def state_of(home, engines_alone=False):
     ready, lines = engines.available(host, home), []
     for name, setting in host.get("engines", {}).items():
         about = f"{setting['kind']} · {setting['runs']}" + (" · strong" if setting.get("strong") else "")
-        why = lacking(home, name, setting, ready)
+        why, own = lacking(home, name, setting, ready), own_connectors(setting)
+        own = own and f" {own}"   # before the command, which ends the line
         if not why:
-            lines.append(f"engine     {name:<18} {about} · listed. To try it: nyx connect engine {name}{own_connectors(setting)}")
+            lines.append(f"engine     {name:<18} {about} · listed.{own} To try it: nyx connect engine {name}")
         else:
-            lines.append(f"engine     {name:<18} {about} · NOT CONNECTED: {why}. nyx connect engine {name}{own_connectors(setting)}")
+            lines.append(f"engine     {name:<18} {about} · NOT CONNECTED: {why}.{own} nyx connect engine {name}")
     installed = [name for name, setting in KNOWN.items() if name not in host.get("engines", {}) and setting.get("command") and shutil.which(setting["command"][0])]
     for name in installed:
         lines.append(f"engine     {name:<18} not listed; its program is installed. nyx connect engine {name}")
