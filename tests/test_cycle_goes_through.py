@@ -22,8 +22,8 @@ class GoesThrough(test_needs.Kept):
     def test_a_column_that_must_be_filled_fails_the_write_and_loses_nothing_unsaid(self):
         self.record(lambda st: st.db.executescript("drop table seen; create table seen (app text not null, job text not null, input text not null, at real not null, of_another text not null, primary key (app, job, input))"))
         with self.assertRaises(sqlite3.IntegrityError): self.record(lambda st: st.saw("example", "post", ["one"]))
-    def test_every_write_names_its_columns_and_none_is_passed_over(self):
-        self.assertEqual(re.findall(r"insert (?:or \w+ )?into \w+ values|insert or ignore", pathlib.Path(state.__file__).read_text()), [])
+    def test_every_write_names_its_columns_and_none_is_passed_over_or_empties_another(self):
+        self.assertEqual(re.findall(r"insert (?:or \w+ )?into \w+ values|insert or (?:ignore|replace)", pathlib.Path(state.__file__).read_text()), [])
     def test_a_cycle_that_fails_is_said_once_and_until_one_goes_through(self):
         def fails(*given, **more): raise sqlite3.OperationalError("table runs has 9 columns: a customer's words")
         with unittest.mock.patch.object(run, "attended", fails):
