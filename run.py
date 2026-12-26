@@ -31,6 +31,7 @@ import urllib.parse
 import urllib.request
 import threading
 import time
+import traceback
 import tomllib
 
 import cases
@@ -2043,10 +2044,18 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
                         followed(home, application)
                         application = dataclasses.replace(application, began=git(application.path, "rev-parse", application.ref))
                         happened += attended(home, st, host, name, application, engines, now, due_only, only)
+                        if not only and st.standing(name, nyx.MONITOR, "cycle"):
+                            with state.keeping(st):
+                                settled(home, st, name, "cycle", "a cycle went through")
                 except state.Busy:
                     if named:
                         raise
                     happened.append((name, "", "held: another cycle is working on this application"))
+                except Exception as error:
+                    with contextlib.suppress(Exception):   # a record that can't be written can't hold this either
+                        broke(home, st, name, error)
+                        error.told = True
+                    raise
             if not only:   # the cycle came to its end, which the heartbeat tells; one that raises never gets here
                 st.say("cycle", str(int(time.time())))
         finally:
@@ -2251,6 +2260,20 @@ def settled(home, st, app, key, why, now=None):
         st.set_item(id, DONE, why)
         record(home, app=app, job=nyx.MONITOR, stage="monitor", item=id, kind="item", result="over", reason=why)
     st.let_go(id)   # last: ended before this, the next round finds a closed item standing and lets it go
+
+
+def broke(home, st, app, error):
+    """Say that the work on an application ended in an error of Nyx's own: which, and where in Nyx. The jobs after it had
+    no turn, so it must be seen: it stands in the inbox until a cycle of the application goes through."""
+    here = str(pathlib.Path(__file__).parent)
+    places = [f"{pathlib.Path(one.filename).name}:{one.lineno}" for one in traceback.extract_tb(error.__traceback__) if str(pathlib.Path(one.filename).parent) == here]
+    cause = type(error).__name__ + (f" at {places[-1]}" if places else "")   # not its own words, which may repeat what was being worked on
+    with state.keeping(st):
+        standing = st.standing(app, nyx.MONITOR, "cycle")
+        if standing and st.item(standing[0])["content"]["cause"] != cause:
+            settled(home, st, app, "cycle", "another error came in its place")
+        raised(home, st, app, "cycle", {"title": f"Nyx could not finish its work on {app}", "what": "cycle", "since": f"{datetime.datetime.now():%Y-%m-%d %H:%M}", "cause": cause},
+               lambda content: f"Nyx could not finish its work on this application since {content['since']}: {cause}; its next cycle tries again")
 
 
 def propose(home, st, application, job_name, proposal, source="", maker=None):
