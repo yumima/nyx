@@ -2,8 +2,8 @@
 """What an application still needs before it is built, marketed and operated: told from the settings and the record, with nothing started."""
 import contextlib, io, json, pathlib, shutil, sys, time, types, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import api, connectors, engines, nyx, ready, run, service
-import test_path
+import api, connectors, engines, nyx, ready, run, service, session, ui
+import test_one_application, test_path
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})
 TEMPLATE = pathlib.Path(__file__).resolve().parents[1] / "examples/template/.nyx"
@@ -178,6 +178,55 @@ class Ready(Fixture):
         (self.app / ".nyx/app.toml").write_text("not settings"); self.commit("broken")
         self.assertIn("example: NOT USABLE: ", self.command("ready")[1])
         (self.home.config / "apps").write_text(""); self.assertEqual(self.command("ready"), (0, "no application is listed. nyx add <folder | owner/name>\n"))
+
+
+def told(home, app=None): return [f"  {line}" for line in ready.lines(ready.found(home, app))]
+
+
+def typed(home, line, app=None):
+    """What a session says to one line."""
+    said = []; session.Session(home, None, said.append, lambda app, job: [], app).line(line)
+    return said
+
+
+class Shown(Fixture):
+    """The application's page and the session say what `nyx ready` says."""
+    def setUp(self):
+        Fixture.setUp(self)
+        patch = unittest.mock.patch.object(engines, "available", lambda host, home=None: test_path.ENGINES); patch.start(); self.addCleanup(patch.stop)
+
+    def test_the_page_of_one_application_says_what_is_missing_before_it_asks_an_agent(self):
+        body = ui.page(self.home, "t", only="example")
+        for words in ("<h2>Is it ready?</h2>", "<p><b>market</b> not asked for</p>", "output outbox: never tried for real", "<code>nyx run example post</code>"): self.assertIn(words, body)
+        self.assertLess(body.index("<h3>Needs you</h3>"), body.index("Is it ready?")); self.assertLess(body.index("Is it ready?"), body.index("Ask its agents"))
+    def test_no_other_view_asks_for_it(self):
+        with unittest.mock.patch.object(ready, "found", side_effect=AssertionError("asked for")):
+            for asked in ({}, {"view": "agents"}, {"view": "agents", "only": "example"}): self.assertNotIn("Is it ready?", ui.page(self.home, "t", **asked))
+    def test_what_works_shows_its_proof_and_every_word_is_escaped(self):
+        body = ui.readiness([{"kind": "build", "state": ready.NOT_YET, "proof": "half of it", "missing": [{"what": "<b>x</b>", "next": "<i>y</i>"}]},
+                             {"kind": "operate", "state": ready.WORKS, "proof": "<u>z</u>", "missing": []}])
+        self.assertIn("<li>&lt;b&gt;x&lt;/b&gt;<br><code>&lt;i&gt;y&lt;/i&gt;</code></li>", body); self.assertIn("<p><b>operate</b> works: &lt;u&gt;z&lt;/u&gt;</p>", body)
+        self.assertNotIn("half of it", body); self.assertNotIn("<b>x", body); self.assertEqual(ui.readiness(()), "")
+    def test_settings_that_cant_be_used_show_their_problem_and_no_kinds(self):
+        (self.app / ".nyx/app.toml").write_text("not settings"); self.commit("broken")
+        body = ui.page(self.home, "t", only="example"); self.assertIn("NOT USABLE", body); self.assertNotIn("Is it ready?", body)
+    def test_the_session_says_the_same_lines(self):
+        self.assertIn("    build    not yet", told(self.home))
+        for line in ("/ready", "nyx ready", "nyx ready example"): self.assertEqual(typed(self.home, line), told(self.home), line)
+    def test_the_session_says_of_one_no_longer_listed_that_it_is_so(self):
+        self.waiting(); (self.home.config / "apps").write_text("")
+        self.assertEqual(typed(self.home, "nyx ready example"), ["  example is not listed on this computer any more. nyx add <folder | owner/name>"])
+    def test_the_page_changes_nothing(self):
+        self.waiting(); before = self.home.ledger.read_bytes()
+        self.assertIn("Is it ready?", ui.page(self.home, "t", only="example")); self.assertEqual(self.home.ledger.read_bytes(), before)
+
+
+class ShownOfTwo(test_one_application.Two):
+    def test_a_session_of_one_application_says_that_one_alone(self):
+        with unittest.mock.patch.object(engines, "available", lambda host, home=None: test_path.ENGINES):
+            said = typed(self.home, "/ready", "example"); self.assertEqual(said, told(self.home, "example")); self.assertNotIn("  another:", said)
+            both = typed(self.home, "/ready"); self.assertIn("  example:", both); self.assertIn("  another:", both)
+            self.assertEqual(typed(self.home, "nyx ready another"), told(self.home, "another"))
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ on the screen. Opened as nyx session <application>, everything it shows and asks
 import json
 import re
 
+import ready
 import service
 import state
 import suggest
@@ -35,6 +36,7 @@ COMMANDS = (
     ("Control", "stop", (), "", "Halt everything on this computer"),
     ("Control", "resume", (), "", "Let it run again"),
     ("Control", "status", ("info",), "", "The applications and their jobs"),
+    ("Control", "ready", (), "", "Ready to build, market and operate? What is missing"),
     ("Control", "log", (), "", "The ledger's latest lines"),
     ("Control", "report", (), "", "What was done, held back and skipped"),
     ("Other", "help", ("commands", "?"), "", "This list"),
@@ -43,7 +45,7 @@ COMMANDS = (
 )
 NAMES = {name: one[1] for one in COMMANDS for name in (one[1], *one[2])}
 SHORT = {"a": "approve", "r": "reject", "u": "undo", "q": "quit", "stop": "stop", "resume": "resume", "status": "status", "log": "log", "report": "report", "help": "help"}   # typed without the /
-OF_ONE = ("inbox", "lessons", "stop", "resume", "status", "log", "report")   # commands of `nyx` that take an application's name
+OF_ONE = ("inbox", "lessons", "stop", "resume", "status", "ready", "log", "report")   # commands of `nyx` that take an application's name
 PLAIN = (*OF_ONE, "run", "show", "approve", "reject", "posted", "again", "judge", "undo", "help")   # the commands of `nyx` that the session has too, under the same name
 HINT = "  Type what you want done, or / for the commands. A number shows that item; a <number> approves it; q leaves."
 SPOT = {"working": "●", "waiting": "○", "done": "◆", "idle": "◇"}
@@ -278,6 +280,8 @@ class Session:
                 record = one["record"]
                 judged = f"{record.get('right', 0)} right, {record.get('wrong', 0)} wrong" if record.get("right", 0) + record.get("wrong", 0) else "not judged yet"
                 say(f"  {SPOT.get(one['state'], '◇')} {one['app'] + ' · ' + one['job']:<24} {one['engine'] or 'no engine':<12} {judged:<22} {(one['problem'] or one['state'])[:90]}")
+                if service.review_words(one["review"]):
+                    say(f"      {service.review_words(one['review'])}")
         elif name == "run" and len(rest) == 2:
             if self.app and rest[0] != self.app:   # a session of one application runs no job of another
                 say(f"  This session is of {self.app} alone: /run {self.app} <job>")
@@ -343,6 +347,10 @@ class Session:
             now = service.status(home, self.app)
             for app, about in now["applications"].items():
                 say(f"  {app:<16} " + ((f"STOPPED: {now['alone'][app]}. in a terminal: nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode}" for job, mode in about["jobs"].items())) if about["usable"] else f"NOT USABLE: {about['problems'][0]}"))
+        elif name == "ready" and not rest:
+            certain = self.app is None or service.unlisted(service.run.applications(home), self.app)   # as `nyx ready` says it, also of one no longer listed
+            for line in ready.lines(ready.found(home, self.app), self.app, certain):
+                say(f"  {line}")
         elif name == "log" and not rest:
             for line in service.log(home, limit=15, app=self.app):
                 say("  " + "  ".join(str(line.get(key, ""))[:60] for key in ("app", "job", "stage", "kind", "result", "reason")))

@@ -51,7 +51,7 @@ create table if not exists brought (id text primary key, counts text not null, a
 create table if not exists used (engine text not null, at real not null, tokens_in integer not null, tokens_out integer not null);   -- what an outside model's address counted for one answer
 create table if not exists edited (id text primary key);   -- the items a person changed before saying yes
 create table if not exists rounds (item text, base text, who text not null, asked text not null, stands text not null, at real not null,
-    why text not null default '', was text not null default '', primary key (item, base));   -- what was asked for of a pull request, one row for each commit it was asked of; stands is asked, made (committed here, not yet at the code host), pushed or handed (back to the authority, and why); was is the item's content before the revision
+    why text not null default '', was text not null default '', revised integer not null default 0, primary key (item, base));   -- what was asked for of a pull request, one row for each commit it was asked of; stands is asked, made (committed here, not yet at the code host), pushed or handed (back to the authority, and why); was is the item's content before the revision, and revised says that one was made, also once was is forgotten
 create table if not exists tries (app text not null, address text not null, at real not null, ok integer);   -- the monitor's askings: 1 it answered, 0 it did not, null when no address answered at all
 create table if not exists readings (app text, job text, source text, thing text, input text, times integer not null, last integer not null, at real not null,
     primary key (app, job, source, thing, input));   -- what a job read of each thing of a source; last is 1 for what it was handed of it the last time, at when
@@ -401,6 +401,10 @@ class State:
         """What was asked for of a pull request, the oldest first: [{"base", "who", "asked", "stands", "at", "why", "was"}], base being the commit it was asked of."""
         return [dict(zip(("base", "who", "asked", "stands", "at", "why", "was"), row)) for row in self.db.execute("select base, who, asked, stands, at, why, was from rounds where item = ? order by at, rowid", (id,))]
 
+    def revised(self):
+        """The ids of the pull requests that were revised after changes were asked for: what stands in the item now is a later change than the one first proposed."""
+        return {id for (id,) in self.db.execute("select distinct item from rounds where revised = 1 or was != ''")}
+
     def round_asked(self, id, base, who, asked):
         """Keep what is asked for of one commit of a pull request. Said anew, the later words stand, while nothing came of the earlier ones yet."""
         self.db.execute("insert into rounds (item, base, who, asked, stands, at) values (?, ?, ?, ?, 'asked', ?) "
@@ -413,7 +417,7 @@ class State:
     def round_made(self, id, base, content):
         """What was asked for of this commit is made: the item has this new content, and the round keeps the one it had. No person changed it, so it is not among the edited."""
         with self.whole():
-            if self.db.execute("update rounds set was = (select content from items where id = ?), stands = 'made' where item = ? and base = ? and stands = 'asked'", (id, id, base)).rowcount:
+            if self.db.execute("update rounds set was = (select content from items where id = ?), stands = 'made', revised = 1 where item = ? and base = ? and stands = 'asked'", (id, id, base)).rowcount:
                 self.db.execute("update items set content = ?, changed = ? where id = ?", (json.dumps(content, sort_keys=True), time.time(), id))
 
     def round_undone(self, id, base):
@@ -421,7 +425,7 @@ class State:
         with self.whole():
             if self.db.execute("update items set content = (select was from rounds where item = ? and base = ?), changed = ? where id = ? and exists (select 1 from rounds where item = ? and base = ? and stands = 'made')",
                                (id, base, time.time(), id, id, base)).rowcount:
-                self.db.execute("update rounds set stands = 'asked', was = '' where item = ? and base = ?", (id, base))
+                self.db.execute("update rounds set stands = 'asked', was = '', revised = 0 where item = ? and base = ?", (id, base))
 
     def round_pushed(self, id, base):
         """The revision made for this commit is at the code host, from now on."""
@@ -473,7 +477,7 @@ class State:
         old = [(id, content) for id, content in old if id not in asked]
         for id, content in old:
             made_for = json.loads(content).get("for")
-            self.db.execute("update rounds set asked = '', was = '' where item = ?", (id,))   # first: one that is emptied is not looked at again
+            self.db.execute("update rounds set revised = (revised = 1 or was != ''), asked = '', was = '' where item = ?", (id,))   # first: one that is emptied is not looked at again
             self.db.execute("update suggested set why = '', wrong_if = '', missing = '' where item = ?", (id,))
             self.db.execute("update items set content = ? where id = ?", (json.dumps({"forgotten": True, **({"for": made_for} if isinstance(made_for, str) else {})}), id))
         return len(old)
