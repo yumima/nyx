@@ -2,7 +2,7 @@
 """`nyx connect app <name>` keeps each key as it is typed, and an owner who leaves at the second key's question is told "nothing was changed", though the first key is kept."""
 import contextlib, io, os, pathlib, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connect, nyx
+import connect, nyx, seal
 import test_connect
 from test_path import APP
 
@@ -37,6 +37,7 @@ class LeftAfterAKeyWasKept(test_connect.Fixture):
             self.assertIn("key first_key: kept", out.getvalue())
             self.assertNotIn("nothing was changed", out.getvalue())
             self.assertIn("what was typed stays kept (first_key): nyx connect app example goes on", out.getvalue())
+    @unittest.skipUnless(seal.available(), "a sign-in is tried by a sealed program, and this computer can't seal")
     def test_what_was_tried_is_noted_once_also_when_it_is_left_at_the_end(self):
         (self.app / ".nyx/app.toml").write_text(APP + TWO_KEYS); self.commit("two accounts")
         with unittest.mock.patch.object(connect, "given", side_effect=KeyboardInterrupt), unittest.mock.patch.object(connect, "noted") as noted, self.assertRaises(connect.Left):

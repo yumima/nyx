@@ -15,9 +15,13 @@ Work in this order, and no other:
 2. Read that function, and nothing but it: find its lines with a search for `def <name>`, and read those lines. Never
    read a whole file: the files are long, and what you read early is lost when you read on.
 3. Read at most three more functions, the ones it calls or is called by, each the same way.
-4. Now decide. Either the function breaks its promise for an input you can name, or you found nothing. Don't go
+4. Look for whether it is meant: read the comment beside the line, and search `docs/DESIGN.md` for a few words that only
+   its sentence would have, not for one common word. What was decided on purpose is no defect, nor is a sentence that
+   says less than the code does. But no comment excuses a break of the rules above. A search that finds nothing, or
+   shows a line cut short, settles nothing either way: then go by the doc line and the rules.
+5. Now decide. Either the function breaks its promise for an input you can name, or you found nothing. Don't go
    looking for another candidate: a run that ends without an answer is thrown away, and one that says "nothing" is not.
-5. If it does, read one file in `tests/` that tests the same module, for its form, and write your test at once.
+6. If it does, read one file in `tests/` that tests the same module, for its form, and write your test at once.
 
 - Add exactly one new file, `tests/test_found_<a_few_words>.py`, in the form the other files in `tests/` have: the
   licence line, a doc line that says what is wrong, `unittest`, and the same two lines that put the repository on the path.
