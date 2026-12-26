@@ -70,6 +70,13 @@ class Stays(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class Within(urllib.request.HTTPRedirectHandler):
+    """A question is followed where the same server sends it, as for a repository that has a new name; never to another server, which would be handed the sign-in."""
+    def redirect_request(self, request, body, status, words, headers, there):
+        parts, first = urllib.parse.urlsplit(there), urllib.parse.urlsplit(request.full_url)
+        return super().redirect_request(request, body, status, words, headers, there) if request.get_method() == "GET" and (parts.scheme, parts.netloc) == (first.scheme, first.netloc) else None
+
+
 class Past(urllib.request.ProxyHandler):
     """An address on this computer is asked past any proxy the account has set: what is sent there may be what must not leave."""
     def proxy_open(self, request, proxy, kind):
@@ -77,6 +84,7 @@ class Past(urllib.request.ProxyHandler):
 
 
 DIRECT = urllib.request.build_opener(Past, Stays)
+WITHIN = urllib.request.build_opener(Past, Within)
 OPEN = urllib.request.build_opener(Past)   # the same, where an answer that points elsewhere is followed
 
 

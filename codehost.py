@@ -62,8 +62,8 @@ def problems(config):
 
 def addresses_problems(grant):
     """What is wrong with the addresses the owner gives for one application's code host, in host.toml."""
-    return [f"{name} must be an https address" for name in ("web", "api")   # a sign-in is never sent in the clear, except to this computer itself
-            if name in grant and not (isinstance(grant[name], str) and (grant[name].startswith(("https://", "file://")) or engines.is_local(grant[name])))]
+    return [f"{name} must be an https address, with no sign-in in it" for name in ("web", "api")   # a sign-in is never sent in the clear, except to this computer itself
+            if name in grant and not (isinstance(grant[name], str) and (grant[name].startswith(("https://", "file://")) or engines.is_local(grant[name])) and not nyx.signs_in(grant[name]))]
 
 
 def table_of(home, config):
@@ -182,7 +182,7 @@ def ask(table, token, method, path, body=None):
                                      headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
                                               "User-Agent": "nyx", "Content-Type": "application/json"})
     try:
-        with engines.OPEN.open(request, timeout=WAIT) as response:
+        with engines.WITHIN.open(request, timeout=WAIT) as response:
             return response.status, json.loads(response.read() or b"null")
     except urllib.error.HTTPError as error:
         try:
@@ -349,8 +349,9 @@ def push(application, table, token, *what):
     if token is None:   # this computer's own sign-in, handed to git by the code host's own program
         return run_git(application.path, "-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", "push", "--quiet", "--no-verify", there, *what)
     header = "Authorization: Basic " + base64.b64encode(f"x-access-token:{token}".encode()).decode()   # in the environment, never an argument
+    past = {"GIT_CONFIG_KEY_1": "http.proxy", "GIT_CONFIG_VALUE_1": ""} if engines.is_local(there) else {}   # git's own word for none: what goes to this computer goes past any proxy
     return run_git(application.path, "-c", "credential.helper=", "push", "--quiet", "--no-verify", there, *what,
-                   env={"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.extraheader", "GIT_CONFIG_VALUE_0": header})
+                   env={"GIT_CONFIG_COUNT": "2" if past else "1", "GIT_CONFIG_KEY_0": "http.extraheader", "GIT_CONFIG_VALUE_0": header, **past})
 
 
 def open(home, application, item, host=None):

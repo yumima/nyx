@@ -2,24 +2,30 @@
 """What is asked of an address on this computer never goes through a proxy the account has set, and no address with a password is repeated."""
 import http.client, http.server, json, os, pathlib, subprocess, sys, tempfile, threading, tomllib, types, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import nyx, ops
+import codehost, nyx, ops
 from test_path import APP
 
+AT = chr(64)   # written whole, an address with one would read as a private one
 ASKED = """import sys; sys.path.insert(0, sys.argv[1]); url = sys.argv[2]
 import codehost, engines, run
 engines.model({"kind": "model", "runs": "local", "model": "m", "url": url})("app", "job", "the words that stay here", [{"id": "1", "text": "a customer's letter"}])
 assert codehost.ask({"api": url}, "a-token", "GET", "/repos")[0] == 200
 assert run.answers(url)
 """
+PUSHED = """import pathlib, sys, types; sys.path.insert(0, sys.argv[1]); import codehost
+try: codehost.push(types.SimpleNamespace(path=pathlib.Path(sys.argv[3]), config={"repo": "owner/name"}), {"connector": "github", "web": sys.argv[2]}, "a-token", "HEAD:refs/heads/x")
+except Exception as error: print(type(error).__name__)
+"""
 
 
 class PastTheProxy(unittest.TestCase):
     def served(self):
         """A server on this computer that takes anything: (its address, the paths it was asked)."""
-        asked = []
+        asked, outer = [], self
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 self.rfile.read(int(self.headers.get("Content-Length") or 0)); asked.append(self.path)
+                if self.path == "/away": self.send_response(302); self.send_header("Location", outer.sends); self.send_header("Content-Length", "0"); self.end_headers(); return
                 said = json.dumps({"choices": [{"message": {"content": '{"proposals": []}'}, "finish_reason": "stop"}]}).encode()
                 self.send_response(200); self.send_header("Content-Length", str(len(said))); self.end_headers(); self.wfile.write(said)
             do_POST = do_GET
@@ -32,6 +38,21 @@ class PastTheProxy(unittest.TestCase):
         env = {name: value for name, value in os.environ.items() if not name.lower().endswith("_proxy")} | {"http_proxy": proxy, "https_proxy": proxy}
         done = subprocess.run([sys.executable, "-c", ASKED, str(pathlib.Path(nyx.__file__).parent), here], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr[-600:]); self.assertEqual(through, []); self.assertEqual(len(asked), 3)
+    def test_a_push_to_this_computer_goes_past_it_and_one_elsewhere_through_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            subprocess.run(["git", "init", "--quiet", folder], check=True); subprocess.run(["git", "-C", folder, "-c", "user.name=a", "-c", "user.email=a@localhost", "commit", "--no-gpg-sign", "--quiet", "--allow-empty", "-m", "x"], check=True)
+            for local in (True, False):
+                (here, asked), (proxy, through) = self.served(), self.served()
+                env = {name: value for name, value in os.environ.items() if not name.lower().endswith("_proxy")} | {"http_proxy": proxy}
+                subprocess.run([sys.executable, "-c", PUSHED, str(pathlib.Path(nyx.__file__).parent), here if local else "http://shop.example", folder], env=env, check=True, capture_output=True, timeout=60)
+                self.assertEqual((bool(asked), bool(through)), (local, not local))
+    def test_a_sign_in_follows_within_one_server_and_goes_to_no_other(self):
+        (here, asked), (other, reached) = self.served(), self.served()
+        for place, status in ((here + "/moved", 200), (other + "/taken", 302)):
+            self.sends = place
+            self.assertEqual(codehost.ask({"api": here}, "a-token", "GET", "/away")[0], status)
+        self.assertEqual((asked, reached), (["/away", "/moved", "/away"], []))
+        self.sends = here + "/moved"; self.assertEqual(codehost.ask({"api": here}, "a-token", "POST", "/away", {})[0], 302)   # what was to be written is not turned into a question
     def test_an_address_elsewhere_still_goes_through_it(self):
         proxy, through = self.served()
         env = {name: value for name, value in os.environ.items() if not name.lower().endswith("_proxy")} | {"http_proxy": proxy}
@@ -40,9 +61,12 @@ class PastTheProxy(unittest.TestCase):
     def test_no_password_of_an_address_is_repeated(self):
         with tempfile.TemporaryDirectory() as folder:
             home = types.SimpleNamespace(host=lambda: {"heartbeat": "https://watch.example"}, ledger=pathlib.Path(folder) / "ledger.jsonl")
-            for error in (http.client.InvalidURL("nonnumeric port: 'opensesame@x'"), ValueError("netloc 'me:opensesame@x'")):
+            for error in (http.client.InvalidURL("nonnumeric port: 'opensesame" + AT + "x'"), ValueError("netloc 'me:opensesame" + AT + "x'")):
                 said = ops.beat(home, send=unittest.mock.Mock(side_effect=error)); self.assertIn("the watcher was not told", said); self.assertNotIn("opensesame", said)
-        for url, right in (("http://me:" + "opensesame@127.0.0.1:8000/", False), ("http://127.0.0.1:8000/health", True)):
+            signed = "https://me:" + "opensesame" + AT + "watch.example/"
+            for wrong in (nyx.host_problems({"owner": "me", "heartbeat": signed}), nyx.host_problems({"owner": "me", "engines": {"far": {"kind": "model", "runs": "outside", "model": "m", "url": signed}}}), codehost.addresses_problems({"api": signed})):
+                self.assertIn("with no sign-in in it", " ".join(wrong)); self.assertNotIn("opensesame", " ".join(wrong))
+        for url, right in (("http://me:" + "opensesame" + AT + "127.0.0.1:8000/", False), ("http://127.0.0.1:8000/health", True)):
             said = " ".join(nyx.shape(tomllib.loads(APP.replace("[build]\n", f'[build]\nserve = "true"\nready_url = "{url}"\n')))); self.assertNotIn("opensesame", said); self.assertEqual("build.ready_url must be" not in said, right)
 
 

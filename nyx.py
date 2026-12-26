@@ -201,6 +201,14 @@ def askable_address(url):
         return False
 
 
+def signs_in(url):
+    """Does this address carry a sign-in? Nyx takes none: such an address is repeated in errors, and by a proxy. One that can't be read may."""
+    try:
+        return "@" in urllib.parse.urlsplit(url).netloc
+    except ValueError:
+        return True
+
+
 def s3_problems(where, table):
     """What is wrong with a source that reads files from S3 or a store that speaks its protocol."""
     found, amazon = [], S3_AMAZON.fullmatch(table["location"])
@@ -503,8 +511,8 @@ def host_problems(host):
     # hidden: a folder of cases no engine is ever shown outside a grading and no room holds, <application>/<job>.toml. Grading on them says only counts.
     if "hidden" in host and not (isinstance(host["hidden"], str) and host["hidden"].startswith(("/", "~/"))):
         return ["hidden must be the path of the folder that holds the hidden cases, from / or from ~/"]
-    if "heartbeat" in host and not (isinstance(host["heartbeat"], str) and host["heartbeat"].startswith("https://")):   # where the loop says each minute that it is alive
-        return ["heartbeat must be the https address of the owner's watcher"]
+    if "heartbeat" in host and not (isinstance(host["heartbeat"], str) and host["heartbeat"].startswith("https://") and not signs_in(host["heartbeat"])):   # where the loop says each minute that it is alive
+        return ["heartbeat must be the https address of the owner's watcher, with no sign-in in it"]
     # What the owner lets one application do on this computer. tests = "open": its test commands run here as they are.
     # tests = "sealed": they run in a room: its checkout to change, the system's files and what `reads` names to read,
     # nothing else of the home folder, and no network.
@@ -558,6 +566,8 @@ def host_problems(host):
             import engines   # here, not at the top: a model that answers from elsewhere does not run on this computer
             if not engines.is_local(engine["url"]):
                 found.append(f"engines.{name}: runs = \"local\" needs an address on this computer, and its url is not one")   # not repeated here: it can carry a password
+        if isinstance(engine, dict) and isinstance(engine.get("url"), str) and signs_in(engine["url"]):
+            found.append(f"engines.{name}: its url must be an address with no sign-in in it; a key is kept with `nyx key set engines <name>`")
         if isinstance(engine, dict) and isinstance(engine.get("url"), str) and engine.get("runs") != "local" and not engine["url"].startswith("https://"):
             found.append(f"engines.{name}: a model outside this computer is asked over https only")   # what it is sent, and its key, cross the network
         if isinstance(engine, dict) and ("speaks" in engine or "key" in engine):
