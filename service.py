@@ -982,7 +982,7 @@ def revision_needs(home, st, item, application, no):
     theirs = lambda ask: wants(True, ask, [there, no], place, note=closely(home, st, application, item))
     if barred:
         return theirs(("Changes were asked for, and Nyx can't make them" if stands == "asked" else "A revision is ready, and Nyx can't add it to its pull request") + f": {barred}. Put that right, or finish the change at {host}.")
-    if stands == "made" and "can't be added yet: " in item["reason"]:
+    if stands == "made" and "can't be added yet: " in item["reason"] and time.time() - item["changed"] >= run.AGAIN:   # what passes by itself has passed by then
         return theirs(f"A revision is ready, and Nyx can't add it to its pull request: {item['reason'].partition('yet: ')[2]}. Nyx tries again by itself.")
     if item["status"] == run.WAITING and set(st.approved_by(item["id"], run.agreed(application.config, item))) & set(application.config["authority"]["people"]):
         return wants(False, f"Nothing to do. Your yes is kept, and Nyx adds this revision once {host} answers{paused}.", [no], place)

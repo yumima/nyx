@@ -53,9 +53,9 @@ class Chief(world.World):
         """The one pull request that was opened so far, and the item it was opened for, by the mark Nyx left in it."""
         self.assertEqual(len(self.github.pulls), 1, self.github.pulls); pull = self.github.pulls[0]; return pull, re.search(r"<!-- nyx:(\w+) -->", pull["body"])[1][:8]
     def main(self): return self.github.tip("main")
-    def opened(self, times):
+    def opened(self, times, revised=0):
         """All that Nyx ever sent to the code host beside its questions: this many pull requests opened, and so no merge, no approval and nothing closed."""
-        self.assertEqual([(method, path) for method, path, _ in self.github.asked if method != "GET"], [("POST", PULLS)] * times)
+        self.assertEqual([(method, path) for method, path, _ in self.github.asked if method != "GET"], [("POST", PULLS)] * times + [("POST", f"{PULLS.removesuffix('pulls')}issues/8/comments")] * revised)   # a revision says once what it changed
     def refused(self, code, words, *asked):
         with self.assertRaises(stands.Refused) as said: self.does(*asked)
         self.assertEqual(said.exception.code, code); self.assertIn(words, str(said.exception.answer))
@@ -121,15 +121,15 @@ class Chief(world.World):
     def test_changes_the_chief_asks_for_are_one_further_commit_on_the_same_pull_request(self):
         self.ready(); self.revises(); self.nyx("ask", "shop", "builder", "Make the price 12."); pull, id = self.only(); number, branch, first = pull["number"], pull["head"]["ref"], pull["head"]["sha"]
         self.chief("ask for changes", number); self.nyx("run", "--once"); head = self.pull(number)["head"]["sha"]
-        self.assertNotEqual(head, first); self.assertEqual(self.github.git("rev-parse", f"{head}~1"), first); self.assertEqual(self.github.git("show", f"{branch}:asked.txt"), "asked"); self.only(); self.opened(1); self.assertIn("1 of 2", self.nyx("show", id))
-        self.chief("merge", number); self.nyx("run", "--once"); self.assertIn("builder: 1 right", self.nyx("report")); self.opened(1)
+        self.assertNotEqual(head, first); self.assertEqual(self.github.git("rev-parse", f"{head}~1"), first); self.assertEqual(self.github.git("show", f"{branch}:asked.txt"), "asked"); self.only(); self.opened(1, 1); self.assertIn("1 of 2", self.nyx("show", id))
+        self.chief("merge", number); self.nyx("run", "--once"); self.assertIn("builder: 1 right", self.nyx("report")); self.opened(1, 1)
 
     def test_a_third_request_for_changes_is_handed_back(self):
         self.ready(); self.revises(); self.nyx("ask", "shop", "builder", "Make the price 12."); pull, id = self.only(); number, heads = pull["number"], [pull["head"]["sha"]]
         for _ in range(3): self.chief("ask for changes", number); self.nyx("run", "--once"); heads.append(self.pull(number)["head"]["sha"])
         self.assertEqual((len(set(heads)), heads[2]), (3, heads[3])); self.assertEqual(self.github.git("rev-list", "--count", f"{heads[0]}..{heads[3]}"), "2")
         for said in (self.nyx("show", id), self.nyx("inbox")): self.assertIn("hands", said); self.assertIn("after 2 revisions", said)
-        self.only(); self.opened(1)
+        self.only(); self.opened(1, 2)
 
     def test_a_branch_the_chief_pushed_to_is_theirs(self):
         self.ready(); self.revises(); self.nyx("ask", "shop", "builder", "Make the price 12."); pull, id = self.only(); number, branch, first = pull["number"], pull["head"]["ref"], pull["head"]["sha"]

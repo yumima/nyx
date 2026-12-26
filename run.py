@@ -482,7 +482,8 @@ def reviewed(home, st, application, item):
     if stands == "made" and head == last["base"] and asked:
         if not more_asked(st, id, asked):
             return further(home, st, application, item)
-        if st.said_of(f"tried/{id}") == commit and time.time() - item["changed"] < LAG:   # its push may have arrived, and the code host not say so yet
+        tried, _, when = (st.said_of(f"tried/{id}") or "").partition(" ")
+        if tried == commit and time.time() - float(when) < LAG:   # its push may have arrived, and the code host not say so yet
             return item["status"], item["reason"]
         stuck = codehost.moved(application, item["content"].get("branch"), commit, last["base"])
         if stuck:
@@ -552,7 +553,8 @@ def told_there(home, st, application, item):
 
 def more_asked(st, id, asked):
     """Does a reviewer ask for changes in a review that what is made or being made was not made from? One that was taken back, or whose remarks can't be read just now, is no more."""
-    return bool({str(one) for each in asked for one in each["ids"]} - set(json.loads(st.said_of(f"reviews/{id}") or "[]")))
+    known = set(json.loads(st.said_of(f"reviews/{id}") or "[]"))
+    return any(one not in known and one.rstrip("?") not in known for each in asked for one in map(str, each["ids"]))   # one whose remarks can be read now, and could not before, is new
 
 
 def kept_back(st, item, why):
@@ -617,12 +619,12 @@ def further(home, st, application, item):
         return handed_back(home, st, application, item, last["base"], f"the guard refused the revision: {decision.reason}")
     reason = decision.reason if status == WAITING else f"a revision is ready, and waits: {decision.reason}"
     if decision.allowed:
+        st.say(f"tried/{id}", f"{content.get('commit')} {time.time()}")   # before it: a push can arrive and its answer be lost, or Nyx be ended in it
         try:
             codehost.revise(home, application, item, home.host())
         except codehost.NotReady as error:   # certain: nothing was pushed
             reason = f"a revision is ready, and can't be added yet: {error}"
         except Exception:
-            st.say(f"tried/{id}", content.get("commit"))
             reason = "it can't be told whether the revision arrived; its branch is read before anything is pushed again"
         else:
             return landed(home, st, application, item, last["base"])

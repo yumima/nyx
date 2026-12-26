@@ -387,7 +387,7 @@ def open(home, application, item, host=None):
         raise NotReady(f"the branch could not be pushed: {pushed.stderr.replace(token or 'no key in use', '…').strip()[-200:]}")
     if table["connector"] == "git":
         return {"ref": f"{branch} at the checkout's remote"}
-    body = (f"{content.get('summary', '').strip()}\n\nThe application's tests on this change: {content.get('tests', 'not run')}\n\n"
+    body = (f"{told_outside(content)}\n\nThe application's tests on this change: {content.get('tests', 'not run')}\n\n"
             f"Proposed by Nyx (job `{item['job']}`); the change was written by a coding engine. Nyx does not merge: review and merge are the authority's.\n\n<!-- nyx:{item['id']} -->")
     status, made = ask(table, token, "POST", f"/repos/{repo}/pulls", {"title": content.get("title", branch)[:200], "head": branch, "base": main_branch(application), "body": body})
     if status == 201 and isinstance(made, dict) and isinstance(made.get("html_url"), str):
@@ -432,11 +432,22 @@ def revise(home, application, item, host):
         raise NotReady(f"the branch could not be pushed: {pushed.stderr.replace(token or 'no key in use', '…').strip()[-200:]}")
 
 
+def told_outside(content):
+    """What an engine said of its change, as it may stand at a code host, where others read it: without where things are on this computer, and not at all where it holds what looks like a key."""
+    text = str(content.get("summary", "")).strip().replace(str(pathlib.Path.home()), "~")
+    held = [what for what, pattern in nyx.SECRETS.items() if pattern.search(text)]
+    return f"What the engine said is left out: it holds what looks like {held[0]}." if held else text
+
+
 def comment(home, application, item):
-    """Say under an open pull request what its newest commit, a revision, changed and what its tests said: the words above it are of the first one, and may hold a person's own. Returns whether it is said."""
+    """Say under an open pull request what its newest commit, a revision, changed and what its tests said: the words above it are of the first one, and may hold a person's own. Once: where one is there already, its answer was lost. Returns whether it is said."""
     config, content, number = application.config, item["content"], str(item.get("ref") or "").rstrip("/").rsplit("/", 1)[-1]
-    text = (f"Revised as asked, in {content['commit'][:12]}.\n\n{content.get('summary', '').strip()}\n\nThe application's tests on the whole change as it is now: {content.get('tests', 'not run')}")
-    return ask(table_of(home, config), token_of(home, config), "POST", f"/repos/{config['repo']}/issues/{number}/comments", {"body": text})[0] == 201
+    table, token, path, mark = table_of(home, config), token_of(home, config), f"/repos/{config['repo']}/issues/{number}/comments", f"<!-- nyx:{item['id']}:{content['commit']} -->"
+    status, there = pages(table, token, path)
+    if status != 200:
+        return False
+    text = f"Revised as asked, in {content['commit'][:12]}.\n\n{told_outside(content)}\n\nThe application's tests on the whole change as it is now: {content.get('tests', 'not run')}\n\n{mark}"
+    return any(isinstance(one, dict) and mark in str(one.get("body")) for one in there) or ask(table, token, "POST", path, {"body": text})[0] == 201
 
 
 def moved(application, branch, old, new):
@@ -482,9 +493,22 @@ def standing(home, application, item):
     return one_of(found)[1] if found else None
 
 
+def pages(table, token, path):
+    """All there are of these at the code host, (200, a list), or the status of the answer that was none; more than is read is told as 0."""
+    there = []
+    for page in range(1, 11):
+        status, found = ask(table, token, "GET", f"{path}?per_page=100&page={page}")
+        if status != 200 or not isinstance(found, list):
+            return status if status != 200 else 0, None
+        there += found
+        if len(found) < 100:
+            return 200, there
+    return 0, None
+
+
 def review(home, application, item, host):
     """What the authority asks for on the newest commit of an open pull request, read at the code host: {"head": that
-    commit, "asked": [{"by": login, "text": words, "ids": those of their reviews}]}, with nothing in `asked` when nobody asks for changes. None when
+    commit, "asked": [{"by": login, "text": words, "ids": those of their reviews, with a ? where its remarks could not be read}]}, with nothing in `asked` when nobody asks for changes. None when
     nothing is read or it can't be told. Only a review by someone the application names counts, never one by the account
     the pull request was opened with; comments beside the reviews are never read."""
     config = application.config
@@ -502,18 +526,7 @@ def review(home, application, item, host):
     head = pull["head"].get("sha") if isinstance(pull.get("head"), dict) else None
     if not isinstance(head, str):
         return None
-    def pages(what):
-        """All there are of these, (200, a list), or the status of the answer that was none; more than is read is told as 0."""
-        there = []
-        for page in range(1, 11):
-            status, found = ask(table, token, "GET", f"{path}/{what}?per_page=100&page={page}")
-            if status != 200 or not isinstance(found, list):
-                return status if status != 200 else 0, None
-            there += found
-            if len(found) < 100:
-                return 200, there
-        return 0, None
-    status, reviews = pages("reviews")
+    status, reviews = pages(table, token, f"{path}/reviews")
     if status != 200:
         return None
     login = lambda one: one["user"]["login"] if isinstance(one, dict) and isinstance(one.get("user"), dict) and isinstance(one["user"].get("login"), str) else ""
@@ -527,7 +540,7 @@ def review(home, application, item, host):
             stand.setdefault(who, []).append(one)
     if not stand:
         return {"head": head, "asked": []}
-    status, remarks = pages("comments")   # the remarks on lines of all the reviews: only asked for so does the code host tell the line of each
+    status, remarks = pages(table, token, f"{path}/comments")   # the remarks on lines of all the reviews: only asked for so does the code host tell the line of each
     if status not in (200, 404):
         return None
     def line(each):
@@ -541,7 +554,7 @@ def review(home, application, item, host):
             parts += ["(its remarks on single lines could not be read)"] if remarks is None else [line(each) for each in remarks if isinstance(each, dict) and each.get("pull_request_review_id") == one.get("id")]
             text = "\n".join(parts)
             texts.append(text if len(text) <= LONGEST_ASKED else text[:LONGEST_ASKED] + "\n(cut here: the review is longer)")   # each by itself, so none pushes out another
-        asked.append({"by": login(mine[-1]), "text": "\n".join(texts), "ids": [one.get("id") for one in mine]})
+        asked.append({"by": login(mine[-1]), "text": "\n".join(texts), "ids": [one.get("id") if remarks is not None else f"{one.get('id')}?" for one in mine]})
     return {"head": head, "asked": asked}
 
 
