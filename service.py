@@ -955,9 +955,10 @@ def needed(home, st, item, apps, known):
         done, most = st.started_since(kind, day, app), min(output["max_a_day"], nyx.EFFECTS_A_DAY)
     by_hand = lambda note="": wants(True, "Review this change and merge it yourself: it is a branch of the checkout, and no code host is named for it. Once it is merged, Nyx sees it by itself.", [(COMMAND, merging(application, content.get("branch"))), no], note=note)
     if kind == "pull-request" and run.merged(application, content.get("commit")) and not (known.get("before its merge") and (item["ref"] or st.said_of(f"closed/{id}"))):
-        if known.get("before its merge") and "code_host" not in config:   # nothing is left of its change to ask the guard about
+        if not known.get("before its merge") or "code_host" in config:
+            return wants(False, "Its change is in the main branch. Nyx closes this by itself at its next look.")
+        if item["status"] != run.WAITING:   # nothing is left of its change to ask the guard about; one that still waited for a yes was asked for that yes, below
             return by_hand()
-        return wants(False, "Its change is in the main branch. Nyx closes this by itself at its next look.")
     revision = revision_needs(home, st, item, application, no) if kind == "pull-request" and item["ref"] and st.said_of(f"no/{id}") is None else None
     if revision:
         return revision
