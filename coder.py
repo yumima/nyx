@@ -213,10 +213,12 @@ def reader(engine, names, lines, steps=STEPS):
         first = (task if len(task) <= room else task[:room] + "\n(cut here: the rest was too long to pass on)") \
             + "\n\nThe files of the main branch:\n" + (listed if len(listed) <= room else listed[:room] + "\n(cut here: there are more)")
         turns, system = [{"role": "user", "content": first}], SIGHT % {"ASKED": ASKED, "STEPS": steps} + brief
-        cut = False
+        cut = late = False
         for step in range(steps + 1):
-            if step == steps and not cut:   # one asking more only for an answer that was cut off at the last
-                break
+            if step == steps:   # one asking more only for an answer that was cut off at the last
+                if not cut:
+                    break
+                late = True
             try:
                 words, cut = engine.ask(system, fitted(turns, room * HELD)), False
             except engines.CutOff:
@@ -236,7 +238,7 @@ def reader(engine, names, lines, steps=STEPS):
             if step >= steps - 2:
                 reply += "\n\nYou have been shown enough: your next answer is the last, and must be proposals."
             turns.append({"role": "user", "content": reply})
-        raise engines.CutOff(engines.CUT) if step == steps else engines.Failed(f"the model gave no answer in {steps} askings")
+        raise engines.CutOff(engines.CUT) if late else engines.Failed(f"the model gave no answer in {steps} askings")
     reading.room, reading.ask = getattr(engine, "room", engines.ROOM), engine.ask
     return reading
 
@@ -264,10 +266,15 @@ def hand(engine, steps=STEPS):
         def note(text):
             with open(log, "a", encoding="utf-8", errors="replace") as told:
                 told.write(text + "\n")
+        cut = False
         for step in range(steps):
             try:
                 words, cut = engine.ask(system, fitted(turns, room * HELD)), False
-            except engines.CutOff:
+            except engines.CutOff as error:
+                note("  (an answer that was cut off at its longest)")
+                if cut or step == steps - 1:   # asked for a shorter one, and cut off again: each asking more would cost as much
+                    note(f"--- it ended: {error} ---")
+                    raise
                 words, cut = "(cut off)", True
             except engines.Failed as error:
                 note(f"--- it ended: {error} ---")
@@ -276,7 +283,6 @@ def hand(engine, steps=STEPS):
             turns.append({"role": "assistant", "content": words[:room * 2]})
             if cut:
                 reply = engines.SHORTER + " Change what is there with small edits, not whole files."
-                note("  (an answer that was cut off at its longest)")
             elif answer is None:
                 reply = "That was not one JSON object. Answer in one of the three forms."
                 note("  (an answer that was not one JSON object)")

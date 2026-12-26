@@ -25,10 +25,12 @@ class CutOff(Fixture):
             if "about two" in words: raise engines.CutOff(engines.CUT)
             return [{"kind": "item", "content": {"summary": name}} for name in ("one", "three") if f"about {name}" in words]
         self.assertEqual(sorted(self.notes(engine)), ["one", "three"]); self.assertEqual([line["reason"] for line in self.lines("skipped")], [f"{engines.CUT}, twice: nothing was made from what it was given"])
+        self.assertIn(engines.CUT, next(one["last"] for one in service.jobs(self.home) if one["job"] == "notes"))   # what was left out stands in the job's last word
         before = len(asked); self.notes(engine); self.assertEqual(len(asked), before)
     def test_a_run_of_which_nothing_was_answered_is_skipped_and_not_one_that_made_nothing(self):
         def engine(inputs): raise engines.CutOff(engines.CUT)
         self.assertEqual(self.notes(engine), []); self.assertTrue(self.lines("skipped")); self.assertEqual(self.lines("done"), [])
+        (one,) = [one for one in service.jobs(self.home) if one["job"] == "notes"]; self.assertEqual(service.standing(one, ""), "skipped")
     def test_an_interrupted_run_asks_again_only_for_what_was_not_answered(self):
         self.notes(lambda inputs: []); self.files("one", "two", "three"); asked, broken = [], [True]
         def engine(inputs):

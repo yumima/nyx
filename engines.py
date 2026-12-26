@@ -194,10 +194,10 @@ def model(setting, key=None):
                 if answer.get("stop_reason") in ("refusal", "max_tokens"):   # nothing of such an answer is used
                     raise Failed("the model declined") if answer["stop_reason"] == "refusal" else CutOff(CUT)
                 return "".join(block.get("text", "") for block in answer["content"] if block.get("type") == "text")
-            content = answer["choices"][0]["message"]["content"] or ""
-            if answer["choices"][0].get("finish_reason") == "length" and parsed(content) is None:   # one that is whole, with padding after it, is an answer
+            first = answer["choices"][0]
+            if first.get("finish_reason") == "length" and parsed((first.get("message") or {}).get("content")) is None:   # one that is whole, with padding after it, is an answer; one that spent all on its reasoning may have no content at all
                 raise CutOff(CUT)
-            return content
+            return first["message"]["content"] or ""
         except (KeyError, IndexError, TypeError, AttributeError):
             raise Failed("the model's answer was not in the form its request has") from None
 

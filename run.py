@@ -860,7 +860,7 @@ def worked(home, st, application, job_name, engines, host, again):
     left = f"skipped: {engines_module.CUT}, twice, for {cut} input{'s' if cut > 1 else ''}" if cut else ""
     if cut and not heard:   # nothing was answered at all, and that is not a run that found nothing
         return left
-    record(home, app=app, job=job_name, stage="decide", result="done", count=len(made))
+    record(home, app=app, job=job_name, stage="decide", result="done", count=len(made), **({"reason": f"made {len(made)}; {left}"} if left else {}))
     return "; ".join([", ".join(made) or "made nothing", *([left] if left else [])])
 
 
@@ -1707,7 +1707,7 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
             with noted(home, name, job_name):
                 did = work(home, st, application, job_name, engines, host, again=bool(only))
             happened.append((name, job_name, did))
-            st.ran(name, job_name, now)
+            st.ran(name, job_name, now, ok=not did.startswith(f"skipped: {engines_module.CUT}"))
             if not only and not did.startswith(("nothing new", "skipped", "held: ")):   # "held" alone is a pull request it proposed; with a reason, the job itself was
                 moved_on(home, st, application)
             if not did.startswith("nothing new"):   # also where it says besides which source it could not read

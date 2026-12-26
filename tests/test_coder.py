@@ -255,9 +255,15 @@ class Asked(unittest.TestCase):
             folder = pathlib.Path(root) / "work"; folder.mkdir(); subprocess.run(["git", "init", "-q", str(folder)], check=True)
             engine = Engine(None, {"write": [{"path": "a.txt", "content": "one\n"}], "summary": "made"}); self.assertIn("made", coder.hand(engine)("shop", "builder", "", [], folder))
             self.assertIn("cut off", engine.turns[1][-1]["content"]); self.assertTrue(all(turn["content"] for turn in engine.turns[1])); self.assertTrue((folder / "a.txt").is_file())
+            engine = Engine(None, None, None)
+            with self.assertRaises(engines.CutOff): coder.hand(engine)("shop", "builder", "", [], folder)
+            self.assertEqual(len(engine.turns), 2)
         engine = Engine(None, None, None)
         with self.assertRaises(engines.CutOff): coder.reader(engine, lambda: [], None)("shop", "notes", "", [])   # asked for a shorter one once, and it does not use up its askings
         self.assertEqual(len(engine.turns), 2)
+        engine = Engine(*[{"read": [{"path": "a"}]}] * 2)
+        with self.assertRaises(engines.Failed) as failed: coder.reader(engine, lambda: [], lambda folder, path: (None, "no"), 2)("shop", "notes", "", [])
+        self.assertNotIsInstance(failed.exception, engines.CutOff)   # nothing of it was cut off, and it is not said to be
         engine = Engine({"read": [{"path": "a"}]}, None, {"read": [{"path": "a"}]})
         with self.assertRaises(engines.CutOff): coder.reader(engine, lambda: [], lambda folder, path: (None, "no"), 2)("shop", "notes", "", [])
         self.assertIn("must be proposals", engine.turns[-1][-1]["content"])
@@ -268,8 +274,8 @@ class Asked(unittest.TestCase):
         engine = Engine({"read": [{"path": "a"}]}, None, {"proposals": []}); self.assertEqual(coder.reader(engine, lambda: [], lambda folder, path: (None, "no"), 2)("shop", "notes", "", []), [])   # cut off at its last asking: asked for a shorter one all the same
         engine = Engine(None, {"proposals": []}); self.assertEqual(coder.reader(engine, lambda: [], None)("shop", "notes", "", []), []); self.assertIn("cut off", engine.turns[1][-1]["content"])
     def test_a_chat_answer_cut_off_at_its_longest_is_told_so_also_when_it_is_empty(self):
-        for content in ('{"proposals": [', "", None):
-            with self.subTest(content=content): self.assertEqual(self.why(self.outside(), (200, {"choices": [{"finish_reason": "length", "message": {"content": content}}]})), "the model's answer was cut off at its longest")
+        for said in (*({"message": {"content": content}} for content in ('{"proposals": [', "", None)), {"message": {"role": "assistant"}}, {}):
+            with self.subTest(said=said): self.assertEqual(self.why(self.outside(), *[(200, {"choices": [{"finish_reason": "length", **said}]})]), "the model's answer was cut off at its longest")
 
     def test_what_the_address_counted_is_told_and_an_answer_without_a_count_tells_nothing(self):
         told = []
