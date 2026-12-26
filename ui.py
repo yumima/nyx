@@ -147,7 +147,7 @@ def suggested(one):
     if one is None:
         return ""
     if one["came"] == suggest.SUGGESTED:
-        said = f'<p><b>{e("Suggested: " + one["label"])}</b> <small>by {e(one["engine"])}</small></p><p>Its reason: {e(suggest.says(one["why"]))}</p><p>Wrong if, it says: {e(suggest.says(one["wrong_if"]))}</p><p>{e("Then: " + one["then"])}</p>'
+        said = f'<p><b>{e("Suggested: " + one["label"])}</b> <small>by {e(one["engine"])}</small></p><p>Its reason: {e(suggest.says(one["why"]))}</p><p class="meta">{e(one["measured"])}</p><p>Wrong if, it says: {e(suggest.says(one["wrong_if"]))}</p><p>{e("Then: " + one["then"])}</p>'
     else:
         begins = f"{one['engine']} can't tell; it lacks: " if one["came"] == suggest.UNTOLD else "No suggestion: "
         said = f'<p>{e(begins + (suggest.says(one["missing"]) if one["came"] == suggest.UNTOLD else one["missing"]))}</p>'
@@ -273,13 +273,14 @@ def queue(token, items):
 
 
 def needing(home, token, items, app=""):
-    """What needs the owner, as cards, the most important first, and under them what goes on by itself. With nothing to answer, what is at work now."""
+    """What needs the owner, as cards, the most important first, and under them how often the suggestions agreed with them and what goes on by itself. With nothing to answer, what is at work now."""
     apps = run.applications(home)
     cards = "".join(card(home, token, item, apps) for item in items if item["need"]["yours"])
     if not cards:
         work = ", ".join(f'{one["job"]} of {one["app"]} since {moment(one["since"], short=True)}' for one in service.doing(home) if not app or one["app"] == app)
         cards = f'<h2>Nothing needs you</h2><p class="meta">{e("At work now: " + work if work else "Nothing is at work now")}.</p>'
-    return cards + queue(token, [item for item in items if not item["need"]["yours"]])
+    told = "<br>".join(e(line) for line in service.suggestion_lines(service.suggestions(home, app or None)))
+    return cards + (f'<p class="meta"><small>{told}</small></p>' if told else "") + queue(token, [item for item in items if not item["need"]["yours"]])
 
 
 def outcome(token, told, did):

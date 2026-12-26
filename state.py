@@ -59,9 +59,9 @@ create table if not exists signed (app text, connector text, location text, key 
 create table if not exists reads (app text, source text, location text not null, at real not null, primary key (app, source));   -- when a source was last read, and where it was then
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 create table if not exists suggested (item text, mark text, app text not null, job text not null, kind text not null, engine text not null, model text not null, content text not null, status text not null,
-    came text not null, label text not null, does text not null, why text not null, wrong_if text not null, missing text not null, cut text not null, at real not null, primary key (item, mark));   -- what a strong engine suggested for an item as it stood then, which is its mark; content is a fingerprint, never the words
+    came text not null, label text not null, does text not null, why text not null, wrong_if text not null, missing text not null, cut text not null, at real not null, answered text not null, answered_at real not null, primary key (item, mark));   -- what a strong engine suggested for an item as it stood then, which is its mark; content is a fingerprint, never the words; answered is what the owner then said, yes, no, words or again, and '' while they said nothing
 """
-SUGGESTION = ("item", "mark", "app", "job", "kind", "engine", "model", "content", "status", "came", "label", "does", "why", "wrong_if", "missing", "cut", "at")   # the columns of `suggested`
+SUGGESTION = ("item", "mark", "app", "job", "kind", "engine", "model", "content", "status", "came", "label", "does", "why", "wrong_if", "missing", "cut", "at")   # the columns of `suggested` that hold the suggestion; the answer to it stands beside them
 
 
 class Busy(Exception):
@@ -429,7 +429,19 @@ class State:
 
     def keep_suggestion(self, row):
         """Keep what an engine suggested for an item as it stood: one for each mark, the latest."""
-        self.db.execute(f"insert or replace into suggested ({', '.join(SUGGESTION)}) values ({', '.join('?' * len(SUGGESTION))})", [row[name] for name in SUGGESTION])
+        self.db.execute(f"insert or replace into suggested ({', '.join(SUGGESTION)}, answered, answered_at) values ({', '.join('?' * len(SUGGESTION))}, '', 0)", [row[name] for name in SUGGESTION])
+
+    def suggestion_answered(self, item, word):
+        """Keep what the owner answered beside the newest suggestion for this item, handed in as it was before the answer.
+        An answer given in another state or to other words counts for no suggestion, and one suggestion is answered once."""
+        row = self.db.execute("select mark from suggested where item = ? and content = ? and status = ? and came = 'suggested' order by at desc limit 1", (item["id"], digest(item["content"]), item["status"])).fetchone()
+        if row:   # the newest alone: a second answer never falls to an older suggestion that was passed over
+            self.db.execute("update suggested set answered = ?, answered_at = ? where item = ? and mark = ? and answered = ''", (word, time.time(), item["id"], row[0]))
+
+    def suggestions_answered(self):
+        """Every suggestion the owner answered, with that answer, the newest answer first."""
+        names = (*SUGGESTION, "answered", "answered_at")
+        return [dict(zip(names, row)) for row in self.db.execute(f"select {', '.join(names)} from suggested where answered != '' order by answered_at desc, rowid desc")]
 
     def suggestion(self, item, mark):
         """What was suggested for an item as this mark says it stood, or None."""

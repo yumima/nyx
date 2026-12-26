@@ -22,6 +22,7 @@
   nyx inbox [application]   what needs you, the most important first, with what each answer does, then what goes on by itself; with a name, for that application alone
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
   nyx suggest <id>          ask an engine you called strong which answer it would give to one item that needs you, and why; you decide, and nothing is answered, approved or sent
+  nyx suggest --past <application> [kind] [number]   the same engine is asked about items you answered already, each shown as it was then, 10 when no number is given and 50 at most, and it is said how often it was right
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
   nyx approve <id> --at "<date> <hour>"   the same yes for a time: the effect is carried out then, if the stop and the limits allow it then
   nyx reject <id>           say no; nothing happens. A plan that has its yes too, until a job takes it up, or once no change came of it
@@ -1011,6 +1012,13 @@ def report_asked(home, rest, run):
     return (app, int(days)) if int(days) > 0 else None
 
 
+def past_asked(rest):
+    """<application> [kind] [number] as `nyx suggest --past` takes them: (the application, the kind or "", the number, 10 when left out), or None when it is not written so."""
+    app, more = rest[0] if rest else "", rest[1:]
+    number = more.pop() if more and re.fullmatch(r"[0-9]+", more[-1]) else "10"
+    return (app, more[0] if more else "", int(number)) if app and len(more) <= 1 and len(number) <= 2 and 1 <= int(number) <= 50 else None
+
+
 def log_asked(rest):
     """[application] [--refused] as `nyx log` takes them: (the application or None, whether only refusals), or None when it is not written so."""
     if len(rest) > 2 or rest[1:] not in ([], ["--refused"]) or len(rest) == 2 and rest[0] == "--refused":
@@ -1390,6 +1398,10 @@ def command(home, name, rest, run, service):
         except state.Busy:   # tried again in a minute
             return CODES["held"]
         return 0
+    if name == "suggest" and rest[:1] == ["--past"]:   # how good its advice would have been, on what is answered already
+        import suggest
+        asked = past_asked(rest[1:])
+        return usage(name, rest) if asked is None else 0 if suggest.past(home, *asked) else 3
     if name == "suggest" and len(rest) == 1:   # advice on one item: it answers, approves and sends nothing
         import suggest
         item = service.item(home, rest[0])
