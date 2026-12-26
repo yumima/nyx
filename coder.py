@@ -204,14 +204,14 @@ def at(repository, commit):
     return names, lines
 
 
-def reader(engine, names, lines, steps=STEPS):
+def reader(engine, names, lines, steps=STEPS, what="the main branch"):
     """A model engine that looks before it answers: (app, job, brief, inputs) -> a list of proposals. It is shown the
-    parts of the files it asks for, and can change none: there is no form for it, and nothing here writes."""
+    parts of the files it asks for, and can change none: there is no form for it, and nothing here writes. `what` says whose files they are."""
     def reading(app, job, brief, inputs):
         room, listed = getattr(engine, "room", engines.ROOM), "\n".join(names())
         task = json.dumps({"inputs": inputs}, ensure_ascii=False)
         first = (task if len(task) <= room else task[:room] + "\n(cut here: the rest was too long to pass on)") \
-            + "\n\nThe files of the main branch:\n" + (listed if len(listed) <= room else listed[:room] + "\n(cut here: there are more)")
+            + f"\n\nThe files of {what}:\n" + (listed if len(listed) <= room else listed[:room] + "\n(cut here: there are more)")
         turns, system = [{"role": "user", "content": first}], SIGHT % {"ASKED": ASKED, "STEPS": steps} + brief
         cut = late = False
         for step in range(steps + 1):
