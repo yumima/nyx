@@ -74,7 +74,9 @@ class ReviewedBefore(Fixture):
     def test_what_is_found_every_time_is_proposed_with_what_still_stands_and_kept_out_of_the_ledger(self):
         pull = self.proposed(self.wise(found(FINDING))); summary = pull["content"]["summary"]
         self.assertEqual((len(self.coded), len(self.given), self.commits(pull)), (1 + nyx.REVISIONS, nyx.REVISIONS + 1, 1 + nyx.REVISIONS))
-        self.assertTrue(summary.startswith(f"critic reviewed this before it was opened, and this still stands after {nyx.REVISIONS} revision(s):\n- fixed.txt, line 1: {FINDING['wrong']}; with: {FINDING['input']}\n"), summary)
+        self.assertTrue(summary.startswith(f"critic reviewed this before it was opened, and 1 finding(s) still stand after {nyx.REVISIONS} revision(s), listed at the end.\n\n"), summary)
+        self.assertTrue(summary.endswith(f"\n\nWhat critic found, which still stands:\n- fixed.txt, line 1: {FINDING['wrong']}; with: {FINDING['input']}"), summary)
+        for number in range(1, nyx.REVISIONS + 2): self.assertIn(f"{WORDS} {number}", summary)
         ledger = self.home.ledger.read_text()
         for words in (FINDING["wrong"], FINDING["input"]): self.assertNotIn(words, ledger)
         self.assertEqual([line["count"] for line in service.log(self.home, limit=None) if line.get("stage") == "review"], [1] * (nyx.REVISIONS + 1))
@@ -108,7 +110,7 @@ class ReviewedBefore(Fixture):
             with self.subTest(why):
                 self.tearDown(); self.setUp(); self.settings('"echo all good"', '"test ! -f broken.txt"')
                 pull = self.proposed(self.wise(found(FINDING)), self.coder(second)); summary = pull["content"]["summary"]
-                self.assertTrue(summary.startswith("critic reviewed this before it was opened, and this still stands; it was not revised further: "), summary)
+                self.assertTrue(summary.startswith("critic reviewed this before it was opened, and 1 finding(s) still stand, listed at the end. It was not revised further: "), summary)
                 self.assertIn(why, summary.split("\n")[0]); self.assertIn(FINDING["wrong"], summary); self.assertEqual((self.commits(pull), len(self.given)), (1, 1))
                 self.assertEqual(self.read("show", f"{pull['content']['branch']}:fixed.txt"), "1"); self.assertEqual(pull["content"]["paths"], ["fixed.txt"])
 
@@ -136,6 +138,49 @@ class ReviewedBefore(Fixture):
         self.assertTrue(self.proposed(engines.asking(ask, engines.ROOM))["content"]["summary"].startswith("Reviewed by critic"))
         self.assertIn("The files of the change:\n", turns[0]); self.assertIn("1: 1", turns[1])
 
+    def test_a_review_of_only_a_part_is_never_said_to_be_of_the_whole(self):
+        def much(app, job, brief, inputs, folder): (pathlib.Path(folder) / "fixed.txt").write_text('"a quoted line"\n' * 3000); return "wrote much"
+        turns = []
+        def ask(system, given): turns.append(given[-1]["content"]); return '{"proposals": [{"kind": "report", "content": {"findings": []}}]}'
+        summary = self.proposed(engines.asking(ask, engines.ROOM), much)["content"]["summary"]
+        self.assertTrue(summary.startswith("Reviewed only in part by critic before it was opened, since it was shown the first "), summary); self.assertIn("nothing found in that part.", summary)
+        self.assertIn("(cut here: the rest is longer than can be shown)", turns[0]); self.assertNotIn("too long to pass on", turns[0])   # what was cut is what Nyx cut, and says so
+        self.assertEqual(service.report(self.home)["counted"][("example", "critic")]["review partly"], 1)
+
+    def test_a_finding_that_quotes_a_key_takes_only_itself_out_at_the_code_host(self):
+        import codehost
+        pull = self.proposed(self.wise(found(FINDING | {"input": "a sign-up with bob" + "@shop.org"})))
+        told = codehost.told_outside(self.home, run.applications(self.home)["example"], pull["content"])
+        self.assertNotIn("bob@", told); self.assertIn("1 finding(s) still stand", told); self.assertIn(WORDS, told); self.assertIn("left out", told)
+
+    def test_the_first_account_of_a_change_is_not_lost_behind_a_long_revision(self):
+        def long(folder): (folder / "fixed.txt").write_text("again\n"); return "z" * 5000
+        summary = self.proposed(self.wise(found(FINDING), found()), self.coder(long))["content"]["summary"]
+        self.assertIn(f"{WORDS} 1", summary); self.assertIn("Revised before it was opened: (its end) zzz", summary)
+
+    def test_the_reviewer_is_told_what_the_job_is_for_and_that_a_proof_is_meant_to_fail(self):
+        self.proposed(self.wise(found())); (brief, _), = self.given
+        purpose = run.applications(self.home)["example"].config["jobs"]["fix"]["purpose"]
+        self.assertIn(f"made by the job fix, whose purpose is: {purpose}.", brief); self.assertNotIn(run.PROVES, brief)
+        application, config = run.applications(self.home)["example"], None
+        config = copy.deepcopy(application.config); config["jobs"]["fix"]["proof"] = True
+        st = self.home.state(); self.addCleanup(st.db.close)
+        commit = self.read("rev-parse", "origin/main")
+        run.asked_to_review(self.home, st, run.dataclasses.replace(application, config=config), "fix", {"id": "x", "text": "a fault"}, {"commit": commit, "checked": "0 passed, 1 failed", "ran": ""}, {"wise": self.wise(found())}, self.home.host(), "coder")
+        self.assertIn(run.PROVES, self.given[-1][0])
+
+    def test_a_text_is_cut_by_what_it_takes_as_json(self):
+        import json
+        for text in ("", "plain", '"' * 50, "a\n" * 40, "é\\" * 30):
+            for most in (-5, 0, 1, 7, 60, 500):
+                for end in (False, True):
+                    part = run.within(text, most, end); size = len(json.dumps(part, ensure_ascii=False)) - 2
+                    self.assertLessEqual(size, max(most, 0)); self.assertTrue(text.endswith(part) if end else text.startswith(part))
+        self.assertEqual(run.within("a\nb", 4), "a\nb"); self.assertEqual(run.within("a\nb", 3), "a\n"); self.assertEqual(run.within("a\nb", 3, end=True), "\nb")
+
+    def test_a_finding_about_no_one_line_is_taken(self):
+        one = FINDING | {"line": 0}; self.assertEqual(run.findings_of(found(one)), [one]); self.assertEqual(run.found_words([one]), f"- fixed.txt: {FINDING['wrong']}; with: {FINDING['input']}")
+
     def test_settings_that_name_no_fit_reviewer_are_refused(self):
         sound = nyx.load(nyx.read_folder(self.app))[0]; self.assertEqual(nyx.shape(sound), [])
         def wrong(job, **values):
@@ -154,7 +199,7 @@ class ReviewedBefore(Fixture):
     def test_an_answer_is_used_whole_or_not_at_all(self):
         self.assertEqual(run.findings_of(found()), []); self.assertEqual(run.findings_of(found(FINDING)), [FINDING])
         for answer in (None, [], {}, ["x"], found() * 2, [{"kind": "item", "content": {"findings": []}}], [{"kind": "report", "content": []}], [{"kind": "report", "content": {"findings": "none"}}], found("x"),
-                       *(found(FINDING, FINDING | {field: value}) for field, value in (("line", 0), ("line", True), ("line", "1"), ("file", ""), ("wrong", "  "), ("input", None)))):
+                       *(found(FINDING, FINDING | {field: value}) for field, value in (("line", -1), ("line", True), ("line", "1"), ("file", ""), ("wrong", "  "), ("input", None)))):
             with self.subTest(answer=answer): self.assertIsNone(run.findings_of(answer))
         (one,) = run.findings_of(found(FINDING | {"wrong": "two\nlines " + "x" * 1000})); self.assertTrue(one["wrong"].startswith("two lines x")); self.assertEqual(len(one["wrong"]), run.FOUND_LONG)
         many = run.findings_of(found(*[FINDING] * (run.FOUND + 3))); self.assertEqual((len(many), many[-1]), (run.FOUND + 1, {"more": 3})); self.assertTrue(run.found_words(many).endswith("\n- and 3 more"))
