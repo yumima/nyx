@@ -756,6 +756,8 @@ def refused_name(config, host, job_name, name):
     if job_name not in config["jobs"]:
         return f"the application has no job {job_name!r}"
     decision = guard.engine(name, job_name, config, host, {"marks": [], "spent_this_month": {name: 0}})
+    if decision.allowed and own_cap(host, config["name"]) == 0 and host["engines"][name].get("runs") != "local":
+        return f"application {config['name']!r} may ask no engine outside this computer: its own monthly_cap is 0"
     return "" if decision.allowed else decision.reason
 
 

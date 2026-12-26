@@ -577,21 +577,40 @@ def host_problems(host):
 
 
 def checked(args, home):
-    """What `nyx check` finds: {"applications": [{"name", "path", "usable", "problems", "refused"}], "next": the lines that say what to do next}.
-    refused: the engines host.toml names for its jobs that the settings alone refuse."""
+    """What `nyx check` finds: {"applications": [{"name", "path", "usable", "problems", "refused"}], "host": what is wrong with
+    host.toml, "next": the lines that say what to do next}. refused: the engines host.toml names for its jobs that the settings alone refuse."""
     import run   # here, not at the top: it imports this module
     apps = [pathlib.Path(args[0]).expanduser().resolve()] if args else app_paths()
     if not apps:
-        return {"applications": [], "next": [f"No applications listed in {apps_file()}. Copy examples/template/.nyx into your repository to start."]}
+        return {"applications": [], "host": [], "next": [f"No applications listed in {apps_file()}. Copy examples/template/.nyx into your repository to start."]}
     host = home.host()
     found = [{"name": app.name, "path": str(app), "usable": not wrong, "problems": wrong, "refused": [] if wrong else run.refused_names(load(read_folder(app))[0], host)}
              for app, wrong in ((app, problems(app)) for app in apps)]
-    return {"applications": found, "next": way_on(home, args[0]) if args else []}
+    return {"applications": found, "host": host_wrong(home, [*apps, *app_paths()]), "next": way_on(home, args[0]) if args else []}
+
+
+def host_wrong(home, apps):
+    """What is wrong with host.toml, where there is one: that it can't be used, so that no job of any application finds an
+    engine, or that it names engines for the jobs of an application that none of these calls itself."""
+    try:
+        host = tomllib.loads((home.config / "host.toml").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        return [f"can't be read: {error}"]
+    if wrong := host_problems(host):
+        return wrong
+    configs = [None if problems(app) else load(read_folder(app))[0] for app in apps]
+    if None in configs:   # one whose name can't be told may be the one that is meant
+        return []
+    names = sorted({config["name"] for config in configs})
+    return [f"applications.{name}.engines is for no application here: the name is the one its app.toml gives, and these are {', '.join(names)}"
+            for name, grant in host.get("applications", {}).items() if "engines" in grant and name not in names]
 
 
 def check_code(found):
-    """What `nyx check` exits with: 0 only when there is an application, every one is usable and no engine named for a job is refused."""
-    return 0 if found["applications"] and all(app["usable"] and not app["refused"] for app in found["applications"]) else 1
+    """What `nyx check` exits with: 0 only when there is an application, every one is usable, no engine named for a job is refused and host.toml can be used as it is."""
+    return 0 if found["applications"] and not found["host"] and all(app["usable"] and not app["refused"] for app in found["applications"]) else 1
 
 
 def check(args, home):
@@ -600,6 +619,8 @@ def check(args, home):
         print(f"{app['name']}: {'NOT USABLE' if not app['usable'] else 'usable, but an engine named for a job is refused' if app['refused'] else 'ok'}")
         for line in [*app["problems"], *app["refused"]]:
             print(f"  - {line}")
+    for line in found["host"]:
+        print(f"host.toml: {line}")
     for line in found["next"]:
         print(line)
     return check_code(found)

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The owner names the engine of one job in host.toml: that engine does it and no other, or the job is skipped and says why."""
-import contextlib, io, pathlib, sys, unittest
+import contextlib, io, pathlib, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import nyx, run, service
+import connect, engines, nyx, run, service
 import test_path
 
 HOST = '''owner = "the-owner"
@@ -103,6 +103,32 @@ class NamedEngine(Fixture):
         self.name(post="other")
         self.strong(); (line,) = self.refused(); self.assertIn("has not called engine", line)
         self.narrowed(); (line,) = self.refused(); self.assertIn("doesn't allow engine", line)
+    def host_said(self):
+        """What nyx check says of host.toml itself, and that it then fails."""
+        found = nyx.checked([str(self.app)], self.home); self.assertEqual(nyx.check_code(found), 1 if found["host"] else 0)
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said): nyx.check([str(self.app)], self.home)
+        self.assertEqual(said.getvalue().count("host.toml: "), len(found["host"])); return found["host"]
+    def test_check_says_what_is_wrong_with_the_file_itself(self):
+        self.name(post="other"); self.assertEqual(self.host_said(), [])
+        self.name(post=""); self.assertEqual(self.host_said(), ["applications.example.engines must be a table of job = the engine that does it"])
+        (self.home.config / "host.toml").write_text(HOST + '[applications.my-folder.engines]\npost = "other"\n')
+        (line,) = self.host_said(); self.assertIn("applications.my-folder.engines is for no application here", line); self.assertIn("these are example", line)
+        (self.home.config / "host.toml").write_text("owner = "); (line,) = self.host_said(); self.assertIn("can't be read", line)
+        (self.home.config / "host.toml").unlink(); self.assertEqual(self.host_said(), [])
+    def test_the_applications_own_cap_of_none_is_said_beforehand(self):
+        self.name(FAR + "[applications.example]\nmonthly_cap = 0\n", post="far"); (line,) = self.refused(); self.assertIn("its own monthly_cap is 0", line)
+        self.name("[applications.example]\nmonthly_cap = 0\n", post="other"); self.assertEqual(self.refused(), [])   # one on this computer has no cap
+    def test_every_view_shows_an_engine_outside_this_computer_as_a_cycle_chooses_it(self):
+        self.name(FAR, post="far")
+        with unittest.mock.patch.object(engines, "available", lambda host, home: {name: self.engine(name) for name in ("plain", "far")}):
+            (one,) = service.graph(self.home); post = next(node for node in one["nodes"] if node["name"] == "post"); self.assertEqual((post["engine"], post["problem"]), ("far", ""))
+            self.assertIn("runs outside this computer, and a lesson goes to no such engine", service.study(self.home, "example", "post")[0])
+            self.assertEqual(self.asked, [])
+    def test_an_engine_that_gets_no_job_is_told_that_others_are_named_for_them(self):
+        self.name(notes="other", post="other")
+        with unittest.mock.patch.object(engines, "available", lambda host, home: {name: self.engine(name) for name in ("plain", "other")}):
+            self.assertEqual(connect.given(self.home, "plain"), ["  example: it is given no job: host.toml names 'other' for notes, 'other' for post"])
     def test_only_a_table_of_words_is_taken(self):
         host = lambda engines: {"owner": "the-owner", "applications": {"example": {"engines": engines}}}
         for wrong in ("x", {"post": 1}, {"post": ""}):
