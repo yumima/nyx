@@ -13,10 +13,13 @@ HERE, TALK, REFRESH = "/chief?only=example", "/chief?only=example&part=talk", 'h
 
 class PageChief(Fixture):
     def setUp(self):
-        Fixture.setUp(self); self.serve()
+        self.served = []; Fixture.setUp(self); self.serve()
+    def tearDown(self):
+        for one in self.served: self.quiet(one)   # while its folders are there: a stop is a file in them
+        Fixture.tearDown(self)
     def serve(self, window=None):
         self.server = ui.server(self.home, 0, window=window); self.port = self.server.server_address[1]
-        self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown); self.addCleanup(self.quiet, self.server)
+        self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown); self.served.append(self.server)
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     def quiet(self, server):
         """No answer is left under way when a test ends, however it ended."""
@@ -161,6 +164,43 @@ class PageChief(Fixture):
             for one in both: one.join(15)
         self.over(); self.assertEqual(answers, [(303, HERE)] * 2); self.assertEqual((len(came), self.ran(), self.counted()), (1, 1, 1))
         self.assertEqual(self.send("And now?")[0], 303); self.over(); self.assertEqual(self.ran(), 2)   # another form is another asking
+    def test_other_words_from_the_same_form_are_not_taken_for_the_ones_before(self):
+        self.long(); form = {"once": "0011"}; chief.stop(self.home, "example"); self.over(); self.assertEqual(self.send("LONG", **form)[0], 303)
+        status, body, _, _ = self.send("LONG, and more", **form); self.assertEqual((status, self.field(body)), (200, "LONG, and more")); self.assertIn("one asking at a time", body)
+    def test_the_same_form_waits_its_turn_after_a_refusal_too(self):
+        real, came, go = chief.begin, [], threading.Event()
+        def slow(*given):
+            came.append(1)
+            if len(came) == 1: go.wait(10); raise chief.Refused("the record is in use")
+            return real(*given)
+        with unittest.mock.patch.object(chief, "begin", slow):
+            answers = []; three = [threading.Thread(target=lambda: answers.append(self.send("What is it?", once="0011")[0])) for _ in range(3)]
+            for one in three: one.start()
+            self.until(lambda: came); go.set()
+            for one in three: one.join(15)
+        self.over(); self.assertEqual((sorted(answers), len(came), self.ran()), ([200, 303, 303], 2, 1))
+    def test_words_for_an_application_that_is_gone_are_given_back(self):
+        status, body, _, _ = self.send("A <b>thought</b>", only="nobody", about="a1"); self.assertEqual(status, 404); self.assertIn("A &lt;b&gt;thought&lt;/b&gt;</pre>", body)
+        body = self.ask("POST", "/chief-ask", {"token": "old", "only": "example", "text": "x", "about": "a1"})[1]; self.assertIn('href="/chief?only=example&amp;about=a1"', body)
+    def test_what_was_said_is_shown_while_the_record_cannot_be_read(self):
+        self.send("What is it?"); self.over(); said = chief.turns(self.home, "example")
+        with unittest.mock.patch.object(chief, "standing", side_effect=sqlite3.OperationalError("database is locked")):
+            body = self.talk(); self.assertIn("--read</div>", body); self.assertIn(REFRESH, body)
+            chief.write(self.home, "example", [said[0] | {"id": "another", "ended": "", "answer": ""}]); body = self.talk()
+        self.assertIn("can&#x27;t be told now", body); self.assertNotIn(chief.ENDED["died"], body); self.assertNotIn("Send again", body)
+    def test_work_that_cannot_be_started_lets_the_right_to_ask_go(self):
+        with unittest.mock.patch.object(self.server.beside, "go", side_effect=RuntimeError("can't start new thread")): status, body, _, _ = self.send("What is it?")
+        self.assertEqual((status, self.field(body), self.ran()), (200, "What is it?", 0)); self.assertIn("could not start the work", body)
+        self.assertEqual(self.send("What is it?")[0], 303); self.over(); self.assertEqual(self.ran(), 1)
+    def test_closing_while_a_remote_is_waited_for_starts_nothing(self):
+        real, came, go = chief.run.main_ref, threading.Event(), threading.Event()
+        def slow(path, fetch):
+            if fetch: came.set(); go.wait(10)
+            return real(path, False)
+        with unittest.mock.patch.object(engines, "OVER", threading.Event()), unittest.mock.patch.object(chief.run, "main_ref", slow):
+            press = threading.Thread(target=self.send, args=("What is it?",), daemon=True); key = self.key(); press.start(); came.wait(10)
+            end = threading.Thread(target=self.server.beside.end); end.start(); self.until(engines.OVER.is_set); go.set(); end.join(15); press.join(15)
+        self.assertEqual((self.ran(), self.counted(), chief.turns(self.home, "example")), (0, 0, []))
     def test_a_refused_form_can_be_sent_again(self):
         form = {"once": "0011"}; self.long(); self.assertEqual(self.send("And this?", **form)[0], 200); chief.stop(self.home, "example"); self.over()
         self.assertEqual(self.send("And this?", **form)[0], 303)

@@ -727,6 +727,12 @@ class Doing(typing.NamedTuple):
     folder: str = ""
 
 
+class Press:
+    """One form sent to a chief: `where` it led once it was taken, and the turn that whoever sends it again waits for."""
+    def __init__(self):
+        self.turn, self.where = threading.Lock(), ""
+
+
 class Beside:
     """What the page's buttons started and left to work beside the page: jobs, and the one piece of long work of the first
     steps, whose standing is kept in memory only. All of it ends with the page's server."""
@@ -735,7 +741,7 @@ class Beside:
         self.pressed = 0   # how many buttons are being answered right now: a yes is carried out within its answer
         self.turn, self.now, self.started = threading.Lock(), Doing(), []   # `now` is replaced whole, never changed in place: it is read without the lock
         self.asked = {}   # for each application, the last asking of its chief: its turn holds the answer before anything of it is written down
-        self.sent = collections.OrderedDict()   # by the number of the form they came with, the last askings sent: [is it settled, where it led when it was taken]
+        self.sent = collections.OrderedDict()   # the last forms sent to a chief, each with its Press
 
     def go(self, work):
         """Do this in a thread of its own."""
@@ -745,9 +751,16 @@ class Beside:
             self.started = [one for one in self.started if one.is_alive()] + [thread]
 
     def ask(self, app, asking):
-        """Have an application's chief answer."""
+        """Have an application's chief answer. False where this computer can't start the work: then the asking is ended as stopped, and the right to ask is let go."""
         self.asked[app] = asking
-        self.go(asking.answer)
+        try:
+            self.go(asking.answer)
+        except RuntimeError:
+            asking.halted = True
+            with contextlib.suppress(RuntimeError):
+                asking.answer()
+            return False
+        return True
 
     def ended(self, app):
         """The last turn asked for here, once it has ended: whole also where it could not be written down. To be read after the record."""
@@ -755,20 +768,16 @@ class Beside:
         return turn if turn.get("ended") else None
 
     @contextlib.contextmanager
-    def once(self, number):
-        """One press of Send, by the number its form was given. A second press of the same form waits for the first, and is
-        given where that one led, or None when nothing was asked by it: a remote that is slow has a person press twice."""
+    def once(self, *form):
+        """One press of Send, by the number its form was given, its words and what they are about. The same form pressed
+        again waits for the press before it and is given where that one led; "" when nothing was asked by it: a remote that
+        is slow has a person press twice."""
         with self.turn:
-            before = self.sent.get(number) if number else None
-            mine = self.sent[number] = before or [threading.Event(), None]
+            press = self.sent.setdefault(form, Press())
             while len(self.sent) > 50:
                 self.sent.popitem(last=False)
-        if before:
-            before[0].wait(180)   # longer than a remote is waited for
-        try:
-            yield mine
-        finally:
-            mine[0].set()
+        with press.turn:
+            yield press
 
     @contextlib.contextmanager
     def answering(self):
@@ -786,11 +795,11 @@ class Beside:
 
     def end(self, wait=12):
         """The page's server is over: end the engines at work here, which would otherwise go on by themselves, and give the work a moment to clean up."""
-        left, until = [one for one in self.started if one.is_alive()], time.monotonic() + wait
-        if left:
+        until = time.monotonic() + wait
+        if self.busy():   # a button still being answered may be about to start one
             engines.over()
-        for one in left:
-            one.join(max(0, until - time.monotonic()))
+        while self.busy() and time.monotonic() < until:
+            time.sleep(0.05)
 
     def tell(self, step, ok, *lines):
         """Say something at a step, unless work is under way."""
@@ -1221,6 +1230,13 @@ def unread(id):
     return {"id": id, "title": "what was open, which can't be read now"}
 
 
+def given_back(why, form):
+    """The answer to words for a chief that no form can hold any more: why nothing was asked, the words to copy, and the way to a new form, with what they are about."""
+    about = {"about": form["about"][:200]} if form.get("about") else {}
+    return ('<!doctype html><html lang="en"><meta charset="utf-8"><title>Chief</title><link rel="stylesheet" href="/style.css">'
+            f'<main><p>Nothing was asked: {e(why)}. <a href="{e(chief_at(form.get("only", "")[:200], **about))}">Open it again</a> and send your words from there:</p><pre class="sent copy">{e(form.get("text", ""))}</pre></main></html>')
+
+
 def to_mend(why, mend):
     return f"<p>{e(why)}</p>" + (f"<p>To mend it: <code>{e(mend)}</code></p>" if mend else "")
 
@@ -1230,7 +1246,7 @@ def chief_talk(home, token, app, said="", ended=lambda app: None):
     its way. `said` is why a button here did nothing, and `ended` tells the last turn asked for at this page once it has ended."""
     import chief   # here, not at the top: only the conversation needs it
     unknown = {"state": "not known", "engine": "", "since": None, "why": "", "mend": ""}
-    stands, turns, unread = unknown, [], ""
+    stands, turns, unread, unsure = unknown, [], "", False
     try:
         seen = None
         while True:
@@ -1243,7 +1259,9 @@ def chief_talk(home, token, app, said="", ended=lambda app: None):
     except chief.Refused as error:
         unread = to_mend(error.why, error.mend)
     except (OSError, sqlite3.Error) as error:   # whether anyone is at work can't be told, so no turn is said to have died
-        stands, turns, unread = unknown, [], to_mend(unkept(error), "")
+        stands, unread, unsure = unknown, to_mend(unkept(error), ""), True
+        with contextlib.suppress(chief.Refused, OSError):
+            turns = chief.turns(home, app)
     under = stands["state"] == "answering"
     whole = ended(app)   # after both looks: one that could not be written down is in memory before the right to ask is let go
     turns = [whole if whole and turn["id"] == whole["id"] else turn for turn in turns]
@@ -1253,6 +1271,8 @@ def chief_talk(home, token, app, said="", ended=lambda app: None):
             came = f'<div class="theirs">{e(turn["answer"])}</div>'
         elif under and not turn["ended"] and turn is turns[-1]:
             came = '<p class="meta"><span class="dot busy"></span>Answering</p>'
+        elif unsure and not turn["ended"]:
+            came = '<p class="meta">Whether it is being answered can&#x27;t be told now</p>'
         else:   # one left without an end, with nobody at work on it, is of a Nyx that died
             came = (f'<p class="meta">{e(chief.ENDED[turn["ended"] or "died"] + (": " + turn["why"] if turn["why"] else ""))}</p>'
                     + ("" if under else button("chief-again", token, "Send again", "small", only=app, turn=turn["id"])))
@@ -1260,10 +1280,10 @@ def chief_talk(home, token, app, said="", ended=lambda app: None):
         return f'{about}<div class="mine">{e(turn["words"])}</div>{came}' + "".join(f'<p class="meta">{e(note)}</p>' for note in notes)
     spot = {"ready": "fine", "answering": "busy", "stopped": "wrong", "not set up": "skip"}.get(stands["state"], "")
     act = button("chief-stop", token, "Stop", "halt small", only=app) if under else f'<details><summary>Clear</summary>{button("chief-clear", token, "Clear all that was said", "small", only=app)}</details>' if turns else ""   # opened first: it stands where Stop stood a moment ago
-    anew = "5;url=" + chief_at(app, part="talk") if said else "2"   # a refusal stands at its button's address, which can't be asked for again, and long enough to be read
+    anew = "5;url=" + chief_at(app, part="talk") if said or unsure else "2"   # a refusal stands at its button's address, which can't be asked for again, and long enough to be read
     # the newest stands on top and the document itself scrolls, so that a browser that asks for it anew stays where the reader is
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Chief</title>'
-            + (f'<meta http-equiv="refresh" content="{e(anew)}">' if under else "") + f'<link rel="stylesheet" href="/style.css"><body class="chief talk">{FIGURES}'
+            + (f'<meta http-equiv="refresh" content="{e(anew)}">' if under or unsure else "") + f'<link rel="stylesheet" href="/style.css"><body class="chief talk">{FIGURES}'
             + f'<div class="top">{figure("chief", "people")}<b>Chief</b> of <a href="{e("/?" + urllib.parse.urlencode({"only": app}))}" target="_top">{e(app)}</a> · '
             + (e(stands["engine"]) + " · " if stands["engine"] else "") + f'<span class="dot {spot}"></span>{e(stands["state"])}' + (f' since {e(moment(stands["since"], short=True))}' if stands["since"] else "") + f" {act}"
             + (to_mend(stands["why"], stands["mend"]) if stands["why"] else "") + unread + (f'<p class="said failed" role="alert">{e(said)}</p>' if said else "")
@@ -1271,6 +1291,7 @@ def chief_talk(home, token, app, said="", ended=lambda app: None):
 
 
 IN_FRAME = ("/chief-again", "/chief-stop", "/chief-clear")   # the buttons whose answer is shown in the frame of the conversation
+NOT_STARTED = "this computer could not start the work. It was not asked, and is counted all the same"
 LONGEST_FORM = 65536   # bytes of one form
 NEWER = 'Nyx was updated since this window was opened, and still runs the earlier version. <a href="/?view=closing">Close it</a>, and open Nyx again.'
 
@@ -1352,8 +1373,7 @@ def handler(home, token, port, beside, window=None):
                 return self.send(403, "refused")
             if not secrets.compare_digest(form.get("token", ""), token):   # in the frame it is said too, as where Nyx was started anew under an open page
                 if self.path == "/chief-ask":   # the words are given back to copy, never in a form with this start's key: another site could have sent them
-                    return self.send(403, '<!doctype html><html lang="en"><meta charset="utf-8"><title>Chief</title><link rel="stylesheet" href="/style.css"><main><p>Nothing was asked: this page is of an earlier start of Nyx. '
-                                          f'<a href="/chief?{e(urllib.parse.urlencode({"only": form.get("only", "")[:200]}))}">Open it again</a> and send your words from there:</p><pre class="sent copy">{e(form.get("text", ""))}</pre></main></html>')
+                    return self.send(403, given_back("this page is of an earlier start of Nyx", form))
                 return self.send(403, "refused: this page is of an earlier start of Nyx; open it again" if self.path in IN_FRAME else "refused", framed=self.path in IN_FRAME)
             if window and self.path == "/keep":
                 window.answer = "keep"
@@ -1388,9 +1408,9 @@ def handler(home, token, port, beside, window=None):
             where, leave = chief_at(only) if asks else chief_at(only, part="talk"), asks and form.get("leave") == "yes"
             if self.path not in ("/chief-ask", *IN_FRAME):
                 return self.send(404, "not found")
-            with beside.answering(), beside.once(form.get("once", "")[:40] if asks and not leave else "") as press:
-                if press[1]:   # the same form pressed twice: it was asked, once
-                    return self.send(303, "", location=press[1])
+            with beside.answering(), beside.once(*(form.get(name, "") for name in ("once", "only", "text", "about"))) if asks and not leave and form.get("once") else contextlib.nullcontext(Press()) as press:
+                if press.where:   # the same form pressed twice: it was asked, once
+                    return self.send(303, "", location=press.where)
                 try:
                     service.chosen(home, only)
                     if leave:   # the words stay, and nothing is asked
@@ -1399,21 +1419,22 @@ def handler(home, token, port, beside, window=None):
                         item = unread(form["about"][:200]) if form.get("about") else None   # kept as it came, should it not be readable now
                         item = chief.open_item(home, only, item["id"]) if item else None
                         asking = chief.begin(home, only, words, item)
-                        beside.ask(only, asking)
-                        where = press[1] = chief_at(only, about=item["id"]) if item else where
+                        if not beside.ask(only, asking):
+                            raise chief.Refused(NOT_STARTED)
+                        where = press.where = chief_at(only, about=item["id"]) if item else where
                     elif self.path == "/chief-again":
                         turn = next((one for one in chief.turns(home, only) if one.get("id") == form.get("turn", "")), None)
                         if turn is None:
                             raise chief.Refused("that asking is not kept any more")
-                        asking = chief.begin(home, only, turn["words"], turn["about"])
-                        beside.ask(only, asking)
+                        if not beside.ask(only, chief.begin(home, only, turn["words"], turn["about"])):
+                            raise chief.Refused(NOT_STARTED)
                     elif self.path == "/chief-stop":
                         chief.stop(home, only)
                     else:
                         chief.clear(home, only)
                         beside.asked.pop(only, None)   # gone from memory too
                 except service.Unlisted as error:
-                    return self.unlisted(error, not asks)
+                    return self.send(404, given_back(str(error), form)) if asks else self.unlisted(error, True)
                 except chief.Refused as error:
                     said = f"refused: {error.why}" + (f". To mend it: {error.mend}" if error.mend else "")
                 except service.ledger.Broken as error:
