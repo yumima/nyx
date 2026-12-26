@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sys
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -74,13 +75,18 @@ class Unfit(Exception):
 PASSING = (401, 403, 429)   # refusals that say nothing of the effect: the key, what it may do, how much was asked
 
 
-def refused(error, headers=None):
-    """An HTTP refusal in one line: its status and the server's own words, left out when they repeat the key or what the request carried."""
+def body(error):
+    """What an HTTP refusal says, read once; None when it is no JSON, or it broke off: the status is known all the same."""
     try:
-        answer = json.loads(error.read(MOST))
-    except Exception:   # no JSON, or it broke off: the status is known all the same
-        answer = None
-    said = ": ".join(answer[name] for name in ("error", "message") if isinstance(answer.get(name), str)) if isinstance(answer, dict) else ""
+        return json.loads(error.read(MOST))
+    except Exception:
+        return None
+
+
+def refused(error, headers=None, answer=None):
+    """An HTTP refusal in one line: its status and the server's own words, left out when they repeat the key or what the request carried. `answer` is its body, where that was read already."""
+    answer = body(error) if answer is None else answer
+    said = ": ".join(answer[name] for name in ("error", "message", "detail") if isinstance(answer.get(name), str)) if isinstance(answer, dict) else ""
     line = " ".join("".join(mark if mark.isprintable() else " " for mark in said).split())
     parts = key().split(":")   # one with colons is sent by its parts; the first alone is an account's name or an app's
     private = [key(), ":".join(parts[1:]), *(part for part in parts[1:] if len(part) >= 4), *(part for value in (headers or {}).values() for part in (value, value.rsplit(" ", 1)[-1]))]
@@ -121,8 +127,23 @@ def words(content):
 
 
 def close(one, other):
-    """Whether two texts are the same but for their spacing: a network lays a post out its own way."""
-    return "".join(one.split()) == "".join(other.split())
+    """Whether two texts are the same but for their spacing and how an accent is written: a network lays a post out its own way."""
+    plain = lambda text: "".join(unicodedata.normalize("NFC", text).split())
+    return plain(one) == plain(other)
+
+
+PICTURE = "[\U0001F000-\U0001F1E5\U0001F200-\U0001F3FA\U0001F400-\U0001FAFF\u203C\u2049\u2122\u2139\u2190-\u21FF\u2300-\u23FF\u25A0-\u27BF\u2900-\u297F\u2B00-\u2BFF\u3030\u303D\u3297\u3299]"
+DRAWN = f"(?:{PICTURE}\uFE0F?[\U0001F3FB-\U0001F3FF]?[\U000E0020-\U000E007F]*)"
+EMOJI = re.compile(f"[\U0001F1E6-\U0001F1FF]{{2}}|[0-9#*]\uFE0F?\u20E3|[\u00A9\u00AE]\uFE0F|{DRAWN}(?:\u200D{DRAWN})*")   # one as it is seen: a flag, a key, or several joined to one
+LINKED = re.compile(r"https?://[!-~\u00A1-\u024F\u0400-\u04FF]*[A-Za-z0-9/=_#+\-\u00C0-\u024F\u0400-\u04FF]|(?<![\w@/.\-])(?:[A-Za-z0-9-]+\.)+(?:com|org|net|edu|gov|info|biz|app|dev)\b(?:/[!-~]*[A-Za-z0-9/=_#+\-])?")   # an address, which ends before a sentence's own marks and before a letter of another script; without its https:// only where its ending leaves no doubt
+
+
+def weighed(text):
+    """How long a text is as X counts it: 23 for an address, 2 for an emoji however it is put together, 1 for a letter of the scripts X counts whole, 2 for any other."""
+    rest, addresses = LINKED.subn(" ", unicodedata.normalize("NFC", text))
+    rest, emoji = EMOJI.subn("", rest)
+    whole = lambda at: at <= 0x10FF or 0x2000 <= at <= 0x200D or 0x2010 <= at <= 0x201F or 0x2032 <= at <= 0x2037
+    return 22 * addresses + 2 * emoji + sum(1 if whole(ord(letter)) else 2 for letter in rest)   # the space in an address's place is its 23rd
 
 
 def when(text):

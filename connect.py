@@ -386,7 +386,7 @@ def application(home, name, say=print, secret=None):
 
 HOST = r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"   # a server's name, or a Bluesky handle: words with dots between them
 NAME = r"[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?"
-FORMS = "https://<server>/@<name>, or in short @<name>@<instance> for Mastodon and @<name.example.com> for Bluesky at bsky.social; https://graph.facebook.com/<page id> for a Facebook Page, by its number"
+FORMS = "https://<server>/@<name>, or in short @<name>@<instance> for Mastodon and @<name.example.com> for Bluesky at bsky.social; https://x.com/<name> for X; https://graph.facebook.com/<page id> for a Facebook Page, by its number"
 # the accounts that can be connected, in the order they are listed: for nyx connect account, and for the page. A network is here once its connector is
 NETWORKS = {
     "mastodon": {"title": "Mastodon", "connector": "mastodon", "does": ("read", "post", "figures"), "terms": "",
@@ -411,6 +411,28 @@ secret = "{name}-key"
 [outputs.{name}]
 connector = "facebook"
 location = "https://graph.facebook.com/{page}"
+max_a_day = 3
+disclosure = "Drafted with AI, approved by a person."
+secret = "{name}-key"
+"""},
+    "x": {"title": "X", "connector": "x", "does": ("read", "post", "figures"),
+          "needs": "an app of your own at https://console.x.com, with OAuth 2.0 for reading and writing; you then sign in in your browser",
+          "terms": "X charges your app for each use, more for a post with a link than for one without: see https://docs.x.com/x-api/getting-started/pricing; it allows an answer only to who wrote to you first, one for each",
+          "asks": (("handle", "The account's name, without the @: ", r"[A-Za-z0-9_]{1,15}"),), "address": "https://api.x.com/@{handle}",
+          "key": "the sign-in of the account at X, renewed by Nyx", "tables": """[sources.{name}-mentions]
+connector = "x"
+location = "https://api.x.com/@{handle}"
+secret = "{name}-key"
+personal_data = true
+
+[sources.{name}-figures]
+connector = "x"
+location = "https://api.x.com/@{handle}/figures"
+secret = "{name}-key"
+
+[outputs.{name}]
+connector = "x"
+location = "https://api.x.com/@{handle}"
 max_a_day = 3
 disclosure = "Drafted with AI, approved by a person."
 secret = "{name}-key"
@@ -595,7 +617,7 @@ def signed_in_again(home, name, found, tables, who, halted, ask, secret, say):
 
 
 def account(home, name, address, say=print, secret=None, open=None, ask=None):
-    """Connect one account at Mastodon or Bluesky, or one Facebook Page: its key is kept once it signed in as that
+    """Connect one account at Mastodon, Bluesky or X, or one Facebook Page: its key is kept once it signed in as that
     account, and its settings are committed on a branch of the application's checkout, which only the owner pushes and
     merges. At a service whose key Nyx renews the owner signs in in a browser, and signs in again with the same command.
     Returns what was done and what comes next, in lines; raises Refused when nothing was."""
@@ -754,6 +776,8 @@ def guided(home, ask, secret, say=print):
         if ask(f"{name} names a mailbox at that server already. Is it the same mailbox? [y/N] ").strip().lower() not in ("y", "yes"):
             there = {}
     missing = [block for block, table in wanted if known(table) is None]
+    renews = row["connector"] in renewal.SERVICES   # its key is made by signing in, and never typed
+    anew = lambda key: f"nyx connect account {name} {row['address'].format(**answers)}" if renews else f"nyx key set {name} {key}"
     if "address" in row and len(missing) == len(wanted):
         for line in account(home, name, row["address"].format(**answers), say, secret, ask=ask):
             say(line)
@@ -761,7 +785,7 @@ def guided(home, ask, secret, say=print):
     if not missing:
         say(f"{name} names it already. What it needs: {row['needs']}.")
         for key in sorted({known(table).get("secret") for _, table in wanted} & set(held)):
-            say(f"Its key is kept on this computer. To give a new one: nyx key set {name} {key}")
+            say(f"Its key is kept on this computer. To give a new one: {anew(key)}")
         say(f"Each connection of {name}, tried once with nothing sent:")
         return application(home, name, say, secret)
     kept = next((table["secret"] for table in (known(one) for _, one in wanted) if table and "secret" in table), None)   # the part that is there has its key, and the rest signs in with it
@@ -773,8 +797,8 @@ def guided(home, ask, secret, say=print):
         say(f'{called}-key = "{row["key"]}"')
     say("\n\n".join(block.strip() for block in missing) + "\n")
     if kept in held:   # `nyx connect app` asks only for a key that is not here, and the one that is may lack a right the new part needs
-        say(f"3. Its key {kept} is kept on this computer. If step 1 gave you another: nyx key set {name} {kept}")
-    say(f"{4 if kept in held else 3}. Then: nyx connect app {name}" + (", which tries it" if kept in held else ", which asks for the key and tries it" if "key" in row else ", which says how it stands"))
+        say(f"3. Its key {kept} is kept on this computer. If step 1 gave you another: {anew(kept)}")
+    say(f"{4 if kept in held else 3}. Then: nyx connect app {name}" + (", which tries it" if kept in held else ", which says how to sign in" if renews else ", which asks for the key and tries it" if "key" in row else ", which says how it stands"))
     say("A job reads or writes there once its reads or makes names it. Nothing was changed.")
     return 0
 
@@ -863,6 +887,12 @@ def standing(home, st, app, tables, held):
     return told(True, f"connected as {who}" if who else "connected")
 
 
+def mends(app, table, stands):
+    """The command that goes on with a connection that doesn't stand well: for a sign-in that Nyx renews and that is missing or was refused, signing in."""
+    of_the_key = stands["ok"] is False and any(words in stands["said"] for words in ("is missing", "its key was refused", "sign in again"))   # a service that didn't answer, or credits that ran out, is not mended by signing in
+    return f"nyx connect account {app} {state.account_of(table)}" if table["connector"] in renewal.SERVICES and of_the_key else f"nyx connect app {app}"
+
+
 def engine_rows(home, st, host):
     """Each engine host.toml lists, then each one Nyx knows that is not listed there, and how it stands."""
     ready, listed, rows = engines.available(host, home), host.get("engines", {}), []
@@ -931,11 +961,11 @@ def connections(home, app=None):
                 by_hand = tables[0][2]["connector"] == nyx.BY_HAND
                 stands = {"ok": None, "said": "you post it yourself, and it needs no key", "read": None} if by_hand else standing(home, st, name, tables, held)
                 accounts[network].append({"app": name, "place": shown(account_, path=True), "names": [one for _, one, _ in tables], **stands,
-                                          "command": "" if stands["ok"] or by_hand else f"nyx connect app {name}"})
+                                          "command": "" if stands["ok"] or by_hand else mends(name, tables[0][2], stands)})
             for one, table_ in config.get("sources", {}).items():
                 stands, local, key = standing(home, st, name, [("sources", one, table_)], held), table_["connector"] in connectors.LOCAL, table_.get("secret")
                 reads.append({"app": name, "name": one, "does": f"read through {table_['connector']}", "needs": f"its key {key}: {config['secrets'][key]}" if key is not None else "no key", "terms": "",
-                              "place": table_["location"] if local else shown(table_["location"]), **stands, "command": "" if stands["ok"] or local else f"nyx connect app {name}"})
+                              "place": table_["location"] if local else shown(table_["location"]), **stands, "command": "" if stands["ok"] or local else mends(name, table_, stands)})
             if not config.get("sources"):
                 reads.append(line | {"ok": None, "said": "it names no source", "command": ""})
     finally:
@@ -982,7 +1012,7 @@ def state_of(home):
         lines.append(f"app        {name:<14} " + ("NOT CONNECTED: " + "; ".join(needs) + ". " if needs else "") + ("; ".join(has) + ". " if has else "") + f"To try each: nyx connect app {name}")
         lines += [f"by hand    {name:<14} {one}: you post it yourself at {table_['location']}; it needs no key" for one, table_ in config.get("outputs", {}).items() if table_["connector"] == nyx.BY_HAND]
         if not any(one["connector"] not in (*connectors.LOCAL, nyx.BY_HAND) for one in config.get("outputs", {}).values()):
-            lines.append(f"account    {name:<14} To post from an account at Mastodon or Bluesky, or a Facebook Page: nyx connect account {name} <address>")
+            lines.append(f"account    {name:<14} To post from an account at Mastodon, Bluesky or X, or a Facebook Page: nyx connect account {name} <address>")
     import service   # here, not at the top: it reads this module's neighbours
     lines += [f"month      {line}" for line in service.cost_lines(home)]
     lines.append("watcher    " + (f"named: {urllib.parse.urlsplit(host['heartbeat']).hostname}" if "heartbeat" in host else "none named, so a silent Nyx is noticed by nobody. nyx connect watcher <https address>"))
