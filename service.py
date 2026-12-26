@@ -147,17 +147,32 @@ def chosen(home, app=None, apps=None):
     return mine
 
 
+def engine_of(ready, job, config, host, st, name):
+    """Which engine does a job of the application of this name now: {"engine", "named", "problem"}. `named` is whether the
+    owner named one for it in host.toml, and `problem` why it has none, or ""."""
+    engine, picked = run.choose(ready, job, config, host, st, name)   # with the record, as a cycle chooses: without it every engine outside this computer is refused
+    return {"engine": picked if engine else "", "named": run.named_engine(host, name, job) is not None, "problem": "" if engine else picked}
+
+
+def by_words(about):
+    """The same in a few words, for every interface."""
+    return f"no engine: {about['problem']}" if about["problem"] else f"{about['engine']}, {'named' if about['named'] else 'by the order'}"
+
+
 def status(home, app=None):
     """Where things stand: the stop, the ledger, the owner, how many items are in each state, the addresses that are
-    down, and each application's jobs. With `app`, the items and the applications are that application's alone."""
+    down, and each application's jobs, with the engine of each as `engine_of` tells it. With `app`, the items and the applications are that application's alone."""
     apps = chosen(home, app)
     st = home.state()
     counts = {name: len(st.items(name, app=app)) for name in (run.WAITING, run.HELD, run.YOURS, run.DRAFT, run.DONE, run.NOT_POSTED, run.UNDONE, run.REFUSED, run.REJECTED, run.LET_GO, run.UNKNOWN)}
-    fallen = down(st, app)
+    fallen, host = down(st, app), home.host()
+    ready = engines.available(host, home)
+    does = {name: {job: engine_of(ready, job, one.config, host, st, name) for job, values in one.config["jobs"].items() if values["enabled"]} if one.config else {} for name, one in apps.items()}
     st.db.close()
     return {"down": fallen, "stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home, apps).items() if app in (None, name)}, "ledger": ledger.verify(home.ledger), "owner": owner(home), "items": counts,
             "applications": {name: {"usable": config is not None, "problems": wrong,
-                                    "jobs": {job: values["mode"] for job, values in config["jobs"].items() if values["enabled"]} if config else {}}
+                                    "jobs": {job: values["mode"] for job, values in config["jobs"].items() if values["enabled"]} if config else {},
+                                    "engines": does[name]}
                              for name, (config, wrong) in ((name, (one.config, one.problems)) for name, one in apps.items())}}
 
 
@@ -248,11 +263,10 @@ def graph(home, apps=None, listed=None, app=None):
             return 0 if job in seen else 1 + max([depth(read, (*seen, job)) for read in enabled[job]["reads"] if read in enabled and read not in nyx.OWN_READINGS and read not in config.get("sources", {})] or [0])
         nodes, edges, host_table = [], [], config.get("code_host")
         for job, values in enabled.items():
-            engine, picked = run.choose(ready, job, config, host, st, name)   # with the record, as a cycle chooses: without it every engine outside this computer is refused
-            about = listed[(name, job)]
+            by, about = engine_of(ready, job, config, host, st, name), listed[(name, job)]
             nodes.append({"id": f"job/{job}", "kind": "job", "name": job, "column": depth(job), "mode": about["mode"], "schedule": about["schedule"], "ran": about["ran"],
-                          "ok": about["ok"], "last": about["last"], "engine": picked if engine else "", "problem": "" if engine else picked,
-                          "state": standing(about, "" if engine else picked),
+                          "ok": about["ok"], "last": about["last"], **by,
+                          "state": standing(about, by["problem"]),
                           "open": sum(1 for item in open_items if item["app"] == name and item["job"] == job),
                           "right": record.get((name, job), {}).get("right", 0), "wrong": record.get((name, job), {}).get("wrong", 0)})
             for read in values["reads"]:
@@ -400,7 +414,7 @@ def agents(home, lines=None, app=None):
     for one in listed:
         node, values = pictures[one["app"]][one["job"]], apps[one["app"]].config["jobs"][one["job"]]
         running = at_work(now, one["app"], one["job"])
-        found.append(one | {"purpose": values["purpose"], "reads": values["reads"], "makes": values["makes"], "engine": node["engine"], "problem": node["problem"],
+        found.append(one | {"purpose": values["purpose"], "reads": values["reads"], "makes": values["makes"], "engine": node["engine"], "named": node["named"], "problem": node["problem"],
                             "state": standing(one, node["problem"], bool(running)), "since": running["since"] if running else None, "runs": st.last_runs(one["app"], one["job"], 50), "outputs": outputs(home, one["app"], one["job"], bool(running)), "record": record.get((one["app"], one["job"]), {})})
     st.db.close()
     return found

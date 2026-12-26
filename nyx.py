@@ -50,6 +50,7 @@
   nyx connect engine <name> [model] [--cap n]   connect an engine: claude, grok, gemini, openai (a model, with its key), claude-code, grok-build (the installed
                             coding agent, with its own sign-in), claude-code-strong, grok-build-strong (the same program asked as a model, for the jobs
                             that plan or decide; no key), or one already listed. It is tried with one small piece of work; only then is its key kept and its table written
+  nyx connect job <application> <job> <engine>   have that one job done by that engine and by no other; --order in the engine's place gives it back to the order of host.toml
   nyx connect app <application>   each key its .nyx names is asked for and kept; then every source, output and its code host is asked once, with nothing sent
   nyx connect account       choose an account to connect from a list, by number, and be taken through it step by step
   nyx connect account <application> <address>   an account at Mastodon or Bluesky, as https://<server>/@<name>, @<name>@<instance> or @<name.example.com>, at X, as https://x.com/<name>, or a Facebook Page, as https://graph.facebook.com/<page id>: its key is asked for,
@@ -903,6 +904,9 @@ def operate(home, name, rest):
             if rest[0] == "engine" and len(rest) in (2, 3):
                 print("\n".join(connect.engine(home, rest[1], rest[2] if len(rest) == 3 else None, cap, ask=input if asks else None, secret=getpass.getpass if asks else None)))
                 return 0
+            if rest[0] == "job" and len(rest) == 4:
+                print("\n".join(connect.job(home, rest[1], rest[2], None if rest[3] == "--order" else rest[3])))
+                return 0
             if rest[0] == "app" and len(rest) == 2:
                 print(f"{rest[1]}:")
                 missing = connect.application(home, rest[1], secret=getpass.getpass if asks else None)
@@ -1279,7 +1283,7 @@ def command(home, name, rest, run, service):
         print(f"ledger      {'verified' if not now['ledger'] else 'BROKEN: ' + now['ledger'][0]}")
         print("owner       " + (now["owner"] or 'not named: put owner = "your account" in host.toml'))
         print("items       " + (" · ".join(f"{count} {state}" for state, count in now["items"].items() if count) or "none"))
-        said = lambda app, about: f"{app:<16} " + ((f"STOPPED: {now['alone'][app]}. nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode}" for job, mode in about["jobs"].items()) or "no job is switched on") if about["usable"] else f"NOT USABLE: {about['problems'][0]}") + (f" · DOWN: {', '.join(now['down'][app])}" if app in now["down"] else "")
+        said = lambda app, about: f"{app:<16} " + ((f"STOPPED: {now['alone'][app]}. nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode} ({service.by_words(about['engines'][job])})" for job, mode in about["jobs"].items()) or "no job is switched on") if about["usable"] else f"NOT USABLE: {about['problems'][0]}") + (f" · DOWN: {', '.join(now['down'][app])}" if app in now["down"] else "")
         if rest:
             for app, about in now["applications"].items():
                 print(said(app, about))
