@@ -941,7 +941,11 @@ def operate(home, name, rest):
                 print("dropped" if keys.drop(home, rest[1], rest[2]) else "this computer held no such key")
                 connect.noted(home, rest[1], [("key_changed", rest[2])])
                 return 0
-            value = getpass.getpass(f"value of {rest[2]} for {rest[1]} (not shown): ") if sys.stdin.isatty() else sys.stdin.read().rstrip("\n")   # from a file, all of it: a private key has many lines
+            try:
+                value = getpass.getpass(f"value of {rest[2]} for {rest[1]} (not shown): ") if sys.stdin.isatty() else sys.stdin.read().rstrip("\n")   # from a file, all of it: a private key has many lines
+            except (KeyboardInterrupt, EOFError):   # left at the question, and there alone: later, a key may be kept already
+                print()
+                value = ""
             if not value:
                 print("nyx: no value was given; nothing was kept")
                 return 4
@@ -1406,7 +1410,11 @@ def command(home, name, rest, run, service):
             fingerprint = item["fingerprint"] if item["fingerprint"].startswith(rest[2]) and len(rest[2]) >= 16 else rest[2]
         elif sys.stdin.isatty():
             show(home, item)
-            fingerprint = item["fingerprint"] if input("Approve this exact content? [y/N] ").strip().lower() == "y" else None
+            try:
+                fingerprint = item["fingerprint"] if input("Approve this exact content? [y/N] ").strip().lower() == "y" else None
+            except (KeyboardInterrupt, EOFError):   # left at the question: only a y is a yes
+                print()
+                fingerprint = None
         else:
             print("nyx: say which content you approve: --content <fingerprint from nyx show>")
             return 4
