@@ -51,7 +51,7 @@ class Shown(test_needs.Kept):
         self.effect(); self.keep("m1", "item", {"what": "down", "address": "https://shop.example.com"}, run.WAITING, job=nyx.MONITOR); self.look(); asked = len(self.asked)
         found = {one["id"]: one["suggestion"] for one in service.needs(self.home)}
         self.assertEqual(found["e1"], {"came": "suggested", "label": "Approve now", "does": "", "then": "it is sent at once, exactly as shown", "take": "nyx approve e1", "why": "It says what shipped.",
-                                       "wrong_if": "it did not ship", "missing": "", "cut": "", "engine": "wise", "model": "", "careful": []})
+                                       "wrong_if": "it did not ship", "missing": "", "cut": "", "engine": "wise", "model": "", "measured": "none of this kind is answered yet, so how good it is is not known", "careful": []})
         self.assertIsNone(found["m1"]); self.assertEqual((asked, len(self.asked)), (1, 1))
     def test_at_the_page_the_suggested_answer_is_first_and_filled_and_goes_the_way_of_any_answer(self):
         self.words = says("4"); item = self.effect(); self.look(); body = self.ask("GET", "/?view=needs")[1]
