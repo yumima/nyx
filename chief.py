@@ -53,8 +53,11 @@ class Refused(Exception):
 def folder(home):
     """The folder of what is said, which only this account can open."""
     path = home.data / "chief"
-    path.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path.chmod(0o700)
+    try:
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        path.chmod(0o700)
+    except OSError as error:
+        raise Refused(f"what is said can't be kept in {path}: {type(error).__name__}") from None
     return path
 
 
@@ -92,14 +95,28 @@ def turns(home, app, now=None):
         raise Refused("what was said before can't be read", f"nyx chief {shlex.quote(app)} --clear") from None
 
 
+def swept(home, app):
+    """Remove what a Nyx that died left of an answer: its copy of the main branch and what was said so far. The caller holds the right to ask, so nobody is at work there."""
+    copy = copy_of(home, app)
+    if os.path.lexists(copy):
+        application = run.applications(home).get(app)
+        if application is not None:
+            run.cleared(application.path, copy)   # git forgets it too
+        else:
+            shutil.rmtree(copy, ignore_errors=True)
+    pathlib.Path(f"{copy}.log").unlink(missing_ok=True)
+
+
 def clear(home, app):
     """Empty what was said, whether or not it can be read."""
     try:
         with state.working(folder(home), app):
             write(home, app, [])
-            pathlib.Path(f"{copy_of(home, app)}.log").unlink(missing_ok=True)   # what a Nyx that died left of an answer
+            swept(home, app)
     except state.Busy:
         raise Refused("the chief is answering: stop it first, or wait for its answer") from None
+    except OSError as error:
+        raise Refused(f"what was said can't be removed: {type(error).__name__}") from None
 
 
 def forget_old(home, now):
@@ -110,6 +127,7 @@ def forget_old(home, now):
             if path != file_of(home, app):
                 continue
             with state.working(home.data / "chief", app):
+                swept(home, app)
                 before = json.loads(path.read_text(encoding="utf-8"))["turns"]
                 left = turns(home, app, now)
                 if len(left) < len(before):
@@ -159,8 +177,29 @@ def appointed(home, app):
     return host, name, setting
 
 
+def usable(home, app):
+    """This application as its main branch was last fetched, where its settings can be used; else Refused."""
+    application = run.applications(home).get(app)
+    if application is None:
+        raise Refused(f"no application is listed as {app}", "nyx add <folder | owner/name>")
+    if application.config is None:
+        raise Refused(f"the settings of {app} are not usable: {(application.problems or ['no reason is known'])[0]}", f"nyx check {shlex.quote(str(application.path))}")
+    return application
+
+
+def barred(st, config, host, name, about, spent=None):
+    """Why the guard, the engine's month or the application's own cap lets it ask nothing with this item open, or ""."""
+    app = config["name"]
+    job = {"enabled": True, "purpose": "answer the owner", "reads": ["code"], "makes": ["report"], "mode": "shadow", "schedule": "weekly", "strong": True}   # what an asking is to the guard: a strong job that reads the code and changes nothing
+    decision = guard.engine(name, "chief", {**config, "jobs": {"chief": job}}, host, {"marks": marks_of(st, app, about), "spent_this_month": {name: st.asked_since(name, run.month()) if spent is None else spent}})
+    if not decision.allowed:
+        return decision.reason
+    return run.over(st, app, name, run.own_cap(host, app)) if host["engines"][name].get("runs") != "local" else ""
+
+
 def standing(home, app):
-    """How the chief stands: {"state": answering, not set up, stopped or ready, "engine", "since", "why", "mend"}. It starts nothing."""
+    """How the chief stands: {"state": answering, not set up, stopped or ready, "engine", "since", "why", "mend"}. It is
+    ready only where an asking would start: a month that is spent is a stop, and what the guard refuses whatever the month is not set up. It starts nothing."""
     found = {"state": "ready", "engine": "", "since": None, "why": "", "mend": ""}
     if answering(home, app):
         with contextlib.suppress(Refused):
@@ -169,11 +208,20 @@ def standing(home, app):
                 found |= {"engine": last["engine"], "since": last["at"]}
         return found | {"state": "answering"}
     try:
-        found["engine"] = appointed(home, app)[1]
+        host, found["engine"], _ = appointed(home, app)
+        config = usable(home, app).config
     except Refused as error:
         return found | {"state": "not set up", "why": error.why, "mend": error.mend}
     why, mend = halted(home, app)
-    return found if why is None else found | {"state": "stopped", "why": why, "mend": mend}
+    if why is not None:
+        return found | {"state": "stopped", "why": why, "mend": mend}
+    st = home.state()
+    try:
+        why = barred(st, config, host, found["engine"], None)
+        never = why and host["engines"][found["engine"]].get("monthly_cap", 0) and barred(st, config, host, found["engine"], None, spent=0) == why
+    finally:
+        st.db.close()
+    return found if not why else found | {"state": "not set up" if never and "its own monthly_cap" not in why else "stopped", "why": why}
 
 
 def open_item(home, app, id):
@@ -193,7 +241,7 @@ def cleaned(text):
     return text.replace("\r\n", "\n").replace("\r", "\n").replace("\0", "").encode("utf-8", "replace").decode("utf-8")
 
 
-def told(app, before, turn):
+def told(app, before, turn, stale=False):
     """All a chief is told for one asking, as one text: what it is, the latest of the earlier talk that fits, what is open, and the owner's words."""
     earlier, size = [], 0
     for one in reversed([one for one in before if one["ended"] == "answered"]):
@@ -203,7 +251,8 @@ def told(app, before, turn):
             break
         earlier.insert(0, text)
     about = [f"--- data: what is open beside the owner's words ---\n{json.dumps(turn['about'], ensure_ascii=False)}"] if turn["about"] else []
-    return cleaned("\n\n".join([SYSTEM.format(app=app), *earlier, *about, f"--- the owner asks ---\n{turn['words']}"]))
+    system = SYSTEM.format(app=app) + ("\nIts remote did not answer just now, so the copy is of the main branch as it was last fetched: say so where it matters." if stale else "")
+    return cleaned("\n\n".join([system, *earlier, *about, f"--- the owner asks ---\n{turn['words']}"]))
 
 
 def marks_of(st, app, about):
@@ -220,11 +269,15 @@ def begin(home, app, words, about=None):
         raise Refused(f"an asking is some words, {WORDS} characters at most")
     ledger.ready(home.ledger)   # nothing is started that could not be recorded
     host, name, setting = appointed(home, app)
-    application = run.applications(home).get(app)
-    if application is None:
-        raise Refused(f"no application is listed as {app}", "nyx add <folder | owner/name>")
-    if application.config is None:
-        raise Refused(f"the settings of {app} are not usable: {(application.problems or ['no reason is known'])[0]}", f"nyx check {shlex.quote(str(application.path))}")
+    why, mend = halted(home, app)
+    if why is not None:   # before its remote is asked, which can take its time
+        raise Refused(f"stopped: {why}", mend)
+    known = run.applications(home).get(app)
+    try:
+        stale = known is not None and not run.main_ref(known.path, True)[1]   # with what was merged a moment ago; where its remote doesn't answer, as last fetched, and that is said
+    except (OSError, ValueError, subprocess.SubprocessError):
+        stale = True
+    application = usable(home, app)
     with contextlib.ExitStack() as held:
         try:
             held.enter_context(state.working(folder(home), app))
@@ -239,7 +292,7 @@ def begin(home, app, words, about=None):
             with state.lock(home.data):
                 st = home.state()
                 try:
-                    task = noted(home, st, application.config, host, name, kept, words, about)
+                    task = noted(home, st, application.config, host, name, kept, words, about, stale)
                 finally:
                     st.db.close()
         except state.Busy:
@@ -247,19 +300,15 @@ def begin(home, app, words, about=None):
         return Asking(home, app, application, name, setting, kept, task, held.pop_all())
 
 
-def noted(home, st, config, host, name, kept, words, about):
+def noted(home, st, config, host, name, kept, words, about, stale=False):
     """Ask the guard and the caps, then count this asking and add it to `kept`; returns what the chief is told. The caller holds the one lock."""
-    app, outside = config["name"], host["engines"][name].get("runs") != "local"
-    job = {"enabled": True, "purpose": "answer the owner", "reads": ["code"], "makes": ["report"], "mode": "shadow", "schedule": "weekly", "strong": True}   # what an asking is to the guard: a strong job that reads the code and changes nothing
-    spent = {name: st.asked_since(name, run.month())}
-    ruled = lambda about: guard.engine(name, "chief", {**config, "jobs": {"chief": job}}, host, {"marks": marks_of(st, app, about), "spent_this_month": spent})
-    decision = ruled(about)
-    why = decision.reason if not decision.allowed else run.over(st, app, name, run.own_cap(host, app)) if outside else ""
+    app = config["name"]
+    why = barred(st, config, host, name, about)
     if why:
         raise Refused(why)
-    turn = {"id": secrets.token_hex(8), "at": time.time(), "words": words, "about": about, "engine": name, "answer": "", "ended": "", "why": "", "ended_at": None}
-    before = list(itertools.takewhile(lambda one: ruled(one["about"]).allowed, kept))   # an earlier talk about an item this engine may not be shown is not told to it, nor what was said after it and may repeat it
-    task = told(app, before, turn)
+    turn = {"id": secrets.token_hex(8), "at": time.time(), "words": words, "about": about, "engine": name, "answer": "", "ended": "", "why": "", "ended_at": None, "stale": stale}
+    before = list(itertools.takewhile(lambda one: not barred(st, config, host, name, one["about"]), kept))   # an earlier talk about an item this engine may not be shown is not told to it, nor what was said after it and may repeat it
+    task = told(app, before, turn, stale)
     if len(task.encode()) >= engines.LONGEST_ASKING:
         raise Refused("the asking, with what is open beside it, is longer than a command takes")
     for one in kept:
@@ -297,10 +346,18 @@ class Asking:
             over.wait(LOOK)
 
     def answer(self):
-        """Start the chief, wait for it, and return the turn as it ended."""
+        """Start the chief, wait for it, and return the turn as it ended. What of it could not be written down stands in
+        its `lost`, and the answer is returned all the same."""
         turn, copy, over = self.kept[-1], copy_of(self.home, self.app), threading.Event()
         log = pathlib.Path(f"{copy}.log")
         ended, said, why = "", "", ""
+        ending = lambda: self.halted or engines.OVER.is_set()   # the owner stopped it, or Nyx itself is being ended
+        in_line = lambda: state.line(self.home.data, ending) if self.setting.get("runs") == "local" else contextlib.nullcontext()   # one that works on this computer waits its turn, until it is stopped
+        def noting(what, do, *given, **named):
+            try:
+                do(*given, **named)
+            except OSError as error:   # a full disk takes no answer from the owner
+                turn["lost"] = "; ".join([*filter(None, [turn.get("lost")]), f"{what}: {type(error).__name__}"])
         def finish():
             turn.update(answer=said, ended=ended, why=why, ended_at=time.time())
             write(self.home, self.app, self.kept)
@@ -312,9 +369,11 @@ class Asking:
                     copy.parent.mkdir(parents=True, exist_ok=True)
                     log.unlink(missing_ok=True)
                     run.git(self.application.path, "worktree", "add", "--quiet", "--force", "--detach", str(copy), self.application.ref)
-                    if not self.halted:
+                    with in_line():
+                        if ending():
+                            raise engines.NotAsked("it was stopped")
                         said = cleaned(engines.coding(self.setting, engines.LONGEST_ANSWER).say(self.task, copy, self.setting["only_reads"], self.begun)).strip()[:KEPT]
-                        ended = "answered" if said else "nothing"
+                    ended = "answered" if said else "nothing"
                 except engines.NotAsked as error:
                     ended, why = "not started", cleaned(str(error))
                 except engines.Late as error:
@@ -325,12 +384,12 @@ class Asking:
                     ended, why = "not started", type(error).__name__
             finally:   # also where it was broken off, as by Ctrl-C: then nothing says yet how it ended
                 over.set()
-                if not ended or ended != "answered" and (self.halted or engines.OVER.is_set()):
+                if not ended or ended != "answered" and ending():
                     ended, said, why = "stopped", "", ""
                 with contextlib.ExitStack() as last:   # each is done whatever became of the others, the last named first
-                    last.callback(run.record, self.home, app=self.app, stage="chief", engine=self.engine, result=ended)   # never the why, which holds the program's own words
-                    last.callback(finish)
-                    last.callback(log.unlink, missing_ok=True)
+                    last.callback(noting, "the ledger has no line of how it ended", run.record, self.home, app=self.app, stage="chief", engine=self.engine, result=ended)   # never the why, which holds the program's own words
+                    last.callback(noting, "the answer could not be kept", finish)
+                    last.callback(noting, "a copy of it is left in Nyx's data folder", log.unlink, missing_ok=True)
                     last.callback(run.cleared, self.application.path, copy)
         return turn
 

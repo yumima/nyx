@@ -110,12 +110,13 @@ class Chief(Fixture):
         service.stop(self.home, "the-owner"); error = self.refused(); self.assertIn("stopped", error.why); self.assertEqual(error.mend, "nyx resume")
         self.assertEqual(chief.standing(self.home, "example")["state"], "stopped"); service.resume(self.home, "the-owner")
         service.stop(self.home, "the-owner", "example"); self.assertEqual(self.refused().mend, "nyx resume example"); service.resume(self.home, "the-owner", "example")
-        self.host(cap=0); self.assertIn("0 of 0", self.refused().why)
-        self.host(app='chief = "wise"\nmonthly_cap = 0\n'); self.assertIn("its own monthly_cap", self.refused().why)
+        self.host(cap=0); self.assertIn("0 of 0", self.refused().why); self.assertEqual(chief.standing(self.home, "example")["state"], "stopped")
+        self.host(app='chief = "wise"\nmonthly_cap = 0\n'); self.assertIn("its own monthly_cap", self.refused().why); stands = chief.standing(self.home, "example"); self.assertEqual(stands["state"], "stopped"); self.assertIn("its own monthly_cap", stands["why"])
         self.host(); item = self.waiting()
         st = self.home.state(); st.db.execute("update items set marks = 'P' where id = ?", (item["id"],)); st.db.close()
         self.assertIn("carries business data", self.refused(about=chief.open_item(self.home, "example", item["id"])).why)
         self.settings('visibility = "public"', 'visibility = "private"'); self.assertIn("its code leave", self.refused().why)
+        stands = chief.standing(self.home, "example"); self.assertEqual(stands["state"], "not set up"); self.assertIn("its code leave", stands["why"])
         for words in ("", " \n ", "x" * (chief.WORDS + 1)): self.assertIn("an asking is some words", self.refused(words).why)
         self.assertEqual((self.ran(), self.counted(), self.lines(), chief.turns(self.home, "example")), (0, 0, [], []))
     def test_one_that_does_not_answer_is_said_as_that_and_can_be_asked_again(self):
@@ -127,6 +128,46 @@ class Chief(Fixture):
         self.program.write_text('print("well\\x1b[31m now")'); code, said = self.nyx("example", "--again")
         self.assertEqual((code, said), (0, "well[31m now\n")); self.assertEqual(chief.turns(self.home, "example")[-1]["words"], "DIE again")
         self.assertEqual(self.nyx("example", "--again")[0], 4)   # what was answered is not asked again
+    def test_it_is_ready_only_where_an_asking_would_start(self):
+        self.assertEqual(chief.standing(self.home, "example")["state"], "ready"); self.settings("[build]", "nonsense = 1\n[build]")
+        stands = chief.standing(self.home, "example"); self.assertEqual((stands["state"], stands["why"]), ("not set up", self.refused().why)); self.assertIn("not usable", stands["why"])
+    def test_it_reads_what_was_merged_a_moment_ago_and_says_where_it_could_not(self):
+        with unittest.mock.patch.object(chief.run, "main_ref", wraps=chief.run.main_ref) as asked: turn = self.ask("Is it in?")
+        self.assertIn(True, [call.args[1] for call in asked.call_args_list]); self.assertFalse(turn["stale"]); self.assertNotIn("last fetched", turn["answer"])
+        real = chief.run.main_ref
+        with unittest.mock.patch.object(chief.run, "main_ref", lambda path, fetch: (real(path, False)[0], not fetch)):
+            self.assertIn("as it was last fetched", self.ask("Is it in?")["answer"]); self.assertIn("(its remote did not answer", self.nyx("example", "Is it in?")[1])
+    def test_one_of_this_computer_waits_its_turn_and_a_stop_ends_the_wait(self):
+        self.host(runs='"local"', monthly_cap=None); asking, got = chief.begin(self.home, "example", "What is it?"), []
+        with chief.state.line(self.home.data):   # another engine is at work
+            beside = threading.Thread(target=lambda: got.append(asking.answer()), daemon=True); beside.start(); time.sleep(0.6)
+            self.assertTrue(beside.is_alive()); self.assertEqual(self.ran(), 0); self.assertTrue(chief.stop(self.home, "example")); beside.join(10)
+            self.assertEqual((got[0]["ended"], self.ran()), ("stopped", 0))
+            asking = chief.begin(self.home, "example", "And then?"); self.addCleanup(engines.OVER.clear); engines.OVER.set()   # Nyx itself is being ended
+            self.assertEqual((asking.answer()["ended"], self.ran()), ("stopped", 0)); engines.OVER.clear()
+            asking = chief.begin(self.home, "example", "And now?"); beside = threading.Thread(target=lambda: got.append(asking.answer()), daemon=True); beside.start(); time.sleep(0.3)
+        beside.join(20); self.assertEqual((got[1]["ended"], self.ran()), ("answered", 1))
+    def test_an_answer_that_cant_be_kept_is_told_all_the_same(self):
+        asking, full = chief.begin(self.home, "example", "What is it?"), OSError(28, "no space")
+        with unittest.mock.patch.object(chief, "write", side_effect=full), unittest.mock.patch.object(chief.run, "record", side_effect=full): turn = asking.answer()
+        self.assertEqual(turn["ended"], "answered"); self.assertIn("--read", turn["answer"]); self.assertIn("could not be kept", turn["lost"]); self.assertIn("the ledger", turn["lost"]); self.assertFalse(chief.answering(self.home, "example"))
+        real, calls = chief.write, []
+        def second(*given):
+            calls.append(1)
+            if len(calls) > 1: raise full
+            real(*given)
+        with unittest.mock.patch.object(chief, "write", second): code, said = self.nyx("example", "And now?")
+        self.assertEqual(code, 0); self.assertIn("--read", said); self.assertIn("could not be kept", said)
+        with unittest.mock.patch.object(pathlib.Path, "chmod", side_effect=full): self.assertIn("can't be kept in", self.refused().why)
+    def test_what_a_nyx_that_died_left_of_an_answer_is_removed(self):
+        git = lambda *args: subprocess.run(["git", "-C", str(self.app), *args], check=True, capture_output=True, text=True).stdout
+        copy = chief.copy_of(self.home, "example"); log = pathlib.Path(f"{copy}.log")
+        for removes in (lambda: chief.forget_old(self.home, time.time()), lambda: chief.clear(self.home, "example")):
+            self.ask("What is it?"); git("worktree", "add", "-q", "--detach", str(copy), "HEAD"); log.write_text("half a secret")
+            with chief.state.working(chief.folder(self.home), "example"):   # one that is at work keeps its own
+                chief.forget_old(self.home, time.time())
+            self.assertTrue(copy.exists() and log.exists()); removes()
+            self.assertFalse(copy.exists() or log.exists()); self.assertEqual(len(git("worktree", "list").splitlines()), 1)
     def test_the_owners_stop_ends_it_and_all_it_started(self):
         self.assertFalse(chief.stop(self.home, "example"))
         for stop in (lambda: self.assertTrue(chief.stop(self.home, "example")), lambda: service.stop(self.home, "the-owner")):
