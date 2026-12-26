@@ -387,8 +387,10 @@ def application(home, name, say=print, secret=None):
         kept = [one[1] for one in found_out if one[0] == "key_changed"]
         if not kept:
             raise
-        noted(home, name, [("key_changed", key) for key in kept])
-        raise Left(f"left before all was tried; {', '.join(kept)} stays kept, and nothing else was changed: nyx connect app {name} goes on") from None
+        raise Left(f"left before the end; what was typed stays kept ({', '.join(kept)}): nyx connect app {name} goes on") from None
+    finally:   # once, however it ended
+        if found_out:
+            noted(home, name, found_out)
 
 
 def asked_and_tried(home, name, say, secret, found_out):
@@ -461,7 +463,6 @@ def asked_and_tried(home, name, say, secret, found_out):
                 if "secret" in settings_ or kind == "output":
                     found_out.append(("signed_in", settings_, "", connectors.why(settings_, error), one if kind == "output" else ""))
             say(f"  {kind} {one}: {said}")
-    noted(home, name, found_out)
     if "code_host" in config:
         wrong = codehost.not_ready(home, found, home.host())
         if not wrong and config["code_host"]["connector"] == "github":
