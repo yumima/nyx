@@ -17,6 +17,10 @@
   nyx suggest --due <app>   what the loop starts beside it: a strong engine is asked about what needs you and has no suggestion, a few times a day at most
   nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
   nyx ask <app> <job> <words>   ask a job that reads owner for work, in your own words; it is done now and what it makes waits like any proposal
+  nyx chief <application>   how the chief you named for it in host.toml stands, what mends it where it can't be asked, and what was said in the last 90 days
+  nyx chief <application> "<words>"   ask that chief, in a terminal: it reads a copy of the main branch and answers; it changes nothing. Ctrl-C stops it
+  nyx chief <application> --again   ask once more what it did not answer
+  nyx chief <application> --clear   empty what was said
   nyx start <application>   what its newest survey says, the jobs that can be asked under their labels, and the command that asks one; it starts no engine and changes nothing
   nyx status [application]  the stop, the ledger and the applications grouped by how they stand (needs you, working, halted, not usable, idle); with a name, that application alone
   nyx ready [application]   for building, marketing and operating: works, not yet or not asked for, and under not yet what is missing, each with its one next step; it starts no engine and changes nothing
@@ -538,14 +542,17 @@ def host_problems(host):
     # suggestions = <number>: how many suggestions a day Nyx asks for by itself for this application; 0 switches them off; more than Nyx's own number counts as that number.
     # plans = "ask": what a job that reads owner plans, its items, waits for a yes before another job builds it; absent, such an item is kept at once.
     # engines = {<job> = "<engine>"}: that job is done by that engine and by no other. Only the shape is checked here: a wrong name skips its job, and no other.
+    # chief = "<engine>": the engine the owner asks as this application's chief, with `nyx chief`. Only the shape is checked here too: `nyx chief` says what it still needs.
     grants = host.get("applications", {})
-    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines"}
-                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines"))
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief"}
+                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief"))
                                          for grant in grants.values()):
-        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", monthly_cap, suggestions, engines, keeps, reads, and web and api, the addresses of its code host']
+        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", monthly_cap, suggestions, engines, chief, keeps, reads, and web and api, the addresses of its code host']
     for name, grant in grants.items():
         if "engines" in grant and (not isinstance(grant["engines"], dict) or not all(isinstance(engine, str) and engine for engine in grant["engines"].values())):
             return [f"applications.{name}.engines must be a table of job = the engine that does it"]
+        if "chief" in grant and not (isinstance(grant["chief"], str) and grant["chief"]):
+            return [f"applications.{name}.chief must be the name of an engine"]
         if "monthly_cap" in grant and (type(grant["monthly_cap"]) is not int or grant["monthly_cap"] < 0):
             return [f"applications.{name}.monthly_cap must be a whole number, 0 or more: how often this application may ask each engine outside this computer in a month"]
         if "suggestions" in grant and (type(grant["suggestions"]) is not int or grant["suggestions"] < 0):
@@ -572,7 +579,10 @@ def host_problems(host):
     # The owner's account. Their yes counts for an application only when its authority.people lists this account.
     found = [] if isinstance(host.get("owner"), str) and host["owner"] else ["owner must name the owner's account"]
     for name, engine in host.get("engines", {}).items():
-        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field not in ("ports", "price")} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"at_once": int, "monthly_cap": int, "url": str, "model": str, "speaks": str, "key": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str, "strong": bool, "looks": list})   # ports are numbers, and were looked at above
+        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field not in ("ports", "price")} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"at_once": int, "monthly_cap": int, "url": str, "model": str, "speaks": str, "key": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str, "strong": bool, "looks": list, "only_reads": list})   # ports are numbers, and were looked at above
+        # only_reads: the words added to a program's command that let it only read, where it is asked as an application's chief. Without them it is none.
+        if isinstance(engine, dict) and "only_reads" in engine and not (engine.get("command") and type(engine["only_reads"]) is list and engine["only_reads"] and all(isinstance(word, str) and word for word in engine["only_reads"])):
+            found.append(f"engines.{name}.only_reads must be a list of the words that let its program only read")
         if isinstance(engine, dict) and "sealed" in engine and engine.get("kind") != "coding" and not engine.get("command"):
             found.append(f"engines.{name}: only a program is started in a room; a model is asked at its address")
         if isinstance(engine, dict) and engine.get("kind") == "model" and engine.get("command") and any(field in engine for field in ("url", "model", "key", "speaks", "price")):
@@ -1091,7 +1101,7 @@ def main(args):
             import ops, session
             mark = ops.marked(home, "open")   # held until this program ends
             return session.run(home)
-        if name in ("ui", "api", "session", "connect", "cases", "survey", "study", "suggest"):   # what works for a while without a cycle
+        if name in ("ui", "api", "session", "connect", "cases", "survey", "study", "suggest", "chief"):   # what works for a while without a cycle
             import ops
             mark = ops.marked(home, "open")   # held until this program ends
         return command(home, name, rest, run, service)
@@ -1146,6 +1156,51 @@ def survey_outside(home, target, engine):
     return 3 if said[0].startswith("skipped") else 0
 
 
+def chief_asked(home, app, rest, service):
+    """nyx chief <application> ["<words>" | --again | --clear]: how its chief stands and what was said, or one asking of it, waited for."""
+    import chief, unicodedata
+    service.chosen(home, app)
+    plain = lambda text: "".join(mark for mark in str(text) if mark in "\n\t" or unicodedata.category(mark)[0] != "C")   # an engine's words, with nothing a terminal would act on
+    def refused(why, mend=""):
+        print(f"refused: {plain(why)}" + (f"\nTo mend it: {mend}" if mend else ""))
+        return CODES["refused"]
+    try:
+        if rest == ["--clear"]:
+            chief.clear(home, app)
+            print("cleared: nothing of what was said is kept")
+            return 0
+        if not rest:
+            stands = chief.standing(home, app)
+            print(f"chief of {app}: {stands['state']}" + (f", {stands['engine']}" if stands["engine"] else "") + (f", since {time.strftime('%Y-%m-%d %H:%M', time.localtime(stands['since']))}" if stands["since"] else ""))
+            if stands["why"]:
+                print(plain(stands["why"]) + (f"\nTo mend it: {stands['mend']}" if stands["mend"] else ""))
+            for turn in chief.turns(home, app):
+                print(f"\n{time.strftime('%Y-%m-%d %H:%M', time.localtime(turn['at']))} you asked {turn['engine']}:\n{plain(turn['words'])}")
+                if turn["ended"] or stands["state"] != "answering":   # one left without an end, with nobody at work on it, is of a Nyx that died
+                    print(f"\n{plain(turn['answer'])}" if turn["ended"] == "answered" else f"\n({chief.ENDED[turn['ended'] or 'died']}{': ' + plain(turn['why']) if turn['why'] else ''})")
+            return 0
+        if not sys.stdin.isatty():   # so that no script starts it
+            return refused("the chief is asked at the page or in a terminal")
+        words, about = " ".join(rest), None
+        if rest == ["--again"]:
+            last = (chief.turns(home, app) or [None])[-1]
+            if last is None or last["ended"] == "answered":
+                return refused("nothing you asked is without an answer")
+            words, about = last["words"], last["about"]
+        try:
+            turn = chief.begin(home, app, words, about).answer()
+        except KeyboardInterrupt:
+            print("\nstopped")
+            return 1
+    except chief.Refused as error:
+        return refused(error.why, error.mend)
+    if turn["ended"] == "answered":
+        print(plain(turn["answer"]))
+        return 0
+    print(chief.ENDED[turn["ended"]] + (f": {plain(turn['why'])}" if turn["why"] else "") + f"\nyour words are kept: nyx chief {app} --again")
+    return 1
+
+
 def command(home, name, rest, run, service):
     import ledger, state
     if name == "check" and len(rest) <= 1:
@@ -1171,7 +1226,7 @@ def command(home, name, rest, run, service):
         said = service.draft(home, rest[0])
         print("\n".join(said))
         return CODES["refused"] if said[0].startswith("refused") else 0
-    if name in ("run", "suggest"):   # ended from outside, Nyx still stops what it started: an engine or a test is not left running on its own
+    if name in ("run", "suggest", "chief"):   # ended from outside, Nyx still stops what it started: an engine or a test is not left running on its own
         import engines, signal
         def ended(number, frame):
             for one in (signal.SIGTERM, signal.SIGHUP):   # asked once is enough: a second ask would break off the stopping. A function and not SIG_IGN, which programs started later would inherit
@@ -1314,6 +1369,8 @@ def command(home, name, rest, run, service):
                 print(f"  {one['job']:<14} {one['purpose']}")
         print(f'to ask one: nyx ask {rest[0]} <job> "<words>"')
         return 0
+    if name == "chief" and rest and not rest[0].startswith("-") and (len(rest) == 1 or rest[1:] in (["--again"], ["--clear"]) or not rest[1].startswith("--")):
+        return chief_asked(home, rest[0], rest[1:], service)
     if name == "session" and len(rest) == 1:   # the session with one application chosen
         import session
         return session.run(home, app=rest[0])
