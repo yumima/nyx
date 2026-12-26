@@ -102,7 +102,7 @@ def facets(text, account):
         at = len(text[:start].encode())
         found.append({"index": {"byteStart": at, "byteEnd": at + len(words.encode())}, "features": [{"$type": f"app.bsky.richtext.facet#{kind}", **what}]})
     onward = 0
-    while match := re.compile(r"https?://[^\s<>\"'\]/?#\u2018\u2019\u201c\u201d]+(?:[/?#][^\s<>\"\]\u201c\u201d]*)?").search(text, onward):
+    while match := re.compile(r"(?i:https?)://[^\s<>\"'\]/?#\u2018\u2019\u201c\u201d]+(?:[/?#][^\s<>\"\]\u201c\u201d]*)?").search(text, onward):
         address, deep = match.group(), 0
         for at, letter in enumerate(address):   # a parenthesis that closes none of the address's own is the sentence's, and ends it
             deep += {"(": 1, ")": -1}.get(letter, 0)
@@ -112,8 +112,9 @@ def facets(text, account):
         ends = {"'": "'", "\u2018": "\u2019"}.get(text[match.start() - 1:match.start()])   # one that stands in quotes ends at the next; else an apostrophe within it is its own
         address = (address.partition(ends)[0] if ends else address).rstrip(".,;:!?'\u2019\u2026")
         onward = match.start() + len(address)   # what comes after this one may hold the next
-        if address.partition("//")[2]:
-            mark(match.start(), address, "link", uri=address)
+        scheme, _, rest = address.partition("://")
+        if rest:
+            mark(match.start(), address, "link", uri=f"{scheme.lower()}://{rest}")
     for match in re.finditer(r"(?<!\S)#(\S+)", text):
         tag = match.group(1).rstrip(".,;:!?)]}\"'\u2019\u201d\u2026")
         if len(tag) <= 64 and any(letter.isalpha() for letter in tag):   # the network takes no longer tag
