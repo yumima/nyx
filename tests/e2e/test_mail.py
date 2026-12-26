@@ -103,6 +103,9 @@ class Mail(world.World):
         self.cycles(); self.nyx("approve", id, typed=["y"], code=4); self.cycles()
         self.assertEqual([name for name, _ in self.post.asked].count("DATA"), 1); self.assertEqual(len(self.post.letters), 1)
         self.assertIn("it can't be told whether it happened", self.nyx("show", id)); self.assertIn("verified", self.nyx("status"))
+        said = self.nyx("inbox"); self.assertIn(f"It may have been sent: a letter to {SAM}. Did it go out?", said); self.assertIn("│ Thank you.", said); self.assertEqual([one["unsure"]["ask"] for one in self.items("letter")], ["Did it go out?"])
+        self.nyx("posted", id); self.assertIn("it was sent, said me", self.nyx("show", id)); self.nyx("posted", id, "--not", "it is not there", code=4); self.cycles()   # the person's word closes it, once
+        self.assertEqual(self.items("letter"), []); self.assertEqual(len(self.post.letters), 1); self.assertIn("verified", self.nyx("status"))
     def test_a_letter_that_could_not_be_sent_is_known_not_to_be_and_keeps_its_yes(self):
         self.connected(letter("m1", "It crashes.")); _, ids = self.made(reply("Thank you.")); (id,) = ids.values()
         self.post.away = True; self.nyx("approve", id, typed=["y"], code=3); self.post.away = False; self.assertEqual(self.post.letters, [])

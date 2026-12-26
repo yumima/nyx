@@ -27,7 +27,7 @@ COMMANDS = (
     ("Decide", "show", (), "<number>", "One waiting item in full"),
     ("Decide", "approve", ("a",), "<number> [<date> <hour>]", "Say yes to one item's exact content, at once or for a time"),
     ("Decide", "reject", ("r",), "<number>", "Say no; nothing happens"),
-    ("Decide", "posted", (), "<number> [address] | --not <why>", "You posted it, or not and why"),
+    ("Decide", "posted", (), "<number> [address] | --not <why>", "It was posted or sent, or not"),
     ("Decide", "again", (), "<number>", "Have a plan nothing came of built again"),
     ("Decide", "judge", (), "<n|id> right|wrong [why]", "Was what an agent made right?"),
     ("Decide", "undo", ("u",), "<id>", "Take back an effect that was carried out"),
@@ -95,7 +95,7 @@ def card(home, item, say):
     for line in json.dumps(item["content"], indent=2, ensure_ascii=False, sort_keys=True).splitlines():
         say(f"  │ {line}")
     for line in service.as_sent(home, item):
-        say(f"  {line}")
+        say(f"  {line if line.startswith('│') else here(line)}")   # its own words stay as they are
     say(f"  fingerprint {item['fingerprint'][:16]}")
 
 
@@ -115,6 +115,8 @@ def overview(home, say, app=None):
         say(f"       {here(item['need']['ask'], number)}")
         for line in service.answer_lines(item["need"]):
             say(f"         {here(line, number)}")
+        for line in service.doubt_lines(item["unsure"]) if "unsure" in item else ():   # what may have been sent, or may still be there
+            say(f"         {line}")
     return waiting
 
 
