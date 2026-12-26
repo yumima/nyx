@@ -5,7 +5,8 @@ change. Read the files around it as well: a change is often right in its own lin
 
 Ask of each part of it:
 
-- **Does it do what the task says,** all of it, and nothing the task doesn't name?
+- **Does it do what the task says,** all of it, and nothing the task doesn't name? Where the task has a finish line, its
+  sentences are what binds: a step of the `spec` done another way that meets them is no finding by itself.
 - **What happens at the edge:** nothing there, one, very many, a file in another encoding, a text longer than there is room for?
 - **What happens when it breaks off:** the program dies here, the disk is full, the network or git gives no answer, a stop
   comes in the middle, the same thing is done twice or by two at once?
