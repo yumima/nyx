@@ -128,6 +128,8 @@ nyx update                                     # move to the newest version, onc
 nyx uninstall                                  # remove what makes Nyx run; --purge removes its keys, record and settings too. It lists every path, then asks
 ```
 
+With an engine called `strong = true` in `host.toml`, each item that needs you leads with one suggestion: which answer that engine would give, why, and what would make it wrong. It answers nothing: you decide. While Nyx is open it asks by itself, five times a day for one application at most, each asking of an engine outside this computer counted in its monthly cap; `suggestions = 0` under `[applications.<name>]` in `host.toml` switches it off.
+
 `nyx demo` prints:
 
 ![The output of nyx demo: a cycle, the inbox, a refused yes, the owner's yes and its effect, the verified ledger, and a verdict whose reason becomes a lesson.](docs/demo.svg)

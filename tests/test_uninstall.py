@@ -146,7 +146,7 @@ class Uninstall(Fixture):
             code, said = self.leave("yes"); self.assertEqual(code, 1, said); self.assertIn("not removed: program: a cycle is at work", said); self.assertTrue((self.program / "nyx.py").exists())
         during = []
         def once(seconds): during.append(ops.runs(self.home, "loop")); during.append(self.leave("purge", "yes")); raise KeyboardInterrupt
-        with contextlib.suppress(KeyboardInterrupt): ops.loop(self.home, lambda line: None, start=lambda name: unittest.mock.Mock(), sleep=once)
+        with contextlib.suppress(KeyboardInterrupt): ops.loop(self.home, lambda line: None, start=lambda name, *words: unittest.mock.Mock(), sleep=once)
         code, said = during[1]; self.assertEqual((during[0], code), (True, 1), said)
         for name, why in (("data", "a loop or a cycle of Nyx still runs"), ("config", "it is kept"), ("program", "it is kept")): self.assertIn(f"not removed: {name}: {why}", said)
         for path in (self.home.ledger, self.home.config / "host.toml", self.program / "nyx.py"): self.assertTrue(path.exists(), path)

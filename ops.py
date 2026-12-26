@@ -134,11 +134,12 @@ def beating(home, say, every=60, beat=None, sleep=time.sleep):
 def loop(home, say, every=60, start=None, sleep=None):
     """Keep Nyx running. Each minute, every application that is not being worked on is given a program of its own,
     `nyx run --due <application>`, which does that application's due jobs and ends: so a long task of one application
-    holds up no other. However the loop ends, it ends the programs it started, and each of them stops what it started."""
+    holds up no other. Beside it goes `nyx suggest --due <application>`, which asks for advice: an engine may take its
+    time over that, and no work waits for it. However the loop ends, it ends the programs it started, and each of them stops what it started."""
     import run
-    def program(name):
+    def program(name, *words):
         import desktop   # as the window starts its loop: the program ends when this one is gone, however that went
-        return desktop.tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run", "--due", name], home=home, stdin=subprocess.DEVNULL)
+        return desktop.tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), *(words or ("run", "--due")), name], home=home, stdin=subprocess.DEVNULL)
     start, sleep, started = start or program, sleep or time.sleep, {}
     running = marked(home, "loop")
     try:
@@ -149,8 +150,9 @@ def loop(home, say, every=60, start=None, sleep=None):
                 say(f"the applications can't be listed: {type(error).__name__}; trying again in a minute")
                 names = []
             for name in names:
-                if name not in started or started[name].poll() is not None:   # one at work is left to it
-                    started[name] = start(name)
+                for words in ((), ("suggest", "--due")):
+                    if (name, words) not in started or started[name, words].poll() is not None:   # one at work is left to it
+                        started[name, words] = start(name, *words)
             sleep(every)
     finally:
         for one in started.values():

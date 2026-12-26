@@ -14,6 +14,7 @@
   nyx draft <checkout>      for an application with no .nyx on its main branch, after a survey: Nyx's template as a .nyx at rest, committed on the branch nyx/draft-nyx of the checkout; nothing is pushed, and only your merge makes it count
   nyx run --once            one cycle: every address in [monitor] urls is asked first, then every enabled job of every application, once
   nyx run --due <app>       one application's due jobs, once: what the loop starts for each application, each minute
+  nyx suggest --due <app>   what the loop starts beside it: a strong engine is asked about what needs you and has no suggestion, a few times a day at most
   nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
   nyx ask <app> <job> <words>   ask a job that reads owner for work, in your own words; it is done now and what it makes waits like any proposal
   nyx start <application>   what its newest survey says, the jobs that can be asked under their labels, and the command that asks one; it starts no engine and changes nothing
@@ -1131,7 +1132,7 @@ def command(home, name, rest, run, service):
         said = service.draft(home, rest[0])
         print("\n".join(said))
         return CODES["refused"] if said[0].startswith("refused") else 0
-    if name == "run":   # ended from outside, Nyx still stops what it started: an engine or a test is not left running on its own
+    if name in ("run", "suggest"):   # ended from outside, Nyx still stops what it started: an engine or a test is not left running on its own
         import engines, signal
         def ended(number, frame):
             for one in (signal.SIGTERM, signal.SIGHUP):   # asked once is enough: a second ask would break off the stopping. A function and not SIG_IGN, which programs started later would inherit
@@ -1304,6 +1305,7 @@ def command(home, name, rest, run, service):
                       + (" · last ran " + time.strftime("%b %d %H:%M", time.localtime(one["ran"])) if one["ran"] else ""))
         return 0
     if name == "inbox" and len(rest) <= 1:
+        import suggest
         found = service.needs(home, rest[0] if rest else None)
         for yours, heading in ((True, "needs you:"), (False, "goes on by itself; nothing to answer:")):   # what is the owner's first
             mine = [item for item in found if item["need"]["yours"] == yours]
@@ -1311,7 +1313,7 @@ def command(home, name, rest, run, service):
                 print(heading)
             for item in mine:
                 print(f"{item['id'][:8]}  {item['status']:<8} {item['app']} · {item['job']} · {item['kind']}   {service.asked_of(item)}")
-                for line in service.answer_lines(item["need"]):
+                for line in [*suggest.lines(item["suggestion"]), *service.answer_lines(item["need"])]:
                     print(f"            {line}")
                 if "hand" in item:   # what a person posts themselves: unindented, so that it can be copied as it is
                     print(f"  post it at: {item['hand']['address']}")
@@ -1360,6 +1362,14 @@ def command(home, name, rest, run, service):
         for line in service.timeline(home, item["id"]):
             print(f"  {line['stage']:<7} {line.get('result', '')} {line.get('reason', '')}")
         return 0
+    if name == "suggest" and len(rest) == 2 and rest[0] == "--due":   # what the loop starts beside an application's due jobs, which don't wait for it
+        import suggest
+        try:
+            for line in suggest.look(home, rest[1]):
+                print(line, flush=True)
+        except state.Busy:   # tried again in a minute
+            return CODES["held"]
+        return 0
     if name == "suggest" and len(rest) == 1:   # advice on one item: it answers, approves and sends nothing
         import suggest
         item = service.item(home, rest[0])
@@ -1368,7 +1378,7 @@ def command(home, name, rest, run, service):
             return 4
         apps = run.applications(home)
         found = suggest.make(home, item, apps)
-        print("\n".join(suggest.lines(found, service.need(home, item, apps))))
+        print("\n".join(suggest.lines(suggest.made(home, item, apps, found))))
         return 0 if found["came"] in (suggest.SUGGESTED, suggest.UNTOLD) else 3
     if name == "log" and (asked := log_asked(rest)):
         app, refused = asked

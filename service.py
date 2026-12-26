@@ -824,11 +824,14 @@ def told_once(known, key, ask):
 
 
 def needs(home, app=None, apps=None):
-    """The inbox with what `need` says of each under "need": what is the owner's first, each part in the inbox's own order. With `app`, of that application alone."""
+    """The inbox with what `need` says of each under "need", and under "suggestion" what a strong engine suggested for it, as
+    suggest.of tells it: what is the owner's first, each part in the inbox's own order. No engine is asked. With `app`, of that application alone."""
+    import suggest   # here, not at the top: it reads this module
     apps = run.applications(home) if apps is None else apps
     items, known, st = inbox(home, app, apps), {}, home.state()
     try:
-        return sorted((item | {"need": answerable(home, st, item, apps, known)} for item in items), key=lambda item: not item["need"]["yours"])
+        items = [item | {"need": answerable(home, st, item, apps, known)} for item in items]
+        return sorted((item | {"suggestion": suggest.of(home, item, apps, item["need"], known)} for item in items), key=lambda item: not item["need"]["yours"])
     finally:
         st.db.close()
 
