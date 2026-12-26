@@ -247,7 +247,7 @@ def calls(call):
 def card(home, token, item, apps):
     """One item that is the owner's to answer: its application, the question, what is suggested, what it is about, and the answers. A yes is
     to the exact content, so all of that is there: an effect's words in full, anything else folded."""
-    need, sent, call = item["need"], service.sending(home, item, apps), service.calling(home, item, apps)
+    need, one, sent, call = item["need"], item.get("suggestion"), service.sending(home, item, apps), service.calling(home, item, apps)
     if item.get("hand"):
         about = posting(item["hand"])
     elif item.get("unsure"):
@@ -260,7 +260,7 @@ def card(home, token, item, apps):
     else:
         yes = any(option["label"] in (service.APPROVE, service.NOW, service.AGAIN) for option in need["options"])
         about = two_lines(item) + (f"<details><summary>All of it</summary>{fields(item['content'])}</details>" if yes else "")
-    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p><h2>{e(need["ask"])}</h2>{suggested(item["suggestion"])}{noted(need)}{about}{answers(token, item, need, item["suggestion"])}'
+    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p><h2>{e(need["ask"])}</h2>{suggested(one)}{noted(need)}{about}{answers(token, item, need, one)}'
             f'<p><a href="/?item={e(item["id"])}" aria-label="{e("Details: " + called(item))}">Details</a></p></section>')
 
 
