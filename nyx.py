@@ -326,7 +326,7 @@ def shape(config):
                   for pattern in config["paths"][which] if pattern.startswith("/") or ".." in pattern.split("/")]
     if MONITOR in config["jobs"]:
         found.append(f"jobs.{MONITOR}: this name is Nyx's own: what its monitor finds stands under it")
-    found += [f"monitor.urls: {url!r} must be an http or https address, with no sign-in in it" for url in config["monitor"]["urls"] if not askable_address(url)]
+    found += [f"monitor.urls: number {place} of the list must be an http or https address, with no sign-in in it" for place, url in enumerate(config["monitor"]["urls"], 1) if not askable_address(url)]   # not repeated here: it can carry a password
     for name, job in config["jobs"].items():
         where = f"jobs.{name}: "
         for source in job["reads"]:

@@ -74,8 +74,11 @@ DIRECT = urllib.request.build_opener(Stays)
 
 
 def is_local(url):
-    """Does this address stay on this computer?"""
-    return urllib.parse.urlsplit(url).hostname in ("127.0.0.1", "localhost", "::1")
+    """Does this address stay on this computer? One that can't be read is taken to leave it."""
+    try:
+        return urllib.parse.urlsplit(url).hostname in ("127.0.0.1", "localhost", "::1")
+    except ValueError:
+        return False
 
 
 SPEAKS = {"chat": "/v1/chat/completions", "messages": "/v1/messages"}   # the two requests a model is asked with; the second is Claude's own
