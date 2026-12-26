@@ -32,8 +32,9 @@ class CodeHost(unittest.TestCase):
             if parts.path == f"{PULL}/reviews":
                 page = int(urllib.parse.parse_qs(parts.query)["page"][0])
                 return answers.get("reviews", (200, there[(page - 1) * 100:page * 100]))
-            if parts.path.startswith(f"{PULL}/reviews/") and parts.path.endswith("/comments"):
-                return remarks
+            if parts.path == f"{PULL}/comments":
+                page = int(urllib.parse.parse_qs(parts.query)["page"][0])
+                return remarks if remarks[1] is None else (remarks[0], remarks[1][(page - 1) * 100:page * 100])
             raise AssertionError(f"asked for {path}")
         return unittest.mock.patch.multiple(codehost, ask=ask, token_of=lambda home, config: "token")
 
@@ -47,9 +48,10 @@ class Asked(CodeHost):
         self.assertEqual(self.review(*reviews), {"head": HEAD, "asked": []})
 
     def test_a_named_reviewers_words_are_returned_with_their_remarks_on_lines(self):
-        remarks = 200, [{"path": "price.py", "line": 3, "body": "Why 12?"}, {"path": "old.py", "line": None, "body": "Gone?"}]
-        self.assertEqual(self.review(said(), remarks=remarks), {"head": HEAD, "asked": [{"by": "chief", "text": "Say why.\nprice.py, line 3: Why 12?\nold.py: Gone?"}]})
-        self.assertIn(("GET", f"{PULL}/reviews/1/comments?per_page=100"), self.asked)
+        remarks = 200, [{"path": "price.py", "line": 3, "body": "Why 12?", "pull_request_review_id": 1}, {"path": "old.py", "line": None, "original_line": 7, "body": "Gone?", "pull_request_review_id": 1},
+                        {"path": "whole.py", "line": None, "body": "All of it.", "pull_request_review_id": 1}, {"path": "price.py", "line": 4, "body": "A stranger's.", "pull_request_review_id": 9}]
+        self.assertEqual(self.review(said(), remarks=remarks), {"head": HEAD, "asked": [{"by": "chief", "text": "Say why.\nprice.py, line 3: Why 12?\nold.py, line 7: Gone?\nwhole.py: All of it."}]})
+        self.assertIn(("GET", f"{PULL}/comments?per_page=100&page=1"), self.asked)
 
     def test_the_capitals_of_a_login_do_not_matter(self):
         self.assertEqual(self.review(said(by="Chief"))["asked"], [{"by": "Chief", "text": "Say why."}])
@@ -63,6 +65,13 @@ class Asked(CodeHost):
         self.nobody(said("DISMISSED"))
         self.nobody(said(), said("APPROVED", id=2))
         self.nobody({**said(), "user": None}, "no review")
+
+    def test_every_request_a_reviewer_still_stands_by_is_kept(self):
+        self.assertEqual(self.review(said(), said(id=2, body="Also rename it."))["asked"], [{"by": "chief", "text": "Say why.\nAlso rename it."}])
+        self.assertEqual(self.review(said(), said("DISMISSED", id=2))["asked"], [{"by": "chief", "text": "Say why."}])
+        self.assertEqual(self.review(said(), said("APPROVED", id=2), said(id=3, body="One more."))["asked"], [{"by": "chief", "text": "One more."}])
+        many = 200, [{"path": "a.py", "line": n, "body": "x", "pull_request_review_id": 1} for n in range(130)]
+        self.assertEqual(self.review(said(), remarks=many)["asked"][0]["text"].count("a.py"), 130)
 
     def test_a_comment_after_a_request_leaves_it_standing(self):
         self.assertEqual([one["by"] for one in self.review(said(), said("COMMENTED", id=2))["asked"]], ["chief"])
@@ -129,6 +138,10 @@ class Kept(CodeHost):
         self.assertEqual([one["asked"] for one in self.st.rounds("a1")], ["chief:\nSay why."])
         self.assertEqual(look(said(), said("APPROVED", id=2)), (run.HELD, f"open for the authority at {REF}: review and merge are theirs"))
         self.assertEqual(self.st.rounds("a1"), [])
+        look(said()); self.pull["head"] = {"sha": EARLIER}   # the reviewer put it right in a commit of their own
+        self.assertEqual(look(said()), (run.HELD, f"open for the authority at {REF}: review and merge are theirs")); self.assertEqual(self.st.rounds("a1"), [])
+        self.pull["head"] = {"sha": HEAD}; self.st.say("no/a1", "me"); self.st.set_item("a1", run.HELD, "me said no, but it is still open there")
+        self.assertEqual(look(said()), (run.HELD, "me said no, but it is still open there"))   # a no that was not heard yet is not talked over
 
 
 if __name__ == "__main__":

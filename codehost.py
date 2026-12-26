@@ -435,32 +435,45 @@ def review(home, application, item, host):
     head = pull["head"].get("sha") if isinstance(pull.get("head"), dict) else None
     if not isinstance(head, str):
         return None
-    reviews = []
-    for page in range(1, 11):
-        status, found = ask(table, token, "GET", f"{path}/reviews?per_page=100&page={page}")
-        if status != 200 or not isinstance(found, list):
-            return None
-        reviews += found
-        if len(found) < 100:
-            break
-    else:   # more than is read, and the newest come last
+    def pages(what):
+        """All there are of these, (200, a list), or the status of the answer that was none; more than is read is told as 0."""
+        there = []
+        for page in range(1, 11):
+            status, found = ask(table, token, "GET", f"{path}/{what}?per_page=100&page={page}")
+            if status != 200 or not isinstance(found, list):
+                return status if status != 200 else 0, None
+            there += found
+            if len(found) < 100:
+                return 200, there
+        return 0, None
+    status, reviews = pages("reviews")
+    if status != 200:
         return None
     login = lambda one: one["user"]["login"] if isinstance(one, dict) and isinstance(one.get("user"), dict) and isinstance(one["user"].get("login"), str) else ""
     named = {name.casefold() for name in config["authority"]["people"] + config["authority"].get("reviewers", [])} - {login(pull).casefold(), ""}
-    last = {login(one).casefold(): one for one in reviews if login(one).casefold() in named and one.get("state") in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED")}   # each one's latest word
+    stand = {}   # by who asked: every request of theirs that they have not answered with an approval; one that was dismissed is none any more
+    for one in reviews:
+        who = login(one).casefold()
+        if who in named and one.get("state") == "APPROVED":
+            stand.pop(who, None)
+        elif who in named and one.get("state") == "CHANGES_REQUESTED" and one.get("commit_id") == head:
+            stand.setdefault(who, []).append(one)
+    if not stand:
+        return {"head": head, "asked": []}
+    status, remarks = pages("comments")   # the remarks on lines of all the reviews: only asked for so does the code host tell the line of each
+    if status not in (200, 404):
+        return None
+    def line(each):
+        at = each.get("line") if each.get("line") is not None else each.get("original_line")
+        return f"{each.get('path')}{'' if at is None else f', line {at}'}: {each.get('body') or ''}"
     asked = []
-    for one in last.values():
-        if one["state"] != "CHANGES_REQUESTED" or one.get("commit_id") != head:
-            continue
-        status, remarks = ask(table, token, "GET", f"{path}/reviews/{one.get('id')}/comments?per_page=100")
-        if status == 404:
-            lines = ["(its remarks on single lines could not be read)"]
-        elif status == 200 and isinstance(remarks, list):
-            lines = [f"{each.get('path')}{'' if each.get('line') is None else ', line ' + str(each['line'])}: {each.get('body') or ''}" for each in remarks if isinstance(each, dict)]
-        else:
-            return None
-        text = "\n".join([*([str(one["body"])] if one.get("body") else []), *lines])
-        asked.append({"by": login(one), "text": text if len(text) <= LONGEST_ASKED else text[:LONGEST_ASKED] + "\n(cut here: the review is longer)"})
+    for mine in stand.values():
+        parts = []
+        for one in mine:
+            parts += [str(one["body"])] if one.get("body") else []
+            parts += ["(its remarks on single lines could not be read)"] if remarks is None else [line(each) for each in remarks if isinstance(each, dict) and each.get("pull_request_review_id") == one.get("id")]
+        text = "\n".join(parts)
+        asked.append({"by": login(mine[-1]), "text": text if len(text) <= LONGEST_ASKED else text[:LONGEST_ASKED] + "\n(cut here: the review is longer)"})
     return {"head": head, "asked": asked}
 
 

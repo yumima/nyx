@@ -394,8 +394,8 @@ class State:
         old = [(id, content) for id, content in old if id not in asked]
         for id, content in old:
             made_for = json.loads(content).get("for")
+            self.db.execute("update rounds set asked = '' where item = ?", (id,))   # first: one that is emptied is not looked at again
             self.db.execute("update items set content = ? where id = ?", (json.dumps({"forgotten": True, **({"for": made_for} if isinstance(made_for, str) else {})}), id))
-            self.db.execute("update rounds set asked = '' where item = ?", (id,))
         return len(old)
 
     def last_ran(self, app, job):
