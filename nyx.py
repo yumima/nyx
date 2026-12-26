@@ -1163,6 +1163,7 @@ def command(home, name, rest, run, service):
         try:
             for app, job, what in run.cycle(home, engines.available(home.host(), home), due_only=True, app=rest[1]):
                 print(f"{app:<16} {job:<14} {what}", flush=True)
+            run.went_through(home, rest[1])
             for line in service.studies(home, rest[1]):   # weekly at most, a job whose work people called wrong since is studied
                 print(line, flush=True)
         except state.Busy:
@@ -1171,7 +1172,10 @@ def command(home, name, rest, run, service):
         except ledger.Incomplete:   # said by main, with the command that repairs it
             raise
         except Exception as error:   # said, and the loop tries again in a minute
-            print(f"{rest[1]:<16} this cycle failed: {type(error).__name__}", flush=True)
+            cause = type(error).__name__
+            with contextlib.suppress(Exception):   # a record that can't be written can't hold it either
+                cause = run.broke(home, rest[1], error)
+            print(f"{rest[1]:<16} this cycle failed: {cause}", flush=True)
             return 1
         return 0
     if name == "run" and rest == ["--once"]:

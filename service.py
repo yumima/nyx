@@ -924,6 +924,7 @@ def needed(home, st, item, apps, known):
         return wants(False, f"{content.get('address')} does not answer. This closes by itself when the address answers again." if what == "down"
                      else f"The certificate of {content.get('address')} ends on {content.get('ends')}. This closes by itself when it is replaced." if what == "certificate"
                      else f"The source {content.get('source')} can't be read. This closes by itself when it is read again; {content.get('command')} tries it now." if what == "source"
+                     else f"Nyx could not finish its work on {app}: {content.get('cause')}. Jobs may have had no turn since {content.get('since')}. It is tried again each minute, and this closes by itself when the work goes through; if it stays, it is a defect of Nyx's own, and its cause says where." if what == "cycle"
                      else "This closes by itself when what was found is over.")
     unsure = doubt(home, st, application.config if application else None, item)
     first, note = (f"{unsure['said']} ", looking(unsure)) if unsure else ("", "")

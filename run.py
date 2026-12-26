@@ -31,6 +31,7 @@ import urllib.parse
 import urllib.request
 import threading
 import time
+import traceback
 import tomllib
 
 import cases
@@ -2251,6 +2252,33 @@ def settled(home, st, app, key, why, now=None):
         st.set_item(id, DONE, why)
         record(home, app=app, job=nyx.MONITOR, stage="monitor", item=id, kind="item", result="over", reason=why)
     st.let_go(id)   # last: ended before this, the next round finds a closed item standing and lets it go
+
+
+def broke(home, app, error):
+    """Say that a cycle of an application ended in an error of Nyx's own, and return the words for it: which, and where in
+    Nyx. The jobs after it had no turn, so it must be seen: it stands in the inbox until a cycle goes through."""
+    here = str(pathlib.Path(__file__).parent)
+    places = [f"{pathlib.Path(one.filename).name}:{one.lineno}" for one in traceback.extract_tb(error.__traceback__) if str(pathlib.Path(one.filename).parent) == here]
+    cause = type(error).__name__ + (f" at {places[-1]}" if places else "")   # not its own words, which may repeat what was being worked on
+    st = home.state()
+    try:
+        with state.keeping(st):
+            raised(home, st, app, "cycle", {"title": f"Nyx could not finish its work on {app}", "what": "cycle", "since": f"{datetime.datetime.now():%Y-%m-%d %H:%M}", "cause": cause},
+                   lambda content: f"Nyx could not finish its work on this application since {content['since']}: {cause}; it is tried again each minute")
+    finally:
+        st.db.close()
+    return cause
+
+
+def went_through(home, app):
+    """Close what `broke` said, now that a cycle of the application came to its end."""
+    st = home.state()
+    try:
+        if st.standing(app, nyx.MONITOR, "cycle"):
+            with state.keeping(st):
+                settled(home, st, app, "cycle", "a cycle went through")
+    finally:
+        st.db.close()
 
 
 def propose(home, st, application, job_name, proposal, source="", maker=None):
