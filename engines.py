@@ -109,8 +109,8 @@ OPEN = urllib.request.build_opener(Past)   # the same, where an answer that poin
 def near():
     """For a program that asks for Nyx, as git does: the variables that have it ask this computer's own addresses past any proxy."""
     known = os.environ.get("no_proxy") or os.environ.get("NO_PROXY") or ""
-    if known.strip() == "*":   # everything already, and only where it stands alone
-        return {}
+    if known.strip() == "*":   # everything already, and taken so only where it stands alone
+        return dict.fromkeys(("no_proxy", "NO_PROXY"), "*")
     return dict.fromkeys(("no_proxy", "NO_PROXY"), ",".join([*([known] if known else []), "127.0.0.1", "localhost", "::1"]))
 
 

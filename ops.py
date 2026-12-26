@@ -238,7 +238,7 @@ def clone(home, text):
         # Beside the page it is started so that it ends with Nyx. In a terminal it stays of that terminal, which may ask for an ssh key's words and ends it.
         start = subprocess.Popen if threading.current_thread() is threading.main_thread() else engines.started
         try:
-            done = start(["git", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", stdin=subprocess.DEVNULL, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+            done = start(["git", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", stdin=subprocess.DEVNULL, env={**os.environ, **engines.near(), "GIT_TERMINAL_PROMPT": "0"})
         except (OSError, engines.Failed) as error:
             return "", str(error) if isinstance(error, engines.Failed) else type(error).__name__
         try:
@@ -416,7 +416,7 @@ def asked(*words, wait=60):
     is None when it is not here or did not answer. Asked from the account's own folder: the one this was started in may be removed."""
     try:
         done = subprocess.run([str(word) for word in words], capture_output=True, text=True, errors="replace", timeout=wait, stdin=subprocess.DEVNULL,
-                              cwd=pathlib.Path.home(), env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"})
+                              cwd=pathlib.Path.home(), env={**os.environ, **engines.near(), "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"})
     except (OSError, subprocess.TimeoutExpired) as error:
         return None, "", f"{words[0]}: {type(error).__name__}"
     said = [line.strip() for line in done.stderr.splitlines() if line.strip()] or [f"{words[0]} failed"]

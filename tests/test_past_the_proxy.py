@@ -47,9 +47,14 @@ class PastTheProxy(unittest.TestCase):
                 subprocess.run([sys.executable, "-c", PUSHED, str(pathlib.Path(nyx.__file__).parent), here if local else "http://shop.example", folder, token], env=env, check=True, capture_output=True, timeout=60)
                 self.assertEqual((bool(asked), bool(through)), (local, not local))
     def test_a_wish_for_no_proxy_at_all_stays_whole(self):
-        for known, wanted in (("*", None), ("shop.example", "shop.example,127.0.0.1,localhost,::1"), ("", "127.0.0.1,localhost,::1")):
+        for known, wanted in (("*", "*"), (" *", "*"), ("shop.example", "shop.example,127.0.0.1,localhost,::1"), ("", "127.0.0.1,localhost,::1")):
             with unittest.mock.patch.dict(os.environ, {"no_proxy": known, "NO_PROXY": known}): self.assertEqual(engines.near().get("no_proxy"), wanted)
         self.assertFalse(run.answers("http://127.0.0.1:9/a b"))
+    def test_a_clone_from_this_computer_goes_past_it(self):
+        (here, asked), (proxy, through) = self.served(), self.served()
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.dict(os.environ, {"http_proxy": proxy, "no_proxy": "", "NO_PROXY": ""}):
+            ops.asked("git", "clone", "--quiet", here + "/a/b", str(pathlib.Path(folder) / "x"))   # where it is asked is what counts: this server holds no repository
+        self.assertTrue(asked); self.assertEqual(through, [])
     def test_a_sign_in_follows_within_one_server_and_goes_to_no_other(self):
         (here, asked), (other, reached) = self.served(), self.served()
         for place, status in ((here + "/moved", 200), (other + "/taken", 302)):
