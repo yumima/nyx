@@ -94,9 +94,17 @@ git -C "$dir" config nyx.installer yes   # so that `nyx uninstall` knows the fol
 if [ -n "$before" ] && [ "$before" != "$(git -C "$dir" rev-parse HEAD)" ]; then   # a loop that runs has the earlier version in it until it is started again
     "$py" "$dir/nyx.py" update --moved || true
 fi
-# Its icon, once: one that was taken off the desktop or the dock stays off.
-if [ "$(git -C "$dir" config nyx.icon || true)" != yes ] && { [ "$system" = Darwin ] || [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; }; then
-    if "$py" "$dir/nyx.py" desktop --install; then say "Open Nyx from its icon."; fi   # it keeps the mark itself, where it did it
+# Its icon, once: one that was taken off the desktop or the dock stays off. nyx desktop --install keeps the mark itself:
+# yes, or again where something failed that a later install could still do.
+mark="$(git -C "$dir" config nyx.icon || true)"
+listed() { "$py" -c 'import sys; sys.path.insert(0, sys.argv[1]); import desktop; sys.exit(desktop.place() not in desktop.listed())' "$dir" 2> /dev/null; }   # does this account's list of applications start this Nyx?
+if [ "$mark" != yes ] && { [ "$system" = Darwin ] || [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; }; then
+    if [ -z "$mark" ] && [ -n "$before" ] && listed; then   # a copy from before the mark: icons that are not there were taken off
+        git -C "$dir" config nyx.icon yes
+    elif told="$("$py" "$dir/nyx.py" desktop --install)"; then
+        say "$told"
+        if say "$told" | grep -Eq '^(already )?(on the desktop: |in the dock$)'; then say "Open Nyx from its icon."; fi   # only where one is there
+    fi
 fi
 say ""
 say "Next:  nyx demo             a cycle, a yes and the record, on a made-up application"

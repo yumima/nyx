@@ -518,29 +518,29 @@ def desk():
 
 def on_desk(made):
     """Put the icon of what `install` made on the desktop: a copy of the entry on Linux, a link to the application on
-    macOS. Returns the line that says what became of it."""
+    macOS. Returns (the line that says what became of it, whether something failed that a later install could still do)."""
     try:
         folder = desk()
         if folder is None:
-            return "no desktop folder here: no icon was put on the desktop"
+            return "no desktop folder here: no icon was put on the desktop", False
         icon = folder / made.name
         there = os.path.lexists(icon)
         if MAC:
             if there:
-                return f"already on the desktop: {icon}" if icon.is_symlink() and os.readlink(icon) == str(made) else f"left alone, it is not this Nyx's: {icon}"
+                return (f"already on the desktop: {icon}" if icon.is_symlink() and os.readlink(icon) == str(made) else f"left alone, it is not this Nyx's: {icon}"), False
             icon.symlink_to(made)
-            return f"on the desktop: {icon}"
+            return f"on the desktop: {icon}", False
         if not free(icon):
-            return f"left alone, it is not this Nyx's: {icon}"
+            return f"left alone, it is not this Nyx's: {icon}", False
         text = made.read_text(encoding="utf-8")
         if not there or icon.read_text(encoding="utf-8") != text:
             put(icon, text)
         if not os.access(icon, os.X_OK):
             icon.chmod(0o755)
     except (OSError, ValueError) as error:
-        return f"no icon was put on the desktop: {error}"
+        return f"no icon was put on the desktop: {error}", True
     did, _, why = asked("gio", "set", str(icon), "metadata::trusted", "true")
-    return f"{'already on' if there else 'on'} the desktop: {icon}" + ("" if did else f" (not marked as trusted, so the desktop may ask before it starts it: {why})")
+    return f"{'already on' if there else 'on'} the desktop: {icon}" + ("" if did else f" (not marked as trusted, so the desktop may ask before it starts it: {why})"), False
 
 
 def dock():
@@ -593,19 +593,19 @@ def fragment(tile):
 
 
 def in_dock():
-    """Put Nyx at the end of the dock, unless it is in it. Returns the line that says what became of it."""
+    """Put Nyx at the end of the dock, unless it is in it. Returns (the line that says what became of it, whether something failed that a later install could still do)."""
     held, why = dock()
     if held is None:
-        return f"the dock is left alone: {why}" if why else "no GNOME here: Nyx was put in no dock"
+        return (f"the dock is left alone: {why}", True) if why else ("no GNOME here: Nyx was put in no dock", False)
     if any(map(nyx_in, held)):
-        return "already in the dock"
+        return "already in the dock", False
     if MAC:
         tile = {"tile-data": {"file-data": {"_CFURLString": str(pathlib.Path.home() / "Applications/Nyx.app"), "_CFURLStringType": 0}}}
         wrong = redock([*held, tile], "defaults", "write", "com.apple.dock", "persistent-apps", "-array-add", fragment(tile))
     else:
         wanted = [*held, "nyx.desktop"]
         wrong = redock(wanted, "gsettings", "set", "org.gnome.shell", "favorite-apps", names(wanted))
-    return f"not put in the dock: {wrong}" if wrong else "in the dock"
+    return (f"not put in the dock: {wrong}", True) if wrong else ("in the dock", False)
 
 
 def undock():
