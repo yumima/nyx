@@ -114,12 +114,17 @@ class Engines(world.World):
             with self.subTest(engine=name):
                 self.host.write_text(self.bare)
                 if name in MODELS:
-                    stand = self.stand(name); said = self.nyx("connect", "engine", name, stand.model, typed=["a-wrong-key"], code=4); self.assertIn("did not do it", said); self.nowhere("a-wrong-key")
+                    stand = self.stand(name); said = self.nyx("connect", "engine", name, stand.model, typed=["a-wrong-key"], code=4); self.assertIn("did not do it", said); self.assertIn("its key was not taken", said); self.nowhere("a-wrong-key")
                 elif name in AGENTS:
                     (self.own(name) / "signed-in").unlink(); said = self.nyx("connect", "engine", name, code=4); self.assertIn("Not logged in", said); (self.own(name) / "signed-in").touch()
                 if name != HERE: self.assertNotIn(name, self.settings().get("engines", {}))
                 said = self.connect(name); self.assertIn(f"{name} did it", said); self.assertIn(name, self.settings()["engines"])
                 if name in MODELS: self.assertEqual(self.settings()["engines"][name]["model"], stand.model); self.assertNotIn(stand.key, said); self.nowhere(stand.key)
+
+    def test_a_model_that_takes_neither_parameter_is_connected_and_does_its_job_with_each_request_counted(self):
+        self.openai.lacks = ("max_tokens", "temperature"); self.only("openai"); self.assertEqual(self.times("openai"), 3)
+        self.nyx("ask", "shop", "builder", "Make the price 12, by openai."); self.proposed(); self.assertEqual(self.did("builder"), "openai")
+        self.assertIn("asked 6 of 200 times", self.cost("openai")); self.nowhere(self.openai.key)   # each command is a process of its own, and learns it anew
 
     def test_a_job_makes_its_proposal_and_the_record_names_the_engine_and_the_tokens_it_told(self):
         for name in (*MODELS, *AGENTS, HERE):

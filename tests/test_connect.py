@@ -128,6 +128,21 @@ class Connect(Fixture):
         connect.models_at(connect.KNOWN["claude"], "k", answers({"data": []})); self.assertEqual((asked[-1][0], asked[-1][1]["X-api-key"]), ("https://api.anthropic.com/v1/models", "k"))
         with self.assertRaises(connect.Refused): connect.models_at(connect.KNOWN["grok"], "k", answers(code=401))
         self.assertEqual(connect.models_at(connect.KNOWN["grok"], "k", answers(code=404)), []); self.assertEqual(connect.models_at(connect.KNOWN["grok"], "k", answers("words")), [])
+        def google(words): return lambda request, timeout: (_ for _ in ()).throw(urllib.error.HTTPError(request.full_url, 400, "no", {}, io.BytesIO(json.dumps({"error": {"code": 400, "message": words, "status": "INVALID_ARGUMENT"}}).encode())))
+        with self.assertRaises(connect.Refused) as raised: connect.models_at(connect.KNOWN["gemini"], "k", google("API key not valid. Please pass a valid API key."))
+        self.assertIn("the key was not taken", str(raised.exception)); self.assertEqual(connect.models_at(connect.KNOWN["gemini"], "k", google("no such request")), [])
+
+    def test_a_trial_a_model_refused_a_parameter_of_is_made_again_and_each_is_counted(self):
+        def trial(refusals):
+            left = [engines.Unfit("no")] * refusals
+            def tried(home, setting, value=None):
+                if left: raise left.pop()
+                return ""
+            return tried
+        connect.engine(self.home, "openai", "m", say=lambda line: None, secret=lambda question: "the-key", tried=trial(2))
+        st = self.home.state(); self.assertEqual(st.asked_since("openai", 0), 3); st.db.close()
+        with self.assertRaises(connect.Refused) as raised: connect.engine(self.home, "grok", "m", 1, say=lambda line: None, secret=lambda question: "the-key", tried=trial(1))
+        self.assertIn("was asked 1 of 1 times", str(raised.exception)); self.assertNotIn("grok", self.home.host()["engines"]); self.assertNotIn(("engines", "grok"), self.kept)   # the cap holds between the two
 
     def test_a_watcher_is_named_only_once_it_took_a_heartbeat(self):
         self.assertIn("begins with https://", self.refused(connect.watcher, self.home, "http://watch.example.com"))
