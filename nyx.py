@@ -1271,9 +1271,10 @@ def command(home, name, rest, run, service):
                 print(f"nyx: Nyx could not be listed among this account's applications: {error}", file=sys.stderr)
                 return 1
             print(f"listed among this account's applications: {made}")
-            print(desktop.on_desk(made))
-            print(desktop.in_dock())
-            ops.icon_placed(True)
+            placed = [desktop.on_desk(made), desktop.in_dock()]
+            for line, _ in placed:
+                print(line)
+            ops.icon_placed(True, again=any(failed for _, failed in placed))
             if desktop.MAC:
                 print("Quitting the window's browser ends Nyx; closing its window alone does not." if any(desktop.found_browsers()) else
                       "No browser of the Chrome family is here: the page opens in the default browser, and Nyx runs until this account logs out or its program is ended: pkill -f 'nyx.py desktop'")
