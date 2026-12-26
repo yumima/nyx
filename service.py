@@ -1150,6 +1150,9 @@ def item(home, id):
     st = home.state()
     found = st.find_item(id)
     found = with_verdict(st, with_times(st, found)) if found else None
+    if found and found["job"] != nyx.MONITOR:   # what Nyx itself found, no engine made
+        by = st.makers().get(found["id"])
+        found["made_with"] = {"engine": by[0], "model": by[1]} if by else None
     st.db.close()
     return shown(found) if found else None
 
@@ -1971,6 +1974,36 @@ def records(home):
     return found
 
 
+def by_engine(home, app=None):
+    """Every job's record for each engine and model that did its work: {(app, job): [{"engine", "model", "record", "asked",
+    "nothing", "failed"}]}: how often it was asked, of its last fifty for that job, and how many of those came to nothing or failed. What was made by an engine that is not known
+    stands under None, last, and counts for no engine. With `app`, of that application alone."""
+    st = home.state()
+    try:
+        items, makers, verdicts, against = st.items(app=app), st.makers(), st.verdicts(), st.against()
+        turns = {key: counts for key, counts in st.turns().items() if app in (None, key[0])}
+    finally:
+        st.db.close()
+    groups = {key: [] for key in turns}
+    for item in items:
+        if item["job"] != nyx.MONITOR:
+            groups.setdefault((item["app"], item["job"], *makers.get(item["id"], (None, None))), []).append(item)
+    found = {}
+    for key in sorted(groups, key=lambda key: (key[0], key[1], key[2] is None, key[2] or "", key[3] or "")):
+        which, job, engine, model = key
+        record = tally(groups[key], verdicts, against).get((which, job)) or dict.fromkeys(("right", "wrong", "refused", "open", "unjudged"), 0)
+        times, nothing, failed = turns.get(key, (0, 0, 0))
+        found.setdefault((which, job), []).append({"engine": engine, "model": model, "record": record, "asked": times, "nothing": nothing, "failed": failed})
+    return found
+
+
+def engine_words(one):
+    """One engine's part of a job's record, in words."""
+    who = "an engine that is not known" if one["engine"] is None else one["engine"] + (f" ({one['model']})" if one["model"] else "")
+    came = [f"{one[name]} {words}" for name, words in (("nothing", "came to nothing"), ("failed", "failed")) if one[name]]
+    return f"with {who}: {said(one['record'])}" + (f"; asked {one['asked']} time{'s' if one['asked'] > 1 else ''} of late" + (f", of which {' and '.join(came)}" if came else "") if one["asked"] else "")
+
+
 @recorded
 def edit(home, id, content, who, fingerprint=None):
     """Change what a waiting item says. It then waits for a yes to the new content; a yes given before was for the old.
@@ -2137,6 +2170,7 @@ def report(home, days=7, app=None):
     nothing, {(app, job): [[cause, count]]}, what was sent and what it brought, how the monitored addresses answered, what a person was
     to post and left open, however many days the report covers, and how many lines of the ledger can't be read. Of what
     is open now, `waiting` counts what is the owner's, as `need` says it, and `queued` the rest, which goes on by itself.
+    `by_engine` is each job's record for each engine and model, over all its time.
     With `app`, of that application alone; the ledger's check and the count of its unread lines stay this computer's."""
     since, counted, idle = time.time() - days * 86400, {}, {}
     for line in log(home, limit=None, app=app):
@@ -2147,7 +2181,7 @@ def report(home, days=7, app=None):
             if line["result"] == "made nothing":
                 idle.setdefault(key, []).append(line)
     yours = [item["need"]["yours"] for item in needs(home, app)]
-    return {"days": days, "ledger": ledger.verify(home.ledger), "unread": unread(home), "counted": counted, "nothing": {key: causes(lines) for key, lines in idle.items()}, "sent": sent(home, days, app), "addresses": addresses(home, days, app), "unposted": unposted(home, app), "waiting": sum(yours), "queued": len(yours) - sum(yours)}
+    return {"days": days, "ledger": ledger.verify(home.ledger), "unread": unread(home), "counted": counted, "nothing": {key: causes(lines) for key, lines in idle.items()}, "sent": sent(home, days, app), "addresses": addresses(home, days, app), "unposted": unposted(home, app), "by_engine": by_engine(home, app), "waiting": sum(yours), "queued": len(yours) - sum(yours)}
 
 
 def report_lines(home, days=7, app=None):
@@ -2167,7 +2201,12 @@ def report_lines(home, days=7, app=None):
     posted = [f"{one['app']} · {one['kind']} · {day(one['at'])} · {one['ref'] or 'no address given'}: " + (", ".join(f"{count} {name.replace('_', ' ')}" for name, count in sorted(one["brought"].items())) + f", as of {day(one['told'])}"
                                                                                   if one["brought"] else "what it brought is not known") for one in told["sent"]]
     lines += ["What was sent in that time, and what it brought:", *posted] if posted else []
-    judged = [f"{which} · {said(counts, job)}" for (which, job), counts in sorted(records(home).items()) if app in (None, which) and any(counts[name] for name in ("right", "wrong", "refused", "unjudged"))]
+    kept, judged = records(home), []
+    tells = lambda counts: any(counts.get(name) for name in ("right", "wrong", "refused", "unjudged"))
+    for which, job in sorted({*kept, *told["by_engine"]}):
+        counts, engines_of = kept.get((which, job), {}), [one for one in told["by_engine"].get((which, job), []) if tells(one["record"]) or one["nothing"] or one["failed"]]
+        if app in (None, which) and (tells(counts) or engines_of):
+            judged += [f"{which} · {said(counts, job)}", *(f"  {engine_words(one)}" for one in engines_of)]
     asked = cost_lines(home)
     if app is not None:   # an engine is this computer's: of its lines, one application is shown only the count against its own cap
         asked = [line.strip() for line in asked if line.startswith(f"  {app}: ")]
@@ -2511,6 +2550,7 @@ def survey(home, target, asked=None, outside="", where="", here=False):
         try:
             with state.keeping(st) as record:
                 record.add_item(id, name, SURVEY, "report", content, nyx.risks({"reads": ["files"]}, application.config or {}))
+                record.made_with(id, *run.maker_of(host, chosen))
                 record.set_item(id, run.DONE, "kept: a survey changes nothing and proposes nothing")
                 run.record(home, app=name, job=SURVEY, stage="survey", item=id, kind="report", result="done", engine=chosen, ref=commit, **({"reason": given} if given else {}))
         except state.Busy:

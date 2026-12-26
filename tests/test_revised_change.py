@@ -27,7 +27,7 @@ class Revised(Fixture):
         before, st = [one["id"] for one in self.state_items()], self.home.state()
         try:
             with state.lock(self.home.data):
-                return run.coded(self.home, st, run.applications(self.home)["example"], "fix", engine, "what to do", [st.kept(item["id"], "task")], self.home.host(), "coder",
+                return run.coded(self.home, st, run.applications(self.home)["example"], "fix", engine, "what to do", [st.noted(item["id"], "task")], self.home.host(), "coder",
                                  revising={"commit": item["content"]["commit"], "asked": ASKED})
         finally:
             st.db.close()
@@ -38,9 +38,9 @@ class Revised(Fixture):
 
     def test_the_task_a_change_was_made_for_is_kept_with_its_item(self):
         item = self.earlier(); st = self.home.state(); self.addCleanup(st.db.close)
-        task = st.kept(item["id"], "task")
+        task = st.noted(item["id"], "task")
         self.assertEqual((task["id"], task["item"]), (f"finder/{item['content']['for']}", item["content"]["for"])); self.assertIn("fixed.txt is missing", task["text"])
-        self.assertIsNone(st.kept(item["id"], "nothing")); self.assertIsNone(st.kept("nobody", "task"))
+        self.assertIsNone(st.noted(item["id"], "nothing")); self.assertIsNone(st.noted("nobody", "task"))
     def test_it_works_on_from_the_earlier_change_with_the_reviewers_words_as_data(self):
         item, seen = self.earlier(), []
         def engine(app, job, brief, inputs, folder):

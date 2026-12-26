@@ -130,6 +130,10 @@ class NamedEngine(Fixture):
         with contextlib.redirect_stdout(said): nyx.check([str(self.app)], self.home)
         self.assertIn("host.toml: engines.far: ", said.getvalue()); self.assertNotIn("opensesame", said.getvalue() + str(one) + self.home.ledger.read_text())
         self.name(); self.assertEqual(self.cycle("plain")["post"], "waiting")   # mended, everything due is done
+    def test_an_address_that_can_not_be_read_is_one_that_leaves_this_computer(self):
+        for sign_in in ("p[ss", "open\u2100"):
+            url = f"http://me:{sign_in}@127.0.0.1:80"; self.assertFalse(engines.is_local(url))
+            line = " ".join(nyx.host_problems({"engines": {"far": {"kind": "model", "runs": "local", "model": "m", "url": url}}})); self.assertNotIn(sign_in, line); self.assertIn("needs an address on this computer", line)
     def test_the_applications_own_cap_of_none_is_said_beforehand(self):
         self.name(FAR + "[applications.example]\nmonthly_cap = 0\n", post="far"); (line,) = self.refused(); self.assertIn("its own monthly_cap is 0", line)
         self.name("[applications.example]\nmonthly_cap = 0\n", post="other"); self.assertEqual(self.refused(), [])   # one on this computer has no cap
