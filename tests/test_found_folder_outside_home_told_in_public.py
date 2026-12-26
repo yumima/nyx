@@ -37,9 +37,11 @@ class FolderOutsideHome(unittest.TestCase):
         with unittest.mock.patch.object(pathlib.Path, "home", lambda: pathlib.Path("/people/ann")):
             self.assertEqual(told("src/app/main.py, ./app, https://example.com/app and /app/main.py"), "src/app/main.py, ./app, https://example.com/app and app/main.py")
             self.assertEqual(told("/people/ann/x, /people/ann-old/y and file:///people/ann_backup"), "~/x, ~-old/y and file://~_backup")
-    def test_neither_are_nyx_s_own_folders_and_a_longer_name_is_another_folder(self):
-        text = self.said(f"See /srv/nyx-data/work/shop/x.log, /srv/nyx-config/host.toml and {pathlib.Path.home()}/a; {PLACE}-old is not it. It is in {PLACE}.")
-        self.assertIn(f"See <nyx>/work/shop/x.log, <nyx>/host.toml and ~/a; {PLACE}-old is not it. It is in shop.", text)
+    def test_a_folder_is_not_told_whatever_stands_right_before_it(self):
+        text = self.said(f"gcc -I{PLACE}/include; a\\n{PLACE}/x.py; \x1b[31m{PLACE}/y.py"); self.assertNotIn(PLACE, text); self.assertIn("-Ishop/include", text)
+    def test_neither_are_nyx_s_own_folders(self):
+        text = self.said(f"See /srv/nyx-data/work/shop/x.log, /srv/nyx-config/host.toml and {pathlib.Path.home()}/a. It is in {PLACE}.")
+        self.assertIn("See <nyx>/work/shop/x.log, <nyx>/host.toml and ~/a. It is in shop.", text)
 
 
 if __name__ == "__main__":

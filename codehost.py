@@ -435,12 +435,11 @@ def revise(home, application, item, host):
 def placeless(home, application, text):
     """A text without where things are on this computer, which is no one else's business: the application's folder by its
     name alone, Nyx's own two as <nyx>, the home folder as ~. Each as it is written, and as it is where it is reached through a link."""
-    person = pathlib.Path.home()
-    named = {application.path: pathlib.Path(application.path).name, home.data: "<nyx>", home.config: "<nyx>", person: "~"}
+    named = {application.path: pathlib.Path(application.path).name, home.data: "<nyx>", home.config: "<nyx>", pathlib.Path.home(): "~"}
     places = {str(place): name for path, name in named.items() for place in (pathlib.Path(path), pathlib.Path(path).resolve()) if len(place.parts) > 1}
     for place in sorted(places, key=len, reverse=True):   # the innermost first: one can lie in another
-        whole = re.escape(place) if place in (str(person), str(person.resolve())) else rf"(?<![\w.~-]){re.escape(place)}(?![\w-])"   # the home folder wherever it stands, since it can name a person; a short one of the others can be a part of any path
-        text = re.sub(whole, lambda found: places[place], text)
+        short = place.count("/") == 1   # such as /app: it can be a part of any path, so only where it stands by itself; any other wherever it stands
+        text = re.sub(rf"(?<![\w.~-]){re.escape(place)}(?![\w-])" if short else re.escape(place), lambda found: places[place], text)
     return text
 
 
