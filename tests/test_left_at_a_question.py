@@ -20,6 +20,8 @@ class LeftAtAQuestion(test_needs.Kept):
         for left in (EOFError, KeyboardInterrupt):
             with unittest.mock.patch("getpass.getpass", side_effect=left), unittest.mock.patch.object(keys, "put") as put: code, said = self.typed("key", "set", "example", "post")
             self.assertEqual(code, 4); self.assertIn("nothing was kept", said); put.assert_not_called()
+    def test_what_is_ended_while_a_key_is_being_kept_is_not_said_to_have_kept_none(self):
+        with unittest.mock.patch("getpass.getpass", return_value="a value"), unittest.mock.patch.object(keys, "put", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt): self.typed("key", "set", "example", "post")
 
 
 if __name__ == "__main__":

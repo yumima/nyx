@@ -941,7 +941,11 @@ def operate(home, name, rest):
                 print("dropped" if keys.drop(home, rest[1], rest[2]) else "this computer held no such key")
                 connect.noted(home, rest[1], [("key_changed", rest[2])])
                 return 0
-            value = getpass.getpass(f"value of {rest[2]} for {rest[1]} (not shown): ") if sys.stdin.isatty() else sys.stdin.read().rstrip("\n")   # from a file, all of it: a private key has many lines
+            try:
+                value = getpass.getpass(f"value of {rest[2]} for {rest[1]} (not shown): ") if sys.stdin.isatty() else sys.stdin.read().rstrip("\n")   # from a file, all of it: a private key has many lines
+            except (KeyboardInterrupt, EOFError):   # left at the question, and there alone: later, a key may be kept already
+                print()
+                value = ""
             if not value:
                 print("nyx: no value was given; nothing was kept")
                 return 4
@@ -949,9 +953,6 @@ def operate(home, name, rest):
             connect.noted(home, rest[1], [("key_changed", rest[2])])
             print(f"kept {rest[2]} for {rest[1]}, encrypted for this computer and this account")
             return 0
-        except (KeyboardInterrupt, EOFError):
-            print("\nnyx: no value was given; nothing was kept")
-            return 4
         except (keys.Unavailable, ValueError) as error:
             print(f"nyx: {error}; nothing was kept")
             return 4
