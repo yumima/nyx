@@ -56,6 +56,10 @@ class Busy(Failed):
     """A model outside this computer was busy: asking once more may do."""
 
 
+class Unfit(Failed):
+    """A model outside this computer doesn't take a parameter it was asked with. That is kept, so the next asking goes without it."""
+
+
 class Stays(urllib.request.HTTPRedirectHandler):
     """A request goes to the address the owner wrote and nowhere else: an answer that points elsewhere is not followed, so a key is never sent on."""
     def redirect_request(self, *told):
@@ -73,6 +77,42 @@ def is_local(url):
 SPEAKS = {"chat": "/v1/chat/completions", "messages": "/v1/messages"}   # the two requests a model is asked with; the second is Claude's own
 MOST_SAID = 16000   # tokens of one answer at most
 AGAIN = (429, 500, 503, 529)   # an outside model that is busy is asked once more
+PARAMETERS = ("max_tokens", "temperature")   # of the chat completions request: what some models refuse, and are asked without
+REFUSED = {}   # (address, model) -> those of PARAMETERS it refused, for as long as this process runs
+UNSUPPORTED = re.compile(r"unsupported|(\bnot|n't) (\w+ )?support", re.I)
+NO_KEY = re.compile(r"\b(invalid|incorrect|expired) api[ _-]?key\b|\bapi[ _-]?key (is |was |has )?(not valid|not found|invalid|incorrect|expired)\b|\b(invalid_api_key|api_key_invalid)\b", re.I)
+
+
+def refusal(said):
+    """The message, the param and the code of a refusal, each a string, "" where it has none; from an error in a table,
+    in a list of one, or in plain words."""
+    try:
+        found = json.loads(said)
+    except (ValueError, RecursionError):
+        found = {"message": said}
+    found = found[0] if isinstance(found, list) and found else found
+    found = found if isinstance(found, dict) else {}
+    error = found.get("error", found)
+    error = error if isinstance(error, dict) else {**found, "message": error}
+    return tuple(error[name] if isinstance(error.get(name), str) else "" for name in ("message", "param", "code"))
+
+
+def key_refused(said):
+    """Do the words of a 400 say that the key is not valid? Some addresses answer that in the place of 401."""
+    message, _, code = refusal(said)
+    return bool(NO_KEY.search(f"{message} {code}"))
+
+
+def unfit(said):
+    """Which of PARAMETERS a 400 names as not supported, or None. Its fields are asked first, and its words only where no param is named."""
+    message, param, code = refusal(said)
+    if not UNSUPPORTED.search(f"{code} {message}"):
+        return None
+    named = next((one for one in (param, code) if one in PARAMETERS), None)
+    if named or param:
+        return named
+    found = re.search(rf"\b({'|'.join(PARAMETERS)})\b", message)
+    return found[1] if found else None
 
 
 def parsed(text):
@@ -108,6 +148,11 @@ def model(setting, key=None):
         else:
             body = {"model": setting["model"], "temperature": 0, "max_tokens": 4000 if local else MOST_SAID, "response_format": {"type": "json_object"},
                     "messages": [{"role": "system", "content": system}, *turns]}
+            without = () if local else REFUSED.get((url, setting["model"]), ())
+            if "temperature" in without:
+                del body["temperature"]
+            if "max_tokens" in without:
+                body["max_completion_tokens"] = body.pop("max_tokens")
             headers = {"Authorization": f"Bearer {value}"} if value else {}
         request = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json", **headers})
         try:
@@ -115,12 +160,17 @@ def model(setting, key=None):
                 answer = json.load(response)
         except urllib.error.HTTPError as error:   # the model's own words say why, and are worth more than the error's name
             with error:
-                said = error.read(2000).decode("utf-8", "replace")
+                said = error.read(20000).decode("utf-8", "replace")
             if error.code in AGAIN and not local:
                 raise Busy(f"the model answered {error.code}") from None
+            named = unfit(said) if error.code == 400 and speaks == "chat" and not local else None
+            if named in body:   # only what this very request carried: so each is refused once at most, and no asking goes on for ever
+                REFUSED.setdefault((url, setting["model"]), set()).add(named)
+                raise Unfit(f"the model answered 400: it does not take {named}") from None
+            no_key = error.code in (401, 403) or error.code == 400 and key_refused(said)
             print(f"nyx: the model {setting['model']} answered {error.code}: {' '.join(said.split())[:300]}", file=sys.stderr)   # its words may repeat what it was sent: for the terminal, not the record
-            raise Failed(f"the model answered {error.code}" + (": the input may be longer than it has room for; set room in its [engines] table" if error.code in (400, 413, 502) else
-                                                              ": its key was not taken" if error.code in (401, 403) else
+            raise Failed(f"the model answered {error.code}" + (": its key was not taken" if no_key else
+                                                              ": the input may be longer than it has room for; set room in its [engines] table" if error.code in (400, 413, 502) else
                                                               ": it points to another address, and Nyx asks only the one the owner wrote" if 300 <= error.code < 400 else "")) from None
         if used:   # what the address itself counted for this answer: its meter, not the model's words
             counts = answer.get("usage") if isinstance(answer, dict) else None
@@ -132,6 +182,8 @@ def model(setting, key=None):
                 if answer.get("stop_reason") in ("refusal", "max_tokens"):   # nothing of such an answer is used
                     raise Failed("the model declined" if answer["stop_reason"] == "refusal" else "the model's answer was cut off at its longest")
                 return "".join(block.get("text", "") for block in answer["content"] if block.get("type") == "text")
+            if answer["choices"][0].get("finish_reason") == "length":   # said before its content is looked at: a model that spent all on its reasoning has none
+                raise Failed("the model's answer was cut off at its longest")
             return answer["choices"][0]["message"]["content"] or ""
         except (KeyError, IndexError, TypeError, AttributeError):
             raise Failed("the model's answer was not in the form its request has") from None
@@ -174,13 +226,20 @@ def spoken(setting, where=None):
 
 
 def patient(once):
-    """An asking that asks a busy model once more, after a wait. The second request is one like the first: whoever counts requests counts `once`."""
+    """An asking that asks a busy model once more, after a wait, and one that refused a parameter at once, without it.
+    Each further request is one like the first: whoever counts requests counts `once`."""
     def ask(system, turns, **more):
-        try:
-            return once(system, turns, **more)
-        except Busy:
-            time.sleep(WAIT)
-            return once(system, turns, **more)
+        waited = False
+        while True:
+            try:
+                return once(system, turns, **more)
+            except Unfit:   # what was refused is not sent again, so this comes once for each of PARAMETERS at most
+                continue
+            except Busy:
+                if waited:
+                    raise
+                waited = True
+                time.sleep(WAIT)
     ask.meters, ask.looks = getattr(once, "meters", False), getattr(once, "looks", False)
     return ask
 

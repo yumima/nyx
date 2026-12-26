@@ -184,6 +184,60 @@ class Asked(unittest.TestCase):
         with self.assertRaises(connectors.NotReady): engine.ask("s", [])   # the cap is reached: nothing more is sent
         self.assertEqual(len(self.got), 2)
 
+    def outside(self, model="m", **more): return engines.model({"kind": "model", "runs": "outside", "url": self.url, "model": model, **more}, lambda: "the-value")
+    def why(self, engine, *answers):
+        """What is told of an asking that fails, and nothing of what was sent is in it."""
+        self.answers += answers
+        with self.assertRaises(engines.Failed) as failed: engine.ask("s", [{"role": "user", "content": "the-input"}])
+        self.assertEqual(self.answers, []); self.assertNotIn("the-value", str(failed.exception)); self.assertNotIn("the-input", str(failed.exception))
+        return str(failed.exception)
+    def sent(self): return [{name: body[name] for name in ("max_tokens", "max_completion_tokens", "temperature") if name in body} for _, _, body in self.got]
+    FULL, FINE = {"max_tokens": engines.MOST_SAID, "temperature": 0}, (200, {"choices": [{"finish_reason": "stop", "message": {"content": "{}"}}]})
+    LENGTH = (400, {"error": {"message": "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.", "type": "invalid_request_error", "param": "max_tokens", "code": "unsupported_parameter"}})
+    HEAT = (400, {"error": {"message": "Unsupported value: 'temperature' does not support 0 with this model. Only the default (1) value is supported.", "type": "invalid_request_error", "param": "temperature", "code": "unsupported_value"}})
+    def test_a_parameter_a_model_outside_refuses_is_left_out_in_the_same_run_and_from_then_on(self):
+        self.answers += [self.LENGTH, self.FINE, self.FINE]; engine = self.outside()
+        self.assertEqual((engine.ask("s", []), engine.ask("s", [])), ("{}", "{}"))
+        self.assertEqual(self.sent(), [self.FULL, *[{"max_completion_tokens": engines.MOST_SAID, "temperature": 0}] * 2])   # the second asking cost one request
+        self.got.clear(); self.answers += [self.HEAT, self.FINE]; self.outside("another").ask("s", []); self.assertEqual(self.sent(), [self.FULL, {"max_tokens": engines.MOST_SAID}])   # kept for the one model alone
+        self.got.clear(); self.answers.append(self.FINE); self.outside().ask("s", []); self.assertEqual(self.sent(), [{"max_completion_tokens": engines.MOST_SAID, "temperature": 0}])   # and by the process, not by one engine
+    def test_a_model_that_refuses_both_one_after_the_other_is_asked_three_times_and_each_counts(self):
+        import connectors
+        asked = []
+        class Record:
+            def asked_since(self, name, since): return len(asked)
+            def start(self, app, what): asked.append(what)
+        self.answers += [self.LENGTH, self.HEAT, self.FINE]
+        self.assertEqual(run.counted(Record(), "example", "far", self.outside(), 3).ask("s", [{"role": "user", "content": "the-input"}]), "{}")
+        self.assertEqual(self.sent(), [self.FULL, {"max_completion_tokens": engines.MOST_SAID, "temperature": 0}, {"max_completion_tokens": engines.MOST_SAID}]); self.assertEqual(asked, ["asked far"] * 3)
+        asked.clear(); self.got.clear(); self.answers.append(self.HEAT)
+        with self.assertRaises(connectors.NotReady): run.counted(Record(), "example", "far", self.outside("another"), 1).ask("s", [])   # the cap holds between the two
+        self.assertEqual((len(self.got), asked), (1, ["asked far"]))
+    def test_one_that_refuses_again_after_the_change_is_told_as_any_other_400(self):
+        again = (400, {"error": {"message": "Unsupported parameter: 'max_completion_tokens' is not supported: the-input the-value", "param": "max_completion_tokens", "code": "unsupported_parameter"}})
+        self.assertIn("answered 400: the input may be longer", self.why(self.outside(), self.LENGTH, again)); self.assertEqual(len(self.got), 2)
+        self.got.clear(); self.assertIn("answered 400: the input may be longer", self.why(self.outside("stubborn"), self.LENGTH, self.LENGTH)); self.assertEqual(len(self.got), 2)
+    def test_a_refusal_names_the_parameter_in_its_fields_or_else_in_its_words(self):
+        words = "Unsupported parameter: 'max_tokens' is not supported with this model."
+        for said, named in (({"error": {"message": words}}, "max_tokens"), ([{"error": {"code": 400, "message": words}}], "max_tokens"), ({"error": words}, "max_tokens"), ({"error": {"message": "no", "param": "temperature", "code": "unsupported_value"}}, "temperature"),
+                            ({"error": {"message": "'temperature' and max_tokens are not supported"}}, "temperature"), ({"error": {"message": words, "param": "messages"}}, None), ({"error": {"message": "max_tokens is too large: 16000", "param": "max_tokens"}}, None),
+                            ({"error": {"message": "'max_completion_tokens' is not supported"}}, None), ({"error": {"message": "the prompt is too long"}}, None), ([], None), ({"error": None}, None), (7, None)):
+            with self.subTest(said=said): self.assertEqual(engines.unfit(json.dumps(said)), named)
+        self.assertEqual(engines.unfit(words), "max_tokens"); self.assertIsNone(engines.unfit(""))
+    def test_a_model_on_this_computer_is_asked_as_ever_and_only_once(self):
+        engine = engines.model({"kind": "model", "runs": "local", "url": self.url, "model": "m"})
+        for _ in range(2): self.assertIn("the input may be longer", self.why(engine, self.LENGTH))
+        self.assertEqual(self.sent(), [{"max_tokens": 4000, "temperature": 0}] * 2)
+    def test_a_400_that_says_the_key_is_not_valid_is_told_as_that(self):
+        google = {"error": {"code": 400, "message": "API key not valid. Please pass a valid API key.", "status": "INVALID_ARGUMENT"}}
+        for said in (google, [google], {"code": "invalid-argument", "error": "Incorrect API key provided: the-value."}):
+            with self.subTest(said=said): self.assertEqual(self.why(self.outside(), (400, said)), "the model answered 400: its key was not taken")
+        for words in ("The input token count exceeds the maximum.", "Invalid key 'x' in response_format"):
+            with self.subTest(words=words): self.assertIn("the input may be longer", self.why(self.outside(), (400, {"error": {"code": 400, "message": words, "status": "INVALID_ARGUMENT"}})))
+    def test_a_chat_answer_cut_off_at_its_longest_is_told_so_also_when_it_is_empty(self):
+        for content in ('{"proposals": [', "", None):
+            with self.subTest(content=content): self.assertEqual(self.why(self.outside(), (200, {"choices": [{"finish_reason": "length", "message": {"content": content}}]})), "the model's answer was cut off at its longest")
+
     def test_what_the_address_counted_is_told_and_an_answer_without_a_count_tells_nothing(self):
         told = []
         chat = engines.model({"kind": "model", "runs": "outside", "url": self.url, "model": "m"}, lambda: "k")

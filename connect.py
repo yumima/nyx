@@ -131,8 +131,10 @@ def models_at(setting, value, open=None):
         with (open or engines.DIRECT.open)(urllib.request.Request(url, headers=headers), timeout=30) as answer:
             found = json.load(answer).get("data")
     except urllib.error.HTTPError as error:
-        error.close()
-        if error.code in (401, 403):
+        said = ""
+        with error, contextlib.suppress(OSError, http.client.HTTPException):
+            said = error.read(20000).decode("utf-8", "replace")
+        if error.code in (401, 403) or error.code == 400 and engines.key_refused(said):
             raise Refused("the key was not taken at that address") from None
         return []
     except (OSError, ValueError, AttributeError):
@@ -141,7 +143,8 @@ def models_at(setting, value, open=None):
 
 
 def tried(home, setting, value=None):
-    """Ask an engine for one small piece of work, as a job would be done with it; "" when it did it, else why not."""
+    """Ask an engine for one small piece of work, as a job would be done with it; "" when it did it, else why not.
+    It is one request: engines.Unfit when a model refused a parameter of it, and is to be tried again without."""
     try:
         if setting["kind"] == "model":
             asked = engines.spoken(setting, home.data) if setting.get("command") else engines.model(setting, (lambda: value) if "key" in setting else None)
@@ -154,6 +157,8 @@ def tried(home, setting, value=None):
             subprocess.run(["git", "init", "--quiet", str(folder)], check=True, capture_output=True, timeout=30)
             engines.coding(setting, TRIAL)("trial", "trial", TASK, [], folder)
             return "" if (folder / "ok.txt").is_file() else "it ran and ended well, but left no change in its folder: it may be waiting for a permission nobody is there to give"
+    except engines.Unfit:
+        raise
     except engines.Failed as error:
         return str(error)
     except (OSError, subprocess.SubprocessError) as error:
@@ -216,7 +221,9 @@ def engine(home, name, model=None, cap=None, say=print, ask=None, secret=None, t
             setting["model"] = found[int(chosen) - 1] if chosen.isdigit() and 0 < int(chosen) <= len(found[:SHOWN]) else chosen
             if not setting["model"]:
                 raise Refused("no model was named")
-    if setting.get("runs") != "local":   # the trial is one asking of the month's: held to the cap and counted before it is made, whatever becomes of it
+    def count():   # each request of the trial is one asking of the month's: held to the cap and counted before it is made, whatever becomes of it
+        if setting.get("runs") == "local":
+            return
         with state.lock(home.data):
             st = home.state()
             try:
@@ -226,8 +233,14 @@ def engine(home, name, model=None, cap=None, say=print, ask=None, secret=None, t
                 st.start("engines", f"asked {name}")
             finally:
                 st.db.close()
+    count()
     say(f"Trying {name}: one small piece of work, as a job would ask for it ...")
-    wrong = tried(home, setting, value)
+    while True:
+        try:
+            wrong = tried(home, setting, value)
+            break
+        except engines.Unfit:   # asked once more without what it refused, which engines.py keeps: once for each parameter at most
+            count()
     if wrong:
         raise Refused(f"{name} did not do it: {wrong}")
     done = []
