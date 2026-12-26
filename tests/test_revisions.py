@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A pull request is revised as its reviewer asks, by one further commit on its branch and twice at most, and is then handed back with the reason."""
-import pathlib, shutil, subprocess, sys, unittest, unittest.mock
+import pathlib, shutil, subprocess, sys, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import codehost, run, service, state
 import test_codehost
@@ -145,7 +145,7 @@ class Revisions(Fixture):
         self.assertEqual(len(self.host.said), 1)
     def test_neither_a_key_nor_this_computers_folders_are_told_at_the_code_host(self):
         key = "gh" + "p_" + "a1B2" * 9; told = lambda text: codehost.told_outside({"summary": text})
-        self.assertNotIn(key, told(f"It printed {key}.")); self.assertIn("left out", told(f"It printed {key}.")); self.assertEqual(told(f"In {pathlib.Path.home()}/x."), "In ~/x.")
+        self.assertNotIn(key, told(f"It printed {key}.")); self.assertIn("left out", told(f"It printed {key}.")); self.assertRegex(told(f"Changed beyond its files.\n\nIt works.\n\nIt printed {key}.\n\nMore of it."), r"^Changed beyond its files\.\n\nIt works\.\n\nThe rest of what the engine said is left out: it holds what looks like [^\n]*\.$"); self.assertEqual(told(f"In {pathlib.Path.home()}/x."), "In ~/x.")
     def test_remarks_that_can_be_read_after_all_have_it_made_again(self):
         self.ids = ["1?"]; first = self.begun(); branch = self.item["content"]["branch"]; self.at(self.app, "worktree", "add", "-q", str(self.root / "look"), branch); self.flow(says)
         self.at(self.app, "worktree", "remove", str(self.root / "look")); self.ids = [1]; self.words[first] = "Say why.\na.py, line 3: Here."; self.flow(self.engine())
@@ -156,6 +156,12 @@ class Revisions(Fixture):
         self.words[first], self.ids = "And when.", [1, 2]; self.flow(self.engine()); self.assertEqual((self.started, self.rounds()[-1]["stands"]), ([], "made"))
         with unittest.mock.patch.object(run, "LAG", 0): self.flow(self.engine())
         self.assertEqual((len(self.started), self.rounds()[-1]["asked"]), (1, "chief:\nAnd when.")); self.revised(first)
+    def test_a_hindrance_told_in_other_words_each_time_is_the_owners_after_a_while_too(self):
+        self.begun(); tries = iter(range(9))
+        with unittest.mock.patch.object(codehost, "revise", side_effect=lambda *given: (_ for _ in ()).throw(codehost.NotReady(f"no connection after {next(tries)} ms"))):
+            self.flow(says); self.assertFalse(self.need()["yours"]); began = self.record(lambda st: st.said_of(f"hindered/{self.item['id']}"))
+            self.flow(self.engine()); self.assertEqual(self.record(lambda st: st.said_of(f"hindered/{self.item['id']}")), began); self.assertIn("after 1 ms", self.now()["reason"])
+            with unittest.mock.patch.object(run, "AGAIN", 0): self.assertTrue(self.need()["yours"])
     def test_what_is_ready_is_not_made_again_for_a_request_less_or_remarks_that_cannot_be_read(self):
         self.ids = [1, 2]; first = self.begun(); branch = self.item["content"]["branch"]; self.at(self.app, "worktree", "add", "-q", str(self.root / "look"), branch); self.flow(says)
         self.ids = [1]; self.words[first] = "(its remarks on single lines could not be read)"; self.at(self.app, "worktree", "remove", str(self.root / "look"))
@@ -178,7 +184,7 @@ class Revisions(Fixture):
         self.assertEqual((told["tone"], told["done"]), ("bad", "This revision was not added.")); self.assertIn("revises it by itself", told["next"]); self.as_before(first)
     def test_a_branch_that_is_checked_out_is_not_moved_and_one_that_is_gone_is_made_anew(self):
         first = self.begun(); branch = self.item["content"]["branch"]; self.at(self.app, "worktree", "add", "-q", str(self.root / "look"), branch)
-        self.flow(says); self.assertIn("can't be added yet: its branch is checked out", self.now()["reason"]); self.assertFalse(self.need()["yours"]); self.record(lambda st: st.db.execute("update items set changed = changed - 1000")); need = self.need(); self.assertTrue(need["yours"]); self.assertIn("go to another branch there", need["ask"]);   # it may have passed by itself; it did not
+        self.flow(says); self.assertIn("can't be added yet: its branch is checked out", self.now()["reason"]); self.assertFalse(self.need()["yours"]); self.record(lambda st: st.say(f"hindered/{self.item['id']}", f"{self.now()['content']['commit']} {time.time() - 1000}")); need = self.need(); self.assertTrue(need["yours"]); self.assertIn("go to another branch there", need["ask"]);   # it may have passed by itself; it did not
         self.assertEqual((self.local(), self.head()), (first, first)); self.assertEqual(self.at(self.root / "look", "status", "--porcelain"), "")
         shutil.move(self.root / "look", self.root / "gone"); self.flow(self.engine()); self.assertEqual(self.started, []); self.revised(first)   # a folder that is no more stands in nobody's way
         second = self.head(); self.ask(); self.at(self.app, "worktree", "prune"); self.at(self.app, "branch", "-D", branch); self.flow(says); self.revised(second, 2)

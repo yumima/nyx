@@ -433,10 +433,13 @@ def revise(home, application, item, host):
 
 
 def told_outside(content):
-    """What an engine said of its change, as it may stand at a code host, where others read it: without where things are on this computer, and not at all where it holds what looks like a key."""
+    """What is said of a change, as it may stand at a code host, where others read it: without where things are on this
+    computer, and only up to the paragraph that holds what looks like a key: what stands before it, Nyx's own words first, stays."""
     text = str(content.get("summary", "")).strip().replace(str(pathlib.Path.home()), "~")
-    held = [what for what, pattern in nyx.SECRETS.items() if pattern.search(text)]
-    return f"What the engine said is left out: it holds what looks like {held[0]}." if held else text
+    held = min(((found.start(), what) for what, pattern in nyx.SECRETS.items() if (found := pattern.search(text))), default=None)
+    if held is None:
+        return text
+    return f"{text[:text.rfind(chr(10) * 2, 0, held[0]) + 1].strip()}\n\nThe rest of what the engine said is left out: it holds what looks like {held[1]}.".strip()
 
 
 def comment(home, application, item):

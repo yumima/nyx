@@ -557,9 +557,17 @@ def more_asked(st, id, asked):
     return any(one not in known and one.rstrip("?") not in known for each in asked for one in map(str, each["ids"]))   # one whose remarks can be read now, and could not before, is new
 
 
+def hindered(st, item, why):
+    """The reason of a revision that can't be added now, with when that began kept beside it: its words can be others at each try."""
+    commit = item["content"].get("commit")
+    if (st.said_of(f"hindered/{item['id']}") or "").partition(" ")[0] != commit:
+        st.say(f"hindered/{item['id']}", f"{commit} {time.time()}")
+    return f"a revision is ready, and can't be added yet: {why}"
+
+
 def kept_back(st, item, why):
     """A revision that is ready can't be added to its pull request, for a reason a person can put right. Returns the item's state and the reason."""
-    reason = f"a revision is ready, and can't be added yet: {why}"
+    reason = hindered(st, item, why)
     if item["reason"] != reason:
         st.set_item(item["id"], item["status"], reason)
     return item["status"], reason
@@ -623,7 +631,7 @@ def further(home, st, application, item):
         try:
             codehost.revise(home, application, item, home.host())
         except codehost.NotReady as error:   # certain: nothing was pushed
-            reason = f"a revision is ready, and can't be added yet: {error}"
+            reason = hindered(st, item, error)
         except Exception:
             reason = "it can't be told whether the revision arrived; its branch is read before anything is pushed again"
         else:
