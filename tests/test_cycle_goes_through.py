@@ -35,6 +35,13 @@ class GoesThrough(test_needs.Kept):
         (other,) = self.found(); self.assertIn("example: KeyError", other["need"]["ask"]); self.assertEqual(service.item(self.home, one["id"])["status"], "done")
         service.stop(self.home, "the-owner", "example"); self.due(); self.assertEqual(len(self.found()), 1); service.resume(self.home, "the-owner", "example")   # one that tried nothing went through nothing
         self.assertEqual(run.cycle(self.home, {})[0][0], "example"); self.assertEqual(self.found(), []); self.assertEqual(service.item(self.home, other["id"])["status"], "done")   # a cycle by hand tells as well
+    def test_an_error_before_the_application_is_reached_is_said_too_and_one_of_a_study_is_no_failed_cycle(self):
+        for name in ("applications", "stopped"):
+            with unittest.mock.patch.object(run, name, side_effect=KeyError): code, said = self.due()
+            self.assertEqual(code, 1); self.assertEqual(len(self.found()), 1, name)
+        self.due(); self.assertEqual(self.found(), [])
+        with unittest.mock.patch.object(service, "studies", side_effect=KeyError): code, said = self.due()
+        self.assertEqual((code, self.found()), (0, [])); self.assertIn("the study of what was called wrong failed: KeyError", said); self.assertEqual([line["result"] for line in service.log(self.home) if line.get("stage") == "study"], ["failed"])
     def test_what_failed_of_an_application_that_is_gone_is_closed(self):
         with unittest.mock.patch.object(run, "attended", side_effect=KeyError): self.due()
         self.assertEqual(len(self.found()), 1); (self.home.config / "apps").write_text(""); monitor.watch(self.home); self.assertEqual(self.found(), [])

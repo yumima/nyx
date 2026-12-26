@@ -2054,6 +2054,7 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
                 except Exception as error:
                     with contextlib.suppress(Exception):   # a record that can't be written can't hold this either
                         broke(home, st, name, error)
+                        error.told = True
                     raise
             if not only:   # the cycle came to its end, which the heartbeat tells; one that raises never gets here
                 st.say("cycle", str(int(time.time())))
