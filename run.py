@@ -739,6 +739,13 @@ def work(home, st, application, job_name, engines, host, again=False):
         st.say(f"taken/{application.config['name']}/{job_name}", "[]")   # whatever became of it, it is at work on none of them now
 
 
+def maker_of(host, name):
+    """The engine and model that do a job's work, from the owner's own table and never from an answer: (name, model). A
+    program's model is told by the words of its command, since Nyx can't see which model it asks; "" where neither is named."""
+    table = (host or {}).get("engines", {}).get(name, {})
+    return name, table.get("model") or " ".join(word for word in table.get("command", ()) if word not in ("{task}", "{folder}"))
+
+
 def worked(home, st, application, job_name, engines, host, again):
     config, files = application.config, application.files
     app, job = config["name"], config["jobs"][job_name]
@@ -748,6 +755,8 @@ def worked(home, st, application, job_name, engines, host, again):
             record(home, app=app, job=job_name, stage="decide", result="skipped", reason=chosen)
         return f"skipped: {chosen}"
     st.news(f"engine/{app}/{job_name}", "")
+    maker = maker_of(host, chosen)
+    st.say(f"by/{app}/{job_name}", json.dumps(maker))   # for the record of this run, however it ends
     if "files" in job["reads"] and "pull-request" not in job["makes"] and hasattr(engine, "ask"):   # it looks before it answers, and changes nothing
         # A program is started where the files are only in a room, where it can change nothing of the repository, and only
         # where the owner lets this application's tests run open on this computer: there it will run them. Else it is shown the files as text.
@@ -809,9 +818,11 @@ def worked(home, st, application, job_name, engines, host, again):
         fresh.append(run)
         with outside(home, host, chosen):
             try:
-                return engine(app, job_name, brief + wish(batch[0]), [given(one) for one in batch])
+                answer = engine(app, job_name, brief + wish(batch[0]), [given(one) for one in batch])
             except engines_module.CutOff as error:   # it was asked for a shorter one already: asked again at the next look it would keep all that comes after it waiting
-                return str(error)   # kept in the place of proposals, so that it is never taken for an answer that proposed nothing
+                answer = str(error)   # kept in the place of proposals, so that it is never taken for an answer that proposed nothing
+        st.note(run, "maker", maker)   # just before the answer is saved: after a crash a saved answer goes with the engine that gave it, whichever is chosen next
+        return answer
     own = git(application.path, "rev-parse", "HEAD") in (application.began, git(application.path, "rev-parse", application.ref)) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
     heard = cut = 0
     for batch in [*([one] for one in new if "asked" in one), *batches([one for one in new if "asked" not in one], room)]:   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
@@ -825,6 +836,7 @@ def worked(home, st, application, job_name, engines, host, again):
         st.step(state.action_id(app, job_name, "run", ids), "input", lambda: [one["text"] if isinstance(one.get("text"), str) else json.dumps({name: value for name, value in one.items() if name != "id"}, ensure_ascii=False, default=str) for one in batch])
         step = state.action_id(app, job_name, "run", ids)
         proposals = st.step(step, "decide", lambda: answered(batch, step))
+        by = st.noted(step, "maker")
         whole, heard = whole and isinstance(proposals, list) and step in fresh, heard + isinstance(proposals, list)   # an answer saved by an earlier look says nothing of what this one no longer finds
         if proposals == engines_module.CUT:
             cut += len(batch)
@@ -842,7 +854,7 @@ def worked(home, st, application, job_name, engines, host, again):
             proposals, unordered = ordered(fit)
             for reason in [NO_FILES] * misnamed + [UNORDERED] * unordered:
                 record(home, app=app, job=job_name, stage="decide", kind="item", result=REFUSED, reason=reason)
-        made += [propose(home, st, application, job_name, one, step) for one in proposals] if isinstance(proposals, list) else []
+        made += [propose(home, st, application, job_name, one, step, by) for one in proposals] if isinstance(proposals, list) else []
         st.saw(app, job_name, [id for id in ids if id not in commits])
         if "asked" in batch[0]:   # each asking can take an engine minutes
             moved_on(home, st, application)
@@ -1432,7 +1444,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                            "commit": git(application.path, "rev-parse", branch), **({"for": one["item"]} if "item" in one else {}),
                            **({"proof": "Nyx saw the tests pass without these files and fail with them. Whether they fail for the right reason is the reviewer's to judge.", "failure": shown, **({"alone": alone} if alone else {})} if proof else {}),
                            "paths": guard.changed_paths(application.path, application.ref, branch)}
-                made.append(propose(home, st, application, job_name, {"kind": "pull-request", "content": content, **({"from": one["item"]} if "item" in one else {})}))
+                made.append(propose(home, st, application, job_name, {"kind": "pull-request", "content": content, **({"from": one["item"]} if "item" in one else {})}, maker=maker_of(host, chosen)))
                 if isinstance(one.get("item"), str) and st.said_of(f"nothing/{one['item']}"):
                     st.say(f"nothing/{one['item']}", "")
             st.saw(app, job_name, [one["id"]])
@@ -1701,6 +1713,7 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
         if due_only and not due(job["schedule"], st.last_ran(name, job_name)[0], now, st.last_ran(name, job_name)[1]):
             continue
         began, mark = time.time(), None
+        st.say(f"by/{name}/{job_name}", "null")   # until an engine is chosen, this run has none
         try:
             mark = marked(home, st, application, job_name)
             st.version_seen(name, job_name, mark, git(application.path, "rev-parse", "--short", application.ref))
@@ -1711,10 +1724,10 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
             if not only and not did.startswith(("nothing new", "skipped", "held: ")):   # "held" alone is a pull request it proposed; with a reason, the job itself was
                 moved_on(home, st, application)
             if not did.startswith("nothing new"):   # also where it says besides which source it could not read
-                st.run_ended(name, job_name, not did.startswith("skipped"), time.time() - began, mark, "made nothing" in did)
+                st.run_ended(name, job_name, not did.startswith("skipped"), time.time() - began, mark, "made nothing" in did, maker=json.loads(st.said_of(f"by/{name}/{job_name}")))
         except Exception as error:   # an engine that fails, a source that can't be read: this job only
             reason = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
-            st.run_ended(name, job_name, False, time.time() - began, mark)
+            st.run_ended(name, job_name, False, time.time() - began, mark, maker=json.loads(st.said_of(f"by/{name}/{job_name}")))
             st.ran(name, job_name, now, ok=False)   # it waits for its next time; it is not tried again each minute
             record(home, app=name, job=job_name, stage="decide", result="skipped", reason=reason)
             happened.append((name, job_name, f"skipped: {reason}"))
@@ -1857,8 +1870,9 @@ def settled(home, st, app, key, why, now=None):
     st.let_go(id)   # last: ended before this, the next round finds a closed item standing and lets it go
 
 
-def propose(home, st, application, job_name, proposal, source=""):
-    """Keep one proposal as an item and take it to the guard. A proposal of the wrong shape is dropped and recorded."""
+def propose(home, st, application, job_name, proposal, source="", maker=None):
+    """Keep one proposal as an item and take it to the guard. A proposal of the wrong shape is dropped and recorded.
+    `maker` is the engine and model it came from, as Nyx chose them; None where that is not known."""
     config = application.config
     app, job = config["name"], config["jobs"][job_name]
     kind, content = (proposal.get("kind"), proposal.get("content")) if isinstance(proposal, dict) else (None, None)
@@ -1892,6 +1906,8 @@ def propose(home, st, application, job_name, proposal, source=""):
         st.step(source, f"made/{id}", lambda: True)   # which run made it, from Nyx's own record
     if not st.add_item(id, app, job_name, kind, content, marks) and st.item(id)["status"] != "new":
         return "seen before"
+    if maker:
+        st.made_with(id, *maker)
     st.tell(id, marked(home, st, application, job_name))   # what its job was told then: a record is read by it, since a job with new instructions is not the job it was
     if key:
         st.found(app, job_name, key, id, source)

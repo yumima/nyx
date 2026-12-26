@@ -37,7 +37,8 @@ create table if not exists same (app text, job text, key text, item text not nul
     primary key (app, job, key, item));
 create table if not exists started (app text not null, what text not null, at real not null);
 create table if not exists verdicts (id text primary key, verdict text not null check (verdict in ('right', 'wrong')), who text not null, why text not null, at real not null);
-create table if not exists runs (app text not null, job text not null, at real not null, ok integer not null, took real, mark text, idle integer);
+create table if not exists runs (app text not null, job text not null, at real not null, ok integer not null, took real, mark text, idle integer, engine text, model text);
+create table if not exists makers (id text primary key, engine text not null, model text not null);   -- which engine and model made an item, as Nyx chose it
 create table if not exists idle (app text not null, job text not null, input text not null, cause text not null, said text not null, at real not null);   -- a coding task nothing came of: the cause as Nyx measured it, and the end of what the engine said
 create table if not exists versions (app text, job text, mark text, main text not null, at real not null, primary key (app, job, mark));
 create table if not exists told (id text primary key, brief text not null);
@@ -262,6 +263,15 @@ class State:
         result = work()
         self.db.execute("insert into steps values (?, ?, ?, ?)", (run, name, json.dumps(result), time.time()))
         return result
+
+    def note(self, run, name, result):
+        """Keep a result with a run's steps; the last one written counts."""
+        self.db.execute("insert or replace into steps values (?, ?, ?, ?)", (run, name, json.dumps(result), time.time()))
+
+    def noted(self, run, name):
+        """What `note` last kept under this name, or None."""
+        row = self.db.execute("select result from steps where run = ? and name = ?", (run, name)).fetchone()
+        return json.loads(row[0]) if row else None
 
     def made_by(self, run):
         """The ids of the items one run made, from Nyx's own record."""
@@ -541,11 +551,25 @@ class State:
     def starts_since(self, app, what, since):
         return self.db.execute("select count(*) from started where app = ? and what = ? and at >= ?", (app, what, since)).fetchone()[0]
 
-    def run_ended(self, app, job, ok, took=None, mark=None, nothing=None):
+    def run_ended(self, app, job, ok, took=None, mark=None, nothing=None, maker=None):
         """Note how one run of a job ended and how long it took, when it had something to do; with the mark of what the
-        job was told, and whether it made nothing, where those are known. The last fifty of each job are kept."""
-        self.db.execute("insert into runs values (?, ?, ?, ?, ?, ?, ?)", (app, job, time.time(), int(ok), took, mark, None if nothing is None else int(nothing)))
+        job was told, whether it made nothing, and the engine and model that did it, where those are known. The last fifty of each job are kept."""
+        self.db.execute("insert into runs values (?, ?, ?, ?, ?, ?, ?, ?, ?)", (app, job, time.time(), int(ok), took, mark, None if nothing is None else int(nothing), *(maker or (None, None))))
         self.db.execute("delete from runs where app = ? and job = ? and rowid not in (select rowid from runs where app = ? and job = ? order by rowid desc limit 50)", (app, job, app, job))
+
+    def runs_by(self):
+        """{(app, job, engine, model): (runs, made nothing, failed)}, of the runs kept whose engine is known. Whether a
+        run made nothing counts only where it is known."""
+        return {tuple(row[:4]): tuple(row[4:]) for row in self.db.execute(
+            "select app, job, engine, model, count(*), count(case when idle = 1 then 1 end), count(case when ok = 0 then 1 end) from runs where engine is not null group by app, job, engine, model")}
+
+    def made_with(self, id, engine, model):
+        """Note which engine and model made an item. The first maker of an item stays."""
+        self.db.execute("insert or ignore into makers values (?, ?, ?)", (id, engine, model))
+
+    def makers(self):
+        """id -> (engine, model), for every item whose maker is known."""
+        return {id: (engine, model) for id, engine, model in self.db.execute("select id, engine, model from makers")}
 
     def made_nothing(self, app, job, input, cause, said):
         """Note that nothing came of a coding task: the cause as Nyx measured it, and the end of what the engine said."""
