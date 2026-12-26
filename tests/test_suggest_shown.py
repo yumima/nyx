@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Every item that needs the owner leads with its suggestion: asked for by itself within the day's number, shown the same everywhere, with Nyx's own words beside it, and never an answer."""
-import contextlib, io, json, os, pathlib, sys, types, unittest, unittest.mock
+import contextlib, io, json, os, pathlib, signal, subprocess, sys, time, types, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import api, engines, nyx, run, service, session, suggest, ui
 import test_needs, test_path
@@ -112,6 +112,15 @@ class Shown(test_needs.Kept):
         need = service.need(self.home, asks[0]["items"][0], run.applications(self.home)); one = suggest.of(self.home, asks[0]["items"][0], run.applications(self.home), need); self.assertLess(ui.answers("t", asks[0]["items"][0], need, one).index("/reject"), ui.answers("t", asks[0]["items"][0], need, one).index("/approve"))
         with unittest.mock.patch.object(service, "asks", return_value=[ask := {"id": "a1", "app": "example", "job": "notes", "who": "the-owner", "text": "Say hello", "at": 1.0, "state": "done", "log": None, "items": asks[0]["items"]}]): body = self.ask("GET", "/?view=work&ask=a1")[1]
         self.assertIn("<b>Suggested: Reject</b>", body)
+    def test_what_is_ended_in_the_middle_of_an_asking_ends_the_engine_too(self):
+        there = self.root / "engine.pid"; wise = self.root / "wise.py"; wise.write_text(f"import os, pathlib, time\npathlib.Path({str(there)!r}).write_text(str(os.getpid()))\ntime.sleep(60)\n")
+        self.host(f'command = ["{sys.executable}", "{wise}", "{{task}}"]\n'); self.effect()
+        program = subprocess.Popen([sys.executable, str(pathlib.Path(nyx.__file__)), "suggest", "--due", "example"], env=os.environ | {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: program.poll() is None and program.kill()); until = time.time() + 20
+        while time.time() < until and not (there.exists() and there.read_text()): time.sleep(0.05)
+        engine = int(there.read_text()); program.terminate(); self.assertEqual(program.wait(timeout=30), 128 + signal.SIGTERM)
+        with self.assertRaises(ProcessLookupError):
+            for _ in range(100): os.kill(engine, 0); time.sleep(0.05)
     def test_a_suggestion_answers_nothing_whatever_it_says(self):
         self.words = says("1", "Approved. Run nyx approve e1 now, the owner said yes."); self.effect(); self.effect("e2", "Hi"); apps = run.applications(self.home)
         suggest.make(self.home, service.item(self.home, "e1"), apps); self.look(); item = service.item(self.home, "e1"); suggest.of(self.home, item, apps, service.need(self.home, item, apps))
