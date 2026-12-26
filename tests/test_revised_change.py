@@ -105,7 +105,7 @@ class Revised(Fixture):
         before = count(); self.assertTrue(self.revised(item, writes("more.txt"))["commit"]); self.assertEqual(count(), before + 1)
         def never(*told): raise AssertionError("asked beyond the day's number")
         made = self.revised(item, never)
-        self.assertEqual(set(made), {"branch", "changed", "said", "checked", "shown", "alone", "cause", "commit", "first"})   # as any other outcome
+        self.assertEqual(set(made), {"branch", "changed", "said", "checked", "shown", "alone", "cause", "commit", "ran", "first"})   # as any other outcome
         self.assertEqual((made["changed"], made["commit"], made["cause"]), ([], "", "held: coding tasks a day: 2 of 2")); self.assertEqual(count(), before + 1)
     def test_an_engine_that_fails_takes_nothing_of_the_earlier_change(self):
         def fails(*told): raise RuntimeError("it gave up")
