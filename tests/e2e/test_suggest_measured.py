@@ -30,7 +30,7 @@ class Measured(world.World):
         for id in plans.values(): self.assertIn("suggested by grok: Approve", self.nyx("suggest", id))
         self.nyx("approve", plans["azure"], typed=["y"]); self.nyx("reject", plans["scarlet"])
         self.assertIn("agreed with you in 1 of 2", self.nyx("report"))
-        said = self.nyx("suggest", "--past", "shop", "item"); self.assertIn("right in 1 of 2", said); self.assertIn(f"{plans['scarlet']} Paint the sign scarlet: suggested Approve, and you said no", said); self.assertNotIn(plans["azure"], said)
+        said = self.nyx("suggest", "--past", "shop", "item", typed=["no"], code=3); self.assertIn("nothing was asked", said); said = self.nyx("suggest", "--past", "shop", "item", typed=["grok"]); self.assertIn("right in 1 of 2", said); self.assertIn(f"{plans['scarlet']} Paint the sign scarlet: suggested Approve, and the answer was no", said); self.assertNotIn(plans["azure"], said)
 
 
 if __name__ == "__main__":

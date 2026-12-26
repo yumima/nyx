@@ -22,7 +22,7 @@
   nyx inbox [application]   what needs you, the most important first, with what each answer does, then what goes on by itself; with a name, for that application alone
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
   nyx suggest <id>          ask an engine you called strong which answer it would give to one item that needs you, and why; you decide, and nothing is answered, approved or sent
-  nyx suggest --past <application> [kind] [number]   the same engine is asked about items you answered already, each shown as it was then, 10 when no number is given and 50 at most, and it is said how often it was right
+  nyx suggest --past <application> [kind] [number]   the same engine is asked about items people answered already, each shown as it was then, 10 when no number is given and 50 at most, and it is said how often it was right; for an engine outside this computer it goes on only when you type its name
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
   nyx approve <id> --at "<date> <hour>"   the same yes for a time: the effect is carried out then, if the stop and the limits allow it then
   nyx reject <id>           say no; nothing happens. A plan that has its yes too, until a job takes it up, or once no change came of it
@@ -1092,6 +1092,19 @@ def main(args):
         return CODES["refused"]
 
 
+def agreed_to(engine):
+    """Did the person type this engine's name, here in a terminal? What it is asked for was said before."""
+    if not sys.stdin.isatty():
+        print("The engine's name must be typed in a terminal.")
+        return False
+    sys.stdout.flush()
+    try:
+        return input(f"Type {engine} to go on; anything else asks nothing: ").strip() == engine
+    except (KeyboardInterrupt, EOFError):
+        print()
+        return False
+
+
 def survey_outside(home, target, engine):
     """A survey by one model outside this computer, on the person's yes, typed here and kept nowhere."""
     import service
@@ -1401,7 +1414,7 @@ def command(home, name, rest, run, service):
     if name == "suggest" and rest[:1] == ["--past"]:   # how good its advice would have been, on what is answered already
         import suggest
         asked = past_asked(rest[1:])
-        return usage(name, rest) if asked is None else 0 if suggest.past(home, *asked) else 3
+        return usage(name, rest) if asked is None else 0 if suggest.past(home, *asked, agree=agreed_to) else 3
     if name == "suggest" and len(rest) == 1:   # advice on one item: it answers, approves and sends nothing
         import suggest
         item = service.item(home, rest[0])

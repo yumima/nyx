@@ -332,15 +332,22 @@ def looked(home, st, application, item, took):
 
 
 def answered(home, st, config, item, word, who=None):
-    """Keep what the owner answered beside what was suggested for this item, which is handed in as it was before the
-    answer: yes, no, words or again. Another person's answer counts for nothing, and so does what became of a pull
-    request that anyone but the owner may merge or close: Nyx can't tell who did."""
-    me, authority = (home.host() or {}).get("owner"), config["authority"]
-    if who is not None and who != me:
+    """Keep what the owner answered beside what was suggested for this item: yes, no, words or again. It is called before
+    the answer is written, with the item as it was, so an answer in Nyx counts only for the very question it was given
+    to. Another person's answer counts for nothing, and so does what became of a pull request (`who` is None) that anyone
+    but the owner may merge or close: Nyx can't tell who did."""
+    me, authority, mark = (home.host() or {}).get("owner"), config["authority"], None
+    if not st.was_suggested(item["id"]):
         return
-    if item["kind"] == "pull-request" and (set(authority["people"]) != {me} or authority.get("reviewers")):
+    if who is None:
+        if set(authority["people"]) != {me} or authority.get("reviewers"):
+            return
+    elif who != me:
         return
-    st.suggestion_answered(item, word)
+    else:
+        import service, suggest   # here, not at the top: they read this module
+        mark = suggest.mark(st, item, service.answerable(home, st, item, applications(home), {}))
+    st.suggestion_answered(item, word, mark)
 
 
 def carry(home, st, application, item):

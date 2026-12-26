@@ -284,11 +284,12 @@ class State:
         """The ids of the items one run made, from Nyx's own record."""
         return [name[5:] for (name,) in self.db.execute("select name from steps where run = ? and name like 'made/%'", (run,))]
 
-    def made_from(self, id):
+    def made_from(self, id, by=None):
         """What Nyx kept of the run that made an item: (the texts the engine was shown, the ids of everything made from them);
-        None when nothing is kept, which is so once steps are forgotten."""
+        None when nothing is kept, which is so once steps are forgotten. With `by`, a time, None too when that run was
+        shown its texts later: it only found the same again."""
         row = self.db.execute("select run from steps where name = ? order by at limit 1", (f"made/{id}",)).fetchone()   # the first run that made it: the one a person judged it from
-        shown = row and self.db.execute("select result from steps where run = ? and name = 'input'", (row[0],)).fetchone()
+        shown = row and self.db.execute("select result from steps where run = ? and name = 'input' and (? is null or at <= ?)", (row[0], by, by)).fetchone()
         if not shown:
             return None
         return json.loads(shown[0]), [name[5:] for (name,) in self.db.execute("select name from steps where run = ? and name like 'made/%'", (row[0],))]
@@ -432,12 +433,18 @@ class State:
         self.db.execute(f"insert into suggested ({', '.join(SUGGESTION)}, answered, answered_at) values ({', '.join('?' * len(SUGGESTION))}, '', 0)"
                         f" on conflict (item, mark) do update set {', '.join(f'{name} = excluded.{name}' for name in (*SUGGESTION, 'answered', 'answered_at') if name not in ('item', 'mark'))}", [row[name] for name in SUGGESTION])
 
-    def suggestion_answered(self, item, word):
-        """Keep what the owner answered beside the newest suggestion for this item, handed in as it was before the answer.
-        An answer given in another state or to other words counts for no suggestion, and one suggestion is answered once."""
-        row = self.db.execute("select mark from suggested where item = ? and content = ? and status = ? and came = 'suggested' order by at desc limit 1", (item["id"], digest(item["content"]), item["status"])).fetchone()
-        if row:   # the newest alone: a second answer never falls to an older suggestion that was passed over
-            self.db.execute("update suggested set answered = ?, answered_at = ? where item = ? and mark = ? and answered = ''", (word, time.time(), item["id"], row[0]))
+    def was_suggested(self, id):
+        """Was anything ever suggested for this item?"""
+        return self.db.execute("select 1 from suggested where item = ? and came = 'suggested'", (id,)).fetchone() is not None
+
+    def suggestion_answered(self, item, word, mark=None):
+        """Keep what the owner answered beside the suggestion for this item as it stood, which is its mark; without one,
+        beside the newest asking about it in this state and with these words. An asking that suggested nothing takes no
+        answer and passes it to no older one, and one suggestion is answered once."""
+        if mark is None:
+            row = self.db.execute("select mark from suggested where item = ? and content = ? and status = ? order by at desc limit 1", (item["id"], digest(item["content"]), item["status"])).fetchone()
+            mark = row[0] if row else ""
+        self.db.execute("update suggested set answered = ?, answered_at = ? where item = ? and mark = ? and came = 'suggested' and answered = ''", (word, time.time(), item["id"], mark))
 
     def suggestions_answered(self):
         """Every suggestion the owner answered, with that answer, the newest answer first."""

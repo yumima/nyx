@@ -33,8 +33,10 @@ class Measured(test_needs.Kept):
             st.db.execute("update suggested set answered = ?, answered_at = ? where item = ? and mark = ?", ("yes" if agreed else "no", float(number), f"x{number}", f"{kind} {engine}"))
         self.record(do)
     def of(self, id): return next(one["suggestion"] for one in service.needs(self.home) if one["id"] == id)
-    def past(self, *given):
-        said = []; went = suggest.past(self.home, "example", *given, say=said.append); return went, "\n".join(said)
+    def past(self, *given, **more):
+        said = []; went = suggest.past(self.home, "example", *given, say=said.append, **more); return went, "\n".join(said)
+    def refused(self, *ids):
+        for id in ids: self.keep(id, "outbox", {"text": f"Words of {id}"}, run.WAITING); service.reject(self.home, id, "the-owner")
     def shown(self): return {one["id"]: one["text"] for one in json.loads(self.asked[-1][0]["content"])["inputs"]}
     def merged(self, id):
         """A change that is suggested to be merged, and is merged by hand: how its item stands after the next look."""
@@ -84,7 +86,7 @@ class Measured(test_needs.Kept):
         later = f"@{int(time.time()) + 3600} +0000"; (self.app / ".nyx/notes.md").write_text("A line added since.\n")
         with unittest.mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": later, "GIT_AUTHOR_DATE": later}): self.commit("a later note")
         self.assertIn("notes.md", run.applications(self.home)["example"].files)
-        went, said = self.past(); self.assertEqual((went, len(self.asked)), (2, 2)); self.assertIn("asks about 2 item(s) of example", said.splitlines()[0]); self.assertIn("right in 1 of 2", said); self.assertIn("e2 Two: suggested Approve now, and you said no", said); self.assertNotIn("e1 One", said)
+        went, said = self.past(); self.assertEqual((went, len(self.asked)), (2, 2)); self.assertIn("asks about 2 item(s) of example", said.splitlines()[0]); self.assertIn("right in 1 of 2", said); self.assertIn("e2 Two: suggested Approve now, and the answer was no", said); self.assertNotIn("e1 One", said)
         for words in ("rejected", "it never shipped", "A line added since", "A note of the owner's"): self.assertNotIn(words, json.dumps(self.asked))
         self.assertEqual(self.shown()["answered before"], "nothing like it yet"); self.assertNotIn("guard", self.shown())
         self.assertEqual(self.record(lambda st: st.db.execute("select count(*) from suggested").fetchone()[0]), 0); self.assertEqual([line["result"] for line in service.log(self.home) if line.get("stage") == "suggest"], ["tried", "tried"])
@@ -110,6 +112,54 @@ class Measured(test_needs.Kept):
         self.assertEqual(typed("example", "item")[0], 3)
         for wrong in ((), ("example", "0"), ("example", "51"), ("example", "outbox", "more", "1")): self.assertIsNone(nyx.past_asked(list(wrong)), wrong)
         self.assertEqual((nyx.past_asked(["example"]), nyx.past_asked(["example", "5"]), len(self.asked)), (("example", "", 10), ("example", "", 5), 1))
+    def test_an_engine_outside_is_asked_only_when_the_owner_agrees_to_it(self):
+        self.host("outside", "monthly_cap = 9\n"); self.refused("e1", "e2"); named = []
+        for given in ({}, {"agree": lambda name: named.append(name) or False}):
+            went, said = self.past(**given); self.assertEqual((went, self.asked), (0, [])); self.assertIn("2 of them would be shown to wise, which runs outside this computer", said); self.assertIn("0 of 9 are used", said); self.assertTrue(said.endswith("nothing was asked"))
+        went, said = self.past(agree=lambda name: named.append(name) or True); self.assertEqual((went, len(self.asked), named), (2, 2, ["wise", "wise"])); self.assertIn("right in 0 of 2", said)
+        self.assertEqual(self.record(lambda st: st.asked_since("wise", run.month())), 2)
+    def test_only_the_engines_name_typed_in_a_terminal_agrees(self):
+        def typed(words, terminal=True):
+            with contextlib.redirect_stdout(io.StringIO()), unittest.mock.patch("sys.stdin", types.SimpleNamespace(isatty=lambda: terminal)), unittest.mock.patch("builtins.input", side_effect=words): return nyx.agreed_to("wise")
+        self.assertTrue(typed(["wise"])); self.assertFalse(typed(["y"])); self.assertFalse(typed([""])); self.assertFalse(typed(EOFError)); self.assertFalse(typed(["wise"], terminal=False))
+    def test_a_trial_that_ends_early_says_what_it_counted_and_what_it_did_not_reach(self):
+        self.refused("e1", "e2", "e3")
+        for error, went_out, words in ((engines.Failed("its key was refused"), 2, ("wise failed: its key was refused", "no usable answer: 1, its key was refused", "not reached: 1")), (state.Busy("the record is in use"), 2, ("it ends here: the record is in use", "no usable answer: 1", "not reached: 1"))):
+            self.asked.clear(); real = self.answer
+            def second(system, turns):
+                if self.asked: self.asked.append(turns); raise error
+                return real(system, turns)
+            with unittest.mock.patch.object(self, "answer", second), unittest.mock.patch.object(engines, "available", return_value={"wise": types.SimpleNamespace(ask=second)}): went, said = self.past()
+            self.assertEqual((went, len(self.asked)), (went_out, 2)); self.assertIn("right in 0 of 1", said)
+            for one in words: self.assertIn(one, said)
+        with unittest.mock.patch.object(engines, "available", return_value={"wise": types.SimpleNamespace(ask=unittest.mock.Mock(side_effect=engines.Declined("the model declined")))}): went, said = self.past()
+        self.assertEqual(went, 3); self.assertIn("no usable answer: 3, the model declined", said); self.assertNotIn("it ends here", said)
+        self.words = "no answer at all"; self.asked.clear(); went, said = self.past(); self.assertEqual((went, len(self.asked)), (3, 3)); self.assertIn("no usable answer: 3, its answer was not readable", said); self.assertNotIn("it ends here", said)   # its answer was no use, and the engine itself did not fail
+    def test_an_answer_to_another_question_counts_for_no_suggestion(self):
+        self.suggested("e1", "One"); real = service.answerable
+        with unittest.mock.patch.object(service, "answerable", side_effect=lambda *given: real(*given) | {"ask": "Send this without the other?"}): service.reject(self.home, "e1", "the-owner")
+        self.assertEqual(self.counts(), {}); self.assertEqual(self.record(lambda st: st.item("e1")["status"]), run.REJECTED)
+    def test_the_owners_own_no_to_a_pull_request_counts_whoever_else_may_merge(self):
+        self.settings(ALONE, TWO); self.pull("1"); self.suggested("1"); self.assertEqual(service.reject(self.home, "1", "the-owner")["result"], run.REJECTED)
+        self.assertEqual(self.counts(), {("example", "pull-request", "wise", ""): (0, 1)})
+    def test_a_yes_that_was_taken_back_later_is_left_out(self):
+        yes = lambda id: self.record(lambda st: (st.approve(id, st.item(id)["content"], "the-owner", 0), st.set_item(id, run.REJECTED, "over")))
+        self.keep("e1", "item", {"title": "One"}, run.WAITING); yes("e1")
+        went, said = self.past(); self.assertEqual((went, self.asked), (0, [])); self.assertIn("left out: 1, it had a yes that was taken back later", said)
+        self.keep("e2", "outbox", {"text": "Two"}, run.WAITING); yes("e2"); went, said = self.past(); self.assertEqual(went, 1); self.assertIn("right in 0 of 1", said)   # the no is the later answer to the same question
+        self.pull("3"); self.merged("4"); yes("3"); commit = run.git(self.app, "rev-parse", "nyx/fix-3"); self.record(lambda st: st.db.execute("update items set content = json_set(content, '$.commit', ?) where id = '3'", (commit,)))
+        went, said = self.past("pull-request"); self.assertEqual(went, 2); self.assertIn("right in 1 of 2", said)   # a yes to open it is no yes to merge it
+    def test_what_a_later_run_was_shown_is_not_what_the_item_was_made_from(self):
+        self.refused("e1"); self.record(lambda st: (st.note("later", "input", ["Written after the answer"]), st.note("later", "made/e1", True), st.db.execute("update steps set at = ? where run = 'later'", (time.time() + 60,))))
+        self.past(); self.assertEqual(self.shown()["made from"], "not kept"); self.assertNotIn("Written after the answer", json.dumps(self.asked))
+    def test_an_engine_outside_is_shown_no_note_and_no_setting_that_was_taken_out_since(self):
+        notes = self.app / ".nyx/notes.md"; notes.write_text("Prices are in euros.\nOne customer is called Quill.\n"); past = {"GIT_COMMITTER_DATE": "@1000000000 +0000", "GIT_AUTHOR_DATE": "@1000000000 +0000"}
+        with unittest.mock.patch.dict(os.environ, past): self.git("add", "-A"); self.git("commit", "-q", "--amend", "-m", "all of it", "--date", past["GIT_AUTHOR_DATE"]); self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.refused("e1"); notes.write_text("Prices are in euros.\n"); later = f"@{int(time.time()) + 3600} +0000"
+        with unittest.mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": later, "GIT_AUTHOR_DATE": later}): self.commit("a note taken out")
+        self.past(); self.assertIn("Quill", self.shown()["notes"])   # on this computer it is shown as it was
+        self.host("outside", "monthly_cap = 9\n"); self.past(agree=lambda name: True); self.assertIn("Prices are in euros.", self.shown()["notes"]); self.assertNotIn("Quill", json.dumps(self.asked[-1]))
+        self.assertEqual(suggest.still({"job": {"purpose": "old", "mode": "draft"}, "paths": ["a"], "gone": 1}, {"job": {"purpose": "new", "mode": "draft"}, "paths": ["a"]}), {"job": {"mode": "draft"}, "paths": ["a"]})
     def test_a_record_from_before_gets_the_two_columns(self):
         path, added = self.root / "old.db", " answered text not null, answered_at real not null,"; self.assertIn(added, state.SCHEMA)
         old = sqlite3.connect(path); old.executescript(state.SCHEMA.replace(added, "")); names = state.SUGGESTION

@@ -1442,8 +1442,8 @@ def approve(home, id, fingerprint, who, later=None):
             if who not in st.approved_by(found["id"], run.agreed(config, found)) or later is not None:   # one person's yes to one content is recorded once, and said again with a time it takes that time; the guard is asked each time
                 if later is not None and found["kind"] not in config.get("outputs", {}):
                     return answer(run.REFUSED, "a yes names a time only for an effect: this item takes effect nowhere outside")
-                st.approve(found["id"], run.agreed(config, found), who, later or 0)
                 run.answered(home, st, config, found, "yes", who)
+                st.approve(found["id"], run.agreed(config, found), who, later or 0)
                 run.record(home, app=found["app"], job=found["job"], stage="yes", item=found["id"], kind=found["kind"], by=who, content=fingerprint, **({"reason": f"for {datetime.datetime.fromtimestamp(later):%Y-%m-%d %H:%M}"} if later is not None else {}))
             return answer(*run.carry(home, st, apps[found["app"]], found))
         finally:
@@ -1616,13 +1616,13 @@ def again(home, id, who):
             if held == "waits" and not tried:   # it would wait on, and leave the list all the same
                 return answer(run.REFUSED, why)
             with st.whole():
+                run.answered(home, st, config, found, "again", who)
                 if isinstance(found["content"].get("after"), str):   # noted now: what it comes after may be forgotten before the next run
                     st.say(f"let-through/{found['id']}", "yes")
                 st.unsaw(found["app"], job, f"{found['job']}/{found['id']}")
                 st.set_item(found["id"], run.DONE, found["reason"], found["ref"])   # as of now: the 90 days its words are kept begin again
                 st.say(f"nothing/{found['id']}", "")
                 run.record(home, app=found["app"], job=found["job"], stage="again", item=found["id"], kind=found["kind"], by=who, reason=f"{job} is to take it up once more")
-                run.answered(home, st, config, found, "again", who)
             return answer(run.DONE, next_run(home, config, found, job))
         finally:
             st.db.close()
@@ -2138,8 +2138,8 @@ def edit(home, id, content, who, fingerprint=None):
             if found["kind"] == "item" and title(content.get("title")) != title(found["content"].get("title")) and any(
                     title((st.item(other) or {"content": {}})["content"].get("after")) == title(found["content"].get("title")) for other in (made[1] if made else []) if other != found["id"]):
                 return answer(run.REFUSED, "another item comes after this one and names it by its title: the title stays as it is")
-            st.edit_item(found["id"], content)
             run.answered(home, st, config, found, "words", who)
+            st.edit_item(found["id"], content)
             run.record(home, app=found["app"], job=found["job"], stage="edit", item=found["id"], kind=found["kind"], by=who, content=state.digest(content))
             return answer(run.WAITING, "changed; it waits for a yes to the new content")
         finally:
