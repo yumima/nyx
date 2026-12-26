@@ -413,6 +413,9 @@ class State:
         """{an effect's id: when it became one of which it couldn't be told}, for each a person answered or let go of since."""
         return {id: float(at) for id, at in self.db.execute("select substr(about, 9), what from said where about like 'doubted/%'")}
 
+    def undoubted(self, id):
+        self.db.execute("delete from said where about = ?", (f"doubted/{id}",))
+
     def last_seen(self, app, job, start):
         """The newest input a job was given whose id begins like this, or None."""
         row = self.db.execute("select input from seen where app = ? and job = ? and input like ? escape '!' order by at desc, rowid desc limit 1",

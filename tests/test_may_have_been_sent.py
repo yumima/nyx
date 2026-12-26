@@ -117,6 +117,14 @@ class MayHaveBeenSent(Fixture):
         self.assertEqual(earned(), 1); (self.app / "note.txt").write_text("x"); self.commit("next"); id = self.unsure(); self.assertEqual(earned(), 0)
         (self.app / "note.txt").write_text("y"); self.commit("third"); self.yes(self.waiting()); self.assertEqual(earned(), 1)
         service.posted(self.home, id, "", "the-owner"); self.assertEqual(earned(), 1)   # it broke the row where it became unknown, and the late answer takes nothing from what came after
+    def test_one_taken_back_after_an_earlier_doubt_ends_the_row_from_then(self):
+        path = self.app / ".nyx/app.toml"; path.write_text(path.read_text().replace("max_a_day = 2", "max_a_day = 5")); self.commit("more a day")
+        id = self.undoing(); service.posted(self.home, id, "", "the-owner"); (self.app / "note.txt").write_text("x"); self.commit("next"); self.yes(self.waiting())
+        def earned():
+            st = self.home.state()
+            try: return run.earned(st, run.applications(self.home)["example"].config, "post")
+            finally: st.db.close()
+        self.assertEqual(earned(), 1); self.assertEqual(service.undo(self.home, id, "the-owner")["result"], "undone"); self.assertEqual(earned(), 0)
     def test_letting_go_of_what_may_have_been_sent_does_not_mend_the_row_either(self):
         self.yes(self.waiting()); (self.app / "note.txt").write_text("x"); self.commit("next"); id, listed = self.unsure(), (self.home.config / "apps").read_text()
         (self.home.config / "apps").write_text(""); self.assertEqual(service.reject(self.home, id, "the-owner")["result"], "let go"); (self.home.config / "apps").write_text(listed)

@@ -1960,6 +1960,7 @@ def undo(home, id, who):
                 gone, why = False, type(error).__name__
             else:
                 why = "the connector didn't say it is gone"
+            st.undoubted(found["id"])   # it counts from now, and no longer from an earlier doubt
             run.record(home, app=found["app"], job=found["job"], stage="undo", item=found["id"], kind=found["kind"], by=who, result=run.UNDONE if gone else run.UNKNOWN)
             if not gone:
                 st.set_item(found["id"], run.UNKNOWN, f"it can't be told whether it was taken back: {why}")
