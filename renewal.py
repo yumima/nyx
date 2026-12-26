@@ -134,9 +134,13 @@ def asked(service, form, client, secret, before=lambda: None):
         try:
             line.request("POST", path, body, headers)
             answer = line.getresponse()
-            status, said = answer.status, answer.read(MOST)
+            status = answer.status
         except (OSError, http.client.HTTPException, ValueError):
             raise Unanswered("the service gave no answer") from None
+        try:
+            said = answer.read(MOST)
+        except (OSError, http.client.HTTPException, ValueError):   # it broke off: its status still tells what it told
+            said = b""
     finally:
         line.close()
     try:
