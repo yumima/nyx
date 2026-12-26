@@ -106,6 +106,10 @@ class Tour:
         self.say(f"\n-  {title}\n   skipped: {why}")
 
 
+class CantShow(Exception):
+    """This part can't be shown on this computer; why is its text."""
+
+
 class Place:
     """One part's folder: a computer as Nyx sees it, with its settings, its record and its made-up applications."""
     def __init__(self, folder):
@@ -243,6 +247,8 @@ def code_host(place, name, settings, files=None, tests=()):
     (there / "gh").write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(there / "answers.py"))} "$@"\n')
     (there / "gh").chmod(0o755)
     os.environ["PATH"] = f"{there}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
+    if shutil.which("gh") != str(there / "gh"):   # no program may be started from the folder, or its name splits the list: a `gh` of the owner's own, signed in, would answer in its place
+        raise CantShow(f"the stand-in for the code host can't be started from {there}")
     place.grant(name, f'proposals = "open"\ntests = "open"\nweb = {json.dumps(f"file://{there}")}\n')
     app, bare = place.app(name, CODE_HOST + settings, files, tests), there / "you" / f"{name}.git"
     bare.mkdir(parents=True)
@@ -327,6 +333,8 @@ def main(words, say=print):
             try:
                 with apart(), tempfile.TemporaryDirectory(prefix="nyx-demo-") as folder:
                     part(tour, Place(folder))
+            except CantShow as error:
+                tour.skip("This part", str(error))
             except Exception as error:   # the other parts are still shown
                 tour.step("This part ended in an error", False, f"{type(error).__name__}: {error}")
         ended.append((name, commands, "" if tour.count > count and tour.wrong == wrong else "   <- not as it should be" if tour.wrong > wrong else "   (skipped)"))
