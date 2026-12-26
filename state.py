@@ -58,7 +58,10 @@ create table if not exists failing (app text, source text, times integer not nul
 create table if not exists signed (app text, connector text, location text, key text, who text not null, why text not null, at real not null, primary key (app, connector, location, key));   -- how the last sign-in tried with a key ended: as whom, or why not
 create table if not exists reads (app text, source text, location text not null, at real not null, primary key (app, source));   -- when a source was last read, and where it was then
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
+create table if not exists suggested (item text, mark text, app text not null, job text not null, kind text not null, engine text not null, model text not null, content text not null, status text not null,
+    came text not null, label text not null, does text not null, why text not null, wrong_if text not null, missing text not null, cut text not null, at real not null, primary key (item, mark));   -- what a strong engine suggested for an item as it stood then, which is its mark; content is a fingerprint, never the words
 """
+SUGGESTION = ("item", "mark", "app", "job", "kind", "engine", "model", "content", "status", "came", "label", "does", "why", "wrong_if", "missing", "cut", "at")   # the columns of `suggested`
 
 
 class Busy(Exception):
@@ -419,6 +422,19 @@ class State:
         """The ids of the items a person said yes to."""
         return {row[0] for row in self.db.execute("select distinct id from approvals")}
 
+    def yeses(self):
+        """id -> when a person first said yes to it, for every item with a yes that counts."""
+        return dict(self.db.execute("select id, min(at) from approvals group by id"))
+
+    def keep_suggestion(self, row):
+        """Keep what an engine suggested for an item as it stood: one for each mark, the latest."""
+        self.db.execute(f"insert or replace into suggested ({', '.join(SUGGESTION)}) values ({', '.join('?' * len(SUGGESTION))})", [row[name] for name in SUGGESTION])
+
+    def suggestion(self, item, mark):
+        """What was suggested for an item as this mark says it stood, or None."""
+        row = self.db.execute(f"select {', '.join(SUGGESTION)} from suggested where item = ? and mark = ?", (item, mark)).fetchone()
+        return dict(zip(SUGGESTION, row)) if row else None
+
     def forget_items(self, before, open_states, asked=()):
         """Empty the content of closed items made from strangers' text or private data and last changed before a time.
         Which item one was made for is kept: it is a number, and tells of a plan that something came of it. Those in
@@ -429,6 +445,7 @@ class State:
         for id, content in old:
             made_for = json.loads(content).get("for")
             self.db.execute("update rounds set asked = '', was = '' where item = ?", (id,))   # first: one that is emptied is not looked at again
+            self.db.execute("update suggested set why = '', wrong_if = '', missing = '' where item = ?", (id,))
             self.db.execute("update items set content = ? where id = ?", (json.dumps({"forgotten": True, **({"for": made_for} if isinstance(made_for, str) else {})}), id))
         return len(old)
 
