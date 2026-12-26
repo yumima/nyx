@@ -612,7 +612,7 @@ def checked(args, home):
     import run   # here, not at the top: it imports this module
     apps = [pathlib.Path(args[0]).expanduser().resolve()] if args else app_paths()
     if not apps:
-        return {"applications": [], "host": [], "next": [f"No applications listed in {apps_file()}. Copy examples/template/.nyx into your repository to start."]}
+        return {"applications": [], "host": host_wrong(home, []), "next": [f"No applications listed in {apps_file()}. Copy examples/template/.nyx into your repository to start."]}
     host = home.host()
     found = [{"name": app.name, "path": str(app), "usable": not wrong, "problems": wrong, "refused": [] if wrong else run.refused_names(load(read_folder(app))[0], host)}
              for app, wrong in ((app, problems(app)) for app in apps)]
@@ -637,6 +637,8 @@ def host_wrong(home, apps):
     host, wrong = read_host(home.config / "host.toml")
     if host is None:
         return wrong
+    if not apps:   # with none listed, none can be told to be named by mistake
+        return []
     configs = [None if problems(app) else load(read_folder(app))[0] for app in apps]
     if None in configs:   # one whose name can't be told may be the one that is meant
         return []
