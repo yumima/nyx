@@ -1502,7 +1502,7 @@ def command(home, name, rest, run, service):
         result = service.undo(home, rest[0], who)
     elif name == "edit" and len(rest) == 3:   # one field of a waiting item; an earlier yes no longer counts
         item, value = service.item(home, rest[0]), rest[2]
-        if rest[1] == "files":   # a task's list of paths is written as JSON; anything else typed there is taken as text
+        if rest[1] in ("files", "done"):   # a task's list of paths, or of sentences, is written as JSON; anything else typed there is taken as text
             with contextlib.suppress(ValueError):
                 value = read if isinstance(read := json.loads(value), list) else value
         elif item and service.calling(home, item) and not isinstance(item["content"].get(rest[1], ""), str):   # what a tool is given keeps its type
