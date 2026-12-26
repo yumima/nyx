@@ -46,7 +46,7 @@ def brief(config, job_name, instructions):
 def known(config, files, inputs):
     """What the application's notes say that applies to these inputs: each note whose words one of them holds, in the
     notes' order. A note is a fact about the application, kept apart from how a job does its work."""
-    seen = " ".join(str(one.get(field, "")) for one in inputs for field in one if field != "id").lower()
+    seen = "\n".join(str(one.get(field, "")) for one in inputs for field in one if field != "id").lower()   # a line's end between them: words that only two of them make together are held by none
     found = [(name, files.get(f"notes/{name}.md", b"").decode("utf-8", "replace").strip()) for name, note in config.get("notes", {}).items()
              if any(word.lower() in seen for word in note["when"])]
     return "" if not found else "\n\nWhat is known about the application that bears on what you are given:\n" + "".join(f"\n[{name}]\n{text}\n" for name, text in found)
