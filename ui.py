@@ -1176,8 +1176,14 @@ def chief_talk(home, token, app, said=""):
     import chief   # here, not at the top: only the conversation needs it
     stands, turns, unread = {"state": "not known", "engine": "", "since": None, "why": "", "mend": ""}, [], ""
     try:
-        stands = chief.standing(home, app)   # before the turns: one that ends between the two is looked at once more, and never taken for one that died
-        turns = chief.turns(home, app)
+        seen = None
+        while True:
+            stands = chief.standing(home, app)   # before the turns: one that ends between the two is looked at once more, and never taken for one that died
+            turns = chief.turns(home, app)
+            unended = turns[-1]["id"] if turns and not turns[-1]["ended"] else None
+            if stands["state"] == "answering" or unended in (None, seen):
+                break
+            seen = unended   # it may have begun between the two: it died only where a later look finds nobody at work, and it still has no end
     except chief.Refused as error:
         unread = to_mend(error.why, error.mend)
     under = stands["state"] == "answering"
