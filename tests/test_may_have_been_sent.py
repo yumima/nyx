@@ -10,6 +10,7 @@ SAID, WHERE, LINE = "It may have been sent: a line in the file outbox.jsonl.", "
 
 
 class MayHaveBeenSent(Fixture):
+    def setUp(self): Fixture.setUp(self); (self.home.config / "host.toml").write_text(test_path.NAMED)
     def unsure(self):
         """The id of one effect whose connector was cut off after its yes."""
         item = self.waiting()
@@ -189,7 +190,7 @@ class MayHaveBeenSent(Fixture):
         self.assertEqual(self.yes(one)["result"], "done"); run.cycle(self.home, test_path.ENGINES)
         (line,) = self.sent(); self.assertEqual((line["id"], line["content"]), (self.name(id), {**words, "disclosure": LINE})); self.assertEqual((self.counted(), service.inbox(self.home), service.status(self.home)["ledger"]), (1, [], []))
     def test_a_job_that_earned_acting_alone_does_not_send_it_again_without_a_yes(self):
-        self.setting(('mode = "approve"', 'mode = "alone"'), ("max_a_day = 2", "max_a_day = 5\nalone = true")); (self.home.config / "host.toml").write_text(test_path.HOST + '[applications.example]\nalone = "open"\n')
+        self.setting(('mode = "approve"', 'mode = "alone"'), ("max_a_day = 2", "max_a_day = 5\nalone = true")); (self.home.config / "host.toml").write_text(test_path.NAMED + '[applications.example]\nalone = "open"\n')
         id = self.lost(); st = self.home.state()
         for n in range(nyx.ALONE_AFTER):
             content = {"text": f"approved {n}"}; st.add_item(f"ok{n}", "example", "post", "outbox", content, ()); st.made_with(f"ok{n}", "plain", "a"); st.approve(f"ok{n}", content, "the-owner"); st.set_item(f"ok{n}", "done", "carried out")
