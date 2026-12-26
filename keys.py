@@ -117,12 +117,16 @@ def writing(home):
         os.close(handle)   # and with it the hold ends
 
 
-def replace(home, app, name, old, value):
-    """Keep a renewed value in the old one's place; False when the owner kept another or dropped it since, which then stands. Raises when that can't be told, or the value not kept."""
+def replace(home, app, name, old, value, since=0):
+    """Keep a renewed value in the old one's place; False when the owner kept another or dropped it since, which then stands. Raises when that can't be told, or the value not kept.
+    With `since`, what `kept_at` said of the key before, it goes on saying that: a renewal is no new key."""
     with writing(home):
         if fetch(home, app, name) != old:
             return False
         write(home, app, name, value)
+        if since:
+            with contextlib.suppress(OSError):   # the value is kept, whatever becomes of its file's time
+                os.utime(place(home, app, name), (since, since))
         return True
 
 
@@ -204,7 +208,7 @@ def held(home, app):
 
 
 def kept_at(home, app, name):
-    """When a key's value was last kept, by its file's own time; 0 when there is none. The value is not read."""
+    """When a key's value was last kept, by its file's own time; 0 when there is none. The value is not read. A renewal that went well leaves it as it was."""
     try:
         return place(home, app, name).stat().st_mtime
     except (OSError, ValueError):

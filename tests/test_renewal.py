@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A key that Nyx renews: outside the seal, by one program at a time, kept before it is used, and never sent twice."""
-import base64, contextlib, http.client, http.server, io, json, pathlib, sys, tempfile, threading, time, tomllib, types, unittest, unittest.mock, urllib.parse
+import base64, contextlib, http.client, http.server, io, json, os, pathlib, sys, tempfile, threading, time, tomllib, types, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connectors, keys, nyx, renewal, run, seal, service
+import connect, connectors, keys, nyx, renewal, run, seal, service
 import test_path
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})   # its set-up, without its tests
@@ -104,7 +104,9 @@ class Renewal(Fixture):
         with renewal.one(self.home, "example", "social-key"), unittest.mock.patch.object(renewal, "PATIENCE", 0): self.assertIn("being renewed by another program", self.refused())
         self.assertEqual(self.forms, [])
     def test_a_renewal_that_is_refused_or_not_answered_ends_in_a_new_sign_in_and_is_not_tried_again(self):
-        for answer, why in (((400, {"error": "refresh-old is not known"}), "refused"), ((None, None), "unanswered"), ((500, {}), "unanswered"), ((302, {}), "unanswered"),
+        for answer, why in (((400, {"error": "invalid_grant", "error_description": "refresh-old is not known"}), "refused"), ((400, {"error": "invalid_request"}), "refused"), ((403, {"error": "unauthorized_client"}), "refused"), ((403, {"error": "access_denied"}), "refused"), ((401, {}), "refused"),
+                            ((400, {}), "unanswered"), ((400, {"error": ["invalid_grant"]}), "unanswered"), ((404, "<html>"), "unanswered"), ((500, {"error": "invalid_grant"}), "unanswered"),   # it may have been spent
+                            ((None, None), "unanswered"), ((500, {}), "unanswered"), ((302, {}), "unanswered"),
                             ((200, {"token_type": "bearer"}), "unanswered"), ((200, []), "unanswered")):
             with self.subTest(answer=answer):
                 self.keep(); self.forms.clear(); self.answers = [answer]
@@ -113,9 +115,45 @@ class Renewal(Fixture):
     def test_what_may_pass_leaves_the_record_and_the_next_call_renews_it(self):
         before = self.kept(); self.down = True
         self.assertIn("could not be reached", self.refused()); self.assertEqual((self.kept(), self.forms), (before, []))
-        self.down, self.answers = False, [(429, {})]
-        self.assertIn("takes no more requests", self.refused()); self.assertEqual(self.kept(), before)
+        self.down = False
+        for answer, words in (((429, {}), "takes no more requests"), ((408, {}), "did not take the request"), ((403, "<html>"), "did not take the request"), ((403, {"title": "Forbidden"}), "did not take the request")):
+            with self.subTest(answer=answer):
+                self.answers = [answer]; said = self.refused()
+                self.assertIn(words, said); self.assertNotIn("sign in again", said); self.assertEqual(self.kept(), before)
         self.act(); self.assertEqual(self.sealed[0][2], {"NYX_SECRET": "access-new"})
+    def test_a_renewal_is_no_new_key_and_one_the_owner_keeps_is(self):
+        path, first, stand_in = keys.place(self.home, "example", "social-key"), int(time.time()) - 7200, keys.write
+        path.parent.mkdir(parents=True, exist_ok=True)
+        def write(*given): stand_in(*given); path.write_text("not read")   # as the real one: the file is written anew each time
+        def stands():
+            st = self.home.state()
+            try: return connect.standing(self.home, st, "example", [("outputs", "outbox", self.table())], ["social-key"])["said"]
+            finally: st.db.close()
+        st = self.home.state()
+        with unittest.mock.patch.object(time, "time", lambda: first + 60): st.signed_in("example", self.table(), "name")
+        st.db.close()
+        with unittest.mock.patch.object(keys, "write", write):
+            for answer, said in (((200, GIVEN), "connected as name"), ((429, {}), "connected as name"), ((403, {}), "connected as name"), ((400, {"error": "invalid_grant"}), "not tried yet"), ((500, {}), "not tried yet")):   # a sign-in that is lost is not said to be connected
+                with self.subTest(answer=answer):
+                    self.keep(); path.write_text("not read"); os.utime(path, (first, first)); self.answers = [answer]
+                    with contextlib.suppress(connectors.NotNow): self.act()
+                    self.assertEqual(self.answers, []); self.assertEqual(stands(), said)
+            os.utime(path, (first, first)); self.assertEqual(stands(), "connected as name")
+            keys.put(self.home, "example", "social-key", renewal.wrapped(self.record())); self.assertEqual(stands(), "not tried yet")
+    def test_a_renewal_that_may_pass_is_no_finding_of_a_trial(self):
+        noted = []
+        with unittest.mock.patch.object(connectors, "check", side_effect=connectors.Unsigned("the service takes no more requests now")), unittest.mock.patch.object(connect, "noted", lambda home, name, found: noted.extend(found)):
+            self.assertGreater(connect.application(self.home, "example", lambda line: None), 0)
+            self.assertEqual([one for one in noted if one[0] == "signed_in"], [])
+        with unittest.mock.patch.object(connectors, "check", side_effect=connectors.NotReady("the sign-in failed")), unittest.mock.patch.object(connect, "noted", lambda home, name, found: noted.extend(found)):
+            connect.application(self.home, "example", lambda line: None); self.assertTrue([one for one in noted if one[0] == "signed_in"])
+    def test_a_sign_in_that_is_held_and_lost_is_listed_as_not_connected(self):
+        path = keys.place(self.home, "example", "social-key"); path.parent.mkdir(parents=True, exist_ok=True); path.write_text("not read")
+        listed = lambda: next(line for line in connect.state_of(self.home) if line.startswith("app  "))
+        for why, words in (("refused", "refused to renew"), ("unanswered", "may be spent")):
+            with self.subTest(why):
+                self.keep(why=why); self.assertIn(f"NOT CONNECTED: sign in again: nyx connect account example {ADDRESS} (", listed()); self.assertIn(words, listed())
+        self.keep(); self.assertNotIn("NOT CONNECTED", listed()); self.assertEqual(self.hosts, [])
     def test_a_key_that_cant_be_read_for_a_moment_is_no_lost_sign_in(self):
         with unittest.mock.patch.object(keys, "fetch", side_effect=keys.Unavailable("busy")):
             said = self.refused(); self.assertIn("can't be read now", said); self.assertNotIn("sign in again", said)
@@ -127,7 +165,7 @@ class Renewal(Fixture):
         self.keep(why="unanswered")
         with unittest.mock.patch.object(renewal, "renewing", side_effect=lambda *_: self.keep() and False): self.assertEqual(renewal.lacks(self.home, "example", self.table()), "")
     def test_a_record_replaced_or_dropped_meanwhile_is_not_written_over(self):
-        for answer in ((200, GIVEN), (400, {}), (429, {})):
+        for answer in ((200, GIVEN), (400, {"error": "invalid_grant"}), (429, {}), (408, {})):
             for theirs in (renewal.wrapped(self.record(access="theirs", ends=time.time() + 9999)), None):
                 with self.subTest(answer=answer[0], dropped=theirs is None):
                     self.keep(); self.answers = [answer]
@@ -163,7 +201,7 @@ class Renewal(Fixture):
             self.assertIsNone(renewal.taken(GIVEN | wrong, 100), wrong)
         self.assertIsNone(renewal.taken(None, 100))
     def test_a_yes_is_kept_while_the_sign_in_is_lost_and_no_token_is_told(self):
-        self.answers, printed = [(400, {"error": "refresh-old"})], io.StringIO()
+        self.answers, printed = [(400, {"error": "invalid_grant", "error_description": "refresh-old"})], io.StringIO()
         with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
             item = self.waiting(); self.assertEqual(connectors.not_ready(self.where(), self.table()), ""); self.assertEqual(self.forms, [])   # asking whether it is ready asks no network
             answer = self.yes(item); self.assertEqual(answer["result"], "held"); self.assertIn(AGAIN, answer["reason"]); self.assertEqual(len(self.forms), 1)
