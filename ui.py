@@ -921,7 +921,7 @@ def connections(found):
         return (table(there) if there else f'<p class="meta">{none}</p>') + (f"<details><summary>What else can be connected ({len(others)})</summary>{table(others)}</details>" if others else "")
     def read(one): return f'last read {moment(one["read"])}' if one["read"] else ""
     def asked(one): return f'last asked {moment(one["asked"])}' if one["asked"] else "never asked" if one["counted"] and one["listed"] else ""   # when one on this computer was last asked is not noted, so nothing is said of it
-    engines_ = [(one["listed"], row(one["name"], one["does"], one["needs"], one["terms"], stands(one, asked(one)))) for one in found["engines"]]
+    engines_ = [(one["listed"], row(one["name"], one["does"], one["needs"], one["terms"], stands(one, asked(one)) + (f'<p class="stopped">{e(one["own"])}</p>' if one["own"] else ""))) for one in found["engines"]]
     accounts = [(one["accounts"], row(one["title"][:1].upper() + one["title"][1:], ", ".join(one["does"]), one["needs"], one["terms"],
                     "".join(stands(each, each["app"], each["place"], read(each)) for each in one["accounts"]) or '<p class="meta">no application names one</p>')) for one in found["accounts"]]
     split = lambda rows: ([shown for there, shown in rows if there], [shown for there, shown in rows if not there])

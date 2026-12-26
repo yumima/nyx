@@ -7,10 +7,14 @@ import run
 
 
 def runs(pid):
-    """Is this process still running a sleep? One that has ended and waits to be collected has no command line."""
+    """Is this process still running a sleep? One that has ended and waits to be collected has no command line, and
+    neither has one that is just turning from the shell into the sleep: that one is looked at again."""
     try:
         if os.path.isdir("/proc/self"):
-            return b"sleep" in pathlib.Path(f"/proc/{pid}/cmdline").read_bytes()
+            while not (line := pathlib.Path(f"/proc/{pid}/cmdline").read_bytes()):
+                if pathlib.Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] in "ZX":
+                    return False
+            return b"sleep" in line
         return "sleep" in subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
     except OSError:
         return False

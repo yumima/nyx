@@ -1223,7 +1223,8 @@ def work(home, st, application, job_name, engines, host, again=False):
     try:
         return worked(home, st, application, job_name, engines, host, again)
     finally:
-        st.say(f"taken/{application.config['name']}/{job_name}", "[]")   # whatever became of it, it is at work on none of them now
+        for what in ("taken", "asked"):   # whatever became of it, it is at work on none of them now
+            st.say(f"{what}/{application.config['name']}/{job_name}", "[]")
 
 
 def maker_of(host, name):
@@ -1266,6 +1267,7 @@ def worked(home, st, application, job_name, engines, host, again):
         inputs = [{**one, "id": f"{one['id']}@asked-{int(time.time())}"} if "tests" in one else one for one in inputs]
     unseen = set(st.unseen(app, job_name, [one["id"] for one in inputs]))
     new = [one for one in inputs if one["id"] in unseen]
+    st.say(f"asked/{app}/{job_name}", json.dumps([one["id"] for one in new if one["id"].startswith("owner/")]))   # what the owner asked that this run read, also what was asked after it began
     freed = []
     for one in [one for one in new if isinstance(one.get("item"), str)]:   # an item that comes after another is left alone until that one's change is merged
         word, first, why = held_back(st, app, st.item(one["item"]))
