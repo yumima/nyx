@@ -124,6 +124,11 @@ def shown(data, fields, where):
     return json.dumps(kept, ensure_ascii=False).encode("utf-8", "replace").decode(), ""   # half a letter, which JSON can hold, is no text
 
 
+def named(words, fields):
+    """What a file's item is told apart by: what is shown of it, in whatever order. An order that changed, of `fields` or within a value, makes nothing new."""
+    return common.digest(json.dumps(json.loads(words), ensure_ascii=False, sort_keys=True) if fields else words)
+
+
 def read(request):
     began, common.wait = time.monotonic(), WAIT
     address, region, _, folder = place(request)
@@ -142,7 +147,7 @@ def read(request):
     failed = [said for said, why in told if why == "failed"]
     if failed and len(failed) == len(told) and isinstance(failed[0], Exception):   # no file can be read: the source can't be
         raise failed[0]
-    items = [{"id": f"{name.removeprefix(folder)}@{common.digest(words)}", "at": at, "text": words[:20_000]} for (at, name), (words, why) in zip(files, told) if words is not None and not why]
+    items = [{"id": f"{name.removeprefix(folder)}@{named(words, request.get('fields'))}", "at": at, "text": words[:20_000]} for (at, name), (words, why) in zip(files, told) if words is not None and not why]
     count = lambda what: sum(why == what for _, why in told)
     older = len(files) - len(told) + count("not read")
     more = [said for number, said in ((not whole, f"only the first {len(names)} names were seen"), (older, f"older files not read: {older}"), (len(failed), f"{len(failed)} could not be read"),
