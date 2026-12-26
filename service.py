@@ -890,7 +890,7 @@ def effect_waits(home, st, item, apps, output, no, known):
     reword = [(REWORD, "it waits again with the new words")] if sent else []
     if sent and sent["problem"]:
         return wants(True, f"This can't be sent as it is: {sent['problem']}.", [*reword, no])
-    ask = (f"Is this right for you to post yourself at {host_of(output['location'])}?" if by_hand else f"Call the tool {call['tool']} at {call['at']}?" if call else f"Carry this out through {item['kind']}?" if sent is None else f"Send this letter to {sent['to']}?" if output["connector"] == "mail"
+    ask = (f"Is this right for you to post yourself at {host_of(output['location'])}?" if by_hand else f"Call the tool {call['tool']} at {call['at']}?" if call else f"Carry this out through {item['kind']}?" if sent is None else "Put this in your inbox in the TikTok app, as a draft you post yourself?" if output["connector"] == "tiktok" else f"Send this letter to {sent['to']}?" if output["connector"] == "mail"
            else f"Send this reply to {answered_name(st, item, output, sent['reply_to'])}?" if sent["reply_to"] else f"Send this post to {host_of(sent['to'])}?")
     if not after.allowed and after.waits in ("", "draft"):   # a yes would send nothing, so none is asked for
         return wants(True, f"This is not sent, whatever you answer: {after.reason}.", [no])

@@ -6,8 +6,8 @@ Nyx's own, which need nothing but this computer:
   folder   a source: each file in a folder is one item
   file     an output: each effect is one line added to a file
 
-Nyx's own that reach a network, each one program in network/: web, feed, github-issues, github-runs, facebook, tiktok and s3, which are sources, and
-mastodon, bluesky, x and mail, an account that is read and written from. mcp is both: one tool is read, or one is called to
+Nyx's own that reach a network, each one program in network/: web, feed, github-issues, github-runs, facebook and s3, which are sources, and
+mastodon, bluesky, x, tiktok and mail, an account that is read and written from. mcp is both: one tool is read, or one is called to
 carry out an effect.
 
 by-hand is an output with no program: a person carries it out, and every request to it is refused here.

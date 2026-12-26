@@ -60,12 +60,14 @@ class Guided(Fixture):
         self.assertEqual(self.guided("5", "ac.me"), 0); said = self.shown(); again = "nyx connect account example https://open.tiktokapis.com/@ac.me"
         self.assertEqual((self.kept, self.branches(), self.asked), ({}, [], [])); self.assertIn("TikTok must approve your app", said); self.assertIn(f"3. Then: {again}, which signs you in in your browser", said)
         key, = (line for line in self.said if line.startswith("tiktok-key = ")); tables, = (line for line in self.said if line.startswith("["))
-        config, wrong = nyx.load({**nyx.read_folder(self.app), "app.toml": (APP + f"[secrets]\n{key}\n{tables}").encode()}); self.assertEqual((wrong, list(config["outputs"])), ([], list(nyx.load({**nyx.read_folder(self.app), "app.toml": APP.encode()})[0]["outputs"])))
+        config, wrong = nyx.load({**nyx.read_folder(self.app), "app.toml": (APP + f"[secrets]\n{key}\n{tables}").encode()}); self.assertEqual((wrong, config["sources"]["tiktok-figures"]["location"], config["outputs"]["tiktok"]["location"]), ([], "https://open.tiktokapis.com/@ac.me/figures", "https://open.tiktokapis.com/@ac.me"))
         self.assertIn(tables.strip(), connect.source_first("tiktok", "ac.me", "tiktok"))   # the command with the address says the same
         (self.app / ".nyx/app.toml").write_text(APP + f"[secrets]\n{key}\n{tables}"); self.commit("figures"); row = next(row for row in connect.connections(self.home)["accounts"] if row["name"] == "tiktok")
         self.assertEqual(row["accounts"][0]["command"], again)
-        for right in connect.renewal.SERVICES["tiktok"]["rights"]:
+        for right in (*connect.renewal.SERVICES["tiktok"]["rights"], "video.upload"):
             for words in (said, connect.renewal.SERVICES["tiktok"]["app"]): self.assertIn(right, words)
+        (self.app / ".nyx/app.toml").write_text(APP + f"[secrets]\n{key}\n{tables.partition('[outputs')[0]}"); self.commit("figures alone"); self.said.clear(); self.guided("5", "ac.me")   # who wanted the figures alone is shown the rest
+        self.assertIn("[outputs.", self.shown()); self.assertNotIn("[sources.", self.shown())
     def test_signing_in_again_is_offered_only_where_it_mends_something(self):
         table = {"connector": "x", "location": "https://api.x.com/@acme"}; again = "nyx connect account example https://api.x.com/@acme"
         for ok, said, command in ((False, "its key x-key is missing", again), (False, "output x: its key was refused: it answered 401", again), (False, "it can't be used now: not connected: sign in again: nyx", again), (False, "it can't be used now: it answered 503", "nyx connect app example"), (None, "not tried yet", "nyx connect app example")):
