@@ -156,6 +156,7 @@ class Monitor(Fixture):
         load = lambda url: nyx.load({**files, "app.toml": APP.replace("urls = []", f"urls = {json.dumps([url])}").encode()})
         for url in ("ftp://x.example.com", "https://", "https://a b", "https://me:pw@example.com/", "https://x:99999/", "example.com"):
             config, wrong = load(url); self.assertIsNone(config, url); self.assertIn("monitor.urls", " ".join(wrong), url)
+            if url: self.assertNotIn(url, " ".join(wrong))   # what is said is recorded, and an address can carry a password
         for url in ("https://example.com", "http://[::1]:80/a?b=c"): self.assertEqual(load(url)[1], [], url)
         self.assertIn("jobs.nyx monitor: this name is Nyx's own", " ".join(nyx.shape(tomllib.loads(APP.replace("[jobs.notes]", '[jobs."nyx monitor"]'))))); self.assertNotIn("Nyx's own", " ".join(nyx.shape(tomllib.loads(APP.replace("[jobs.notes]", "[jobs.monitor]")))))
     def test_a_round_that_fails_is_said_when_that_changes_and_the_next_one_comes(self):
