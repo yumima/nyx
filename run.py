@@ -197,13 +197,19 @@ def due(schedule, last, now, ok=True):
     return last < start.timestamp()
 
 
-def earned(st, config, job):
-    """How many of a job's latest effects in a row a person said yes to exactly as the job made them. One that was
+def earned(st, config, job, maker):
+    """How many of the latest effects in a row that one engine and model made for a job a person said yes to exactly as
+    they were made. `maker` is that engine and model, the pair `st.makers()` keeps; for None, an engine that is not
+    known, the answer is None: unknown. Effects of another engine or model, and those whose engine is not known, are
+    passed over: they add nothing and end no row. One that was
     rejected, changed before its yes, taken back, judged wrong, not taken by the network, or of which it can't be told
     whether it happened ends the row, and a person's word on that last one doesn't mend it; what waits, and what the job
     carried out alone, is neither counted nor held against it."""
+    if maker is None:
+        return None
     edited, approved, verdicts, doubted, count = st.edited(), st.approved(), st.verdicts(), st.doubted(), 0   # one that was doubted stands where it became so: an answer given late takes nothing from what came after it
-    mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {})]
+    makers, maker = st.makers(), tuple(maker)
+    mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {}) and makers.get(one["id"]) == maker]
     def stood(one):
         """When this one ends the row, or counts in it. One that was doubted does so where it became so, unless something
         else came of it later. One that was asked for again and judged wrong, whichever try that was
@@ -251,7 +257,7 @@ def situation(home, st, config, item):
     app, day = config["name"], datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
     anew = st.said_of(f"word/{item['id']}") == NOT_SENT   # it was tried before and itself ended the row: nothing earned since lets it go out alone, so the guard asks for a yes
     return {
-        "earned": None if item["kind"] not in config.get("outputs", {}) else 0 if anew else earned(st, config, item["job"]),
+        "earned": None if item["kind"] not in config.get("outputs", {}) else 0 if anew else earned(st, config, item["job"], st.makers().get(item["id"])),   # of the engine that made this effect, not of the one chosen now
         "alone": (home.host() or {}).get("applications", {}).get(app, {}).get("alone") == "open",
         "plans": (home.host() or {}).get("applications", {}).get(app, {}).get("plans"),
         "stop": stopped(home, app),

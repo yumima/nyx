@@ -90,7 +90,7 @@ class Path(unittest.TestCase):
         def change(n): (self.app / "note.txt").write_text(str(n)); self.commit(f"change {n}"); run.cycle(self.home, ENGINES)
         def earned():
             st = self.home.state()
-            try: return run.earned(st, run.applications(self.home)["example"].config, "post")
+            try: return run.earned(st, run.applications(self.home)["example"].config, "post", ("plain", ""))
             finally: st.db.close()
         with unittest.mock.patch.object(nyx, "ALONE_AFTER", 2):
             item = self.waiting(); self.assertIn("not alone, because the owner of this computer hasn't let", item["reason"]); self.assertEqual(earned(), 0)
