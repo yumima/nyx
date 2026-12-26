@@ -123,9 +123,9 @@ class PageChief(Fixture):
             self.assertEqual((status, self.field(body)), (200, words)); self.assertIn("frame-ancestors 'self'", policy)
             self.assertIn(why + ". Nothing was asked", body); self.assertIn('role="alert"', body); self.assertNotIn("/a/path", body)
         self.assertEqual((self.ran(), chief.turns(self.home, "example")), (0, []))
-        child, key = self.long(), self.key()   # the right to ask was let go
+        self.long(); key = self.key()   # the right to ask was let go
         with unittest.mock.patch.object(pathlib.Path, "touch", side_effect=full): status, body, _, _ = self.ask("POST", "/chief-stop", {"token": key, "only": "example"})
-        self.assertEqual(status, 200); self.assertIn("No space left on device. Nothing was stopped", body); self.assertIn("Answering", body); self.assertFalse(self.gone(child))
+        self.assertEqual(status, 200); self.assertIn("No space left on device. Nothing was stopped", body); self.assertIn("Answering", body); self.assertTrue(self.server.beside.busy())
         chief.stop(self.home, "example"); self.over(); (turn,) = chief.turns(self.home, "example")
         with unittest.mock.patch.object(ledger, "append", side_effect=full): status, body, _, _ = self.ask("POST", "/chief-again", {"token": key, "only": "example", "turn": turn["id"]})
         self.assertEqual(status, 200); self.assertIn("Nothing was asked", body); self.assertIn("LONG", body); self.assertEqual((self.ran(), len(chief.turns(self.home, "example"))), (1, 1))
