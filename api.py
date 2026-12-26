@@ -12,6 +12,7 @@ only this account can read: what it answers holds what the page shows, customers
     GET /items/<id>  one item, its ledger lines and, for a proposed pull request, its change
     GET /log?limit=50     GET /report?days=7
     /status, /inbox, /log and /report take app=<name> and answer for that application alone; a name not listed is 404, with the names that are
+    /inbox holds everything that is open; in /report, waiting counts what of it is the owner's to answer and queued what goes on by itself
     /lessons takes app=<name> too, and is empty for a name no lesson is kept of; /log takes refused=yes and then holds the refusals alone
 """
 import http.server

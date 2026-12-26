@@ -2,10 +2,11 @@
 """The terminal session: `nyx` alone. See docs/DESIGN.md, section 6.
 
 Words typed here are a task for the chosen agent; a line that begins with / is a command, and / alone lists them all.
-Everything goes through the service, one item per command, and a yes is asked for only with the item's exact content
+A line that begins with the word nyx is a command of the terminal, and never a task: see `plain`. Everything goes through the service, one item per command, and a yes is asked for only with the item's exact content
 on the screen. Opened as nyx session <application>, everything it shows and asks is of that application alone.
 """
 import json
+import re
 
 import service
 import state
@@ -13,7 +14,7 @@ import state
 # Every command: (group, name, other names, what follows it, what it does). The list is the menu, the search and the help.
 COMMANDS = (
     ("Work", "new", ("ask",), "<words>", "New task for the chosen agent"),
-    ("Work", "plan", (), "<words>", "Ask for a plan: tasks spelled out, no file changed"),
+    ("Work", "plan", ("p",), "<words>", "Ask for a plan: tasks spelled out, no file changed"),
     ("Work", "agent", ("to",), "[app/job]", "Choose the agent your words go to"),
     ("Work", "asks", ("tasks", "sessions"), "", "What you asked, and what became of each"),
     ("Work", "view", (), "<number>", "One asking: what was made of it and what its engine said"),
@@ -26,6 +27,7 @@ COMMANDS = (
     ("Decide", "show", (), "<number>", "One waiting item in full"),
     ("Decide", "approve", ("a",), "<number> [<date> <hour>]", "Say yes to one item's exact content, at once or for a time"),
     ("Decide", "reject", ("r",), "<number>", "Say no; nothing happens"),
+    ("Decide", "posted", (), "<number> [address] | --not <why>", "You posted it, or not and why"),
     ("Decide", "again", (), "<number>", "Have a plan nothing came of built again"),
     ("Decide", "judge", (), "<n|id> right|wrong [why]", "Was what an agent made right?"),
     ("Decide", "undo", ("u",), "<id>", "Take back an effect that was carried out"),
@@ -40,6 +42,8 @@ COMMANDS = (
 )
 NAMES = {name: one[1] for one in COMMANDS for name in (one[1], *one[2])}
 SHORT = {"a": "approve", "r": "reject", "u": "undo", "q": "quit", "stop": "stop", "resume": "resume", "status": "status", "log": "log", "report": "report", "help": "help"}   # typed without the /
+OF_ONE = ("inbox", "lessons", "stop", "resume", "status", "log", "report")   # commands of `nyx` that take an application's name
+PLAIN = (*OF_ONE, "run", "show", "approve", "reject", "posted", "again", "judge", "undo", "help")   # the commands of `nyx` that the session has too, under the same name
 HINT = "  Type what you want done, or / for the commands. A number shows that item; a <number> approves it; q leaves."
 SPOT = {"working": "●", "waiting": "○", "done": "◆", "idle": "◇"}
 WIDE = 78
@@ -73,10 +77,21 @@ def like(text):
     return names(lambda name: name.startswith(text)) or names(lambda name: text in name) or names(spread) or [one for one in COMMANDS if text in one[4].lower()]
 
 
+def here(text, number=None):
+    """What the service says, with its `nyx posted` as it is typed in the session: for the item of this number in the list, else by its id."""
+    return re.sub(rf"({service.COMMAND}: )?\bnyx posted (\S+)", lambda found: f"{'Type here: ' if found[1] else ''}/posted {number or found[2]}", text).replace('--not "<why>"', "--not <why>")
+
+
+def unquoted(words):
+    """Words as one text, without the quotes a terminal would have taken off around it."""
+    text = " ".join(words)
+    return text[1:-1] if len(text) > 1 and text[0] == text[-1] and text[0] in "\"'" else text
+
+
 def card(home, item, say):
     say(f"{item['id'][:8]}  {item['app']} · {item['job']} · {item['kind']} · {item['status']}")
     if item["reason"]:
-        say(f"  {item['reason']}")
+        say(f"  {here(item['reason'])}")
     for line in json.dumps(item["content"], indent=2, ensure_ascii=False, sort_keys=True).splitlines():
         say(f"  │ {line}")
     for line in service.as_sent(home, item):
@@ -97,9 +112,9 @@ def overview(home, say, app=None):
             say("  Goes on by itself; nothing to answer:")
         text = service.title(item)
         say(f"  {number}  {item['status']:<8} {item['app']} · {item['job']} · {item['kind']:<10} {text[:60]}")
-        say(f"       {item['need']['ask']}")
+        say(f"       {here(item['need']['ask'], number)}")
         for line in service.answer_lines(item["need"]):
-            say(f"         {line}")
+            say(f"         {here(line, number)}")
     return waiting
 
 
@@ -141,7 +156,7 @@ class Session:
         return f"{self.agent['app']}/{self.agent['job']} ❯ " if self.agent else "nyx ❯ "
 
     def answer(self, result):
-        self.say(f"  {result['result']}: {result['reason']}")
+        self.say(f"  {result['result']}: {here(result['reason'])}")
 
     def ours(self, id):
         """Whether an item named by its id may be decided here: in a session of one application, never an item of another."""
@@ -151,8 +166,14 @@ class Session:
             return False
         return True
 
-    def numbered(self, word):
-        """The waiting item with this number, in full; None, and a word about it, when there is none."""
+    def numbered(self, word, ids=False):
+        """The waiting item with this number, in full; None, and a word about it, when there is none. With `ids`, the one
+        whose id begins like this too; a few digits are always a number, never the beginning of an id."""
+        if ids and not (word.isdigit() and len(word) < 8):
+            chosen = service.item(self.home, word)
+            if chosen is None:
+                self.say(f"  refused: no single item begins with {word!r}")
+            return chosen if chosen and self.ours(chosen["id"]) else None
         chosen = service.item(self.home, self.waiting[int(word) - 1]["id"]) if word.isdigit() and 0 < int(word) <= len(self.waiting) else None
         if chosen is None:
             self.say("  No item has that number; press Enter to look again.")
@@ -192,7 +213,7 @@ class Session:
         for item in one["items"]:
             self.say(f"  {item['id'][:8]}  {item['kind']} · {item['status']} · {service.title(item)[:70]}")
             if item.get("reason"):
-                self.say(f"            {item['reason'][:200]}")
+                self.say(f"            {here(item['reason'])[:200]}")
             if change and item["kind"] == "pull-request":
                 for line in (service.change(self.home, item) or "the change can't be read").splitlines():
                     self.say(f"  │ {line}")
@@ -208,8 +229,8 @@ class Session:
             for line in said["text"].splitlines()[-12:]:
                 self.say(f"  │ {line[:WIDE * 2]}")
 
-    def command(self, name, rest):
-        """One command by its own name. Returns "leave" to end the sitting."""
+    def command(self, name, rest, ids=False):
+        """One command by its own name; with `ids`, an item may be named by its id wherever a number is taken. Returns "leave" to end the sitting."""
         home, say = self.home, self.say
         if name == "quit":
             return "leave"
@@ -266,14 +287,14 @@ class Session:
                 say(f"  {one['source'][:8]}  {one['state']:<9} {one['app']} · {one['job']:<10} {one['text'].splitlines()[0][:70]}")
             say("  A lesson is told or taken away with: nyx lesson <id> tell|retire" if found else "  No lesson yet: one is the reason given with a verdict.")
         elif name == "show" and len(rest) == 1:
-            chosen = self.numbered(rest[0])
+            chosen = self.numbered(rest[0], ids)
             if chosen:
                 card(self.home, chosen, say)
                 for line in service.timeline(home, chosen["id"]):
-                    say(f"  {line['stage']:<7} {line.get('result', '')} {line.get('reason', '')}")
-        elif name == "approve" and rest and rest[0].isdigit():
+                    say(f"  {line['stage']:<7} {line.get('result', '')} {here(line.get('reason', ''))}")
+        elif name == "approve" and rest and (ids or rest[0].isdigit()):
             later = service.at(" ".join(rest[1:])) if rest[1:] else None   # a yes that names a time: the effect is carried out by the first cycle after it
-            chosen = None if rest[1:] and later is None else self.numbered(rest[0])
+            chosen = None if rest[1:] and later is None else self.numbered(rest[0], ids)
             if rest[1:] and later is None:
                 say(f"  {' '.join(rest[1:])!r} is not a time; write it as 2031-05-17 09:30, by this computer's clock.")
             if chosen:
@@ -282,16 +303,24 @@ class Session:
                     self.answer(service.approve(home, chosen["id"], chosen["fingerprint"], self.who, later))
                 else:
                     say("  Not approved.")
-        elif name == "reject" and len(rest) == 1 and rest[0].isdigit():
-            chosen = self.numbered(rest[0])
+        elif name == "reject" and len(rest) == 1 and (ids or rest[0].isdigit()):
+            chosen = self.numbered(rest[0], ids)
             if chosen:
                 self.answer(service.reject(home, chosen["id"], self.who))
-        elif name == "again" and len(rest) == 1 and rest[0].isdigit():
-            chosen = self.numbered(rest[0])
+        elif name == "posted" and len(rest) >= 3 and rest[1] == "--not":   # as `nyx posted` takes it
+            chosen = self.numbered(rest[0], ids=True)
+            if chosen:
+                self.answer(service.not_posted(home, chosen["id"], unquoted(rest[2:]), self.who))
+        elif name == "posted" and len(rest) in (1, 2) and "--not" not in rest:
+            chosen = self.numbered(rest[0], ids=True)
+            if chosen:
+                self.answer(service.posted(home, chosen["id"], unquoted(rest[1:]), self.who))
+        elif name == "again" and len(rest) == 1 and (ids or rest[0].isdigit()):
+            chosen = self.numbered(rest[0], ids)
             if chosen:
                 self.answer(service.again(home, chosen["id"], self.who))
         elif name == "judge" and len(rest) >= 2 and rest[1] in ("right", "wrong"):
-            chosen = self.numbered(rest[0]) if rest[0].isdigit() else {"id": rest[0]}
+            chosen = self.numbered(rest[0], ids) if rest[0].isdigit() else {"id": rest[0]}
             if chosen and self.ours(chosen["id"]):
                 self.answer(service.judge(home, chosen["id"], rest[1], " ".join(rest[2:]), self.who))
         elif name == "undo" and len(rest) == 1:
@@ -308,10 +337,31 @@ class Session:
                 say("  " + "  ".join(str(line.get(key, ""))[:60] for key in ("app", "job", "stage", "kind", "result", "reason")))
         elif name == "report" and not rest:
             for line in service.report_lines(home, app=self.app):
-                say("  " + line)
+                say("  " + here(line))
         else:
             one = next(one for one in COMMANDS if one[1] == name)
             say(f"  /{name} {one[3]}".rstrip() + f"    {one[4]}")
+
+    def plain(self, words, text):
+        """A line that begins with the word nyx, its other words given: carried out where the session has the command of
+        that name and takes what follows it, else said to be typed in a terminal. No agent is asked anything for it."""
+        name, rest = (words[0], words[1:]) if words else ("", [])
+        whole = name in ("stop", "resume") and not rest   # of everything, as in a terminal, also in a session of one application, where /stop is that one's
+        if whole or name in OF_ONE and len(rest) == 1 and self.app in (None, rest[0]) and not rest[0].startswith("-") and not (name == "report" and rest[0].isdigit()):   # a number after report is its days
+            kept, self.app = self.app, None if whole else rest[0]
+            try:
+                return self.command(name, [])
+            except service.Unlisted as error:
+                return self.say(f"  refused: {error}")
+            finally:
+                self.app = kept
+        if name == "approve" and len(rest) > 2 and rest[1] == "--at":
+            rest = [rest[0], *(unquoted(rest[2:]).split() or [""])]   # no time in the quotes is no time that can be read, never a yes for at once
+        elif name == "judge" and len(rest) > 2:
+            rest = [*rest[:2], unquoted(rest[2:])]
+        elif name not in PLAIN or name in OF_ONE and rest or name == "run" and len(rest) != 2 or name != "posted" and any(word.startswith("--") for word in rest):
+            return self.say(f"  A line that begins with nyx is a command, and this one is typed in a terminal, outside the session: {text}")
+        return self.command(name, rest, ids=True)
 
     def line(self, text):
         """One line as it was typed."""
@@ -327,6 +377,8 @@ class Session:
                 self.say(f"  No command is like /{typed}. / lists them all.")
             else:
                 menu(self.say, found, "Commands" if not typed else f"Commands like /{typed}")
+        elif words[0] == "nyx":
+            return self.plain(words[1:], text.strip())
         elif words[0].isdigit() and len(words) == 1:
             return self.command("show", words)
         elif words[0] in SHORT and (len(words) == 1 or words[0] in ("a", "r", "u")):
