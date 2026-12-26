@@ -148,7 +148,7 @@ TABLES = {   # sections that hold one table per name
     "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str, "tool": str, "arguments": dict, "region": str, "fields": list, "where": dict}),   # tool and arguments: what an mcp source or output calls. region, fields and where: how an s3 source is reached, what of each file is shown, and which files
     "outputs": ({"connector": str, "location": str, "max_a_day": int}, {"secret": str, "approvals": int, "disclosure": str, "alone": bool, "tool": str, "arguments": dict}),
     "notes": ({"when": list}, {}),   # what is known about the application, in .nyx/notes/<name>.md: told to a job only when what it reads holds one of these words
-    "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list, "verify": bool, "refused": list, "proof": bool, "unproven": list, "strong": bool, "label": str}),   # label: one plain word of the application's own that its jobs stand under where the owner is shown them; Nyx has no list of them
+    "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list, "verify": bool, "refused": list, "proof": bool, "unproven": list, "strong": bool, "label": str, "reviewed_by": str}),   # reviewed_by: the job that reads each change of this one before it is proposed. label: one plain word of the application's own that its jobs stand under where the owner is shown them; Nyx has no list of them
 }
 SECTIONS = set(REQUIRED) | set(OPTIONAL) | set(TABLES) | {"secrets"}
 
@@ -376,6 +376,12 @@ def shape(config):
             found.append(f"{where}proof has a job add tests that fail on the main branch, so it makes pull requests and nothing else, and the application lists on_commit tests")
         if "pull-request" in job["makes"] and not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", name):
             found.append(f"{where}a job that makes pull requests names their branches, so its name is lowercase letters, digits, dots and dashes")
+        if "reviewed_by" in job:
+            by = job["reviewed_by"]
+            reviewer = config["jobs"].get(by, {}) if by != name else {}
+            reviews = lambda read: read not in OWN_READINGS and read not in sources and config["jobs"].get(read, {}).get("reviewed_by") == by
+            if "pull-request" not in job["makes"] or reviewer.get("strong") is not True or reviewer["makes"] != ["report"] or name not in reviewer["reads"] or not all(reviews(read) for read in reviewer["reads"]):
+                found.append(f"{where}reviewed_by has another job read each change before it is proposed, so it needs a job that makes pull requests, and names a job with strong = true that makes report and nothing else, and that reads this job and none but the jobs it reviews")
         if job["mode"] not in MODES:
             found.append(f"{where}mode must be one of {', '.join(MODES)}")
         elif job["mode"] in ("approve", "alone") and not effects:
