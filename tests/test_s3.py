@@ -84,7 +84,16 @@ class Store(unittest.TestCase):
         first = names(seen=1); self.assertEqual(names(seen=2), first); self.assertNotEqual(names(text="y"), first)
     def test_without_fields_the_whole_text_is_given(self):
         self.put("a.json", b'{"text":  "x"}'); self.assertEqual(self.ask()["items"][0]["text"], '{"text":  "x"}')
-    def test_where_is_plain_equality_of_all_of_them(self):
+    def test_the_fields_are_shown_in_the_order_they_are_named(self):
+        self.put("a.json", {"about": "long " * 10, "text": "It crashes", "id": 7})
+        text = self.ask(fields=["id", "text", "about"])["items"][0]["text"]
+        self.assertTrue(text.startswith('{"id": '), text); self.assertEqual(list(json.loads(text)), ["id", "text", "about"])
+    def test_where_compares_a_text_without_regard_to_case_and_to_spaces_around_it(self):
+        for name, status in (("a", "Open"), ("b", " open "), ("c", "opened"), ("d", "resolved"), ("e", True)): self.put(name + ".json", {"status": status})
+        shown = lambda value: sorted(one["id"].partition("@")[0] for one in self.ask(where={"status": value})["items"])
+        self.assertEqual(shown("open"), ["a.json", "b.json"]); self.assertEqual(shown(" OPEN"), ["a.json", "b.json"])
+        self.assertEqual((shown(1), shown(True)), ([], ["e.json"]))   # true is not 1
+    def test_where_asks_for_all_of_them(self):
         for name, record in (("a", {"status": "open", "n": 1}), ("b", {"status": "closed", "n": 1}), ("c", {"n": 1}), ("d", {"status": "open", "n": True})): self.put(name + ".json", record)
         told = self.ask(where={"status": "open", "n": 1})
         self.assertEqual([one["id"].partition("@")[0] for one in told["items"]], ["a.json"]); self.assertNotIn("more", told)   # what doesn't match was read: nothing was left out

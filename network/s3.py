@@ -4,8 +4,10 @@
 Location: https://<bucket>.s3.<region>.amazonaws.com/<folder>/, or for another host https://<host>/<bucket>/<folder>/
 with `region = "…"` in the source's table. Files in folders below that one are read too. The key is
 <access key id>:<secret>, of a user that can only list and read that folder.
-`fields = ["…"]` in the table names the only fields that are shown; without it a file's whole text is. `where = { … }`
-passes over each file in which not all of these fields have exactly these values.
+`fields = ["…"]` in the table names the only fields that are shown, in the order they are named, so that a text cut at its
+end keeps the first ones; without it a file's whole text is shown. `where = { … }` passes over each file in which not all
+of these fields have these values: a text is compared without regard to case and to spaces around it, any other value
+exactly, its type included.
 An item is named by its file's name and a digest of what is shown, so a file whose shown words changed is new and one
 that changed elsewhere is not. At most 5,000 names are listed and 500 files read, those that changed last first; what
 was left unread is said, and so is a file that holds no JSON.
@@ -97,6 +99,13 @@ def listed(address, region, folder, began):
     return found[:NAMES], not onward and len(found) <= NAMES
 
 
+def same(value, wanted):
+    """Whether a file's value is the one `where` names: a text without regard to case and to spaces around it, any other exactly."""
+    if type(value) is not type(wanted):
+        return False
+    return value.strip().casefold() == wanted.strip().casefold() if isinstance(value, str) else value == wanted
+
+
 def shown(data, fields, where):
     """What a job is shown of one file: (its words, ""), (None, "") for one that `where` passes over, or (None, why nothing of it can be shown)."""
     try:
@@ -105,14 +114,14 @@ def shown(data, fields, where):
         return None, "no JSON"
     if (fields or where) and not isinstance(record, dict):
         return None, "no JSON"
-    if not all(name in record and type(record[name]) is type(value) and record[name] == value for name, value in where.items()):
+    if not all(name in record and same(record[name], value) for name, value in where.items()):
         return None, ""
     if not fields:
         return data.decode(json.detect_encoding(data), "replace"), ""   # read as json.loads read it: a file may be in UTF-16 too
     kept = {name: record[name] for name in fields if name in record}
     if not kept:
         return None, "no field"
-    return json.dumps(kept, ensure_ascii=False, sort_keys=True).encode("utf-8", "replace").decode(), ""   # half a letter, which JSON can hold, is no text
+    return json.dumps(kept, ensure_ascii=False).encode("utf-8", "replace").decode(), ""   # half a letter, which JSON can hold, is no text
 
 
 def read(request):
