@@ -56,6 +56,13 @@ class New(Fixture):
         aside = self.root / "aside"; self.dates.rename(aside); self.dates.mkdir(mode=0o700)
         with unittest.mock.patch.object(run, "record", side_effect=OSError()): self.made()
         self.assertEqual((list(self.dates.iterdir()), self.dates.stat().st_mode & 0o777), ([], 0o700))
+    def test_an_empty_folder_keeps_its_group(self):
+        self.dates.mkdir(); others = [one for one in os.getgroups() if one != self.dates.stat().st_gid]
+        if not others: self.skipTest("this account is in one group alone")
+        os.chown(self.dates, -1, others[0]); self.dates.chmod(0o2770); self.made(); now = self.dates.stat(); self.assertEqual((now.st_gid, now.st_mode & 0o7777), (others[0], 0o2770))
+    def test_a_ledger_that_cannot_be_read_either_leaves_nothing(self):
+        with unittest.mock.patch.object(run, "record", side_effect=OSError()), unittest.mock.patch.object(service, "log", side_effect=OSError()): said = self.made()
+        self.nothing(said, "nothing was made")
     def test_the_folder_one_stands_in_is_taken_by_its_own_name(self):
         self.dates.mkdir(); self.addCleanup(os.chdir, os.getcwd()); os.chdir(self.dates); said = self.made(target=".")
         self.assertTrue(said[0].startswith(f"made: {self.dates.resolve()}"), said); self.assertTrue(any(f"cd {self.dates.resolve()}" in line and "still stands" in line for line in said)); self.assertIn("dates", run.applications(self.home))

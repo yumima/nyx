@@ -7,11 +7,12 @@ It makes a git repository with one commit: the words, with what was answered to 
 a .nyx in which every job is switched off. That commit is the only one Nyx ever makes on a main branch, and only in a folder
 that held nothing. No engine is started, no network is asked and nothing is opened at a code host.
 """
-import json
+import contextlib
 import os
 import pathlib
 import shlex
 import shutil
+import stat
 import subprocess
 import tempfile
 
@@ -180,10 +181,17 @@ def answered(ask, words):
     return answers
 
 
+def like(folder, was):
+    """Give a folder the group and the rights of another, so that the same people reach it."""
+    if folder.stat().st_gid != was.st_gid:
+        os.chown(folder, -1, was.st_gid)
+    folder.chmod(stat.S_IMODE(was.st_mode))
+
+
 def placed(home, folder, files, owner):
     """Make the repository beside its place, move it there whole and record it. Raises when it can't, and then nothing of it is left."""
     temporary, commit = None, ""
-    mode = folder.stat().st_mode & 0o777 if folder.is_dir() else None   # of the empty folder whose place it takes
+    was = folder.stat() if folder.is_dir() else None   # the empty folder whose place it takes
     try:
         temporary = pathlib.Path(tempfile.mkdtemp(prefix=".nyx-new.", dir=folder.parent))
         for name, data in files.items():
@@ -194,17 +202,20 @@ def placed(home, folder, files, owner):
         git(temporary, "add", "--force", "--all")
         git(temporary, "commit", "--quiet", "--no-gpg-sign", "--no-verify", "-m", FIRST)
         commit = git(temporary, "rev-parse", "HEAD").stdout.strip()
-        temporary.chmod((temporary / ".nyx").stat().st_mode & 0o777 if mode is None else mode)   # mkdtemp's own is closed to others: as any new folder of this account, or as its owner had made it
+        like(temporary, was or (temporary / ".nyx").stat())   # mkdtemp's own is closed to others: as its owner had made it, or as any new folder of this account
         os.rename(temporary, folder)   # the system refuses it where something came to lie there meanwhile
         run.record(home, app=folder.name, stage="new", result="done", ref=commit, by=owner)
     except BaseException:   # Ctrl-C too
         if temporary and not temporary.exists():   # it is in its place
-            if any(line.get("stage") == "new" and line.get("ref") == commit for line in service.log(home, limit=5)):
+            told = []
+            with contextlib.suppress(OSError, ValueError):   # a ledger that can't be read either has no line of it to show
+                told = [line for line in service.log(home, limit=5) if line.get("stage") == "new" and line.get("ref") == commit]
+            if told:
                 return   # and has its line, which is never taken back: it is made
             os.rename(folder, temporary)   # nothing Nyx made stays without its line
-            if mode is not None:
+            if was:
                 folder.mkdir()
-                folder.chmod(mode)
+                like(folder, was)
         raise
     finally:
         if temporary:
