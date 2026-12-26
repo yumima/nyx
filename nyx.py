@@ -994,6 +994,8 @@ def show(home, item):
         print(f"  {item['reason']}")
     for line in service.rounds_told(item):
         print(f"  {line}")
+    if service.merge_words(item):
+        print(f"  {service.merge_words(item)}")
     if "times" in item:
         print(f"  found {item['times']} time(s){', and no longer' if item['over'] else ''}")
     if "verdict" in item:

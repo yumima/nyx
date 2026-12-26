@@ -8,6 +8,7 @@ An engine here is any function (app, job, instructions, inputs) -> a list of pro
 only under a name the owner listed in host.toml, and only where the guard allows that engine for the job.
 Everything it returns is only a proposal: the guard decides, and Nyx's own record says who approved.
 """
+import collections
 import concurrent.futures
 import contextlib
 import dataclasses
@@ -849,6 +850,141 @@ def merged(application, commit):
         return True
     again, tree = ask("merge-tree", "--write-tree", application.ref, commit), ask("rev-parse", f"{application.ref}^{{tree}}")
     return again.returncode == 0 and tree.returncode == 0 and again.stdout.split()[:1] == tree.stdout.split()[:1]
+
+
+class Untold(Exception):
+    """How much review changed can't be told, and never will be; the reason is its own."""
+
+
+def patch_lines(path, before, after):
+    """The changed lines between two commits, each with its file and how often it is there. A changed line is one taken
+    away and one added, a file that is not text is one line named by its content, and the same line in two files is two."""
+    out = subprocess.run(["git", "-C", str(path), "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none", "--full-index", "--unified=0", "--diff-algorithm=myers", before, after],
+                         check=True, capture_output=True, timeout=120, env={**os.environ, **engines_module.near()}).stdout   # as bytes: a file may be in any encoding
+    lines, file, blob, head = collections.Counter(), b"", b"", True
+    for line in out.split(b"\n"):
+        if line.startswith(b"diff --git "):   # no line of a file begins so: each has its sign before it
+            file, blob, head = line, b"", True
+        elif line.startswith(b"@@"):
+            head = False
+        elif not head:
+            if line[:1] in (b"+", b"-"):
+                lines[file, line] += 1
+        elif line.startswith(b"index "):
+            blob = line.split()[1].partition(b"..")[2]
+        elif line.startswith(b"new mode "):
+            lines[file, line] += 1
+        elif line.startswith(b"Binary files "):
+            lines[file, blob] += 1
+    return lines
+
+
+def arrived(home, application, item, commit):
+    """The commit of the main branch that brought a merged change, or None when it can't be told now. Raises Untold when
+    it never can be. Only where the change was squashed is the code host asked, and only which commit it is."""
+    path, ref = application.path, application.ref
+    within = lambda one: subprocess.run(["git", "-C", str(path), "merge-base", "--is-ancestor", one, ref], capture_output=True, timeout=120).returncode
+    there = within(commit)
+    if there not in (0, 1):   # git gave no answer
+        return None
+    if there == 0:
+        if commit in git(path, "rev-list", "--first-parent", ref).split():
+            raise Untold("the main branch was moved onto it, so where its review ended can't be told")
+        after = set(git(path, "rev-list", "--ancestry-path", f"{commit}..{ref}").split())
+        brought = [one for one in git(path, "rev-list", "--first-parent", f"{commit}..{ref}").split() if one in after]
+        if not brought:
+            raise Untold("the commit that brought it can't be found")
+        return brought[-1]   # the oldest: every later one only holds it
+    if application.config.get("code_host", {}).get("connector") != "github":
+        raise Untold("it was squashed, and no code host says where")
+    if codehost.not_ready(home, application, home.host()):
+        return None
+    if not item["ref"]:   # a person opened it from the branch, and its change was here before Nyx looked for it
+        opened = codehost.find(home, application, item)
+        if opened is None:
+            return None
+        if opened == state.ABSENT or opened.get("stands") != "merged":
+            raise Untold("it was squashed, and no code host says where")
+        item = {**item, "ref": opened["ref"]}
+    sha = codehost.merge_commit(home, application, item)
+    if sha is None:
+        return None
+    if not sha:
+        raise Untold("the code host names no commit it was merged with")
+    if within(sha) != 0:   # not fetched yet: the next look may have it
+        return None
+    *parents, written, put = git(path, "show", "--no-patch", "--no-show-signature", "--format=%P%x1f%at%x1f%ct", sha).split("\x1f")   # with no parent, `git` strips the empty first part away
+    parents = " ".join(parents).split()
+    if not parents:
+        raise Untold("it has no commit before it")
+    if len(parents) == 1 and written != put:   # a squash is written with one time, a rebased commit keeps its author's
+        raise Untold("it was rebased onto the main branch, commit by commit")
+    return sha
+
+
+def went_in(home, application, item, others=()):
+    """How much review changed of a merged pull request, read with git: (lines proposed, how many of them went in, lines
+    added at review), or None when it can't be told now. Raises Untold when it never can be. What the main branch got is
+    compared with the first parent of the commit that brought it, which leaves the main branch's own moves out. `others`
+    are the commits of the other pull requests: where one merge brought one of them too, whose lines are whose can't be told."""
+    path, commit = application.path, item["content"].get("commit")
+    ask = lambda *args: subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True, timeout=120)
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40,64}", commit):
+        raise Untold("its commit is no longer in the checkout")
+    known = subprocess.run(["git", "-C", str(path), "cat-file", "--batch-check=%(objecttype)"], input=f"{commit}\n", capture_output=True, text=True, timeout=120)
+    if known.returncode:   # git gave no answer, which is not a no
+        return None
+    if known.stdout.strip() != "commit":
+        raise Untold("its commit is no longer in the checkout")
+    there = arrived(home, application, item, commit)
+    if there is None:
+        return None
+    brought = ask("rev-list", f"{there}^1..{there}")
+    base = ask("merge-base", f"{there}^1", commit)
+    if brought.returncode or base.returncode not in (0, 1):
+        return None
+    if base.returncode:
+        raise Untold("its base is gone")
+    if set(brought.stdout.split()) & (set(others) - {commit}):
+        raise Untold("it came in one merge with other changes, so which lines are its own can't be told")
+    ours, theirs = patch_lines(path, base.stdout.strip(), commit), patch_lines(path, f"{there}^1", there)
+    if not ours or not theirs:
+        raise Untold("there are no lines to compare")
+    went = sum((ours & theirs).values())
+    return sum(ours.values()), went, sum(theirs.values()) - went
+
+
+COMPARED_AT_ONCE = 5         # how many merged pull requests are compared in one cycle
+COMPARED_FOR = 7 * 86400     # seconds a comparison that can't be made now is tried again, at least
+COMPARED_TRIES = 20          # and how often, at least: days on which Nyx did not run are no tries
+
+
+def compared(home, st, application):
+    """Keep with each merged pull request how much its review changed, a few each cycle, the newest first. It is only
+    measured: no rule reads it, and the ledger is not written. What goes wrong with one stops neither the next nor the cycle."""
+    known, now, waiting = st.merges(), time.time(), []
+    commits = {item["id"]: item["content"].get("commit") for item in st.items(app=application.config["name"]) if item["kind"] == "pull-request"}
+    for item in sorted(st.items(DONE, app=application.config["name"]), key=lambda one: -one["changed"]):
+        if item["kind"] == "pull-request" and item["reason"] != TAKEN_OVER and item["id"] not in known:
+            first, last, tries = map(float, (st.said_of(f"compare/{item['id']}") or f"{now} 0 0").split())
+            if now - last >= AGAIN:
+                waiting.append((item, first, int(tries) + 1))
+    for item, first, tries in waiting[:COMPARED_AT_ONCE]:
+        id, why = item["id"], ""
+        try:
+            with state.away(home.data):   # git and the code host can take their time: a person's yes doesn't wait for them
+                numbers = went_in(home, application, item, {commit for other, commit in commits.items() if commit and other != id})
+        except Untold as error:
+            numbers, why = None, str(error)
+        except Exception:   # git or the code host gave no answer: tried again like one that can't be told now
+            numbers = None
+        if numbers is None and not why:
+            if now - first < COMPARED_FOR or tries < COMPARED_TRIES:
+                st.say(f"compare/{id}", f"{first} {now} {tries}")
+                continue
+            why = "the code host or the main branch did not say in a week and more"
+        st.merge_kept(id, *(numbers or (None, None, None)), why)
+        st.unsay(f"compare/{id}")
 
 
 def drop_branch(application, branch):
@@ -2109,6 +2245,7 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
             + [one for one in st.items(UNKNOWN, app=name) if one["kind"] in nyx.PROPOSALS]:   # the code host is asked again whether it is there
         carry(home, st, application, st.item(item["id"]))   # whatever was in the way may be gone, and a proposal may have been merged; read anew, since a person may have answered meanwhile
     taken_over(home, st, application, host)
+    compared(home, st, application)
     read = {source for job in config["jobs"].values() if job["enabled"] for source in job["reads"]} & set(config.get("sources", {}))
     for source in st.failing_of(name):   # one nobody reads now is never read again, so its item would stand for good
         if source not in read:

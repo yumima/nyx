@@ -507,6 +507,24 @@ def standing(home, application, item):
     return one_of(found)[1] if found else None
 
 
+def merge_commit(home, application, item):
+    """Under which commit the code host says this pull request reached its branch: that commit, "" when it names none, or
+    None when it can't be told now. It is only a pointer to a commit: every number is read with git."""
+    config = application.config
+    table = table_of(home, config) if "code_host" in config else None
+    number = str(item.get("ref") or "").rstrip("/").rsplit("/", 1)[-1]
+    if not table or table["connector"] != "github" or not number.isdigit():
+        return ""
+    token = token_of(home, config)
+    if token == "":
+        return None
+    status, pull = ask(table, token, "GET", f"/repos/{config['repo']}/pulls/{number}")
+    if status != 200 or not isinstance(pull, dict):
+        return None
+    commit = pull.get("merge_commit_sha")
+    return commit if pull.get("merged") is True and isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40,64}", commit) else ""
+
+
 def pages(table, token, path):
     """All there are of these at the code host, (200, a list), or the status of the answer that was none; more than is read is told as 0."""
     there = []
