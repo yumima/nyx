@@ -1498,7 +1498,9 @@ def reject(home, id, who, letting=False):
                 if not who or who != owner(home):
                     return answer(run.REFUSED, f"{who!r} is not the owner of this computer, who alone may let go of what {found['app']} left behind")
                 outside = unsure or found["kind"] not in nyx.PROPOSALS and st.started(found["id"]) is not None   # it may be there: what it stands for is not over, so it is never made and sent as a new one
-                if not outside:
+                if outside:
+                    st.say(f"doubted/{found['id']}", str(found["changed"]))
+                else:
                     st.let_go(found["id"])   # what it stands for, found again should the application be listed again, is a new item
                 run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.LET_GO)
                 st.set_item(found["id"], run.LET_GO, f"let go by {who}: {found['app']} was not listed on this computer" + ("; it can't be told whether it is outside, and Nyx never sends it again" if outside else ""))
@@ -1611,6 +1613,7 @@ def found_out(home, st, found, there, who, ref, why):
         elif word == run.NOT_SENT:
             st.not_started(id)
         st.say(f"word/{id}", word)
+        st.say(f"doubted/{id}", str(found["changed"]))
         if word == run.STILL_THERE:   # a person wanted it taken back
             st.say(f"against/{id}", who)
         st.set_item(id, status, reason, ref)

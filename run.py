@@ -204,10 +204,10 @@ def earned(st, config, job):
     rejected, changed before its yes, taken back, judged wrong, not taken by the network, or of which it can't be told
     whether it happened ends the row, and a person's word on that last one doesn't mend it; what waits, and what the job
     carried out alone, is neither counted nor held against it."""
-    edited, approved, verdicts, count = st.edited(), st.approved(), st.verdicts(), 0
+    edited, approved, verdicts, doubted, count = st.edited(), st.approved(), st.verdicts(), st.doubted(), 0   # one that was doubted stands where it became so: an answer given late takes nothing from what came after it
     mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {})]
-    for item in sorted(mine, key=lambda one: (one["changed"], one["id"]), reverse=True):
-        if item["status"] in (REJECTED, UNDONE, UNKNOWN) or st.said_of(f"word/{item['id']}") or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited) \
+    for item in sorted(mine, key=lambda one: (doubted.get(one["id"], one["changed"]), one["id"]), reverse=True):
+        if item["status"] in (REJECTED, UNDONE, UNKNOWN) or item["id"] in doubted or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited) \
                 or (item["status"] in (HELD, WAITING, REFUSED) and st.said_of(f"later/{item['id']}") is not None):   # nothing was sent, so it counts towards no limit: a person is asked before more is tried
             break
         count += item["status"] == DONE and item["id"] in approved and not (st.result(item["id"]) or {}).get("by_hand")   # what a person posted earns nothing, whatever its output is now
@@ -413,10 +413,11 @@ def carry(home, st, application, item):
         status, reason = HELD, item["reason"]
     elif decision.allowed and output:
         content, said = put_to(item["content"], output), True
-        if st.started(id) is None:   # the way it goes out is kept before it starts: should it not be told whether it went, a person is shown these words and this place, whatever the settings say by then
+        def sent():   # the way it goes out is kept as it goes: should it not be told whether it went, a person is shown these words and this place, whatever the settings say by then
             st.say(f"way/{id}", json.dumps(agreed(config, item)["way"]))
+            return connectors.act(where, output, id, content)
         try:
-            ref = st.once(id, app, job, kind, lambda: connectors.act(where, output, id, content), lambda id: connectors.find(where, output, id, content, st.started(id)))["ref"]
+            ref = st.once(id, app, job, kind, sent, lambda id: connectors.find(where, output, id, content, st.started(id)))["ref"]
             reason = BY_ITSELF if decision.reason.startswith("alone: ") else "carried out"
         except connectors.Taken as error:   # its name is kept first: from then on it is only asked after, see `looked`
             status, reason = HELD, TAKEN
