@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The mark the installer keeps of Nyx's icon: what failed and could still be done is tried again at the next install,
-and an icon that was taken off stays off, also in a copy from before the mark. The real installer runs the real Nyx."""
+there alone, and an icon that was taken off stays off. The real installer runs the real Nyx."""
 import os, pathlib, shutil, subprocess, sys, tempfile, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -48,9 +48,9 @@ class IconMark(unittest.TestCase):
         if os.access(self.desk, os.W_OK): self.skipTest("this account writes to a folder that takes no writing")
         said = self.install()
         self.assertTrue(any(line.startswith("no icon was put on the desktop: ") for line in said), said)
-        self.assertIn(DEAF, said); self.assertNotIn(OPEN, said); self.assertEqual(self.mark(), "again"); self.assertTrue(self.entry.is_file())
+        self.assertIn(DEAF, said); self.assertNotIn(OPEN, said); self.assertEqual(self.mark(), "desktop dock"); self.assertTrue(self.entry.is_file())
         self.desk.chmod(0o700); said = self.install()   # the desktop takes it now, the dock does not
-        self.assertTrue(self.icon.is_file(), said); self.assertIn(DEAF, said); self.assertIn(OPEN, said); self.assertEqual(self.mark(), "again")
+        self.assertTrue(self.icon.is_file(), said); self.assertIn(DEAF, said); self.assertIn(OPEN, said); self.assertEqual(self.mark(), "dock")
         deaf.unlink(); said = self.install()
         self.assertIn("in the dock", said); self.assertIn("nyx.desktop", self.dock.read_text()); self.assertEqual(self.mark(), "yes")
         self.icon.unlink(); self.dock.write_text("[]\n"); said = self.install()
@@ -61,12 +61,16 @@ class IconMark(unittest.TestCase):
         self.assertIn("no desktop folder here: no icon was put on the desktop", said); self.assertIn("no GNOME here: Nyx was put in no dock", said)
         self.assertNotIn(OPEN, said); self.assertEqual(self.mark(), "yes")
 
-    def test_icons_taken_off_a_copy_from_before_the_mark_stay_off(self):
-        self.install(); self.assertTrue(self.icon.is_file())
-        self.git(self.program, "config", "--unset-all", "nyx.icon", check=True); self.icon.unlink(); self.dock.write_text("[]\n"); said = self.install()
-        self.assertFalse(self.icon.exists()); self.assertEqual(self.dock.read_text(), "[]\n"); self.assertNotIn(OPEN, said); self.assertEqual(self.mark(), "yes")
-        self.git(self.program, "config", "--unset-all", "nyx.icon", check=True); self.entry.unlink(); said = self.install()   # never listed: it never came so far
-        self.assertTrue(self.icon.is_file()); self.assertIn(OPEN, said)
+    def test_one_taken_off_stays_off_while_the_other_place_is_tried_again(self):
+        deaf = self.top / "deaf"; deaf.touch(); self.install(); self.assertTrue(self.icon.is_file()); self.assertEqual(self.mark(), "dock")
+        self.icon.unlink(); said = self.install()
+        self.assertFalse(self.icon.exists(), said); self.assertIn(DEAF, said); self.assertNotIn(OPEN, said); self.assertEqual(self.mark(), "dock")
+        deaf.unlink(); said = self.install()
+        self.assertFalse(self.icon.exists(), said); self.assertIn("in the dock", said); self.assertIn(OPEN, said); self.assertEqual(self.mark(), "yes")
+
+    def test_a_copy_from_before_the_mark_gets_its_icons_though_it_was_listed(self):
+        self.install(); self.git(self.program, "config", "--unset-all", "nyx.icon", check=True); self.icon.unlink(); self.dock.write_text("[]\n"); said = self.install()   # as a version that only listed itself left it
+        self.assertTrue(self.icon.is_file(), said); self.assertIn("nyx.desktop", self.dock.read_text()); self.assertEqual(self.mark(), "yes")
 
 
 if __name__ == "__main__":
