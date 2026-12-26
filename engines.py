@@ -418,7 +418,7 @@ def coding(setting, longest=None):
             ended(done)
             with contextlib.suppress(OSError), open(log, "a", encoding="utf-8") as told:   # its own trail says how it ended
                 told.write(f"\n--- stopped by Nyx after its time, {most // 60} minutes ---\n")
-            raise Late(f"the coding engine was stopped after its time,{most // 60} minutes") from None
+            raise Late(f"the coding engine was stopped after its time, {most // 60} minutes") from None
         finally:
             ended(done)
             if noting.ident is not None:

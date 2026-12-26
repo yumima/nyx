@@ -95,7 +95,7 @@ You start Nyx: open it from its icon, or with `nyx desktop`. Its agents work whi
 ```sh
 python3 tests                                  # run the test suite
 python3 nyx.py install                         # once: make nyx a command of this account, in ~/.local/bin
-nyx demo                                       # a cycle, a yes, the ledger and a lesson on a made-up application; no model needed
+nyx demo                                       # what Nyx does, part by part, on made-up applications; no model needed; --list names the parts, and nyx demo <part> runs one
 nyx init <account>                             # write this computer's settings
 nyx desktop --install                          # list Nyx among this account's applications, with its icon
 nyx connect                                    # every engine, key, code host and watcher this computer names or could name, and what each still needs

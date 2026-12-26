@@ -115,6 +115,16 @@ def rounds_told(item):
             f"Revisions made: {rounds['made']}; left: {rounds['left']}.", *([f"Handed back: {plain_line(rounds['handed'])}."] if rounds["handed"] else [])]
 
 
+def merge_words(item):
+    """How much review changed of a merged pull request, in one line; "" for an item that was not compared."""
+    merge = item.get("merge")
+    if not merge:
+        return ""
+    if merge["proposed"] is None:
+        return f"How much review changed is not known: {merge['why']}."
+    return f"Of {merge['proposed']} lines proposed, {merge['went']} went in; {merge['added']} were added at review."
+
+
 def waiting_for(st, item):
     """What an item that comes after another waits for, in a few words, from Nyx's own record; "" when nothing holds it back."""
     word, first, why = run.held_back(st, item["app"], item) if item["kind"] == "item" else ("", None, "")
@@ -656,7 +666,7 @@ def ask(home, app, job, text, who):
 
 def asks(home, most=30, app=None, but=()):
     """What the owner asked and what became of each, the newest first: {"id", "app", "job", "text", "who", "at", "state", "items", "log"}.
-    State is waiting, working or done; items are what the job made of it, from Nyx's own record; log names what its coding engine said. With `app`, of that application alone; a name nothing is known by raises Unlisted. With `but`, of none of the applications it names."""
+    State is waiting, working (its job is at work, and began after it was asked or read it all the same) or done; items are what the job made of it, from Nyx's own record; log names what its coding engine said. With `app`, of that application alone; a name nothing is known by raises Unlisted. With `but`, of none of the applications it names."""
     if app is not None:
         chosen(home, app)
     st, now, apps, found = home.state(), doing(home), run.applications(home), []
@@ -669,7 +679,8 @@ def asks(home, most=30, app=None, but=()):
             branch = f"nyx/{one['job']}-{short}"
             made = set(st.made_by(state.action_id(one["app"], one["job"], "run", [input])))
             items = [item for item in everything if item["app"] == one["app"] and item["job"] == one["job"] and (item["id"] in made or item["content"].get("branch") == branch)]
-            working = not taken and bool(at_work(now, one["app"], one["job"]))
+            run_now = at_work(now, one["app"], one["job"])
+            working = not taken and run_now is not None and (one["at"] <= run_now["since"] or input in json.loads(st.said_of(f"asked/{one['app']}/{one['job']}") or "[]"))   # one asked later is this run's only where it noted that it read it
             listed = one["app"] in apps and bool(apps[one["app"]].config) and one["job"] in apps[one["app"]].config["jobs"]
             found.append(one | {"state": "done" if taken else "working" if working else "waiting" if listed else "not taken: its job is not there", "items": [shown(item) | {"waits": waiting_for(st, item)} for item in items],
                                 "log": f"{one['job']}-{short}" if output(home, one["app"], f"{one['job']}-{short}") else ""})
@@ -1272,6 +1283,8 @@ def item(home, id):
     found = shown(found) if found else None
     if found and found["kind"] == "pull-request":
         found = with_rounds(st, found, home.host(), settings(run.applications(home), found["app"]))
+        merge = st.merges().get(found["id"])
+        found |= {"merge": merge} if merge else {}
     st.db.close()
     return found
 
@@ -2330,7 +2343,7 @@ def report(home, days=7, app=None):
     With `app`, of that application alone; the ledger's check and the count of its unread lines stay this computer's."""
     since, counted, idle = time.time() - days * 86400, {}, {}
     for line in log(home, limit=None, app=app):
-        if line.get("ts", 0) >= since and line.get("stage") in ("guard", "act", "decide", "load", "undo", "by-hand", "said") and "result" in line:
+        if line.get("ts", 0) >= since and line.get("stage") in ("guard", "act", "decide", "review", "load", "undo", "by-hand", "said") and "result" in line:
             key = (line.get("app", ""), line.get("job", ""))
             name = f"{line['stage']} {line['result']}" if line["stage"] != "guard" else str(line["result"])
             counted.setdefault(key, {})[name] = counted.setdefault(key, {}).get(name, 0) + 1

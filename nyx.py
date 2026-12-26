@@ -3,7 +3,7 @@
 """nyx: a control framework for agents that build a software application and operate the business around it. See docs/DESIGN.md.
 
   nyx check [checkout]      is an application's .nyx usable? With no path: every application in ~/.config/nyx/apps
-  nyx demo                  walk through a cycle, a yes, the ledger and a lesson on a made-up application; needs no model
+  nyx demo [part | --list]  walk through what Nyx does, on made-up applications in a folder that is deleted; needs no model, account or network. With a name, that part alone; --list names the parts
   nyx cases <checkout> [--runs n]   grade every job on its cases, with the engine a cycle would use; a job that makes pull requests on the change it makes
   nyx cases <checkout> --hidden     the same on the hidden cases, kept in the folder host.toml names as hidden: only counts are said; nyx compare takes --hidden too
   nyx compare <checkout> <job> <file>   the job as it is against the job with the instructions in <file>, on its cases
@@ -152,7 +152,7 @@ TABLES = {   # sections that hold one table per name
     "sources": ({"connector": str, "location": str}, {"secret": str, "personal_data": bool, "owner_topics": str, "tool": str, "arguments": dict, "region": str, "fields": list, "where": dict}),   # tool and arguments: what an mcp source or output calls. region, fields and where: how an s3 source is reached, what of each file is shown, and which files
     "outputs": ({"connector": str, "location": str, "max_a_day": int}, {"secret": str, "approvals": int, "disclosure": str, "alone": bool, "tool": str, "arguments": dict}),
     "notes": ({"when": list}, {}),   # what is known about the application, in .nyx/notes/<name>.md: told to a job only when what it reads holds one of these words
-    "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list, "verify": bool, "refused": list, "proof": bool, "unproven": list, "strong": bool, "label": str}),   # label: one plain word of the application's own that its jobs stand under where the owner is shown them; Nyx has no list of them
+    "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list, "verify": bool, "refused": list, "proof": bool, "unproven": list, "strong": bool, "label": str, "reviewed_by": str}),   # reviewed_by: the job that reads each change of this one before it is proposed. label: one plain word of the application's own that its jobs stand under where the owner is shown them; Nyx has no list of them
 }
 SECTIONS = set(REQUIRED) | set(OPTIONAL) | set(TABLES) | {"secrets"}
 
@@ -380,6 +380,12 @@ def shape(config):
             found.append(f"{where}proof has a job add tests that fail on the main branch, so it makes pull requests and nothing else, and the application lists on_commit tests")
         if "pull-request" in job["makes"] and not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", name):
             found.append(f"{where}a job that makes pull requests names their branches, so its name is lowercase letters, digits, dots and dashes")
+        if "reviewed_by" in job:
+            by = job["reviewed_by"]
+            reviewer = config["jobs"].get(by, {}) if by != name else {}
+            reviews = lambda read: read not in OWN_READINGS and read not in sources and config["jobs"].get(read, {}).get("reviewed_by") == by
+            if "pull-request" not in job["makes"] or reviewer.get("strong") is not True or reviewer["makes"] != ["report"] or name not in reviewer["reads"] or not all(reviews(read) for read in reviewer["reads"]):
+                found.append(f"{where}reviewed_by has another job read each change before it is proposed, so it needs a job that makes pull requests, and names a job with strong = true that makes report and nothing else, and that reads this job and none but the jobs it reviews")
         if job["mode"] not in MODES:
             found.append(f"{where}mode must be one of {', '.join(MODES)}")
         elif job["mode"] in ("approve", "alone") and not effects:
@@ -623,7 +629,7 @@ def checked(args, home):
     import run   # here, not at the top: it imports this module
     apps = [pathlib.Path(args[0]).expanduser().resolve()] if args else app_paths()
     if not apps:
-        return {"applications": [], "host": [], "next": [f"No applications listed in {apps_file()}. Copy examples/template/.nyx into your repository to start."]}
+        return {"applications": [], "host": host_wrong(home, []), "next": [f"No applications listed in {apps_file()}. Copy examples/template/.nyx into your repository to start."]}
     host = home.host()
     found = [{"name": app.name, "path": str(app), "usable": not wrong, "problems": wrong, "refused": [] if wrong else run.refused_names(load(read_folder(app))[0], host)}
              for app, wrong in ((app, problems(app)) for app in apps)]
@@ -648,6 +654,8 @@ def host_wrong(home, apps):
     host, wrong = read_host(home.config / "host.toml")
     if host is None:
         return wrong
+    if not apps:   # with none listed, none can be told to be named by mistake
+        return []
     configs = [None if problems(app) else load(read_folder(app))[0] for app in apps]
     if None in configs:   # one whose name can't be told may be the one that is meant
         return []
@@ -860,8 +868,9 @@ def usage(name, rest=()):
 def operate(home, name, rest):
     """The commands that look after Nyx itself."""
     import getpass, keys, ledger, ops
-    if name == "demo" and not rest:
-        return ops.demo()
+    if name == "demo" and len(rest) <= 1:
+        import demo
+        return demo.main(rest)
     if name == "ledger" and rest == ["repair"]:
         print(ledger.repair(home.ledger))
         return 0
@@ -1004,6 +1013,8 @@ def show(home, item):
         print(f"  {item['reason']}")
     for line in service.rounds_told(item):
         print(f"  {line}")
+    if service.merge_words(item):
+        print(f"  {service.merge_words(item)}")
     if "times" in item:
         print(f"  found {item['times']} time(s){', and no longer' if item['over'] else ''}")
     if "verdict" in item:

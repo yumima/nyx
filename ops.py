@@ -567,6 +567,25 @@ def window(home):
 VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 
 
+def once():
+    """What a signal that asks this program to end calls while a version is tested, Ctrl-C's too: the first ends it as
+    Ctrl-C does, and a later one changes nothing, so that what the first began to take away is taken away."""
+    told = []
+    def end():
+        if not told:
+            told.append(True)
+            raise KeyboardInterrupt
+    return end
+
+
+def taken_away(git, tree):
+    """Remove the working copy a version was tested in, also one git was ended in the middle of making: it is locked until it is whole."""
+    if git("worktree", "remove", "--force", "--force", tree)[0] != 0:   # twice: a locked one too
+        shutil.rmtree(tree, ignore_errors=True)
+        git("worktree", "unlock", tree)
+        git("worktree", "remove", "--force", "--force", tree)   # never `prune`: another copy of the owner's may only be on a disk that is not here now
+
+
 def tested(tree, longest=1800):
     """Run a version's own tests in its folder: (the exit code, what they said of what failed). When they are ended, for their time or by the person, every program they started ends too."""
     with subprocess.Popen([sys.executable, "tests"], cwd=tree, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True) as running:
@@ -621,18 +640,18 @@ def update(repo, home, say=print):
         lines, ok = restarted(home, script, windows=False) if (home.data / "restart").exists() or outlived(home, script) else ([], True)   # one an earlier update could not make, or did not know of
         return "\n".join([f"already at {newest}" if same else f"this copy is newer than {newest}, the newest version; nothing was updated", *lines]), ok
     say(f"{newest} is newer than {runs or 'this copy, which holds no version'}: running its own tests, a few minutes")
-    with tempfile.TemporaryDirectory() as folder:
+    with desktop.ended_by_signal(once(), signal.SIGINT), tempfile.TemporaryDirectory() as folder:   # until the folder is gone: a closed terminal may say so twice
         tree = pathlib.Path(folder) / "tree"
-        if git("worktree", "add", "--detach", tree, newest)[0] != 0:
-            return f"{newest} can't be checked out; nothing was updated", False
         try:
+            if git("worktree", "add", "--detach", tree, newest)[0] != 0:
+                return f"{newest} can't be checked out; nothing was updated", False
             code, told = tested(tree)
             passed, failed = code == 0, re.findall(r"^(?:FAIL|ERROR): (\S+)", told, re.M)
             why = f": {failed[0]}{f' and {len(failed) - 1} more' if len(failed) > 1 else ''}" if failed else ""
         except subprocess.TimeoutExpired:
             passed, why = False, ": they took longer than 30 minutes"
         finally:
-            git("worktree", "remove", "--force", tree)
+            taken_away(git, tree)
     if not passed:
         return f"{newest} fails its own tests{why}; nothing was updated", False
     if git("checkout", "--quiet", "--detach", newest)[0] != 0:
@@ -960,105 +979,4 @@ def uninstall(home, purge=False, yes=False, ask=None, say=print):
                else f"rm -r {' '.join(shlex.quote(str(path)) for path in plan['records'])}" if steps[-1][0] == "program" else f"{again} --purge"))
     say("Nyx is removed.")
     return 0
-
-
-DEMO = '''name = "demo"
-repo = "you/demo"
-visibility = "public"
-about = "a made-up application, for this walk through Nyx"
-[authority]
-people = ["you"]
-[build]
-prepare = []
-blocked_hosts = []
-[tests]
-on_commit = []
-nightly = []
-weekly = []
-[monitor]
-urls = []
-[paths]
-refused = []
-to_authority = []
-[outputs.outbox]
-connector = "file"
-location = "outbox.jsonl"
-max_a_day = 2
-disclosure = "Drafted with AI, approved by a person."
-[jobs.notes]
-enabled = true
-purpose = "note what changed"
-reads = ["code"]
-makes = ["item"]
-mode = "draft"
-schedule = "on_commit"
-[jobs.post]
-enabled = true
-purpose = "announce what changed"
-reads = ["code"]
-makes = ["outbox"]
-mode = "approve"
-schedule = "on_commit"
-'''
-
-
-def demo(say=print):
-    """Walk through Nyx on a made-up application in a folder that is deleted afterwards: a cycle, the guard, a yes,
-    the effect, the ledger, a verdict and its lesson. No model is asked: a plain function stands in the engine's
-    place, and says so. Everything else is Nyx as it runs. Returns 0 when every step went as it should."""
-    import run, service
-    heard, went = {}, []
-    def engine(app, job, brief, inputs):   # in a model's place: the same answer for the same commit
-        heard[job] = brief
-        commit = next((one["commit"] for one in inputs if "commit" in one), "")
-        return [{"kind": "item", "content": {"summary": f"commit {commit[:7]} changed the notes"}}] if job == "notes" else [{"kind": "outbox", "content": {"text": f"New in {commit[:7]}"}}]
-    def step(title, ok, *lines):
-        went.append(bool(ok))
-        say(f"\n{len(went)}. {title}" + ("" if ok else "   <- not as it should be"))
-        for line in lines:
-            say(f"   {line}")
-    with tempfile.TemporaryDirectory() as folder:
-        root = pathlib.Path(folder)
-        app, home = root / "demo", run.Home(root / "config", root / "data")
-        git = lambda *args: subprocess.run(["git", "-C", str(app), "-c", "user.name=you", "-c", "user.email=you@localhost", *args], check=True, capture_output=True)
-        def commit(name, text):
-            (app / name).write_text(text); git("add", "-A"); git("commit", "--no-gpg-sign", "--no-verify", "-qm", f"add {name}"); git("update-ref", "refs/remotes/origin/main", "HEAD")
-        for sub in ("jobs", "cases"):
-            (app / ".nyx" / sub).mkdir(parents=True)
-        (app / ".nyx/app.toml").write_text(DEMO)
-        for job in ("notes", "post"):
-            (app / ".nyx/jobs" / f"{job}.md").write_text(f"Say in one line what the commit changed.\n"); (app / ".nyx/cases" / f"{job}.toml").write_text("")
-        subprocess.run(["git", "init", "-q", "-b", "main", str(app)], check=True, capture_output=True)
-        commit("notes.txt", "first\n")
-        home.config.mkdir(); (home.config / "apps").write_text(f"{app}\n")
-        (home.config / "host.toml").write_text('owner = "you"\n[engines.stand-in]\nkind = "model"\nruns = "local"\n')
-        say("Nyx on a made-up application. No model is asked: a plain function stands in the engine's place.")
-        happened = run.cycle(home, {"stand-in": engine})
-        step("A cycle: each job reads the new commit, and the guard decides on what it proposes", [what for app_, job, what in happened] == ["done", "waiting"],
-             *(f"{job}: {what}" for app_, job, what in happened), "notes made an item, which stays inside Nyx. post proposed a message that would leave, so it waits for a yes.")
-        waiting = service.inbox(home)
-        item = waiting[0] if waiting else None
-        step("The inbox: what waits for you", item, *(f"{one['id'][:8]}  {one['kind']}  {one['content']}" for one in waiting))
-        if item:
-            no = service.approve(home, item["id"], item["fingerprint"], "a-stranger")
-            step("A yes from someone the application doesn't name is refused", no["result"] == "refused", f"{no['result']}: {no['reason']}")
-            yes = service.approve(home, item["id"], item["fingerprint"], "you")
-            outbox = home.files("demo") / "outbox.jsonl"
-            sent = outbox.read_text().strip() if outbox.exists() else ""
-            step("Your yes to that exact content, and the effect, carried out once", yes["result"] == "done" and sent, f"{yes['result']}: {yes['reason']}", f"written by the connector: {sent or 'nothing'}")
-        wrong = ledger.verify(home.data / "ledger.jsonl")
-        lines = service.log(home, limit=None)
-        step("The ledger: every step, each line chained to the one before", not wrong and lines, f"{len(lines)} lines, {'chain verified' if not wrong else wrong}",
-             *(f"{line.get('job', ''):<6} {line.get('stage', ''):<7} {line.get('kind', ''):<7} {line.get('result', '') or line.get('by', '')}" for line in lines[-6:]))
-        note = next((one for one in service.recent(home) if one["job"] == "notes"), None)
-        if note:
-            judged = service.judge(home, note["id"], "wrong", "say what changed, not that something did", "you")
-            told = service.lesson(home, note["id"][:8], "tell", "you")
-            step("A verdict with a reason, and the reason as a lesson once you say so", judged["result"] == "wrong" and told["result"] == "told", f"{judged['result']}: {judged['reason']}", f"{told['result']}: {told['reason']}")
-            commit("more.txt", "second\n")
-            run.cycle(home, {"stand-in": engine})
-            last = heard.get("notes", "").strip().splitlines()[-1:] or [""]
-            step("The next commit: the job is told the lesson after its instructions", "say what changed" in heard.get("notes", ""), f"the end of what notes was told: {last[0]}")
-        say(f"\n{'Every step went as it should.' if all(went) else 'Not every step went as it should: see above.'} The folder it ran in is deleted.")
-    return 0 if all(went) else 1
 
