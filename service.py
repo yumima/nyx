@@ -115,6 +115,16 @@ def rounds_told(item):
             f"Revisions made: {rounds['made']}; left: {rounds['left']}.", *([f"Handed back: {plain_line(rounds['handed'])}."] if rounds["handed"] else [])]
 
 
+def merge_words(item):
+    """How much review changed of a merged pull request, in one line; "" for an item that was not compared."""
+    merge = item.get("merge")
+    if not merge:
+        return ""
+    if merge["proposed"] is None:
+        return f"How much review changed is not known: {merge['why']}."
+    return f"Of {merge['proposed']} lines proposed, {merge['went']} went in; {merge['added']} were added at review."
+
+
 def waiting_for(st, item):
     """What an item that comes after another waits for, in a few words, from Nyx's own record; "" when nothing holds it back."""
     word, first, why = run.held_back(st, item["app"], item) if item["kind"] == "item" else ("", None, "")
@@ -1272,6 +1282,8 @@ def item(home, id):
     found = shown(found) if found else None
     if found and found["kind"] == "pull-request":
         found = with_rounds(st, found, home.host(), settings(run.applications(home), found["app"]))
+        merge = st.merges().get(found["id"])
+        found |= {"merge": merge} if merge else {}
     st.db.close()
     return found
 
