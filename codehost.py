@@ -389,7 +389,7 @@ def open(home, application, item, host=None):
         return {"ref": f"{branch} at the checkout's remote"}
     body = (f"{told_outside(home, application, content)}\n\nThe application's tests on this change: {content.get('tests', 'not run')}\n\n"
             f"Proposed by Nyx (job `{item['job']}`); the change was written by a coding engine. Nyx does not merge: review and merge are the authority's.\n\n<!-- nyx:{item['id']} -->")
-    status, made = ask(table, token, "POST", f"/repos/{repo}/pulls", {"title": content.get("title", branch)[:200], "head": branch, "base": main_branch(application), "body": body})
+    status, made = ask(table, token, "POST", f"/repos/{repo}/pulls", {"title": placeless(home, application, content.get("title", branch))[:200], "head": branch, "base": main_branch(application), "body": body})
     if status == 201 and isinstance(made, dict) and isinstance(made.get("html_url"), str):
         return {"ref": made["html_url"]}
     if 400 <= status < 500:
@@ -435,10 +435,12 @@ def revise(home, application, item, host):
 def placeless(home, application, text):
     """A text without where things are on this computer, which is no one else's business: the application's folder by its
     name alone, Nyx's own two as <nyx>, the home folder as ~. Each as it is written, and as it is where it is reached through a link."""
-    named = {application.path: pathlib.Path(application.path).name, home.data: "<nyx>", home.config: "<nyx>", pathlib.Path.home(): "~"}
+    person = pathlib.Path.home()
+    named = {application.path: pathlib.Path(application.path).name, home.data: "<nyx>", home.config: "<nyx>", person: "~"}
     places = {str(place): name for path, name in named.items() for place in (pathlib.Path(path), pathlib.Path(path).resolve()) if len(place.parts) > 1}
     for place in sorted(places, key=len, reverse=True):   # the innermost first: one can lie in another
-        text = re.sub(re.escape(place) + r"(?![\w-])", lambda found: places[place], text)
+        whole = re.escape(place) if place in (str(person), str(person.resolve())) else rf"(?<![\w.~-]){re.escape(place)}(?![\w-])"   # the home folder wherever it stands, since it can name a person; a short one of the others can be a part of any path
+        text = re.sub(whole, lambda found: places[place], text)
     return text
 
 

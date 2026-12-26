@@ -31,6 +31,12 @@ class FolderOutsideHome(unittest.TestCase):
         text = self.said(f"The total is rounded once now, in {PLACE}/total.py.")
         self.assertIn("The total is rounded once now", text)   # the words themselves are told
         self.assertNotIn(PLACE, text); self.assertIn("in shop/total.py.", text)
+    def test_a_short_folder_spoils_no_other_path_and_a_home_folder_is_never_told(self):
+        home, application = types.SimpleNamespace(data=pathlib.Path("/data"), config=pathlib.Path("/config")), types.SimpleNamespace(path=pathlib.Path("/app"))
+        told = lambda text: codehost.placeless(home, application, text)
+        with unittest.mock.patch.object(pathlib.Path, "home", lambda: pathlib.Path("/people/ann")):
+            self.assertEqual(told("src/app/main.py, ./app, https://example.com/app and /app/main.py"), "src/app/main.py, ./app, https://example.com/app and app/main.py")
+            self.assertEqual(told("/people/ann/x, /people/ann-old/y and file:///people/ann_backup"), "~/x, ~-old/y and file://~_backup")
     def test_neither_are_nyx_s_own_folders_and_a_longer_name_is_another_folder(self):
         text = self.said(f"See /srv/nyx-data/work/shop/x.log, /srv/nyx-config/host.toml and {pathlib.Path.home()}/a; {PLACE}-old is not it. It is in {PLACE}.")
         self.assertIn(f"See <nyx>/work/shop/x.log, <nyx>/host.toml and ~/a; {PLACE}-old is not it. It is in shop.", text)
