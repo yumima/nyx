@@ -171,7 +171,7 @@ def chosen(home, app=None, apps=None):
     if not mine:
         st = home.state()
         try:
-            held = isinstance(app, str) and bool(app) and (bool(st.items(app=app)) or os.path.lexists(home.stop_of(app)))   # a stop file that is there, not one that can't be asked for
+            held = isinstance(app, str) and bool(app) and (bool(st.items(app=app)) or bool(st.asks(app=app)) or os.path.lexists(home.stop_of(app)))   # a stop file that is there, not one that can't be asked for
         finally:
             st.db.close()
         if not held:
@@ -654,15 +654,15 @@ def ask(home, app, job, text, who):
     return answer("asked", id)
 
 
-def asks(home, most=30, app=None):
+def asks(home, most=30, app=None, but=()):
     """What the owner asked and what became of each, the newest first: {"id", "app", "job", "text", "who", "at", "state", "items", "log"}.
-    State is waiting, working or done; items are what the job made of it, from Nyx's own record; log names what its coding engine said. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
+    State is waiting, working or done; items are what the job made of it, from Nyx's own record; log names what its coding engine said. With `app`, of that application alone; a name nothing is known by raises Unlisted. With `but`, of none of the applications it names."""
     if app is not None:
         chosen(home, app)
     st, now, apps, found = home.state(), doing(home), run.applications(home), []
     try:
         everything = st.items()
-        for one in st.asks(app=app)[:most]:
+        for one in [one for one in st.asks(app=app) if one["app"] not in but][:most]:
             input = f"owner/{one['id']}"
             taken = not st.unseen(one["app"], one["job"], [input])
             short = hashlib.sha256(input.encode()).hexdigest()[:10]   # the name of its task's branch, folder and log
@@ -676,6 +676,15 @@ def asks(home, most=30, app=None):
     finally:
         st.db.close()
     return found
+
+
+def whose(home, asking):
+    """The application an asking is of, by its id; "" when none is known by it."""
+    st = home.state()
+    try:
+        return next((one["app"] for one in st.asks() if one["id"] == asking), "")
+    finally:
+        st.db.close()
 
 
 def inbox(home, app=None, apps=None):
