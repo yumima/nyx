@@ -366,6 +366,13 @@ def unruled(home, application, host, table, token):
                                 f"{main_branch(application)}; the owner can accept that with [applications.{app}] review_rule = \"waived\" in host.toml")
 
 
+def described(item):
+    """What a pull request says of itself: what the engine said of the change, what the application's tests said, and whose work it is."""
+    content = item["content"]
+    return (f"{content.get('summary', '').strip()}\n\nThe application's tests on this change: {content.get('tests', 'not run')}\n\n"
+            f"Proposed by Nyx (job `{item['job']}`); the change was written by a coding engine. Nyx does not merge: review and merge are the authority's.\n\n<!-- nyx:{item['id']} -->")
+
+
 def open(home, application, item, host=None):
     """Push the proposal's branch and open its pull request. Returns {"ref": where it is}. Raises NotReady when it is
     certain that nothing is left opened; any other error means it can't be told."""
@@ -387,9 +394,7 @@ def open(home, application, item, host=None):
         raise NotReady(f"the branch could not be pushed: {pushed.stderr.replace(token or 'no key in use', '…').strip()[-200:]}")
     if table["connector"] == "git":
         return {"ref": f"{branch} at the checkout's remote"}
-    body = (f"{content.get('summary', '').strip()}\n\nThe application's tests on this change: {content.get('tests', 'not run')}\n\n"
-            f"Proposed by Nyx (job `{item['job']}`); the change was written by a coding engine. Nyx does not merge: review and merge are the authority's.\n\n<!-- nyx:{item['id']} -->")
-    status, made = ask(table, token, "POST", f"/repos/{repo}/pulls", {"title": content.get("title", branch)[:200], "head": branch, "base": main_branch(application), "body": body})
+    status, made = ask(table, token, "POST", f"/repos/{repo}/pulls", {"title": content.get("title", branch)[:200], "head": branch, "base": main_branch(application), "body": described(item)})
     if status == 201 and isinstance(made, dict) and isinstance(made.get("html_url"), str):
         return {"ref": made["html_url"]}
     if 400 <= status < 500:
@@ -430,6 +435,34 @@ def revise(home, application, item, host):
         raise RuntimeError("the code host gave no clear answer")
     if head != commit:
         raise NotReady(f"the branch could not be pushed: {pushed.stderr.replace(token or 'no key in use', '…').strip()[-200:]}")
+
+
+def describe(home, application, item):
+    """Have an open pull request say what its newest commit is and what its tests said. Returns whether it does now."""
+    config, number = application.config, str(item.get("ref") or "").rstrip("/").rsplit("/", 1)[-1]
+    return ask(table_of(home, config), token_of(home, config), "PATCH", f"/repos/{config['repo']}/pulls/{number}", {"body": described(item)})[0] == 200
+
+
+def moved(application, branch, old, new):
+    """Bring a local branch of Nyx's from one commit to another, or make it anew where it is gone. "" when it holds the new
+    one, now or already; None when it holds anything else and is left as it is; otherwise why it can't be told or moved now."""
+    if not isinstance(branch, str) or not guard.BRANCH.fullmatch(branch):
+        return None
+    ref = f"refs/heads/{branch}"
+    try:
+        found, trees = run_git(application.path, "rev-parse", "--verify", "--quiet", ref), run_git(application.path, "worktree", "list", "--porcelain")
+        if found.returncode not in (0, 1) or trees.returncode:
+            return "git could not read its branch"
+        at = found.stdout.strip()
+        if at == new:
+            return ""
+        if at not in ("", old):
+            return None
+        if f"branch {ref}" in trees.stdout.splitlines():   # moved under a person's working folder, their files would show its work undone
+            return "its branch is checked out in a working folder: go to another branch there"
+        return "" if run_git(application.path, "update-ref", ref, new, at or "0" * len(new)).returncode == 0 else "git could not move its branch"
+    except (OSError, subprocess.TimeoutExpired):
+        return "git gave no answer"
 
 
 def standing(home, application, item):

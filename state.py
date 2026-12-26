@@ -407,8 +407,8 @@ class State:
                 self.db.execute("update rounds set stands = 'asked', was = '' where item = ? and base = ?", (id, base))
 
     def round_pushed(self, id, base):
-        """The revision made for this commit is at the code host."""
-        self.db.execute("update rounds set stands = 'pushed' where item = ? and base = ?", (id, base))
+        """The revision made for this commit is at the code host, from now on."""
+        self.db.execute("update rounds set stands = 'pushed', at = ? where item = ? and base = ?", (time.time(), id, base))
 
     def round_handed(self, id, base, why):
         """The pull request is handed back to the authority at this commit, and why. It is the last round from now on, whichever commit it is of."""

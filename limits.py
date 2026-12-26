@@ -9,6 +9,7 @@ LIMITS = {"open_pull_requests": 2, "issues_a_day": 10}   # per repository; per a
 OWN_LIMITS = ("coding_tasks_a_day",)         # work on this computer is bounded only when the application says so: no number is Nyx's
 OWNER_NOTES = 2000                           # bytes of the notes the owner keeps on this computer for every application: told on every run of every job
 APP_NOTES = 4000                             # bytes of an application's own notes, .nyx/notes.md: told on every run of each of its jobs
+REVISIONS = 2                                # how many revisions are made of one pull request as its reviewer asks, before it is handed back
 TASKS_AT_ONCE = 8                            # the most coding tasks of one job an engine outside this computer is given at the same time
 
 # An effect without a person's yes, for a job in mode alone:

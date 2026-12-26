@@ -978,16 +978,20 @@ def revision_needs(home, st, item, application, no):
     host, stands = host_of(place or item["ref"]), last["stands"] if last else ""
     paused = ", once you let Nyx run again" if run.stopped(home, item["app"]) is not None else ""
     there = (THERE, "once merged, Nyx sees it by itself and goes on with what waited for it")
+    barred = run.barred(home, st, application, job) if stands in ("asked", "made") else ""
+    theirs = lambda ask: wants(True, ask, [there, no], place, note=closely(home, st, application, item))
+    if barred:
+        return theirs(("Changes were asked for, and Nyx can't make them" if stands == "asked" else "A revision is ready, and Nyx can't add it to its pull request") + f": {barred}. Put that right, or finish the change at {host}.")
+    if item["status"] == run.WAITING and st.approved_by(item["id"], run.agreed(application.config, item)):
+        return wants(False, f"Nothing to do. Your yes is kept, and Nyx adds this revision once {host} answers{paused}.", [no], place)
     if item["status"] == run.WAITING:
         return wants(True, f"Put this revised change into its pull request at {host}?", [(APPROVE, "Nyx adds it there as a further commit" + paused), no], place, note=closely(home, st, application, item))
-    if stands == "asked" and application.config["jobs"].get(job, {}).get("enabled", False):
-        return wants(False, f"Nothing to do. Changes were asked for, and {job} revises it by itself{paused}.", [no], place)
     if stands == "asked":
-        return wants(True, f"Changes were asked for, and {job} is switched off. Switch it on, or finish the change at {host}.", [there, no], place, note=closely(home, st, application, item))
+        return wants(False, f"Nothing to do. Changes were asked for, and {job} revises it by itself{paused}.", [no], place)
     if stands == "made":
         return wants(False, "Nothing to do. A revision is ready, and Nyx adds it to its pull request by itself.", [no], place)
     if stands == "handed":
-        return wants(True, f"Nyx hands this back: {last['why']}. Review it, and merge or close it at {host}.", [there, no], place, note=closely(home, st, application, item))
+        return theirs(f"Nyx hands this back: {last['why']}. Review it, and merge or close it at {host}.")
     return None
 
 
@@ -1102,6 +1106,7 @@ def came(home, did, id, said):
         return told("bad", "Nothing was changed.", stops)
     status, config, st = found["status"], settings(apps, found["app"]), home.state()
     try:
+        ready = (run.last_round(st, found["id"]) or {}).get("stands") == "made"   # a revision that is not at the code host yet
         word = st.said_of(f"word/{found['id']}") if did in ("posted", "not-posted") and not (st.result(found["id"]) or {}).get("by_hand") else None   # what a person said of an effect that may have been sent, or may have been taken back
     finally:
         st.db.close()
@@ -1144,8 +1149,8 @@ def came(home, did, id, said):
             return told("bad", "Nothing was changed.", "It still waits for you: look at it, then answer again.", place)
         if did == "reject":
             return told("bad", "Your no is kept, and it is not over yet.", f"{about['ask']} Say no again in a moment.", place)
-        reached = found["kind"] == "pull-request" and bool(found["ref"] or config and "code_host" not in config)   # it is where a person merges it: opened, pushed, or the branch it stays
-        return told("good" if reached else "bad" if about["yours"] else "soon", f"Approved, and opened at {where}." if about["place"] else "Approved." if reached else "Your yes is kept." if did == "approve" else "It waits.", about["ask"], place)
+        reached = found["kind"] == "pull-request" and not ready and bool(found["ref"] or config and "code_host" not in config)   # it is where a person merges it: opened, pushed, or the branch it stays
+        return told("good" if reached else "bad" if about["yours"] else "soon", f"Approved, and opened at {where}." if about["place"] and not ready else "Approved." if reached else "Your yes is kept." if did == "approve" else "It waits.", about["ask"], place)
     if status == run.REJECTED:
         return told("good", "Rejected.", "Nothing is sent." if output else "Its branch is removed, and nothing more happens with it." if found["kind"] == "pull-request" else "Nothing more happens with it.")
     if status == run.LET_GO:
