@@ -1440,7 +1440,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                         raise
                 except engines_failed as error:   # how an engine ended is its own word. A proof is measured by Nyx, so what it left is measured all the same; any other change is taken only from an engine that finished
                     git(folder, "add", "--all")
-                    if not proof or isinstance(error, engines_module.NotAsked) or not (git(folder, "status", "--porcelain") or guard.changed_paths(folder, application.ref, "HEAD")):
+                    if not proof or isinstance(error, engines_module.NotAsked) and not isinstance(error, engines_module.TooLong) or not (git(folder, "status", "--porcelain") or guard.changed_paths(folder, application.ref, "HEAD")):
                         raise
                     said = f"The engine did not finish: {error}. What it left was measured all the same."
                 git(folder, "add", "--all")

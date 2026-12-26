@@ -95,6 +95,11 @@ class Flow(Fixture):
         (self.app / "once.txt").write_text("more"); self.commit("something to look at"); said = self.happened({"plain": analyst, "coder": unstarted})["prove"]
         self.assertIn("could not be started", said); st = self.home.state(); asked = len(st.items()); st.db.close()
         self.assertNotIn("no proof", [line.get("result") for line in service.log(self.home, limit=2)])   # it is not taken for an engine that did its work
+        def too_long(app, job, brief, inputs, folder):   # what the second try is told is longer than the engine takes, and always will be
+            if "You did this task once already" in brief: raise engines.TooLong("it leaves no room for its work")
+            (pathlib.Path(folder) / "tests/test_late3.txt").write_text("fine\n"); return "wrote it"
+        self.assertEqual(self.happened({"plain": analyst, "coder": too_long})["prove"], "made nothing")   # judged on what the first try left, and done with
+        self.assertTrue(self.happened({"plain": analyst, "coder": too_long})["prove"].startswith("nothing new"))
         (self.app / "tests/test_red.txt").write_text("BROKEN\n"); self.commit("main is red")
         st = self.home.state(); started = st.starts_since("example", "coding", 0); st.db.close()
         (self.app / "e.txt").write_text("x"); self.commit("e"); self.git("checkout", "-q", "--detach", "origin/main")
