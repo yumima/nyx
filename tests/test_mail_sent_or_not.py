@@ -33,6 +33,11 @@ class Mail(unittest.TestCase):
             with self.subTest(step=step):
                 with self.assertRaises(self.mail.common.Unfit) as said: self.act(**step)
                 self.assertEqual(said.exception.passing, passing)
+    def test_a_letter_that_no_header_can_hold_is_refused_before_any_server_is_asked(self):
+        for wrong in ({"subject": "odd \ud800"}, {"reply_to": "<\ud800@example.com>"}):
+            with self.subTest(wrong=wrong), self.assertRaises(self.mail.common.Unfit) as said:
+                self.mail.act({"location": "smtps://smtp.example.com", "id": "one", "content": {"to": "sam@example.com", "text": "Thank you.", **wrong}}, lambda host, port: self.fail("it was asked"))
+            self.assertFalse(said.exception.passing); self.assertIn("can't be written", str(said.exception))
     def test_where_it_broke_off_nothing_certain_is_said_and_a_letter_that_was_taken_is_done(self):
         for error in (smtplib.SMTPServerDisconnected("gone"), TimeoutError(), ConnectionResetError(), smtplib.SMTPDataError(-1, b"garbled"), smtplib.SMTPDataError(252, b"odd")):
             with self.assertRaises(type(error)): self.act(send=error)

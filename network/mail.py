@@ -133,7 +133,11 @@ def act(request, connect=Post):
     host, port, _, account, password = place(request["location"], 465)
     if "@" not in account:
         raise common.Unfit("letters are sent from the account, which is an address")
-    one = written(request, account)
+    unwritable = "the letter can't be written as it is: its address, its subject or the letter it answers holds what a mail header can't"
+    try:
+        one = written(request, account)
+    except ValueError:
+        raise common.Unfit(unwritable) from None
     post, signed, error = None, False, None
     try:
         with connect(host, port) as post:
@@ -152,7 +156,7 @@ def act(request, connect=Post):
         if isinstance(error, smtplib.SMTPNotSupportedError):   # both are found before the server is given the letter
             raise common.Unfit("the mail server takes no letter to an address written like this one")
         if isinstance(error, ValueError):
-            raise common.Unfit("the letter can't be written as it is: its subject or the letter it answers holds what a mail header can't")
+            raise common.Unfit(unwritable)
         if refused:
             raise common.Unfit(f"the mail server refused the letter with {refused[0]}", refused[1])
         if not post.begun:
