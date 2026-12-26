@@ -7,7 +7,7 @@ waits and one item in full, the system, the agents, the changes and the connecti
 them and take nothing; an item has a page of its own, its question and its answers first. It can approve, reject, undo, judge, stop and demote, have a plan built again of which no change came, and change the words of an effect that waits,
 which then waits for a yes to the new ones. Of an item that is a person's to post by hand it takes the two answers:
 posted, with the address of the post where there is one, and not posted, with why; and of an effect that may have been
-sent the same two, that it went out, and that it did not, with why. It can't resume or restore: those
+sent the same two, that it went out, and that it did not, with why; one that did not can then be asked for again, and waits for a new yes. It can't resume or restore: those
 are the terminal's. No script runs in it, and everything a job or a stranger wrote is shown as text.
 
 On a computer with no application it shows three steps, one open at a time, each done by what is really there: the
@@ -177,6 +177,8 @@ def by_hand(token, item, need):
     if service.doubtful(item):
         yes, no = (option["label"] for option in need["options"])
         address, kept, why, over = "" if yes == service.STAYS else "Its address, if it has one", "It is closed, and nothing is sent again.", "How you know", "It is closed with your reason, and nothing is sent again."
+        if no == service.UNSENT:
+            over += f" The button “{service.ASK_ANEW}”, which it then has, lets it wait for a new yes."
     asks = f'<label class="why">{e(address)} <input type="text" name="address" maxlength="2000"></label>' if address else ""
     return (f'<div class="answers hand"><form class="judge" method="post" action="/posted">{hidden}{asks}'
             f'<button class="yes" aria-label="{e(yes + ": " + called(item))}">{e(yes)}</button></form><p class="meta">{e(kept)}</p>'
@@ -188,6 +190,10 @@ def by_hand(token, item, need):
 
 def undoing(token, item):
     return button("undo", token, "Undo", "", f"Undo: {called(item)}", id=item["id"])
+
+
+def asking_anew(token, item):
+    return button("posted-again", token, service.ASK_ANEW, "", f"{service.ASK_ANEW}: {called(item)}", id=item["id"])
 
 
 def judging(token, item, asks="Was this right?"):
@@ -265,7 +271,7 @@ def outcome(token, told, did):
     asked = item is not None and did in ("approve", "reject") and told["tone"] != "bad" and "verdict" not in item and item["status"] not in service.OPEN and judged(item, False)
     title = f' <a href="/?item={e(item["id"])}">{e(told["title"] or item["kind"])}</a>' if item else ""
     return (f'<div class="came {told["tone"]}" role="status"><p><b>{e(told["done"])}</b>{title}</p><p>{e(told["next"])}{link}</p>'
-            f'{undoing(token, item) if told["undo"] else ""}{judging(token, item) if asked else ""}</div>')
+            f'{undoing(token, item) if told["undo"] else ""}{asking_anew(token, item) if told.get("anew") else ""}{judging(token, item) if asked else ""}</div>')
 
 
 TECHNICAL = ("branch", "commit", "paths", "for", "failure", "alone")   # what of a proposal's content is for whoever looks closer
@@ -283,7 +289,7 @@ def whole(home, token, item):
         head = f'<h2>{e(need["ask"])}{there}</h2>{noted(need)}{answers(token, item, need)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR else "")
     else:
         withdraw = button("reject", token, service.WITHDRAW, "", f"Withdraw: {called(item)}", id=item["id"]) if service.can_withdraw(home, item, apps) else ""
-        head = f'<h2>{e(service.title(item)[:120] or item["kind"])}</h2><p>{e(item["reason"])}</p>{undoing(token, item) if service.undoable(home, item, apps) else ""}{withdraw}'
+        head = f'<h2>{e(service.title(item)[:120] or item["kind"])}</h2><p>{e(item["reason"])}</p>{undoing(token, item) if service.undoable(home, item, apps) else ""}{asking_anew(token, item) if service.can_ask_anew(home, item, apps) else ""}{withdraw}'
     told = "Judged " + verdict["verdict"] + " by " + verdict["who"] + (": " + verdict["why"] if verdict["why"] else "") + "." if verdict else ""
     asks = judging(token, item, told + " Say again:" if told else "Was this right?") if judged(item, sent is not None or service.effect(home, item)) else f"<p><small>{e(told)}</small></p>" if told else ""
     where = f'<p><a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a></p>' if service.linked(item["ref"]) else ""
@@ -642,7 +648,7 @@ def bench(home, token, chosen="", said="", app=""):
         sent, hand = service.sending(home, item, apps), service.handed(service.settings(apps, item["app"]), item)
         unsure = service.doubting(home, item, apps)
         need = service.need(home, item, apps) if item["status"] in service.OPEN or unsure else None
-        way = f'<p><b>{e(need["ask"])}</b></p>{noted(need)}{answers(token, item, need)}' if need else undoing(token, item) if service.undoable(home, item, apps) else ""
+        way = f'<p><b>{e(need["ask"])}</b></p>{noted(need)}{answers(token, item, need)}' if need else undoing(token, item) if service.undoable(home, item, apps) else asking_anew(token, item) if service.can_ask_anew(home, item, apps) else ""
         where = f' · <a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a>' if str(item["ref"] or "").startswith("https://") else ""
         words = (f"<p>{e(str(content.get('summary', '')))}</p>" if item["kind"] == "pull-request"   # a change is shown beside it, an effect as it is sent; anything else is its fields, each in full
                  else posting(hand) if hand else doubted(unsure) if unsure else letter(item, sent) if sent else fields(content) + calls(call) if (call := service.calling(home, item, apps)) and need
@@ -1145,7 +1151,7 @@ def handler(home, token, port, beside, window=None):
 
         def answered(self, id, said, did=""):
             """After a button: an answer to an item leads back to what needs the owner, where what came of it stands on top; anything else to the pipeline."""
-            did = (did or self.path[1:]) if self.path in ("/approve", "/edit", "/reject", "/again", "/undo", "/judge", "/posted", "/not-posted") else ""
+            did = (did or self.path[1:]) if self.path in ("/approve", "/edit", "/reject", "/again", "/undo", "/judge", "/posted", "/not-posted", "/posted-again") else ""
             self.send(303, "", location="/?" + urllib.parse.urlencode({"view": "needs", "did": did, "about": id, "said": said} if did else {"item": id, "said": said}))
 
         def back(self, where):
@@ -1182,6 +1188,8 @@ def handler(home, token, port, beside, window=None):
                 result = service.posted(home, id, form.get("address", ""), who)
             elif self.path == "/not-posted":   # the same as `nyx posted <id> --not "<why>"`
                 result = service.not_posted(home, id, form.get("why", ""), who)
+            elif self.path == "/posted-again":   # the same as `nyx posted <id> --again`
+                result = service.ask_anew(home, id, who)
             elif self.path == "/judge":
                 result = service.judge(home, id, form.get("verdict", ""), " ".join(form.get("why", "").split())[:300], who)
             elif self.path == "/stop":

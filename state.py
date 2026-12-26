@@ -420,6 +420,10 @@ class State:
     def say(self, about, what):
         self.db.execute("insert or replace into said values (?, ?)", (about, what))
 
+    def unsay(self, about):
+        """Forget what was last said about a thing."""
+        self.db.execute("delete from said where about = ?", (about,))
+
     def against(self):
         """The ids of the effects a person said no to, or wanted taken back, though it couldn't be told whether they are outside."""
         return {row[0] for row in self.db.execute("select substr(about, 9) from said where about like 'against/%'")}
@@ -429,7 +433,7 @@ class State:
         return {id: float(at) for id, at in self.db.execute("select substr(about, 9), what from said where about like 'doubted/%'")}
 
     def undoubted(self, id):
-        self.db.execute("delete from said where about = ?", (f"doubted/{id}",))
+        self.unsay(f"doubted/{id}")
 
     def last_seen(self, app, job, start):
         """The newest input a job was given whose id begins like this, or None."""
