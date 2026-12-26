@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""A code host that sends a question on to itself is not followed when it writes its own address with the usual port, or in capitals: the same
-server is taken for another one, and the question fails."""
+"""A code host that sends a question on to itself is followed however it writes its own address: with the usual port or without it, in capitals
+or not. What names another server, or can't be read, is not followed."""
 import pathlib, sys, unittest, urllib.request
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1])]
 import engines
@@ -23,7 +23,8 @@ class SameServerWrittenOtherwise(unittest.TestCase):
                 self.assertEqual(self.sent_on(first, there), there)
 
     def test_another_server_is_still_not_followed(self):
-        for there in ("https://other.example/repos/b", "https://code.example:8443/repos/b", "http://code.example/repos/b", "http://code.example:443/repos/b"):
+        for there in ("https://other.example/repos/b", "https://code.example:8443/repos/b", "http://code.example/repos/b", "http://code.example:443/repos/b",
+                      f"https://code.example{chr(64)}other.example/b", f"https://someone{chr(64)}code.example/b", "https://code.example:none/b", "https://code.example.other.example/b", "https:///b", "https://code.example:0/b"):
             with self.subTest(there=there):
                 self.assertIsNone(self.sent_on("https://code.example/repos/a", there))
 
