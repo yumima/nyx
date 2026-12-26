@@ -4,7 +4,7 @@
 One page, served only to this computer, over the same service the commands use, opening on the list of every
 application, each with a page of its own, and seven views: what needs the owner, the workbench, the pipeline with what
 waits and one item in full, the system, the agents, the changes and the connections, which are as Nyx last recorded
-them and take nothing; an item has a page of its own, its question and its answers first. It can approve, reject, undo, judge, stop and demote, have a plan built again of which no change came, and change the words of an effect that waits,
+them and take nothing. With two or more applications each has a tab, and no view but those with a tab for all of them shows more than one; an item has a page of its own, its question and its answers first. It can approve, reject, undo, judge, stop and demote, have a plan built again of which no change came, and change the words of an effect that waits,
 which then waits for a yes to the new ones. Of an item that is a person's to post by hand it takes the two answers:
 posted, with the address of the post where there is one, and not posted, with why; and of an effect that may have been
 sent the same two, that it went out, and that it did not, with why; one that did not can then be asked for again, and waits for a new yes. It can't resume or restore: those
@@ -122,7 +122,12 @@ a.go { display: inline-block; padding: .45rem 1rem; border-radius: .5rem; backgr
 .whole { max-width: 52rem; padding: 0; } .tile { position: relative; } a.yours { position: absolute; top: .8rem; right: .9rem; font-size: .85rem; padding: .2rem .8rem; border-radius: 1rem; background: #ff9f0a; color: #1c1c1e; font-weight: 600; text-decoration: none; } .queue li { margin: .5rem 0; }
 .ties th { text-align: left; font-size: .8rem; color: var(--soft); } .ties td, .ties td:last-child { white-space: normal; overflow-wrap: anywhere; width: 33%; } .ties p { margin: .1rem 0; } .ties code { user-select: all; }
 .closing { max-width: 34rem; margin: 12vh auto 0; padding: 1.5rem; } .closing .choices { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1.25rem; }
-@media (max-width: 720px) { header { flex-wrap: wrap; gap: .5rem; } header form { margin-left: 0; } .bench, main { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; } nav { border-right: 0; border-bottom: 1px solid var(--line); }
+.strip { display: flex; gap: .3rem; padding: .7rem 1.25rem 0; box-shadow: inset 0 -1px 0 var(--line); overflow: auto hidden; scrollbar-width: thin; }
+.strip a { display: flex; flex: none; align-items: center; gap: .45rem; max-width: 18rem; padding: .5rem 1rem .55rem; border: 1px solid transparent; border-radius: .7rem .7rem 0 0; color: var(--soft); text-decoration: none; font-size: .9rem; }
+.strip a:hover { background: var(--pill); color: inherit; } .strip a.on { background: var(--band); color: inherit; font-weight: 600; border-color: var(--line); border-bottom-color: var(--band); box-shadow: inset 0 2.5px 0 var(--tint); }
+.strip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .strip .dot { flex: none; margin: 0; } .strip .count { padding: 0 .5rem; border-radius: 1rem; background: #ff9f0a; color: #1c1c1e; font-size: .75rem; font-weight: 600; }
+.strip ~ .bench { height: calc(100vh - 6.6rem); } .strip + .flows { margin-top: 0; padding-top: 1rem; } .strip + .flows h3 { display: none; }
+@media (max-width: 720px) { header { flex-wrap: wrap; gap: .5rem; } header form { margin-left: 0; } .bench, .strip ~ .bench, main { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; } nav { border-right: 0; border-bottom: 1px solid var(--line); }
   article { padding: 1rem; } .scroll svg { max-width: none; } .agents { grid-template-columns: minmax(0, 1fr); } td, td:last-child { white-space: normal; overflow-wrap: anywhere; } a, code, p { overflow-wrap: anywhere; }
   .ask select, .ask textarea, .judge input[type=text], input[type=datetime-local] { width: 100%; min-width: 0; max-width: 100%; } .ask, .judge { max-width: 100%; } .judge { flex-wrap: wrap; } }
 """
@@ -935,6 +940,21 @@ ALL_OFF = "no job is switched on: enabled = true for one in its .nyx/app.toml, m
 def need_you(count): return f"{count} need{'s' if count == 1 else ''} you"
 
 
+PER_APPLICATION = ("work", "pipeline", "agents", "changes")   # the views that show one application at a time, with no tab for all of them
+
+
+def strip(tabs, view, current):
+    """The tabs of the applications, `tabs` as service.projects tells of each, in the order given. `current` is the one that is open, or None for all of them; `view` is what each tab opens, "" for an application's own page."""
+    def tab(on, query, inner, label=""):
+        return f'<a{" class=on aria-current=page" if on else ""} href="{e("/" + ("?" + urllib.parse.urlencode(query) if query else ""))}"{label}>{inner}</a>'
+    def one_tab(one):
+        stands = need_you(one["waiting"]) if one["waiting"] else one["state"]
+        inner = f'<span class="dot {SPOTS[one["state"]]}"></span><span class="name">{e(one["name"])}</span>' + (f'<span class="count">{one["waiting"]}</span>' if one["waiting"] else "")
+        return tab(one["name"] == current, {"only": one["name"], **({"view": view} if view else {})}, inner, f' aria-label="{e(one["name"])}: {e(stands)}"')
+    every = "" if view in PER_APPLICATION else tab(current is None, {"only": "", "view": view} if view else {}, '<span class="name">All</span>')   # the empty only= is what `page` never fills in
+    return f'<div class="strip" role="navigation" aria-label="Applications">{every}{"".join(one_tab(one) for one in tabs)}</div>'
+
+
 def listing(found):
     """Every application as a card, grouped by how it stands; a card leads to that application's page, and what needs the owner there to that."""
     def card(one):
@@ -984,7 +1004,7 @@ def project(about, needs, drafts, made=(), start=None, token=""):
 
 def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask="", only="", beside=None, did="", about=""):
     """The whole page. `did` and `about` name the last answer given and the item it was given to, and `said` is what came of it. With `only`, an application's name, every view shows that application alone, and every link and
-    form of the page carries the name on, so it stays chosen until the owner goes back to all of them. `beside` is the
+    form of the page carries the name on, so it stays chosen until the owner goes back to all of them; the tabs of the applications name their own. `beside` is the
     work the first steps started."""
     doing = beside.now if beside else Doing()   # read before anything else: what a step that is said to be over made is there when the page looks
     drawn = sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, doing, did, about)
@@ -1004,28 +1024,32 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
     view = view or ("" if front else "item" if chosen and not any(box) else "pipeline")   # an item has a page of its own
     if app:
         service.chosen(home, app)   # a name nothing is known by is refused here, before anything is read for it
-    moving = view == "work" and any(one["id"] == ask and one["state"] in ("waiting", "working") for one in service.asks(home, app=app))   # an asking still under way keeps its page current; where something is typed, nothing reloads
+    found = [] if view == "item" else service.projects(home, inbox)
+    listed, told = list(now["applications"]), {one["name"]: one for one in found}
+    tabs = [told[name] for name in listed if name in told] + sorted((one for one in found if one["name"] not in listed), key=lambda one: one["name"])   # never by state, so that no tab moves
+    if not listed or len(tabs) < 2 or front and not app:   # the first steps, one application, and the list of them have no tabs
+        tabs = []
+    shown = app   # the one application this view shows; `app` is the one that was chosen, which the header and every link follow
+    if tabs and not app and view in PER_APPLICATION:
+        shown = box[0] if any(one["name"] == box[0] for one in tabs) else tabs[0]["name"]
+    moving = view == "work" and any(one["id"] == ask and one["state"] in ("waiting", "working") for one in service.asks(home, app=shown))   # an asking still under way keeps its page current; where something is typed, nothing reloads
     def tab(label, on, **query):
         return f'<a class="tab{" on" if on else ""}" href="{e("/" + ("?" + urllib.parse.urlencode(query) if query else ""))}">{e(label)}</a>'
     here = [one for one in inbox if not app or one["app"] == app]   # with one application chosen, what is its own
     due = sum(one["need"]["yours"] for one in here)
     first = (f'<a class="tab{" on" if view == "needs" else ""}" href="/?view=needs" aria-label="{"Needs you: " + str(due) if due else "Needs you: nothing"}">Needs you'
              + (f' <span class="count due">{due}</span>' if due else "") + "</a>")
-    unposted = [one for one in here if one["status"] == run.YOURS and one["listed"]]   # what a person is to post by hand
-    unsure = [one for one in here if "unsure" in one and one["listed"]]   # what may have been sent, or may still be there
-    tabs = (first + (tab("All applications", False) + tab(app, front, only=app) if app else tab("Applications", front))   # the one link that leaves the chosen application; `page` adds its name to every other
-            + "".join(tab(label, view == name, view=name) for name, label in (("work", "Work"), ("pipeline", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes"), ("connections", "Connections"))))
+    views = (first + tab("Applications", front)   # with an application chosen, `page` adds its name to every link here but this one
+             + "".join(tab(label, view == name, view=name) for name, label in (("work", "Work"), ("pipeline", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes"), ("connections", "Connections"))))
     standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else (f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else "<span>stop off</span>")
     ledger = "" if not now["ledger"] else f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>'
     alone = not now["applications"] and not (app or said or ask) and (front or view == "work")   # the first steps are the page
     top = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nyx</title>'
            + ('<meta http-equiv="refresh" content="10">' if view in ("system", "agents") and now["applications"] else '<meta http-equiv="refresh" content="5">' if moving or doing.working and (alone or add and front) else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them, but for the first steps where there is no application, whose own page is kept current while work is under way, when they hold no form
-           f'{FIGURES}<header><b>Nyx</b>{tabs}{standing}{ledger}{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>{"" if now["applications"] else begin(home, token, doing)}')
+           f'{FIGURES}<header><b>Nyx</b>{views}{standing}{ledger}{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}</header>{"" if now["applications"] else begin(home, token, doing)}{strip(tabs, view, shown) if tabs else ""}')
     if alone:   # only what still waits for an application no longer listed is under them
-        found = service.projects(home, inbox)
         return top + (f'<div class="wide">{listing(found)}</div>' if found else "") + "</html>"
     if front:
-        found = service.projects(home, inbox)
         if not app:
             return top + (adding(home, token, doing) if add else "") + f'<div class="wide">{"" if add else ADD}{listing(found)}</div></html>'
         about = next((one for one in found if one["name"] == app), None)
@@ -1041,25 +1065,29 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
         note = f'<div class="said">{e(said)}</div>' if said else ""
         return top + f'<div class="wide"><article class="whole">{note}{whole(home, token, item) if item else "<p class=meta>No single item is known by this.</p>"}</article></div></html>'
     if view == "work":
-        return top + bench(home, token, ask, said, app or "") + "</html>"
+        return top + bench(home, token, ask, said, shown or "") + "</html>"
     if view == "system":   # these two are asked for again and again, so of the pipeline only what is counted above is read for them
         return top + f'<div class="wide">{system(service.topology(home, port, app))}</div></html>'
     if view == "agents":
         lines = service.log(home, limit=None)
-        return top + f'<div class="wide">{crew(service.agents(home, lines, app), [line for line in lines if line.get("job") and app in (None, line.get("app"))][-25:][::-1], service.output(home, box[0], out) if out else None)}</div></html>'
+        return top + f'<div class="wide">{crew(service.agents(home, lines, shown), [line for line in lines if line.get("job") and shown in (None, line.get("app"))][-25:][::-1], service.output(home, box[0], out) if out else None)}</div></html>'
     if view == "changes":
-        return top + f'<div class="wide">{commits(service.commits(home, app=app), service.commit(home, box[0], commit) if commit else None)}</div></html>'
+        return top + f'<div class="wide">{commits(service.commits(home, app=shown), service.commit(home, box[0], commit) if commit else None)}</div></html>'
     if view == "connections":
         import connect   # here, not at the top: it reads the modules this one does
         return top + f'<div class="wide">{connections(connect.connections(home, app))}</div></html>'
-    waiting, held, gone = [one for one in here if one["status"] == "waiting" and one["listed"]], [one for one in here if one["status"] == "held" and one["listed"]], [one for one in here if not one["listed"]]
-    drafts, pictures = service.drafts(home, app), service.graph(home, app=app)
+    gone = [one for one in here if not one["listed"]]   # of every one no longer listed, in every tab, unless one application was chosen
+    mine = [one for one in here if one["listed"] and shown in (None, one["app"])]   # what the open tab is about; the page never opens on what is of an application no longer listed
+    waiting = [one for one in mine if one["status"] == "waiting"]
+    held = [one for one in mine if one["status"] == "held"]
+    unposted = [one for one in mine if one["status"] == run.YOURS]   # what a person is to post by hand
+    unsure = [one for one in mine if "unsure" in one]   # what may have been sent, or may still be there
+    drafts, pictures = service.drafts(home, shown), service.graph(home, app=shown)
     drawable, off = [one for one in pictures if one.get("nodes")], [one for one in pictures if not one.get("nodes")]
     spot = {"idle": "fine", "not yet run": "", "skipped": "skip", "working": "busy"}   # folded, the picture is still one dot for each agent
     chips = "".join(f'<span class="chip"><span class="dot {spot.get(node["state"], "wrong")}"></span>{e(node["name"])}</span>' for one in drawable for node in one["nodes"] if node["kind"] == "job")
     opened = service.detail(home, *box) if all(box) else None
     lit = f"{box[0]}/{box[1]}" if opened else ""   # the box that is shown in full
-    mine = [one for one in here if one["listed"]]   # what waits for an application that is no longer listed is shown apart, and is never what the page opens on
     item = service.item(home, chosen) if chosen else (mine[0] if mine and not opened else None)
     def link(one):
         text = service.title(one)
@@ -1080,7 +1108,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
             f'<details class="flows"{"" if chosen else " open"}><summary>Pipeline{chips}</summary>{"".join(drawn(one, token, lit) for one in drawable)}'
             f'{"<div class=offs>Not running: " + "".join(drawn(one, token) for one in off) + "</div>" if off else ""}</details>'
             f'<main><nav>{group("Waits for your yes", waiting, "Nothing waits for your yes")}{group("Yours to post", unposted)}{group("Not known: say what became of it", unsure)}{group("Held", held)}{group("Drafts: nothing happens with these", drafts)}{group("Of applications no longer listed", gone)}'
-            f'{group("Lately", service.recent(home, app=app))}<h3>Engines</h3>{engines_shown or "<p class=meta>None is set up: nyx connect, in a terminal, lists the ones to connect.</p>"}{"<h3>Not connected</h3>" + unconnected if unconnected else ""}</nav>'
+            f'{group("Lately", service.recent(home, app=shown))}<h3>Engines</h3>{engines_shown or "<p class=meta>None is set up: nyx connect, in a terminal, lists the ones to connect.</p>"}{"<h3>Not connected</h3>" + unconnected if unconnected else ""}</nav>'
             f'<article>{f"<div class=said>{e(said)}</div>" if said else ""}{body}</article></main></html>')
 
 
@@ -1222,6 +1250,7 @@ def handler(home, token, port, beside, window=None):
                 if not any((one["app"], one["job"]) == only for one in service.jobs(home)):
                     result = {"result": "refused", "reason": "no such enabled job"}
                 else:
+                    self.only = self.only or only[0]   # back to the tab of the application whose job was run
                     with state.lock(home.data), state.working(home.data, only[0]):   # Busy here means a cycle is working on this application, and the page says so
                         pass
                     service.ledger.ready(home.ledger)   # said now, where it is seen: nothing is started that could not be recorded
