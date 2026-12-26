@@ -41,7 +41,7 @@ class MayHaveBeenSent(Fixture):
     def test_the_terminal_and_the_session_ask_with_where_to_look_its_words_and_why(self):
         id = self.unsure(); words = self.now(id)["content"]["text"]
         for text, posted in ((self.command("inbox")[1], f"nyx posted {id[:8]}"), (self.sit(""), "/posted 1")):
-            for part in (f"{SAID} Did it go out?", "Look at: that file", "OSError", f"│ {words}", f"│ {LINE}", f"It went out: {posted} [address]", f"It did not go out: {posted} --not"): self.assertIn(part, text)
+            for part in (f"{SAID} Did it go out?", "Look at: the file /", "OSError", f"│ {words}", f"│ {LINE}", f"It went out: {posted} [address]", f"It did not go out: {posted} --not"): self.assertIn(part, text)
         self.assertIn(SAID, self.command("show", id)[1]); self.assertNotIn("nyx posted", self.sit("/show 1"))
     def test_the_page_asks_and_takes_each_answer(self):
         for path, form, status, done in (("/posted", {"address": WHERE}, "done", "Kept: it was sent."), ("/not-posted", {"why": "it is not there"}, "not posted", "Kept: it was not sent.")):
@@ -49,7 +49,7 @@ class MayHaveBeenSent(Fixture):
                 id = self.unsure()
                 for where in ("/?view=needs", f"/?item={id}"):
                     body = self.ask("GET", where)[1]
-                    for part in (SAID, "Look at: that file", "OSError", LINE, 'action="/posted"', 'action="/not-posted"', ">It went out</button>", ">It did not go out</button>"): self.assertIn(part, body, where)
+                    for part in (SAID, "Look at: the file /", "OSError", LINE, 'action="/posted"', 'action="/not-posted"', ">It went out</button>", ">It did not go out</button>"): self.assertIn(part, body, where)
                     self.assertNotIn("Was this right?", body)
                 body = self.ask("GET", "/?view=pipeline")[1]; self.assertIn("<h3>Not known: say what became of it</h3>", body); self.assertIn('Needs you <span class="count due">1</span>', body)
                 self.assertEqual(self.ask("POST", path, {"id": id, **form})[0], 403); self.assertEqual(self.now(id)["status"], "unknown")   # not without the page's token
@@ -59,7 +59,7 @@ class MayHaveBeenSent(Fixture):
         self.assertEqual(self.sent(), [])
     def test_the_interface_for_a_program_shows_the_question_whole(self):
         id = self.unsure(); (one,) = json.loads(json.dumps(api.answer(self.home, "/inbox", {}))); asked = one["unsure"]
-        self.assertEqual((one["id"], asked["said"], asked["ask"]), (id, SAID, "Did it go out?")); self.assertIn("that file", asked["look"]); self.assertIn("OSError", asked["why"])
+        self.assertEqual((one["id"], asked["said"], asked["ask"]), (id, SAID, "Did it go out?")); self.assertEqual(asked["look"], f"the file {self.home.files('example') / 'outbox.jsonl'} on this computer"); self.assertIn("OSError", asked["why"])
         self.assertEqual(asked["fields"], [["text", f"{one['content']['text']}\n\n{LINE}"]]); self.assertEqual([each["does"] for each in asked["answers"]], [f"nyx posted {id[:8]} [address]", f'nyx posted {id[:8]} --not "<why>"'])
     def test_a_word_that_it_went_out_closes_it_as_done_and_the_limit_still_counts_it(self):
         id = self.unsure()
@@ -106,18 +106,43 @@ class MayHaveBeenSent(Fixture):
         self.assertEqual(service.posted(self.home, id, "", "the-owner")["result"], "refused"); self.assertEqual(service.reject(self.home, id, "a-stranger")["result"], "refused")
         with self.nothing_started(): self.assertEqual(service.reject(self.home, id, "the-owner")["result"], "let go")
         self.assertEqual((service.inbox(self.home), self.counted()), ([], 1))
+    def record(self): return {name: count for name, count in service.records(self.home)["example", "post"].items() if name in ("right", "wrong")}
+    def test_a_word_that_it_went_out_does_not_mend_the_row_towards_acting_alone(self):
+        first = self.waiting(); self.yes(first); config = run.applications(self.home)["example"].config
+        def earned():
+            st = self.home.state()
+            try: return run.earned(st, config, "post")
+            finally: st.db.close()
+        self.assertEqual(earned(), 1); (self.app / "note.txt").write_text("x"); self.commit("next"); id = self.unsure(); self.assertEqual(earned(), 0)
+        service.posted(self.home, id, "", "the-owner"); self.assertEqual(earned(), 0)
+    def test_what_a_person_wanted_gone_or_said_no_to_never_counts_as_right(self):
+        id = self.undoing(); service.posted(self.home, id, "", "the-owner"); self.assertEqual(self.record(), {"right": 0, "wrong": 1})
+        (self.app / "note.txt").write_text("x"); self.commit("next"); item = self.waiting()
+        st = self.home.state()
+        with self.assertRaises(KeyboardInterrupt): st.once(item["id"], "example", "post", "outbox", unittest.mock.Mock(side_effect=KeyboardInterrupt))
+        st.set_item(item["id"], "held", "cut short"); st.db.close()
+        self.assertEqual(service.reject(self.home, item["id"], "the-owner")["result"], "unknown"); service.posted(self.home, item["id"], "", "the-owner")
+        self.assertEqual((self.now(item["id"])["status"], self.record()), ("done", {"right": 0, "wrong": 2}))
+    def test_the_words_shown_are_those_that_went_out_whatever_the_settings_say_now(self):
+        id = self.unsure(); path = self.app / ".nyx/app.toml"; path.write_text(path.read_text().replace(LINE, "Another line.")); self.commit("another disclosure")
+        self.assertIn("Another line.", run.applications(self.home)["example"].config["outputs"]["outbox"]["disclosure"])
+        shown = self.command("inbox")[1]; self.assertIn(LINE, shown); self.assertNotIn("Another line.", shown)
+    def test_no_interface_offers_an_answer_that_would_be_refused(self):
+        id = self.unsure(); (self.home.config / "apps").write_text("")
+        for text in (self.command("show", id)[1], json.dumps(api.answer(self.home, "/inbox", {}))): self.assertIn("It may have been sent", text); self.assertNotIn("nyx posted", text)
+        self.assertIn("Let it go", self.command("show", id)[1])
 
 
 class Whom(unittest.TestCase):
     def test_the_question_names_what_and_to_whom_and_where_to_look(self):
-        st = unittest.mock.Mock(**{"result.return_value": None, "taken_as.return_value": None, "made_from.return_value": None})
+        st = unittest.mock.Mock(**{"result.return_value": None, "said_of.return_value": None, "made_from.return_value": None}); home = unittest.mock.Mock(**{"host.return_value": {"owner": "the-owner"}, "files.return_value": pathlib.Path("files")})
         for table, content, said, look in (({"connector": "mail", "location": "smtps://smtp.example.com"}, {"to": "sam@example.com", "text": "Hi"}, "a letter to sam@example.com", "the sent letters"),
                                            ({"connector": "mastodon", "location": "https://social.example/@me"}, {"text": "Hi"}, "a post to social.example", "own page at social.example"),
                                            ({"connector": "x", "location": "https://api.x.com/@me"}, {"text": "Hi", "reply_to": "11"}, "a reply to 11 at X", "own page at X"),
                                            ({"connector": "mcp", "location": "https://mcp.example.com/a", "tool": "open_ticket"}, {"title": "Hi"}, "a call of the tool open_ticket at mcp.example.com", "mcp.example.com itself"),
                                            (None, {"text": "Hi"}, "something of the kind note", "settings don't name it")):
-            item = {"id": "a1b2c3d4e5", "kind": "note", "status": "unknown", "reason": "TimeoutError", "ref": None, "content": content}
-            found = service.doubt(st, {"outputs": {"note": table} if table else {}}, item); self.assertEqual(found["said"], f"It may have been sent: {said}."); self.assertIn(look, found["look"])
+            item = {"id": "a1b2c3d4e5", "app": "example", "kind": "note", "status": "unknown", "reason": "TimeoutError", "ref": None, "content": content}
+            found = service.doubt(home, st, {"authority": {"people": ["the-owner"]}, "outputs": {"note": table} if table else {}}, item); self.assertEqual(found["said"], f"It may have been sent: {said}."); self.assertIn(look, found["look"])
 
 
 if __name__ == "__main__":

@@ -202,16 +202,15 @@ def due(schedule, last, now, ok=True):
 def earned(st, config, job):
     """How many of a job's latest effects in a row a person said yes to exactly as the job made them. One that was
     rejected, changed before its yes, taken back, judged wrong, not taken by the network, or of which it can't be told
-    whether it happened ends the row; what waits, what the job carried out alone, and what only a person's word says was
-    sent, is neither counted nor held against it. One that a person says was not sent, or could not take back, ends the row too."""
+    whether it happened ends the row, and a person's word on that last one doesn't mend it; what waits, and what the job
+    carried out alone, is neither counted nor held against it."""
     edited, approved, verdicts, count = st.edited(), st.approved(), st.verdicts(), 0
     mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {})]
     for item in sorted(mine, key=lambda one: (one["changed"], one["id"]), reverse=True):
-        word = st.said_of(f"word/{item['id']}")
-        if item["status"] in (REJECTED, UNDONE, UNKNOWN) or word in (NOT_SENT, STILL_THERE) or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited) \
+        if item["status"] in (REJECTED, UNDONE, UNKNOWN) or st.said_of(f"word/{item['id']}") or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited) \
                 or (item["status"] in (HELD, WAITING, REFUSED) and st.said_of(f"later/{item['id']}") is not None):   # nothing was sent, so it counts towards no limit: a person is asked before more is tried
             break
-        count += item["status"] == DONE and item["id"] in approved and word is None and not (st.result(item["id"]) or {}).get("by_hand")   # what a person posted earns nothing, whatever its output is now
+        count += item["status"] == DONE and item["id"] in approved and not (st.result(item["id"]) or {}).get("by_hand")   # what a person posted earns nothing, whatever its output is now
     return count
 
 
@@ -414,6 +413,8 @@ def carry(home, st, application, item):
         status, reason = HELD, item["reason"]
     elif decision.allowed and output:
         content, said = put_to(item["content"], output), True
+        if st.started(id) is None:   # the way it goes out is kept before it starts: should it not be told whether it went, a person is shown these words and this place, whatever the settings say by then
+            st.say(f"way/{id}", json.dumps(agreed(config, item)["way"]))
         try:
             ref = st.once(id, app, job, kind, lambda: connectors.act(where, output, id, content), lambda id: connectors.find(where, output, id, content, st.started(id)))["ref"]
             reason = BY_ITSELF if decision.reason.startswith("alone: ") else "carried out"
@@ -1529,17 +1530,18 @@ LESSONS = 5   # how many lessons a job is told at most, the newest
 LAST, JUDGED, WRONG = 10, 5, 0.8   # of the last ten things of a job that people judged: with five or more judged and four in five of them wrong, it goes to shadow
 
 
-def outcome(item, verdicts):
+def outcome(item, verdicts, against=()):
     """What became of one thing a job made: right, wrong, refused, open or unjudged; None for a report no one judged.
     A person's verdict counts first. Without one, only what a person already decided counts: a pull request that was
     merged and an effect a person approved were right; what a person rejected or took back was wrong. What the guard
-    refused stays refused when a person took it over and merged it."""
+    refused stays refused when a person took it over and merged it. `against` is what `state.against` holds: a person's
+    no to an effect, or their wish to take it back, stays what they decided, wherever it is found afterwards."""
     status, kind = item["status"], item["kind"]
     if item["id"] in verdicts:
         return verdicts[item["id"]][0]
     if status == REJECTED and kind == "item":   # a plan the owner said no to: a plan said yes to is not counted right, so this one is not counted wrong
         return "unjudged"
-    if status in (REJECTED, UNDONE):
+    if status in (REJECTED, UNDONE) or status in (DONE, NOT_POSTED) and item["id"] in against:
         return "wrong"
     if status == REFUSED or status == DONE and item.get("reason") == TAKEN_OVER:
         return "refused"
@@ -1553,9 +1555,9 @@ def outcome(item, verdicts):
 def turned_bad(st, app, job):
     """Why a job's record says it should do nothing on its own any more, or None. Counted from people's word only, and
     only from verdicts given and things made since its demotion was last lifted, so the owner's restore is a fresh start."""
-    verdicts, since = st.verdicts(), st.restored(app, job)
-    judged = sorted((verdicts[item["id"]][3] if item["id"] in verdicts else item["made"], outcome(item, verdicts))   # a verdict by when it was given, anything else by when the thing was made
-                    for item in st.items(app=app) if item["job"] == job and outcome(item, verdicts) in ("right", "wrong"))
+    verdicts, against, since = st.verdicts(), st.against(), st.restored(app, job)
+    judged = sorted((verdicts[item["id"]][3] if item["id"] in verdicts else item["made"], outcome(item, verdicts, against))   # a verdict by when it was given, anything else by when the thing was made
+                    for item in st.items(app=app) if item["job"] == job and outcome(item, verdicts, against) in ("right", "wrong"))
     last = [word for at, word in judged if at > since][-LAST:]
     wrong = last.count("wrong")
     return f"its record: {wrong} of the last {len(last)} things people judged were wrong" if len(last) >= JUDGED and wrong >= WRONG * len(last) else None
@@ -1742,14 +1744,14 @@ def summary(st, application, now):
     ran and what became of its work, the pull requests open for the authority, and how much waits on the Nyx computer.
     Names from the application's own settings, numbers, and addresses at the code host: nothing a job read or wrote."""
     config = application.config
-    app, items, verdicts, demoted = config["name"], st.items(app=config["name"]), st.verdicts(), st.demoted(config["name"])
+    app, items, verdicts, against, demoted = config["name"], st.items(app=config["name"]), st.verdicts(), st.against(), st.demoted(config["name"])
     items = [item for item in items if item["job"] != nyx.MONITOR]   # that issue may be public, and what the monitor found waits for no yes
     cell = lambda text: " ".join(str(text).replace("|", "/").split())
     lines = [f"What Nyx is doing for {cell(app)}, as of {datetime.datetime.fromtimestamp(now):%Y-%m-%d}. Nyx keeps this text current from its own record. "
              "It is read-only: nothing written here changes anything in Nyx.", "", "| Job | Mode | Last run | Right | Wrong | Not judged | Open |", "|---|---|---|---|---|---|---|"]
     for name, job in config["jobs"].items():
         if job["enabled"]:
-            words = [outcome(item, verdicts) for item in items if item["job"] == name]
+            words = [outcome(item, verdicts, against) for item in items if item["job"] == name]
             at, ok = st.last_ran(app, name)
             ran = "not yet" if at is None else f"{datetime.datetime.fromtimestamp(at):%Y-%m-%d}" + ("" if ok else ", skipped or failed")
             lines.append(f"| {cell(name)} | {demoted.get(name, job['mode'])} | {ran} | " + " | ".join(str(words.count(word)) for word in ("right", "wrong", "unjudged", "open")) + " |")

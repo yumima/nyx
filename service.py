@@ -237,7 +237,7 @@ def graph(home, apps=None, listed=None, app=None):
     apps = chosen(home, app, apps)
     st, host, found = home.state(), home.host() or {}, []
     ready, listed = engines.available(host, home), {(one["app"], one["job"]): one for one in (jobs(home, apps) if listed is None else listed)}
-    open_items, record = [*st.items(*OPEN), *(item for item in st.items(run.UNKNOWN) if doubtful(item))], tally(st.items(), st.verdicts())
+    open_items, record = [*st.items(*OPEN), *(item for item in st.items(run.UNKNOWN) if doubtful(item))], tally(st.items(), st.verdicts(), st.against())
     for name, application in apps.items():
         config = application.config
         if not config:
@@ -288,10 +288,10 @@ def detail(home, app, node):
         return None
     application = run.applications(home)[app]
     config, st = application.config, home.state()
-    items, verdicts, told = st.items(app=app), st.verdicts(), st.told()
+    items, verdicts, told, against = st.items(app=app), st.verdicts(), st.told(), st.against()
     taught = [one for one in lessons(home, app, st) if one["job"] == found["name"]] if found["kind"] == "job" else []
     mark = run.marked(home, st, application, found["name"]) if found["kind"] == "job" else ""
-    told_before = versions(st.versions(app, found["name"]), [item for item in items if item["job"] == found["name"]], verdicts, told, mark) if found["kind"] == "job" else []
+    told_before = versions(st.versions(app, found["name"]), [item for item in items if item["job"] == found["name"]], verdicts, against, told, mark) if found["kind"] == "job" else []
     idle = st.nothings(app, found["name"]) if found["kind"] == "job" else []
     st.db.close()
     judged = lambda item: item | ({"verdict": dict(zip(("verdict", "who", "why"), verdicts[item["id"]]))} if item["id"] in verdicts else {})
@@ -301,8 +301,8 @@ def detail(home, app, node):
         words = application.files.get(f"jobs/{job}.md", b"").decode("utf-8", "replace")
         lines = [line for line in log(home, limit=None) if line.get("app") == app and line.get("job") == job]
         return found | {"app": app, "purpose": values["purpose"], "reads": values["reads"], "makes": values["makes"], "instructions": words,
-                        "record": tally([item for item in items if item["job"] == job], verdicts).get((app, job), {}),
-                        "present": tally([item for item in items if item["job"] == job and told.get(item["id"]) == mark], verdicts).get((app, job), {}),   # what it made as it is told now; anything older, or made before this was noted, is left out
+                        "record": tally([item for item in items if item["job"] == job], verdicts, against).get((app, job), {}),
+                        "present": tally([item for item in items if item["job"] == job and told.get(item["id"]) == mark], verdicts, against).get((app, job), {}),   # what it made as it is told now; anything older, or made before this was noted, is left out
                         "lines": lines[-15:], "causes": causes(lines), "nothing": idle,
                         "lessons": taught, "versions": told_before, "better": better(told_before),
                         "items": newest(item for item in items if item["job"] == job)}
@@ -644,7 +644,7 @@ def inbox(home, app=None, apps=None):
         if nothing:
             items.append(shown(item) | {"rank": rank(item, settings(apps, item["app"])), "listed": True, "nothing": {"job": nothing[0], "why": nothing[1]}})
     for item in st.items(run.UNKNOWN, app=app):   # and each effect of which only a person can tell whether it happened
-        unsure = doubt(st, settings(apps, item["app"]), item)
+        unsure = doubt(home, st, settings(apps, item["app"]), item)
         if unsure:
             items.append(shown(item) | {"rank": rank(item, settings(apps, item["app"])), "listed": item["app"] in apps, "unsure": unsure})
     st.db.close()
@@ -664,14 +664,15 @@ def doubtful(item):
 NAMED = {"bluesky": "Bluesky", "x": "X", "facebook": "Facebook"}   # networks a person knows by another name than the host a program asks
 
 
-def doubt(st, config, item):
+def doubt(home, st, config, item):
     """What a person is asked of an effect that may have been sent, or that may still be there after `undo`: {"said": what
     may be, and to whom, "ask": the question, "look": where to look, "why": why it is not known, "place": its address or
     "", "fields": [(name, words)], its exact words, "answers": [{"label", "does"}]}. None for any other item."""
     if not doubtful(item):
         return None
-    output, content, back = (config or {}).get("outputs", {}).get(item["kind"]), item["content"], st.result(item["id"]) is not None   # one with a result was carried out, so what is not known is whether it was taken back
-    took, short = st.taken_as(item["id"]), lambda value: plain_line(value if isinstance(value, str) else "")[:80]
+    way, back = st.said_of(f"way/{item['id']}"), st.result(item["id"]) is not None   # one with a result was carried out, so what is not known is whether it was taken back
+    output, content = json.loads(way) if way else (config or {}).get("outputs", {}).get(item["kind"]), item["content"]   # the way it went out, whatever the settings say now
+    short = lambda value: plain_line(value if isinstance(value, str) else "")[:80]
     if output is None:
         what, look = f"something of the kind {item['kind']}", "the place it was for; its application's settings don't name it now"
     else:
@@ -679,15 +680,16 @@ def doubt(st, config, item):
         where = NAMED.get(connector, host)
         what, look = {"mail": (f"a letter to {short(content.get('to')) or 'nobody named'}", f"the sent letters of the account that sends through {host}; not every mail server keeps them, so ask whom it went to where it is not there"),
                       "mcp": (f"a call of the tool {output.get('tool')} at {host}", f"what {host} itself shows"),
-                      "file": (f"a line in the file {output['location']}", "that file, in this application's folder on this computer"),
+                      "file": (f"a line in the file {output['location']}", f"the file {home.files(item['app']) / output['location']} on this computer"),
                       "tiktok": ("a draft for your inbox in the TikTok app", "your inbox in the TikTok app"),
                       }.get(connector, (f"a reply to {answered_name(st, item, output, short(content['reply_to']))} at {where}" if short(content.get("reply_to")) else f"a post to {where}", f"the account's own page at {where}"))
     does = f"nyx posted {item['id'][:8]}"
     labels = (STAYS, IS_GONE) if back else (SENT, UNSENT)
     return {"said": plain_line(f"It may still be there: {what}, which was to be taken back." if back else f"It may have been sent: {what}."),
             "ask": "Is it still there?" if back else "Did it go out?", "look": plain_line(look), "why": plain_line(item["reason"]) or "no reason is known", "place": linked(item["ref"]),
-            "fields": worded((took or {}).get("way") or output or {}, content),
-            "answers": [{"label": labels[0], "does": does if back else f"{does} [address]"}, {"label": labels[1], "does": f'{does} --not "<why>"'}]}
+            "fields": worded(output or {}, content),
+            "answers": [] if config is None or owner(home) not in config["authority"]["people"] else [   # none that would be refused
+                        {"label": labels[0], "does": does if back else f"{does} [address]"}, {"label": labels[1], "does": f'{does} --not "<why>"'}]}
 
 
 def doubting(home, item, apps=None):
@@ -696,7 +698,7 @@ def doubting(home, item, apps=None):
         return None
     st = home.state()
     try:
-        return doubt(st, settings(run.applications(home) if apps is None else apps, item["app"]), item)
+        return doubt(home, st, settings(run.applications(home) if apps is None else apps, item["app"]), item)
     finally:
         st.db.close()
 
@@ -855,7 +857,7 @@ def needed(home, st, item, apps, known):
                      else f"The certificate of {content.get('address')} ends on {content.get('ends')}. This closes by itself when it is replaced." if what == "certificate"
                      else f"The source {content.get('source')} can't be read. This closes by itself when it is read again; {content.get('command')} tries it now." if what == "source"
                      else "This closes by itself when what was found is over.")
-    unsure = doubt(st, application.config if application else None, item)
+    unsure = doubt(home, st, application.config if application else None, item)
     first, note = (f"{unsure['said']} ", looking(unsure)) if unsure else ("", "")
     if application is None and not unlisted(apps, app):
         name, unread = next((name, one) for name, one in apps.items() if one.config is None)
@@ -1246,7 +1248,8 @@ def as_sent(home, item):
     an effect that may have been sent, that, where to look and its words. [] for an item that sends nothing."""
     unsure = doubting(home, item)
     if unsure:
-        return [f"{unsure['said']} {unsure['ask']}", looking(unsure), *(f"{one['label']}: {one['does']}" for one in unsure["answers"]), *doubt_lines(unsure)]
+        found = need(home, item, run.applications(home))   # with no answer that would be refused
+        return [found["ask"] if found["ask"].startswith(unsure["said"]) else f"{unsure['said']} {found['ask']}", looking(unsure), *(f"{one['label']}: {one['does']}" for one in found["options"]), *doubt_lines(unsure)]
     is_open = item["status"] in (*OPEN, run.DRAFT)
     sent, call = (sending(home, item), calling(home, item)) if is_open else (None, None)
     plain = lambda text: "".join(mark if mark.isprintable() else " " for mark in text)   # what a terminal would act on is not shown to it
@@ -1494,14 +1497,11 @@ def reject(home, id, who, letting=False):
             if (found["status"] in OPEN or unsure) and unlisted(apps, found["app"]):
                 if not who or who != owner(home):
                     return answer(run.REFUSED, f"{who!r} is not the owner of this computer, who alone may let go of what {found['app']} left behind")
-                if not unsure and found["kind"] not in nyx.PROPOSALS and st.started(found["id"]):   # as for any other no: what may be there is not said to be over
-                    why = f"{left_open(st, found['id'])}; Nyx never sends it again"
-                    st.set_item(found["id"], run.UNKNOWN, f"let go by {who}: {why}")
-                    run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.UNKNOWN)
-                    return answer(run.UNKNOWN, why)
-                st.let_go(found["id"])   # what it stands for, found again should the application be listed again, is a new item
+                outside = unsure or found["kind"] not in nyx.PROPOSALS and st.started(found["id"]) is not None   # it may be there: what it stands for is not over, so it is never made and sent as a new one
+                if not outside:
+                    st.let_go(found["id"])   # what it stands for, found again should the application be listed again, is a new item
                 run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.LET_GO)
-                st.set_item(found["id"], run.LET_GO, f"let go by {who}: {found['app']} was not listed on this computer" + ("; whether it is outside was never told" if unsure else ""))
+                st.set_item(found["id"], run.LET_GO, f"let go by {who}: {found['app']} was not listed on this computer" + ("; it can't be told whether it is outside, and Nyx never sends it again" if outside else ""))
                 return answer(run.LET_GO, LETS_GO)
             if letting:
                 return answer(run.REFUSED, f"{found['app']} is listed again, or may be: look at the item again, for a no to it now closes what is open")
@@ -1526,6 +1526,7 @@ def reject(home, id, who, letting=False):
                 run.drop_branch(apps[found["app"]], found["content"].get("branch"))
             if found["kind"] not in nyx.PROPOSALS and st.started(found["id"]):   # it was cut short: a no can't take back what may be there, and what is noted of the start stays
                 why = f"{who} said no, so it is never sent again; {left_open(st, found['id'])}: look at {config['outputs'].get(found['kind'], {}).get('location', 'its place')}"
+                st.say(f"against/{found['id']}", who)   # the no stays one, whatever is found there
                 st.set_item(found["id"], run.UNKNOWN, why, found["ref"])
                 run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.UNKNOWN)
                 return answer(run.UNKNOWN, why)
@@ -1610,6 +1611,8 @@ def found_out(home, st, found, there, who, ref, why):
         elif word == run.NOT_SENT:
             st.not_started(id)
         st.say(f"word/{id}", word)
+        if word == run.STILL_THERE:   # a person wanted it taken back
+            st.say(f"against/{id}", who)
         st.set_item(id, status, reason, ref)
         run.record(home, app=found["app"], job=found["job"], stage="said", item=id, kind=found["kind"], by=who, result=word, ref=ref or "")
     return answer(status, reason)
@@ -1696,7 +1699,7 @@ def judge(home, id, verdict, why, who):
             else:
                 st.lesson_dropped(found["id"])
             run.record(home, app=found["app"], job=found["job"], stage="verdict", item=found["id"], kind=found["kind"], result=verdict, by=who)
-            return answer(verdict, said(tally(st.items(app=found["app"]), st.verdicts()).get((found["app"], found["job"]), {}), found["job"])
+            return answer(verdict, said(tally(st.items(app=found["app"]), st.verdicts(), st.against()).get((found["app"], found["job"]), {}), found["job"])
                           + (f". Its reason waits as a lesson: nyx lesson {found['id'][:8]} tell" if why else ""))
         finally:
             st.db.close()
@@ -1843,9 +1846,9 @@ def studied(home, name, job, asked, unasked):
         st.db.close()
 
 
-def versions(seen, items, verdicts, told, mark):
+def versions(seen, items, verdicts, against, told, mark):
     """A job's record for each thing it was ever told, newest first: what people said of what it made then, and how its runs ended."""
-    return [one | {"present": one["mark"] == mark, "record": tally([item for item in items if told.get(item["id"]) == one["mark"]], verdicts).get((items[0]["app"], items[0]["job"]), {}) if items else {}}
+    return [one | {"present": one["mark"] == mark, "record": tally([item for item in items if told.get(item["id"]) == one["mark"]], verdicts, against).get((items[0]["app"], items[0]["job"]), {}) if items else {}}
             for one in seen]
 
 
@@ -1860,7 +1863,7 @@ def better(found):
     return max(earlier, key=lambda one: share(one)[0] / share(one)[1], default=None)
 
 
-def tally(items, verdicts):
+def tally(items, verdicts, against):
     """What became of each job's work: {(app, job): {"right": n, "wrong": n, "refused": n, "open": n, "unjudged": n}}.
     A person's verdict counts first. Without one, only what a person already decided counts: a pull request that was
     merged and an effect a person approved were right; what a person rejected or took back was wrong. What the guard
@@ -1871,7 +1874,7 @@ def tally(items, verdicts):
         if item["job"] == nyx.MONITOR:
             continue
         counts = found.setdefault((item["app"], item["job"]), dict.fromkeys(("right", "wrong", "refused", "open", "unjudged"), 0))
-        word = run.outcome(item, verdicts)
+        word = run.outcome(item, verdicts, against)
         if word:
             counts[word] += 1
     return found
@@ -1888,7 +1891,7 @@ def said(counts, job=""):
 def records(home):
     """Every job's record: what became of what it made."""
     st = home.state()
-    found = tally(st.items(), st.verdicts())
+    found = tally(st.items(), st.verdicts(), st.against())
     st.db.close()
     return found
 
