@@ -555,7 +555,7 @@ def host_problems(host):
         if isinstance(engine, dict) and engine.get("runs") == "local" and isinstance(engine.get("url"), str):
             import engines   # here, not at the top: a model that answers from elsewhere does not run on this computer
             if not engines.is_local(engine["url"]):
-                found.append(f"engines.{name}: runs = \"local\" needs an address on this computer, and {engine['url']!r} is not one")
+                found.append(f"engines.{name}: runs = \"local\" needs an address on this computer, and its url is not one")   # not repeated here: it can carry a password
         if isinstance(engine, dict) and isinstance(engine.get("url"), str) and engine.get("runs") != "local" and not engine["url"].startswith("https://"):
             found.append(f"engines.{name}: a model outside this computer is asked over https only")   # what it is sent, and its key, cross the network
         if isinstance(engine, dict) and ("speaks" in engine or "key" in engine):

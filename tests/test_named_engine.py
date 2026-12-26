@@ -125,6 +125,10 @@ class NamedEngine(Fixture):
                 path.write_bytes(wrong); (one,) = run.cycle(self.home, {"plain": self.engine("plain")}); self.assertTrue(one[2].startswith("skipped: host.toml "), one)
                 engines.available(self.home.host(), self.home); service.graph(self.home); self.assertEqual(engines.seal.KEPT_OUT, kept); self.assertEqual(self.asked, [])
                 st = self.home.state(); self.assertIsNone(st.last_ran("example", "post")[0]); st.db.close()
+        path.write_text('[engines.far]\nkind = "model"\nruns = "local"\nmodel = "m"\nurl = "http://me:" "'.replace('" "', "opensesame") + '@192.0.2.5:80"\n'); (one,) = run.cycle(self.home, {}); self.assertIn("nyx check says why", one[2])
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said): nyx.check([str(self.app)], self.home)
+        self.assertIn("host.toml: engines.far: ", said.getvalue()); self.assertNotIn("opensesame", said.getvalue() + str(one) + self.home.ledger.read_text())
         self.name(); self.assertEqual(self.cycle("plain")["post"], "waiting")   # mended, everything due is done
     def test_the_applications_own_cap_of_none_is_said_beforehand(self):
         self.name(FAR + "[applications.example]\nmonthly_cap = 0\n", post="far"); (line,) = self.refused(); self.assertIn("its own monthly_cap is 0", line)

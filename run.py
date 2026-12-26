@@ -1706,7 +1706,7 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
                     continue
                 config, wrong = application.config, application.problems
                 stop = stopped(home, name)
-                standing = wrong[0] if config is None else f"stopped: {stop}" if stop else f"host.toml {unusable[0]}" if unusable else ""
+                standing = wrong[0] if config is None else f"stopped: {stop}" if stop else "host.toml can't be used as it is: nyx check says why" if unusable else ""   # what is wrong with it is not recorded: it can repeat what the file holds
                 if st.news(f"load/{name}", standing, unsaid=""):
                     record(home, app=name, stage="load", result="skipped" if standing else "running", reason=standing)
                 if standing:   # nothing is read, no engine is started and no job has had its turn, while a stop is on or the settings are not usable
