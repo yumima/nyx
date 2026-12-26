@@ -804,8 +804,17 @@ def worked(home, st, application, job_name, engines, host, again):
     if "pull-request" in job["makes"]:
         return coded(home, st, application, job_name, engine, brief, new, host, chosen)
     def answered(batch):
-        with outside(home, host, chosen):
-            return engine(app, job_name, brief + wish(batch[0]), [given(one) for one in batch])
+        nonlocal whole
+        try:
+            with outside(home, host, chosen):
+                return engine(app, job_name, brief + wish(batch[0]), [given(one) for one in batch])
+        except engines_module.CutOff as error:   # asked again the same way it would end the same way, and keep all that comes after it waiting
+            if len(batch) > 1:
+                parts = [answered(half) for half in (batch[:len(batch) // 2], batch[len(batch) // 2:])]
+                return [one for part in parts if isinstance(part, list) for one in part]
+            whole = False
+            record(home, app=app, job=job_name, stage="decide", result="skipped", reason=f"{error}, for one input alone: nothing was made from it")
+            return None
     own = git(application.path, "rev-parse", "HEAD") in (application.began, git(application.path, "rev-parse", application.ref)) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
     for batch in [*([one] for one in new if "asked" in one), *batches([one for one in new if "asked" not in one], room)]:   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
         batch = taking(st, app, job_name, batch)

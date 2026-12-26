@@ -234,6 +234,27 @@ class Asked(unittest.TestCase):
             with self.subTest(said=said): self.assertEqual(self.why(self.outside(), (400, said)), "the model answered 400: its key was not taken")
         for words in ("The input token count exceeds the maximum.", "Invalid key 'x' in response_format"):
             with self.subTest(words=words): self.assertIn("the input may be longer", self.why(self.outside(), (400, {"error": {"code": 400, "message": words, "status": "INVALID_ARGUMENT"}})))
+    def test_a_limit_that_only_mentions_a_parameter_and_a_guess_that_did_not_help_are_not_held_against_it(self):
+        self.assertIsNone(engines.unfit("This model does not support more than 32768 tokens (messages plus max_tokens)"))
+        other = (400, {"error": {"message": "something else"}}); self.why(self.outside("guess"), self.LENGTH, other)
+        self.got.clear(); self.answers.append(self.FINE); self.outside("guess").ask("s", []); self.assertEqual(self.sent(), [self.FULL])
+        self.got.clear(); self.answers += [self.LENGTH, self.FINE, other]; engine = self.outside("proved"); engine.ask("s", []); self.why(engine); self.answers.append(self.FINE); engine.ask("s", [])
+        self.assertEqual(self.sent()[1:], [{"max_completion_tokens": engines.MOST_SAID, "temperature": 0}] * 3)   # it answered without it once, so another refusal changes nothing
+    def test_a_whole_answer_is_used_though_the_address_calls_it_cut_off(self):
+        self.answers.append((200, {"choices": [{"finish_reason": "length", "message": {"content": '{"proposals": []}\n\n\n'}}]})); self.assertIn("proposals", self.outside().ask("s", []))
+    def test_after_an_answer_that_was_cut_off_the_model_is_asked_for_a_shorter_one(self):
+        class Engine:
+            room = 9000
+            def __init__(self, *says): self.says, self.turns = list(says), []
+            def ask(self, system, turns):
+                self.turns.append(turns); one = self.says.pop(0)
+                if one is None: raise engines.CutOff(engines.CUT)
+                return json.dumps(one)
+        with tempfile.TemporaryDirectory() as root:
+            folder = pathlib.Path(root) / "work"; folder.mkdir(); subprocess.run(["git", "init", "-q", str(folder)], check=True)
+            engine = Engine(None, {"write": [{"path": "a.txt", "content": "one\n"}], "summary": "made"}); self.assertIn("made", coder.hand(engine)("shop", "builder", "", [], folder))
+            self.assertIn("cut off", engine.turns[1][-1]["content"]); self.assertTrue(all(turn["content"] for turn in engine.turns[1])); self.assertTrue((folder / "a.txt").is_file())
+        engine = Engine(None, {"proposals": []}); self.assertEqual(coder.reader(engine, lambda: [], None)("shop", "notes", "", []), []); self.assertIn("cut off", engine.turns[1][-1]["content"])
     def test_a_chat_answer_cut_off_at_its_longest_is_told_so_also_when_it_is_empty(self):
         for content in ('{"proposals": [', "", None):
             with self.subTest(content=content): self.assertEqual(self.why(self.outside(), (200, {"choices": [{"finish_reason": "length", "message": {"content": content}}]})), "the model's answer was cut off at its longest")

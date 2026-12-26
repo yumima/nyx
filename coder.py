@@ -204,6 +204,9 @@ def at(repository, commit):
     return names, lines
 
 
+SHORTER = "Your answer was cut off at its longest, so nothing of it was used. Answer again, and shorter."
+
+
 def reader(engine, names, lines, steps=STEPS):
     """A model engine that looks before it answers: (app, job, brief, inputs) -> a list of proposals. It is shown the
     parts of the files it asks for, and can change none: there is no form for it, and nothing here writes."""
@@ -214,13 +217,18 @@ def reader(engine, names, lines, steps=STEPS):
             + "\n\nThe files of the main branch:\n" + (listed if len(listed) <= room else listed[:room] + "\n(cut here: there are more)")
         turns, system = [{"role": "user", "content": first}], SIGHT % {"ASKED": ASKED, "STEPS": steps} + brief
         for step in range(steps):
-            words = engine.ask(system, fitted(turns, room * HELD))
+            try:
+                words, cut = engine.ask(system, fitted(turns, room * HELD)), False
+            except engines.CutOff:
+                words, cut = "(cut off)", True
             answer = engines.parsed(words)
             turns.append({"role": "assistant", "content": words[:room * 2] if isinstance(words, str) else ""})
             if answer is not None and isinstance(answer.get("proposals"), list):
                 return answer["proposals"]
             if answer is not None and isinstance(answer.get("read"), list) and answer["read"]:
                 reply = shown(None, answer["read"], room, lines)
+            elif cut:
+                reply = SHORTER
             else:
                 reply = "Answer with one JSON object in one of the two forms: read, or proposals."
             if step == steps - 2:
@@ -256,13 +264,18 @@ def hand(engine, steps=STEPS):
                 told.write(text + "\n")
         for step in range(steps):
             try:
-                words = engine.ask(system, fitted(turns, room * HELD))
+                words, cut = engine.ask(system, fitted(turns, room * HELD)), False
+            except engines.CutOff:
+                words, cut = "(cut off)", True
             except engines.Failed as error:
                 note(f"--- it ended: {error} ---")
                 raise
             answer = engines.parsed(words)
             turns.append({"role": "assistant", "content": words[:room * 2]})
-            if answer is None:
+            if cut:
+                reply = SHORTER + " Change what is there with small edits, not whole files."
+                note("  (an answer that was cut off at its longest)")
+            elif answer is None:
                 reply = "That was not one JSON object. Answer in one of the three forms."
                 note("  (an answer that was not one JSON object)")
             elif "nothing" in answer:
