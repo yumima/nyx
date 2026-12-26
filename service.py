@@ -1947,9 +1947,10 @@ def unposted(home, app=None):
 
 def report(home, days=7, app=None):
     """What happened in the last days, counted from the ledger: {(app, job): {result: count}}, why coding tasks came to
-    nothing, {(app, job): [[cause, count]]}, what was sent and what it brought, how the monitored addresses answered, what still waits, what a person was
-    to post and left open, however many days the report covers, and how many lines of the ledger can't be read.
-    With `app`, of that application alone; the ledger's check and that number stay this computer's."""
+    nothing, {(app, job): [[cause, count]]}, what was sent and what it brought, how the monitored addresses answered, what a person was
+    to post and left open, however many days the report covers, and how many lines of the ledger can't be read. Of what
+    is open now, `waiting` counts what is the owner's, as `need` says it, and `queued` the rest, which goes on by itself.
+    With `app`, of that application alone; the ledger's check and the count of its unread lines stay this computer's."""
     since, counted, idle = time.time() - days * 86400, {}, {}
     for line in log(home, limit=None, app=app):
         if line.get("ts", 0) >= since and line.get("stage") in ("guard", "act", "decide", "load", "undo", "by-hand") and "result" in line:
@@ -1958,13 +1959,14 @@ def report(home, days=7, app=None):
             counted.setdefault(key, {})[name] = counted.setdefault(key, {}).get(name, 0) + 1
             if line["result"] == "made nothing":
                 idle.setdefault(key, []).append(line)
-    return {"days": days, "ledger": ledger.verify(home.ledger), "unread": unread(home), "counted": counted, "nothing": {key: causes(lines) for key, lines in idle.items()}, "sent": sent(home, days, app), "addresses": addresses(home, days, app), "unposted": unposted(home, app), "waiting": len(inbox(home, app))}
+    yours = [item["need"]["yours"] for item in needs(home, app)]
+    return {"days": days, "ledger": ledger.verify(home.ledger), "unread": unread(home), "counted": counted, "nothing": {key: causes(lines) for key, lines in idle.items()}, "sent": sent(home, days, app), "addresses": addresses(home, days, app), "unposted": unposted(home, app), "waiting": sum(yours), "queued": len(yours) - sum(yours)}
 
 
 def report_lines(home, days=7, app=None):
     """The written report: what Nyx did, what it held back and what waits, in plain lines. With `app`, of that application alone."""
     told = report(home, days, app)
-    lines = [f"{app or 'Nyx'}, the last {days} days. Ledger: {'verified' if not told['ledger'] else 'BROKEN: ' + told['ledger'][0]}. Waiting for you: {told['waiting']}."]
+    lines = [f"{app or 'Nyx'}, the last {days} days. Ledger: {'verified' if not told['ledger'] else 'BROKEN: ' + told['ledger'][0]}. Waiting for you: {told['waiting']}{'; ' + on_their_own(told['queued']) if told['queued'] else ''}."]
     if told["unread"]:
         lines.append(left_out(told["unread"]) + ".")
     lines += [f"{one['app']} · {one['address']}: {uptime(one)}" for one in sorted(told["addresses"], key=lambda one: not one["down"])]
