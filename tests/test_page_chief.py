@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The conversation with an application's chief at the page: it is started by Send alone, what is typed is never lost, and it alone may be framed."""
-import html, http.client, pathlib, re, sys, threading, unittest, unittest.mock
+import errno, html, http.client, pathlib, re, sqlite3, sys, threading, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import chief, desktop, engines, service, ui
+import chief, desktop, engines, ledger, service, state, ui
 import test_chief, test_ui
 
 helpers = lambda of: {name: value for name, value in vars(of).items() if not name.startswith(("test_", "__"))}
@@ -113,6 +113,21 @@ class PageChief(Fixture):
         service.resume(self.home, "the-owner")
         with unittest.mock.patch.object(service.ledger, "ready", side_effect=service.ledger.Broken("line 3 is not whole")): status, body, _, _ = self.send("What is it?")
         self.assertEqual((status, self.field(body), self.ran()), (200, "What is it?", 0)); self.assertIn("line 3 is not whole", body)
+    def test_a_full_disk_is_said_and_the_words_are_kept(self):
+        full, words = OSError(errno.ENOSPC, "No space left on device", "/a/path"), "Half a <b>page</b>\nof thought"
+        for where, name, error, why in ((ledger, "append", full, "No space left on device"), (state.State, "start", sqlite3.OperationalError("database or disk is full"), "database or disk is full")):
+            with unittest.mock.patch.object(where, name, side_effect=error): status, body, _, policy = self.send(words)
+            self.assertEqual((status, self.field(body)), (200, words)); self.assertIn("frame-ancestors 'self'", policy)
+            self.assertIn(why + ". Nothing was asked", body); self.assertIn('role="alert"', body); self.assertNotIn("/a/path", body)
+        self.assertEqual((self.ran(), chief.turns(self.home, "example")), (0, []))
+        child, key = self.long(), self.key()   # the right to ask was let go
+        with unittest.mock.patch.object(pathlib.Path, "touch", side_effect=full): status, body, _, _ = self.ask("POST", "/chief-stop", {"token": key, "only": "example"})
+        self.assertEqual(status, 200); self.assertIn("No space left on device. Nothing was stopped", body); self.assertIn("Answering", body); self.assertFalse(self.gone(child))
+        chief.stop(self.home, "example"); self.over(); (turn,) = chief.turns(self.home, "example")
+        with unittest.mock.patch.object(ledger, "append", side_effect=full): status, body, _, _ = self.ask("POST", "/chief-again", {"token": key, "only": "example", "turn": turn["id"]})
+        self.assertEqual(status, 200); self.assertIn("Nothing was asked", body); self.assertIn("LONG", body); self.assertEqual((self.ran(), len(chief.turns(self.home, "example"))), (1, 1))
+        with unittest.mock.patch.object(chief, "standing", side_effect=sqlite3.OperationalError("disk I/O error")): body = self.talk()
+        self.assertIn("not known", body); self.assertIn("disk I/O error", body); self.assertNotIn(chief.ENDED["died"], body)
     def test_an_unlisted_name_is_not_found_and_without_one_the_applications_are_named(self):
         for path in ("/chief?only=nobody", "/chief?only=nobody&part=talk"): self.assertEqual(self.ask("GET", path)[0], 404)
         for path in ("/chief-ask", "/chief-again", "/chief-stop", "/chief-clear"): self.assertEqual(self.send("x", path, only="nobody")[0], 404)

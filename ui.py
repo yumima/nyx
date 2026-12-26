@@ -27,6 +27,7 @@ import json
 import pathlib
 import re
 import secrets
+import sqlite3
 import subprocess
 import threading
 import time
@@ -1166,6 +1167,11 @@ def chief_page(home, token, app, item=None, words="", said=""):
               f'<textarea name="text" maxlength="{chief.WORDS}" required aria-label="{e("What you ask the chief of " + app)}">\n{e(words)}</textarea><button>Send</button></form></body></html>')
 
 
+def unkept(error):
+    """What is said of an error of the disk or of the record: the system's own words for it, without the path."""
+    return "Nyx's data folder could not be read or written: " + ((error.strerror if isinstance(error, OSError) else str(error)) or type(error).__name__)
+
+
 def to_mend(why, mend):
     return f"<p>{e(why)}</p>" + (f"<p>To mend it: <code>{e(mend)}</code></p>" if mend else "")
 
@@ -1174,7 +1180,8 @@ def chief_talk(home, token, app, said=""):
     """What the frame of that page shows: how the chief stands and what was said, asked for anew only while an answer is on
     its way. `said` is why a button here did nothing."""
     import chief   # here, not at the top: only the conversation needs it
-    stands, turns, unread = {"state": "not known", "engine": "", "since": None, "why": "", "mend": ""}, [], ""
+    unknown = {"state": "not known", "engine": "", "since": None, "why": "", "mend": ""}
+    stands, turns, unread = unknown, [], ""
     try:
         seen = None
         while True:
@@ -1186,6 +1193,8 @@ def chief_talk(home, token, app, said=""):
             seen = unended   # it may have begun between the two: it died only where a later look finds nobody at work, and it still has no end
     except chief.Refused as error:
         unread = to_mend(error.why, error.mend)
+    except (OSError, sqlite3.Error) as error:   # whether anyone is at work can't be told, so no turn is said to have died
+        stands, turns, unread = unknown, [], to_mend(unkept(error), "")
     under = stands["state"] == "answering"
     def one(turn):
         about = f'<p class="meta">About: {e(turn["about"]["title"])}</p>' if turn.get("about") else ""
@@ -1311,15 +1320,15 @@ def handler(home, token, port, beside, window=None):
             import chief   # here, not at the top: only the conversation needs it
             self.only = ""
             only, words, item, said, asks = form.get("only", "")[:200], form.get("text", ""), None, "", self.path == "/chief-ask"
-            where = chief_at(only) if asks else chief_at(only, part="talk")
+            where, leave = chief_at(only) if asks else chief_at(only, part="talk"), asks and form.get("leave") == "yes"
             if self.path not in ("/chief-ask", "/chief-again", "/chief-stop", "/chief-clear"):
                 return self.send(404, "not found")
             with beside.answering():
                 try:
                     service.chosen(home, only)
-                    if asks and form.get("leave") == "yes":   # the words stay, and nothing is asked
-                        return self.send(200, chief_page(home, token, only, None, words), framed=True)
-                    if asks:
+                    if leave:   # the words stay, and nothing is asked
+                        pass
+                    elif asks:
                         item = chief.open_item(home, only, form.get("about", "")[:200])
                         asking = chief.begin(home, only, words, item)
                         beside.go(asking.answer)
@@ -1342,7 +1351,9 @@ def handler(home, token, port, beside, window=None):
                     said = f"refused: {error}"
                 except state.Busy:
                     said = "refused: the record is in use on this computer; try again in a moment"
-                if not said:
+                except (OSError, sqlite3.Error) as error:   # a full disk: what can't be noted is not begun. Nothing is sent within the try, so this is never a browser that went away
+                    said = f"refused: {unkept(error)}. Nothing was " + {"/chief-stop": "stopped", "/chief-clear": "cleared"}.get(self.path, "asked")
+                if not said and not leave:
                     return self.send(303, "", location=where)
                 self.send(200, chief_page(home, token, only, item, words, said) if asks else chief_talk(home, token, only, said), framed=True)
 
