@@ -142,6 +142,14 @@ class Measured(test_needs.Kept):
     def test_the_owners_own_no_to_a_pull_request_counts_whoever_else_may_merge(self):
         self.settings(ALONE, TWO); self.pull("1"); self.suggested("1"); self.assertEqual(service.reject(self.home, "1", "the-owner")["result"], run.REJECTED)
         self.assertEqual(self.counts(), {("example", "pull-request", "wise", ""): (0, 1)})
+    def test_a_merge_answers_the_question_that_stood_before_it_and_a_no_after_it_answers_none(self):
+        def ready(id):
+            self.pull(id); commit = run.git(self.app, "rev-parse", f"nyx/fix-{id}"); self.record(lambda st: st.db.execute("update items set content = json_set(content, '$.commit', ?) where id = ?", (commit, id)))
+        def merge(id): self.git("merge", "-q", "--no-edit", f"nyx/fix-{id}"); self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        ready("1"); self.suggested("1"); merge("1"); service.reject(self.home, "1", "the-owner"); self.assertEqual(self.counts(), {})
+        self.settings(more='[code_host]\nconnector = "github"\n'); ready("2"); self.record(lambda st: st.say("closed/2", test_needs.PULL))   # closed there, opened again and merged
+        self.assertIn("This was closed at", self.need_as(service.item(self.home, "2"))["ask"]); self.suggested("2"); merge("2")
+        self.assertEqual(self.record(lambda st: run.carry(self.home, st, run.applications(self.home)["example"], st.item("2"))[0]), run.DONE); self.assertEqual(self.counts(), {("example", "pull-request", "wise", ""): (1, 1)})
     def test_a_yes_that_was_taken_back_later_is_left_out(self):
         yes = lambda id: self.record(lambda st: (st.approve(id, st.item(id)["content"], "the-owner", 0), st.set_item(id, run.REJECTED, "over")))
         self.keep("e1", "item", {"title": "One"}, run.WAITING); yes("e1")
@@ -166,7 +174,7 @@ class Measured(test_needs.Kept):
         old.execute(f"insert into suggested ({', '.join(names)}) values ({', '.join('?' * len(names))})", ["i1", "m1", "example", "post", "outbox", "wise", "", state.digest({"text": "Hi"}), "waiting", "suggested", "Approve now", "", "w", "i", "", "", 1.0]); old.commit(); old.close()
         st = state.State(path)
         try:
-            self.assertEqual(st.suggestions_answered(), []); st.suggestion_answered({"id": "i1", "content": {"text": "Hi"}, "status": "waiting"}, "yes")
+            self.assertEqual(st.suggestions_answered(), []); st.suggestion_answered("i1", "m1", "yes")
             (row,) = st.suggestions_answered(); self.assertEqual((row["item"], row["answered"], suggest.agreement(st)), ("i1", "yes", {POSTS: (1, 1)}))
         finally: st.db.close()
 

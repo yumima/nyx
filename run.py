@@ -333,10 +333,10 @@ def looked(home, st, application, item, took):
 
 def answered(home, st, config, item, word, who=None):
     """Keep what the owner answered beside what was suggested for this item: yes, no, words or again. It is called before
-    the answer is written, with the item as it was, so an answer in Nyx counts only for the very question it was given
-    to. Another person's answer counts for nothing, and so does what became of a pull request (`who` is None) that anyone
-    but the owner may merge or close: Nyx can't tell who did."""
-    me, authority, mark = (home.host() or {}).get("owner"), config["authority"], None
+    the answer is written, with the item as it was, so an answer counts only for the very question it was given to.
+    Another person's answer counts for nothing, and so does what became of a pull request (`who` is None) that anyone but
+    the owner may merge or close: Nyx can't tell who did."""
+    me, authority = (home.host() or {}).get("owner"), config["authority"]
     if not st.was_suggested(item["id"]):
         return
     if who is None:
@@ -344,10 +344,8 @@ def answered(home, st, config, item, word, who=None):
             return
     elif who != me:
         return
-    else:
-        import service, suggest   # here, not at the top: they read this module
-        mark = suggest.mark(st, item, service.answerable(home, st, item, applications(home), {}))
-    st.suggestion_answered(item, word, mark)
+    import service, suggest   # here, not at the top: they read this module
+    st.suggestion_answered(item["id"], suggest.mark(st, item, service.answerable(home, st, item, applications(home), {"before its merge": True} if who is None else {})), word)
 
 
 def carry(home, st, application, item):
@@ -397,13 +395,14 @@ def carry(home, st, application, item):
             at, stands = there["ref"], there["stands"]
             status, result, reason = {"merged": (DONE, DONE, f"merged at the code host: {at}"), "open": (HELD, "opened", f"open for the authority at {at}: review and merge are theirs"),
                                       "closed": (HELD, HELD, f"{at} was closed at the code host without a merge, so it is not opened again: reopen it there, or reject it here")}[stands]
+            if stands == "merged":   # before what is noted of it changes: its question is told from that
+                answered(home, st, config, before, "yes")
             st.say(f"closed/{id}", at if stands == "closed" else "")
             if st.news(f"act/{id}", reason):   # one that stays closed is said once
                 record(home, app=app, job=job, stage="act", item=id, kind=kind, result=result, ref=at, reason="found at the code host" if stands == "open" else reason)
             if stands != "closed":
                 st.not_started(id)
             if stands == "merged":
-                answered(home, st, config, before, "yes")
                 drop_branch(application, branch)
             st.set_item(id, status, reason, None if stands == "closed" else at)   # without a reference it is looked for again, so one that is reopened is seen
             return status, reason

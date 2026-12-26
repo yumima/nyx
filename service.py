@@ -805,7 +805,8 @@ def need(home, item, apps):
 
 def answerable(home, st, item, apps, known):
     """What `needed` found, with no answer offered that would be refused: only a person the application names may give one.
-    `known` holds what was asked of the key store and the code host for one look at many items, so each is asked once."""
+    `known` holds what was asked of the key store and the code host for one look at many items, so each is asked once; with
+    "before its merge" in it, a change that is merged is told of as it stood before."""
     found, config = needed(home, st, item, apps, known), (apps[item["app"]].config if item["app"] in apps else None)
     people, me = config["authority"]["people"] if config else [], owner(home)
     told = item["status"] == run.YOURS or doubtful(item)   # answered with a person's word on what is outside
@@ -952,7 +953,10 @@ def needed(home, st, item, apps, known):
     no = (REJECT, "nothing is sent" if output else {"pull-request": "Nyx closes it and removes its branch", "item": "it is not built, and neither is what comes after it"}.get(kind, "nothing is opened" if kind == "issue" else "nothing happens with it"))
     if output:
         done, most = st.started_since(kind, day, app), min(output["max_a_day"], nyx.EFFECTS_A_DAY)
-    if kind == "pull-request" and run.merged(application, content.get("commit")):
+    by_hand = lambda note="": wants(True, "Review this change and merge it yourself: it is a branch of the checkout, and no code host is named for it. Once it is merged, Nyx sees it by itself.", [(COMMAND, merging(application, content.get("branch"))), no], note=note)
+    if kind == "pull-request" and run.merged(application, content.get("commit")) and not (known.get("before its merge") and (item["ref"] or st.said_of(f"closed/{id}"))):
+        if known.get("before its merge") and "code_host" not in config:   # nothing is left of its change to ask the guard about
+            return by_hand()
         return wants(False, "Its change is in the main branch. Nyx closes this by itself at its next look.")
     revision = revision_needs(home, st, item, application, no) if kind == "pull-request" and item["ref"] and st.said_of(f"no/{id}") is None else None
     if revision:
@@ -1010,7 +1014,7 @@ def needed(home, st, item, apps, known):
     if counts and not reached:
         missing, _ = told_once(known, (app, ""), lambda: codehost.lacking(home, application, home.host()))
         if missing == "code_host" and kind == "pull-request":
-            return wants(True, "Review this change and merge it yourself: it is a branch of the checkout, and no code host is named for it. Once it is merged, Nyx sees it by itself.", [(COMMAND, merging(application, content.get("branch"))), no], note=closely(home, st, application, item))
+            return by_hand(closely(home, st, application, item))
         if missing == "proposals":
             return wants(True, "This can't be opened at the code host until you let Nyx open things there.", [(SETTING, f'proposals = "open" under [applications.{app}]'), no])
         if missing == "key":

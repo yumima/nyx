@@ -437,14 +437,10 @@ class State:
         """Was anything ever suggested for this item?"""
         return self.db.execute("select 1 from suggested where item = ? and came = 'suggested'", (id,)).fetchone() is not None
 
-    def suggestion_answered(self, item, word, mark=None):
-        """Keep what the owner answered beside the suggestion for this item as it stood, which is its mark; without one,
-        beside the newest asking about it in this state and with these words. An asking that suggested nothing takes no
-        answer and passes it to no older one, and one suggestion is answered once."""
-        if mark is None:
-            row = self.db.execute("select mark from suggested where item = ? and content = ? and status = ? order by at desc limit 1", (item["id"], digest(item["content"]), item["status"])).fetchone()
-            mark = row[0] if row else ""
-        self.db.execute("update suggested set answered = ?, answered_at = ? where item = ? and mark = ? and came = 'suggested' and answered = ''", (word, time.time(), item["id"], mark))
+    def suggestion_answered(self, item, mark, word):
+        """Keep what the owner answered beside the suggestion for this item as it stood, which is its mark. An asking that
+        suggested nothing takes no answer, and one suggestion is answered once."""
+        self.db.execute("update suggested set answered = ?, answered_at = ? where item = ? and mark = ? and came = 'suggested' and answered = ''", (word, time.time(), item, mark))
 
     def suggestions_answered(self):
         """Every suggestion the owner answered, with that answer, the newest answer first."""
