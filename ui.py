@@ -646,10 +646,11 @@ def boxed(box):
 SPOT = {"done": "fine", "working": "busy", "waiting": "skip"}   # an asking's state as a dot
 
 
-def bench(home, token, chosen="", said="", app=""):
+def bench(home, token, chosen="", said="", app="", others=()):
     """The workbench: on the left what the owner asked and the agents, in the middle one asking and what was made of it,
-    on the right the change itself. With no asking chosen, the middle is where a new one is written."""
-    asked, agents, askable = service.asks(home, app=app or None), service.agents(home, app=app or None), service.askable(home, app=app or None)
+    on the right the change itself. With no asking chosen, the middle is where a new one is written. `others` are askings
+    listed besides those of `app`."""
+    asked, agents, askable = [*service.asks(home, app=app or None), *others], service.agents(home, app=app or None), service.askable(home, app=app or None)
     def to(**query):
         return e("/?" + urllib.parse.urlencode(query))
     ask = next((one for one in asked if one["id"] == chosen), None)
@@ -1031,7 +1032,10 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
         tabs = []
     shown = app   # the one application this view shows; `app` is the one that was chosen, which the header and every link follow
     if tabs and not app and view in PER_APPLICATION:
-        shown = box[0] if any(one["name"] == box[0] for one in tabs) else tabs[0]["name"]
+        shown = box[0] if any(one["name"] == box[0] for one in tabs) else view == "work" and ask and service.whose(home, ask) or tabs[0]["name"]
+    def strays(rows):
+        """Of rows about every application, those of one no longer listed: it may have no tab, so with none chosen they stand in every tab, and nothing is lost from sight."""
+        return [one for one in rows() if one["app"] not in listed and one["app"] != shown] if tabs and not app else []
     moving = view == "work" and any(one["id"] == ask and one["state"] in ("waiting", "working") for one in service.asks(home, app=shown))   # an asking still under way keeps its page current; where something is typed, nothing reloads
     def tab(label, on, **query):
         return f'<a class="tab{" on" if on else ""}" href="{e("/" + ("?" + urllib.parse.urlencode(query) if query else ""))}">{e(label)}</a>'
@@ -1039,7 +1043,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
     due = sum(one["need"]["yours"] for one in here)
     first = (f'<a class="tab{" on" if view == "needs" else ""}" href="/?view=needs" aria-label="{"Needs you: " + str(due) if due else "Needs you: nothing"}">Needs you'
              + (f' <span class="count due">{due}</span>' if due else "") + "</a>")
-    views = (first + tab("Applications", front)   # with an application chosen, `page` adds its name to every link here but this one
+    views = (first + tab("Applications", front and not app) + (tab(app, front, only=app) if app else "")   # the chosen one is named, and its own page is one step away; `page` adds its name to every link here but the one to all of them
              + "".join(tab(label, view == name, view=name) for name, label in (("work", "Work"), ("pipeline", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes"), ("connections", "Connections"))))
     standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else (f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else "<span>stop off</span>")
     ledger = "" if not now["ledger"] else f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>'
@@ -1065,12 +1069,15 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
         note = f'<div class="said">{e(said)}</div>' if said else ""
         return top + f'<div class="wide"><article class="whole">{note}{whole(home, token, item) if item else "<p class=meta>No single item is known by this.</p>"}</article></div></html>'
     if view == "work":
-        return top + bench(home, token, ask, said, shown or "") + "</html>"
+        return top + bench(home, token, ask, said, shown or "", strays(lambda: service.asks(home, but=listed))) + "</html>"
     if view == "system":   # these two are asked for again and again, so of the pipeline only what is counted above is read for them
         return top + f'<div class="wide">{system(service.topology(home, port, app))}</div></html>'
     if view == "agents":
         lines = service.log(home, limit=None)
-        return top + f'<div class="wide">{crew(service.agents(home, lines, shown), [line for line in lines if line.get("job") and shown in (None, line.get("app"))][-25:][::-1], service.output(home, box[0], out) if out else None)}</div></html>'
+        ran = [(place, line) for place, line in enumerate(lines) if line.get("job")]
+        apart = [one for one in ran if tabs and not app and one[1].get("app") not in listed and one[1].get("app") != shown][-10:]   # room of their own: newer lines of the open tab's don't push them out
+        last = sorted([one for one in ran if shown in (None, one[1].get("app"))][-25:] + apart, key=lambda one: -one[0])
+        return top + f'<div class="wide">{crew(service.agents(home, lines, shown), [line for _, line in last], service.output(home, box[0], out) if out else None)}</div></html>'
     if view == "changes":
         return top + f'<div class="wide">{commits(service.commits(home, app=shown), service.commit(home, box[0], commit) if commit else None)}</div></html>'
     if view == "connections":
@@ -1083,6 +1090,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
     unposted = [one for one in mine if one["status"] == run.YOURS]   # what a person is to post by hand
     unsure = [one for one in mine if "unsure" in one]   # what may have been sent, or may still be there
     drafts, pictures = service.drafts(home, shown), service.graph(home, app=shown)
+    gone += strays(lambda: service.drafts(home)) + strays(lambda: service.recent(home, most=None))[:12]
     drawable, off = [one for one in pictures if one.get("nodes")], [one for one in pictures if not one.get("nodes")]
     spot = {"idle": "fine", "not yet run": "", "skipped": "skip", "working": "busy"}   # folded, the picture is still one dot for each agent
     chips = "".join(f'<span class="chip"><span class="dot {spot.get(node["state"], "wrong")}"></span>{e(node["name"])}</span>' for one in drawable for node in one["nodes"] if node["kind"] == "job")

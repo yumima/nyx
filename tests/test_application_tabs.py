@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """With two or more applications the page has a tab for each, and a view about one application never stacks them."""
-import html, http.client, pathlib, re, sys, threading, unittest, unittest.mock, urllib.parse
+import html, http.client, pathlib, re, shutil, subprocess, sys, threading, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import service, ui
-from test_one_application import Two
+import run, service, ui
+from test_one_application import ENGINES, Two
 
 VIEWS = ("needs", "work", "pipeline", "system", "agents", "changes", "connections")
 
@@ -76,6 +76,41 @@ class Tabs(Two):
         for path in ("/?view=pipeline", "/?app=nothing&box=job%2Fpost", "/?view=needs", "/?view=needs&only=another", "/?view=pipeline&only=another"): self.assertIn(id, self.seen(path), path)
         self.assertNotIn(id, self.seen("/?view=pipeline&only=example"))
         for view in ui.PER_APPLICATION: self.assertEqual(self.open(self.seen(f"/?view={view}&only=another")), ["another"], view)
+    def test_what_the_record_holds_of_one_no_longer_listed_that_nothing_waits_for_stays_in_sight(self):
+        third = self.root / "third"; shutil.copytree(self.other, third); self.list(self.app, self.other, third)
+        path = third / ".nyx/app.toml"; path.write_text(path.read_text().replace('name = "another"', 'name = "third"').replace('reads = ["code"]', 'reads = ["code", "owner"]'))
+        for told in (["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "third"], ["update-ref", "refs/remotes/origin/main", "HEAD"]): subprocess.run(["git", "-C", str(third), *told], check=True, capture_output=True)
+        run.cycle(self.home, ENGINES); self.reject("third")
+        st = self.home.state(); made = st.items(app="third"); self.assertTrue(made); draft, closed = made[0]["id"], made[1]["id"]
+        with st.db: st.db.execute("update items set status = 'draft' where id = ?", (draft,))
+        st.db.close()
+        asking = service.ask(self.home, "third", "notes", "a note of the third", "the-owner"); self.assertEqual(asking["result"], "asked")
+        self.list(self.app, self.other)
+        for path in ("/?view=pipeline", "/?app=another&box=job%2Fpost"):
+            body = self.seen(path); self.assertEqual(self.names(body), ["example", "another"])
+            for id in (draft, closed): self.assertEqual(body.count(f"item={id}\""), 1, path)
+        self.assertIn("a note of the third", self.seen("/?view=work")); self.assertIn("<td>third</td>", self.seen("/?view=agents"))
+        for view in ui.PER_APPLICATION: self.assertNotIn("third", self.seen(f"/?view={view}&only=another"), view)   # with one chosen, that one alone
+    def test_an_asking_opens_the_tab_of_its_application_and_is_followed_there(self):
+        self.settings(lambda text: text.replace('reads = ["code"]', 'reads = ["code", "owner"]'))
+        id = service.ask(self.home, "another", "notes", "note this one", "the-owner")["reason"]
+        body = self.seen(f"/?view=work&ask={id}")
+        self.assertEqual(self.open(body), ["another"]); self.assertIn('<pre class="words">note this one</pre>', body); self.assertIn('http-equiv="refresh"', body); self.assertNotIn("What should be done?", body)
+        self.assertEqual(self.open(self.seen("/?view=work&ask=nothing")), ["example"])
+    def test_an_asking_of_one_no_longer_listed_that_made_nothing_is_listed_and_opens_however_many_are_newer(self):
+        self.settings(lambda text: text.replace('reads = ["code"]', 'reads = ["code", "owner"]'))
+        st = self.home.state(); st.ask("old0", "third", "notes", "a note of the third", "the-owner")
+        for number in range(31): st.ask(f"new{number}", "another", "notes", f"newer {number}", "the-owner")
+        st.db.close()
+        for number in range(26): run.record(self.home, app="third" if number == 0 else "example", job="notes", stage="decide", result="done")
+        self.assertIn("a note of the third", self.seen("/?view=work"))
+        body = self.seen("/?view=work&ask=old0"); self.assertIn('<pre class="words">a note of the third</pre>', body)
+        self.assertEqual(self.ask("GET", "/?view=work&only=third")[0], 200); self.assertEqual(self.ask("GET", "/?view=work&only=fourth")[0], 404)
+        self.assertIn("<td>third</td>", self.seen("/?view=agents")); self.assertNotIn("<td>third</td>", self.seen("/?view=agents&only=example"))
+    def test_the_chosen_ones_own_page_is_one_step_from_every_view(self):
+        id = service.inbox(self.home, "another")[0]["id"]
+        for path in (*(f"/?view={view}&only=another" for view in VIEWS), f"/?only=another&item={id}"):
+            self.assertIn('<a class="tab" href="/?only=another">another</a>', self.seen(path).split("</header>")[0], path)
     def test_a_name_is_shown_as_text(self):
         self.list(self.app, self.root / "<b>bold"); body = self.seen("/?view=system")
         for text in ('<span class="name">&lt;b&gt;bold</span>', 'aria-label="&lt;b&gt;bold: not usable"', 'href="/?only=%3Cb%3Ebold&amp;view=system"'): self.assertIn(text, body)

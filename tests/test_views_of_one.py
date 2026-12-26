@@ -38,12 +38,12 @@ class Views(Two):
             status, body = self.ask(f"/?view={view}&only=another"); rest, header = self.below(body), body.split("</header>")[0]
             self.assertEqual(status, 200, view); self.assertNotIn("example", rest, view); self.assertIn("another", rest, view); self.assertIn("example", self.below(self.ask(f"/?view={view}")[1]), view)
             for name in VIEWS: self.assertIn(f'<a class="tab{" on" if name == view else ""}" href="/?only=another&amp;view={name}">', body)
-            self.assertIn('<a class="tab" href="/">Applications</a>', body); self.assertNotIn("All applications", body); self.assertEqual(body.count('href="/"'), 1)
+            self.assertIn('<a class="tab" href="/">Applications</a><a class="tab" href="/?only=another">another</a>', body); self.assertNotIn("All applications", body); self.assertEqual(body.count('href="/"'), 1)
             for part in (rest, header): self.assertEqual(part.count('href="/?'), part.count('href="/?only=another'), view)   # every link of the page keeps it, but for the other tabs
             self.assertEqual(body.count("</form>"), body.count('<input type="hidden" name="only" value="another"></form>'), view)   # and so does every form
             status, body = self.ask(f"/?view={view}&only=" + urllib.parse.quote("<b>nobody</b>"))
             self.assertEqual(status, 404, view); self.assertIn("another", body); self.assertIn("example", body); self.assertNotIn("<b>nobody", body); self.assertNotIn('action="/resume"', body)
-        self.assertIn('<a class="tab on" href="/">Applications</a>', self.ask("/?only=another")[1].split("</header>")[0])
+        self.assertIn('<a class="tab" href="/">Applications</a><a class="tab on" href="/?only=another">another</a>', self.ask("/?only=another")[1].split("</header>")[0])
         body = self.ask("/?view=agents")[1]; self.assertIn('<a class="tab" href="/?view=pipeline">Pipeline</a>', body); self.assertIn('<a class="tab" href="/">Applications</a>', body); self.assertNotIn("only=", body.split("</header>")[0]); self.assertNotIn("only=", self.below(body))
         body = self.ask("/?view=pipeline&only=another")[1]
         self.assertIn(f'href="/?only=another&amp;item={service.inbox(self.home, "another")[0]["id"]}"', body); self.assertNotIn(service.inbox(self.home, "example")[0]["id"], body); self.assertIn('Needs you <span class="count due">1</span>', body)   # as many as the link leads to
