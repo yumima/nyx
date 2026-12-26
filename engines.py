@@ -53,6 +53,10 @@ class Failed(Exception):
     """An engine ran and didn't do its work; the reason is its own."""
 
 
+class Late(Failed):
+    """An engine's program was still at work when its time was up."""
+
+
 class NotAsked(Failed):
     """What stopped the work was on this computer, before the engine was asked anything."""
 
@@ -365,8 +369,9 @@ def coding(setting, longest=None):
         if len(task) > most:   # it reads the files itself: what is cut it can still find in its folder
             task = task[:most] + "\n(cut here: the rest was too long to pass on; read the files for it)"
         return say(task, folder)
-    def say(task, folder, more=()):
-        """Start the program with these words as its task, in this folder; what it wrote. `more` are words added to its command for this once."""
+    def say(task, folder, more=(), begun=None):
+        """Start the program with these words as its task, in this folder; what it wrote. `more` are words added to its
+        command for this once, and `begun` is handed the process once it is started, for whoever may have to end it."""
         log = str(folder) + ".log"
         if setting.get("sealed"):   # in a room a folder is where it really is: a link on the way to it is not there
             folder = pathlib.Path(folder).resolve()
@@ -377,8 +382,8 @@ def coding(setting, longest=None):
                     words = held.enter_context(seal.room(words, folder, [*setting.get("reads", ()), *repository(folder)], setting.get("ports", ()), setting.get("network") == "open", nyx_own(), setting.get("writes", ())))
                 except seal.Missing as error:
                     raise NotAsked(f"the coding engine is to be sealed, and {error}") from None
-            return asked(words, folder, log)
-    def asked(words, folder, log):
+            return asked(words, folder, log, begun)
+    def asked(words, folder, log, begun=None):
         err, most = "", longest or LONGEST_CODING   # a trial is given less
         try:
             told = open(log, "ab")   # added to: a task asked for twice keeps what was said both times
@@ -393,7 +398,9 @@ def coding(setting, longest=None):
             if isinstance(error, OSError):
                 raise unstarted(error) from None
             raise
-        said, done.stdout = done.stdout, None   # what it says comes through a pipe and Nyx writes the file, as it is said: a sealed program writes no file outside its folder, not even this one
+        if begun is not None:
+            begun(done)
+        said, done.stdout = done.stdout, None  # what it says comes through a pipe and Nyx writes the file, as it is said: a sealed program writes no file outside its folder, not even this one
         lost, over = [], threading.Event()
         def note():
             with told, said:
@@ -411,7 +418,7 @@ def coding(setting, longest=None):
             ended(done)
             with contextlib.suppress(OSError), open(log, "a", encoding="utf-8") as told:   # its own trail says how it ended
                 told.write(f"\n--- stopped by Nyx after its time, {most // 60} minutes ---\n")
-            raise Failed(f"the coding engine was stopped after its time, {most // 60} minutes") from None
+            raise Late(f"the coding engine was stopped after its time,{most // 60} minutes") from None
         finally:
             ended(done)
             if noting.ident is not None:
