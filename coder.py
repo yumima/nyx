@@ -259,8 +259,8 @@ def hand(engine, steps=STEPS):
     def coding(app, job, brief, inputs, folder):
         room, log = getattr(engine, "room", engines.ROOM), str(folder) + ".log"
         names = "\n".join(tracked(folder))
-        task = json.dumps({"inputs": inputs}, ensure_ascii=False)
-        first = (task if len(task) <= room else task[:room] + "\n(cut here: the rest was too long to pass on; read the files for it)") \
+        task, (rest, line) = json.dumps({"inputs": inputs}, ensure_ascii=False), engines.apart(inputs)
+        first = (task if len(task) <= room else json.dumps({"inputs": rest}, ensure_ascii=False)[:max(room - len(line), 0)] + "\n(cut here: the rest was too long to pass on; read the files for it)" + line) \
             + "\n\nThe files of the folder:\n" + (names if len(names) <= room else names[:room] + "\n(cut here: there are more)")
         turns, system = [{"role": "user", "content": first}], FRAME % {"ASKED": ASKED, "STEPS": steps} + brief
         def note(text):

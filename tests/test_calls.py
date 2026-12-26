@@ -54,6 +54,8 @@ class Calls(Fixture):
         self.assertEqual(self.nyx("edit", "ab12cd34", "priority", "high")[0], 4); self.assertEqual(self.item()["content"]["priority"], 2)
         self.nyx("edit", "ab12cd34", "priority", "3"); self.assertEqual(self.item()["content"]["priority"], 3)
         self.nyx("edit", "ab12cd34", "title", "7"); self.assertEqual(self.item()["content"]["title"], "7")
+        st = self.home.state(); st.edit_item("ab12cd34ef", {**CONTENT, "done": False}); st.db.close()   # the name a task's finish line has: here it is what the tool is given
+        self.nyx("edit", "ab12cd34", "done", "true"); self.assertIs(self.item()["content"]["done"], True)
     def test_why_a_tool_cant_be_used_is_said_as_it_is(self):
         for answer, said in (({"there": False}, "no tool named open_ticket"), ({"done": False, "why": "the server doesn't say which arguments the tool takes"}, "which arguments the tool takes"), ({}, "can't be told")):
             with unittest.mock.patch.object(connectors, "call", lambda *_: answer), self.assertRaises(connectors.NotReady) as raised: connectors.tool(None, OUTPUT)
