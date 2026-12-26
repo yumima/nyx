@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""A code host that sends a question on to itself is not followed when it writes its own address with the usual port, or in capitals: the same
+server is taken for another one, and the question fails."""
+import pathlib, sys, unittest, urllib.request
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1])]
+import engines
+
+
+class SameServerWrittenOtherwise(unittest.TestCase):
+    def sent_on(self, first, there):
+        """Where a question to the first address is asked next when the answer points there; None when it is not followed."""
+        request = urllib.request.Request(first, headers={"Authorization": "Bearer a-token"})
+        following = engines.Within().redirect_request(request, None, 301, "Moved Permanently", {}, there)
+        return following and following.full_url
+
+    def test_the_same_server_is_followed_however_its_address_is_written(self):
+        for first, there in (("https://code.example/repos/a", "https://code.example/repos/b"),   # written the same way: this one is followed
+                             ("https://code.example/repos/a", "https://code.example:443/repos/b"),
+                             ("https://code.example:443/repos/a", "https://code.example/repos/b"),
+                             ("http://localhost/repos/a", "http://localhost:80/repos/b"),
+                             ("https://code.example/repos/a", "https://Code.Example/repos/b")):
+            with self.subTest(first=first, there=there):
+                self.assertEqual(self.sent_on(first, there), there)
+
+    def test_another_server_is_still_not_followed(self):
+        for there in ("https://other.example/repos/b", "https://code.example:8443/repos/b", "http://code.example/repos/b", "http://code.example:443/repos/b"):
+            with self.subTest(there=there):
+                self.assertIsNone(self.sent_on("https://code.example/repos/a", there))
+
+
+if __name__ == "__main__":
+    unittest.main()
