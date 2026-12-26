@@ -1628,7 +1628,11 @@ You review one change that another agent made, before it is proposed. You are gi
 application's tests said with it under `tests`, and the change as git shows it under `change`. Where you read files, they are
 those with the change in them. Look for what goes wrong. Change nothing.
 Answer with exactly one proposal of kind report whose content has `findings`, a list, empty when nothing is wrong. Each finding
-has `file`, `line` (a number), `wrong` (what goes wrong) and `input` (with which input or in which state)."""
+has `file`, `line` (a whole number from 1, or 0 when it is about no one line), `wrong` (what goes wrong) and `input` (with
+which input or in which state). All four are always there and none is empty."""
+PROVES = """
+That job proves a fault with a test: the tests it adds are meant to fail as the main branch is, so that they fail is no finding.
+Look whether they fail for the right reason, and whether what they ask for is meant."""
 FOUND = 20         # the most findings of one review that are taken
 FOUND_LONG = 400   # characters of one field of a finding
 
@@ -1643,7 +1647,7 @@ def findings_of(proposals):
         return None
     found = []
     for one in listed:
-        if not isinstance(one, dict) or type(one.get("line")) is not int or one["line"] < 1 or not all(isinstance(one.get(name), str) for name in ("file", "wrong", "input")):
+        if not isinstance(one, dict) or type(one.get("line")) is not int or one["line"] < 0 or not all(isinstance(one.get(name), str) for name in ("file", "wrong", "input")):
             return None
         words = {name: " ".join(plain(coder.sound(one[name])).split())[:FOUND_LONG] for name in ("file", "wrong", "input")}
         if not all(words.values()):
@@ -1654,7 +1658,19 @@ def findings_of(proposals):
 
 def found_words(findings):
     """What a review found, one line each."""
-    return "\n".join(f"- and {one['more']} more" if "more" in one else f"- {one['file']}, line {one['line']}: {one['wrong']}; with: {one['input']}" for one in findings)
+    return "\n".join(f"- and {one['more']} more" if "more" in one else f"- {one['file']}{', line ' + str(one['line']) if one['line'] else ''}: {one['wrong']}; with: {one['input']}" for one in findings)
+
+
+def within(text, most, end=False):
+    """The start of a text, or with `end` its end, that takes no more than so many characters once it is written as JSON, where a line's end and a quote take two."""
+    size = lambda part: len(json.dumps(part, ensure_ascii=False)) - 2
+    if size(text) <= most:
+        return text
+    low, high = 0, min(len(text), max(most, 0))
+    while low < high:
+        middle = (low + high + 1) // 2
+        low, high = (middle, high) if size(text[len(text) - middle:] if end else text[:middle]) <= most else (low, middle - 1)
+    return text[len(text) - low:] if end else text[:low]
 
 
 def why_not(error):
@@ -1664,7 +1680,7 @@ def why_not(error):
 
 def asked_to_review(home, st, application, job_name, one, outcome, engines, host, chosen):
     """Have the job named in `reviewed_by` read one change before it is proposed, by an engine other than the one that made
-    it: (what it found, "") or (None, why it was not reviewed). The engine's own words about its change are not shown to it."""
+    it: (what it found, "" or which part of the change it was shown) or (None, why it was not reviewed). The engine's own words about its change are not shown to it."""
     config, files = application.config, application.files
     app, by = config["name"], config["jobs"][job_name]["reviewed_by"]
 
@@ -1682,23 +1698,32 @@ def asked_to_review(home, st, application, job_name, one, outcome, engines, host
             return None, f"engine {chosen!r} made the change, and no other strong engine can review it"
         if engine is None:
             return None, name
-        began = time.time()
+        began, part = time.time(), ""
         try:
             commit, room = outcome["commit"], getattr(engine, "room", engines_module.ROOM)
-            if may_look(host, config, name) and getattr(getattr(engine, "ask", None), "looks", False):
+            looks = may_look(host, config, name) and getattr(getattr(engine, "ask", None), "looks", False)
+            if looks:
                 engine = looking(home, application, by, engine, at=commit, told=LOOK_AT_CHANGE % git(application.path, "merge-base", application.ref, commit))
             elif hasattr(engine, "ask"):
                 engine = coder.reader(engine, *coder.at(application.path, commit), what="the change")
-            cut = lambda text, most: text if len(text) <= most else text[:max(most, 0)] + "\n(cut here: the rest is longer than can be shown)"
-            task = cut(one.get("asked") or one.get("text") or json.dumps(given(one), ensure_ascii=False, default=str), room // 4)
-            tests, ran = cut(outcome["checked"], room // 8), outcome["ran"]
-            left = room // 8 - len(tests)
+            shown = room - 400   # what stands around the three texts, and the marks where one was cut
+            cut = lambda text, most: text if (kept := within(text, most)) == text else kept + "\n(cut here: the rest is longer than can be shown)"
+            size = lambda text: len(json.dumps(text, ensure_ascii=False)) - 2
+            task = cut(one.get("asked") or one.get("text") or json.dumps(given(one), ensure_ascii=False, default=str), shown // 4)
+            tests, ran = cut(outcome["checked"], shown // 8), outcome["ran"]
+            left = shown // 8 - size(tests)
             if ran and left > 0:
-                tests += "\n\n" + (ran if len(ran) <= left else "(cut here: only the end of what they said is shown)\n" + ran[-left:])
+                tests += "\n\n" + (ran if (kept := within(ran, left, end=True)) == ran else "(cut here: only the end of what they said is shown)\n" + kept)
             change = git(application.path, "diff", "--no-color", "--no-ext-diff", "--ignore-submodules=none", f"{application.ref}...{commit}")
-            inputs = [{"id": "task", "text": task}, {"id": "tests", "text": tests}, {"id": "change", "text": cut(change, room - len(task) - len(tests))}]
+            first = within(change, shown - size(task) - size(tests))
+            if first != change and not looks:   # one that looks has the whole change in its folder
+                part = f"it was shown the first {len(first):,} of the change's {len(change):,} characters"
+            inputs = [{"id": "task", "text": task}, {"id": "tests", "text": tests}, {"id": "change", "text": first if first == change else first + "\n(cut here: the rest is longer than can be shown)"}]
             brief = cases.brief(config, by, files[f"jobs/{by}.md"].decode("utf-8", "replace"))
             brief += own_notes(files) + remembered(home, host, name) + told(st, application, by, host, name) + cases.known(config, files, inputs) + REVIEWING
+            maker = config["jobs"][job_name]
+            brief += f"\n\nThe change was made by the job {job_name}, whose purpose is: {maker['purpose']}." + (PROVES if maker.get("proof") else "")
+            brief += "\nThis is what that job was told. It is told to that job and not to you:\n\n" + files[f"jobs/{job_name}.md"].decode("utf-8", "replace").strip()
             with outside(home, host, name):
                 found = findings_of(engine(app, by, brief, inputs))
         except Exception as error:
@@ -1706,31 +1731,33 @@ def asked_to_review(home, st, application, job_name, one, outcome, engines, host
                 st.turn(app, by, *maker_of(host, name), "failed")
             return None, why_not(error)
         st.turn(app, by, *maker_of(host, name), "failed" if found is None else "made")
-        return (None, "its answer was not in the form asked for") if found is None else (found, "")
+        return (None, "its answer was not in the form asked for") if found is None else (found, part)
 
     findings, why = asked()
-    record(home, app=app, job=by, stage="review", **({"result": "skipped", "reason": why[:200]} if findings is None else {"result": "done", "count": len(findings)}))   # how many, and never their words
+    record(home, app=app, job=by, stage="review", **({"result": "skipped", "reason": why[:200]} if findings is None else {"result": "partly", "reason": why, "count": len(findings)} if why else {"result": "done", "count": len(findings)}))   # how many, and never their words
     return findings, why
 
 
 def read_over(home, st, application, job_name, engine, brief, one, outcome, engines, host, chosen):
     """A change is read by the job named in `reviewed_by`, and what that finds goes back to the engine that made the change,
-    nyx.REVISIONS times at most. Returns (what is proposed, what is said first of it). It holds nothing back: what
-    still stands, or that the change was not reviewed and why, is said."""
+    nyx.REVISIONS times at most. Returns (what is proposed, what Nyx says of the review, the reviewer's own words of what
+    still stands). It holds nothing back: what still stands, or that the change was not reviewed and why, is said. The two
+    are apart because the reviewer's words may hold what is left out at a code host, with all that comes after them."""
     by = application.config["jobs"][job_name].get("reviewed_by")
     if by is None:
-        return outcome, ""
-    app, made, earlier = application.config["name"], 0, []
+        return outcome, "", ""
+    made, earlier, accounts = 0, [], [str(outcome["said"])]
+    listed = lambda title, findings: f"{title}\n{found_words(findings)}"
     while True:
         after = f" after {made} revision(s)" if made else ""
         findings, why = asked_to_review(home, st, application, job_name, one, outcome, engines, host, chosen)
         if findings is None:
-            return outcome, f"Not reviewed as it is now: {why}. Before its last revision {by} found:\n{found_words(earlier)}" if made else f"Not reviewed: {why}."
+            return (outcome, f"Not reviewed as it is now: {why}. What {by} found before its last revision is at the end.", listed(f"What {by} found before the last revision:", earlier)) if made else (outcome, f"Not reviewed: {why}.", "")
         if not findings:
-            return outcome, f"Reviewed by {by} before it was opened: nothing found" + (f",{after}" if made else "") + "."
+            return outcome, (f"Reviewed only in part by {by} before it was opened, since {why}: nothing found in that part" if why else f"Reviewed by {by} before it was opened: nothing found") + (f",{after}" if made else "") + ".", ""
         reason = ""
         if made < nyx.REVISIONS:
-            if stopped(home, app) is not None:
+            if stopped(home, application.config["name"]) is not None:
                 reason = "stopped"
             else:
                 try:
@@ -1739,9 +1766,13 @@ def read_over(home, st, application, job_name, engine, brief, one, outcome, engi
                 except Exception as error:
                     reason = why_not(error)
         if made == nyx.REVISIONS or reason:
-            return outcome, f"{by} reviewed this before it was opened, and this still stands{after}" + (f"; it was not revised further: {reason}" if reason else "") + f":\n{found_words(findings)}"
+            count = sum(each.get("more", 1) for each in findings)
+            return (outcome, f"{by} reviewed this before it was opened, and {count} finding(s) still stand{after}, listed at the end." + (f" It was not revised further: {reason}." if reason else "") + (f" It was reviewed only in part, since {why}." if why else ""),
+                    listed(f"What {by} found, which still stands:", findings))
+        accounts.append(str(new["said"]))
+        share = SUMMARY // len(accounts) - 60   # each has its part of the room, so that what the change does is not lost behind its last revision
         silent = "The engine said nothing about its change."
-        outcome = {**new, "branch": outcome["branch"], "said": f"{ended_with(str(outcome['said'])) or silent}\n\nRevised before it was opened: {ended_with(str(new['said'])) or silent}"}
+        outcome = {**new, "branch": outcome["branch"], "said": "\n\nRevised before it was opened: ".join(ended_with(each, share) or silent for each in accounts)}
         made, earlier = made + 1, findings
 
 
@@ -1974,9 +2005,9 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                     st.say(f"nothing/{one['item']}", json.dumps([job_name, outcome["cause"], time.time()]))   # kept with the item, for the owner: a plan that came to nothing is not lost without a word
                 made.append("made nothing")
             else:
-                outcome, lead = read_over(home, st, application, job_name, engine, brief, one, {**outcome, "commit": outcome["commit"] or git(application.path, "rev-parse", branch)}, engines or {}, host, chosen)
+                outcome, lead, listed_last = read_over(home, st, application, job_name, engine, brief, one, {**outcome, "commit": outcome["commit"] or git(application.path, "rev-parse", branch)}, engines or {}, host, chosen)
                 branch, changed, said, checked, shown, alone = (outcome[name] for name in ("branch", "changed", "said", "checked", "shown", "alone"))
-                content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": (f"{lead}\n\n" if lead else "") + outcome["first"] + (ended_with(str(said)) or "The engine said nothing about its change."), "tests": checked,
+                content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": outcome["first"] + (f"{lead}\n\n" if lead else "") + (ended_with(str(said)) or "The engine said nothing about its change.") + (f"\n\n{listed_last}" if listed_last else ""), "tests": checked,
                            "commit": git(application.path, "rev-parse", branch), **({"for": one["item"]} if "item" in one else {}),
                            **({"proof": "Nyx saw the tests pass without these files and fail with them. Whether they fail for the right reason is the reviewer's to judge.", "failure": shown, **({"alone": alone} if alone else {})} if proof else {}),
                            "paths": guard.changed_paths(application.path, application.ref, branch)}
