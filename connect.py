@@ -385,9 +385,9 @@ def application(home, name, say=print, secret=None):
         return asked_and_tried(home, name, say, secret, found_out)
     except (KeyboardInterrupt, EOFError):
         kept = [one[1] for one in found_out if one[0] == "key_changed"]
-        if not kept:
+        if not found_out:
             raise
-        raise Left(f"left before the end; what was typed stays kept ({', '.join(kept)}): nyx connect app {name} goes on") from None
+        raise Left(f"left before the end; " + (f"what was typed stays kept ({', '.join(kept)})" if kept else "what was tried so far is noted, and no key was changed") + f": nyx connect app {name} goes on") from None
     finally:   # once, however it ended
         if found_out:
             noted(home, name, found_out)
