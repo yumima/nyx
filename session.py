@@ -355,7 +355,7 @@ class Session:
 
     def plain(self, words, text):
         """A line that begins with the word nyx, its other words given: carried out where the session has the command of
-        that name and takes what follows it, else said to be typed in a terminal. No agent is asked anything for it."""
+        that name and takes what follows it; else said to be typed in a terminal, or its usage shown where a terminal would refuse it too. No agent is asked anything for it."""
         name, rest = (words[0], words[1:]) if words else ("", [])
         whole = name in ("stop", "resume") and not rest   # of everything, as in a terminal, also in a session of one application, where /stop is that one's
         if whole or name in OF_ONE and len(rest) == 1 and self.app in (None, rest[0]) and not rest[0].startswith("-") and not (name == "report" and rest[0].isdigit()):   # a number after report is its days
