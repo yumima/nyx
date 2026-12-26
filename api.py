@@ -16,6 +16,8 @@ only this account can read: what it answers holds what the page shows, customers
     /status holds, for each job, its engine and whether it was named or follows from the order
     /inbox holds everything that is open, what is the owner's to answer first. Each item has "need": whether it is theirs, the question, the answers offered with what each does, and where it is answered;
     and "suggestion": the answer a strong engine suggests, why, what would make it wrong, the line that gives it and Nyx's own sentences beside it, or why there is none; null for what goes on by itself
+    in /agents, /status and /report, "review" tells of a job's merged changes: how many there are ("merged"), how many could be compared ("compared"), how many of those went in as proposed ("as_proposed"),
+    and the median share of the merged lines that was added at review ("added"), a number from 0 to 1; null is not known. Those that were made anew after changes were asked for ("revised") and those not compared yet ("pending") stand in none of these numbers. In /report each engine of a job has its own, in "by_engine"
     in /report, waiting counts what of it is the owner's to answer and queued what goes on by itself
     in /inbox, an effect that may have been sent has "unsure": the question, where to look, why it is not known, its exact words, and the commands that answer it on the Nyx computer
     /lessons takes app=<name> too, and is empty for a name no lesson is kept of; /log takes refused=yes and then holds the refusals alone

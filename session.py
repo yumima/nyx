@@ -280,6 +280,8 @@ class Session:
                 record = one["record"]
                 judged = f"{record.get('right', 0)} right, {record.get('wrong', 0)} wrong" if record.get("right", 0) + record.get("wrong", 0) else "not judged yet"
                 say(f"  {SPOT.get(one['state'], '◇')} {one['app'] + ' · ' + one['job']:<24} {one['engine'] or 'no engine':<12} {judged:<22} {(one['problem'] or one['state'])[:90]}")
+                if service.review_words(one["review"]):
+                    say(f"      {service.review_words(one['review'])}")
         elif name == "run" and len(rest) == 2:
             if self.app and rest[0] != self.app:   # a session of one application runs no job of another
                 say(f"  This session is of {self.app} alone: /run {self.app} <job>")

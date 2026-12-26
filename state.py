@@ -401,6 +401,10 @@ class State:
         """What was asked for of a pull request, the oldest first: [{"base", "who", "asked", "stands", "at", "why", "was"}], base being the commit it was asked of."""
         return [dict(zip(("base", "who", "asked", "stands", "at", "why", "was"), row)) for row in self.db.execute("select base, who, asked, stands, at, why, was from rounds where item = ? order by at, rowid", (id,))]
 
+    def revised(self):
+        """The ids of the pull requests that were revised after changes were asked for: what stands in the item now is a later change than the one first proposed."""
+        return {id for (id,) in self.db.execute("select distinct item from rounds where was is not null and was != ''")}
+
     def round_asked(self, id, base, who, asked):
         """Keep what is asked for of one commit of a pull request. Said anew, the later words stand, while nothing came of the earlier ones yet."""
         self.db.execute("insert into rounds (item, base, who, asked, stands, at) values (?, ?, ?, ?, 'asked', ?) "
