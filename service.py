@@ -1960,13 +1960,12 @@ def undo(home, id, who):
                 gone, why = False, type(error).__name__
             else:
                 why = "the connector didn't say it is gone"
-            st.undoubted(found["id"])   # it counts from now, and no longer from an earlier doubt
-            run.record(home, app=found["app"], job=found["job"], stage="undo", item=found["id"], kind=found["kind"], by=who, result=run.UNDONE if gone else run.UNKNOWN)
-            if not gone:
-                st.set_item(found["id"], run.UNKNOWN, f"it can't be told whether it was taken back: {why}")
-                return answer(run.UNKNOWN, f"it can't be told whether it was taken back: {why}")
-            st.set_item(found["id"], run.UNDONE, f"taken back by {who}")
-            return answer(run.UNDONE, "taken back")
+            status, reason = (run.UNDONE, f"taken back by {who}") if gone else (run.UNKNOWN, f"it can't be told whether it was taken back: {why}")
+            with st.whole():   # its state, since when it counts and the ledger's line, or none of them
+                st.set_item(found["id"], status, reason)
+                st.undoubted(found["id"])   # it counts from now, and no longer from an earlier doubt
+                run.record(home, app=found["app"], job=found["job"], stage="undo", item=found["id"], kind=found["kind"], by=who, result=status)
+            return answer(status, "taken back" if gone else reason)
         finally:
             st.db.close()
 
