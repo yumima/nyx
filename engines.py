@@ -86,6 +86,10 @@ class CutOff(Failed):
     """A model's answer reached its longest before it was whole. Nothing of it is used; a shorter one may do."""
 
 
+class Declined(Failed):
+    """A model would not answer what it was asked. It is about that asking alone: another may do."""
+
+
 class Stays(urllib.request.HTTPRedirectHandler):
     """A request goes to the address the owner wrote and nowhere else: an answer that points elsewhere is not followed, so a key is never sent on."""
     def redirect_request(self, *told):
@@ -248,7 +252,7 @@ def model(setting, key=None):
         try:
             if speaks == "messages":
                 if answer.get("stop_reason") in ("refusal", "max_tokens"):   # nothing of such an answer is used
-                    raise Failed("the model declined") if answer["stop_reason"] == "refusal" else CutOff(CUT)
+                    raise Declined("the model declined") if answer["stop_reason"] == "refusal" else CutOff(CUT)
                 return "".join(block.get("text", "") for block in answer["content"] if block.get("type") == "text")
             first = answer["choices"][0]
             if first.get("finish_reason") == "length" and parsed((first.get("message") or {}).get("content")) is None:   # one that is whole, with padding after it, is an answer; one that spent all on its reasoning may have no content at all

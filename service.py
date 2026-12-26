@@ -805,7 +805,8 @@ def need(home, item, apps):
 
 def answerable(home, st, item, apps, known):
     """What `needed` found, with no answer offered that would be refused: only a person the application names may give one.
-    `known` holds what was asked of the key store and the code host for one look at many items, so each is asked once."""
+    `known` holds what was asked of the key store and the code host for one look at many items, so each is asked once; with
+    "before its merge" in it, a change that is merged is told of as it stood before."""
     found, config = needed(home, st, item, apps, known), (apps[item["app"]].config if item["app"] in apps else None)
     people, me = config["authority"]["people"] if config else [], owner(home)
     told = item["status"] == run.YOURS or doubtful(item)   # answered with a person's word on what is outside
@@ -824,11 +825,14 @@ def told_once(known, key, ask):
 
 
 def needs(home, app=None, apps=None):
-    """The inbox with what `need` says of each under "need": what is the owner's first, each part in the inbox's own order. With `app`, of that application alone."""
+    """The inbox with what `need` says of each under "need", and under "suggestion" what a strong engine suggested for it, as
+    suggest.of tells it: what is the owner's first, each part in the inbox's own order. No engine is asked. With `app`, of that application alone."""
+    import suggest   # here, not at the top: it reads this module
     apps = run.applications(home) if apps is None else apps
     items, known, st = inbox(home, app, apps), {}, home.state()
     try:
-        return sorted((item | {"need": answerable(home, st, item, apps, known)} for item in items), key=lambda item: not item["need"]["yours"])
+        items = [item | {"need": answerable(home, st, item, apps, known)} for item in items]
+        return sorted((item | {"suggestion": suggest.of(home, item, apps, item["need"], known)} for item in items), key=lambda item: not item["need"]["yours"])
     finally:
         st.db.close()
 
@@ -921,6 +925,7 @@ def needed(home, st, item, apps, known):
         return wants(False, f"{content.get('address')} does not answer. This closes by itself when the address answers again." if what == "down"
                      else f"The certificate of {content.get('address')} ends on {content.get('ends')}. This closes by itself when it is replaced." if what == "certificate"
                      else f"The source {content.get('source')} can't be read. This closes by itself when it is read again; {content.get('command')} tries it now." if what == "source"
+                     else f"Nyx could not finish its work on {app}: {content.get('cause')}. Jobs may have had no turn since {content.get('since')}. Its next cycle tries again, and this closes by itself when one goes through; if it stays, it is a defect of Nyx's own, and its cause says where." if what == "cycle"
                      else "This closes by itself when what was found is over.")
     unsure = doubt(home, st, application.config if application else None, item)
     first, note = (f"{unsure['said']} ", looking(unsure)) if unsure else ("", "")
@@ -948,7 +953,10 @@ def needed(home, st, item, apps, known):
     no = (REJECT, "nothing is sent" if output else {"pull-request": "Nyx closes it and removes its branch", "item": "it is not built, and neither is what comes after it"}.get(kind, "nothing is opened" if kind == "issue" else "nothing happens with it"))
     if output:
         done, most = st.started_since(kind, day, app), min(output["max_a_day"], nyx.EFFECTS_A_DAY)
-    if kind == "pull-request" and run.merged(application, content.get("commit")):
+    by_hand = lambda note="": wants(True, "Review this change and merge it yourself: it is a branch of the checkout, and no code host is named for it. Once it is merged, Nyx sees it by itself.", [(COMMAND, merging(application, content.get("branch"))), no], note=note)
+    if kind == "pull-request" and run.merged(application, content.get("commit")) and not (known.get("before its merge") and (item["ref"] or st.said_of(f"closed/{id}"))):
+        if known.get("before its merge") and "code_host" not in config:   # nothing is left of its change to ask the guard about
+            return by_hand()
         return wants(False, "Its change is in the main branch. Nyx closes this by itself at its next look.")
     revision = revision_needs(home, st, item, application, no) if kind == "pull-request" and item["ref"] and st.said_of(f"no/{id}") is None else None
     if revision:
@@ -1006,7 +1014,7 @@ def needed(home, st, item, apps, known):
     if counts and not reached:
         missing, _ = told_once(known, (app, ""), lambda: codehost.lacking(home, application, home.host()))
         if missing == "code_host" and kind == "pull-request":
-            return wants(True, "Review this change and merge it yourself: it is a branch of the checkout, and no code host is named for it. Once it is merged, Nyx sees it by itself.", [(COMMAND, merging(application, content.get("branch"))), no], note=closely(home, st, application, item))
+            return by_hand(closely(home, st, application, item))
         if missing == "proposals":
             return wants(True, "This can't be opened at the code host until you let Nyx open things there.", [(SETTING, f'proposals = "open" under [applications.{app}]'), no])
         if missing == "key":
@@ -1438,6 +1446,7 @@ def approve(home, id, fingerprint, who, later=None):
             if who not in st.approved_by(found["id"], run.agreed(config, found)) or later is not None:   # one person's yes to one content is recorded once, and said again with a time it takes that time; the guard is asked each time
                 if later is not None and found["kind"] not in config.get("outputs", {}):
                     return answer(run.REFUSED, "a yes names a time only for an effect: this item takes effect nowhere outside")
+                run.answered(home, st, config, found, "yes", who)
                 st.approve(found["id"], run.agreed(config, found), who, later or 0)
                 run.record(home, app=found["app"], job=found["job"], stage="yes", item=found["id"], kind=found["kind"], by=who, content=fingerprint, **({"reason": f"for {datetime.datetime.fromtimestamp(later):%Y-%m-%d %H:%M}"} if later is not None else {}))
             return answer(*run.carry(home, st, apps[found["app"]], found))
@@ -1454,7 +1463,7 @@ def left_open(st, id):
 def came_to_nothing(st, id):
     """The job that last took a plan up and made no change of it, and why: (job, why), or None when no such reason is kept."""
     kept = st.said_of(f"nothing/{id}")
-    return tuple(json.loads(kept)) if kept else None
+    return tuple(json.loads(kept)[:2]) if kept else None   # when it was stands behind them
 
 
 def taker(home, st, config, item):
@@ -1611,6 +1620,7 @@ def again(home, id, who):
             if held == "waits" and not tried:   # it would wait on, and leave the list all the same
                 return answer(run.REFUSED, why)
             with st.whole():
+                run.answered(home, st, config, found, "again", who)
                 if isinstance(found["content"].get("after"), str):   # noted now: what it comes after may be forgotten before the next run
                     st.say(f"let-through/{found['id']}", "yes")
                 st.unsaw(found["app"], job, f"{found['job']}/{found['id']}")
@@ -1663,6 +1673,7 @@ def reject(home, id, who, letting=False):
             why = withdrawable(home, st, config, found) if kept else ""
             if why:
                 return answer(run.REFUSED, why)
+            run.answered(home, st, config, found, "no", who)
             if found["kind"] == "pull-request":   # what Nyx opened and the branch it made go with it
                 left = codehost.withdraw(home, apps[found["app"]], found) if found["ref"] or found["status"] == run.UNKNOWN or st.said_of(f"closed/{found['id']}") else ""   # one that may be there is looked for by its branch
                 if left:   # still open there, so it is not over here: the no is given again when the code host answers
@@ -2131,6 +2142,7 @@ def edit(home, id, content, who, fingerprint=None):
             if found["kind"] == "item" and title(content.get("title")) != title(found["content"].get("title")) and any(
                     title((st.item(other) or {"content": {}})["content"].get("after")) == title(found["content"].get("title")) for other in (made[1] if made else []) if other != found["id"]):
                 return answer(run.REFUSED, "another item comes after this one and names it by its title: the title stays as it is")
+            run.answered(home, st, config, found, "words", who)
             st.edit_item(found["id"], content)
             run.record(home, app=found["app"], job=found["job"], stage="edit", item=found["id"], kind=found["kind"], by=who, content=state.digest(content))
             return answer(run.WAITING, "changed; it waits for a yes to the new content")
@@ -2281,12 +2293,30 @@ def revisions(home, app=None):
     return found
 
 
+def suggestions(home, app=None):
+    """How often the latest suggestions agreed with what the owner then answered, for each application, kind, engine and
+    model: [{"app", "kind", "engine", "model", "agreed", "of"}]. With `app`, of that application alone."""
+    import suggest   # here, not at the top: it reads this module
+    st = home.state()
+    try:
+        return [dict(zip(("app", "kind", "engine", "model"), key)) | {"agreed": agreed, "of": answers} for key, (agreed, answers) in sorted(suggest.agreement(st).items()) if app in (None, key[0])]
+    finally:
+        st.db.close()
+
+
+def suggestion_lines(found):
+    """The same in lines, under their heading; [] where none is answered yet."""
+    import suggest   # here, not at the top: it reads this module
+    return [f"How often the suggestions agreed with you, over the latest {suggest.LATEST} answered:",
+            *(f"{one['app']} · {one['kind']}, by {one['engine']}" + (f" ({one['model']})" if one["model"] else "") + f": {suggest.measured(one['agreed'], one['of'])}" for one in found)] if found else []
+
+
 def report(home, days=7, app=None):
     """What happened in the last days, counted from the ledger: {(app, job): {result: count}}, why coding tasks came to
     nothing, {(app, job): [[cause, count]]}, what was sent and what it brought, how the monitored addresses answered, what a person was
     to post and left open, however many days the report covers, and how many lines of the ledger can't be read. Of what
     is open now, `waiting` counts what is the owner's, as `need` says it, and `queued` the rest, which goes on by itself.
-    `by_engine` is each job's record for each engine and model, over all its time, and `revisions` how the open pull requests of which changes were asked for stand.
+    `by_engine` is each job's record for each engine and model, over all its time, `revisions` how the open pull requests of which changes were asked for stand, and `suggestions` how often the latest suggestions agreed with the owner.
     With `app`, of that application alone; the ledger's check and the count of its unread lines stay this computer's."""
     since, counted, idle = time.time() - days * 86400, {}, {}
     for line in log(home, limit=None, app=app):
@@ -2297,7 +2327,7 @@ def report(home, days=7, app=None):
             if line["result"] == "made nothing":
                 idle.setdefault(key, []).append(line)
     yours = [item["need"]["yours"] for item in needs(home, app)]
-    return {"days": days, "ledger": ledger.verify(home.ledger), "unread": unread(home), "counted": counted, "nothing": {key: causes(lines) for key, lines in idle.items()}, "sent": sent(home, days, app), "addresses": addresses(home, days, app), "unposted": unposted(home, app), "revisions": revisions(home, app), "by_engine": by_engine(home, app), "waiting": sum(yours), "queued": len(yours) - sum(yours)}
+    return {"days": days, "ledger": ledger.verify(home.ledger), "unread": unread(home), "counted": counted, "nothing": {key: causes(lines) for key, lines in idle.items()}, "sent": sent(home, days, app), "addresses": addresses(home, days, app), "unposted": unposted(home, app), "revisions": revisions(home, app), "by_engine": by_engine(home, app), "suggestions": suggestions(home, app), "waiting": sum(yours), "queued": len(yours) - sum(yours)}
 
 
 def report_lines(home, days=7, app=None):
@@ -2327,7 +2357,7 @@ def report_lines(home, days=7, app=None):
     asked = cost_lines(home)
     if app is not None:   # an engine is this computer's: of its lines, one application is shown only the count against its own cap
         asked = [line.strip() for line in asked if line.startswith(f"  {app}: ")]
-    return lines + (["What became of each job's work, over all its time:", *judged] if judged else []) + (["The engines outside this computer:", *asked] if asked else [])
+    return lines + (["What became of each job's work, over all its time:", *judged] if judged else []) + suggestion_lines(told["suggestions"]) + (["The engines outside this computer:", *asked] if asked else [])
 
 
 def stop(home, who, app=None):

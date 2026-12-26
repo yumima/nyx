@@ -31,6 +31,7 @@ import urllib.parse
 import urllib.request
 import threading
 import time
+import traceback
 import tomllib
 
 import cases
@@ -330,9 +331,26 @@ def looked(home, st, application, item, took):
     return status, reason
 
 
+def answered(home, st, config, item, word, who=None):
+    """Keep what the owner answered beside what was suggested for this item: yes, no, words or again. It is called before
+    the answer is written, with the item as it was, so an answer counts only for the very question it was given to.
+    Another person's answer counts for nothing, and so does what became of a pull request (`who` is None) that anyone but
+    the owner may merge or close: Nyx can't tell who did."""
+    me, authority = (home.host() or {}).get("owner"), config["authority"]
+    if not st.was_suggested(item["id"]):
+        return
+    if who is None:
+        if set(authority["people"]) != {me} or authority.get("reviewers"):
+            return
+    elif who != me:
+        return
+    import service, suggest   # here, not at the top: they read this module
+    st.suggestion_answered(item["id"], suggest.mark(st, item, service.answerable(home, st, item, applications(home), {"before its merge": True} if who is None else {})), word)
+
+
 def carry(home, st, application, item):
     """Ask the guard about one item and do what it allows. Returns the item's new state and the reason."""
-    config, where = application.config, application.where(home)
+    config, where, before = application.config, application.where(home), item
     app, job, kind, id = item["app"], item["job"], item["kind"], item["id"]
     if kind in config.get("outputs", {}) and item["status"] in (DONE, UNDONE, UNKNOWN, NOT_POSTED, REJECTED, LET_GO):   # an effect that is over, or that may have been sent, is never sent again, whoever comes here with it
         return item["status"], item["reason"]
@@ -352,6 +370,7 @@ def carry(home, st, application, item):
     if kind == "pull-request":
         branch = item["content"].get("branch")
         if merged(application, item["content"].get("commit")):   # someone with the right to merged it: read from git, and the proposal is over
+            answered(home, st, config, before, "yes")
             st.set_item(id, DONE, "its change is in the main branch", None)
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=DONE, reason="its change is in the main branch")
             drop_branch(application, branch)
@@ -359,6 +378,7 @@ def carry(home, st, application, item):
         if item["ref"] and there is None:   # open at the code host: what became of it there is the authority's doing, and Nyx only reads it
             stands = codehost.standing(home, application, item)
             if stands in ("merged", "closed"):
+                answered(home, st, config, before, "yes" if stands == "merged" else "no")
                 item = unmade(st, application, item)   # a revision that never got there is no part of what was merged or closed
                 status, reason = (DONE, "merged at the code host") if stands == "merged" else (REJECTED, "closed at the code host without a merge")
                 st.set_item(id, status, reason, item["ref"])
@@ -375,6 +395,8 @@ def carry(home, st, application, item):
             at, stands = there["ref"], there["stands"]
             status, result, reason = {"merged": (DONE, DONE, f"merged at the code host: {at}"), "open": (HELD, "opened", f"open for the authority at {at}: review and merge are theirs"),
                                       "closed": (HELD, HELD, f"{at} was closed at the code host without a merge, so it is not opened again: reopen it there, or reject it here")}[stands]
+            if stands == "merged":   # before what is noted of it changes: its question is told from that
+                answered(home, st, config, before, "yes")
             st.say(f"closed/{id}", at if stands == "closed" else "")
             if st.news(f"act/{id}", reason):   # one that stays closed is said once
                 record(home, app=app, job=job, stage="act", item=id, kind=kind, result=result, ref=at, reason="found at the code host" if stands == "open" else reason)
@@ -429,6 +451,7 @@ def carry(home, st, application, item):
     elif decision.allowed and output and st.not_before(id, agreed(config, item)) > time.time():   # a yes that names a time: each cycle asks the guard again, and the first one after that time carries it out
         status, reason = HELD, f"approved for {datetime.datetime.fromtimestamp(st.not_before(id, agreed(config, item))):%Y-%m-%d %H:%M}: it is carried out then, if the stop and the limits allow it then"
     elif decision.allowed and output and output["connector"] == nyx.BY_HAND:   # a person carries it out: handed over, and nothing is sent
+        st.say(f"way/{id}", json.dumps(agreed(config, item)["way"]))
         st.once(id, app, job, kind, lambda: {"ref": "", "undo": None, "by_hand": True}, lambda id: state.ABSENT)   # the daily limit counts it from now. It does nothing outside, so one that was cut short is done again
         status, reason = YOURS, f"post it yourself at {output['location']}, then say so: nyx posted {id[:8]} [address], or nyx posted {id[:8]} --not \"<why>\""
         record(home, app=app, job=job, stage="by-hand", item=id, kind=kind, result=YOURS)
@@ -1818,7 +1841,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""), reason=outcome["cause"])
                 st.made_nothing(app, job_name, one["id"], outcome["cause"], ended_with(str(said or ""), REASON))
                 if isinstance(one.get("item"), str):
-                    st.say(f"nothing/{one['item']}", json.dumps([job_name, outcome["cause"]]))   # kept with the item, for the owner: a plan that came to nothing is not lost without a word
+                    st.say(f"nothing/{one['item']}", json.dumps([job_name, outcome["cause"], time.time()]))   # kept with the item, for the owner: a plan that came to nothing is not lost without a word
                 made.append("made nothing")
             else:
                 content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": outcome["first"] + (ended_with(str(said)) or "The engine said nothing about its change."), "tests": checked,
@@ -2043,10 +2066,18 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
                         followed(home, application)
                         application = dataclasses.replace(application, began=git(application.path, "rev-parse", application.ref))
                         happened += attended(home, st, host, name, application, engines, now, due_only, only)
+                        if not only and st.standing(name, nyx.MONITOR, "cycle"):
+                            with state.keeping(st):
+                                settled(home, st, name, "cycle", "a cycle went through")
                 except state.Busy:
                     if named:
                         raise
                     happened.append((name, "", "held: another cycle is working on this application"))
+                except Exception as error:
+                    with contextlib.suppress(Exception):   # a record that can't be written can't hold this either
+                        broke(home, st, name, error)
+                        error.told = True
+                    raise
             if not only:   # the cycle came to its end, which the heartbeat tells; one that raises never gets here
                 st.say("cycle", str(int(time.time())))
         finally:
@@ -2253,6 +2284,20 @@ def settled(home, st, app, key, why, now=None):
     st.let_go(id)   # last: ended before this, the next round finds a closed item standing and lets it go
 
 
+def broke(home, st, app, error):
+    """Say that the work on an application ended in an error of Nyx's own: which, and where in Nyx. The jobs after it had
+    no turn, so it must be seen: it stands in the inbox until a cycle of the application goes through."""
+    here = str(pathlib.Path(__file__).parent)
+    places = [f"{pathlib.Path(one.filename).name}:{one.lineno}" for one in traceback.extract_tb(error.__traceback__) if str(pathlib.Path(one.filename).parent) == here]
+    cause = type(error).__name__ + (f" at {places[-1]}" if places else "")   # not its own words, which may repeat what was being worked on
+    with state.keeping(st):
+        standing = st.standing(app, nyx.MONITOR, "cycle")
+        if standing and st.item(standing[0])["content"]["cause"] != cause:
+            settled(home, st, app, "cycle", "another error came in its place")
+        raised(home, st, app, "cycle", {"title": f"Nyx could not finish its work on {app}", "what": "cycle", "since": f"{datetime.datetime.now():%Y-%m-%d %H:%M}", "cause": cause},
+               lambda content: f"Nyx could not finish its work on this application since {content['since']}: {cause}; its next cycle tries again")
+
+
 def propose(home, st, application, job_name, proposal, source="", maker=None):
     """Keep one proposal as an item and take it to the guard. A proposal of the wrong shape is dropped and recorded.
     `maker` is the engine and model it came from, as Nyx chose them; None where that is not known."""
@@ -2326,8 +2371,12 @@ def taught(found):
 def told(st, application, job_name, host, engine):
     """The lessons a job has, as the words this engine is told; nothing for an engine that runs outside this computer.
     A lesson is a person's words about the work, and may quote what must not leave."""
-    local = (host or {}).get("engines", {}).get(engine, {}).get("runs") == "local"
-    return taught(lessons(st, application, job_name)) if local else ""
+    return taught(lessons(st, application, job_name)) if near(host, engine) else ""
+
+
+def near(host, engine):
+    """Does this engine run on this computer, so that it is told the lessons and the owner's notes?"""
+    return (host or {}).get("engines", {}).get(engine, {}).get("runs") == "local"
 
 
 def own_notes(files):
@@ -2371,16 +2420,17 @@ def instructed(application, job_name):
     return state.digest(cases.brief(application.config, job_name, application.files.get(f"jobs/{job_name}.md", b"").decode("utf-8", "replace")))[:10]
 
 
-def marked(home, st, application, job_name):
+def marked(home, st, application, job_name, local=True):
     """A short mark of everything a job is told: what the main branch says, the lessons it has, the application's notes and the owner's.
     The owner's notes count only where an engine on this computer is listed: where none is, no job is told them, and
-    keeping or forgetting one changes nothing any job is told."""
+    keeping or forgetting one changes nothing any job is told. With `local` False, of what an engine outside this computer
+    is told: neither the lessons nor the owner's notes."""
     kept, problem = owner_notes(home)
-    if not any(one.get("runs") == "local" for one in ((home.host() or {}).get("engines") or {}).values() if isinstance(one, dict)):
+    if not local or not any(one.get("runs") == "local" for one in ((home.host() or {}).get("engines") or {}).values() if isinstance(one, dict)):
         kept = []
     own = application.files.get("notes.md", b"").decode("utf-8", "replace").strip()
     notes = sorted((name, state.digest(application.files.get(f"notes/{name}.md", b"").decode("utf-8", "replace")), note["when"]) for name, note in application.config.get("notes", {}).items())
-    return state.digest([instructed(application, job_name), lessons(st, application, job_name), *([notes] if notes else []), *([["owner", *kept]] if kept and not problem else []), *([["application", own]] if own else [])])[:10]
+    return state.digest([instructed(application, job_name), lessons(st, application, job_name) if local else [], *([notes] if notes else []), *([["owner", *kept]] if kept and not problem else []), *([["application", own]] if own else [])])[:10]
 
 
 def wish(one):

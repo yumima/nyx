@@ -144,12 +144,15 @@ def watch(home, due_only=False, now=None, sleep=None):
         gone = [item for item in st.items(run.WAITING) if item["job"] == nyx.MONITOR and "address" in item["content"]
                 and (item["content"]["address"] not in apps[item["app"]]["monitor"]["urls"] if item["app"] in apps else known)]
         left = [name for name in st.failing_apps() if name not in apps and known]   # no application here now: what failed of its sources is never read again
-        if gone or left:
+        broken = [item["app"] for item in st.items(run.WAITING) if item["job"] == nyx.MONITOR and item["content"].get("what") == "cycle" and item["app"] not in apps and known]
+        if gone or left or broken:
             with state.lock(home.data, patient=True):
                 for name in left:
                     for source in st.failing_of(name):
                         run.settled(home, st, name, f"source/{source}", "its application is no longer listed", now)
                         st.source_read(name, source)
+                for name in broken:
+                    run.settled(home, st, name, "cycle", "its application is no longer listed", now)
                 for item in gone:
                     run.settled(home, st, item["app"], f"{item['content']['what']}/{item['content']['address']}", "its address is no longer in [monitor] urls", now)
         if not listed or due_only and 0 <= now - float(st.said_of("monitor") or 0) < EVERY:   # a last round that lies ahead was kept before the clock was set back

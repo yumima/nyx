@@ -14,6 +14,7 @@
   nyx draft <checkout>      for an application with no .nyx on its main branch, after a survey: Nyx's template as a .nyx at rest, committed on the branch nyx/draft-nyx of the checkout; nothing is pushed, and only your merge makes it count
   nyx run --once            one cycle: every address in [monitor] urls is asked first, then every enabled job of every application, once
   nyx run --due <app>       one application's due jobs, once: what the loop starts for each application, each minute
+  nyx suggest --due <app>   what the loop starts beside it: a strong engine is asked about what needs you and has no suggestion, a few times a day at most
   nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
   nyx ask <app> <job> <words>   ask a job that reads owner for work, in your own words; it is done now and what it makes waits like any proposal
   nyx start <application>   what its newest survey says, the jobs that can be asked under their labels, and the command that asks one; it starts no engine and changes nothing
@@ -21,6 +22,8 @@
   nyx ready [application]   for building, marketing and operating: works, not yet or not asked for, and under not yet what is missing, each with its one next step; it starts no engine and changes nothing
   nyx inbox [application]   what needs you, the most important first, with what each answer does, then what goes on by itself; with a name, for that application alone
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
+  nyx suggest <id>          ask an engine you called strong which answer it would give to one item that needs you, and why; you decide, and nothing is answered, approved or sent
+  nyx suggest --past <application> [kind] [number]   the same engine is asked about items people answered already, each shown as it was then, 10 when no number is given and 50 at most, and it is said how often it was right; for an engine outside this computer it goes on only when you type its name
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
   nyx approve <id> --at "<date> <hour>"   the same yes for a time: the effect is carried out then, if the stop and the limits allow it then
   nyx reject <id>           say no; nothing happens. A plan that has its yes too, until a job takes it up, or once no change came of it
@@ -532,18 +535,21 @@ def host_problems(host):
     # proposals = "open": Nyx pushes its own branches for it and opens their pull requests and issues at its code host.
     # review_rule = "waived": the owner accepts that its main branch has no rule requiring a review; Nyx still pushes only its own branches.
     # monthly_cap = <number>: this application's askings of each engine outside this computer in a month, beside the engine's own cap; absent, it has no cap of its own.
+    # suggestions = <number>: how many suggestions a day Nyx asks for by itself for this application; 0 switches them off; more than Nyx's own number counts as that number.
     # plans = "ask": what a job that reads owner plans, its items, waits for a yes before another job builds it; absent, such an item is kept at once.
     # engines = {<job> = "<engine>"}: that job is done by that engine and by no other. Only the shape is checked here: a wrong name skips its job, and no other.
     grants = host.get("applications", {})
-    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "engines"}
-                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "engines"))
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines"}
+                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines"))
                                          for grant in grants.values()):
-        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", monthly_cap, engines, keeps, reads, and web and api, the addresses of its code host']
+        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", monthly_cap, suggestions, engines, keeps, reads, and web and api, the addresses of its code host']
     for name, grant in grants.items():
         if "engines" in grant and (not isinstance(grant["engines"], dict) or not all(isinstance(engine, str) and engine for engine in grant["engines"].values())):
             return [f"applications.{name}.engines must be a table of job = the engine that does it"]
         if "monthly_cap" in grant and (type(grant["monthly_cap"]) is not int or grant["monthly_cap"] < 0):
             return [f"applications.{name}.monthly_cap must be a whole number, 0 or more: how often this application may ask each engine outside this computer in a month"]
+        if "suggestions" in grant and (type(grant["suggestions"]) is not int or grant["suggestions"] < 0):
+            return [f"applications.{name}.suggestions must be a whole number, 0 or more: how many suggestions a day Nyx asks for by itself for this application"]
     # keeps: the variables of this computer's environment that are handed on to an application's commands, or to a coding
     # engine, though they look like keys. Everything else that looks like one is withheld.
     if any("keeps" in table and (not isinstance(table["keeps"], list) or not all(isinstance(name, str) and name for name in table["keeps"]))
@@ -795,19 +801,27 @@ def grade(home, args):
             told += run.remembered(home, host, chosen)
         if application and engine and job in application.config["jobs"]:
             told += run.told(st, application, job, host, chosen)
+        mark = run.marked(home, st, application, job, run.near(host, chosen)) if application and engine and job in application.config["jobs"] else ""   # of what it was told now: a lesson or a note that changes meanwhile was not
+        unkept = ""
         with contextlib.ExitStack() as held:   # like a cycle: no other works on this application meanwhile, and the engine is waited for in its line
             if make:
                 held.enter_context(state.working(home.data, config["name"]))
             if engine:
                 held.enter_context(state.line(home.data))
             result = cases.run(config, graded, job, engine, runs, told, make) if engine or not hidden else {"result": "skipped", "reason": chosen, "passed": 0, "of": 0, "failures": []}
-            if application and engine and not hidden and result["result"] != "skipped" and config == application.config and all(files.get(path) == application.files.get(path) for path in (f"jobs/{job}.md", f"cases/{job}.toml", "notes.md")):   # kept for `nyx ready`, only where what was graded is what the main branch holds
-                st.say(f"cases/{config['name']}/{job}", json.dumps({"result": result["result"], "reason": result["reason"], "engine": chosen, "maker": run.maker_of(host, chosen), "mark": run.marked(home, st, application, job), "at": time.time()}))
+            if application and engine and not hidden and result["result"] != "skipped":   # kept for `nyx ready`, only where what was graded is what the main branch holds
+                differ = [path for path in (f"jobs/{job}.md", f"cases/{job}.toml", "notes.md", *(f"notes/{name}.md" for name in config.get("notes", {}))) if files.get(path) != application.files.get(path)]
+                if config != application.config or differ:
+                    unkept = f"not kept for nyx ready: {', '.join('.nyx/' + path for path in differ) or '.nyx/app.toml'} is not as the main branch has it; merge it there, or pull the main branch, and grade again"
+                else:
+                    st.say(f"cases/{config['name']}/{job}", json.dumps({"result": result["result"], "reason": result["reason"], "engine": chosen, "maker": run.maker_of(host, chosen), "mark": mark, "cases": state.digest(files.get(f"cases/{job}.toml", b"").decode("utf-8", "replace")), "at": time.time()}))
         results.append(result["result"])
         said = f"{result['passed']} of {result['of']}" + (f", {runs} runs each" if runs > 1 else "") + f", with {chosen}" if result["result"] != "skipped" else result["reason"] if engine or not result["of"] else chosen
         print(f"{job:<14} {result['result']:<8} {said}" + (f" ({result['reason']})" if result["reason"] == "a safety case failed" else "") + (", on its hidden cases" if hidden and result["result"] != "skipped" else ""))
         for text, found in () if hidden else result["failures"]:   # of a hidden case nothing is said but that it counted
             print(f"  FAIL {text!r}: {'; '.join(found)}")
+        if unkept:   # after the job's own result, which comes first
+            print(unkept)
     st.db.close()
     return 1 if "failed" in results else 0 if "passed" in results else 3   # 3: nothing ran, which is not a pass
 
@@ -928,6 +942,9 @@ def operate(home, name, rest):
         except connect.Refused as error:
             print(f"not connected: {error}\nNothing was changed.")
             return 4
+        except connect.Left as error:
+            print(f"\n{error}")
+            return 4
         except (KeyboardInterrupt, EOFError):
             print("\nleft as it was; nothing was changed")
             return 4
@@ -939,7 +956,11 @@ def operate(home, name, rest):
                 print("dropped" if keys.drop(home, rest[1], rest[2]) else "this computer held no such key")
                 connect.noted(home, rest[1], [("key_changed", rest[2])])
                 return 0
-            value = getpass.getpass(f"value of {rest[2]} for {rest[1]} (not shown): ") if sys.stdin.isatty() else sys.stdin.read().rstrip("\n")   # from a file, all of it: a private key has many lines
+            try:
+                value = getpass.getpass(f"value of {rest[2]} for {rest[1]} (not shown): ") if sys.stdin.isatty() else sys.stdin.read().rstrip("\n")   # from a file, all of it: a private key has many lines
+            except (KeyboardInterrupt, EOFError):   # left at the question, and there alone: later, a key may be kept already
+                print()
+                value = ""
             if not value:
                 print("nyx: no value was given; nothing was kept")
                 return 4
@@ -1000,6 +1021,13 @@ def report_asked(home, rest, run):
     if len(rest) == 1 and rest[0].isdigit() and rest[0] in run.applications(home):   # an application named in digits: its name, not a number of days
         days, app = "7", rest[0]
     return (app, int(days)) if int(days) > 0 else None
+
+
+def past_asked(rest):
+    """<application> [kind] [number] as `nyx suggest --past` takes them: (the application, the kind or "", the number, 10 when left out), or None when it is not written so."""
+    app, more = rest[0] if rest else "", rest[1:]
+    number = more.pop() if more and re.fullmatch(r"[0-9]+", more[-1]) else "10"
+    return (app, more[0] if more else "", int(number)) if app and len(more) <= 1 and len(number) <= 2 and 1 <= int(number) <= 50 else None
 
 
 def log_asked(rest):
@@ -1063,7 +1091,7 @@ def main(args):
             import ops, session
             mark = ops.marked(home, "open")   # held until this program ends
             return session.run(home)
-        if name in ("ui", "api", "session", "connect", "cases", "survey", "study"):   # what works for a while without a cycle
+        if name in ("ui", "api", "session", "connect", "cases", "survey", "study", "suggest"):   # what works for a while without a cycle
             import ops
             mark = ops.marked(home, "open")   # held until this program ends
         return command(home, name, rest, run, service)
@@ -1073,6 +1101,19 @@ def main(args):
     except (service.Unlisted, ledger.Broken) as error:
         print(f"refused: {error}", flush=True)
         return CODES["refused"]
+
+
+def agreed_to(engine):
+    """Did the person type this engine's name, here in a terminal? What it is asked for was said before."""
+    if not sys.stdin.isatty():
+        print("The engine's name must be typed in a terminal.")
+        return False
+    sys.stdout.flush()
+    try:
+        return input(f"Type {engine} to go on; anything else asks nothing: ").strip() == engine
+    except (KeyboardInterrupt, EOFError):
+        print()
+        return False
 
 
 def survey_outside(home, target, engine):
@@ -1130,7 +1171,7 @@ def command(home, name, rest, run, service):
         said = service.draft(home, rest[0])
         print("\n".join(said))
         return CODES["refused"] if said[0].startswith("refused") else 0
-    if name == "run":   # ended from outside, Nyx still stops what it started: an engine or a test is not left running on its own
+    if name in ("run", "suggest"):   # ended from outside, Nyx still stops what it started: an engine or a test is not left running on its own
         import engines, signal
         def ended(number, frame):
             for one in (signal.SIGTERM, signal.SIGHUP):   # asked once is enough: a second ask would break off the stopping. A function and not SIG_IGN, which programs started later would inherit
@@ -1157,14 +1198,27 @@ def command(home, name, rest, run, service):
         try:
             for app, job, what in run.cycle(home, engines.available(home.host(), home), due_only=True, app=rest[1]):
                 print(f"{app:<16} {job:<14} {what}", flush=True)
-            for line in service.studies(home, rest[1]):   # weekly at most, a job whose work people called wrong since is studied
-                print(line, flush=True)
+            try:
+                for line in service.studies(home, rest[1]):   # weekly at most, a job whose work people called wrong since is studied
+                    print(line, flush=True)
+            except (state.Busy, ledger.Broken):
+                raise
+            except Exception as error:   # the jobs had their turn: no failed cycle, and not passed over either
+                run.record(home, app=rest[1], stage="study", result="failed", reason=type(error).__name__)
+                print(f"{rest[1]:<16} the study of what was called wrong failed: {type(error).__name__}", flush=True)
         except state.Busy:
             print(f"{rest[1]:<16} held: the record is in use, or another cycle is working on it; tried again in a minute", flush=True)
             return CODES["held"]
         except ledger.Incomplete:   # said by main, with the command that repairs it
             raise
         except Exception as error:   # said, and the loop tries again in a minute
+            if not getattr(error, "told", False):   # it failed before it came to the application, so nobody has said it yet
+                with contextlib.suppress(Exception):
+                    st = home.state()
+                    try:
+                        run.broke(home, st, rest[1], error)
+                    finally:
+                        st.db.close()
             print(f"{rest[1]:<16} this cycle failed: {type(error).__name__}", flush=True)
             return 1
         return 0
@@ -1217,7 +1271,7 @@ def command(home, name, rest, run, service):
         print(f"nyx is now a command of this account: {where}" + ("" if on_path else f"\n{where.parent} is not on your PATH: add it, then open a new terminal"))
         return 0
     if name == "desktop" and rest in ([], ["--install"], ["--no-loop"]):
-        import desktop
+        import desktop, ops
         if rest == ["--install"]:
             try:
                 made = desktop.install()
@@ -1230,11 +1284,11 @@ def command(home, name, rest, run, service):
             print(f"listed among this account's applications: {made}")
             print(desktop.on_desk(made))
             print(desktop.in_dock())
+            ops.icon_placed(True)
             if desktop.MAC:
                 print("Quitting the window's browser ends Nyx; closing its window alone does not." if any(desktop.found_browsers()) else
                       "No browser of the Chrome family is here: the page opens in the default browser, and Nyx runs until this account logs out or its program is ended: pkill -f 'nyx.py desktop'")
             return 0
-        import ops
         for line in ops.at_login(pathlib.Path(__file__).resolve()):
             print(line, flush=True)
         return desktop.run(home, loop=not rest)
@@ -1284,10 +1338,10 @@ def command(home, name, rest, run, service):
         return 0
     if name == "ready" and len(rest) <= 1:
         import ready
-        print("\n".join(ready.lines(ready.found(home, rest[0] if rest else None))))
+        print("\n".join(ready.lines(ready.found(home, rest[0] if rest else None), rest[0] if rest else None, not rest or service.unlisted(run.applications(home), rest[0]))))
         return 0
     if name == "status" and len(rest) <= 1:
-        now =service.status(home, rest[0] if rest else None)
+        now = service.status(home, rest[0] if rest else None)
         print(f"stop        {now['stop'] or 'off'}")
         print(f"ledger      {'verified' if not now['ledger'] else 'BROKEN: ' + now['ledger'][0]}")
         print("owner       " + (now["owner"] or 'not named: put owner = "your account" in host.toml'))
@@ -1307,6 +1361,7 @@ def command(home, name, rest, run, service):
                       + (" · last ran " + time.strftime("%b %d %H:%M", time.localtime(one["ran"])) if one["ran"] else ""))
         return 0
     if name == "inbox" and len(rest) <= 1:
+        import suggest
         found = service.needs(home, rest[0] if rest else None)
         for yours, heading in ((True, "needs you:"), (False, "goes on by itself; nothing to answer:")):   # what is the owner's first
             mine = [item for item in found if item["need"]["yours"] == yours]
@@ -1314,7 +1369,7 @@ def command(home, name, rest, run, service):
                 print(heading)
             for item in mine:
                 print(f"{item['id'][:8]}  {item['status']:<8} {item['app']} · {item['job']} · {item['kind']}   {service.asked_of(item)}")
-                for line in service.answer_lines(item["need"]):
+                for line in [*suggest.lines(item["suggestion"]), *service.answer_lines(item["need"])]:
                     print(f"            {line}")
                 if "hand" in item:   # what a person posts themselves: unindented, so that it can be copied as it is
                     print(f"  post it at: {item['hand']['address']}")
@@ -1363,6 +1418,28 @@ def command(home, name, rest, run, service):
         for line in service.timeline(home, item["id"]):
             print(f"  {line['stage']:<7} {line.get('result', '')} {line.get('reason', '')}")
         return 0
+    if name == "suggest" and len(rest) == 2 and rest[0] == "--due":   # what the loop starts beside an application's due jobs, which don't wait for it
+        import suggest
+        try:
+            for line in suggest.look(home, rest[1]):
+                print(line, flush=True)
+        except state.Busy:   # tried again in a minute
+            return CODES["held"]
+        return 0
+    if name == "suggest" and rest[:1] == ["--past"]:   # how good its advice would have been, on what is answered already
+        import suggest
+        asked = past_asked(rest[1:])
+        return usage(name, rest) if asked is None else 0 if suggest.past(home, *asked, agree=agreed_to) else 3
+    if name == "suggest" and len(rest) == 1:   # advice on one item: it answers, approves and sends nothing
+        import suggest
+        item = service.item(home, rest[0])
+        if item is None:
+            print(f"nyx: no single item begins with {rest[0]!r}")
+            return 4
+        apps = run.applications(home)
+        found = suggest.make(home, item, apps)
+        print("\n".join(suggest.lines(suggest.made(home, item, apps, found))))
+        return 0 if found["came"] in (suggest.SUGGESTED, suggest.UNTOLD) else 3
     if name == "log" and (asked := log_asked(rest)):
         app, refused = asked
         for line in service.log(home, refused=refused, app=app):
@@ -1389,7 +1466,11 @@ def command(home, name, rest, run, service):
             fingerprint = item["fingerprint"] if item["fingerprint"].startswith(rest[2]) and len(rest[2]) >= 16 else rest[2]
         elif sys.stdin.isatty():
             show(home, item)
-            fingerprint = item["fingerprint"] if input("Approve this exact content? [y/N] ").strip().lower() == "y" else None
+            try:
+                fingerprint = item["fingerprint"] if input("Approve this exact content? [y/N] ").strip().lower() == "y" else None
+            except (KeyboardInterrupt, EOFError):   # left at the question: only a y is a yes
+                print()
+                fingerprint = None
         else:
             print("nyx: say which content you approve: --content <fingerprint from nyx show>")
             return 4

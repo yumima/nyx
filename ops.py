@@ -11,6 +11,7 @@ import pathlib
 import re
 import shlex
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -134,11 +135,12 @@ def beating(home, say, every=60, beat=None, sleep=time.sleep):
 def loop(home, say, every=60, start=None, sleep=None):
     """Keep Nyx running. Each minute, every application that is not being worked on is given a program of its own,
     `nyx run --due <application>`, which does that application's due jobs and ends: so a long task of one application
-    holds up no other. However the loop ends, it ends the programs it started, and each of them stops what it started."""
+    holds up no other. Beside it goes `nyx suggest --due <application>`, which asks for advice: an engine may take its
+    time over that, and no work waits for it. However the loop ends, it ends the programs it started, and each of them stops what it started."""
     import run
-    def program(name):
+    def program(name, *words):
         import desktop   # as the window starts its loop: the program ends when this one is gone, however that went
-        return desktop.tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run", "--due", name], home=home, stdin=subprocess.DEVNULL)
+        return desktop.tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), *(words or ("run", "--due")), name], home=home, stdin=subprocess.DEVNULL)
     start, sleep, started = start or program, sleep or time.sleep, {}
     running = marked(home, "loop")
     try:
@@ -149,8 +151,9 @@ def loop(home, say, every=60, start=None, sleep=None):
                 say(f"the applications can't be listed: {type(error).__name__}; trying again in a minute")
                 names = []
             for name in names:
-                if name not in started or started[name].poll() is not None:   # one at work is left to it
-                    started[name] = start(name)
+                for words in ((), ("suggest", "--due")):
+                    if (name, words) not in started or started[name, words].poll() is not None:   # one at work is left to it
+                        started[name, words] = start(name, *words)
             sleep(every)
     finally:
         for one in started.values():
@@ -423,6 +426,14 @@ def asked(*words, wait=60):
     return done.returncode, done.stdout, next((line for line in said if line.startswith(("fatal:", "error:"))), said[-1])[:200]   # git ends with advice, after what went wrong
 
 
+def icon_placed(there):
+    """Keep in the installer's own folder whether Nyx's icon was put in place, so that the installer does it once and one
+    that was taken off stays off. A copy that is not the installer's is not written to, nor one an update tests, which shares its settings."""
+    here = pathlib.Path(__file__).resolve().parent
+    if (here / ".git").is_dir() and asked("git", "-C", here, "config", "--get", "nyx.installer")[1].strip() == "yes":
+        asked("git", "-C", here, "config", *(("nyx.icon", "yes") if there else ("--unset-all", "nyx.icon")))
+
+
 def loop_file():
     """Where this account's systemd or launchd finds what keeps the loop running, whether or not it is there."""
     if MAC:
@@ -556,6 +567,31 @@ def window(home):
 VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 
 
+def tested(tree, longest=1800):
+    """Run a version's own tests in its folder: (the exit code, what they said of what failed). When they are ended, for their time or by the person, every program they started ends too."""
+    with subprocess.Popen([sys.executable, "tests"], cwd=tree, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True) as running:
+        try:
+            told = running.communicate(timeout=longest)[1]
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.killpg(running.pid, signal.SIGKILL)
+            raise
+    return running.returncode, told.decode("utf-8", "replace")
+
+
+def refused_settings(home, script):
+    """What the version that is now in place refuses in the owner's settings, in lines: its own check is run, since this
+    program may still be the earlier one. [] when it refuses nothing; a check that gives no answer is said too."""
+    try:
+        done = subprocess.run([sys.executable, str(script), "check", "--json"], capture_output=True, text=True, errors="replace", timeout=300, stdin=subprocess.DEVNULL,
+                              cwd=pathlib.Path.home(), env={**os.environ, "NYX_CONFIG": str(home.config.resolve()), "NYX_DATA": str(home.data.resolve())})   # whole paths: it is asked from another folder
+        found = json.loads(done.stdout)
+        wrong = [f"host.toml: {one}" for one in found["host"]] + [f"{app['name'] or app['path']}: {one}" for app in found["applications"] for one in (*app["problems"], *app["refused"])]
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return ["whether your settings fit this version could not be checked: nyx check says it"]
+    return ["this version refuses something in your settings, and what depends on it stays off until it is changed; nyx check says when it is right:", *(f"  {one}" for one in wrong)] if wrong else []
+
+
 def update(repo, home, say=print):
     """Move this copy of Nyx to its newest tagged version, only if that version's own tests pass, and let the loop run it.
     Returns (what happened, ok)."""
@@ -590,23 +626,27 @@ def update(repo, home, say=print):
         if git("worktree", "add", "--detach", tree, newest)[0] != 0:
             return f"{newest} can't be checked out; nothing was updated", False
         try:
-            passed = subprocess.run([sys.executable, "-m", "unittest", "discover", "tests"], cwd=tree, capture_output=True, timeout=900).returncode == 0
+            code, told = tested(tree)
+            passed, failed = code == 0, re.findall(r"^(?:FAIL|ERROR): (\S+)", told, re.M)
+            why = f": {failed[0]}{f' and {len(failed) - 1} more' if len(failed) > 1 else ''}" if failed else ""
         except subprocess.TimeoutExpired:
-            passed = False
+            passed, why = False, ": they took longer than 30 minutes"
         finally:
             git("worktree", "remove", "--force", tree)
     if not passed:
-        return f"{newest} fails its own tests; nothing was updated", False
+        return f"{newest} fails its own tests{why}; nothing was updated", False
     if git("checkout", "--quiet", "--detach", newest)[0] != 0:
         return f"{newest} passed, and switching to it failed", False
-    lines, ok = restarted(home, pathlib.Path(repo).resolve() / "nyx.py")
-    return "\n".join([f"now at {newest}", *lines]), ok
+    script = pathlib.Path(repo).resolve() / "nyx.py"
+    lines, ok = restarted(home, script)
+    return "\n".join([f"now at {newest}", *lines, *refused_settings(home, script)]), ok
 
 
 def moved(repo, home):
     """What is left to do once the install command has moved this copy to another version: (lines to say, ok)."""
-    lines, ok = restarted(home, pathlib.Path(repo).resolve() / "nyx.py")
-    return "\n".join(lines), ok
+    script = pathlib.Path(repo).resolve() / "nyx.py"
+    lines, ok = restarted(home, script)
+    return "\n".join([*lines, *refused_settings(home, script)]), ok
 
 
 class Left(Exception):
@@ -619,7 +659,7 @@ OWN_REPOSITORY = re.compile(r"(?:https://github\.com/|ssh://git@github\.com/|git
 
 MADE = {   # every name Nyx writes in its two folders: where there is another, the folder is not Nyx's alone
     "config": re.compile(r"apps|host\.toml|\.host\..+|notes\.md(?:\.new)?|STOP|stopped|keys|nyx\.service(?:\.old)?|" + re.escape(AGENT) + r"\.plist|\.DS_Store"),
-    "data": re.compile(r"state\.db(?:-journal|-wal|-shm)?|ledger\.jsonl(?:\.cut)?|lock|line|(?:loop|open)\.[0-9a-f]+|restart|api\.token|now|working|windows|desktop|work|logs|files|checkouts|(?:trial|answer)\..+|[a-z]+\.log|\.DS_Store"),
+    "data": re.compile(r"state\.db(?:-journal|-wal|-shm)?|ledger\.jsonl(?:\.cut)?|lock|line|(?:loop|open)\.[0-9a-f]+|restart|api\.token|now|working|suggestions|windows|desktop|work|logs|files|checkouts|(?:trial|answer)\..+|[a-z]+\.log|\.DS_Store"),
 }
 
 
@@ -752,6 +792,7 @@ def leaving(home, purge):
             raise Left(f"Nyx is still in the dock: {wrong}")
         for path in entry:
             emptied(path) if path.is_dir() and not path.is_symlink() else path.unlink(missing_ok=True)
+        icon_placed(False)   # where the program's folder stays, a later install puts it there again
     if entry or docked:
         steps.append(("window's entry", [*entry, *(["Nyx's icon in the dock"] if docked else [])], drop_entry))
     if os.path.lexists(command):

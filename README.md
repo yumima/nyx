@@ -69,7 +69,9 @@ Each application carries a `.nyx/` directory in its own repository. `app.toml` d
 
 A job makes one of three kinds of thing, and the guard treats each kind identically for every job: items, reports and drafts stay inside Nyx; issues and pull requests are proposals; a declared output is an effect, carried out on the owner's yes to its exact content, or alone by a job that has earned it. A source or output Nyx has no connector for is supplied by the application in `.nyx/connectors/`.
 
-Marketing through social media is a set of such jobs: plan, write, publish, listen, measure. Each account is one output with a daily limit, and every post and reply is released by a yes to its exact text, until the job has earned acting alone. Nyx reads `.nyx/` only from the default branch.
+What operations work on is read the same way: a mailbox, issues, pages and feeds, JSON files in S3, a server that speaks MCP. Mail is answered after a yes to the exact letter.
+
+Marketing through social media is a set of such jobs: plan, write, publish, listen, measure. Nyx has connectors for Mastodon, Bluesky, X and a Facebook Page; at TikTok it reads the figures and puts photos in the owner's inbox as a draft; for RedNote and Reddit it writes the post and the owner posts it by hand; and one tool of a server that speaks MCP can be an output too. Each account is one output with a daily limit, and every post and reply is released by a yes to its exact text, until the job has earned acting alone. Nyx reads `.nyx/` only from the default branch.
 
 A public repository exposes `.nyx/` to everyone: it must not contain secrets or customer text.
 
@@ -113,6 +115,8 @@ nyx connect account my-app https://x.com/name  # an account at X: you sign in in
 nyx check                                      # validate every path listed in ~/.config/nyx/apps
 nyx run --once                                 # one cycle: every enabled job of every application
 nyx inbox                                      # what needs you and what each answer does; then show, approve, reject, again <id>
+nyx suggest <id>                               # which answer an engine you called strong would give to one of them, and why; you decide
+nyx suggest --past my-app                      # how often that engine would have been right on what is answered already
 nyx status                                     # stop, ledger, applications; also stop, resume, log, report
 nyx ready my-app                               # whether it can be built, marketed and operated, and what is missing, each with its next step
 nyx ui                                         # the admin page, on this computer only
@@ -127,6 +131,8 @@ nyx api                                        # the queries as JSON for a progr
 nyx update                                     # move to the newest version, once its own tests pass here
 nyx uninstall                                  # remove what makes Nyx run; --purge removes its keys, record and settings too. It lists every path, then asks
 ```
+
+With an engine called `strong = true` in `host.toml`, each item that needs you leads with one suggestion: which answer that engine would give, why, and what would make it wrong. It answers nothing: you decide. While Nyx is open it asks by itself, five times a day for one application at most, each asking of an engine outside this computer counted in its monthly cap; `suggestions = 0` under `[applications.<name>]` in `host.toml` switches it off.
 
 `nyx demo` prints:
 

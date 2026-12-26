@@ -10,6 +10,7 @@ import re
 
 import service
 import state
+import suggest
 
 # Every command: (group, name, other names, what follows it, what it does). The list is the menu, the search and the help.
 COMMANDS = (
@@ -115,6 +116,8 @@ def overview(home, say, app=None):
         text = service.title(item)
         say(f"  {number}  {item['status']:<8} {item['app']} · {item['job']} · {item['kind']:<10} {text[:60]}")
         say(f"       {here(item['need']['ask'], number)}")
+        for line in suggest.lines(item["suggestion"]):   # an engine's words stay as they are
+            say(f"         {line}")
         for line in service.answer_lines(item["need"]):
             say(f"         {here(line, number)}")
         for line in service.doubt_lines(item["unsure"]) if "unsure" in item else ():   # what may have been sent, or may still be there
@@ -352,7 +355,7 @@ class Session:
 
     def plain(self, words, text):
         """A line that begins with the word nyx, its other words given: carried out where the session has the command of
-        that name and takes what follows it, else said to be typed in a terminal. No agent is asked anything for it."""
+        that name and takes what follows it; else said to be typed in a terminal, or its usage shown where a terminal would refuse it too. No agent is asked anything for it."""
         name, rest = (words[0], words[1:]) if words else ("", [])
         whole = name in ("stop", "resume") and not rest   # of everything, as in a terminal, also in a session of one application, where /stop is that one's
         if whole or name in OF_ONE and len(rest) == 1 and self.app in (None, rest[0]) and not rest[0].startswith("-") and not (name == "report" and rest[0].isdigit()):   # a number after report is its days
