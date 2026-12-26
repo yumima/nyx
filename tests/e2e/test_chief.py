@@ -53,9 +53,9 @@ class Chief(world.World):
         """The one pull request that was opened so far, and the item it was opened for, by the mark Nyx left in it."""
         self.assertEqual(len(self.github.pulls), 1, self.github.pulls); pull = self.github.pulls[0]; return pull, re.search(r"<!-- nyx:(\w+) -->", pull["body"])[1][:8]
     def main(self): return self.github.tip("main")
-    def opened(self, times):
+    def opened(self, times, revised=0):
         """All that Nyx ever sent to the code host beside its questions: this many pull requests opened, and so no merge, no approval and nothing closed."""
-        self.assertEqual([(method, path) for method, path, _ in self.github.asked if method != "GET"], [("POST", PULLS)] * times)
+        self.assertEqual([(method, path) for method, path, _ in self.github.asked if method != "GET"], [("POST", PULLS)] * times + [("POST", f"{PULLS.removesuffix('pulls')}issues/8/comments")] * revised)   # a revision says once what it changed
     def refused(self, code, words, *asked):
         with self.assertRaises(stands.Refused) as said: self.does(*asked)
         self.assertEqual(said.exception.code, code); self.assertIn(words, str(said.exception.answer))
@@ -112,6 +112,36 @@ class Chief(world.World):
         self.ready(); self.nyx("ask", "shop", "builder", "Make the price 12."); pull, _ = self.only(); self.chief("ask for changes", pull["number"])
         for _ in range(2): self.nyx("run", "--once")
         self.assertIn("1 act changes asked", self.nyx("report"))
+
+    def revises(self):
+        """The coding agent also does what a reviewer asks for: a line more in a file of its own, each time."""
+        text = world.AGENT.replace('if "ok.txt" in task:', 'if "asked for changes" in task:\n    with open("asked.txt", "a") as asked: asked.write("asked\\n")\nelif "ok.txt" in task:', 1); self.assertNotEqual(text, world.AGENT)
+        (self.home / ".local/bin/claude").write_text(text)
+
+    def test_changes_the_chief_asks_for_are_one_further_commit_on_the_same_pull_request(self):
+        self.ready(); self.revises(); self.nyx("ask", "shop", "builder", "Make the price 12."); pull, id = self.only(); number, branch, first = pull["number"], pull["head"]["ref"], pull["head"]["sha"]
+        self.chief("ask for changes", number); self.nyx("run", "--once"); head = self.pull(number)["head"]["sha"]
+        self.assertNotEqual(head, first); self.assertEqual(self.github.git("rev-parse", f"{head}~1"), first); self.assertEqual(self.github.git("show", f"{branch}:asked.txt"), "asked"); self.only(); self.opened(1, 1); self.assertIn("1 of 2", self.nyx("show", id))
+        self.chief("merge", number); self.nyx("run", "--once"); self.assertIn("builder: 1 right", self.nyx("report")); self.opened(1, 1)
+
+    def test_a_third_request_for_changes_is_handed_back(self):
+        self.ready(); self.revises(); self.nyx("ask", "shop", "builder", "Make the price 12."); pull, id = self.only(); number, heads = pull["number"], [pull["head"]["sha"]]
+        for _ in range(3): self.chief("ask for changes", number); self.nyx("run", "--once"); heads.append(self.pull(number)["head"]["sha"])
+        self.assertEqual((len(set(heads)), heads[2]), (3, heads[3])); self.assertEqual(self.github.git("rev-list", "--count", f"{heads[0]}..{heads[3]}"), "2")
+        for said in (self.nyx("show", id), self.nyx("inbox")): self.assertIn("hands", said); self.assertIn("after 2 revisions", said)
+        self.only(); self.opened(1, 2)
+
+    def test_a_branch_the_chief_pushed_to_is_theirs(self):
+        self.ready(); self.revises(); self.nyx("ask", "shop", "builder", "Make the price 12."); pull, id = self.only(); number, branch, first = pull["number"], pull["head"]["ref"], pull["head"]["sha"]
+        own = self.github.git("commit-tree", f"{first}^{{tree}}", "-p", first, "-m", "the chief's own"); self.github.git("update-ref", f"refs/heads/{branch}", own, first); self.chief("ask for changes", number)
+        for _ in range(2): self.nyx("run", "--once")
+        self.assertEqual(self.pull(number)["head"]["sha"], own); self.assertIn("a commit Nyx did not make", self.nyx("show", id)); self.opened(1)
+
+    def test_where_the_review_rule_is_waived_a_request_for_changes_moves_nothing(self):
+        self.ready(); self.revises(); host = self.config / "host.toml"; host.write_text(host.read_text().replace('proposals = "open"\n', 'proposals = "open"\nreview_rule = "waived"\n')); self.assertEqual(self.settings()["applications"]["shop"]["review_rule"], "waived")
+        self.nyx("ask", "shop", "builder", "Make the price 12."); pull, id = self.only(); number, head = pull["number"], pull["head"]["sha"]; self.chief("ask for changes", number)
+        for _ in range(2): self.nyx("run", "--once")
+        self.assertEqual(self.pull(number)["head"]["sha"], head); self.assertIn("review and merge are theirs", self.nyx("show", id)); self.opened(1)
 
     def test_the_stand_in_refuses_what_github_refuses(self):
         self.ready(); before = self.main(); self.nyx("ask", "shop", "builder", "Make the price 12."); pull, _ = self.only(); number, branch, nyx, chief = pull["number"], pull["head"]["ref"], self.github.key, self.github.chief

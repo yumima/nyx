@@ -252,6 +252,8 @@ Nyx stores the yes with a fingerprint of the content. If the content changes aft
 
 **Changes asked for on a pull request** are read at the code host, kept in the state and said once in the ledger, without their words. Those who count are the people and the reviewers of `[authority]`, by their login at the code host, and never the account the pull request was opened with. What counts is a review that asks for changes, of the newest commit, and not taken back by the same reviewer. A comment, a stranger's review and a review of an earlier commit move nothing and reach no engine. A pull request a person opened from Nyx's branch is not read so, and a plain git remote has no reviews. Where the owner waived the review rule, no review is read, and only a merge or a close counts.
 
+The job that made the pull request revises it, without waiting for its schedule. It is given its task, its own change and the reviewer's words, these as data. The revision passes the same reading with git, the same guard, tests and proof as a first change, and an item that needed a yes needs one for its new content. It is one further commit on the same branch, never forced. A branch that holds a commit Nyx did not make is the authority's. Nyx makes two revisions of one pull request at most; after them, or when one comes to nothing or is refused, it hands the pull request back with the reason, revises it no more, and waits for the authority. A stop, a cap, a job that is off or a run that failed leaves what was asked to be taken up again, and a request that was taken back meanwhile pushes nothing. When it can't be told whether a push arrived, the branch is read before anything is pushed again. What a revision changed and what its tests said is a comment under the pull request, whose own words stay as they are. A review that comes while a revision is made or waits has it made again, of all that is asked for. What only the owner can put right, such as a review rule that was waived or a branch that is checked out, is asked of them.
+
 **The inbox** holds everything that waits for a person. It lives on the Nyx computer, because much of it comes from customers. Each entry says what will happen, why, and how to undo it. An entry that isn't answered in time expires, and nothing happens. If people can't keep up, Nyx proposes less.
 
 **The inbox is ranked, not rationed.** Nyx puts no limit on how much it asks, and shows the most important item first. The order is fixed in code, from an item's kind and its deadline, so nothing a stranger writes can move an item up:
@@ -273,7 +275,7 @@ Within one rank, the oldest comes first, and an effect that may have been sent a
 | State | Meaning |
 |---|---|
 | waiting | a person has to answer. Once a yes is recorded for the exact content, the guard decides at once. Also an effect that was not sent and that a person asked for again: it needs a new yes |
-| held | approved, but a limit or a stop is in the way. Nyx tries again when that clears, and checks everything again then. Also an effect its network took and has not said yet what became of: Nyx asks after it, and never sends it again |
+| held | approved, but a limit or a stop is in the way. Nyx tries again when that clears, and checks everything again then. Also an effect its network took and has not said yet what became of: Nyx asks after it, and never sends it again. Also a pull request that is open for the authority or being revised |
 | yours to post | approved, and handed to a person who posts it by hand. Only their answer closes it |
 | done | carried out, with a reference to where, or said by a person to have gone out |
 | not posted | a person said they did not post it, or that it was not sent, and why. One that was not sent can be asked for again, and is then waiting |
@@ -391,6 +393,7 @@ The guard knows no job, only these kinds. That is what lets a job be anything.
    - 2 open pull requests per repository, and 10 new issues a day per application;
    - coding tasks a day: no number of Nyx's. Work on this computer costs time, not money, and one task runs at a time; an application that wants a bound sets `coding_tasks_a_day`;
    - 45 minutes and 2 tries per task;
+   - 2 revisions of one pull request;
    - each output at most as often a day as the application set for it, and never more than 20;
    - a monthly spending cap per outside engine, 0 by default, checked before the engine is started.
 5. **Safe to repeat:** every action has an id made from its inputs. Before it acts, Nyx looks for an earlier result carrying that id (a hidden `nyx:<id>` marker on everything it creates on GitHub). A crash halfway can't send a reply twice. After a crash the action is repeated only when the look outside is certain nothing happened. A look that can't tell, such as a search that lags, leaves the action unknown.
