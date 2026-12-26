@@ -31,7 +31,7 @@ Nyx runs on the owner's own computer, and application and business data stay the
 | Model | [hearth](https://github.com/yumima/hearth) or any local server that answers chat completions; outside, Grok, Gemini, Claude or any other, with a key kept encrypted on this computer and a monthly cap | asked with the chat completions request, or with Claude's own messages request; the answer is validated. For a job that changes files, the model works through Nyx's own coding hand: it asks to be shown parts of files and answers with edits, and Nyx reads and writes for it in the task's folder, runs the tests on the change and computes the diff with git |
 | Local coding agent | hearth's agent, Claude Code, Codex, OpenHands | a program of its own, preferred to a model for a job that changes files. Started without this computer's keys and, with `sealed = true`, in a room: its task's folder to change, the paths and local ports the owner names, nothing else of the home folder. Nyx computes the diff with git |
 | Cloud coding agent | GitHub Copilot | receives an approved issue; opens its own pull request |
-| Chief | a high-end model in its own coding agent, such as Claude Code or Gemini's, on this computer or another | reviews, fixes and merges the pull requests Nyx opens. It meets Nyx only at the code host, where Nyx reads the outcome |
+| Chief | a high-end model in its own coding agent, such as Claude Code or Gemini's, on this computer or another | reviews, fixes and merges the pull requests Nyx opens at the code host, where Nyx reads the outcome. One the owner names in `host.toml` can be asked with `nyx chief`: started only then, sealed, in a copy of the main branch that it only reads |
 
 ### Autonomy modes
 
@@ -122,6 +122,7 @@ nyx ready my-app                               # whether it can be built, market
 nyx ui                                         # the admin page, on this computer only
 nyx desktop                                    # open Nyx: the same page in a window of its own, its agents at work while it is open
 nyx ask <app> <job> <words>                    # ask a job that reads owner for work, in your own words
+nyx chief my-app "<words>"                     # ask the chief you named for it in host.toml; it reads the main branch and answers, and changes nothing
 nyx remember "<words>"                         # a note for every application, told to engines on this computer; nyx forget <number> removes one
 nyx start my-app                               # its survey in a few lines, the jobs you can ask under their labels, and the command that asks one
 nyx                                            # the session: type what you want done, or / for its commands; nyx help lists every plain command

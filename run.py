@@ -2048,6 +2048,9 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
                 with contextlib.suppress(OSError):
                     if old.stat().st_mtime < now - KEEP_DAYS * 86400:
                         old.unlink()
+            import chief   # here, not at the top: it reads this module
+            with contextlib.suppress(OSError):   # what the owner and a chief said is kept as long; this only removes, and starts no chief
+                chief.forget_old(home, now)
             if forgotten:
                 record(home, stage="forget", result="done", count=forgotten)
             for name, application in found.items():
