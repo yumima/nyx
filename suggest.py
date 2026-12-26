@@ -450,7 +450,7 @@ def careful(home, st, application, item):
             found.append("What it changes can't be told.")
         paths, texts = paths or [], [*(paths or []), *texts]
     else:
-        paths = {one.rstrip(".").removeprefix("./") for text in texts for one in re.findall(r"[\w./-]+", text)} - {""}   # the point that ends a sentence is no part of a path
+        paths = {one.rstrip(".").removeprefix("./") for text in texts for letters in (r"[\w./-]+", r"[A-Za-z0-9_./-]+") for one in re.findall(letters, text)} - {""}   # with any letters in it, and with plain ones alone, for a text that puts no space around it; the point that ends a sentence is no part of a path
         if kind == "item" and not content.get("files"):
             found.append("It names no files, so what it will touch can't be told.")
     if any(guard.matches(path, WATCHED) for path in paths):
