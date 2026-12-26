@@ -740,7 +740,7 @@ def note(doing, step, done=None):
 def connected(home):
     """The names of the engines that are connected: they can be started, and each key they name is kept."""
     import connect   # here, not at the top: it reads the modules this one does
-    unkept = {line.split()[1] for line in connect.state_of(home) if line.startswith("engine") and "NOT " in line}   # one that names a key it was never given is set up, not connected
+    unkept = {line.split()[1] for line in connect.state_of(home, engines_alone=True) if line.startswith("engine") and "NOT " in line}   # one that names a key it was never given is set up, not connected
     return [one["name"] for one in service.engines_set(home) if one["ready"] and one["name"] not in unkept]
 
 
