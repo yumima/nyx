@@ -19,7 +19,7 @@ case "$*" in
     *" tag "*) echo v1.0.0 ;;
 esac
 '''
-NYX = 'import os, pathlib, sys\nif sys.argv[1] == "desktop": pathlib.Path(__file__).with_name(".git").joinpath("icon").touch()\nwith open(os.environ["FAKE_LOG"], "a") as log: log.write(" ".join(sys.argv[1:]) + "\\n")\n'
+NYX = 'import os, pathlib, sys\nif sys.argv[1] == "desktop": pathlib.Path(__file__).with_name(".git").joinpath("icon").touch(); print("in the dock")\nwith open(os.environ["FAKE_LOG"], "a") as log: log.write(" ".join(sys.argv[1:]) + "\\n")\n'
 
 
 class Programs:

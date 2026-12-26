@@ -426,12 +426,13 @@ def asked(*words, wait=60):
     return done.returncode, done.stdout, next((line for line in said if line.startswith(("fatal:", "error:"))), said[-1])[:200]   # git ends with advice, after what went wrong
 
 
-def icon_placed(there):
+def icon_placed(there, again=False):
     """Keep in the installer's own folder whether Nyx's icon was put in place, so that the installer does it once and one
-    that was taken off stays off. A copy that is not the installer's is not written to, nor one an update tests, which shares its settings."""
+    that was taken off stays off. `again` says that something failed that a later install could still do, so the installer
+    tries once more. A copy that is not the installer's is not written to, nor one an update tests, which shares its settings."""
     here = pathlib.Path(__file__).resolve().parent
     if (here / ".git").is_dir() and asked("git", "-C", here, "config", "--get", "nyx.installer")[1].strip() == "yes":
-        asked("git", "-C", here, "config", *(("nyx.icon", "yes") if there else ("--unset-all", "nyx.icon")))
+        asked("git", "-C", here, "config", *(("nyx.icon", "again" if again else "yes") if there else ("--unset-all", "nyx.icon")))
 
 
 def loop_file():
