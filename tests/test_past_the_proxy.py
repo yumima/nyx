@@ -43,7 +43,7 @@ class PastTheProxy(unittest.TestCase):
             for error in (http.client.InvalidURL("nonnumeric port: 'opensesame@x'"), ValueError("netloc 'me:opensesame@x'")):
                 said = ops.beat(home, send=unittest.mock.Mock(side_effect=error)); self.assertIn("the watcher was not told", said); self.assertNotIn("opensesame", said)
         for url, right in (("http://me:" + "opensesame@127.0.0.1:8000/", False), ("http://127.0.0.1:8000/health", True)):
-            said = " ".join(nyx.shape(tomllib.loads(APP.replace("[build]\n", f'[build]\nserve = "true"\nready_url = "{url}"\n'))); self.assertNotIn("opensesame", said); self.assertEqual("build.ready_url must be" not in said, right)
+            said = " ".join(nyx.shape(tomllib.loads(APP.replace("[build]\n", f'[build]\nserve = "true"\nready_url = "{url}"\n')))); self.assertNotIn("opensesame", said); self.assertEqual("build.ready_url must be" not in said, right)
 
 
 if __name__ == "__main__":
