@@ -2,7 +2,7 @@
 """A coding task done again from its own earlier change: one further commit, measured whole, and nothing proposed."""
 import pathlib, subprocess, sys, unittest
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import run, state
+import engines, run, state
 from test_codehost import Fixture
 from test_flow import coder
 
@@ -69,6 +69,28 @@ class Revised(Fixture):
         self.settings('"echo all good"', '"test ! -f broken.txt"')
         made = self.revised(self.earlier(), writes("broken.txt"))
         self.assertEqual((made["changed"], made["commit"]), ([], "")); self.assertIn("it breaks tests", made["cause"])
+    def test_newer_work_of_the_main_branch_that_an_engine_merged_shows_among_what_changed(self):
+        item = self.earlier()
+        (self.app / "newer.txt").write_text("somebody else's\n"); self.commit("the main branch goes on")
+        def engine(app, job, brief, inputs, folder):
+            subprocess.run(["git", "-C", str(folder), "-c", "user.name=e", "-c", "user.email=e@example.com", "merge", "-q", "--no-edit", "main"], check=True, capture_output=True)
+            return writes("more.txt")(app, job, brief, inputs, folder)
+        made = self.revised(item, engine)
+        self.assertEqual(made["changed"], ["fixed.txt", "more.txt", "newer.txt"])   # what the commit holds is what is told, and what the guard will see
+        self.assertEqual(made["changed"], run.guard.changed_paths(self.app, "main", made["commit"])); self.assertEqual(self.parents(made["commit"]), [item["content"]["commit"]])
+    def test_a_proof_whose_engine_fails_before_it_did_anything_is_a_failure(self):
+        item = self.earlier(); self.settings("[jobs.fix]", "[jobs.fix]\nproof = true"); self.settings('"test -f fixed.txt", ', "")
+        def fails(*told): raise engines.Failed("out of steps")
+        with self.assertRaisesRegex(engines.Failed, "out of steps"): self.revised(item, fails)
+    def test_it_counts_among_the_days_tasks_and_for_its_engine(self):
+        item = self.earlier(); self.settings("[jobs.finder]", "[limits]\ncoding_tasks_a_day = 2\n[jobs.finder]")
+        def count():
+            st = self.home.state(); self.addCleanup(st.db.close)
+            return sum(asked for (_, job, _, _), (asked, _, _) in st.turns().items() if job == "fix")
+        before = count(); self.assertTrue(self.revised(item, writes("more.txt"))["commit"]); self.assertEqual(count(), before + 1)
+        def never(*told): raise AssertionError("asked beyond the day's number")
+        made = self.revised(item, never)
+        self.assertEqual((made["changed"], made["commit"], made["cause"]), ([], "", "held: coding tasks a day: 2 of 2")); self.assertEqual(count(), before + 1)
     def test_an_engine_that_fails_takes_nothing_of_the_earlier_change(self):
         def fails(*told): raise RuntimeError("it gave up")
         item = self.earlier()

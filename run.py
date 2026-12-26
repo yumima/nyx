@@ -1364,7 +1364,7 @@ def passing_alone(home, application, folder, added):
 def coded(home, st, application, job_name, engine, brief, new, host, chosen=None, revising=None):
     """One coding task for each input: the engine changes a copy of the main branch, and what it changed becomes a proposed pull request.
     With `revising`, {"commit": the commit of an earlier change, "asked": the reviewer's words}, the one task in `new` is
-    done again from that commit: nothing is proposed, and what `task` returns is returned."""
+    done again from that commit, within the same number a day: nothing is proposed, and what `task` returns is returned."""
     config, made = application.config, []
     app, day = config["name"], datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
     most = config.get("limits", {}).get("coding_tasks_a_day")   # the application's own; without one, the day has no limit
@@ -1448,12 +1448,15 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                         raise
                 except engines_failed as error:   # how an engine ended is its own word. A proof is measured by Nyx, so what it left is measured all the same; any other change is taken only from an engine that finished
                     git(folder, "add", "--all")
-                    if not proof or isinstance(error, engines_module.NotAsked) and not isinstance(error, engines_module.TooLong) or not (git(folder, "status", "--porcelain") or guard.changed_paths(folder, application.ref, "HEAD")):
+                    if not proof or isinstance(error, engines_module.NotAsked) and not isinstance(error, engines_module.TooLong) or not (
+                            git(folder, "status", "--porcelain") or guard.changed_paths(folder, application.ref, "HEAD") if revising is None else git(folder, "write-tree") != git(folder, "rev-parse", f"{start}^{{tree}}")):
                         raise
                     said = f"The engine did not finish: {error}. What it left was measured all the same."
                 git(folder, "add", "--all")
                 if git(folder, "status", "--porcelain"):
                     git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit", "--no-gpg-sign", "--quiet", "--no-verify", "-m", f"nyx: {job_name} for {one['id'][:60]}")
+                if revising is not None:   # whatever the engine committed, merged or rewrote, it is one further commit on the earlier one, and that is what is measured
+                    git(folder, "reset", "--quiet", "--hard", git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit-tree", "HEAD^{tree}", "-p", start, "-m", f"nyx: {job_name}, revised as its reviewer asked"))
                 changed = guard.changed_paths(folder, application.ref, "HEAD")   # read with git, whether the engine committed or Nyx did
                 if revising is not None and git(folder, "rev-parse", "HEAD^{tree}") == git(folder, "rev-parse", f"{start}^{{tree}}"):   # the earlier change as it was: nothing came of the asking
                     changed = []
@@ -1495,9 +1498,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             word = said_of_tests(folder, changed, after) if changed and not proof else ""
             if word:
                 checked = f"{checked.rstrip('.')}. Nyx: {word}."
-            commit = ""
-            if revising is not None and changed:   # whatever the engine committed or rewrote, it is one further commit on the earlier one
-                commit = git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit-tree", "HEAD^{tree}", "-p", start, "-m", f"nyx: {job_name}, revised as its reviewer asked")
+            commit = git(folder, "rev-parse", "HEAD") if revising is not None and changed else ""
         except BaseException:   # nothing was proposed, so nothing of the attempt stays but what the engine said
             said_kept(home, app, folder)
             with checkout:
@@ -1518,7 +1519,14 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             return error
 
     if revising is not None:
-        return task(new[0])
+        if most is not None and st.starts_since(app, "coding", day) >= most:
+            return {"changed": [], "commit": "", "cause": f"held: coding tasks a day: {most} of {most}"}
+        outcome = beside(new[0])
+        if not isinstance(outcome, BaseException) or getattr(outcome, "asked", False):   # counted for the engine like any other task
+            st.turn(app, job_name, *maker_of(host, chosen), "failed" if isinstance(outcome, BaseException) else "made" if outcome["changed"] else "nothing")
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
     left = list(new)
     while left:
         started = st.starts_since(app, "coding", day)
