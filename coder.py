@@ -213,20 +213,32 @@ def reader(engine, names, lines, steps=STEPS):
         first = (task if len(task) <= room else task[:room] + "\n(cut here: the rest was too long to pass on)") \
             + "\n\nThe files of the main branch:\n" + (listed if len(listed) <= room else listed[:room] + "\n(cut here: there are more)")
         turns, system = [{"role": "user", "content": first}], SIGHT % {"ASKED": ASKED, "STEPS": steps} + brief
-        for step in range(steps):
-            words = engine.ask(system, fitted(turns, room * HELD))
+        cut = late = False
+        for step in range(steps + 1):
+            if step == steps:   # one asking more only for an answer that was cut off at the last
+                if not cut:
+                    break
+                late = True
+            try:
+                words, cut = engine.ask(system, fitted(turns, room * HELD)), False
+            except engines.CutOff:
+                if cut:   # asked for a shorter one, and still too long: asked once more it would be again
+                    raise
+                words, cut = "(cut off)", True
             answer = engines.parsed(words)
             turns.append({"role": "assistant", "content": words[:room * 2] if isinstance(words, str) else ""})
             if answer is not None and isinstance(answer.get("proposals"), list):
                 return answer["proposals"]
             if answer is not None and isinstance(answer.get("read"), list) and answer["read"]:
                 reply = shown(None, answer["read"], room, lines)
+            elif cut:
+                reply = engines.SHORTER
             else:
                 reply = "Answer with one JSON object in one of the two forms: read, or proposals."
-            if step == steps - 2:
+            if step >= steps - 2:
                 reply += "\n\nYou have been shown enough: your next answer is the last, and must be proposals."
             turns.append({"role": "user", "content": reply})
-        raise engines.Failed(f"the model gave no answer in {steps} askings")
+        raise engines.CutOff(engines.CUT) if late else engines.Failed(f"the model gave no answer in {steps} askings")
     reading.room, reading.ask = getattr(engine, "room", engines.ROOM), engine.ask
     return reading
 
@@ -254,15 +266,24 @@ def hand(engine, steps=STEPS):
         def note(text):
             with open(log, "a", encoding="utf-8", errors="replace") as told:
                 told.write(text + "\n")
+        cut = False
         for step in range(steps):
             try:
-                words = engine.ask(system, fitted(turns, room * HELD))
+                words, cut = engine.ask(system, fitted(turns, room * HELD)), False
+            except engines.CutOff as error:
+                note("  (an answer that was cut off at its longest)")
+                if cut or step == steps - 1:   # asked for a shorter one, and cut off again: each asking more would cost as much
+                    note(f"--- it ended: {error} ---")
+                    raise
+                words, cut = "(cut off)", True
             except engines.Failed as error:
                 note(f"--- it ended: {error} ---")
                 raise
             answer = engines.parsed(words)
             turns.append({"role": "assistant", "content": words[:room * 2]})
-            if answer is None:
+            if cut:
+                reply = engines.SHORTER + " Change what is there with small edits, not whole files."
+            elif answer is None:
                 reply = "That was not one JSON object. Answer in one of the three forms."
                 note("  (an answer that was not one JSON object)")
             elif "nothing" in answer:
