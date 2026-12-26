@@ -12,6 +12,7 @@ import concurrent.futures
 import contextlib
 import dataclasses
 import hashlib
+import http.client
 import json
 import datetime
 import fnmatch
@@ -1060,7 +1061,7 @@ def answers(url):
     except urllib.error.HTTPError as error:   # "sign in first" is an answer too
         error.close()
         return error.code < 500
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         return False
 
 

@@ -106,6 +106,14 @@ class Record(Fixture):
     def test_one_that_was_asked_before_its_cap_or_this_computer_stopped_it_did_fail(self):
         for error, noted, counts in ((connectors.NotReady("at its cap"), 0, False), (connectors.NotReady("at its cap"), 1, True), (engines.NotAsked("no key"), 1, False), (engines.NotAsked("no key"), 2, True), (OSError(), 0, True)):
             self.assertEqual(run.was_asked(error, noted), counts, (error, noted))
+    def test_a_program_that_never_started_was_not_asked_and_one_stopped_in_a_conversation_was(self):
+        folder = self.home.data / "room"; folder.mkdir(parents=True)
+        with self.assertRaises(engines.NotAsked): engines.coding({"command": ["/no/such/program", "{task}"]})("a", "j", "b", [], folder)
+        with self.assertRaises(engines.NotAsked): engines.coding({"command": ["true", "{task}"]})("a", "j", "b", [], folder / "gone" / "deeper")
+        once, long, said = engines.spoken({"command": ["true"]}, folder).once, [{"role": "user", "content": "x" * (engines.LONGEST_ASKING + 1)}], [{"role": "assistant", "content": "show me"}]
+        with self.assertRaises(engines.NotAsked): once("s", long)
+        with self.assertRaises(engines.Failed) as caught: once("s", said + long)
+        self.assertNotIsInstance(caught.exception, engines.NotAsked)
     def test_what_can_not_be_used_came_to_nothing(self):
         self.cycle("plain", lambda *given: [{"kind": "outbox", "content": "no table"}, {"kind": "what it likes", "content": {"text": "x"}}])
         self.assertEqual(self.items(), []); (one,) = self.engines().values(); self.assertEqual((one["asked"], one["nothing"], one["failed"]), (1, 1, 0))

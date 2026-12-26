@@ -210,10 +210,10 @@ def signs_in(url):
 
 
 def web_address(url):
-    """Is this an address urllib can ask: http or https, with a host, a port that exists and no sign-in?"""
+    """Is this an address urllib can ask: http or https, with a host, a port that exists, no sign-in, and every letter outside plain ASCII written with %?"""
     try:
         parts = urllib.parse.urlsplit(url)
-        return parts.scheme in ("http", "https") and bool(parts.hostname) and parts.port != 0 and not signs_in(url)
+        return bool(re.fullmatch("[!-~]+", url)) and parts.scheme in ("http", "https") and bool(parts.hostname) and parts.port != 0 and not signs_in(url)
     except ValueError:
         return False
 
@@ -316,7 +316,7 @@ def shape(config):
     if "serve" in config["build"] and not config["build"].get("ready_url"):
         found.append("build.serve needs build.ready_url, the address that answers once the application is up")
     if config["build"].get("ready_url") and not web_address(config["build"]["ready_url"]):   # it is said again where nothing answers at it
-        found.append("build.ready_url must be an http or https address, with no sign-in in it")
+        found.append("build.ready_url must be an http or https address, with no sign-in in it, and any space or letter outside plain ASCII written with %")
     for name, table in outputs.items():
         if name in NEVER:
             found.append(f"outputs.{name}: no job may {name}")

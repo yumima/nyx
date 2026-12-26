@@ -2,7 +2,7 @@
 """What is asked of an address on this computer never goes through a proxy the account has set, and no address with a password is repeated."""
 import http.client, http.server, json, os, pathlib, subprocess, sys, tempfile, threading, tomllib, types, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import codehost, nyx, ops
+import codehost, engines, nyx, ops, run
 from test_path import APP
 
 AT = chr(64)   # written whole, an address with one would read as a private one
@@ -46,6 +46,10 @@ class PastTheProxy(unittest.TestCase):
                 env = {name: value for name, value in os.environ.items() if not name.lower().endswith("_proxy")} | {"http_proxy": proxy}
                 subprocess.run([sys.executable, "-c", PUSHED, str(pathlib.Path(nyx.__file__).parent), here if local else "http://shop.example", folder, token], env=env, check=True, capture_output=True, timeout=60)
                 self.assertEqual((bool(asked), bool(through)), (local, not local))
+    def test_a_wish_for_no_proxy_at_all_stays_whole(self):
+        for known, wanted in (("*", None), ("shop.example", "shop.example,127.0.0.1,localhost,::1"), ("", "127.0.0.1,localhost,::1")):
+            with unittest.mock.patch.dict(os.environ, {"no_proxy": known, "NO_PROXY": known}): self.assertEqual(engines.near().get("no_proxy"), wanted)
+        self.assertFalse(run.answers("http://127.0.0.1:9/a b"))
     def test_a_sign_in_follows_within_one_server_and_goes_to_no_other(self):
         (here, asked), (other, reached) = self.served(), self.served()
         for place, status in ((here + "/moved", 200), (other + "/taken", 302)):
@@ -68,7 +72,7 @@ class PastTheProxy(unittest.TestCase):
                 self.assertIn("with no sign-in in it", " ".join(wrong)); self.assertNotIn("opensesame", " ".join(wrong))
         config, wrong = nyx.load({"app.toml": (APP + f'[sources.news]\nconnector = "feed"\nlocation = "{signed}"\n').encode()}); self.assertIsNone(config)
         self.assertIn("sources.news.location must be an address with no sign-in in it", " ".join(wrong)); self.assertNotIn("opensesame", " ".join(wrong))
-        for url, right in (("http://me:" + "opensesame" + AT + "127.0.0.1:8000/", False), ("http://127.0.0.1:8000/health", True), ("HTTP://web_app:8080/a#b", True)):
+        for url, right in (("http://me:" + "opensesame" + AT + "127.0.0.1:8000/", False), ("http://127.0.0.1:8000/health", True), ("HTTP://web_app:8080/a#b", True), ("http://127.0.0.1:8000/a b", False), ("http://127.0.0.1:8000/sant\u00e9", False)):
             said = " ".join(nyx.shape(tomllib.loads(APP.replace("[build]\n", f'[build]\nserve = "true"\nready_url = "{url}"\n')))); self.assertNotIn("opensesame", said); self.assertEqual("build.ready_url must be" not in said, right)
 
 

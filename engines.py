@@ -7,6 +7,7 @@ completions request, which hearth and most servers do, or Claude's messages requ
 A coding engine is a program that changes files in a folder; a model becomes one through coder.py.
 """
 import contextlib
+import functools
 import json
 import keys
 import os
@@ -56,6 +57,19 @@ class NotAsked(Failed):
     """What stopped the work was on this computer, before the engine was asked anything."""
 
 
+def turned(once):
+    """An asking of which it is known whether the engine had its turn: what stops a later one in a conversation it answered in already is a failure of the whole."""
+    @functools.wraps(once)
+    def ask(system, turns, **more):
+        try:
+            return once(system, turns, **more)
+        except NotAsked as error:
+            if any(turn.get("role") == "assistant" for turn in turns):
+                raise Failed(str(error)) from None
+            raise
+    return ask
+
+
 class Busy(Failed):
     """A model outside this computer was busy: asking once more may do."""
 
@@ -95,6 +109,8 @@ OPEN = urllib.request.build_opener(Past)   # the same, where an answer that poin
 def near():
     """For a program that asks for Nyx, as git does: the variables that have it ask this computer's own addresses past any proxy."""
     known = os.environ.get("no_proxy") or os.environ.get("NO_PROXY") or ""
+    if known.strip() == "*":   # everything already, and only where it stands alone
+        return {}
     return dict.fromkeys(("no_proxy", "NO_PROXY"), ",".join([*([known] if known else []), "127.0.0.1", "localhost", "::1"]))
 
 
@@ -174,6 +190,7 @@ def model(setting, key=None):
     url = setting["url"].rstrip("/")
     url = url if url.endswith(("/chat/completions", "/messages")) else url + SPEAKS[speaks]
 
+    @turned
     def once(system, turns, used=None):
         value = key() if key else None
         if key and not value:
@@ -239,6 +256,11 @@ LONGEST_ANSWER = 15 * 60   # seconds a program has for one answer
 LONGEST_ASKING = 120_000   # bytes of one asking handed to a program: one word of a command, which the system cuts off a little above that
 
 
+def unstarted(error):
+    """This computer could not start the program: nothing was asked of it."""
+    return NotAsked(f"the engine's program could not be started: {type(error).__name__}")
+
+
 def spoken(setting, where=None):
     """A model that is a program on this computer, such as a coding agent asked a question: its `command` is started
     with the whole asking in the place of {task}, in an empty folder, sealed where its table says so, and what it
@@ -246,6 +268,7 @@ def spoken(setting, where=None):
     For a job that reads the main branch's files, Nyx names a `folder` that holds a copy of them, and the program is
     started there: it reads them and runs what it wants, and Nyx takes nothing from that folder but removes it."""
     program = coding(setting, LONGEST_ANSWER)
+    @turned
     def once(system, turns, folder=None):
         task = system + "".join(f"\n\n--- {'you were asked' if turn.get('role') == 'user' else 'you answered'} ---\n{turn.get('content', '')}" for turn in turns)
         if len(task.encode()) > LONGEST_ASKING:
@@ -256,9 +279,12 @@ def spoken(setting, where=None):
             finally:
                 with contextlib.suppress(OSError):
                     pathlib.Path(str(folder) + ".log").unlink()
-        with tempfile.TemporaryDirectory(dir=where, prefix="answer.") as top:
-            folder = pathlib.Path(top) / "asked"
-            folder.mkdir()
+        with contextlib.ExitStack() as held:
+            try:
+                folder = pathlib.Path(held.enter_context(tempfile.TemporaryDirectory(dir=where, prefix="answer."))) / "asked"
+                folder.mkdir()
+            except OSError as error:
+                raise unstarted(error) from None
             return program.say(task, folder)
     engine = asking(once, min(setting.get("room", ROOM), LONGEST_ASKING // 8))   # a conversation is held to a few times the room, and must stay one word
     once.looks = True   # it can be started where the files are
@@ -338,13 +364,18 @@ def coding(setting, longest=None):
             return asked(words, folder, log)
     def asked(words, folder, log):
         err, most = "", longest or LONGEST_CODING   # a trial is given less
-        told = open(log, "ab")   # added to: a task asked for twice keeps what was said both times
+        try:
+            told = open(log, "ab")   # added to: a task asked for twice keeps what was said both times
+        except OSError as error:
+            raise unstarted(error) from None
         start = told.tell()
         try:
             done = started(words, cwd=folder, env=plain(setting.get("keeps", ())),
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", stdin=subprocess.DEVNULL)
-        except BaseException:
+        except BaseException as error:
             told.close()
+            if isinstance(error, OSError):
+                raise unstarted(error) from None
             raise
         said, done.stdout = done.stdout, None   # what it says comes through a pipe and Nyx writes the file, as it is said: a sealed program writes no file outside its folder, not even this one
         lost, over = [], threading.Event()
