@@ -147,12 +147,12 @@ def suggested(one):
     if one is None:
         return ""
     if one["came"] == suggest.SUGGESTED:
-        said = f'<p><b>{e("Suggested: " + one["label"])}</b></p><p>{e(one["why"])}</p><p>{e("Then: " + one["then"])}</p><p>{e("Wrong if: " + one["wrong_if"])}</p>'
+        said = f'<p><b>{e("Suggested: " + one["label"])}</b> <small>by {e(one["engine"])}</small></p><p>Its reason: {e(suggest.says(one["why"]))}</p><p>Wrong if, it says: {e(suggest.says(one["wrong_if"]))}</p><p>{e("Then: " + one["then"])}</p>'
     else:
-        begins = "It can't tell: " if one["came"] == suggest.UNTOLD else "No suggestion: "
-        said = f'<p>{e(begins + one["missing"])}</p>'
+        begins = f"{one['engine']} can't tell; it lacks: " if one["came"] == suggest.UNTOLD else "No suggestion: "
+        said = f'<p>{e(begins + (suggest.says(one["missing"]) if one["came"] == suggest.UNTOLD else one["missing"]))}</p>'
     return (f'<div class="suggested">{said}' + (f'<p class="meta">{e("It was shown only a part of: " + one["cut"])}</p>' if one["cut"] else "")
-            + "".join(f'<p class="closely">{e(line)}</p>' for line in one["careful"]) + "</div>")
+            + "".join(f'<p class="closely">Nyx notes: {e(line)}</p>' for line in one["careful"]) + "</div>")
 
 
 def answers(token, item, need, one=None):
@@ -669,7 +669,8 @@ def bench(home, token, chosen="", said="", app=""):
         sent, hand = service.sending(home, item, apps), service.handed(service.settings(apps, item["app"]), item)
         unsure = service.doubting(home, item, apps)
         need = service.need(home, item, apps) if item["status"] in service.OPEN or unsure else None
-        way = f'<p><b>{e(need["ask"])}</b></p>{noted(need)}{answers(token, item, need)}' if need else undoing(token, item) if service.undoable(home, item, apps) else asking_anew(token, item) if service.can_ask_anew(home, item, apps) else ""
+        one = suggest.of(home, item, apps, need) if need else None
+        way = f'<p><b>{e(need["ask"])}</b></p>{suggested(one)}{noted(need)}{answers(token, item, need, one)}' if need else undoing(token, item) if service.undoable(home, item, apps) else asking_anew(token, item) if service.can_ask_anew(home, item, apps) else ""
         where = f' · <a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a>' if str(item["ref"] or "").startswith("https://") else ""
         words = (f"<p>{e(str(content.get('summary', '')))}</p>" if item["kind"] == "pull-request"   # a change is shown beside it, an effect as it is sent; anything else is its fields, each in full
                  else posting(hand) if hand else doubted(unsure) if unsure else letter(item, sent) if sent else fields(content) + calls(call) if (call := service.calling(home, item, apps)) and need

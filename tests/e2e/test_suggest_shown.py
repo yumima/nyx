@@ -29,15 +29,15 @@ class SuggestShown(world.World):
         with open(self.config / "host.toml", "a") as host: host.write('\n[applications.shop]\nplans = "ask"\n')
         self.nyx("ask", "shop", "planner", "the price should be 12")
         (item,) = self.items("item"); short = item["id"][:8]; self.assertIn("it is asked for at Nyx's next look", self.nyx("inbox"))
-        asked = len(self.grok.asked); self.assertIn(f"suggestion for {short}: suggested", self.nyx("run", "--due", "shop")); self.assertEqual(len(self.grok.asked), asked + 1)
+        asked = len(self.grok.asked); self.assertIn(f"suggestion for {short}: suggested", self.nyx("suggest", "--due", "shop")); self.assertEqual(len(self.grok.asked), asked + 1)
         said = self.nyx("inbox")
-        for words in ("suggested: Approve. It is small and was asked for.", f"to take it: nyx approve {short}", "It names no files"): self.assertIn(words, said)
+        for words in ("suggested by grok: Approve", "its reason: “It is small and was asked for.”", f"to take it: nyx approve {short}", "It names no files"): self.assertIn(words, said)
         _, ask = self.page(); status, body = ask("GET", "/?view=needs"); self.assertEqual(status, 200); self.assertIn("Suggested: Approve", body)
         (after,) = self.items("item"); self.assertEqual((after["id"], after["status"], self.git("branch", "--list", "nyx/*")), (item["id"], "waiting", ""))
         with open(self.config / "host.toml", "a") as host: host.write("suggestions = 0\n")   # under the application's table, the last one there
         self.nyx("ask", "shop", "planner", "the price should be 15"); second = next(one for one in self.items("item") if one["id"] != item["id"])
         self.assertIn("switched off", second["suggestion"]["missing"]); asked = len(self.grok.asked)
-        self.nyx("run", "--due", "shop"); self.assertEqual(len(self.grok.asked), asked)
+        self.nyx("suggest", "--due", "shop"); self.assertEqual(len(self.grok.asked), asked)
         self.nyx("approve", short, typed=["y"]); self.assertEqual([one["id"] for one in self.items("item")], [second["id"]])
 
 

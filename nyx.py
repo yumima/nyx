@@ -14,6 +14,7 @@
   nyx draft <checkout>      for an application with no .nyx on its main branch, after a survey: Nyx's template as a .nyx at rest, committed on the branch nyx/draft-nyx of the checkout; nothing is pushed, and only your merge makes it count
   nyx run --once            one cycle: every address in [monitor] urls is asked first, then every enabled job of every application, once
   nyx run --due <app>       one application's due jobs, once: what the loop starts for each application, each minute
+  nyx suggest --due <app>   what the loop starts beside it: a strong engine is asked about what needs you and has no suggestion, a few times a day at most
   nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
   nyx ask <app> <job> <words>   ask a job that reads owner for work, in your own words; it is done now and what it makes waits like any proposal
   nyx start <application>   what its newest survey says, the jobs that can be asked under their labels, and the command that asks one; it starts no engine and changes nothing
@@ -1154,13 +1155,11 @@ def command(home, name, rest, run, service):
             return 4
         return 0
     if name == "run" and len(rest) == 2 and rest[0] == "--due":   # one application's due jobs, once: the loop starts one of these for each application
-        import engines, suggest
+        import engines
         try:
             for app, job, what in run.cycle(home, engines.available(home.host(), home), due_only=True, app=rest[1]):
                 print(f"{app:<16} {job:<14} {what}", flush=True)
             for line in service.studies(home, rest[1]):   # weekly at most, a job whose work people called wrong since is studied
-                print(line, flush=True)
-            for line in suggest.look(home, rest[1]):   # a few times a day at most, a strong engine is asked about what needs the owner
                 print(line, flush=True)
         except state.Busy:
             print(f"{rest[1]:<16} held: the record is in use, or another cycle is working on it; tried again in a minute", flush=True)
@@ -1362,6 +1361,14 @@ def command(home, name, rest, run, service):
         show(home, item)
         for line in service.timeline(home, item["id"]):
             print(f"  {line['stage']:<7} {line.get('result', '')} {line.get('reason', '')}")
+        return 0
+    if name == "suggest" and len(rest) == 2 and rest[0] == "--due":   # what the loop starts beside an application's due jobs, which don't wait for it
+        import suggest
+        try:
+            for line in suggest.look(home, rest[1]):
+                print(line, flush=True)
+        except state.Busy:   # tried again in a minute
+            return CODES["held"]
         return 0
     if name == "suggest" and len(rest) == 1:   # advice on one item: it answers, approves and sends nothing
         import suggest
