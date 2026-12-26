@@ -331,9 +331,28 @@ def looked(home, st, application, item, took):
     return status, reason
 
 
+def answered(home, st, config, item, word, who=None):
+    """Keep what the owner answered beside what was suggested for this item: yes, no, words or again. It is called before
+    the answer is written, with the item as it was, so an answer in Nyx counts only for the very question it was given
+    to. Another person's answer counts for nothing, and so does what became of a pull request (`who` is None) that anyone
+    but the owner may merge or close: Nyx can't tell who did."""
+    me, authority, mark = (home.host() or {}).get("owner"), config["authority"], None
+    if not st.was_suggested(item["id"]):
+        return
+    if who is None:
+        if set(authority["people"]) != {me} or authority.get("reviewers"):
+            return
+    elif who != me:
+        return
+    else:
+        import service, suggest   # here, not at the top: they read this module
+        mark = suggest.mark(st, item, service.answerable(home, st, item, applications(home), {}))
+    st.suggestion_answered(item, word, mark)
+
+
 def carry(home, st, application, item):
     """Ask the guard about one item and do what it allows. Returns the item's new state and the reason."""
-    config, where = application.config, application.where(home)
+    config, where, before = application.config, application.where(home), item
     app, job, kind, id = item["app"], item["job"], item["kind"], item["id"]
     if kind in config.get("outputs", {}) and item["status"] in (DONE, UNDONE, UNKNOWN, NOT_POSTED, REJECTED, LET_GO):   # an effect that is over, or that may have been sent, is never sent again, whoever comes here with it
         return item["status"], item["reason"]
@@ -353,6 +372,7 @@ def carry(home, st, application, item):
     if kind == "pull-request":
         branch = item["content"].get("branch")
         if merged(application, item["content"].get("commit")):   # someone with the right to merged it: read from git, and the proposal is over
+            answered(home, st, config, before, "yes")
             st.set_item(id, DONE, "its change is in the main branch", None)
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=DONE, reason="its change is in the main branch")
             drop_branch(application, branch)
@@ -360,6 +380,7 @@ def carry(home, st, application, item):
         if item["ref"] and there is None:   # open at the code host: what became of it there is the authority's doing, and Nyx only reads it
             stands = codehost.standing(home, application, item)
             if stands in ("merged", "closed"):
+                answered(home, st, config, before, "yes" if stands == "merged" else "no")
                 item = unmade(st, application, item)   # a revision that never got there is no part of what was merged or closed
                 status, reason = (DONE, "merged at the code host") if stands == "merged" else (REJECTED, "closed at the code host without a merge")
                 st.set_item(id, status, reason, item["ref"])
@@ -382,6 +403,7 @@ def carry(home, st, application, item):
             if stands != "closed":
                 st.not_started(id)
             if stands == "merged":
+                answered(home, st, config, before, "yes")
                 drop_branch(application, branch)
             st.set_item(id, status, reason, None if stands == "closed" else at)   # without a reference it is looked for again, so one that is reopened is seen
             return status, reason
