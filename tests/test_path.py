@@ -58,6 +58,7 @@ def engine(app, job, instructions, inputs):
 ENGINES = {"plain": engine}
 UNIT = "[Service]\nExecStart=\"{python}\" \"{nyx}\" run\n\n[Install]\nWantedBy=default.target\n"
 HOST = 'owner = "the-owner"\n[engines.plain]\nkind = "model"\nruns = "local"\n'
+NAMED = HOST + 'model = "a"\n'   # what a job earned counts only where the engine's model is named
 
 
 class Path(unittest.TestCase):
@@ -85,23 +86,24 @@ class Path(unittest.TestCase):
     def yes(self, item, who="the-owner", fingerprint=None): return service.approve(self.home, item["id"], fingerprint or item["fingerprint"], who)
 
     def test_a_job_that_earned_it_carries_out_alone_and_one_taken_back_ends_that(self):
+        (self.home.config / "host.toml").write_text(NAMED)
         alone = APP.replace('mode = "approve"', 'mode = "alone"').replace("max_a_day = 2", "max_a_day = 5\nalone = true")
         (self.app / ".nyx/app.toml").write_text(alone); self.commit("alone")
         def change(n): (self.app / "note.txt").write_text(str(n)); self.commit(f"change {n}"); run.cycle(self.home, ENGINES)
         def earned():
             st = self.home.state()
-            try: return run.earned(st, run.applications(self.home)["example"].config, "post")
+            try: return run.earned(st, run.applications(self.home)["example"].config, "post", ("plain", "a"))
             finally: st.db.close()
         with unittest.mock.patch.object(nyx, "ALONE_AFTER", 2):
             item = self.waiting(); self.assertIn("not alone, because the owner of this computer hasn't let", item["reason"]); self.assertEqual(earned(), 0)
-            (self.home.config / "host.toml").write_text(HOST + '[applications.example]\nalone = "open"\n')
+            (self.home.config / "host.toml").write_text(NAMED + '[applications.example]\nalone = "open"\n')
             self.assertEqual(self.yes(item)["result"], "done"); self.assertEqual(earned(), 1)
             change(1); second = service.inbox(self.home)[0]
             self.assertEqual(service.edit(self.home, second["id"], {"text": "other words"}, "the-owner")["result"], "waiting")
             self.yes(service.item(self.home, second["id"])); self.assertEqual(earned(), 0)                       # changed before its yes: the row begins again
             for n in (2, 3): change(n); self.assertEqual(self.yes(service.inbox(self.home)[0])["result"], "done")
             self.assertEqual((earned(), len(self.sent())), (2, 4))
-            (self.home.config / "host.toml").write_text(HOST + '[applications.example]\nalone = "open"\n')
+            (self.home.config / "host.toml").write_text(NAMED + '[applications.example]\nalone = "open"\n')
         with unittest.mock.patch.object(nyx, "ALONE_AFTER", 2), unittest.mock.patch.object(nyx, "ALONE_A_DAY", 5):
             change(4); self.assertEqual(service.inbox(self.home), []); self.assertEqual(len(self.sent()), 5)       # earned: carried out with no yes asked
             last = [line for line in service.log(self.home, limit=None) if line.get("stage") == "act"][-1]
@@ -109,11 +111,12 @@ class Path(unittest.TestCase):
             self.assertEqual(service.undo(self.home, last["item"], "the-owner")["result"], "undone"); self.assertEqual(earned(), 0)
             change(5); self.assertIn("0 of the job's latest effects in a row", service.inbox(self.home)[0]["reason"])   # taken back: it waits for a yes again
     def test_a_network_that_refuses_ends_acting_alone_so_nothing_is_tried_past_the_limits(self):
+        (self.home.config / "host.toml").write_text(NAMED)
         (self.app / ".nyx/app.toml").write_text(APP.replace('mode = "approve"', 'mode = "alone"').replace("max_a_day = 2", "max_a_day = 5\nalone = true")); self.commit("alone")
         def change(n): (self.app / "note.txt").write_text(str(n)); self.commit(f"change {n}"); run.cycle(self.home, ENGINES)
         with unittest.mock.patch.object(nyx, "ALONE_AFTER", 1):
             self.assertEqual(self.yes(self.waiting())["result"], "done")
-            (self.home.config / "host.toml").write_text(HOST + '[applications.example]\nalone = "open"\n')
+            (self.home.config / "host.toml").write_text(NAMED + '[applications.example]\nalone = "open"\n')
             for refusal in (connectors.NotNow, connectors.NotSent):
                 with unittest.mock.patch.object(connectors, "act", side_effect=refusal("the network answered 403")) as act:
                     for n in (1, 2, 3): change(f"{refusal.__name__} {n}")

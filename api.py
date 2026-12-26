@@ -12,7 +12,11 @@ only this account can read: what it answers holds what the page shows, customers
     GET /items/<id>  one item, its ledger lines and, for a proposed pull request, its change
     GET /log?limit=50     GET /report?days=7
     /status, /inbox, /log and /report take app=<name> and answer for that application alone; a name not listed is 404, with the names that are
-    /inbox holds everything that is open; in /report, waiting counts what of it is the owner's to answer and queued what goes on by itself
+    /status holds, for each job, its engine and whether it was named or follows from the order
+    /inbox holds everything that is open, what is the owner's to answer first. Each item has "need": whether it is theirs, the question, the answers offered with what each does, and where it is answered;
+    and "suggestion": the answer a strong engine suggests, why, what would make it wrong, the line that gives it and Nyx's own sentences beside it, or why there is none; null for what goes on by itself
+    in /report, waiting counts what of it is the owner's to answer and queued what goes on by itself
+    in /inbox, an effect that may have been sent has "unsure": the question, where to look, why it is not known, its exact words, and the commands that answer it on the Nyx computer
     /lessons takes app=<name> too, and is empty for a name no lesson is kept of; /log takes refused=yes and then holds the refusals alone
 """
 import http.server
@@ -59,7 +63,7 @@ def number(query, name, default, most):
 
 def answer(home, path, query):
     """What one path answers, or None when there is no such path. Queries only: nothing here starts an engine or changes the record."""
-    plain = {"/status": service.status, "/inbox": service.inbox, "/drafts": service.drafts, "/jobs": service.jobs, "/agents": service.agents, "/asks": service.asks,
+    plain = {"/status": service.status, "/inbox": service.needs, "/drafts": service.drafts, "/jobs": service.jobs, "/agents": service.agents, "/asks": service.asks,
              "/lessons": service.lessons, "/commits": service.commits, "/records": service.records}
     app = query.get("app", [None])[0]   # one application alone, where a path takes it; a name not listed raises service.Unlisted
     if path == "/":

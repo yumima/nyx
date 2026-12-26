@@ -140,12 +140,13 @@ def ends_with_this():
         ctypes.CDLL(None).prctl(1, signal.SIGTERM)   # 1 is PR_SET_PDEATHSIG
 
 
-def tied(words, **more):
+def tied(words, home=None, **more):
     """Start one of Nyx's own programs so that it ends when this one is gone, however that went, on every system: it is
-    handed the reading end of a pipe only this program holds the other end of, and `watch` in it sees that end close."""
+    handed the reading end of a pipe only this program holds the other end of, and `watch` in it sees that end close.
+    With `home`, it works for that home and no other, whatever this program's own environment names."""
     if not TIE:   # one pipe for every program this one starts: its writing end is closed by nothing but this program's end
         TIE.extend(os.pipe())
-    return subprocess.Popen(words, pass_fds=(TIE[0],), env={**os.environ, "NYX_TIED": str(TIE[0])}, preexec_fn=ends_with_this, **more)
+    return subprocess.Popen(words, pass_fds=(TIE[0],), env={**os.environ, "NYX_TIED": str(TIE[0]), **({"NYX_CONFIG": str(home.config), "NYX_DATA": str(home.data)} if home else {})}, preexec_fn=ends_with_this, **more)
 
 
 TIE = []
@@ -300,7 +301,7 @@ class Shown:
                 begun.wait()
 
     def start(self):
-        self.cycles = tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run"], stdout=subprocess.DEVNULL)
+        self.cycles = tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run"], home=self.home, stdout=subprocess.DEVNULL)
 
     def watch(self, begun):
         """The loop's own thread: Linux ends a program tied to this one when the thread that started it ends."""

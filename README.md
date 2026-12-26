@@ -42,7 +42,7 @@ Set per job. Each mode includes the permissions of the one before it.
 | `shadow` | run and store the result locally |
 | `draft` | create items, drafts and proposals: issues, pull requests |
 | `approve` | carry out effects (a reply, a post, any declared output), each after approval by a person |
-| `alone` | carry out without approval the effects the job has earned: 20 in a row approved unchanged, an output the application and the owner both opened for it, never from untrusted input, at most 3 a day, and only where the effect can be undone |
+| `alone` | carry out without approval the effects the job has earned: 20 in a row by the same engine and model approved unchanged, an output the application and the owner both opened for it, never from untrusted input, at most 3 a day, and only where the effect can be undone |
 
 ### Roles
 
@@ -79,7 +79,7 @@ A public repository exposes `.nyx/` to everyone: it must not contain secrets or 
 
 ![How a job improves in Nyx: an agent does its job, the guard decides on what it proposes, the chief or the owner judges the work with a reason, Nyx keeps the record, and the owner decides what the job learns. Lessons return to the agent on every run.](docs/learning.svg)
 
-- A job's record is counted from people's verdicts, per job and per version of what the job is told. An earlier version that did better is named; going back is a merge. Four in five wrong, of five or more judged, puts the job in shadow.
+- A job's record is counted from people's verdicts, per job, per engine and model, and per version of what the job is told. An earlier version that did better is named; going back is a merge. Four in five wrong, of five or more judged, puts the job in shadow.
 - The reason given with a verdict is kept as a lesson. A job is told it only after the owner's yes, and only by an engine on this computer. It expires when the job's instructions change.
 - `nyx study <application> <job>`, and the loop once a week, has a local model study what people called wrong and propose one lesson. A lesson a model wrote is told only after a clear win on the job's cases and the owner's yes. Each lesson already told is measured against the job without it.
 - `nyx case <id>` prints a judged item as a case for the job's case file. `nyx compare` runs a job's cases under its present and under changed instructions, three runs each, and measures the present ones twice to know the noise.
@@ -101,6 +101,7 @@ nyx desktop --install                          # list Nyx among this account's a
 nyx connect                                    # every engine, key, code host and watcher this computer names or could name, and what each still needs
 nyx connect engine claude-code                 # an installed coding agent, or a model with its key (claude, grok, gemini, openai): tried once, then listed
 nyx connect engine claude-code-strong          # the same program asked as a strong model, for the jobs that plan or decide: no key
+nyx connect job my-app planner claude-code-strong   # one job done by one engine and by no other; --order gives it back to the order in host.toml
 nyx add ~/code/my-app                          # list it on this computer; one with no .nyx is not added yet, and the next step is named; or nyx add owner/name, or the https address of its repository, and Nyx clones it into a folder of its own
 nyx survey ~/code/my-app                       # what it is, how it is built and tested, kept as a report by a model on this computer; it changes nothing
 nyx draft ~/code/my-app                        # Nyx's template as its .nyx, every job off, on the branch nyx/draft-nyx; fill it in, push it and merge it, then pull the main branch into the folder
@@ -114,6 +115,7 @@ nyx connect account my-app https://x.com/name  # an account at X: you sign in in
 nyx check                                      # validate every path listed in ~/.config/nyx/apps
 nyx run --once                                 # one cycle: every enabled job of every application
 nyx inbox                                      # what needs you and what each answer does; then show, approve, reject, again <id>
+nyx suggest <id>                               # which answer an engine you called strong would give to one of them, and why; you decide
 nyx status                                     # stop, ledger, applications; also stop, resume, log, report
 nyx ui                                         # the admin page, on this computer only
 nyx desktop                                    # open Nyx: the same page in a window of its own, its agents at work while it is open
@@ -127,6 +129,8 @@ nyx api                                        # the queries as JSON for a progr
 nyx update                                     # move to the newest version, once its own tests pass here
 nyx uninstall                                  # remove what makes Nyx run; --purge removes its keys, record and settings too. It lists every path, then asks
 ```
+
+With an engine called `strong = true` in `host.toml`, each item that needs you leads with one suggestion: which answer that engine would give, why, and what would make it wrong. It answers nothing: you decide. While Nyx is open it asks by itself, five times a day for one application at most, each asking of an engine outside this computer counted in its monthly cap; `suggestions = 0` under `[applications.<name>]` in `host.toml` switches it off.
 
 `nyx demo` prints:
 

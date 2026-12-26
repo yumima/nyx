@@ -89,7 +89,7 @@ def beat(home, send=None, cycle=None):
         (send or post)(host["heartbeat"], {"at": int(time.time()), "head": ledger.head(home.ledger), "cycle": cycle})
         return ""
     except Exception as error:
-        return f"the watcher was not told: {str(error)[:120]}"
+        return f"the watcher was not told: {str(error)[:120] if isinstance(error, OSError) else type(error).__name__}"   # any other can repeat the address, which can carry a password
 
 
 def pulse(home, send=None, started=0):
@@ -135,11 +135,12 @@ def beating(home, say, every=60, beat=None, sleep=time.sleep):
 def loop(home, say, every=60, start=None, sleep=None):
     """Keep Nyx running. Each minute, every application that is not being worked on is given a program of its own,
     `nyx run --due <application>`, which does that application's due jobs and ends: so a long task of one application
-    holds up no other. However the loop ends, it ends the programs it started, and each of them stops what it started."""
+    holds up no other. Beside it goes `nyx suggest --due <application>`, which asks for advice: an engine may take its
+    time over that, and no work waits for it. However the loop ends, it ends the programs it started, and each of them stops what it started."""
     import run
-    def program(name):
+    def program(name, *words):
         import desktop   # as the window starts its loop: the program ends when this one is gone, however that went
-        return desktop.tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), "run", "--due", name], stdin=subprocess.DEVNULL)
+        return desktop.tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), *(words or ("run", "--due")), name], home=home, stdin=subprocess.DEVNULL)
     start, sleep, started = start or program, sleep or time.sleep, {}
     running = marked(home, "loop")
     try:
@@ -150,8 +151,9 @@ def loop(home, say, every=60, start=None, sleep=None):
                 say(f"the applications can't be listed: {type(error).__name__}; trying again in a minute")
                 names = []
             for name in names:
-                if name not in started or started[name].poll() is not None:   # one at work is left to it
-                    started[name] = start(name)
+                for words in ((), ("suggest", "--due")):
+                    if (name, words) not in started or started[name, words].poll() is not None:   # one at work is left to it
+                        started[name, words] = start(name, *words)
             sleep(every)
     finally:
         for one in started.values():
@@ -239,7 +241,7 @@ def clone(home, text):
         # Beside the page it is started so that it ends with Nyx. In a terminal it stays of that terminal, which may ask for an ssh key's words and ends it.
         start = subprocess.Popen if threading.current_thread() is threading.main_thread() else engines.started
         try:
-            done = start(["git", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", stdin=subprocess.DEVNULL, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+            done = start(["git", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", stdin=subprocess.DEVNULL, env={**os.environ, **engines.near(), "GIT_TERMINAL_PROMPT": "0"})
         except (OSError, engines.Failed) as error:
             return "", str(error) if isinstance(error, engines.Failed) else type(error).__name__
         try:
@@ -417,7 +419,7 @@ def asked(*words, wait=60):
     is None when it is not here or did not answer. Asked from the account's own folder: the one this was started in may be removed."""
     try:
         done = subprocess.run([str(word) for word in words], capture_output=True, text=True, errors="replace", timeout=wait, stdin=subprocess.DEVNULL,
-                              cwd=pathlib.Path.home(), env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"})
+                              cwd=pathlib.Path.home(), env={**os.environ, **engines.near(), "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"})
     except (OSError, subprocess.TimeoutExpired) as error:
         return None, "", f"{words[0]}: {type(error).__name__}"
     said = [line.strip() for line in done.stderr.splitlines() if line.strip()] or [f"{words[0]} failed"]
@@ -642,7 +644,7 @@ OWN_REPOSITORY = re.compile(r"(?:https://github\.com/|ssh://git@github\.com/|git
 
 MADE = {   # every name Nyx writes in its two folders: where there is another, the folder is not Nyx's alone
     "config": re.compile(r"apps|host\.toml|\.host\..+|notes\.md(?:\.new)?|STOP|stopped|keys|nyx\.service(?:\.old)?|" + re.escape(AGENT) + r"\.plist|\.DS_Store"),
-    "data": re.compile(r"state\.db(?:-journal|-wal|-shm)?|ledger\.jsonl(?:\.cut)?|lock|line|(?:loop|open)\.[0-9a-f]+|restart|api\.token|now|working|windows|desktop|work|logs|files|checkouts|(?:trial|answer)\..+|[a-z]+\.log|\.DS_Store"),
+    "data": re.compile(r"state\.db(?:-journal|-wal|-shm)?|ledger\.jsonl(?:\.cut)?|lock|line|(?:loop|open)\.[0-9a-f]+|restart|api\.token|now|working|suggestions|windows|desktop|work|logs|files|checkouts|(?:trial|answer)\..+|[a-z]+\.log|\.DS_Store"),
 }
 
 

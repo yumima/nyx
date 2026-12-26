@@ -7,6 +7,7 @@ host.toml is written. Nothing here loosens a rule: an engine that is connected i
 guard allows it, and an application's grants in host.toml stay the owner's to write.
 """
 import contextlib
+import copy
 import http.client
 import json
 import os
@@ -67,6 +68,10 @@ TASK = "Create a file named ok.txt in this folder that holds the one word ok. Ch
 def agents_here():
     """The coding agents Nyx knows whose program is installed on this computer, by name."""
     return [name for name in AGENTS if shutil.which(KNOWN[name]["command"][0])]
+
+
+class Left(Exception):
+    """The person left in the middle, when something was changed already. Its words say what."""
 
 
 class Refused(Exception):
@@ -131,8 +136,10 @@ def models_at(setting, value, open=None):
         with (open or engines.DIRECT.open)(urllib.request.Request(url, headers=headers), timeout=30) as answer:
             found = json.load(answer).get("data")
     except urllib.error.HTTPError as error:
-        error.close()
-        if error.code in (401, 403):
+        said = ""
+        with error, contextlib.suppress(OSError, http.client.HTTPException):
+            said = error.read(20000).decode("utf-8", "replace")
+        if error.code in (401, 403) or error.code == 400 and engines.key_refused(said):
             raise Refused("the key was not taken at that address") from None
         return []
     except (OSError, ValueError, AttributeError):
@@ -141,7 +148,8 @@ def models_at(setting, value, open=None):
 
 
 def tried(home, setting, value=None):
-    """Ask an engine for one small piece of work, as a job would be done with it; "" when it did it, else why not."""
+    """Ask an engine for one small piece of work, as a job would be done with it; "" when it did it, else why not.
+    It is one request: engines.Unfit when a model refused a parameter of it, and is to be tried again without."""
     try:
         if setting["kind"] == "model":
             asked = engines.spoken(setting, home.data) if setting.get("command") else engines.model(setting, (lambda: value) if "key" in setting else None)
@@ -154,6 +162,8 @@ def tried(home, setting, value=None):
             subprocess.run(["git", "init", "--quiet", str(folder)], check=True, capture_output=True, timeout=30)
             engines.coding(setting, TRIAL)("trial", "trial", TASK, [], folder)
             return "" if (folder / "ok.txt").is_file() else "it ran and ended well, but left no change in its folder: it may be waiting for a permission nobody is there to give"
+    except engines.Unfit:
+        raise
     except engines.Failed as error:
         return str(error)
     except (OSError, subprocess.SubprocessError) as error:
@@ -216,7 +226,9 @@ def engine(home, name, model=None, cap=None, say=print, ask=None, secret=None, t
             setting["model"] = found[int(chosen) - 1] if chosen.isdigit() and 0 < int(chosen) <= len(found[:SHOWN]) else chosen
             if not setting["model"]:
                 raise Refused("no model was named")
-    if setting.get("runs") != "local":   # the trial is one asking of the month's: held to the cap and counted before it is made, whatever becomes of it
+    def count():   # each request of the trial is one asking of the month's: held to the cap and counted before it is made, whatever becomes of it
+        if setting.get("runs") == "local":
+            return
         with state.lock(home.data):
             st = home.state()
             try:
@@ -226,8 +238,14 @@ def engine(home, name, model=None, cap=None, say=print, ask=None, secret=None, t
                 st.start("engines", f"asked {name}")
             finally:
                 st.db.close()
+    count()
     say(f"Trying {name}: one small piece of work, as a job would ask for it ...")
-    wrong = tried(home, setting, value)
+    while True:
+        try:
+            wrong = tried(home, setting, value)
+            break
+        except engines.Unfit:   # asked once more without what it refused, which engines.py keeps: once for each parameter at most
+            count()
     if wrong:
         raise Refused(f"{name} did not do it: {wrong}")
     done = []
@@ -274,10 +292,73 @@ def given(home, name=None):
                 else:
                     why = next((decision.reason for job, values in application.config["jobs"].items() if values["enabled"]
                                 for decision in [guard.engine(name, job, application.config, host, {"marks": [], "spent_this_month": {name: st.asked_since(name, run.month())}})] if not decision.allowed), None)
-                    lines.append(f"  {app}: it is given no job" + (f": {why}" if why else ": another engine listed before it takes them"))
+                    others = [f"{other!r} for {job}" for job, values in application.config["jobs"].items() if values["enabled"] and (other := run.named_engine(host, app, job)) not in (None, name)]
+                    lines.append(f"  {app}: it is given no job: " + (why or (f"host.toml names {', '.join(others)}" if others else "another engine listed before it takes them")))
         finally:
             st.db.close()
     return lines
+
+
+def job(home, app, job, name=None):
+    """Name the engine that does one job of an application in host.toml, or with no name take that away again, so that
+    the job follows the order of host.toml. What `nyx check` would refuse is refused here, and then nothing is written."""
+    order = f"{job} of {app} takes the first engine allowed, in the order of host.toml"
+    if name is None and run.named_engine(settings(home)[2], app, job) is not None:   # a name is taken back whatever became of the job or its application since
+        renewed(home, lambda text, host: naming(text, host, app, job, None))
+        return [order, *given(home)]
+    application = run.applications(home).get(app)
+    if application is None:
+        raise Refused(f"no application named {app!r} is listed: nyx add <folder | owner/name>")
+    if application.config is None:
+        raise Refused(f"its .nyx is not usable: {application.problems[0]}")
+    if job not in application.config["jobs"]:
+        raise Refused(f"{app} has no job {job!r}; its jobs are: {', '.join(application.config['jobs'])}")
+    if name is not None:
+        why = run.refused_name(application.config, settings(home)[2], job, name)
+        if why:
+            raise Refused(why)
+    renewed(home, lambda text, host: naming(text, host, app, job, name))
+    return [f"{job} of {app} is done by {name}, and by no other engine" if name is not None
+            else order, *given(home)]
+
+
+def toml_key(word):
+    """A name as a key of host.toml: bare where TOML lets it be, else in quotes."""
+    return word if re.fullmatch(r"[A-Za-z0-9_-]+", word) else json.dumps(word, ensure_ascii=False)
+
+
+def naming(text, host, app, job, name):
+    """The text of host.toml with this engine named for this job, or with none named for it; None when nothing changes.
+    Every other line stays as it is. Refused where the table is written in a way that one line can't change."""
+    if run.named_engine(host, app, job) == name:
+        return None
+    wanted = copy.deepcopy(host)
+    named = wanted.setdefault("applications", {}).setdefault(app, {}).setdefault("engines", {})
+    if name is None:
+        named.pop(job)
+    else:
+        named[job] = name
+    header, key = f"[applications.{toml_key(app)}.engines]", toml_key(job)
+    line, lines = f"{key} = {json.dumps(name, ensure_ascii=False)}", text.split("\n")
+    after = lambda one, begins: one.strip()[len(begins):].lstrip() if one.strip().startswith(begins) else None   # what follows these words on their line; None on any other line
+    top = next((number for number, one in enumerate(lines) if (rest := after(one, header)) is not None and rest[:1] in ("", "#")), None)
+    if top is not None:
+        end = next((number for number in range(top + 1, len(lines)) if lines[number].lstrip().startswith("[")), len(lines))
+        old = next((number for number in range(top + 1, end) if (after(lines[number], key) or "").startswith("=")), None)
+        if old is not None:
+            lines[old:old + 1] = [line] if name is not None else []
+        elif name is not None:
+            lines.insert(top + 1, line)
+        text = "\n".join(lines)
+    elif name is not None:
+        text += ("" if text.endswith("\n") else "\n") + f"\n{header}\n{line}\n"
+    try:
+        right = tomllib.loads(text) == wanted
+    except tomllib.TOMLDecodeError:
+        right = False
+    if not right:   # a table written inline, or under another spelling of its name
+        raise Refused(f"the engines of {app} are written in host.toml in a way Nyx does not change: change {job} there by hand")
+    return text
 
 
 def noted(home, name, found_out):
@@ -297,7 +378,23 @@ KEY_FORMS = {"s3": "<access key id>:<secret>, of a user that can only list and r
 
 def application(home, name, say=print, secret=None):
     """Connect one application: each key its .nyx names that this computer doesn't hold is asked for and kept, then
-    every source, output and its code host is asked once, with nothing sent. Returns how many of them are not connected."""
+    every source, output and its code host is asked once, with nothing sent. Returns how many of them are not connected.
+    Left in the middle, a key that was typed stays kept, and that is said."""
+    found_out = []   # what each trial showed, for Nyx's record
+    try:
+        return asked_and_tried(home, name, say, secret, found_out)
+    except (KeyboardInterrupt, EOFError):
+        kept = [one[1] for one in found_out if one[0] == "key_changed"]
+        if not kept:
+            raise
+        raise Left(f"left before the end; what was typed stays kept ({', '.join(kept)}): nyx connect app {name} goes on") from None
+    finally:   # once, however it ended
+        if found_out:
+            noted(home, name, found_out)
+
+
+def asked_and_tried(home, name, say, secret, found_out):
+    """What `application` does; what it finds out is added to `found_out` as it goes."""
     if name not in run.applications(home):
         raise Refused(f"no application named {name!r} is listed: nyx add <folder | owner/name>")
     stop = run.stopped(home, name)
@@ -309,7 +406,6 @@ def application(home, name, say=print, secret=None):
     if found.config is None:
         raise Refused(f"its .nyx is not usable: {found.problems[0]}" + (f" (and {len(found.problems) - 1} more: nyx check {found.path})" if len(found.problems) > 1 else ""))
     config, where, open_ = found.config, found.where(home), 0
-    found_out = []   # what each trial showed, for Nyx's record
     app_key = config.get("code_host", {}).get("secret") if "app" in config.get("code_host", {}) else None
     signs = {}   # each key that is a sign-in Nyx renews, and the account it signs in to
     for table_ in (*config.get("outputs", {}).values(), *config.get("sources", {}).values()):
@@ -367,7 +463,6 @@ def application(home, name, say=print, secret=None):
                 if "secret" in settings_ or kind == "output":
                     found_out.append(("signed_in", settings_, "", connectors.why(settings_, error), one if kind == "output" else ""))
             say(f"  {kind} {one}: {said}")
-    noted(home, name, found_out)
     if "code_host" in config:
         wrong = codehost.not_ready(home, found, home.host())
         if not wrong and config["code_host"]["connector"] == "github":

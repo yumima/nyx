@@ -6,7 +6,8 @@ application, each with a page of its own, and seven views: what needs the owner,
 waits and one item in full, the system, the agents, the changes and the connections, which are as Nyx last recorded
 them and take nothing; an item has a page of its own, its question and its answers first. It can approve, reject, undo, judge, stop and demote, have a plan built again of which no change came, and change the words of an effect that waits,
 which then waits for a yes to the new ones. Of an item that is a person's to post by hand it takes the two answers:
-posted, with the address of the post where there is one, and not posted, with why. It can't resume or restore: those
+posted, with the address of the post where there is one, and not posted, with why; and of an effect that may have been
+sent the same two, that it went out, and that it did not, with why; one that did not can then be asked for again, and waits for a new yes. It can't resume or restore: those
 are the terminal's. No script runs in it, and everything a job or a stranger wrote is shown as text.
 
 On a computer with no application it shows three steps, one open at a time, each done by what is really there: the
@@ -33,6 +34,7 @@ import ops
 import run
 import service
 import state
+import suggest
 
 # One small figure for each kind of actor, the same as in the README's pictures; a page uses one by its name.
 FIGURES = '<svg class="figures" width="0" height="0" aria-hidden="true"><defs><symbol id="person" viewBox="0 0 32 32"><circle class="flat" cx="16" cy="10.5" r="6.5"/><path class="flat" d="M3.5,30 C3.5,22 9.5,19 16,19 C22.500,19 28.5,22 28.5,30 z"/></symbol><symbol id="robot" viewBox="0 0 32 32"><path class="line" d="M16,7 V3.5"/><circle class="flat" cx="16" cy="3" r="2.2"/><rect class="flat" x="1.5" y="13.5" width="4" height="7" rx="2"/><rect class="flat" x="26.5" y="13.5" width="4" height="7" rx="2"/><rect class="flat" x="5" y="7" width="22" height="20" rx="7"/><circle class="eye" cx="11.8" cy="15.5" r="2.8"/><circle class="eye" cx="20.2" cy="15.5" r="2.8"/><path class="mark thin" d="M12,21.5 q4,2.6 8,0"/></symbol><symbol id="chief" viewBox="0 0 32 32"><path class="flat" d="M8,7 L10.5,1.5 L16,5 L21.5,1.5 L24,7 z"/><rect class="flat" x="1.500" y="14.5" width="4" height="7" rx="2"/><rect class="flat" x="26.5" y="14.5" width="4" height="7" rx="2"/><rect class="flat" x="5" y="8" width="22" height="20" rx="7"/><circle class="eye" cx="11.8" cy="16.5" r="2.8"/><circle class="eye" cx="20.2" cy="16.5" r="2.8"/><path class="mark thin" d="M12,22.5 q4,2.6 8,0"/></symbol><symbol id="shield" viewBox="0 0 32 32"><path class="flat" d="M16,2.5 L27.5,7 V15 C27.5,22.5 22.5,27.5 16,30 C9.5,27.5 4.500,22.5 4.500,15 V7 z"/><path class="mark" d="M10.5,16 l4,4 l7.5,-8.5"/></symbol><symbol id="core" viewBox="0 0 32 32"><path class="line" d="M11,3 V8 M16,3 V8 M21,3 V8 M11,24 V29 M16,24 V29 M21,24 V29 M3,11 H8 M3,16 H8 M3,21 H8 M24,11 H29 M24,16 H29 M24,21 H29"/><rect class="flat" x="7" y="7" width="18" height="18" rx="4"/><rect class="eye" x="12" y="12" width="8" height="8" rx="2"/></symbol><symbol id="window" viewBox="0 0 32 32"><rect class="flat" x="2.5" y="5" width="27" height="22" rx="5"/><rect class="eye" x="5.500" y="12" width="21" height="12" rx="2.5"/><circle class="eye" cx="7.5" cy="8.6" r="1.3"/><circle class="eye" cx="11.5" cy="8.6" r="1.3"/></symbol><symbol id="prompt" viewBox="0 0 32 32"><rect class="flat" x="2.5" y="5" width="27" height="22" rx="5"/><path class="mark mid" d="M9,12.5 l5,3.5 l-5,3.5 M17,20 h6"/></symbol><symbol id="branch" viewBox="0 0 32 32"><path class="line" d="M9,10 V22 M23,13 C23,19 9,16 9,22"/><circle class="flat" cx="9" cy="7" r="3.8"/><circle class="flat" cx="9" cy="25" r="3.8"/><circle class="flat" cx="23" cy="10" r="3.8"/></symbol><symbol id="globe" viewBox="0 0 32 32"><circle class="line" cx="16" cy="16" r="12.5"/><ellipse class="line" cx="16" cy="16" rx="5.5" ry="12.5"/><path class="line thin" d="M4,16 H28 M6,9.5 H26 M6,22.5 H26"/></symbol></defs></svg>'
@@ -113,6 +115,7 @@ pre.copy { user-select: all; } .hand .judge { align-items: flex-end; max-width: 
 .picks { display: flex; flex-wrap: wrap; gap: .4rem; max-height: 14rem; overflow-y: auto; } .ask .picks button { background: var(--card); color: inherit; border-color: var(--line); font-weight: normal; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
 header a.count { text-decoration: none; } .need p { margin: .1rem 0; font-size: .85rem; } .need code, .begin code { overflow-wrap: anywhere; } .scroll { overflow-x: auto; }
 .wanted, .came { max-width: 46rem; margin: 0 0 1rem; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow-wrap: anywhere; } .wanted p, .came p { margin: .3rem 0; } .closely { border-left: 4px solid #ff9f0a; padding-left: .6rem; overflow-wrap: anywhere; }
+.suggested { max-width: 46rem; margin: .6rem 0; padding: .6rem .9rem; border-radius: .6rem; background: var(--pill); overflow-wrap: anywhere; } .suggested p { margin: .2rem 0; }
 .ways { display: flex; flex-wrap: wrap; gap: .9rem 1.4rem; align-items: flex-start; margin: .9rem 0; } .way { max-width: 100%; } .way > small { display: block; max-width: 15rem; margin-top: .3rem; color: var(--soft); } .way code { display: block; margin-top: .2rem; overflow-wrap: anywhere; } .way details { margin: 0; } .way summary { padding: .45rem 0; cursor: pointer; } .way .later { margin: 0; }
 a.go { display: inline-block; padding: .45rem 1rem; border-radius: .5rem; background: var(--tint); color: #fff; text-decoration: none; }
 .came { border-left-width: 5px; } .came.good { border-color: #30a46c; background: color-mix(in srgb, #30a46c 14%, var(--card)); } .came.soon { border-color: #ff9f0a; background: color-mix(in srgb, #ff9f0a 14%, var(--card)); } .came.bad { border-color: #e5484d; background: color-mix(in srgb, #e5484d 14%, var(--card)); }
@@ -139,11 +142,27 @@ def called(item):
     return service.title(item)[:80] or item["kind"]
 
 
-def answers(token, item, need):
+def suggested(one):
+    """What suggest.of says of an item, directly under its question: the suggestion with its reason, or why there is none, then Nyx's own sentences. "" for None."""
+    if one is None:
+        return ""
+    if one["came"] == suggest.SUGGESTED:
+        said = f'<p><b>{e("Suggested: " + one["label"])}</b> <small>by {e(one["engine"])}</small></p><p>Its reason: {e(suggest.says(one["why"]))}</p><p>Wrong if, it says: {e(suggest.says(one["wrong_if"]))}</p><p>{e("Then: " + one["then"])}</p>'
+    else:
+        begins = f"{one['engine']} can't tell; it lacks: " if one["came"] == suggest.UNTOLD else "No suggestion: "
+        said = f'<p>{e(begins + (suggest.says(one["missing"]) if one["came"] == suggest.UNTOLD else one["missing"]))}</p>'
+    return (f'<div class="suggested">{said}' + (f'<p class="meta">{e("It was shown only a part of: " + one["cut"])}</p>' if one["cut"] else "")
+            + "".join(f'<p class="closely">Nyx notes: {e(line)}</p>' for line in one["careful"]) + "</div>")
+
+
+def answers(token, item, need, one=None):
     """The answers to one open item side by side, each with what it does in small words under it, the main one filled.
-    `need` is what service.need says of it: what it doesn't offer has no button."""
-    if item["status"] == run.YOURS and any(option["does"].startswith("nyx posted ") for option in need["options"]):   # where the terminal takes the person's answer, this page does too
+    `need` is what service.need says of it: what it doesn't offer has no button. `one` is what suggest.of says of it: the answer it suggests comes first."""
+    if (item["status"] == run.YOURS or service.doubtful(item)) and any(option["does"].startswith("nyx posted ") for option in need["options"]):   # where the terminal takes the person's answer, this page does too
         return by_hand(token, item, need)
+    options = need["options"]
+    if one and one["came"] == suggest.SUGGESTED:
+        options = sorted(options, key=lambda option: suggest.told(option) != [one["label"], one["does"]])   # the others keep their order
     def way(option, first):
         label, does = option["label"], option["does"]
         spoken, css = f"{label}: {called(item)}", "small" if not need["yours"] else "go" if first else ""
@@ -160,28 +179,39 @@ def answers(token, item, need):
         elif label in (service.REJECT, service.LET_GO, service.WITHDRAW):
             form = button("reject", token, label, css, spoken, id=item["id"], **({"letting": "yes"} if label == service.LET_GO else {}))
         elif label == service.THERE:
-            form = f'<a class="go" href="{e(need["place"])}" rel="noreferrer noopener" aria-label="{e(spoken)}">{e(label)}</a>'
+            form = f'<a class="{css}" href="{e(need["place"])}" rel="noreferrer noopener" aria-label="{e(spoken)}">{e(label)}</a>'
         else:   # a line the owner types or writes: no button does it
             return f'<div class="way"><b>{e(label)}</b><code>{e(does)}</code></div>'
         return f'<div class="way">{form}<small>{e(does)}</small></div>'
-    return f'<div class="ways">{"".join(way(option, at == 0) for at, option in enumerate(need["options"]))}</div>' if need["options"] else ""
+    return f'<div class="ways">{"".join(way(option, at == 0) for at, option in enumerate(options))}</div>' if options else ""
 
 
 def by_hand(token, item, need):
-    """The two answers to an item that is the person's to post: posted, or not and why. Under them, the same in a terminal."""
+    """The two answers to an item that is the person's to post: posted, or not and why; and to an effect that may have been
+    sent or may still be there: that it is so, or not and why. Under them, the same in a terminal."""
     hidden = f'<input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="id" value="{e(item["id"])}">'
     commands = " · ".join(f'<code>{e(option["does"])}</code>' for option in need["options"])
-    return (f'<div class="answers hand"><form class="judge" method="post" action="/posted">{hidden}'
-            '<label class="why">Its address, if the post has one <input type="text" name="address" maxlength="2000"></label>'
-            f'<button class="yes" aria-label="{e("Posted: " + called(item))}">Posted</button></form><p class="meta">It is closed, and the address is kept with it.</p>'
+    address, yes, kept, why, no, over = "Its address, if the post has one", "Posted", "It is closed, and the address is kept with it.", "Why it was not posted", "Not posted", "It is closed with your reason, and nothing is posted."
+    if service.doubtful(item):
+        yes, no = (option["label"] for option in need["options"])
+        address, kept, why, over = "" if yes == service.STAYS else "Its address, if it has one", "It is closed, and nothing is sent again.", "How you know", "It is closed with your reason, and nothing is sent again."
+        if no == service.UNSENT:
+            over += f" The button “{service.ASK_ANEW}”, which it then has, lets it wait for a new yes."
+    asks = f'<label class="why">{e(address)} <input type="text" name="address" maxlength="2000"></label>' if address else ""
+    return (f'<div class="answers hand"><form class="judge" method="post" action="/posted">{hidden}{asks}'
+            f'<button class="yes" aria-label="{e(yes + ": " + called(item))}">{e(yes)}</button></form><p class="meta">{e(kept)}</p>'
             f'<form class="judge" method="post" action="/not-posted">{hidden}'
-            '<label class="why">Why it was not posted <input type="text" name="why" maxlength="300" required></label>'
-            f'<button aria-label="{e("Not posted: " + called(item))}">Not posted</button></form><p class="meta">It is closed with your reason, and nothing is posted.</p>'
+            f'<label class="why">{e(why)} <input type="text" name="why" maxlength="300" required></label>'
+            f'<button aria-label="{e(no + ": " + called(item))}">{e(no)}</button></form><p class="meta">{e(over)}</p>'
             f'<p class="meta">In a terminal: {commands}</p></div>')
 
 
 def undoing(token, item):
     return button("undo", token, "Undo", "", f"Undo: {called(item)}", id=item["id"])
+
+
+def asking_anew(token, item):
+    return button("posted-again", token, service.ASK_ANEW, "", f"{service.ASK_ANEW}: {called(item)}", id=item["id"])
 
 
 def judging(token, item, asks="Was this right?"):
@@ -194,8 +224,8 @@ def judging(token, item, asks="Was this right?"):
 
 
 def judged(item, effect):
-    """Is a verdict asked for now? Not of what Nyx itself found or said, nor of what was let go, nor of an effect whose yes or no, or whose posting by hand, is what is asked for."""
-    return item["kind"] != "report" and item["job"] != service.nyx.MONITOR and not (effect and item["status"] in (run.WAITING, run.YOURS)) and item["status"] != run.LET_GO
+    """Is a verdict asked for now? Not of what Nyx itself found or said, nor of what was let go, nor of an effect whose yes or no, whose posting by hand, or of which whether it was sent, is what is asked for."""
+    return item["kind"] != "report" and not service.doubtful(item) and item["job"] != service.nyx.MONITOR and not (effect and item["status"] in (run.WAITING, run.YOURS)) and item["status"] != run.LET_GO
 
 
 def two_lines(item):
@@ -215,11 +245,13 @@ def calls(call):
 
 
 def card(home, token, item, apps):
-    """One item that is the owner's to answer: its application, the question, what it is about, and the answers. A yes is
+    """One item that is the owner's to answer: its application, the question, what is suggested, what it is about, and the answers. A yes is
     to the exact content, so all of that is there: an effect's words in full, anything else folded."""
-    need, sent, call = item["need"], service.sending(home, item, apps), service.calling(home, item, apps)
+    need, one, sent, call = item["need"], item.get("suggestion"), service.sending(home, item, apps), service.calling(home, item, apps)
     if item.get("hand"):
         about = posting(item["hand"])
+    elif item.get("unsure"):
+        about = doubted(item["unsure"])
     elif sent:
         about = (f'<p class="meta">{e(bound(sent))}</p><pre class="sent">{e(sent["words"])}</pre>' + (f'<p class="meta">{e(sent["more"])}</p>' if sent["more"] else "")
                  + (f'<p class="meta">These fields are sent too:</p>{fields(sent["rest"])}' if sent["whole"] and sent["rest"] else ""))
@@ -228,7 +260,7 @@ def card(home, token, item, apps):
     else:
         yes = any(option["label"] in (service.APPROVE, service.NOW, service.AGAIN) for option in need["options"])
         about = two_lines(item) + (f"<details><summary>All of it</summary>{fields(item['content'])}</details>" if yes else "")
-    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p><h2>{e(need["ask"])}</h2>{noted(need)}{about}{answers(token, item, need)}'
+    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p><h2>{e(need["ask"])}</h2>{suggested(one)}{noted(need)}{about}{answers(token, item, need, one)}'
             f'<p><a href="/?item={e(item["id"])}" aria-label="{e("Details: " + called(item))}">Details</a></p></section>')
 
 
@@ -257,7 +289,7 @@ def outcome(token, told, did):
     asked = item is not None and did in ("approve", "reject") and told["tone"] != "bad" and "verdict" not in item and item["status"] not in service.OPEN and judged(item, False)
     title = f' <a href="/?item={e(item["id"])}">{e(told["title"] or item["kind"])}</a>' if item else ""
     return (f'<div class="came {told["tone"]}" role="status"><p><b>{e(told["done"])}</b>{title}</p><p>{e(told["next"])}{link}</p>'
-            f'{undoing(token, item) if told["undo"] else ""}{judging(token, item) if asked else ""}</div>')
+            f'{undoing(token, item) if told["undo"] else ""}{asking_anew(token, item) if told.get("anew") else ""}{judging(token, item) if asked else ""}</div>')
 
 
 TECHNICAL = ("branch", "commit", "paths", "for", "failure", "alone")   # what of a proposal's content is for whoever looks closer
@@ -267,29 +299,32 @@ def whole(home, token, item):
     """One item in full: its question and its answers first, then what it is, then folded its technical details, the
     change and how Nyx got here."""
     apps, is_open = run.applications(home), item["status"] in service.OPEN
-    hand = service.handing(home, item)
+    hand, unsure = service.handing(home, item), service.doubting(home, item, apps)
     sent, change, verdict = None if hand else service.sending(home, item, apps), service.change(home, item), item.get("verdict")
     need = service.need(home, item, apps) if service.asks_something(home, item, apps) else None
     if need:
         there = "".join(f' <a href="{e(address)}" rel="noreferrer noopener">{e(address)}</a>' for address in need["there"])
-        head = f'<h2>{e(need["ask"])}{there}</h2>{noted(need)}{answers(token, item, need)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR else "")
+        one = suggest.of(home, item, apps, need)
+        head = f'<h2>{e(need["ask"])}{there}</h2>{suggested(one)}{noted(need)}{answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR else "")
     else:
         withdraw = button("reject", token, service.WITHDRAW, "", f"Withdraw: {called(item)}", id=item["id"]) if service.can_withdraw(home, item, apps) else ""
-        head = f'<h2>{e(service.title(item)[:120] or item["kind"])}</h2><p>{e(item["reason"])}</p>{undoing(token, item) if service.undoable(home, item, apps) else ""}{withdraw}'
+        head = f'<h2>{e(service.title(item)[:120] or item["kind"])}</h2><p>{e(item["reason"])}</p>{undoing(token, item) if service.undoable(home, item, apps) else ""}{asking_anew(token, item) if service.can_ask_anew(home, item, apps) else ""}{withdraw}'
     told = "Judged " + verdict["verdict"] + " by " + verdict["who"] + (": " + verdict["why"] if verdict["why"] else "") + "." if verdict else ""
     asks = judging(token, item, told + " Say again:" if told else "Was this right?") if judged(item, sent is not None or service.effect(home, item)) else f"<p><small>{e(told)}</small></p>" if told else ""
     where = f'<p><a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a></p>' if service.linked(item["ref"]) else ""
     seen = f" · found {item['times']} time(s){', and no longer' if item['over'] else ''}" if "times" in item else ""
     named = f"<p><b>{e(service.title(item)[:120])}</b></p>" if need and not sent and service.title(item) else ""
     call = service.calling(home, item, apps) if is_open or item["status"] == run.DRAFT else None
-    what = posting(hand) if hand else letter(item, sent) if sent else fields(item["content"]) + calls(call) if call else named + fields({name: value for name, value in item["content"].items() if name not in TECHNICAL and not (name == "title" and isinstance(value, str) and len(value) <= 120)})
+    what = posting(hand) if hand else doubted(unsure) if unsure else letter(item, sent) if sent else fields(item["content"]) + calls(call) if call else named + fields({name: value for name, value in item["content"].items() if name not in TECHNICAL and not (name == "title" and isinstance(value, str) and len(value) <= 120)})
     technical = fields({"kind": item["kind"], "job": item["job"], "state": item["status"], "why": item["reason"], "fingerprint": f'{item["fingerprint"][:16]}: a yes is for this content only',
                         **({"reference": item["ref"]} if item["ref"] else {}), **{name: item["content"][name] for name in TECHNICAL if name in item["content"]}})
     lines = "".join(f"<tr><td>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('stage', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td>"
                     f"<td>{e(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in service.timeline(home, item["id"]))
     as_case = service.case(home, item["id"])[0] if verdict else None
+    rounds = "".join(f"<p>{e(line)}</p>" for line in service.rounds_told(item))
+    asked = f"<h3>Changes asked for</h3>{rounds}" if rounds else ""
     fold = lambda name, body: f"<details><summary>{e(name)}</summary>{body}</details>" if body else ""
-    return (f'{head}{asks}<p class="meta">{e(item["app"])} · {e(item["job"])} · {e(moment(item["made"]))}{seen}</p>{where}{what}'
+    return (f'{head}{asks}<p class="meta">{e(item["app"])} · {e(item["job"])} · {e(moment(item["made"]))}{seen}</p>{asked}{where}{what}'
             f'{fold("Technical details", technical)}{fold("The change", changed(change) if change else "")}{fold("How Nyx got here", f"<table>{lines}</table>" if lines else "")}'
             f'{fold("As a case for .nyx/cases/" + item["job"] + ".toml", "<pre>" + e(as_case) + "</pre>" if as_case else "")}')
 
@@ -314,6 +349,12 @@ def posting(hand):
     """What a person posts by hand: where, as a plain link, and each field in a box of its own to copy."""
     return (f'<p>Open <a href="{e(hand["address"])}" rel="noreferrer noopener">{e(hand["address"])}</a> and post it there. One click in a box selects all of it, to copy.</p>'
             + "".join(f'<h4>{e(name)}</h4><pre class="sent copy">{e(words)}</pre>' for name, words in hand["fields"]))
+
+
+def doubted(unsure):
+    """What may have been sent, or may still be there: its address where one is known, and each field in full."""
+    place = f'<p>It would be at <a href="{e(unsure["place"])}" rel="noreferrer noopener">{e(unsure["place"])}</a></p>' if unsure["place"] else ""
+    return place + "<h3>Its exact words</h3>" + "".join(f'<h4>{e(name)}</h4><pre class="sent">{e(words)}</pre>' for name, words in unsure["fields"])
 
 
 def rewording(token, item):
@@ -548,7 +589,7 @@ def crew(found, lines, said=None):
         runs = "".join(f'<span class="dot {"fine" if ran["ok"] else "wrong"}" title="{"did its work" if ran["ok"] else "failed or was skipped"}{" · " + took(ran["took"]) if took(ran["took"]) else ""}"></span>' for ran in agent["runs"][-12:])   # its last runs, oldest first
         last = took(agent["runs"][-1]["took"]) if agent["runs"] and agent["runs"][-1]["at"] >= (agent["ran"] or 0) else ""   # only of the run the line is about: one that found nothing new is not in the list
         return (f'<a class="agent" href="{e(where)}"><span class="state"><span class="dot {dot}"></span>{e(word)}</span>{figure("robot", "nyx")}<b>{e(agent["job"])}</b> <small>{e(agent["app"])}</small>'
-                f'<p>{e(agent["purpose"])}</p><p><small>engine</small> {e(agent["engine"] or "none: " + agent["problem"])} · <small>{e(agent["mode"])} · {e(agent["schedule"]).replace("_", " ")}</small></p>'
+                f'<p>{e(agent["purpose"])}</p><p><small>engine</small> {e(service.by_words(agent))} · <small>{e(agent["mode"])} · {e(agent["schedule"]).replace("_", " ")}</small></p>'
                 f'<p><small>reads</small> {e(", ".join(agent["reads"]))} <small>makes</small> {e(", ".join(agent["makes"]))}</p>'
                 f'<p><small>last run</small> {e(moment(agent["ran"]) or "never")}{" · took " + last if last else ""} · {e(agent["last"] or "")}</p><p class="tags">{tags or "<small>no record yet</small>"}<span class="when">{runs}</span></p></a>')
     rows = "".join(f"<tr><td>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('app', '')))}</td><td>{e(str(line.get('job', '')))}</td><td>{e(str(line.get('stage', '')))}</td>"
@@ -585,7 +626,7 @@ def boxed(box):
     idle = "" if not box["causes"] else ("<h3>Why it made nothing</h3><table>" + "".join(f"<tr><td>{count}</td><td>{e(cause)}</td></tr>" for cause, count in box["causes"]) + "</table>"
                                          + "".join(f'<p class="meta">{e(moment(one["at"]))} · {e(one["cause"])}</p><pre class="words">{e(one["said"]) or "the engine said nothing"}</pre>' for one in box["nothing"]))
     return (f'<h2>{e(box["name"])}</h2><p class="meta">job · {e(box["app"])} · <b>{e(box["mode"])}</b> · {e(box["schedule"]).replace("_", " ")} · last ran {e(moment(box["ran"]) or "never")}</p><p>{e(box["purpose"])}</p>'
-            f'<dl><dt>now</dt><dd>{e(state)}</dd><dt>engine</dt><dd>{e(box["engine"] or "none: " + box["problem"])}</dd><dt>reads</dt><dd>{e(", ".join(box["reads"]))}</dd>'
+            f'<dl><dt>now</dt><dd>{e(state)}</dd><dt>engine</dt><dd>{e(service.by_words(box))}</dd><dt>reads</dt><dd>{e(", ".join(box["reads"]))}</dd>'
             f'<dt>makes</dt><dd>{e(", ".join(box["makes"]))}</dd><dt>record</dt><dd>{e(service.said(box["record"]))}{", " + str(box["record"]["open"]) + " open" if box["record"].get("open") else ""}</dd>'
             f'<dt>on its present instructions</dt><dd>{e(service.said(box["present"]))}</dd></dl>'
             f'{items}<h3>What it last did</h3>{"<table>" + lines + "</table>" if lines else "<p class=meta>Nothing recorded yet.</p>"}'
@@ -626,11 +667,13 @@ def bench(home, token, chosen="", said="", app=""):
         content = item["content"]
         change = change or service.change(home, item)
         sent, hand = service.sending(home, item, apps), service.handed(service.settings(apps, item["app"]), item)
-        need = service.need(home, item, apps) if item["status"] in service.OPEN else None
-        way = f'<p><b>{e(need["ask"])}</b></p>{noted(need)}{answers(token, item, need)}' if need else undoing(token, item) if service.undoable(home, item, apps) else ""
+        unsure = service.doubting(home, item, apps)
+        need = service.need(home, item, apps) if item["status"] in service.OPEN or unsure else None
+        one = suggest.of(home, item, apps, need) if need else None
+        way = f'<p><b>{e(need["ask"])}</b></p>{suggested(one)}{noted(need)}{answers(token, item, need, one)}' if need else undoing(token, item) if service.undoable(home, item, apps) else asking_anew(token, item) if service.can_ask_anew(home, item, apps) else ""
         where = f' · <a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a>' if str(item["ref"] or "").startswith("https://") else ""
         words = (f"<p>{e(str(content.get('summary', '')))}</p>" if item["kind"] == "pull-request"   # a change is shown beside it, an effect as it is sent; anything else is its fields, each in full
-                 else posting(hand) if hand else letter(item, sent) if sent else fields(content) + calls(call) if (call := service.calling(home, item, apps)) and need
+                 else posting(hand) if hand else doubted(unsure) if unsure else letter(item, sent) if sent else fields(content) + calls(call) if (call := service.calling(home, item, apps)) and need
                  else fields({name: value for name, value in content.items() if name != "title"}))
         made += (f'<div class="made"><b>{e(service.title(item)[:120] or item["kind"])}</b><p class="meta">{e(item["kind"])} · <b>{e(item["status"])}</b>{where}</p><p>{e(item["reason"])}</p>{"<p><b>" + e(item["waits"]) + "</b></p>" if item.get("waits") else ""}{words}'
                  f'{"<p class=meta>Tests on this change: " + e(str(content["tests"])) + "</p>" if "tests" in content else ""}{way}<p><a href="/?item={e(item["id"])}">everything about it</a></p></div>')
@@ -968,6 +1011,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
     first = (f'<a class="tab{" on" if view == "needs" else ""}" href="/?view=needs" aria-label="{"Needs you: " + str(due) if due else "Needs you: nothing"}">Needs you'
              + (f' <span class="count due">{due}</span>' if due else "") + "</a>")
     unposted = [one for one in here if one["status"] == run.YOURS and one["listed"]]   # what a person is to post by hand
+    unsure = [one for one in here if "unsure" in one and one["listed"]]   # what may have been sent, or may still be there
     tabs = (first + (tab("All applications", False) + tab(app, front, only=app) if app else tab("Applications", front))   # the one link that leaves the chosen application; `page` adds its name to every other
             + "".join(tab(label, view == name, view=name) for name, label in (("work", "Work"), ("pipeline", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes"), ("connections", "Connections"))))
     standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else (f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else "<span>stop off</span>")
@@ -1034,7 +1078,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
     return (top +
             f'<details class="flows"{"" if chosen else " open"}><summary>Pipeline{chips}</summary>{"".join(drawn(one, token, lit) for one in drawable)}'
             f'{"<div class=offs>Not running: " + "".join(drawn(one, token) for one in off) + "</div>" if off else ""}</details>'
-            f'<main><nav>{group("Waits for your yes", waiting, "Nothing waits for your yes")}{group("Yours to post", unposted)}{group("Held", held)}{group("Drafts: nothing happens with these", drafts)}{group("Of applications no longer listed", gone)}'
+            f'<main><nav>{group("Waits for your yes", waiting, "Nothing waits for your yes")}{group("Yours to post", unposted)}{group("Not known: say what became of it", unsure)}{group("Held", held)}{group("Drafts: nothing happens with these", drafts)}{group("Of applications no longer listed", gone)}'
             f'{group("Lately", service.recent(home, app=app))}<h3>Engines</h3>{engines_shown or "<p class=meta>None is set up: nyx connect, in a terminal, lists the ones to connect.</p>"}{"<h3>Not connected</h3>" + unconnected if unconnected else ""}</nav>'
             f'<article>{f"<div class=said>{e(said)}</div>" if said else ""}{body}</article></main></html>')
 
@@ -1129,7 +1173,7 @@ def handler(home, token, port, beside, window=None):
 
         def answered(self, id, said, did=""):
             """After a button: an answer to an item leads back to what needs the owner, where what came of it stands on top; anything else to the pipeline."""
-            did = (did or self.path[1:]) if self.path in ("/approve", "/edit", "/reject", "/again", "/undo", "/judge", "/posted", "/not-posted") else ""
+            did = (did or self.path[1:]) if self.path in ("/approve", "/edit", "/reject", "/again", "/undo", "/judge", "/posted", "/not-posted", "/posted-again") else ""
             self.send(303, "", location="/?" + urllib.parse.urlencode({"view": "needs", "did": did, "about": id, "said": said} if did else {"item": id, "said": said}))
 
         def back(self, where):
@@ -1166,6 +1210,8 @@ def handler(home, token, port, beside, window=None):
                 result = service.posted(home, id, form.get("address", ""), who)
             elif self.path == "/not-posted":   # the same as `nyx posted <id> --not "<why>"`
                 result = service.not_posted(home, id, form.get("why", ""), who)
+            elif self.path == "/posted-again":   # the same as `nyx posted <id> --again`
+                result = service.ask_anew(home, id, who)
             elif self.path == "/judge":
                 result = service.judge(home, id, form.get("verdict", ""), " ".join(form.get("why", "").split())[:300], who)
             elif self.path == "/stop":

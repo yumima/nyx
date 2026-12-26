@@ -31,6 +31,7 @@ CONNECTORS = ("github", "git")
 WEB, API = "https://github.com", "https://api.github.com"
 REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.][A-Za-z0-9_.-]*")
 WAIT = 30
+LONGEST_ASKED = 20_000   # characters of one review that are kept
 
 
 class NotReady(Exception):
@@ -61,8 +62,8 @@ def problems(config):
 
 def addresses_problems(grant):
     """What is wrong with the addresses the owner gives for one application's code host, in host.toml."""
-    return [f"{name} must be an https address" for name in ("web", "api")   # a sign-in is never sent in the clear, except to this computer itself
-            if name in grant and not (isinstance(grant[name], str) and (grant[name].startswith(("https://", "file://")) or engines.is_local(grant[name])))]
+    return [f"{name} must be an https address, with no sign-in in it" for name in ("web", "api")   # a sign-in is never sent in the clear, except to this computer itself
+            if name in grant and not (isinstance(grant[name], str) and (grant[name].startswith(("https://", "file://")) or engines.is_local(grant[name])) and not nyx.signs_in(grant[name]))]
 
 
 def table_of(home, config):
@@ -164,7 +165,7 @@ def tip(application, branch):
 
 def run_git(path, *args, env=None):
     return subprocess.run(["git", "-C", str(path), *args], capture_output=True, text=True, errors="replace", timeout=300, stdin=subprocess.DEVNULL,
-                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0", **(env or {})})
+                          env={**os.environ, **engines.near(), "GIT_TERMINAL_PROMPT": "0", **(env or {})})
 
 
 def ask(table, token, method, path, body=None):
@@ -181,7 +182,7 @@ def ask(table, token, method, path, body=None):
                                      headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
                                               "User-Agent": "nyx", "Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=WAIT) as response:
+        with engines.WITHIN.open(request, timeout=WAIT) as response:
             return response.status, json.loads(response.read() or b"null")
     except urllib.error.HTTPError as error:
         try:
@@ -304,7 +305,7 @@ def open_issue(home, application, item):
         raise NotReady("a plain git remote has no issues")
     title = next((content[name] for name in ("title", "summary", "text") if isinstance(content.get(name), str) and content[name].strip()), "an item from Nyx").splitlines()[0]
     body = f"{words(content)}\n\nOpened by Nyx (job `{item['job']}`).\n\n<!-- nyx:{item['id']} -->"
-    title, body = (text.replace(str(pathlib.Path.home()), "~") for text in (title, body))   # where things are on this computer is no one else's business
+    title, body = (placeless(home, application, text) for text in (title, body))
     held = [what for what, pattern in nyx.SECRETS.items() if pattern.search(title + "\n" + body)]
     if held:   # an issue is read by everyone the repository is open to
         raise NotReady(f"its text holds what looks like {held[0]}; nothing was opened")
@@ -325,7 +326,7 @@ def summary(home, application, id, text, ref=None):
     table, number = table_of(home, config), str(ref or "").rstrip("/").rsplit("/", 1)[-1]
     if table["connector"] != "github" or ref and not number.isdigit():
         raise NotReady("a plain git remote has no issues")
-    body = f"{text}\n\n<!-- nyx:{id} -->".replace(str(pathlib.Path.home()), "~")
+    body = placeless(home, application, f"{text}\n\n<!-- nyx:{id} -->")
     held = [what for what, pattern in nyx.SECRETS.items() if pattern.search(body)]
     if held:   # an issue is read by everyone the repository is open to
         raise NotReady(f"its text holds what looks like {held[0]}; nothing was written")
@@ -352,24 +353,32 @@ def push(application, table, token, *what):
                    env={"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.extraheader", "GIT_CONFIG_VALUE_0": header})
 
 
+def unruled(home, application, host, table, token):
+    """Why nothing may be pushed for want of a review rule at the code host; "" when something may.
+    What signs Nyx in can push, so the line against merging unreviewed is the code host's own rule. Without it nothing
+    is pushed, unless the owner has written on this computer that they accept a main branch with no such rule. A plain
+    remote can't be asked, so it always needs the owner's word."""
+    app = application.config["name"]
+    if (host or {}).get("applications", {}).get(app, {}).get("review_rule") == "waived":
+        return ""
+    required = None if table["connector"] == "git" else reviewed(table, token, application.config["repo"], main_branch(application))
+    return "" if required else (f"the code host {'does not require' if required is False else 'did not say whether it requires'} a review, binding this sign-in too, before a change reaches "
+                                f"{main_branch(application)}; the owner can accept that with [applications.{app}] review_rule = \"waived\" in host.toml")
+
+
 def open(home, application, item, host=None):
     """Push the proposal's branch and open its pull request. Returns {"ref": where it is}. Raises NotReady when it is
     certain that nothing is left opened; any other error means it can't be told."""
     config, content = application.config, item["content"]
-    app, table, branch = config["name"], table_of(home, config), content["branch"]
+    table, branch = table_of(home, config), content["branch"]
     if not guard.BRANCH.fullmatch(branch):
         raise NotReady("the branch is not one of Nyx's own")
     token, repo = token_of(home, config), config["repo"]
     if token == "":
         raise NotReady(unsigned(home, config, token))
-    # What signs Nyx in can push, so the line against merging unreviewed is the code host's own rule. Without it nothing
-    # is pushed, unless the owner has written on this computer that they accept a main branch with no such rule. A plain
-    # remote can't be asked, so it always needs the owner's word.
-    if (host or {}).get("applications", {}).get(app, {}).get("review_rule") != "waived":
-        required = None if table["connector"] == "git" else reviewed(table, token, repo, main_branch(application))
-        if not required:
-            raise NotReady(f"the code host {'does not require' if required is False else 'did not say whether it requires'} a review, binding this sign-in too, before a change reaches "
-                           f"{main_branch(application)}; the owner can accept that with [applications.{app}] review_rule = \"waived\" in host.toml")
+    why = unruled(home, application, host, table, token)
+    if why:
+        raise NotReady(why)
     commit = content.get("commit")
     if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40,64}", commit) or tip(application, branch) != commit:
         raise NotReady("the branch no longer holds the change this item describes")   # what is pushed is what was shown, or nothing
@@ -378,9 +387,9 @@ def open(home, application, item, host=None):
         raise NotReady(f"the branch could not be pushed: {pushed.stderr.replace(token or 'no key in use', '…').strip()[-200:]}")
     if table["connector"] == "git":
         return {"ref": f"{branch} at the checkout's remote"}
-    body = (f"{content.get('summary', '').strip()}\n\nThe application's tests on this change: {content.get('tests', 'not run')}\n\n"
+    body = (f"{told_outside(home, application, content)}\n\nThe application's tests on this change: {content.get('tests', 'not run')}\n\n"
             f"Proposed by Nyx (job `{item['job']}`); the change was written by a coding engine. Nyx does not merge: review and merge are the authority's.\n\n<!-- nyx:{item['id']} -->")
-    status, made = ask(table, token, "POST", f"/repos/{repo}/pulls", {"title": content.get("title", branch)[:200], "head": branch, "base": main_branch(application), "body": body})
+    status, made = ask(table, token, "POST", f"/repos/{repo}/pulls", {"title": placeless(home, application, content.get("title", branch))[:200], "head": branch, "base": main_branch(application), "body": body})
     if status == 201 and isinstance(made, dict) and isinstance(made.get("html_url"), str):
         return {"ref": made["html_url"]}
     if 400 <= status < 500:
@@ -391,6 +400,90 @@ def open(home, application, item, host=None):
         if there is not None and push(application, table, token, "--delete", f"refs/heads/{branch}").returncode == 0:   # refused, and the branch is taken back
             raise NotReady(f"the code host refused the pull request ({status}): {str((made or {}).get('message', ''))[:200]}")
     raise RuntimeError("the code host gave no clear answer")
+
+
+def revise(home, application, item, host):
+    """Push one further commit, the item's, to the branch of its open pull request; never forced, so a branch that holds
+    anything else is left as it is. Raises NotReady when it is certain that nothing was pushed; any other error means it can't be told."""
+    why = not_ready(home, application, host)
+    if why:
+        raise NotReady(why)
+    config, content = application.config, item["content"]
+    table, branch, commit, repo = table_of(home, config), content.get("branch"), content.get("commit"), config["repo"]
+    number = str(item.get("ref") or "").rstrip("/").rsplit("/", 1)[-1]
+    if table["connector"] != "github" or not number.isdigit():
+        raise NotReady("only a pull request at a code host is revised")
+    if not isinstance(branch, str) or not guard.BRANCH.fullmatch(branch):
+        raise NotReady("the branch is not one of Nyx's own")
+    token = token_of(home, config)
+    why = unsigned(home, config, token) or unruled(home, application, host, table, token)
+    if why:
+        raise NotReady(why)
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40,64}", commit) or tip(application, branch) != commit:
+        raise NotReady("the branch no longer holds the change this item describes")
+    pushed = push(application, table, token, f"{commit}:refs/heads/{branch}")
+    if pushed.returncode == 0:
+        return
+    status, pull = ask(table, token, "GET", f"/repos/{repo}/pulls/{number}")   # it may have arrived though git says otherwise
+    head = pull["head"].get("sha") if status == 200 and isinstance(pull, dict) and isinstance(pull.get("head"), dict) else None
+    if not isinstance(head, str):
+        raise RuntimeError("the code host gave no clear answer")
+    if head != commit:
+        raise NotReady(f"the branch could not be pushed: {pushed.stderr.replace(token or 'no key in use', '…').strip()[-200:]}")
+
+
+def placeless(home, application, text):
+    """A text without where things are on this computer, which is no one else's business: the application's folder by its
+    name alone, Nyx's own two as <nyx>, the home folder as ~. Each as it is written, and as it is where it is reached through a link."""
+    named = {application.path: pathlib.Path(application.path).name, home.data: "<nyx>", home.config: "<nyx>", pathlib.Path.home(): "~"}
+    places = {str(place): name for path, name in named.items() for place in (pathlib.Path(path), pathlib.Path(path).resolve()) if len(place.parts) > 1}
+    for place in sorted(places, key=len, reverse=True):   # the innermost first: one can lie in another
+        short = place.count("/") == 1   # such as /app: it can be a part of any path, so only where it stands by itself; any other wherever it stands
+        text = re.sub(rf"(?<![\w.~-]){re.escape(place)}(?![\w-])" if short else re.escape(place), lambda found: places[place], text)
+    return text
+
+
+def told_outside(home, application, content):
+    """What is said of a change, as it may stand at a code host, where others read it: without where things are on this
+    computer, and only up to the paragraph that holds what looks like a key: what stands before it, Nyx's own words first, stays."""
+    text = placeless(home, application, str(content.get("summary", "")).strip())
+    held = min(((found.start(), what) for what, pattern in nyx.SECRETS.items() if (found := pattern.search(text))), default=None)
+    if held is None:
+        return text
+    return f"{text[:text.rfind(chr(10) * 2, 0, held[0]) + 1].strip()}\n\nThe rest of what the engine said is left out: it holds what looks like {held[1]}.".strip()
+
+
+def comment(home, application, item):
+    """Say under an open pull request what its newest commit, a revision, changed and what its tests said: the words above it are of the first one, and may hold a person's own. Once: where one is there already, its answer was lost. Returns whether it is said."""
+    config, content, number = application.config, item["content"], str(item.get("ref") or "").rstrip("/").rsplit("/", 1)[-1]
+    table, token, path, mark = table_of(home, config), token_of(home, config), f"/repos/{config['repo']}/issues/{number}/comments", f"<!-- nyx:{item['id']}:{content['commit']} -->"
+    status, there = pages(table, token, path)
+    if status != 200:
+        return False
+    text = f"Revised as asked, in {content['commit'][:12]}.\n\n{told_outside(home, application, content)}\n\nThe application's tests on the whole change as it is now: {content.get('tests', 'not run')}\n\n{mark}"
+    return any(isinstance(one, dict) and mark in str(one.get("body")) for one in there) or ask(table, token, "POST", path, {"body": text})[0] == 201
+
+
+def moved(application, branch, old, new):
+    """Bring a local branch of Nyx's from one commit to another, or make it anew where it is gone. "" when it holds the new
+    one, now or already; None when it holds anything else and is left as it is; otherwise why it can't be told or moved now."""
+    if not isinstance(branch, str) or not guard.BRANCH.fullmatch(branch):
+        return None
+    ref = f"refs/heads/{branch}"
+    try:
+        found, trees = run_git(application.path, "rev-parse", "--verify", "--quiet", ref), run_git(application.path, "worktree", "list", "--porcelain")
+        if found.returncode not in (0, 1) or trees.returncode:
+            return "git could not read its branch"
+        at = found.stdout.strip()
+        if at == new:
+            return ""
+        if at not in ("", old):
+            return None
+        if any(f"branch {ref}" in (tree := one.splitlines()) and not any(line.startswith("prunable") for line in tree) for one in trees.stdout.split("\n\n")):   # moved under a person's working folder, their files would show its work undone
+            return "its branch is checked out in a working folder: go to another branch there"
+        return "" if run_git(application.path, "update-ref", ref, new, at or "0" * len(new)).returncode == 0 else "git could not move its branch"
+    except (OSError, subprocess.TimeoutExpired):
+        return "git gave no answer"
 
 
 def standing(home, application, item):
@@ -412,6 +505,71 @@ def standing(home, application, item):
     if not found:   # opened, and since then turned to another branch by a person: what became of it there tells
         found = its_own(pulls(table, token_of(home, config), config["repo"], item["content"]["branch"]) or [], item)
     return one_of(found)[1] if found else None
+
+
+def pages(table, token, path):
+    """All there are of these at the code host, (200, a list), or the status of the answer that was none; more than is read is told as 0."""
+    there = []
+    for page in range(1, 11):
+        status, found = ask(table, token, "GET", f"{path}?per_page=100&page={page}")
+        if status != 200 or not isinstance(found, list):
+            return status if status != 200 else 0, None
+        there += found
+        if len(found) < 100:
+            return 200, there
+    return 0, None
+
+
+def review(home, application, item, host):
+    """What the authority asks for on the newest commit of an open pull request, read at the code host: {"head": that
+    commit, "asked": [{"by": login, "text": words, "ids": those of their reviews, with a ? where its remarks could not be read}]}, with nothing in `asked` when nobody asks for changes. None when
+    nothing is read or it can't be told. Only a review by someone the application names counts, never one by the account
+    the pull request was opened with; comments beside the reviews are never read."""
+    config = application.config
+    table = table_of(home, config) if "code_host" in config else None
+    if not table or table["connector"] != "github" or (host or {}).get("applications", {}).get(config["name"], {}).get("review_rule") == "waived":
+        return None
+    number = str(item.get("ref") or "").rstrip("/").rsplit("/", 1)[-1]
+    token = token_of(home, config) if number.isdigit() else ""
+    if token == "":
+        return None
+    path = f"/repos/{config['repo']}/pulls/{number}"
+    status, pull = ask(table, token, "GET", path)
+    if status != 200 or not isinstance(pull, dict) or pull.get("state") != "open" or f"<!-- nyx:{item['id']} -->" not in str(pull.get("body")):   # one a person opened is theirs
+        return None
+    head = pull["head"].get("sha") if isinstance(pull.get("head"), dict) else None
+    if not isinstance(head, str):
+        return None
+    status, reviews = pages(table, token, f"{path}/reviews")
+    if status != 200:
+        return None
+    login = lambda one: one["user"]["login"] if isinstance(one, dict) and isinstance(one.get("user"), dict) and isinstance(one["user"].get("login"), str) else ""
+    named = {name.casefold() for name in config["authority"]["people"] + config["authority"].get("reviewers", [])} - {login(pull).casefold(), ""}
+    stand = {}   # by who asked: every request of theirs that they have not answered with an approval; one that was dismissed is none any more
+    for one in reviews:
+        who = login(one).casefold()
+        if who in named and one.get("state") == "APPROVED":
+            stand.pop(who, None)
+        elif who in named and one.get("state") == "CHANGES_REQUESTED" and one.get("commit_id") == head:
+            stand.setdefault(who, []).append(one)
+    if not stand:
+        return {"head": head, "asked": []}
+    status, remarks = pages(table, token, f"{path}/comments")   # the remarks on lines of all the reviews: only asked for so does the code host tell the line of each
+    if status not in (200, 404):
+        return None
+    def line(each):
+        at = each.get("line") if each.get("line") is not None else each.get("original_line")
+        return f"{each.get('path')}{'' if at is None else f', line {at}'}: {each.get('body') or ''}"
+    asked = []
+    for mine in stand.values():
+        texts = []
+        for one in mine:
+            parts = [str(one["body"])] if one.get("body") else []
+            parts += ["(its remarks on single lines could not be read)"] if remarks is None else [line(each) for each in remarks if isinstance(each, dict) and each.get("pull_request_review_id") == one.get("id")]
+            text = "\n".join(parts)
+            texts.append(text if len(text) <= LONGEST_ASKED else text[:LONGEST_ASKED] + "\n(cut here: the review is longer)")   # each by itself, so none pushes out another
+        asked.append({"by": login(mine[-1]), "text": "\n".join(texts), "ids": [one.get("id") if remarks is not None else f"{one.get('id')}?" for one in mine]})
+    return {"head": head, "asked": asked}
 
 
 def issue_open(home, application, item):

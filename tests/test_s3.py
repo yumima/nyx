@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The s3 source: JSON files in a folder of S3, or of a store that speaks its protocol, read against a stand-in for one."""
-import datetime, http.server, importlib.util, json, pathlib, subprocess, sys, threading, unittest, unittest.mock, urllib.parse
+import datetime, hashlib, http.server, importlib.util, json, pathlib, subprocess, sys, threading, unittest, unittest.mock, urllib.parse
 from xml.sax.saxutils import escape
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import connectors
@@ -84,7 +84,22 @@ class Store(unittest.TestCase):
         first = names(seen=1); self.assertEqual(names(seen=2), first); self.assertNotEqual(names(text="y"), first)
     def test_without_fields_the_whole_text_is_given(self):
         self.put("a.json", b'{"text":  "x"}'); self.assertEqual(self.ask()["items"][0]["text"], '{"text":  "x"}')
-    def test_where_is_plain_equality_of_all_of_them(self):
+    def test_the_fields_are_shown_in_the_order_they_are_named(self):
+        self.put("a.json", {"about": "long " * 10, "text": "It crashes", "id": 7})
+        text = self.ask(fields=["id", "text", "about"])["items"][0]["text"]
+        self.assertTrue(text.startswith('{"id": '), text); self.assertEqual(list(json.loads(text)), ["id", "text", "about"])
+    def test_an_order_that_changed_makes_nothing_new(self):
+        def name(record, *fields): self.put("a.json", record); return self.ask(fields=list(fields))["items"][0]["id"]
+        first = name({"text": "x", "on": {"os": "1", "app": "2"}, "z": 1}, "text", "on")
+        self.assertEqual(name({"on": {"app": "2", "os": "1"}, "text": "x", "z": 2}, "text", "on"), first); self.assertEqual(name({"text": "x", "on": {"os": "1", "app": "2"}}, "on", "text"), first)
+        self.assertNotEqual(name({"text": "x", "on": {"os": "1", "app": "3"}}, "text", "on"), first)
+        self.assertEqual(first, "a.json@" + hashlib.sha256(b'{"on": {"app": "2", "os": "1"}, "text": "x"}').hexdigest()[:12])
+    def test_where_compares_a_text_without_regard_to_case_and_to_spaces_around_it(self):
+        for name, status in (("a", "Open"), ("b", " open "), ("c", "opened"), ("d", "resolved"), ("e", True)): self.put(name + ".json", {"status": status})
+        shown = lambda value: sorted(one["id"].partition("@")[0] for one in self.ask(where={"status": value})["items"])
+        self.assertEqual(shown("open"), ["a.json", "b.json"]); self.assertEqual(shown(" OPEN"), ["a.json", "b.json"])
+        self.assertEqual((shown(1), shown(True)), ([], ["e.json"]))   # true is not 1
+    def test_where_asks_for_all_of_them(self):
         for name, record in (("a", {"status": "open", "n": 1}), ("b", {"status": "closed", "n": 1}), ("c", {"n": 1}), ("d", {"status": "open", "n": True})): self.put(name + ".json", record)
         told = self.ask(where={"status": "open", "n": 1})
         self.assertEqual([one["id"].partition("@")[0] for one in told["items"]], ["a.json"]); self.assertNotIn("more", told)   # what doesn't match was read: nothing was left out

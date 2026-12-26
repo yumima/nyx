@@ -10,6 +10,7 @@ import re
 
 import service
 import state
+import suggest
 
 # Every command: (group, name, other names, what follows it, what it does). The list is the menu, the search and the help.
 COMMANDS = (
@@ -27,7 +28,7 @@ COMMANDS = (
     ("Decide", "show", (), "<number>", "One waiting item in full"),
     ("Decide", "approve", ("a",), "<number> [<date> <hour>]", "Say yes to one item's exact content, at once or for a time"),
     ("Decide", "reject", ("r",), "<number>", "Say no; nothing happens"),
-    ("Decide", "posted", (), "<number> [address] | --not <why>", "You posted it, or not and why"),
+    ("Decide", "posted", (), "<number> [address] | --not <why> | --again", "It was posted, or not"),
     ("Decide", "again", (), "<number>", "Have a plan nothing came of built again"),
     ("Decide", "judge", (), "<n|id> right|wrong [why]", "Was what an agent made right?"),
     ("Decide", "undo", ("u",), "<id>", "Take back an effect that was carried out"),
@@ -92,10 +93,12 @@ def card(home, item, say):
     say(f"{item['id'][:8]}  {item['app']} · {item['job']} · {item['kind']} · {item['status']}")
     if item["reason"]:
         say(f"  {here(item['reason'])}")
+    for line in service.rounds_told(item):   # a reviewer's words stay as they are
+        say(f"  {line}")
     for line in json.dumps(item["content"], indent=2, ensure_ascii=False, sort_keys=True).splitlines():
         say(f"  │ {line}")
     for line in service.as_sent(home, item):
-        say(f"  {line}")
+        say(f"  {line if line.startswith('│') else here(line)}")   # its own words stay as they are
     say(f"  fingerprint {item['fingerprint'][:16]}")
 
 
@@ -113,8 +116,12 @@ def overview(home, say, app=None):
         text = service.title(item)
         say(f"  {number}  {item['status']:<8} {item['app']} · {item['job']} · {item['kind']:<10} {text[:60]}")
         say(f"       {here(item['need']['ask'], number)}")
+        for line in suggest.lines(item["suggestion"]):   # an engine's words stay as they are
+            say(f"         {line}")
         for line in service.answer_lines(item["need"]):
             say(f"         {here(line, number)}")
+        for line in service.doubt_lines(item["unsure"]) if "unsure" in item else ():   # what may have been sent, or may still be there
+            say(f"         {line if line.startswith('│') else here(line, number)}")   # its own words stay as they are
     return waiting
 
 
@@ -311,6 +318,10 @@ class Session:
             chosen = self.numbered(rest[0], ids=True)
             if chosen:
                 self.answer(service.not_posted(home, chosen["id"], unquoted(rest[2:]), self.who))
+        elif name == "posted" and len(rest) == 2 and rest[1] == "--again":
+            chosen = self.numbered(rest[0], ids=True)
+            if chosen:
+                self.answer(service.ask_anew(home, chosen["id"], self.who))
         elif name == "posted" and len(rest) in (1, 2) and "--not" not in rest:
             chosen = self.numbered(rest[0], ids=True)
             if chosen:
