@@ -494,17 +494,17 @@ PROBES = (("mastodon", "/api/v2/instance"), ("mastodon", "/api/v1/instance"), ("
 def account_at(address):
     """An account's address as it is typed: (its network, or None when only its server can say, the server, the name)."""
     for network, service in renewal.SERVICES.items():
-        if found := re.fullmatch(service["typed"], address):
+        if found := re.fullmatch(service["typed"], address, re.IGNORECASE):
             return network, service["api"], found[1]
-        if (found := re.fullmatch(f"https://({HOST})/@([A-Za-z0-9_.-]+)/?", address)) and found[1].lower() == service["api"]:   # as `sign in again` names it; a name there may begin with a dot
+        if (found := re.fullmatch(f"https://({HOST})/@([A-Za-z0-9_.-]+)/?", address, re.IGNORECASE)) and found[1].lower() == service["api"]:   # as `sign in again` names it; a name there may begin with a dot
             return network, service["api"], found[2]
     if found := re.fullmatch(f"@({NAME})@({HOST})", address):
         return None, found[2].lower(), found[1]   # often no more than the end of its accounts' names, and the server is elsewhere: it is asked
     if found := re.fullmatch(f"@({HOST})", address):
         return "bluesky", "bsky.social", found[1]
-    if found := re.fullmatch(f"https://({HOST})/@({NAME})/?", address):
+    if found := re.fullmatch(f"https://({HOST})/@({NAME})/?", address, re.IGNORECASE):
         return None, found[1].lower(), found[2]
-    if found := re.fullmatch(r"https://graph\.facebook\.com/([0-9]+)/?", address):
+    if found := re.fullmatch(r"https://graph\.facebook\.com/([0-9]+)/?", address, re.IGNORECASE):
         return "facebook", "graph.facebook.com", found[1]
     raise Refused(f"{address[:200]!r} is no account's address: {FORMS}")
 
