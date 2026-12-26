@@ -88,6 +88,12 @@ class Chief(world.World):
         shown = self.nyx("show", id); self.assertIn("pull-request · rejected", shown); self.assertIn("closed at the code host without a merge", shown); self.assertEqual(self.items("pull-request"), [])
         self.assertIn("builder: 1 wrong", self.nyx("report")); self.only(); self.opened(1); self.assertEqual(self.pull(pull["number"])["state"], "closed"); self.assertEqual(self.main(), before)
 
+    def test_one_the_owner_rejects_is_closed_by_nyx_with_its_branch_and_main_stays_as_it_was(self):
+        self.ready(); before = self.main(); self.nyx("ask", "shop", "builder", "Make the price 12."); pull, id = self.only(); branch = pull["head"]["ref"]; self.nyx("reject", id)
+        self.assertEqual([(method, path, body) for method, path, body in self.github.asked if method not in ("GET", "POST")], [("PATCH", f"{PULLS}/{pull['number']}", {"state": "closed"}), ("DELETE", f"/repos/me/shop/git/refs/heads/{branch}", None)])
+        self.assertEqual((self.pull(pull["number"])["state"], self.github.tip(branch), self.main()), ("closed", "", before)); self.assertIn("pull-request · rejected", self.nyx("show", id))
+        self.nyx("run", "--once"); self.only(); self.assertEqual(self.items("pull-request"), [])
+
     def test_when_the_answer_to_opening_is_lost_the_pull_request_is_found_by_its_branch_and_no_second_one_is_opened(self):
         self.ready(); self.github.lose = True; self.nyx("ask", "shop", "builder", "Make the price 12."); pull, id = self.only()
         shown = self.nyx("show", id); self.assertIn("pull-request · unknown", shown); self.assertIn("it can't be told whether it was opened", shown); self.assertNotIn(pull["html_url"], shown)

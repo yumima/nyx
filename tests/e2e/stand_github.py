@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A stand-in for GitHub's API, for one private repository: its open issues, what its CI ran, and its pull requests. It is one for the connectors github-issues and github-runs and for the
 code host, which ask the same host. It knows two sign-ins, Nyx's and the chief's, and its main branch requires a review, which binds both. The branches are those of the test's bare repository."""
-import re, subprocess
+import re, subprocess, urllib.parse
 from stands import Refused, now
 
 
@@ -44,6 +44,10 @@ class Stand:
             if pull and (method, found[2]) == ("GET", "/reviews"): return self.reviews[pull["number"]]
             if pull and (method, found[2]) == ("POST", "/reviews"): return self.reviewed(pull, who, body or {})
             if pull and (method, found[2]) == ("PUT", "/merge"): return self.merged(self.shown(pull), who, body or {})
+        if method == "DELETE" and path.startswith(f"{top}/git/refs/heads/"):
+            branch = urllib.parse.unquote(path.removeprefix(f"{top}/git/refs/heads/"))
+            if not self.tip(branch): raise Refused(422, message="Reference does not exist")
+            self.git("update-ref", "-d", f"refs/heads/{branch}"); raise Refused(204)
         raise Refused(404, message="Not Found", status="404")
 
     def git(self, *words): return subprocess.run(["git", "-C", str(self.bare), *words], check=True, capture_output=True, text=True, env=self.env).stdout.strip()
