@@ -29,7 +29,7 @@ class New(Fixture):
     def test_one_commit_with_the_words_and_every_job_at_rest(self):
         said = self.made(answers=("", "a phone", "?", "")); self.assertTrue(said[0].startswith(f"made: {self.dates}"), said); self.assertFalse(any("NOT LISTED" in line for line in said))
         self.assertEqual(self.in_dates("rev-list", "--count", "--all"), "1"); self.assertEqual(self.in_dates("symbolic-ref", "HEAD"), "refs/heads/main")
-        self.assertEqual((self.in_dates("remote"), self.in_dates("status", "--porcelain")), ("", "")); self.assertEqual(self.dates.stat().st_mode & 0o777, 0o755)
+        self.assertEqual((self.in_dates("remote"), self.in_dates("status", "--porcelain")), ("", "")); (self.root / "any").mkdir(); self.assertEqual(self.dates.stat().st_mode, (self.root / "any").stat().st_mode)
         app = run.applications(self.home)["dates"]; self.assertEqual(app.problems, []); config = app.config
         self.assertEqual((config["about"], config["authority"]["people"], config["visibility"]), (WORDS, ["the-owner"], "private"))
         self.assertFalse(any(job["enabled"] for job in config["jobs"].values())); self.assertLessEqual({"planner", "builder"}, set(config["jobs"]))
@@ -44,12 +44,36 @@ class New(Fixture):
         self.assertIn("- nothing yet", decided); self.assertEqual(left.count("Suggested:"), 4)
     def test_the_steps_offer_no_public_repository(self):
         said = "\n".join(self.made()); self.assertIn("gh repo create dates --private", said); self.assertNotIn("--public", said)
-        places = [said.index(words) for words in ("enabled = true", "nyx connect", "nyx ask dates planner", "merge <branch>", "sh test.sh", "gh repo create", "nyx ready dates")]; self.assertEqual(places, sorted(places))
+        places = [said.index(words) for words in ("enabled = true", "nyx connect", "nyx ask dates planner", "nyx desktop", "merge <branch>", "sh test.sh", "gh repo create", "nyx ready dates")]; self.assertEqual(places, sorted(places))
     def test_words_that_look_like_a_setting_stay_words(self):
         words = "a list where enabled = true and to_authority = [] are shown"; self.made(words)
         config = run.applications(self.home)["dates"].config; self.assertEqual(config["about"], words); self.assertFalse(any(job["enabled"] for job in config["jobs"].values()))
     def test_an_empty_folder_is_taken(self):
         self.dates.mkdir(); self.assertTrue(self.made()[0].startswith("made: ")); self.assertIn("dates", run.applications(self.home))
+
+    def test_an_empty_folder_keeps_who_may_read_it(self):
+        self.dates.mkdir(mode=0o700); self.assertTrue(self.made()[0].startswith("made: ")); self.assertEqual(self.dates.stat().st_mode & 0o777, 0o700)
+        aside = self.root / "aside"; self.dates.rename(aside); self.dates.mkdir(mode=0o700)
+        with unittest.mock.patch.object(run, "record", side_effect=OSError()): self.made()
+        self.assertEqual((list(self.dates.iterdir()), self.dates.stat().st_mode & 0o777), ([], 0o700))
+    def test_the_folder_one_stands_in_is_taken_by_its_own_name(self):
+        self.dates.mkdir(); self.addCleanup(os.chdir, os.getcwd()); os.chdir(self.dates); said = self.made(target=".")
+        self.assertTrue(said[0].startswith(f"made: {self.dates.resolve()}"), said); self.assertTrue(any(f"cd {self.dates.resolve()}" in line and "still stands" in line for line in said)); self.assertIn("dates", run.applications(self.home))
+        self.assertTrue(os.path.samefile(os.curdir, self.dates))
+    def test_no_variable_of_the_terminal_steers_the_repository(self):
+        (self.root / "objects").mkdir()
+        with unittest.mock.patch.dict(os.environ, {"GIT_OBJECT_DIRECTORY": str(self.root / "objects"), "GIT_AUTHOR_NAME": "Sam", "GIT_COMMITTER_NAME": "Sam", "GIT_DIR": str(self.app / ".git")}): self.assertTrue(self.made()[0].startswith("made: "))
+        self.assertEqual(self.in_dates("log", "-1", "--format=%an %cn"), "Nyx Nyx"); self.assertEqual(self.in_dates("fsck"), ""); self.assertEqual(list((self.root / "objects").iterdir()), [])
+    def test_an_answer_is_never_cut(self):
+        asked, typed = [], iter(("on a computer at home " * 12 + "but never at work", "at home, never at work", "", "", ""))
+        def ask(question): asked.append(question); return next(typed)
+        newapp.made(self.home, str(self.dates), WORDS, ask); self.assertIn("only its first 200 characters fit", asked[1])
+        self.assertIn("- Who uses it: at home, never at work\n", (self.dates / ".nyx/notes.md").read_text())
+    def test_one_that_has_its_line_stays_whatever_comes_right_after(self):
+        real = run.record
+        def record(*given, **named): real(*given, **named); raise KeyboardInterrupt
+        with unittest.mock.patch.object(run, "record", side_effect=record): said = self.made()
+        self.assertTrue(said[0].startswith("made: "), said); self.assertEqual(len(self.lines()), 1); self.assertEqual(self.lines()[0]["ref"], self.in_dates("rev-parse", "HEAD"))
 
     def test_what_it_refuses_leaves_nothing(self):
         self.nothing(self.made(""), "in some words"); self.nothing(self.made(" \n\x00 "), "in some words"); self.nothing(self.made("x" * 2001), "2000 characters")

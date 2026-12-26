@@ -138,7 +138,7 @@ def files_of(name, owner, words, answers):
 
 def git(folder, *args, check=True):
     """git in one folder, whatever repository this terminal's variables name. Its words are in English: `held_by` reads them."""
-    env = {key: value for key, value in os.environ.items() if key not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}   # they name a folder, an author or a setting of something else
     return subprocess.run(["git", "-C", str(folder), "-c", f"core.hooksPath={os.devnull}", "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", *args],
                           check=check, capture_output=True, encoding="utf-8", errors="replace", timeout=120, env={**env, "LC_ALL": "C"})
 
@@ -172,9 +172,9 @@ def answered(ask, words):
     answers = {}
     for at, (question, name, suggested) in enumerate(QUESTIONS):
         asked = f"{question} [Enter: {suggested}; ?: not decided] "
-        said = plain(ask(asked))[:ANSWER].strip()
-        while said and said != "?" and (over := beyond(words, {**answers, name: said}, QUESTIONS[at + 1:])) > 0:
-            said = plain(ask(f"Too long for the notes: only its first {fitting(said, over)} characters fit. {asked}"))[:ANSWER].strip()
+        said = plain(ask(asked))
+        while said and said != "?" and (fit := min(ANSWER, fitting(said, max(0, beyond(words, {**answers, name: said}, QUESTIONS[at + 1:]))))) < len(said):   # never cut: half a sentence can say the opposite
+            said = plain(ask(f"Too long for the notes: only its first {fit} characters fit. {asked}"))
         if said != "?":
             answers[name] = said or suggested
     return answers
@@ -182,7 +182,8 @@ def answered(ask, words):
 
 def placed(home, folder, files, owner):
     """Make the repository beside its place, move it there whole and record it. Raises when it can't, and then nothing of it is left."""
-    temporary, empty = None, folder.is_dir()
+    temporary, commit = None, ""
+    mode = folder.stat().st_mode & 0o777 if folder.is_dir() else None   # of the empty folder whose place it takes
     try:
         temporary = pathlib.Path(tempfile.mkdtemp(prefix=".nyx-new.", dir=folder.parent))
         for name, data in files.items():
@@ -193,33 +194,39 @@ def placed(home, folder, files, owner):
         git(temporary, "add", "--force", "--all")
         git(temporary, "commit", "--quiet", "--no-gpg-sign", "--no-verify", "-m", FIRST)
         commit = git(temporary, "rev-parse", "HEAD").stdout.strip()
-        temporary.chmod(0o755)
+        temporary.chmod((temporary / ".nyx").stat().st_mode & 0o777 if mode is None else mode)   # mkdtemp's own is closed to others: as any new folder of this account, or as its owner had made it
         os.rename(temporary, folder)   # the system refuses it where something came to lie there meanwhile
         run.record(home, app=folder.name, stage="new", result="done", ref=commit, by=owner)
     except BaseException:   # Ctrl-C too
-        if temporary and not temporary.exists():   # it was in its place and could not be recorded: nothing Nyx made stays without its line
-            os.rename(folder, temporary)
-            if empty:
+        if temporary and not temporary.exists():   # it is in its place
+            if any(line.get("stage") == "new" and line.get("ref") == commit for line in service.log(home, limit=5)):
+                return   # and has its line, which is never taken back: it is made
+            os.rename(folder, temporary)   # nothing Nyx made stays without its line
+            if mode is not None:
                 folder.mkdir()
+                folder.chmod(mode)
         raise
     finally:
         if temporary:
             shutil.rmtree(temporary, ignore_errors=True)
 
 
-def steps(folder, unlisted):
-    """What was made and what the owner does next, in order. `unlisted` says why this computer does not list it, or ""."""
+def steps(folder, unlisted, within=False):
+    """What was made and what the owner does next, in order. `unlisted` says why this computer does not list it, or "";
+    `within`, that the terminal stands in the empty folder it took the place of."""
     name, where = folder.name, shlex.quote(str(folder))
     return [f"made: {folder}, a git repository with one commit on its main branch; every job in it is switched off, and nothing was opened at a code host",
             f"  what it is to be: {folder / '.nyx' / 'notes.md'}",
             *([f"  NOT LISTED on this computer yet: {unlisted}. First: nyx add {where}"] if unlisted else []),
+            *([f"  this terminal still stands in the empty folder that was there: cd {where}"] if within else []),
             "Next:",
             f"  1. in {folder / '.nyx' / 'app.toml'}: enabled = true under [jobs.planner] and [jobs.builder]; for an engine outside this computer also code_may_leave = true under [data]. Then:",
             f'     git -C {where} commit -am "planner and builder switched on"',
             "  2. nyx connect   (the engines: a strong one for the planner, and one that builds)",
             f'  3. nyx ask {name} planner "the first tasks"',
-            f"  4. each change waits on a branch nyx/...: read it, then git -C {where} merge <branch>",
-            '  5. once the skeleton is merged: on_commit = ["sh test.sh"] under [tests] in app.toml, committed the same way',
+            "  4. nyx desktop   (Nyx itself: the builder works while it runs; left out where it is open already)",
+            f"  5. each change waits on a branch nyx/...: read it, then git -C {where} merge <branch>",
+            '  6. once the skeleton is merged: on_commit = ["sh test.sh"] under [tests] in app.toml, committed the same way',
             "For a code host, when you want one; Nyx never runs this itself:",
             f"  (cd {where} && gh repo create {name} --private --source . --push)",
             "  after which its repository goes into app.toml as repo, with a [code_host] table, committed and pushed",
@@ -245,8 +252,9 @@ def made(home, target, words, ask=None):
         fit = fitting(words, over)
         return [f"refused: what it is to be is {len(words) - fit} characters too long: the first {fit} of its {len(words)} fit into the notes every job is told, which hold {APP_NOTES} bytes, and a letter can take several"]
     try:
-        folder = pathlib.Path(target).expanduser()
+        folder = pathlib.Path(os.path.abspath(pathlib.Path(target).expanduser()))   # . has no name of its own
         folder = folder.parent.resolve() / folder.name
+        within = folder.is_dir() and os.path.exists(os.curdir) and os.path.samefile(folder, os.curdir)
         wrong = unfit(home, folder) or files_of(folder.name, owner, words, {})[1]   # said before anything is asked
         if wrong:
             return [f"refused: {wrong}"]
@@ -257,6 +265,8 @@ def made(home, target, words, ask=None):
         if stop is not None:   # put on while the questions were answered
             return [f"refused: stopped: {stop}"]
         placed(home, folder, files, owner)
+        if within:   # the folder this program stood in is gone
+            os.chdir(folder)
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:   # RuntimeError: ~ of an account that is not here
         return [f"refused: nothing was made: {type(error).__name__}"]
     try:
@@ -264,4 +274,4 @@ def made(home, target, words, ask=None):
         unlisted = "" if config else wrong[0]
     except (KeyboardInterrupt, OSError, ValueError, subprocess.SubprocessError) as error:   # it is made and recorded all the same, and said to be
         unlisted = type(error).__name__
-    return steps(folder, unlisted)
+    return steps(folder, unlisted, within)
