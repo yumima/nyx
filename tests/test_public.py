@@ -5,6 +5,7 @@ import os, pathlib, re, shutil, subprocess, sys, tempfile, unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import nyx
+from ops import VERSION as nyx_version
 
 PRIVATE = {"a home folder": re.compile(r"/(?:home|Users)/[a-z]"), **nyx.SECRETS}
 
@@ -18,6 +19,12 @@ def repository(path):
     """The repository a folder belongs to, the same for a checkout and for every other working copy of it."""
     done = subprocess.run(["git", "-C", str(path), "rev-parse", "--git-common-dir"], capture_output=True, text=True)
     return (path / done.stdout.strip()).resolve() if done.returncode == 0 else path.resolve()
+
+
+def published(root):
+    """Whether this working copy is a version of Nyx as it was published, with nothing changed: an update runs these tests on one, on the computer of someone whose application may be called by any word."""
+    asked = lambda *args: subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True).stdout.split("\n")
+    return any(nyx_version.fullmatch(one) for one in asked("tag", "--points-at", "HEAD")) and asked("status", "--porcelain") == [""]
 
 
 def names(apps):
@@ -35,6 +42,7 @@ class Public(unittest.TestCase):
     def test_no_file_that_git_would_publish_names_a_private_application(self):
         apps = pathlib.Path(os.environ.get("NYX_OWNERS") or os.environ.get("NYX_CONFIG", "~/.config/nyx")).expanduser() / "apps"
         if not apps.is_file(): self.skipTest("no list of applications is on this computer, so no name was looked for")
+        if published(ROOT): self.skipTest("this is a version as it was published, whatever the applications here are called")
         self.assertEqual(self.found(names(apps)), {})
     def found(self, private):
         files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
@@ -51,6 +59,14 @@ class Public(unittest.TestCase):
     def test_the_runner_tells_where_the_owners_list_is(self):
         if "NYX_OWNERS" in os.environ: self.assertNotEqual(os.environ["NYX_OWNERS"], os.environ["NYX_CONFIG"])
         self.assertIn('"NYX_OWNERS": os.environ.get("NYX_CONFIG", "~/.config/nyx")', (ROOT / "tests/__main__.py").read_text(encoding="utf-8"))
+
+    def test_the_names_on_a_computer_say_nothing_of_a_version_that_is_published(self):
+        with tempfile.TemporaryDirectory() as folder:
+            git = lambda *args: subprocess.run(["git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True)
+            git("init", "-q"); git("commit", "-q", "--allow-empty", "-m", "one"); self.assertFalse(published(folder))
+            git("tag", "try"); self.assertFalse(published(folder)); git("tag", "v1.2.3"); self.assertTrue(published(folder))
+            (pathlib.Path(folder) / "new.py").write_text("shop"); self.assertFalse(published(folder))   # what is written since is looked at
+            git("add", "-A"); git("commit", "-q", "-m", "two"); self.assertFalse(published(folder))
 
     def test_it_can_fail(self):
         self.assertEqual(leaks("see /ho" + "me/sam/notes"), ["a home folder"])

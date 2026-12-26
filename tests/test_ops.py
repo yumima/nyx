@@ -567,8 +567,19 @@ class Upkeep(Fixture):
         with tarfile.open(self.root / "odd.tgz", "w:gz") as tar: tar.add(self.app / "CHANGELOG.md" if (self.app / "CHANGELOG.md").exists() else self.home.config / "apps", "../../escape")
         self.assertIn("never does", ops.recover(new, self.root / "odd.tgz")[0]); self.assertIn("can't be read", ops.recover(new, self.root / "none.tgz")[0])
         self.assertFalse(new.data.exists()); self.assertFalse(new.config.exists())
+    def test_tests_that_take_too_long_end_with_every_program_they_started(self):
+        tree = self.root / "slow"; (tree / "tests").mkdir(parents=True)
+        (tree / "tests/__main__.py").write_text("import pathlib, subprocess, sys, time\nchild = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\npathlib.Path('child').write_text(str(child.pid))\ntime.sleep(60)\n")
+        with self.assertRaises(subprocess.TimeoutExpired): ops.tested(tree, longest=3)
+        child = int((tree / "child").read_text())
+        def ended():
+            done = subprocess.run(["ps", "-o", "stat=", "-p", str(child)], capture_output=True, text=True); return done.returncode != 0 or done.stdout.strip().startswith("Z")
+        for _ in range(100):
+            if ended(): break
+            time.sleep(0.1)
+        self.assertTrue(ended())
     def test_an_update_switches_only_to_a_version_whose_own_tests_pass(self):
-        repo = self.root / "nyx-copy"; (repo / "tests").mkdir(parents=True)
+        repo = self.root / "nyx-copy"; (repo / "tests").mkdir(parents=True); (repo / "tests/__main__.py").write_text('import unittest\nunittest.main(None, None, ["", "discover", "tests"])\n')
         def git(*args): subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True)
         def version(tag, body):
             (repo / "tests/test_x.py").write_text(f"import unittest\nclass T(unittest.TestCase):\n    def test_x(self): {body}\n"); git("add", "-A"); git("commit", "-qm", tag); git("tag", tag)
@@ -579,9 +590,9 @@ class Upkeep(Fixture):
         far = self.root / "far"; subprocess.run(["git", "init", "-q", "--bare", str(far)], check=True, capture_output=True); git("remote", "add", "upstream", str(far))
         self.assertEqual(update(), ("already at v0.1.9", True))
         version("v0.1.10", "self.fail()"); git("tag", "v9"); git("tag", "v9.0.0-rc1"); git("checkout", "-q", "--detach", "v0.1.9")   # numbers, not letters; a tag of another form is no version
-        self.assertEqual(update(), ("v0.1.10 fails its own tests; nothing was updated", False)); self.assertEqual(said, ["v0.1.10 is newer than v0.1.9: running its own tests, a few minutes"])
+        self.assertEqual(update(), ("v0.1.10 fails its own tests: test_x; nothing was updated", False)); self.assertEqual(said, ["v0.1.10 is newer than v0.1.9: running its own tests, a few minutes"])
         self.assertIn("self): pass", (repo / "tests/test_x.py").read_text())
-        git("checkout", "-q", "main"); version("v0.2.0", "pass"); git("checkout", "-q", "--detach", "v0.1.9")
+        git("checkout", "-q", "main"); (repo / "nyx.py").write_text("import json\nprint(json.dumps({'host': [], 'applications': [], 'next': []}))\n"); version("v0.2.0", "pass"); git("checkout", "-q", "--detach", "v0.1.9")
         self.assertEqual(update(), ("now at v0.2.0", True))
         git("commit", "-q", "--allow-empty", "-m", "ahead"); self.assertEqual(update(), ("this copy is newer than v0.2.0, the newest version; nothing was updated", True))
         self.home.data.mkdir(parents=True, exist_ok=True); (self.home.data / "restart").write_text("x")
@@ -593,6 +604,16 @@ class Upkeep(Fixture):
         what, ok = update(); self.assertFalse(ok); self.assertTrue(what.startswith("the newest version can't be asked for: fatal: "), what); self.assertTrue(what.endswith("; nothing was updated"))
         for name in "abcd": (repo / f"{name}.txt").write_text("mine")
         self.assertEqual(update(), ("this copy has changes of its own (a.txt, b.txt, c.txt and 1 more); nothing was updated", False))
+    def test_an_update_says_what_the_new_version_refuses_in_the_settings(self):
+        script = pathlib.Path(nyx.__file__).resolve(); said = lambda script=script: ops.refused_settings(self.home, script); host = self.home.config / "host.toml"
+        host.write_text('owner = "the-owner"\n'); self.assertEqual(said(), [])
+        host.write_text('owner = "the-owner"\nheartbeat = "https://me:word' + chr(64) + 'watch.example/ping"\n'); lines = said(); self.assertIn("this version refuses something in your settings", lines[0]); self.assertEqual(lines[1:], ["  host.toml: heartbeat must be the https address of the owner's watcher, with no sign-in in it"])
+        with unittest.mock.patch.object(ops, "restarted", lambda home, script: (["the service was restarted and runs it"], True)): self.assertEqual(ops.moved(script.parent, self.home), ("\n".join(["the service was restarted and runs it", *lines]), True))
+        fake = self.root / "says.py"; fake.write_text("import json\nprint(json.dumps({'host': [], 'applications': [{'name': 'shop', 'path': '/x', 'problems': ['no jobs'], 'refused': ['fix: it is not strong']}]}))\n")
+        self.assertEqual(said(fake)[1:], ["  shop: no jobs", "  shop: fix: it is not strong"])
+        fake.write_text("import json, os\nprint(json.dumps({'host': [os.environ['NYX_CONFIG'], os.environ['NYX_DATA']], 'applications': []}))\n"); near = type("Near", (), {"config": pathlib.Path(os.path.relpath(self.home.config)), "data": pathlib.Path(os.path.relpath(self.home.data))})
+        self.assertEqual(ops.refused_settings(near, fake)[1:], [f"  host.toml: {self.home.config.resolve()}", f"  host.toml: {self.home.data.resolve()}"])
+        self.assertEqual(said(self.root / "none.py"), ["whether your settings fit this version could not be checked: nyx check says it"])
     def test_a_service_of_an_earlier_version_is_noticed_where_the_newest_is_here_already(self):
         import unittest.mock
         repo = pathlib.Path(nyx.__file__).resolve().parent; script, asked = repo / "nyx.py", []

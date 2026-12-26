@@ -69,7 +69,9 @@ Each application carries a `.nyx/` directory in its own repository. `app.toml` d
 
 A job makes one of three kinds of thing, and the guard treats each kind identically for every job: items, reports and drafts stay inside Nyx; issues and pull requests are proposals; a declared output is an effect, carried out on the owner's yes to its exact content, or alone by a job that has earned it. A source or output Nyx has no connector for is supplied by the application in `.nyx/connectors/`.
 
-Marketing through social media is a set of such jobs: plan, write, publish, listen, measure. Each account is one output with a daily limit, and every post and reply is released by a yes to its exact text, until the job has earned acting alone. Nyx reads `.nyx/` only from the default branch.
+What operations work on is read the same way: a mailbox, issues, pages and feeds, JSON files in S3, a server that speaks MCP. Mail is answered after a yes to the exact letter.
+
+Marketing through social media is a set of such jobs: plan, write, publish, listen, measure. Nyx has connectors for Mastodon, Bluesky, X and a Facebook Page; at TikTok it reads the figures and puts photos in the owner's inbox as a draft; for RedNote and Reddit it writes the post and the owner posts it by hand; and one tool of a server that speaks MCP can be an output too. Each account is one output with a daily limit, and every post and reply is released by a yes to its exact text, until the job has earned acting alone. Nyx reads `.nyx/` only from the default branch.
 
 A public repository exposes `.nyx/` to everyone: it must not contain secrets or customer text.
 

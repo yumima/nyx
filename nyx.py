@@ -1260,7 +1260,7 @@ def command(home, name, rest, run, service):
         print(f"nyx is now a command of this account: {where}" + ("" if on_path else f"\n{where.parent} is not on your PATH: add it, then open a new terminal"))
         return 0
     if name == "desktop" and rest in ([], ["--install"], ["--no-loop"]):
-        import desktop
+        import desktop, ops
         if rest == ["--install"]:
             try:
                 made = desktop.install()
@@ -1273,11 +1273,11 @@ def command(home, name, rest, run, service):
             print(f"listed among this account's applications: {made}")
             print(desktop.on_desk(made))
             print(desktop.in_dock())
+            ops.icon_placed(True)
             if desktop.MAC:
                 print("Quitting the window's browser ends Nyx; closing its window alone does not." if any(desktop.found_browsers()) else
                       "No browser of the Chrome family is here: the page opens in the default browser, and Nyx runs until this account logs out or its program is ended: pkill -f 'nyx.py desktop'")
             return 0
-        import ops
         for line in ops.at_login(pathlib.Path(__file__).resolve()):
             print(line, flush=True)
         return desktop.run(home, loop=not rest)
