@@ -589,16 +589,23 @@ def checked(args, home):
     return {"applications": found, "host": host_wrong(home, [*apps, *app_paths(home.config / "apps")]), "next": way_on(home, args[0]) if args else []}
 
 
+def read_host(path):
+    """The owner's settings on this computer and what is wrong with them: (the settings, []), (None, why not), or (None, []) where there are none."""
+    try:
+        host = tomllib.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None, []
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        return None, [f"can't be read: {getattr(error, 'strerror', None) or error}"]
+    wrong = host_problems(host)
+    return (None, wrong) if wrong else (host, [])
+
+
 def host_wrong(home, apps):
     """What is wrong with host.toml, where there is one: that it can't be used, so that no job of any application finds an
     engine, or that it names engines for the jobs of an application that none of these calls itself."""
-    try:
-        host = tomllib.loads((home.config / "host.toml").read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return []
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
-        return [f"can't be read: {error}"]
-    if wrong := host_problems(host):
+    host, wrong = read_host(home.config / "host.toml")
+    if host is None:
         return wrong
     configs = [None if problems(app) else load(read_folder(app))[0] for app in apps]
     if None in configs:   # one whose name can't be told may be the one that is meant

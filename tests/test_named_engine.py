@@ -117,6 +117,15 @@ class NamedEngine(Fixture):
         (self.home.config / "host.toml").write_text("owner = "); (line,) = self.host_said(); self.assertIn("can't be read", line)
         (self.home.config / "host.toml").write_bytes("# caf\u00e9".encode("latin-1")); (line,) = self.host_said(); self.assertIn("can't be read", line)
         (self.home.config / "host.toml").unlink(); self.assertEqual(self.host_said(), [])
+    def test_while_the_file_can_not_be_used_no_job_has_its_turn_and_what_is_hidden_stays_so(self):
+        self.addCleanup(engines.seal.keep_out, []); path = self.home.config / "host.toml"; hidden = str(self.home.config / "hidden")
+        path.write_text(f'hidden = "{hidden}"\n' + HOST); self.assertIsNotNone(self.home.host()); kept = list(engines.seal.KEPT_OUT); self.assertIn(hidden, kept)
+        for wrong in (b"owner = ", "# caf\u00e9".encode("latin-1"), HOST.encode() + b'[applications.example.engines]\npost = ""\n'):
+            with self.subTest(wrong[-20:]):
+                path.write_bytes(wrong); (one,) = run.cycle(self.home, {"plain": self.engine("plain")}); self.assertTrue(one[2].startswith("skipped: host.toml "), one)
+                engines.available(self.home.host(), self.home); service.graph(self.home); self.assertEqual(engines.seal.KEPT_OUT, kept); self.assertEqual(self.asked, [])
+                st = self.home.state(); self.assertIsNone(st.last_ran("example", "post")[0]); st.db.close()
+        self.name(); self.assertEqual(self.cycle("plain")["post"], "waiting")   # mended, everything due is done
     def test_the_applications_own_cap_of_none_is_said_beforehand(self):
         self.name(FAR + "[applications.example]\nmonthly_cap = 0\n", post="far"); (line,) = self.refused(); self.assertIn("its own monthly_cap is 0", line)
         self.name("[applications.example]\nmonthly_cap = 0\n", post="other"); self.assertEqual(self.refused(), [])   # one on this computer has no cap

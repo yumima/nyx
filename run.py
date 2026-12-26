@@ -74,11 +74,8 @@ class Home:
 
     def host(self):
         """The owner's settings on this computer, or None when they are missing or unusable."""
-        try:
-            host = tomllib.loads((self.config / "host.toml").read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
-            return None
-        if nyx.host_problems(host):
+        host = nyx.read_host(self.config / "host.toml")[0]
+        if host is None:   # the folders kept out of every room stay kept out
             return None
         seal.keep_out([host["hidden"]] if "hidden" in host else [])   # the hidden cases: there in no room this program starts
         return host
@@ -1693,7 +1690,7 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
     ledger.ready(home.ledger)   # nothing is started that could not be recorded
     found = applications(home, fetch=True, only=named)   # each remote is asked before the lock is taken
     with state.lock(home.data, patient=True):
-        st, host = home.state(), home.host()
+        st, host, unusable = home.state(), home.host(), nyx.read_host(home.config / "host.toml")[1]
         try:
             import service   # here, not at the top: it reads this module
             listed = found if named is None else applications(home)   # every one, also where this cycle is of one alone
@@ -1709,11 +1706,11 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
                     continue
                 config, wrong = application.config, application.problems
                 stop = stopped(home, name)
-                standing = wrong[0] if config is None else f"stopped: {stop}" if stop else ""
+                standing = wrong[0] if config is None else f"stopped: {stop}" if stop else f"host.toml {unusable[0]}" if unusable else ""
                 if st.news(f"load/{name}", standing, unsaid=""):
                     record(home, app=name, stage="load", result="skipped" if standing else "running", reason=standing)
-                if standing:   # nothing is read, and no engine is started, while a stop is on or the settings are not usable
-                    happened.append((name, "", "skipped: stopped" if config is not None else f"skipped: {standing}"))
+                if standing:   # nothing is read, no engine is started and no job has had its turn, while a stop is on or the settings are not usable
+                    happened.append((name, "", "skipped: stopped" if config is not None and stop else f"skipped: {standing}"))
                     continue
                 try:
                     with state.working(home.data, name):
