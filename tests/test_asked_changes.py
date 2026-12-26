@@ -83,6 +83,7 @@ class Asked(CodeHost):
     def test_a_long_review_is_cut_and_says_so(self):
         text = self.review(said(body="x" * (codehost.LONGEST_ASKED + 1)))["asked"][0]["text"]
         self.assertEqual(text, "x" * codehost.LONGEST_ASKED + "\n(cut here: the review is longer)")
+        self.assertTrue(self.review(said(body="x" * (codehost.LONGEST_ASKED + 1)), said(id=2, body="Also rename it."))["asked"][0]["text"].endswith("longer)\nAlso rename it."))   # the newest is never what is cut away
 
     def test_every_page_is_read_and_too_many_are_none(self):
         others = [said(by="stranger")] * 100

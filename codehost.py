@@ -468,12 +468,13 @@ def review(home, application, item, host):
         return f"{each.get('path')}{'' if at is None else f', line {at}'}: {each.get('body') or ''}"
     asked = []
     for mine in stand.values():
-        parts = []
+        texts = []
         for one in mine:
-            parts += [str(one["body"])] if one.get("body") else []
+            parts = [str(one["body"])] if one.get("body") else []
             parts += ["(its remarks on single lines could not be read)"] if remarks is None else [line(each) for each in remarks if isinstance(each, dict) and each.get("pull_request_review_id") == one.get("id")]
-        text = "\n".join(parts)
-        asked.append({"by": login(mine[-1]), "text": text if len(text) <= LONGEST_ASKED else text[:LONGEST_ASKED] + "\n(cut here: the review is longer)"})
+            text = "\n".join(parts)
+            texts.append(text if len(text) <= LONGEST_ASKED else text[:LONGEST_ASKED] + "\n(cut here: the review is longer)")   # each by itself, so none pushes out another
+        asked.append({"by": login(mine[-1]), "text": "\n".join(texts)})
     return {"head": head, "asked": asked}
 
 
