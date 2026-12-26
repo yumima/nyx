@@ -209,11 +209,10 @@ def earned(st, config, job):
     def stood(one):
         """When this one ends the row, or counts in it. One that was doubted does so where it became so, unless something
         else came of it later. One that was asked for again and judged wrong, whichever try that was
-        of, does so from when it was asked for or judged, the later of the two: no look at it moves either."""
-        id, status, again = one["id"], one["status"], st.said_of(f"try/{one['id']}")
-        news = status in (UNKNOWN, REJECTED) or status in (HELD, WAITING, REFUSED) and st.said_of(f"later/{id}") is not None or again is not None and status == DONE and id in edited
+        of, does so from when it was asked for or judged, the later of the two, or from when it was sent after all; a look at one that is held moves none of them."""
+        id, status, again, verdict = one["id"], one["status"], st.said_of(f"try/{one['id']}"), verdicts.get(one["id"], ("",))
+        news = status in (UNKNOWN, REJECTED) or status in (HELD, WAITING, REFUSED) and st.said_of(f"later/{id}") is not None or again is not None and status == DONE and (id in edited or verdict[0] == "wrong")
         since = one["changed"] if news else doubted.get(id, one["changed"])
-        verdict = verdicts.get(id, ("",))
         return max(since, float(again), verdict[3]) if again is not None and verdict[0] == "wrong" else since
     for item in sorted(mine, key=lambda one: (stood(one), one["id"]), reverse=True):
         if item["status"] in (REJECTED, UNDONE, UNKNOWN) or item["id"] in doubted or verdicts.get(item["id"], ("",))[0] == "wrong" or (item["status"] == DONE and item["id"] in edited) \

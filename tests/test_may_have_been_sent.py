@@ -246,6 +246,7 @@ class MayHaveBeenSent(Fixture):
     def test_one_judged_wrong_that_is_held_does_not_keep_the_row_at_nothing(self):
         self.setting(("max_a_day = 2", "max_a_day = 9")); id = self.lost(); self.next("next"); other = self.waiting(); self.anew(id); service.judge(self.home, id, "wrong", "", "the-owner"); self.assertEqual(self.yes(other)["result"], "done"); self.assertEqual(self.row(), 1)
         st = self.home.state(); st.set_item(id, run.HELD, "until its hour"); st.db.close(); self.assertEqual(self.row(), 1)   # looked at again, with nothing new
+        st = self.home.state(); st.set_item(id, run.WAITING, "as before"); st.db.close(); self.assertEqual(self.yes(self.now(id))["result"], "done"); self.assertEqual(self.row(), 0)   # sent with that verdict on it
     def test_a_late_word_that_it_is_gone_takes_nothing_from_what_was_earned_since(self):
         self.setting(("max_a_day = 2", "max_a_day = 9")); id = self.undoing(); self.next("next"); self.yes(self.waiting()); self.assertEqual(self.row(), 1)
         self.assertIn("said the-owner", service.not_posted(self.home, id, "gone", "the-owner")["reason"]); self.assertEqual(self.now(id)["status"], run.UNDONE); self.assertEqual(self.row(), 1)
