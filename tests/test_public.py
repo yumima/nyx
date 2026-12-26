@@ -11,7 +11,7 @@ PRIVATE = {"a home folder": re.compile(r"/(?:home|Users)/[a-z]"), **nyx.SECRETS}
 
 def leaks(text, app_names=()):
     found = [what for what, pattern in PRIVATE.items() if pattern.search(text)]
-    return found + [f"the private app {name}" for name in app_names if re.search(re.escape(name), text, re.I)]
+    return found + (["a private application's name"] if any(re.search(re.escape(name), text, re.I) for name in app_names) else [])   # never which: what a test says can end in a public issue
 
 
 def repository(path):
@@ -31,11 +31,16 @@ def names(apps):
 
 class Public(unittest.TestCase):
     def test_no_file_that_git_would_publish_is_private(self):
-        private = names(pathlib.Path(os.environ.get("NYX_OWNERS") or os.environ.get("NYX_CONFIG", "~/.config/nyx")).expanduser() / "apps")
+        self.assertEqual(self.found(()), {})
+    def test_no_file_that_git_would_publish_names_a_private_application(self):
+        apps = pathlib.Path(os.environ.get("NYX_OWNERS") or os.environ.get("NYX_CONFIG", "~/.config/nyx")).expanduser() / "apps"
+        if not apps.is_file(): self.skipTest("no list of applications is on this computer, so no name was looked for")
+        self.assertEqual(self.found(names(apps)), {})
+    def found(self, private):
         files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
         files = [f for f in files if f and (ROOT / f).is_file()]
         self.assertIn("nyx.py", files)
-        self.assertEqual({f: found for f in files if (found := leaks(f + "\n" + (ROOT / f).read_text(encoding="utf-8"), private))}, {})
+        return {f: found for f in files if (found := leaks(f + "\n" + (ROOT / f).read_text(encoding="utf-8"), private))}
 
     def test_an_application_is_looked_for_by_its_folder_and_by_its_own_name(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -51,7 +56,7 @@ class Public(unittest.TestCase):
         self.assertEqual(leaks("see /ho" + "me/sam/notes"), ["a home folder"])
         self.assertEqual(leaks("sam" + "@corp.com"), ["an email address"])
         self.assertEqual(leaks("AKIA" + "A" * 16), ["a key"])
-        self.assertEqual(leaks("tested on My-Shop", ["my-shop"]), ["the private app my-shop"])
+        self.assertEqual(leaks("tested on My-Shop", ["my-shop"]), ["a private application's name"])
 
 
 if __name__ == "__main__":
