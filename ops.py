@@ -88,7 +88,7 @@ def beat(home, send=None, cycle=None):
         (send or post)(host["heartbeat"], {"at": int(time.time()), "head": ledger.head(home.ledger), "cycle": cycle})
         return ""
     except Exception as error:
-        return f"the watcher was not told: {str(error)[:120]}"
+        return f"the watcher was not told: {str(error)[:120] if isinstance(error, OSError) else type(error).__name__}"   # any other can repeat the address, which can carry a password
 
 
 def pulse(home, send=None, started=0):

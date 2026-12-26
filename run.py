@@ -1021,8 +1021,8 @@ def tested(home, application, one, folder=None):
 def answers(url):
     """Does the application answer at this address? A local address may use a certificate of its own making."""
     try:
-        context = ssl._create_unverified_context() if engines_module.is_local(url) else None
-        with urllib.request.urlopen(url, timeout=5, context=context) as response:
+        opener = urllib.request.build_opener(engines_module.Past, urllib.request.HTTPSHandler(context=ssl._create_unverified_context())) if engines_module.is_local(url) else engines_module.OPEN
+        with opener.open(url, timeout=5) as response:
             return response.status < 500
     except urllib.error.HTTPError as error:   # "sign in first" is an answer too
         error.close()

@@ -70,7 +70,14 @@ class Stays(urllib.request.HTTPRedirectHandler):
         return None
 
 
-DIRECT = urllib.request.build_opener(Stays)
+class Past(urllib.request.ProxyHandler):
+    """An address on this computer is asked past any proxy the account has set: what is sent there may be what must not leave."""
+    def proxy_open(self, request, proxy, kind):
+        return None if is_local(request.full_url) else super().proxy_open(request, proxy, kind)
+
+
+DIRECT = urllib.request.build_opener(Past, Stays)
+OPEN = urllib.request.build_opener(Past)   # the same, where an answer that points elsewhere is followed
 
 
 def is_local(url):

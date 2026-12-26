@@ -296,6 +296,8 @@ def shape(config):
     found += codehost.problems(config)
     if "serve" in config["build"] and "ready_url" not in config["build"]:
         found.append("build.serve needs build.ready_url, the address that answers once the application is up")
+    if "ready_url" in config["build"] and not askable_address(config["build"]["ready_url"]):   # it is said again where nothing answers at it
+        found.append("build.ready_url must be an http or https address, with no sign-in in it")
     for name, table in outputs.items():
         if name in NEVER:
             found.append(f"outputs.{name}: no job may {name}")
