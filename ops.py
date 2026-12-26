@@ -584,9 +584,9 @@ def refused_settings(home, script):
     program may still be the earlier one. [] when it refuses nothing; a check that gives no answer is said too."""
     try:
         done = subprocess.run([sys.executable, str(script), "check", "--json"], capture_output=True, text=True, errors="replace", timeout=300, stdin=subprocess.DEVNULL,
-                              cwd=pathlib.Path.home(), env={**os.environ, "NYX_CONFIG": str(home.config), "NYX_DATA": str(home.data)})
+                              cwd=pathlib.Path.home(), env={**os.environ, "NYX_CONFIG": str(home.config.resolve()), "NYX_DATA": str(home.data.resolve())})   # whole paths: it is asked from another folder
         found = json.loads(done.stdout)
-        wrong = [f"host.toml: {one}" for one in found["host"]] + [f"{app['name'] or app['path']}: {one}" for app in found["applications"] for one in app["problems"]]
+        wrong = [f"host.toml: {one}" for one in found["host"]] + [f"{app['name'] or app['path']}: {one}" for app in found["applications"] for one in (*app["problems"], *app["refused"])]
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         return ["whether your settings fit this version could not be checked: nyx check says it"]
     return ["this version refuses something in your settings, and what depends on it stays off until it is changed; nyx check says when it is right:", *(f"  {one}" for one in wrong)] if wrong else []

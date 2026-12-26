@@ -609,6 +609,10 @@ class Upkeep(Fixture):
         host.write_text('owner = "the-owner"\n'); self.assertEqual(said(), [])
         host.write_text('owner = "the-owner"\nheartbeat = "https://me:word' + chr(64) + 'watch.example/ping"\n'); lines = said(); self.assertIn("this version refuses something in your settings", lines[0]); self.assertEqual(lines[1:], ["  host.toml: heartbeat must be the https address of the owner's watcher, with no sign-in in it"])
         with unittest.mock.patch.object(ops, "restarted", lambda home, script: (["the service was restarted and runs it"], True)): self.assertEqual(ops.moved(script.parent, self.home), ("\n".join(["the service was restarted and runs it", *lines]), True))
+        fake = self.root / "says.py"; fake.write_text("import json\nprint(json.dumps({'host': [], 'applications': [{'name': 'shop', 'path': '/x', 'problems': ['no jobs'], 'refused': ['fix: it is not strong']}]}))\n")
+        self.assertEqual(said(fake)[1:], ["  shop: no jobs", "  shop: fix: it is not strong"])
+        fake.write_text("import json, os\nprint(json.dumps({'host': [os.environ['NYX_CONFIG'], os.environ['NYX_DATA']], 'applications': []}))\n"); near = type("Near", (), {"config": pathlib.Path(os.path.relpath(self.home.config)), "data": pathlib.Path(os.path.relpath(self.home.data))})
+        self.assertEqual(ops.refused_settings(near, fake)[1:], [f"  host.toml: {self.home.config.resolve()}", f"  host.toml: {self.home.data.resolve()}"])
         self.assertEqual(said(self.root / "none.py"), ["whether your settings fit this version could not be checked: nyx check says it"])
     def test_a_service_of_an_earlier_version_is_noticed_where_the_newest_is_here_already(self):
         import unittest.mock
