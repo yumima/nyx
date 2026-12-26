@@ -319,8 +319,8 @@ def started(words, **how):
     process = subprocess.Popen(words, start_new_session=True, **how)
     STARTED.difference_update([one for one in list(STARTED) if one.returncode is not None])
     STARTED.add(process)
-    if OVER.is_set():   # it came between
-        stopped(signal.SIGKILL)
+    if OVER.is_set():   # it came between: it alone is ended here, the others have been asked and keep their time
+        stopped(signal.SIGKILL, [process])
     return process
 
 
