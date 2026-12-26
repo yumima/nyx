@@ -204,9 +204,6 @@ def at(repository, commit):
     return names, lines
 
 
-SHORTER = "Your answer was cut off at its longest, so nothing of it was used. Answer again, and shorter."
-
-
 def reader(engine, names, lines, steps=STEPS):
     """A model engine that looks before it answers: (app, job, brief, inputs) -> a list of proposals. It is shown the
     parts of the files it asks for, and can change none: there is no form for it, and nothing here writes."""
@@ -223,7 +220,7 @@ def reader(engine, names, lines, steps=STEPS):
             try:
                 words, cut = engine.ask(system, fitted(turns, room * HELD)), False
             except engines.CutOff:
-                if cut:   # asked for a shorter one, and still too long: whoever gave it so much can give it less
+                if cut:   # asked for a shorter one, and still too long: asked once more it would be again
                     raise
                 words, cut = "(cut off)", True
             answer = engines.parsed(words)
@@ -233,13 +230,13 @@ def reader(engine, names, lines, steps=STEPS):
             if answer is not None and isinstance(answer.get("read"), list) and answer["read"]:
                 reply = shown(None, answer["read"], room, lines)
             elif cut:
-                reply = SHORTER
+                reply = engines.SHORTER
             else:
                 reply = "Answer with one JSON object in one of the two forms: read, or proposals."
-            if step == steps - 2:
+            if step >= steps - 2:
                 reply += "\n\nYou have been shown enough: your next answer is the last, and must be proposals."
             turns.append({"role": "user", "content": reply})
-        raise engines.Failed(f"the model gave no answer in {steps} askings")
+        raise engines.CutOff(engines.CUT) if step == steps else engines.Failed(f"the model gave no answer in {steps} askings")
     reading.room, reading.ask = getattr(engine, "room", engines.ROOM), engine.ask
     return reading
 
@@ -278,7 +275,7 @@ def hand(engine, steps=STEPS):
             answer = engines.parsed(words)
             turns.append({"role": "assistant", "content": words[:room * 2]})
             if cut:
-                reply = SHORTER + " Change what is there with small edits, not whole files."
+                reply = engines.SHORTER + " Change what is there with small edits, not whole files."
                 note("  (an answer that was cut off at its longest)")
             elif answer is None:
                 reply = "That was not one JSON object. Answer in one of the three forms."

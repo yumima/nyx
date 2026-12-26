@@ -85,6 +85,7 @@ PARAMETERS = ("max_tokens", "temperature")   # of the chat completions request: 
 REFUSED = {}   # (address, model) -> those of PARAMETERS it refused, for as long as this process runs
 PROVED = set()   # (address, model) that answered once it was asked without them: until then what was refused is only a guess
 UNSUPPORTED = re.compile(r"unsupported|(\bnot|n't) (\w+ )?support", re.I)
+SHORTER = "Your answer was cut off at its longest, so nothing of it was used. Answer again, and shorter."
 CUT = "the model's answer was cut off at its longest"
 NO_KEY = re.compile(r"\b(invalid|incorrect|expired) api[ _-]?key\b|\bapi[ _-]?key (is |was |has )?(not valid|not found|invalid|incorrect|expired)\b|\b(invalid_api_key|api_key_invalid)\b", re.I)
 
@@ -259,7 +260,12 @@ def patient(once):
 def asking(ask, room):
     """The engine a job is done with, from the asking itself: (app, job, brief, inputs) -> a list of proposals."""
     def engine(app, job, brief, inputs):
-        answer = parsed(ask(FRAME + brief, [{"role": "user", "content": json.dumps({"inputs": inputs}, ensure_ascii=False)}]))
+        turns = [{"role": "user", "content": json.dumps({"inputs": inputs}, ensure_ascii=False)}]
+        try:
+            words = ask(FRAME + brief, turns)
+        except CutOff:   # once more, for a shorter one
+            words = ask(FRAME + brief, [*turns, {"role": "assistant", "content": "(cut off)"}, {"role": "user", "content": SHORTER}])
+        answer = parsed(words)
         return answer["proposals"] if answer and isinstance(answer.get("proposals"), list) else []
     engine.room, engine.ask = room, ask
     return engine

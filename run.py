@@ -804,29 +804,14 @@ def worked(home, st, application, job_name, engines, host, again):
         brief += "\n\nNot read this time, so what it holds is unknown: " + "; ".join(unread) + "."
     if "pull-request" in job["makes"]:
         return coded(home, st, application, job_name, engine, brief, new, host, chosen)
+    fresh = []   # the runs whose answer was given just now, and not taken from what an interrupted one had saved
     def answered(batch, run):
-        """The engine's proposals for these inputs, or None. An answer that was cut off would be cut off again, and keep all
-        that comes after it waiting: what was asked together is asked apart, down to one input, and that one is left out.
-        Each part's answer is kept as it comes, so none is asked for twice; `short` keeps what a run that is taken up again
-        could not know: how many inputs were left out, and whether a second look took something away."""
-        def asked(some, name):
-            before = getattr(engine, "dropped", 0)
-            if not st.kept(run, f"apart/{name}"):
-                try:
-                    with outside(home, host, chosen):
-                        said = engine(app, job_name, brief + wish(some[0]), [given(one) for one in some])
-                    return {"said": said, "cut": 0, "dropped": getattr(engine, "dropped", 0) > before}
-                except engines_module.CutOff:
-                    if len(some) == 1:
-                        return {"said": None, "cut": 1, "dropped": getattr(engine, "dropped", 0) > before}
-                    st.step(run, f"apart/{name}", lambda: True)
-            half = len(some) // 2
-            parts = [st.step(run, f"part/{name}{at}", lambda: asked(each, f"{name}{at}")) for at, each in enumerate((some[:half], some[half:]))]
-            lists = [part["said"] for part in parts if isinstance(part["said"], list)]
-            return {"said": [one for each in lists for one in each] if lists else None, "cut": sum(part["cut"] for part in parts), "dropped": any(part["dropped"] for part in parts)}
-        found = asked(batch, "")
-        st.step(run, "short", lambda: {"cut": found["cut"], "dropped": found["dropped"]})
-        return found["said"]
+        fresh.append(run)
+        with outside(home, host, chosen):
+            try:
+                return engine(app, job_name, brief + wish(batch[0]), [given(one) for one in batch])
+            except engines_module.CutOff as error:   # it was asked for a shorter one already: asked again at the next look it would keep all that comes after it waiting
+                return str(error)   # kept in the place of proposals, so that it is never taken for an answer that proposed nothing
     own = git(application.path, "rev-parse", "HEAD") in (application.began, git(application.path, "rev-parse", application.ref)) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
     heard = cut = 0
     for batch in [*([one] for one in new if "asked" in one), *batches([one for one in new if "asked" not in one], room)]:   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
@@ -840,13 +825,11 @@ def worked(home, st, application, job_name, engines, host, again):
         st.step(state.action_id(app, job_name, "run", ids), "input", lambda: [one["text"] if isinstance(one.get("text"), str) else json.dumps({name: value for name, value in one.items() if name != "id"}, ensure_ascii=False, default=str) for one in batch])
         step = state.action_id(app, job_name, "run", ids)
         proposals = st.step(step, "decide", lambda: answered(batch, step))
-        short = st.kept(step, "short") or {"cut": 0, "dropped": False}
-        if short["cut"]:
-            cut += short["cut"]
-            if st.news(f"cut/{step}", str(short["cut"])):   # said once, however often this run is taken up again
-                record(home, app=app, job=job_name, stage="decide", result="skipped", count=short["cut"], reason=f"{engines_module.CUT}, for an input alone: nothing was made from it")
-        heard += isinstance(proposals, list)
-        whole = whole and isinstance(proposals, list) and not short["cut"] and not short["dropped"]   # what a second look took away was still found: it isn't gone
+        whole, heard = whole and isinstance(proposals, list) and step in fresh, heard + isinstance(proposals, list)   # an answer saved by an earlier look says nothing of what this one no longer finds
+        if proposals == engines_module.CUT:
+            cut += len(batch)
+            if st.news(f"cut/{step}", proposals):   # said once, however often this run is taken up again
+                record(home, app=app, job=job_name, stage="decide", result="skipped", count=len(batch), reason=f"{proposals}, twice: nothing was made from what it was given")
         if not own and isinstance(proposals, list) and any("tests" in one for one in batch):   # what fails only in a checkout that isn't main's own commit is no one else's news
             kept = [one for one in proposals if not (isinstance(one, dict) and one.get("kind") in nyx.PROPOSALS)]
             if len(kept) < len(proposals):
@@ -866,7 +849,7 @@ def worked(home, st, application, job_name, engines, host, again):
     st.saw(app, job_name, commits)
     # A test run of the main branch's own commit, in which every command finished and the engine answered, is a whole look:
     # what it no longer shows is over, and would be a new item if it came back. Anything less says nothing about what stands.
-    whole = whole and not unread
+    whole = whole and not unread and not getattr(engine, "dropped", 0)   # what a second look took away was still found: it isn't gone
     if whole and own and any("tests" in one for one in new) and all(one["whole"] for one in new if "tests" in one):
         for gone in st.close_unseen(app, job_name, began):
             record(home, app=app, job=job_name, stage="decide", item=gone, kind="item", result="no longer seen")
@@ -874,11 +857,11 @@ def worked(home, st, application, job_name, engines, host, again):
         record(home, app=app, job=job_name, stage="verify", result="dropped", count=engine.dropped)
     if getattr(engine, "unchecked", 0):
         record(home, app=app, job=job_name, stage="verify", result="unknown", count=engine.unchecked, reason="the second look gave no clear word: kept, not checked")
-    said = f"skipped: {engines_module.CUT}, for {cut} input{'s' if cut > 1 else ''} alone" if cut else ""
+    left = f"skipped: {engines_module.CUT}, twice, for {cut} input{'s' if cut > 1 else ''}" if cut else ""
     if cut and not heard:   # nothing was answered at all, and that is not a run that found nothing
-        return said
+        return left
     record(home, app=app, job=job_name, stage="decide", result="done", count=len(made))
-    return "; ".join([", ".join(made) or "made nothing", *([said] if said else [])])
+    return "; ".join([", ".join(made) or "made nothing", *([left] if left else [])])
 
 
 UNORDERED = "its after names no other item made with it that is itself kept"

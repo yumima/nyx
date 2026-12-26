@@ -263,11 +263,6 @@ class State:
         self.db.execute("insert into steps values (?, ?, ?, ?)", (run, name, json.dumps(result), time.time()))
         return result
 
-    def kept(self, run, name):
-        """The saved result of a step, or None when there is none. It does no work and saves nothing."""
-        row = self.db.execute("select result from steps where run = ? and name = ?", (run, name)).fetchone()
-        return json.loads(row[0]) if row else None
-
     def made_by(self, run):
         """The ids of the items one run made, from Nyx's own record."""
         return [name[5:] for (name,) in self.db.execute("select name from steps where run = ? and name like 'made/%'", (run,))]
@@ -480,13 +475,13 @@ class State:
 
     def found(self, app, job, key, item, run):
         """Note that a thing was found: once more for the item that stands for it, or for the first time. One run counts
-        once, however often it is gone through again; when it was last found is when it was last gone through."""
+        once, however often it is gone through again."""
         now, where = time.time(), (app, job, key, item)
         row = self.db.execute("select run from same where app = ? and job = ? and key = ? and item = ?", where).fetchone()
         if row is None:
             self.db.execute("insert into same values (?, ?, ?, ?, 1, ?, null, ?)", (*where, now, run))
-        else:
-            self.db.execute("update same set times = times + ?, last = ?, run = ? where app = ? and job = ? and key = ? and item = ?", (row[0] != run, now, run, *where))
+        elif row[0] != run:
+            self.db.execute("update same set times = times + 1, last = ?, run = ? where app = ? and job = ? and key = ? and item = ?", (now, run, *where))
 
     def occurrences(self, app, job, key):
         return self.db.execute("select count(*) from same where app = ? and job = ? and key = ?", (app, job, key)).fetchone()[0]

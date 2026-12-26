@@ -256,8 +256,15 @@ class Asked(unittest.TestCase):
             engine = Engine(None, {"write": [{"path": "a.txt", "content": "one\n"}], "summary": "made"}); self.assertIn("made", coder.hand(engine)("shop", "builder", "", [], folder))
             self.assertIn("cut off", engine.turns[1][-1]["content"]); self.assertTrue(all(turn["content"] for turn in engine.turns[1])); self.assertTrue((folder / "a.txt").is_file())
         engine = Engine(None, None, None)
-        with self.assertRaises(engines.CutOff): coder.reader(engine, lambda: [], None)("shop", "notes", "", [])   # whoever gave it so much gives it less, and it does not use up its askings
+        with self.assertRaises(engines.CutOff): coder.reader(engine, lambda: [], None)("shop", "notes", "", [])   # asked for a shorter one once, and it does not use up its askings
         self.assertEqual(len(engine.turns), 2)
+        engine = Engine({"read": [{"path": "a"}]}, None, {"read": [{"path": "a"}]})
+        with self.assertRaises(engines.CutOff): coder.reader(engine, lambda: [], lambda folder, path: (None, "no"), 2)("shop", "notes", "", [])
+        self.assertIn("must be proposals", engine.turns[-1][-1]["content"])
+        for more, end in (({"proposals": []}, []), (None, None)):
+            engine = Engine(None, more)
+            if end is None: self.assertRaises(engines.CutOff, engines.asking(engine.ask, 9000), "shop", "notes", "", [])
+            else: self.assertEqual(engines.asking(engine.ask, 9000)("shop", "notes", "", []), end); self.assertIn("shorter", engine.turns[1][-1]["content"])
         engine = Engine({"read": [{"path": "a"}]}, None, {"proposals": []}); self.assertEqual(coder.reader(engine, lambda: [], lambda folder, path: (None, "no"), 2)("shop", "notes", "", []), [])   # cut off at its last asking: asked for a shorter one all the same
         engine = Engine(None, {"proposals": []}); self.assertEqual(coder.reader(engine, lambda: [], None)("shop", "notes", "", []), []); self.assertIn("cut off", engine.turns[1][-1]["content"])
     def test_a_chat_answer_cut_off_at_its_longest_is_told_so_also_when_it_is_empty(self):
