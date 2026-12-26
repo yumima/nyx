@@ -339,9 +339,10 @@ def asking(ask, room):
 def plain(keeps=(), environment=None):
     """This computer's environment without what looks like a key: a name that says so, or an address that signs in.
     It is what a coding engine and an application's commands are started with. `keeps` names the variables the owner
-    hands on all the same, in host.toml. This goes by names and shapes, so it is a help and not the seal."""
+    hands on all the same, in host.toml. This goes by names and shapes, so it is a help and not the seal.
+    Where Nyx keeps its own settings and record is left out too: what runs here works on an application, not on the owner's Nyx."""
     return {name: value for name, value in (os.environ if environment is None else environment).items()
-            if name in keeps or not (KEYLIKE.search(name) or SIGNED.search(value))}
+            if name in keeps or not (name in ("NYX_CONFIG", "NYX_DATA") or KEYLIKE.search(name) or SIGNED.search(value))}
 
 
 def coding(setting, longest=None):

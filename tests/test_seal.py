@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 import os, pathlib, socket, subprocess, sys, tempfile, threading, unittest, unittest.mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
-import keys, ledger, run, seal
+import engines, keys, ledger, run, seal
 
 PROBE = '''
 import json, os, socket, sys
@@ -52,6 +52,9 @@ class Seal(unittest.TestCase):
         ask = json.dumps({"home": str(pathlib.Path.home()), "port": self.ports[0], "other": self.ports[1]}).encode()
         return json.loads(seal.run(["python3", "probe.py"], ask, self.folder, **kwargs))
 
+    def test_what_runs_outside_a_room_is_not_told_where_the_owners_nyx_is(self):
+        there = {"PATH": "/bin", "NYX_CONFIG": "/of/the/owner", "NYX_DATA": "/of/the/owner"}
+        self.assertEqual(engines.plain((), there), {"PATH": "/bin"}); self.assertEqual(engines.plain(("NYX_DATA",), there), {"PATH": "/bin", "NYX_DATA": "/of/the/owner"})   # but where its owner says so
     def test_no_home_no_environment_and_one_folder_to_write_in(self):
         os.environ["NYX_TEST_KEY"] = "do-not-leak"
         try: seen = self.probe(env={"NYX_SECRET": "the-one"})

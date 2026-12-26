@@ -211,6 +211,12 @@ class Desktop(Fixture):
             shown.loop(); shown.loop(); began = time.monotonic()
             while len(begun) < 4 and time.monotonic() - began < 10: time.sleep(0.01)
             time.sleep(0.05); self.assertEqual(len(begun), 4); shown.end(); time.sleep(0.1); self.assertEqual(len(begun), 4); self.assertIsNotNone(begun[3].poll())
+    def test_a_loop_works_for_the_home_of_its_window_and_no_other(self):
+        started = []
+        with unittest.mock.patch.object(desktop.subprocess, "Popen", lambda words, **more: started.append((words, more["env"])) or unittest.mock.Mock(wait=lambda *a, **b: 0, poll=lambda: 0)), \
+             unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": "/of/another", "NYX_DATA": "/of/another"}):
+            shown = desktop.Shown(self.home); shown.loop(); shown.end()
+        ((words, env),) = started; self.assertEqual(words[-1], "run"); self.assertEqual((env["NYX_CONFIG"], env["NYX_DATA"]), (str(self.home.config), str(self.home.data)))
     def test_every_program_this_one_starts_is_tied_by_one_pipe(self):
         import os
         before = len(os.listdir("/dev/fd"))
