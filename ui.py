@@ -329,8 +329,9 @@ def whole(home, token, item):
     as_case = service.case(home, item["id"])[0] if verdict else None
     rounds = "".join(f"<p>{e(line)}</p>" for line in service.rounds_told(item))
     asked = f"<h3>Changes asked for</h3>{rounds}" if rounds else ""
+    merge = f"<p>{e(service.merge_words(item))}</p>" if service.merge_words(item) else ""
     fold = lambda name, body: f"<details><summary>{e(name)}</summary>{body}</details>" if body else ""
-    return (f'{head}{asks}<p class="meta">{e(item["app"])} · {e(item["job"])} · {e(moment(item["made"]))}{seen}</p>{asked}{where}{what}'
+    return (f'{head}{asks}<p class="meta">{e(item["app"])} · {e(item["job"])} · {e(moment(item["made"]))}{seen}</p>{asked}{merge}{where}{what}'
             f'{fold("Technical details", technical)}{fold("The change", changed(change) if change else "")}{fold("How Nyx got here", f"<table>{lines}</table>" if lines else "")}'
             f'{fold("As a case for .nyx/cases/" + item["job"] + ".toml", "<pre>" + e(as_case) + "</pre>" if as_case else "")}')
 
