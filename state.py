@@ -225,14 +225,25 @@ def marks(folder, what, program=None):
 
 
 @contextlib.contextmanager
-def line(folder):
+def line(folder, given_up=None):
     """The one line the engines of this computer wait in: one model, one piece of work at a time. It is waited for as
-    long as it takes, by someone who holds neither the one lock nor anything another in the line needs."""
+    long as it takes, by someone who holds neither the one lock nor anything another in the line needs. With `given_up`,
+    a function, the wait ends as soon as that says so; what is told is whether the turn came."""
     folder.mkdir(parents=True, exist_ok=True)
     with open(folder / "line", "w") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+        while given_up is not None and not given_up():
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                time.sleep(0.2)
+        else:
+            if given_up is not None:
+                yield False
+                return
+            fcntl.flock(handle, fcntl.LOCK_EX)
         try:
-            yield
+            yield True
         finally:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
