@@ -2343,7 +2343,7 @@ def report(home, days=7, app=None):
     With `app`, of that application alone; the ledger's check and the count of its unread lines stay this computer's."""
     since, counted, idle = time.time() - days * 86400, {}, {}
     for line in log(home, limit=None, app=app):
-        if line.get("ts", 0) >= since and line.get("stage") in ("guard", "act", "decide", "load", "undo", "by-hand", "said") and "result" in line:
+        if line.get("ts", 0) >= since and line.get("stage") in ("guard", "act", "decide", "review", "load", "undo", "by-hand", "said") and "result" in line:
             key = (line.get("app", ""), line.get("job", ""))
             name = f"{line['stage']} {line['result']}" if line["stage"] != "guard" else str(line["result"])
             counted.setdefault(key, {})[name] = counted.setdefault(key, {}).get(name, 0) + 1
