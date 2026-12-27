@@ -2307,7 +2307,7 @@ def plans_before(home, st, config, job_name, host, engine):
             if last is not None and last["stands"] == "handed":
                 why += f"; Nyx had handed it back: {NOWHERE if last['why'].startswith(NOWHERE) else last['why']}"   # what follows there is how the engine ended, in its words
         else:
-            if kept is None or item["status"] == DONE and (not st.said_of(f"nothing/{item['id']}") or service.taker(home, st, config, item)[0] not in ("nothing", *(["became"] if pulls else []))):   # to be built again, or by another job that has yet to take it up: it has not ended
+            if kept is None or item["status"] == DONE and (not st.said_of(f"nothing/{item['id']}") or service.taker(home, st, config, item)[0] != "nothing"):   # to be built again, or by another job that has yet to take it up: it has not ended, or that isn't known
                 continue
             job, cause, ended, *more = kept
             why = f"{job} took it up and no change came of it: {more[2] if len(more) > 2 else cause}" + ("; it was withdrawn then" if item["status"] == REJECTED else "")   # the cause of one that was set aside repeats the engine, as in `tried_before`

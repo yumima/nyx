@@ -95,8 +95,8 @@ class PlansBefore(Base):
         plan, pull = self.pulled(); self.record(lambda st: st.set_item(pull, run.REJECTED, run.CLOSED)); self.assertIn("its pull request was closed", self.before()[0])
         self.record(lambda st: st.found("example", "plan", st.db.execute("select key from same where item = ?", (plan,)).fetchone()[0], plan, "a later run")); self.assertEqual(self.before(), [])   # planned anew, and not yet built
         self.record(lambda st: st.say(f"nothing/{plan}", json.dumps(["build", "it changed no file", time.time()])))
-        for word in ("nothing", "became"):   # the second where the one that made nothing of it is another job than the one whose pull request was closed
-            with unittest.mock.patch.object(service, "taker", lambda *given: (word, "build", "")): self.assertEqual(self.before(), [self.line(plan, NOTHING)])   # and what came of it then
+        for word, told in (("nothing", [self.line(plan, NOTHING)]), ("became", [])):   # and what came of it then; the second where another job than the one whose pull request was closed made nothing of it, and it isn't known whether the first is at it again
+            with unittest.mock.patch.object(service, "taker", lambda *given: (word, "build", "")): self.assertEqual(self.before(), told)
         self.record(lambda st: service.keep_cause(st, plan)); self.assertEqual(self.before(), [])   # to be built again
     def test_a_finding_that_still_stands_after_nothing_came_of_it_is_told_of(self):
         plan = self.failed(); self.record(lambda st: st.found("example", "plan", st.db.execute("select key from same where item = ?", (plan,)).fetchone()[0], plan, "a later run")); self.assertEqual(self.before(), [self.line(plan, NOTHING)])
