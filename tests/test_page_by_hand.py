@@ -2,7 +2,7 @@
 """What is a person's to post, at the page: its address, its words to copy, and the two answers that close it."""
 import html, pathlib, sys, unittest, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import run, service
+import run, service, ui
 import test_path, test_ui
 
 LINE = "Drafted with AI, approved by a person."   # the disclosure line of the fixture's output
@@ -36,7 +36,7 @@ class PageByHand(Fixture):
     def test_it_shows_the_address_the_words_to_copy_and_the_two_answers(self):
         id = self.handed()
         for where in (f"/?item={id}", "/?view=needs"):
-            body = self.ask("GET", where)[1]
+            body = self.ask("GET", where)[1].replace(f"<script>{ui.SCRIPT}</script>", "")   # the page's own
             for text in ("Post this yourself at post.example.com, then say so.", "One click in a box", f'href="{PLACE}"', "<h4>title</h4>", "<h4>text</h4>", '<pre class="sent copy">New</pre>', f'<pre class="sent copy">{html.escape(TEXT)}\n\n{LINE}</pre>', 'action="/posted"', 'action="/not-posted"'): self.assertIn(text, body, where)
             for text in ('action="/approve"', 'action="/reject"', "Was this right?", "<script", "<b>out"): self.assertNotIn(text, body, where)
     def test_the_bar_and_the_pipeline_tell_it_apart_from_what_waits_for_a_yes(self):
@@ -44,7 +44,7 @@ class PageByHand(Fixture):
         self.assertIn("<h3>Waits for your yes</h3>", body)
         self.assertNotIn("<h3>Yours to post</h3>", body)
         self.yes(item); body = self.ask("GET", "/?view=pipeline")[1]; bar = body.partition("</header>")[0]
-        self.assertIn('Needs you <span class="count due">1</span>', bar); self.assertNotIn("yours to post", bar); self.assertIn("<h3>Nothing waits for your yes</h3>", body); self.assertNotIn("<h3>Waits for your yes</h3>", body)
+        self.assertIn('aria-label="1 needs you">1</a>', bar); self.assertNotIn("yours to post", bar); self.assertIn("<h3>Nothing waits for your yes</h3>", body); self.assertNotIn("<h3>Waits for your yes</h3>", body)
         self.assertIn("<h3>Yours to post</h3>", body.partition("<nav>")[2].partition("</nav>")[0])
     def test_no_answer_is_taken_without_the_pages_token(self):
         id = self.handed()

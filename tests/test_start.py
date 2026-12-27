@@ -43,13 +43,13 @@ class Start(Two):
         name = next(name for name, one in run.applications(self.home).items() if one.config is None)
         code, said = self.command("start", name)
         self.assertEqual(code, 4); self.assertIn("NOT USABLE: ", said); self.assertIn("its jobs are not known", said); self.assertNotIn("no job of", said)
-        page = ui.page(self.home, "token", only=name); self.assertIn("Its jobs are not known.", page); self.assertNotIn("No job of it takes", page)
-    def test_the_page_of_one_application_shows_the_same_groups_with_the_form_that_asks(self):
+        page = ui.page(self.home, "token", view="applications", only=name); self.assertIn("Its jobs are not known.", page); self.assertNotIn("No job of it takes", page)
+    def test_the_page_of_one_application_shows_the_same_groups_with_the_command_that_asks(self):
         self.survey("s-one", "a shop")
-        page = ui.page(self.home, "token", only="another")
-        for text in ("<h2>Ask its agents</h2>", "<h3>engineering</h3>", "<h3>no label</h3>", 'action="/ask"', '<optgroup label="engineering">', '<option value="another/notes">', "&lt;b&gt;none&lt;/b&gt;", 'name="only" value="another"'): self.assertIn(text, page)
-        self.assertNotIn("<b>none</b>", page)
-        theirs = ui.page(self.home, "token", only="example"); self.assertIn("No job of it takes what you ask", theirs); self.assertNotIn('action="/ask"', theirs)
+        page = ui.page(self.home, "token", view="applications", only="another")
+        for text in ("<h2>Ask its agents</h2>", "<h3>engineering</h3>", "<h3>no label</h3>", '<code>nyx ask another &lt;job&gt; "&lt;words&gt;"</code>', "&lt;b&gt;none&lt;/b&gt;", 'name="only" value="another"'): self.assertIn(text, page)
+        self.assertNotIn("<b>none</b>", page); self.assertNotIn('action="/ask"', page); self.assertNotIn("<select", page)   # the terminal's alone
+        theirs = ui.page(self.home, "token", view="applications", only="example"); self.assertIn("No job of it takes what you ask", theirs); self.assertNotIn("nyx ask", theirs)
         about = next(one for one in service.projects(self.home) if one["name"] == "another")
         self.assertNotIn("Ask its agents", ui.project(about, [], []))
 

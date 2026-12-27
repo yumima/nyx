@@ -19,7 +19,7 @@ class Ready(world.World):
         self.assertIn("  build    works: a pull request was merged on", self.nyx("ready", "shop"))
     def test_the_applications_page_says_the_same(self):
         self.begin(); page, ask = self.page()
-        status, body = ask("GET", "/?only=shop"); self.assertEqual(status, 200)
+        status, body = ask("GET", "/?view=applications&only=shop"); self.assertEqual(status, 200)
         for words in ("Is it ready?", "never tried for real"): self.assertIn(words, body)
         (one,) = json.loads(self.nyx("ready", "shop", "--json")); lacks = [lack["what"] for kind in one["kinds"] for lack in kind["missing"]]
         self.assertTrue(lacks)

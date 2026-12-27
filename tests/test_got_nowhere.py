@@ -61,7 +61,7 @@ class SetAside(Base):
         for words in (CAUSE, CONNECT, "◌ set aside", "Nothing was made of it."): self.assertIn(words, shown)
         self.assertNotIn("Nothing was made of it yet.", shown)
         (state_of,) = service.asks(self.home); self.assertEqual((state_of["id"], state_of["state"]), (asked, "set aside"))
-        body = ui.bench(self.home, "token", asked); self.assertIn("Nothing was made of it.", body); self.assertIn('dot wrong"', body)
+        body = ui.page(self.home, "token", ask=asked); self.assertIn("Nothing was made of it.", body); self.assertIn(CAUSE, body); self.assertIn('action="/again"', body); self.assertNotIn(f"item={id}\"><b", body)   # the asking and the question about it are one piece of work
 
     def test_another_task_goes_first_at_the_second_look_and_is_built(self):
         first, second = self.planned(two=True, after=False); looks = []

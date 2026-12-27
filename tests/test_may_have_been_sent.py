@@ -52,7 +52,7 @@ class MayHaveBeenSent(Fixture):
                     body = self.ask("GET", where)[1]
                     for part in (SAID, "Look at: the file /", "OSError", LINE, 'action="/posted"', 'action="/not-posted"', ">It went out</button>", ">It did not go out</button>"): self.assertIn(part, body, where)
                     self.assertNotIn("Was this right?", body)
-                body = self.ask("GET", "/?view=pipeline")[1]; self.assertIn("<h3>Not known: say what became of it</h3>", body); self.assertIn('Needs you <span class="count due">1</span>', body)
+                body = self.ask("GET", "/?view=pipeline")[1]; self.assertIn("<h3>Not known: say what became of it</h3>", body); self.assertIn('aria-label="1 needs you">1</a>', body.split("</header>")[0])
                 self.assertEqual(self.ask("POST", path, {"id": id, **form})[0], 403); self.assertEqual(self.now(id)["status"], "unknown")   # not without the page's token
                 with self.nothing_started(): where = self.ask("POST", path, {"token": self.token(), "id": id, **form})[2]
                 self.assertEqual(self.now(id)["status"], status); self.assertIn(done, self.ask("GET", where)[1])

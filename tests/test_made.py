@@ -47,9 +47,9 @@ class Made(Two):
         for text in ("<b>change", "<script", "<i>", "<u>", "<h3>tasks</h3>", "change 0&lt;", "closed"): self.assertNotIn(text, body)   # the two oldest are counted, not listed
         self.assertLess(body.index("<h3>pull requests</h3>"), body.index("<h3>items</h3>")); self.assertLess(body.index("change 21"), body.index("change 20"))
         self.assertNotIn("What its agents made", ui.project(about, [], []))
-        page = ui.page(self.home, "token", only="another")
+        page = ui.page(self.home, "token", view="applications", only="another")
         self.assertIn("<h3>pull requests</h3>", page); self.assertNotIn('action="/resume"', page); self.assertNotIn('name="app"', page); self.assertIn('<a href="/?only=another&amp;item=pr21">', page)   # an item opened from there stays with its application
-        theirs = ui.page(self.home, "token", only="example"); self.assertNotIn("<h3>pull requests</h3>", theirs); self.assertIn("<h3>items</h3>", theirs)
+        theirs = ui.page(self.home, "token", view="applications", only="example"); self.assertNotIn("<h3>pull requests</h3>", theirs); self.assertIn("<h3>items</h3>", theirs)
         self.assertEqual((self.home.data / "ledger.jsonl").read_bytes(), before)
 
 

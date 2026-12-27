@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""A walk through the page as its owner takes it: from every page each view is one step away, no link leads nowhere, and the style lets no page be broken at a usual width."""
+"""A walk through the page as its owner takes it: from every page home and what is under the hood are one step away, no link leads nowhere, every address answers, and the style lets no page be broken at a usual width."""
 import collections, html, html.parser, http.client, pathlib, re, sys, threading, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import desktop, run, service, ui
@@ -7,24 +7,24 @@ from test_one_application import ENGINES, Two
 
 LONG = "A title that goes on and on, " * 8 + "to its very end"
 ADDRESS = "https://code.example.com/owner/example/pull/" + "1234567890" * 12
-VIEWS = ("needs", "work", "pipeline", "system", "agents", "changes", "connections")
+TABS = ["Applications", "Pipeline", "Agents", "Changes", "System", "Connections"]
 PRESSED = ("a", "summary", "button", "select", "input[type=text]", "input[type=datetime-local]", ".judge label")
 
 
 class Page(html.parser.HTMLParser):
-    """What a page holds: its title, its links and frames, and the entries of its header, each (its words, where it leads, is it on)."""
+    """What a page holds: its title, its links and frames, and the entries of its header and of its row of tabs, each (its words, where it leads, is it on)."""
     def __init__(self, body):
-        super().__init__(); self.title, self.links, self.frames, self.entries, self.headers = "", [], [], [], 0
+        super().__init__(); self.title, self.links, self.frames, self.entries, self.tabs, self.headers = "", [], [], [], [], 0
         self.within, self.entry = [], None; self.feed(body); self.close()
     def handle_starttag(self, tag, attrs):
-        given = dict(attrs)
-        if tag in ("header", "title", "svg"): self.within.append(tag); self.headers += tag == "header"
+        given = dict(attrs); kinds = (given.get("class") or "").split()
+        if tag in ("header", "title", "svg") or tag == "section" and "hood" in kinds: self.within.append(tag); self.headers += tag == "header"
         if tag == "a": self.links.append((given["href"], given.get("target")))
         if tag == "iframe": self.frames.append(given["src"])
-        if tag == "a" and "header" in self.within: self.entry = ["", given["href"], "on" in given["class"].split()]
+        if tag == "a" and "tab" in kinds: self.entry = ["", given["href"], "on" in kinds]
     def handle_endtag(self, tag):
+        if tag == "a" and self.entry: (self.entries if "header" in self.within else self.tabs).append(tuple(self.entry)); self.entry = None
         if tag in self.within: self.within.remove(tag)
-        if tag == "a" and self.entry: self.entries.append(tuple(self.entry)); self.entry = None
     def handle_data(self, data):
         if self.entry: self.entry[0] += data
         elif self.within == ["title"]: self.title += data
@@ -68,14 +68,12 @@ class Walk(Two):
         port = port or self.port; conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
         conn.request("POST" if form else "GET", path, urllib.parse.urlencode(form) if form else None, {"Host": host or f"127.0.0.1:{port}"})
         answer = conn.getresponse(); body = answer.read().decode(); conn.close(); return answer.status, body
-    def every_view(self, page, path):
-        """Each view is in the header, whatever application is chosen."""
-        self.assertEqual(page.headers, 1, path)
-        asked = [urllib.parse.urlsplit(where) for _, where, _ in page.entries]; there = [urllib.parse.parse_qs(one.query).get("view", [""])[0] for one in asked if one.path == "/"]
-        for view in ("", *VIEWS): self.assertIn(view, there, path)
-        self.assertEqual(page.entries[0][0], "Chief", path); self.assertEqual(asked[0].path, "/chief", path)
+    def every_way(self, page, path):
+        """The header is the same whatever is shown: Nyx, the number of what needs the owner, and what is under the hood."""
+        self.assertEqual((page.headers, [words for words, _, _ in page.entries]), (1, ["Nyx", "2", "Under the hood"]), path)
+        asked = [dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(where).query)) for _, where, _ in page.entries]; self.assertEqual([one.get("view") for one in asked], [None, "needs", "applications"], path); self.assertNotIn("only", asked[1], path)
 
-    def test_from_every_page_each_view_is_one_step_away_and_no_link_leads_nowhere(self):
+    def test_from_every_page_home_and_the_hood_are_one_step_away_and_no_link_leads_nowhere(self):
         waiting, seen, kinds, titles = collections.deque([("/", False)]), set(), collections.Counter(), {}
         while waiting:
             path, framed = waiting.popleft(); url = urllib.parse.urlsplit(path); query = urllib.parse.parse_qs(url.query, keep_blank_values=True)
@@ -87,30 +85,40 @@ class Walk(Two):
             if framed:
                 self.assertEqual((page.headers, page.entries), (0, []), path); self.assertTrue(page.links, path); self.assertEqual({target for _, target in page.links}, {"_top"}, path)
             else:
-                self.every_view(page, path); (on,) = [words for words, _, is_on in page.entries if is_on]; on = re.sub(r"\d+$", "", on).strip()
-                self.assertTrue(page.title.endswith(" · Nyx"), path)
-                if "item" in query: self.assertTrue(page.title.startswith(service.title(service.item(self.home, query["item"][0]))[:20]), (path, page.title)); self.assertIn(on, ("Needs you", "Pipeline"), path)
-                elif query.get("view") == ["add"]: self.assertEqual((page.title, on), ("Add a project · Nyx", "Applications"))
-                else: self.assertEqual(page.title.split(" · ")[0], on, path)
+                self.every_way(page, path); self.assertTrue(page.title.endswith(" · Nyx"), path); hooded = page.entries[2][2]
+                self.assertEqual(body.count('<form class="ask" method="post" action="/chief-ask"'), 0 if hooded else 1, path); self.assertEqual([words for words, _, _ in page.tabs], TABS if hooded else [], path)
+                if hooded:
+                    (on,) = [words for words, _, is_on in page.tabs if is_on]; self.assertEqual((page.title.split(" · ")[0], on), ("Add a project", "Applications") if query.get("view") == ["add"] else (on, on), path)
+                elif "item" in query: self.assertTrue(page.title.startswith(service.title(service.item(self.home, query["item"][0]))[:20]), (path, page.title))
+                elif "ask" in query: self.assertTrue(page.title.startswith("A title"), (path, page.title))
+                else: self.assertIn(page.title.split(" · ")[0], ("Chief", "Needs you", "Done"), path)
                 titles.setdefault(page.title, path)
             for where in [where for where, _ in page.links]: self.assertTrue(where.startswith(("/", "https://")), (path, where))
             waiting.extend([(where, False) for where, _ in page.links if where.startswith("/")] + [(where, True) for where in page.frames])
         reached = {(one.path, urllib.parse.parse_qs(one.query).get("view", [""])[0]) for one in map(urllib.parse.urlsplit, seen)}
-        self.assertLessEqual({("/", view) for view in ("", "add", *VIEWS)} | {("/chief", "")}, reached)   # the walk went everywhere
+        self.assertLessEqual({("/", view) for view in ("", "add", "needs", "new", *ui.HOOD)} | {("/chief", "")}, reached)   # the walk went everywhere
         for part in ("item=", "box=job", "box=out", "commit=", "ask=", "part=talk", "only=another"): self.assertTrue([path for path in seen if part in path], part)
         self.assertGreater(len(titles), 12)
+    def test_every_former_address_answers(self):
+        waits, commit = service.inbox(self.home, "another")[0]["id"], service.commits(self.home, app="another")[0]["commit"]
+        for path, words in (("/", "What should be done?"), ("/?only=another", "What should be done?"), ("/?view=needs", 'class="wanted"'), ("/?view=needs&only=another", 'class="wanted"'), ("/?view=work", "What should be done?"), (f"/?view=work&ask={self.asked}", "What you asked"),
+                            ("/?view=pipeline", 'class="flows"'), ("/?view=system", 'class="topo"'), ("/?view=agents", 'class="agent"'), ("/?view=changes", "who changed it"), (f"/?view=changes&app=another&commit={commit}", commit[:10]), ("/?view=connections", "<h3>Engines</h3>"), ("/?view=add", 'action="/add"'),
+                            ("/?app=another&box=job%2Fnotes", "Its instructions, from the main branch"), (f"/?item={waits}", 'action="/approve"'), (f"/?item={waits}&said=held%3A+later", "held: later"), ("/?item=&said=started", 'class="flows"'), ("/?view=needs&did=reject&about=pull-another&said=refused%3A+no", 'class="came bad"'),
+                            ("/chief", "What should be done?"), ("/chief?only=another", "What should be done?"), (f"/chief?only=another&about={waits}", "About: "), ("/chief?only=another&part=talk", "<b>Chief</b>")):
+            status, body = self.ask(path); self.assertEqual(status, 200, path); self.assertIn(words, body, path)
+        self.assertEqual(self.ask("/style.css"), (200, ui.STYLE))
     def test_what_is_not_known_or_not_taken_is_said_under_the_same_header(self):
         plain = Page(self.ask("/")[1]).entries
         for path, form, status in (("/nothing", None, 404), ("/?only=nobody", None, 404), ("/?view=work&only=nobody", None, 404), ("/chief?only=nobody", None, 404),
                                    ("/approve", {"token": "of an earlier start"}, 403), ("/chief-ask", {"token": "of an earlier start", "text": "words"}, 403), ("/ask", {"text": "x" * ui.LONGEST_FORM}, 413)):
-            answer, body = self.ask(path, form); page = Page(body); self.assertEqual(answer, status, path); self.every_view(page, path)
+            answer, body = self.ask(path, form); page = Page(body); self.assertEqual(answer, status, path); self.every_way(page, path)
             self.assertEqual([one[:2] for one in page.entries], [one[:2] for one in plain], path)
             if form: self.assertNotIn('name="token"', body, path)   # another site could have sent it: no key is in the answer
         self.assertEqual(self.ask("/favicon.ico"), (404, "not found"))
         for path in ("/", "/nothing", "/approve", "/ask"): self.assertEqual(self.ask(path, {"text": "x" * ui.LONGEST_FORM} if path == "/ask" else None, host="evil.example.com"), (403, "refused"))   # and nothing is told to another name
-    def test_an_items_page_is_under_the_view_that_lists_it(self):
-        on = lambda id: [words for words, _, is_on in Page(self.ask(f"/?item={id}")[1]).entries if is_on]
-        self.assertEqual(on(service.inbox(self.home, "another")[0]["id"]), ["Needs you 2"]); self.assertEqual(on("draft-example"), ["Pipeline"]); self.assertEqual(on("nothing"), ["Pipeline"])
+    def test_an_item_is_marked_among_the_work_of_its_application(self):
+        on = lambda id: re.findall(r'<a class="entry on" href="([^"]*)"', self.ask(f"/?item={id}")[1]); id = service.inbox(self.home, "another")[0]["id"]
+        self.assertEqual(on(id), [f"/?only=another&amp;item={id}"]); self.assertEqual(on("draft-example"), ["/?only=example&amp;item=draft-example"]); self.assertEqual(on("nothing"), [])
     def test_the_question_whether_to_close_has_its_two_answers_and_nothing_before_them(self):
         shown = desktop.Shown(self.home); port = self.serve(shown); shown.closed()
         with unittest.mock.patch.object(service, "status", side_effect=AssertionError("nothing slow is read for it")): body = self.ask("/?view=closing", port=port)[1]
@@ -118,11 +126,11 @@ class Walk(Two):
         self.ask("/?view=work&kept=yes", port=port); self.assertEqual(shown.answer, "")   # opening an address answers nothing
 
     def test_a_title_that_is_cut_has_the_whole_in_its_title_attribute(self):
-        for path in ("/?only=another", "/?view=pipeline&only=another", f"/?view=work&ask={self.asked}", "/?item=pull-another", "/?app=another&box=job%2Fnotes"):
+        for path in ("/?view=applications&only=another", "/?view=done&only=another", "/?view=pipeline&only=another", f"/?view=work&ask={self.asked}", "/?item=pull-another", "/?app=another&box=job%2Fnotes"):
             body = self.ask(path)[1]; self.assertIn(f'<span title="{LONG}">A title', body, path); self.assertRegex(body, r"[^<]…</span>", path)
         body = self.ask("/?view=needs&did=approve&about=pull-another&said=done%3A+merged")[1]; self.assertRegex(body, rf'<div class="came [^>]*><p><b>[^<]*</b> <a href="/\?item=pull-another"><span title="{LONG}">A title[^<]*…</span></a>')   # what came of the last answer
         self.assertEqual(ui.cut("<b>", 9), "&lt;b&gt;"); self.assertEqual(ui.cut('a"' * 9, 3), f'<span title="{html.escape(chr(97) + chr(34)) * 9}">a&quot;…</span>'); self.assertEqual(ui.cut("", 9), "")
-        body = self.ask("/?only=another")[1]; self.assertIn(f">{ADDRESS}</a>", body)
+        body = self.ask("/?view=applications&only=another")[1]; self.assertIn(f">{ADDRESS}</a>", body)
         held = {selector: held for narrow, selector, held in rules(ui.STYLE) if narrow is None and "overflow-wrap" in held}
         for selector in ("td", "a", "code", "body"): self.assertIn(held[selector]["overflow-wrap"], ("anywhere", "break-word"), selector)
         for narrow, selector, held in rules(ui.STYLE):   # what never wraps ends in an ellipsis, scrolls, or is a time
@@ -138,7 +146,7 @@ class Walk(Two):
         st = self.home.state(); st.add_item("odd", "another", "notes", "pull-request", {"title": "x" * 60}, ()); st.set_item("odd", "done", "merged", "y" * 60); st.db.close()
         line = {"ts": 1, **{name: name[0] * 60 for name in ("app", "job", "stage", "kind", "result", "reason")}}
         commit = {"at": 1, "app": "a" * 60, "who": "w" * 60, "kind": "person", "with": "v" * 60, "subject": "s" * 60, "commit": "bcef434" * 5}
-        pages = [self.ask(path)[1] for path in ("/?view=changes", "/?only=another", "/?view=agents", "/?app=another&box=job%2Fnotes")] + [ui.commits([commit], None)]
+        pages = [self.ask(path)[1] for path in ("/?view=changes", "/?view=applications&only=another", "/?view=agents", "/?app=another&box=job%2Fnotes")] + [ui.commits([commit], None)]
         with unittest.mock.patch.object(service, "timeline", lambda *given, **named: [line]): pages.append(self.ask("/?item=odd")[1])
         for at, body in enumerate(pages):
             cells = re.findall(r"<td>(.*?)</td>", body); self.assertTrue(cells, at)
@@ -148,7 +156,7 @@ class Walk(Two):
         words = "https://shop.example.com/ is down"; piece = '<span class="long">https://shop.example.com/</span> is down'
         self.assertEqual((ui.cut(words, 80), ui.cut(words, 80, ui.loose)), (words, piece))
         st = self.home.state(); st.add_item("down", "another", "notes", "pull-request", {"title": words}, ()); st.set_item("down", "done", "merged"); st.db.close()
-        self.assertIn(f"<h2>{words}</h2>", self.ask("/?item=down")[1]); self.assertIn(piece, self.ask("/?only=another")[1])   # a cell is held open by a run that can't break
+        self.assertIn(f"<h2>{words}</h2>", self.ask("/?item=down")[1]); self.assertIn(piece, self.ask("/?view=applications&only=another")[1])   # a cell is held open by a run that can't break
     def test_the_style_has_no_font_below_12_and_nothing_wider_than_360_outside_a_box_that_scrolls(self):
         seen = 0
         for _, selector, held in rules(ui.STYLE):
@@ -171,7 +179,7 @@ class Walk(Two):
             body = self.ask(f"/?view={view}")[1]; drawings = re.findall(r'(<div class="scroll">)?<svg ([^>]*role="img"[^>]*)>', body); self.assertEqual(len(drawings), many, view)
             for box, given in drawings:
                 self.assertTrue(box, view); wide, high = re.search(r'viewBox="\S+ \S+ (\S+) (\S+)"', given).groups(); self.assertIn(f' width="{wide}" height="{high}"', given)
-    def test_whatever_is_pressed_is_high_enough_and_work_puts_its_third_column_under_the_others(self):
+    def test_whatever_is_pressed_is_high_enough_and_the_home_puts_its_third_column_under_the_work(self):
         told = rules(ui.STYLE)
         for narrow, least in ((None, 28), (720, 40)):
             high = {selector: pixels(held["min-height"]) for at, selector, held in told if at == narrow and "min-height" in held}
@@ -179,7 +187,7 @@ class Walk(Two):
         for _, selector, held in told:   # and nothing more particular takes it back
             if re.search(r"(^|[ >])(a|button|summary)([.:\[]|$)", selector): self.assertFalse({"max-height", "height"} & set(held), selector); self.assertGreaterEqual(pixels(held.get("min-height", "28px")), 28, selector)
         self.assertGreaterEqual(min(ui.HIGH, ui.LOW), 40)   # a card of the picture is pressed too
-        self.assertIn((1099, ".bench aside", {"grid-column": "1 / -1", "border-top": "1px solid var(--line)"}), told)
+        self.assertIn((1099, ".desk aside", {"grid-column": "2", "border-left": "0", "border-top": "1px solid var(--line)"}), told); self.assertIn((699, ".side nav", {"display": "none"}), told)
 
 
 if __name__ == "__main__":
