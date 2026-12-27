@@ -67,7 +67,7 @@ a, summary { min-height: 1.75rem; padding: .2rem 0; } a { display: inline-block;
 header { display: flex; flex: none; flex-wrap: wrap; gap: .35rem; align-items: center; min-height: 4rem; padding: .75rem 1.25rem; border-bottom: 1px solid var(--line); }
 header b { font-size: 1.05rem; margin-right: .5rem; } header span { color: var(--soft); overflow-wrap: anywhere; } header form { margin-left: auto; } header button { padding: .3rem 1rem; }
 .stopped { color: #b3261e; font-weight: 600; }
-main { display: grid; grid-template-columns: minmax(18rem, 26rem) minmax(0, 1fr); min-height: calc(100vh - 3.4rem); } main > * { min-width: 0; }
+main { display: grid; grid-template-columns: minmax(18rem, 26rem) minmax(0, 1fr); min-height: calc(100vh - 4rem); } main > * { min-width: 0; }
 nav { border-right: 1px solid var(--line); padding: .5rem; }
 nav a { display: block; padding: .55rem .75rem; border-radius: .5rem; color: inherit; text-decoration: none; }
 nav a:hover, nav a.on { background: var(--line); }
@@ -96,13 +96,13 @@ a.box { cursor: pointer; } a.box:hover .card, a.box.on .card { stroke: var(--tin
 pre.words { white-space: pre-wrap; font: inherit; font-size: .9rem; padding: .8rem 1rem; border-radius: .6rem; background: var(--pill); max-width: 50rem; }
 .in p { margin: .3rem 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in form { float: right; }
 .in.reading, .in.target { display: flex; flex-direction: column; justify-content: center; padding: 0 1rem; } .in.reading b, .in.target b { font-size: .82rem; } .in.reading small, .in.target small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .4rem; background: #8e8e93; } .timeline { display: block; background: var(--card); border-radius: 12px; border: 1px solid var(--line); } .timeline .tick { stroke: var(--line); } .timeline .lane { stroke: var(--line); stroke-dasharray: 2 4; }
+.dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .4rem; background: #8e8e93; } .timeline { display: block; box-sizing: content-box; background: var(--card); border-radius: 12px; border: 1px solid var(--line); } .timeline .tick { stroke: var(--line); } .timeline .lane { stroke: var(--line); stroke-dasharray: 2 4; }
 .timeline text { font-size: 12px; fill: var(--soft); } .timeline .who { font-size: 12px; fill: CanvasText; } .bar.fine { fill: #34c759; } .bar.wrong { fill: #ff3b30; } .bar.busy { fill: var(--tint); }
 pre.said { max-height: 32rem; overflow: auto; background: var(--card); } a.chip { text-decoration: none; } .tag.by-agent { background: var(--tint); color: #fff; } .tag.by-merge { background: none; border: 1px solid var(--line); }
 .dot.fine { background: #34c759; } .dot.skip { background: #ff9f0a; } .dot.wrong { background: #ff3b30; }
 .tags { display: flex; gap: .3rem; align-items: center; } .tag { padding: .05rem .5rem; border-radius: 1rem; background: var(--pill); font-size: .75rem; } .tag.open { background: #ff9f0a; color: #fff; } .tag.right { background: color-mix(in srgb, #30a46c 18%, transparent); color: #1a6b3c; } .tag.wrong { background: color-mix(in srgb, #e5484d 16%, transparent); color: #b3261e; }
 header a.tab { color: var(--soft); text-decoration: none; padding: .25rem .7rem; border-radius: 1rem; font-size: .9rem; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } header a.tab.on { background: var(--pill); color: inherit; font-weight: 600; }
-.wide { padding: 1.25rem; background: var(--band); min-height: calc(100vh - 3.4rem); } .wide h3 { margin: 1.5rem 0 .5rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
+.wide { padding: 1.25rem; background: var(--band); min-height: calc(100vh - 4rem); } .wide h3 { margin: 1.5rem 0 .5rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
 .topo { display: block; } .lab { font-size: 12px; fill: var(--soft); } .card.nyx { stroke: var(--tint); stroke-width: 1.5; } .card.chief { stroke: #af52de; stroke-width: 1.5; }
 .figures { position: absolute; } .fig { vertical-align: -5px; margin-right: .4rem; fill: currentColor; stroke: currentColor; } .in.sys .fig { float: right; margin: 0 0 0 .4rem; }
 .flat { stroke: none; } .eye { fill: var(--card); stroke: none; } .line { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; } .mark { fill: none; stroke: var(--card); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; } .mark.thin, .line.thin { stroke-width: 1.8; } .mark.mid { stroke-width: 2.2; }
@@ -119,7 +119,7 @@ button.run { padding: .1rem .7rem; font-size: .75rem; font-weight: 600; border: 
 :focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; } a.box:focus-visible .card { stroke: var(--tint); stroke-width: 3; }
 pre.copy { user-select: all; } .hand .judge { align-items: flex-end; max-width: 34rem; } .hand .judge .why { flex: 1 1 12rem; flex-direction: column; align-items: stretch; } .hand .judge input[type=text] { width: 100%; max-width: none; box-sizing: border-box; } .hand h4 { margin: .6rem 0 0; } pre.sent { font: inherit; padding: .9rem 1.1rem; border: 2px solid var(--tint); background: var(--card); margin: .4rem 0; } .answers { margin: 1rem 0; } .answers p { margin: 0 0 .5rem; } .later { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .6rem; } .later input { font: inherit; padding: .4rem .6rem; }
 .ask label { display: flex; flex-direction: column; gap: .3rem; } .judge { flex-wrap: wrap; } .judge .why { display: flex; flex: 1; gap: .4rem; align-items: center; } details { margin: .8rem 0; }
-.bench { display: grid; grid-template-columns: 17rem minmax(0, 1fr) minmax(0, 1.3fr); height: calc(100vh - 3.4rem); } .bench > * { overflow: auto; min-width: 0; } .bench nav a small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bench { display: grid; grid-template-columns: 17rem minmax(0, 1fr) minmax(0, 1.3fr); height: calc(100vh - 4rem); } .bench > * { overflow: auto; min-width: 0; } .bench nav a small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bench article { max-width: none; border-right: 1px solid var(--line); } .bench aside { padding: 1rem 1.25rem; background: var(--band); } .bench aside h3 { margin: 0 0 .5rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
 .bench a.new { margin: .25rem 0 .5rem; text-align: center; font-weight: 600; color: var(--tint); background: color-mix(in srgb, var(--tint) 12%, transparent); } .ask { display: flex; flex-direction: column; gap: .6rem; max-width: 46rem; }
 .ask textarea { font: inherit; min-height: 9rem; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: .7rem; background: var(--card); color: inherit; resize: vertical; } .ask select { font: inherit; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--card); color: inherit; }
@@ -140,7 +140,7 @@ a.go { display: inline-block; padding: .45rem 1rem; border-radius: .5rem; backgr
 .strip a { display: flex; flex: none; align-items: center; gap: .45rem; max-width: 18rem; padding: .5rem 1rem .55rem; border: 1px solid transparent; border-radius: .7rem .7rem 0 0; color: var(--soft); text-decoration: none; font-size: .9rem; }
 .strip a:hover { background: var(--pill); color: inherit; } .strip a.on { background: var(--band); color: inherit; font-weight: 600; border-color: var(--line); border-bottom-color: var(--band); box-shadow: inset 0 2.5px 0 var(--tint); }
 .strip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .strip .dot { flex: none; margin: 0; } .strip .count { padding: 0 .5rem; border-radius: 1rem; background: #ff9f0a; color: #1c1c1e; font-size: .75rem; font-weight: 600; }
-.strip ~ .bench { height: calc(100vh - 6.6rem); } .strip + .flows { margin-top: 0; padding-top: 1rem; } .strip + .flows h3 { display: none; }
+.strip ~ .bench { height: calc(100vh - 7.25rem); } .strip ~ main, .strip ~ .wide { min-height: calc(100vh - 7.25rem); } .strip + .flows { margin-top: 0; padding-top: 1rem; } .strip + .flows h3 { display: none; }
 header a.tab:focus, .strip a:focus { background: color-mix(in srgb, var(--tint) 14%, transparent); color: inherit; } header a.tab:active, .strip a:active { background: var(--tint); color: #fff; } .strip a:focus-visible { outline-offset: -3px; }
 body.chief { display: flex; flex-direction: column; height: 100vh; margin: 0; background: var(--card); } .chief iframe { flex: 1; min-height: 0; width: 100%; border: 0; } .chief > .said { margin: 0; border-radius: 0; overflow-wrap: anywhere; }
 .chief .top { padding: .8rem 1rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; } .chief .top p { margin: .3rem 0; } .chief .ask { max-width: none; padding: .8rem 1rem; border-top: 1px solid var(--line); } .chief .ask p { margin: 0; overflow-wrap: anywhere; } .chief .ask textarea { min-height: 5rem; }
@@ -1186,7 +1186,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
     on = view if view != "item" else "needs" if item and any(one["id"] == item["id"] and one["need"]["yours"] for one in inbox) else "pipeline"   # an item is under the view that lists it
     named = (("First steps",) if alone else ("Add a project",) if add and front else (app or "Applications",) if front
              else ((service.title(item) or item["kind"])[:120] if item else "Not known", "Item") if view == "item" else (VIEWS[view], opened["name"] if opened else "", shown))
-    top = (begins(named, '<meta http-equiv="refresh" content="10">' if view in ("system", "agents") and now["applications"] else '<meta http-equiv="refresh" content="5">' if moving or doing.working and (alone or add and front) else "") +   # the two pictures of now keep themselves current; nothing is typed on them, but for the first steps where there is no application, whose own page is kept current while work is under way, when they hold no form
+    top = (begins(named, '<meta http-equiv="refresh" content="60">' if view in ("system", "agents") and now["applications"] else '<meta http-equiv="refresh" content="5">' if moving or doing.working and (alone or add and front) else "") +   # the two pictures of now keep themselves current, seldom enough to be read, for a drawing that was moved sideways begins at its left again; nothing is typed on them, but for the first steps where there is no application, whose own page is kept current while work is under way, when they hold no form
            f'{FIGURES}{header_bar(token, now, inbox, app, on, front)}{"" if now["applications"] else begin(home, token, doing)}{strip(tabs, view, shown) if tabs else ""}')
     if alone:   # only what still waits for an application no longer listed is under them
         return top + (f'<div class="wide">{listing(found)}</div>' if found else "") + "</html>"
@@ -1255,14 +1255,12 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
             f'<article>{f"<div class=said>{e(said)}</div>" if said else ""}{body}</article></main></html>')
 
 
-def closing(home, token, work):
+def closing(token, work):
     """What the window of `nyx desktop` shows when it was closed while something was at work: it comes back once, to ask.
-    Whoever goes on to a view from there keeps Nyx open: each link of the header says so. The header has no button there,
-    for its answer would lead on to another page with the question left open."""
+    It is a question and not a view: no header, for its two answers are the ways on, and nothing read that could keep it waiting."""
     says = (f"<h2>Work is under way</h2><p>{e(work[:1].upper() + work[1:])}. Closing Nyx ends it, and what it has done so far may be lost.</p>" if work
             else "<h2>Close Nyx?</h2><p>Nothing is under way.</p>")
-    kept = re.sub(r'href="(/[^"]*)"', lambda found: f'href="{found[1]}{"&amp;" if "?" in found[1] else "?"}kept=yes"', bar(home, ""))
-    return (begins(("Close Nyx?",), '<meta http-equiv="refresh" content="5">') + f'{kept}<section class="closing"><b>Nyx</b>{says}'
+    return (begins(("Close Nyx?",), '<meta http-equiv="refresh" content="5">') + f'<section class="closing"><b>Nyx</b>{says}'
             f'<div class="choices">{button("keep", token, "Keep Nyx open")}{button("close", token, "End it and close" if work else "Close Nyx", "halt" if work else "")}</div></section></html>')
 
 
@@ -1419,8 +1417,6 @@ def handler(home, token, port, beside, window=None):
             if url.path == "/style.css":
                 return self.send(200, STYLE, "text/css; charset=utf-8")
             query = urllib.parse.parse_qs(url.query)
-            if window and query.get("kept") == ["yes"] and not window.answer:   # a link of the page that asks whether to close
-                window.answer = "keep"
             if url.path == "/chief":
                 return self.chief_shown(*(query.get(name, [""])[0][:200] for name in ("only", "part", "about")))
             if url.path == "/favicon.ico":   # a browser asks for it by itself: nothing is read for that
@@ -1430,7 +1426,7 @@ def handler(home, token, port, beside, window=None):
             if window:
                 window.loaded = True
                 if query.get("view") == ["closing"]:
-                    return self.send(200, closing(home, token, window.work()))
+                    return self.send(200, closing(token, window.work()))
             try:
                 whole = page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40], query.get("only", [""])[0][:200], beside, query.get("did", [""])[0][:20], query.get("about", [""])[0][:80])
                 self.send(200, whole.replace("</header>", f'</header><p class="said">{NEWER}</p>', 1) if window and window.changed() else whole)

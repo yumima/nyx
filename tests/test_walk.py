@@ -111,14 +111,11 @@ class Walk(Two):
     def test_an_items_page_is_under_the_view_that_lists_it(self):
         on = lambda id: [words for words, _, is_on in Page(self.ask(f"/?item={id}")[1]).entries if is_on]
         self.assertEqual(on(service.inbox(self.home, "another")[0]["id"]), ["Needs you 2"]); self.assertEqual(on("draft-example"), ["Pipeline"]); self.assertEqual(on("nothing"), ["Pipeline"])
-    def test_whoever_goes_on_from_the_question_whether_to_close_keeps_nyx_open(self):
+    def test_the_question_whether_to_close_has_its_two_answers_and_nothing_before_them(self):
         shown = desktop.Shown(self.home); port = self.serve(shown); shown.closed()
-        body = self.ask("/?view=closing", port=port)[1]; page = Page(body); self.every_view(page, "closing"); self.assertEqual(page.title, "Close Nyx? · Nyx"); self.assertEqual(shown.answer, "")
-        self.assertEqual(re.findall(r'<form method="post" action="([^"]*)"', body), ["/keep", "/close"])   # any other button would lead on and leave the question open
-        for _, where, _ in page.entries:
-            shown.closed(); self.assertEqual(self.ask(where, port=port)[0], 200, where); self.assertEqual(shown.answer, "keep", where)
-        shown.closed(); self.ask("/?view=work", port=port); self.assertEqual(shown.answer, "")   # another window's page answers nothing
-        shown.answer = "end"; self.ask("/?view=work&kept=yes", port=port); self.assertEqual(shown.answer, "end")
+        with unittest.mock.patch.object(service, "status", side_effect=AssertionError("nothing slow is read for it")): body = self.ask("/?view=closing", port=port)[1]
+        page = Page(body); self.assertEqual((page.headers, page.links, page.title), (0, [], "Close Nyx? · Nyx")); self.assertEqual(re.findall(r'action="(/[^"]+)"', body), ["/keep", "/close"])
+        self.ask("/?view=work&kept=yes", port=port); self.assertEqual(shown.answer, "")   # opening an address answers nothing
 
     def test_a_title_that_is_cut_has_the_whole_in_its_title_attribute(self):
         for path in ("/?only=another", "/?view=pipeline&only=another", f"/?view=work&ask={self.asked}", "/?item=pull-another", "/?app=another&box=job%2Fnotes"):
@@ -168,6 +165,8 @@ class Walk(Two):
         for _, selector, held in rules(ui.STYLE):
             if re.search(r"svg|\.topo|\.timeline$", selector): self.assertFalse({"width", "max-width", "height"} & set(held), selector)
         self.assertIn((None, ".scroll", {"overflow-x": "auto"}), rules(ui.STYLE))
+        for _, selector, held in rules(ui.STYLE):   # a border drawn inside its size would make a drawing smaller
+            if selector == ".timeline" and "border" in held: self.assertEqual(held.get("box-sizing"), "content-box")
         for view, many in (("system", 1), ("agents", 1), ("pipeline", 1)):
             body = self.ask(f"/?view={view}")[1]; drawings = re.findall(r'(<div class="scroll">)?<svg ([^>]*role="img"[^>]*)>', body); self.assertEqual(len(drawings), many, view)
             for box, given in drawings:
