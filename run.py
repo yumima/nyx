@@ -2211,7 +2211,7 @@ def asked_to_review(home, st, application, job_name, one, outcome, engines, host
         judged, others = {**config, "jobs": bare}, {name: each for name, each in engines.items() if name != chosen}
         engine, name = choose(others, by, judged, host, st, app)
         if named_engine(host, app, by) == chosen or engine is None and choose(engines, by, judged, host, st, app)[1] == chosen:
-            return None, None, f"engine {chosen!r} made the change, and no other strong engine can review it", OWNERS
+            return None, None, f"engine {chosen!r} made the change, and no other strong engine can review it", unchosen(others, by, judged, host, app)   # another one may be there, and only out of its month
         if engine is None:
             return None, None, name, unchosen(others, by, judged, host, app)
         began, part = time.time(), ""

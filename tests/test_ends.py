@@ -138,6 +138,18 @@ class Reviewed(test_reviewed_before.ReviewedBefore):
                 self.tearDown(); self.doCleanups(); self.setUp(); self.happened({"plain": test_flow.analyst, "coder": self.coder(), **engines_of})
                 self.assertEqual([line["end"] for line in service.log(self.home, limit=None) if line.get("stage") == "review"], [kind])   # beside it the critic has runs of its own, which end too
                 ended = service.ends(self.home); self.assertIn(kind, some(ended["example", "critic"])); self.assertEqual(some(ended["example", "fix"]), {run.WELL: 1})
+    def test_a_review_that_only_a_spent_cap_holds_back_is_out_of_its_limit(self):
+        """A strong model made the change. Another strong one is there and was asked its once this month, is not there at all, or may never be asked."""
+        def maker(system, turns): return json.dumps({"write": [{"path": "fixed.txt", "content": "fixed\n"}], "summary": "added it"} if "fixed.txt is missing" in str(turns) else {"proposals": []})
+        hosts = test_flow.HOST + '[applications.example.engines]\nfix = "maker"\n[engines.maker]\nkind = "model"\nruns = "local"\nstrong = true\n'
+        other = test_reviewed_before.WISE.replace('"local"', '"outside"\nmonthly_cap = 1')
+        for name, more, kind in (("spent", other, run.LIMIT), ("not there", "", run.OWNERS), ("a cap of 0", other.replace("cap = 1", "cap = 0"), run.OWNERS)):
+            with self.subTest(name):
+                self.tearDown(); self.doCleanups(); self.setUp(); self.host(hosts + more)
+                st = self.home.state(); st.start("example", "asked wise"); st.db.close()
+                self.happened({"plain": test_flow.analyst, "maker": engines.asking(maker, engines.ROOM), **({"wise": self.wise(test_reviewed_before.found())} if more else {})})
+                (line,) = [line for line in service.log(self.home, limit=None) if line.get("stage") == "review"]
+                self.assertEqual((line["result"], line["end"], self.given), ("skipped", kind, [])); self.assertIn("engine 'maker' made the change", line["reason"])
 
 
 class Cost(Base):
