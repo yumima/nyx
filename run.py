@@ -2043,11 +2043,15 @@ def unready(before, after):
     return any(was != "skipped" and now == "skipped" for was, now in zip(before["each"], after["each"]))
 
 
+NOT_NOW = "the tests can't be run on this computer now"
+
+
 class Later(connectors.NotReady):
     """One task can't be measured now, for a reason that lies in this computer: it is taken up again, and nothing is wrong with it or with those beside it."""
 
 
 UNSURE = "a command that doesn't pass on the main branch doesn't pass with it either, so whether it breaks anything within that command can't be told"
+NOW_THERE = "what could not be run with it could be run on the main branch a moment later, so whether the change is at fault can't be told"
 UNMEASURED = "a command doesn't pass with it that could not be run on the main branch, so whether the change breaks it can't be told"
 UNCONFIRMED = "a command that passes on the main branch didn't pass with it, and the second run, which tells a broken test from one unlucky run, could not be made"
 UNFIT = "the application can't be made ready with it, and can be on the main branch"
@@ -2399,19 +2403,13 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         with testing:   # tests run one at a time, whatever else goes on beside them: they may start the application, and two of it would share its ports
             return tested(home, application, {"tests": "on_commit"}, folder)
 
-    def beside_it(at, after):
-        """The main branch's own tests at this moment, to hold against a run in which something could not be run. A command
-        that could not be run there either, when all else could, is no passing trouble, and is not looked at twice."""
-        was = known.get(at)
-        return was if was and after["ready"] and set(after["reasons"]) <= set(was["reasons"]) else main_branch(at, anew=True)
-
     def main_branch(at, anew=False):
         """The main branch's own tests on this commit, as they are known; with `anew`, as they end at this moment."""
         with testing:
             found = None if anew else known.get(at)
             if found is None:
                 found = on_main(home, application, at, checkout)
-                if found["ready"]:   # a passing trouble of this computer is never the measure of a later change
+                if found["ready"] and (at not in known or found["each"].count("skipped") <= known[at]["each"].count("skipped")):   # a passing trouble of this computer is never the measure of a later change, nor takes the place of a run that showed more
                     known[at] = found
         return found
 
@@ -2497,15 +2495,15 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                         ran_at = git(folder, "rev-parse", "HEAD")
                         at = git(folder, "merge-base", application.ref, "HEAD")
                         after = measure(folder)
-                        there = beside_it(at, after) if after["not_run"] else None
-                        if there and unready(there, after):   # looked at twice, so one unlucky run throws no work away
+                        there = main_branch(at, anew=True) if after["not_run"] else None
+                        if there and not set(after["reasons"]) <= set(there["reasons"]):   # not the same trouble on both: looked at twice, so one unlucky run of either decides nothing
                             after = measure(folder)
-                            there = beside_it(at, after) if after["not_run"] else None
+                            there = main_branch(at, anew=True) if after["not_run"] else None
                             if there and unready(there, after):
                                 unfit = after["not_run"]
                         elsewhere = bool(after["not_run"]) and not unfit
                         if proof and elsewhere:   # it is taken up again later: nothing was measured, so it is not called no proof
-                            raise Later(f"the tests can't be run on this computer now, so nothing can be proved: {after['not_run']}")
+                            raise Later(f"{NOT_NOW}, so nothing can be proved: {after['not_run']}")
                         if not after["started"]:   # none is listed, none could run, or the application could not be made ready
                             ran_at = ""
                         checked = after["totals"]
@@ -2520,9 +2518,9 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                             with testing:
                                 alone = passing_alone(home, application, folder, changed)   # measured and said, never acted on: such a file may prove nothing, or may be what another needs
                         if not proof and not unfit and (after["failed"] or "didn't finish" in after["each"]):   # a change is not proposed when it breaks what the main branch passes
-                            before = there or main_branch(at)
-                            if unmeasured(before, after) and not before["ready"]:   # one passing trouble is not the end of it
-                                before = main_branch(at, anew=True)
+                            before = known.get(at) or there or main_branch(at)
+                            now = main_branch(at, anew=True) if unmeasured(before, after) else None   # what ran with the change can be run at this moment, so the main branch is looked at once more
+                            before = known.get(at) or now or before
                             second = measure(folder) if broken(before, after) else None   # twice, so one unlucky run throws no work away
                             if second and not broken(before, second) and unready(after, second):   # what ran the first time could not be run now: that is no second look, so it is taken once more
                                 second = measure(folder)
@@ -2532,10 +2530,13 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                                 unsure = f"{UNCONFIRMED}: {second['not_run']}"
                                 checked = f"{checked} Nyx could not tell: {unsure}."
                             elif unmeasured(before, after):
-                                unsure = f"{UNMEASURED}: {before['not_run']}"
-                                checked = f"{checked} Nyx could not tell: {unsure}."
+                                untold = f"{UNMEASURED}: {before['not_run']}"
+                                unsure, checked = "" if elsewhere else untold, f"{checked} Nyx could not tell: {untold}."
                             elif still(before, after):   # unknown is unknown: it is handed back once, and then proposed with that said
                                 unsure, checked = "" if elsewhere else UNSURE, f"{checked} Nyx could not tell: {UNSURE}."
+                            if not broke and elsewhere and now and unready(now, after):   # what was said of this computer above no longer holds
+                                unsure = f"{NOW_THERE}: {after['not_run']}"
+                                checked = f"{checked} Nyx could not tell: {unsure}."
                 # A proof is new test files and nothing else, and Nyx saw the tests fail with them that passed without them.
                 # Anything less is no proof, and nothing is proposed from it.
                 lacking = "" if not proof or not changed else "it changed or removed a file that was there" if changed != added_paths(folder, application.ref) \
@@ -2650,6 +2651,10 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                     st.unsay(f"earlier/{job_name}/{one['item']}")
             st.saw(app, job_name, [one["id"]])
             st.unstuck(app, job_name, one["id"])
+        if later is not None and (failed is not None or made):   # else the cycle says it for the job
+            for one, outcome in zip(wave, outcomes):
+                if isinstance(outcome, Later):
+                    record(home, app=app, job=job_name, stage="decide", result="skipped", item=one.get("item", ""), reason=str(outcome)[:400])
         if failed is not None:
             raise failed
         if later is not None:   # the next task would be measured on the same computer
@@ -2942,7 +2947,7 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
             with noted(home, name, job_name):
                 did = work(home, st, application, job_name, engines, host, again=bool(only))
             happened.append((name, job_name, did))
-            st.ran(name, job_name, now, ok=not did.startswith(f"skipped: {engines_module.CUT}"))
+            st.ran(name, job_name, now, ok=not did.startswith(f"skipped: {engines_module.CUT}") and NOT_NOW not in did)
             if not only and not did.startswith(("nothing new", "skipped", "held: ")):   # "held" alone is a pull request it proposed; with a reason, the job itself was
                 moved_on(home, st, application)
             if not did.startswith("nothing new"):   # also where it says besides which source it could not read

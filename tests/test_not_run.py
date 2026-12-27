@@ -135,6 +135,8 @@ class ThisComputer(Base):
             last.append(folder); self.blocked.touch() if trouble else self.blocked.unlink(missing_ok=True)
         with self.measuring(before=before): ((_, _, happened),) = self.build(proves)
         (pull,) = self.pulls(); self.assertIn("1 failed", pull["content"]["tests"]); self.assertIn("held: the tests can't be run on this computer now", happened); self.assertEqual(self.stuck(), []); self.assertEqual(len(self.branches()), 1)
+        (line,) = [line for line in service.log(self.home, limit=None) if line.get("result") == "skipped" and run.NOT_NOW in line.get("reason", "")]; self.assertTrue(line["item"])
+        st = self.home.state(); self.assertEqual([ok for (ok,) in st.db.execute("select ok from ran where job = 'build'")], [0]); st.db.close()   # it waits before an engine is asked again
         self.blocked.unlink(missing_ok=True); together = threading.Barrier(1); st = self.home.state(); st.db.execute("delete from ran"); st.db.close(); self.build(proves); self.assertEqual((len(folders), len(self.pulls())), (3, 2))   # the other is taken up at the next run, and none twice
     def test_settings_that_became_unreadable_meanwhile_are_said_and_no_test_passed(self):
         self.planned(); host = self.home.config / "host.toml"; kept = host.read_text()
@@ -221,10 +223,41 @@ class TheChange(Base):
     def test_a_main_branch_that_cant_be_run_is_not_said_to_fail(self):
         self.main_blocked(1, 2, 3, 4); self.assertEqual((len(self.asked), self.main), (2, 4)); self.assertIn(run.UNMEASURED, self.asked[1][0])
         self.assertIn(f"Nyx could not tell: {run.UNMEASURED}: `test ! -e {self.blocked}` failed (exit 1).", self.line()); self.assertNotIn(run.UNSURE, self.line())
-    def test_the_main_branch_is_run_once_for_many_tasks_also_where_a_command_is_always_missing(self):
-        self.settings(LISTED, 'on_commit = ["no-such-program-here", "test ! -f broken.txt"]'); self.planned(two=True, after=False); main = []
-        with self.measuring(before=lambda count, folder: main.append(folder) if folder.name == "main-base" else None): self.build(self.does(lambda folder: (folder / "broken.txt").write_text("x\n")))
-        self.assertEqual((len(self.asked), len(main), self.pulls()), (4, 1, []))
+    def tool(self, listed):
+        """A command that is a program outside the application, which can be away for a while."""
+        script = self.root / "tool"; script.write_text("#!/bin/sh\ntest ! -f broken.txt\n"); script.chmod(0o755); self.settings(LISTED, listed.replace("TOOL", str(script))); return script
+    def test_a_good_run_of_the_main_branch_counts_also_when_it_cant_be_run_now(self):
+        self.tool('on_commit = ["./check.sh", "TOOL"]'); script = self.app / "check.sh"; script.write_text("#!/bin/sh\nexit 0\n"); script.chmod(0o755); self.commit("check")
+        self.needs_no_block(); first, second = self.planned(two=True, after=False)
+        def fails(folder): (folder / "broken.txt").write_text("x\n")
+        def both(folder): fails(folder); (folder / "check.sh").unlink(missing_ok=True)
+        def before(count, folder): self.blocked.touch() if folder.name == "main-base" and len(self.asked) > 2 else self.blocked.unlink(missing_ok=True)
+        with self.measuring(before=before): self.build(self.does(fails, fails, both))
+        self.assertEqual((len(self.asked), self.pulls()), (4, [])); self.assertIn("it breaks tests that pass without it", self.ask_of(second))
+    def test_a_tool_that_was_away_for_one_task_excuses_nothing_in_the_next(self):
+        script = self.tool('on_commit = ["TOOL"]'); aside = self.root / "aside"
+        first, second = self.planned(two=True, after=False)
+        def away(folder): script.rename(aside)
+        def back(folder):
+            if aside.exists(): aside.rename(script)
+            (folder / "broken.txt").write_text("x\n")
+        self.build(self.does(away, back)); self.assertEqual([one["content"]["for"] for one in self.pulls()], [first]); self.assertIn(SAME, self.line()); self.assertIn("it breaks tests that pass without it", self.ask_of(second))
+    def test_a_command_the_change_makes_missing_is_not_excused_by_an_old_run_without_it(self):
+        self.settings(LISTED, 'on_commit = ["./check.sh"]'); script = self.app / "check.sh"; script.write_text(f"#!/bin/sh\ntest ! -e {self.blocked} || exit 127\n"); script.chmod(0o755); self.commit("check"); first, second = self.planned(two=True, after=False)
+        def removes(folder): self.blocked.unlink(missing_ok=True); (folder / "check.sh").unlink(missing_ok=True)
+        self.build(self.does(self.blocks, removes)); self.assertEqual([one["content"]["for"] for one in self.pulls()], [first]); self.assertIn(run.UNFIT, self.ask_of(second))
+    def test_what_was_said_of_this_computer_is_taken_back_when_the_main_branch_runs_a_moment_later(self):
+        self.needs_no_block(); self.settings(LISTED, 'on_commit = ["./check.sh", "false"]'); script = self.app / "check.sh"; script.write_text("#!/bin/sh\nexit 0\n"); script.chmod(0o755); self.commit("check"); self.planned(); main = []
+        def before(count, folder):
+            self.blocked.unlink(missing_ok=True)
+            if folder.name == "main-base": main.append(folder); self.blocked.touch() if len(main) % 3 else None
+        with self.measuring(before=before): self.build(self.does(lambda folder: (folder / "check.sh").unlink(missing_ok=True)))
+        self.assertEqual(len(self.asked), 2); self.assertIn(run.NOW_THERE, self.asked[1][0])
+    def test_the_engine_is_not_asked_again_for_a_trouble_of_this_computer(self):
+        self.needs_no_block(); self.settings(LISTED, 'on_commit = ["no-such-program-here", "test ! -f broken.txt"]'); self.planned()
+        def before(count, folder): self.blocked.touch() if folder.name == "main-base" else self.blocked.unlink(missing_ok=True)
+        with self.measuring(before=before): self.build(self.does(lambda folder: (folder / "broken.txt").write_text("x\n")))
+        self.assertEqual(len(self.asked), 1); self.assertIn(run.UNMEASURED, self.line())
     def test_what_is_compared_goes_by_what_could_be_run(self):
         each = lambda *how: {"each": list(how)}
         self.assertFalse(run.broken(each("passed"), each("skipped"))); self.assertFalse(run.still(each("failed"), each("skipped"))); self.assertFalse(run.still(each("skipped"), each("failed"))); self.assertTrue(run.unmeasured(each("skipped"), each("failed"))); self.assertFalse(run.unmeasured(each("skipped"), each("skipped"))); self.assertTrue(run.broken(each("passed"), each()))
