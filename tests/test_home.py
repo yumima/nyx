@@ -172,7 +172,7 @@ class Home(Kept):
         self.keep("found", "item", {"title": "a crash", "spec": "mend it"}, run.DONE, "plan"); self.keep("built", "pull-request", {"title": "mended", "branch": "b", "for": "found"}, run.HELD, "fix")
         for id in ("found", "built"): self.assertEqual(piece(self.shown(chosen=id)), "item/found", id)
         self.assertNotIn("data-piece=\"", self.shown())
-        self.assertIn('before.includes(box.value) ? before : before + "\\n" + box.value', ui.SCRIPT)   # never one in the place of the other
+        self.assertIn('!anew || before.includes(box.value) ? before : before + "\\n" + box.value', ui.SCRIPT)   # never one in the place of the other, and once: a page loaded again adds nothing
     def test_the_page_of_what_needs_the_owner_everywhere_says_whose_chief_is_asked_and_keeps_to_it(self):
         only = lambda body: re.search(r'action="/chief-ask".*?name="only" value="([^"]*)"', body, re.S)[1]; says = "To the chief of example"
         body = ui.page(self.home, "t", view="needs"); self.assertEqual(only(body), "example"); self.assertIn(says, body)

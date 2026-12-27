@@ -955,7 +955,8 @@ def field(token, app, item=None, words="", moving=False, piece="", named=False):
     import chief   # here, not at the top: it reads modules this one does
     about = (f'<input type="hidden" name="about" value="{e(item["id"])}"><p class="about"><span title="{e(item["title"])}">About: {e(item["title"])}</span> '
              '<button class="leave" name="leave" value="yes" formnovalidate>leave it out</button></p>') if item else f'<p class="about"><span>To the chief of {e(app)}</span></p>' if named else ""   # a button, since a link would lose what is typed
-    return (f'<form class="ask" method="post" action="/chief-ask"{" data-moving=yes" if moving else ""}{f' data-piece="{e(piece)}"' if piece else ""}><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="once" value="{secrets.token_hex(8)}">{about}'
+    kept = f' data-piece="{e(piece)}"' if piece else ""
+    return (f'<form class="ask" method="post" action="/chief-ask"{" data-moving=yes" if moving else ""}{kept}><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="once" value="{secrets.token_hex(8)}">{about}'
             f'<textarea name="text" maxlength="{chief.WORDS}" required aria-label="{e("What you ask the chief of " + app)}" placeholder="{e("Ask the chief about this, or say what should be different" if item else f"Ask the chief of {app}, or describe the work")}">\n{e(words)}</textarea><button>Send</button><input type="hidden" name="only" value="{e(app)}"></form>')
 
 
@@ -1571,8 +1572,8 @@ const kept = () => { try { return sessionStorage.getItem(mine) || ""; } catch { 
 const unlock = () => { box.readOnly = false; line.textContent = says; keep(box.value); };
 const talk = document.querySelector("iframe"), again = () => { if (talk) talk.src = talk.src; };
 line.className = "meta"; line.setAttribute("role", "status"); box.after(line);
-const before = kept();   // words that came with the page are added to others that were kept, never put in their place
-if (before) box.value = before.includes(box.value) ? before : before + "\\n" + box.value;
+const before = kept(), anew = (performance.getEntriesByType("navigation")[0] || {}).type === "navigate";
+if (before) box.value = !anew || before.includes(box.value) ? before : before + "\\n" + box.value;
 unlock(); box.focus({preventScroll: true}); box.setSelectionRange(box.value.length, box.value.length);
 box.addEventListener("input", () => keep(box.value));
 const ways = [...document.querySelectorAll("a[data-begin]")], begun = ways.map(way => way.textContent);
