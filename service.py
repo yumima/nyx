@@ -1528,7 +1528,7 @@ def taker(home, st, config, item):
     app, id, jobs = item["app"], item["id"], config["jobs"]
     pulls = [one for one in st.items(app=app) if one["kind"] == "pull-request" and one["content"].get("for") == id]
     kept = (came_to_nothing(st, id) or ("",))[0]   # newer than every pull request made for it: making one empties the reason
-    aside = kept in jobs and not any(one["status"] in (*OPEN, run.UNKNOWN) for one in pulls)
+    aside = kept in jobs and bool(pulls) and (kept == pulls[-1]["job"] or st.set_aside_as(id, kept) is not None) and not any(one["status"] in (*OPEN, run.UNKNOWN) for one in pulls)
     if pulls and not aside:
         last = pulls[-1]
         return "became", last["job"], f"it became {last['ref'] or 'the change on branch ' + str(last['content'].get('branch'))}, item {last['id'][:8]}, which is {last['status']}"

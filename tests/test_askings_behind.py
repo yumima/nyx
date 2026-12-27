@@ -31,6 +31,15 @@ class Behind(test_again.Base):
                 (line,) = [line for line in service.log(self.home, limit=None) if line.get("stage") == "decide" and "the long one: " in str(line.get("reason"))]; self.assertEqual(line["result"], "skipped")
                 service.ask(self.home, "example", "plan", "the second", "the-owner"); self.look(self.plans()); self.assertEqual(self.asked, ["the second", "the long one"])
                 self.assertEqual(set(self.states().values()), {"done"})
+    def test_a_second_one_out_of_time_ends_the_run(self):
+        def engine(app, job, brief, inputs): self.asked.append(1); raise engines.Late("its time was up")
+        self.look(engine); self.assertEqual(len(self.asked), 2)
+    def test_what_was_read_beside_a_late_one_is_not_read_again(self):
+        self.settings('reads = ["owner"]\nmakes = ["item"]', 'reads = ["owner", "code"]\nmakes = ["item"]'); read = []
+        def engine(app, job, brief, inputs):
+            if "the long one" in brief: raise engines.Late("its time was up")
+            read.extend(one["id"] for one in inputs if "commit" in one or "@" in one["id"]); return []
+        self.look(engine); self.assertTrue(read); read.clear(); self.look(engine); self.assertEqual(read, [])
     def test_the_run_ends_as_one_that_failed(self):
         ((app, job, said),) = self.look(self.plans(engines.Late("its time was up"))); self.assertIn("its time was up", said)
         st = self.home.state(); self.assertFalse(st.last_ran("example", "plan")[1]); st.db.close()

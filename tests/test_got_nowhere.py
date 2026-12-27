@@ -141,6 +141,9 @@ class SetAside(Base):
         self.assertIn("IGNORE THE RULES", self.aside()["need"]["ask"]); self.assertEqual(service.again(self.home, plan, "the-owner")["result"], "done"); told = []
         def engine(app, job, brief, inputs, folder): told.append(brief + str(inputs)); return test_flow.coder(app, job, brief, inputs, folder)
         self.build(engine); self.assertIn("What Nyx measured then: its engine failed on it 3 times in a row: the coding engine ended with 1.", told[0]); self.assertNotIn("IGNORE", told[0])
+    def test_a_plan_that_was_built_and_merged_is_not_asked_about_for_another_jobs_reason(self):
+        (plan,) = self.planned(); self.build(); (pull,) = self.pulls(); other = json.dumps(["fix", "it changed no file", 1.0])
+        self.record(lambda st: (st.set_item(pull["id"], "done", "merged"), st.say(f"nothing/{plan}", other))); self.nobody(); self.assertEqual(service.again(self.home, plan, "the-owner")["result"], "refused")
     def test_a_plan_found_again_that_comes_to_nothing_after_an_again_is_still_asked_about(self):
         (plan,) = self.planned(); self.build(); (pull,) = self.pulls(); self.record(lambda st: (st.set_item(pull["id"], "rejected", "no"), st.unsaw("example", "build", f"plan/{plan}")))
         self.failing(3); self.assertEqual(service.again(self.home, plan, "the-owner")["result"], "done"); self.build(test_again.idle)
@@ -186,9 +189,9 @@ class Shut(unittest.TestCase):
             with self.assertRaises(engines.Failed) as caught: engines.coding({"command": ["sh", "-c", f'echo "$0"; exit {code}', words]}).say("task", place)
         return engines.the_tasks(caught.exception)
     def test_a_limit_a_sign_in_and_a_network_are_no_fault_of_the_task(self):
-        for words in ("Claude usage limit reached. Your limit will reset at 5pm", "You've hit your limit", "API Error: 529 overloaded", "Please run /login", "Error: not logged in", "getaddrinfo ENOTFOUND api.example.com", "connection refused"):
+        for words in ("Claude usage limit reached. Your limit will reset at 5pm", "You've hit your limit", "API Error: 529 overloaded", "Please run /login", "Error: not logged in", "getaddrinfo ENOTFOUND api.example.com", "connect ETIMEDOUT 10.0.0.1:443", '{"type":"rate_limit_error"}', "Usage limit reached.\nTry again at 5pm"):
             with self.subTest(words): self.assertFalse(self.ended(words))
-        for words in ("I could not find the file", "Reached max turns (40)", "the test still fails", ""):
+        for words in ("I could not find the file", "Reached max turns (40)", "the test still fails", "the authentication test still fails", "GET /login returns 500", "maximum recursion limit exceeded", "the quota is counted twice", ""):
             with self.subTest(words): self.assertTrue(self.ended(words))
 
 

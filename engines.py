@@ -80,10 +80,13 @@ def cause(error):
     return getattr(error, "cause", str(error))
 
 
-# What a program says at its end when it could not work at all: a limit was reached, its sign-in is over, nothing answers.
-UNFIT = re.compile(r"(?i)(usage|rate|session|weekly|monthly|spending|request)[ -]?limit|limit (was |is |has been )?(reached|exceeded|hit)|hit your limit|quota|credit balance|too many requests|overloaded|at capacity"
-                   r"|not (logged|signed) in|(log|sign)[ -]?in (again|required|expired)|please (log|sign) ?in|/login|unauthori[sz]ed|authenticat|(invalid|expired|missing) (api key|token|credentials)"
-                   r"|ENOTFOUND|ECONN|EAI_AGAIN|network (is )?(error|unreachable|down)|connection (error|refused|reset|closed|failed)|could not resolve|no internet|\b(429|500|502|503|504|529)\b")
+# What a program says at its end when it could not work at all: its limit was reached, its sign-in is over, its service or
+# the network doesn't answer. Whole phrases of such programs and of the network, since a task's own last words can speak of
+# a sign-in, a quota or a 500 too: what is taken for an outage is tried without end.
+UNFIT = re.compile(r"(?i)API Error: ?(401|403|408|429|5\d\d)|(rate_limit|overloaded|authentication|permission|api)_error|(usage|rate|session|weekly|monthly|spending)[ _-]limit (was |is |has been )?(reached|exceeded|hit)"
+                   r"|you.ve (hit|reached) your( \w+)? limit|credit balance is too low|(please )?run /login|\bnot (logged|signed) in\b|please (log|sign) in|OAuth token has expired|invalid api key"
+                   r"|\b(ENOTFOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENETUNREACH)\b|\bfetch failed\b|\brequest timed out\b|network is unreachable|could not resolve host")
+LAST = 5   # lines at the end of what it wrote in which that is looked for
 
 
 def the_tasks(error):
@@ -487,7 +490,7 @@ def coding(setting, longest=None):
                 told.write(f"\n--- it ended with {done.returncode} ---\n")
             last = lambda words: (words.strip().splitlines() or [""])[-1].strip()
             one, other, room = last(end), last(err), 136   # which of the two names the cause can't be told: both are said, within what one line of the ledger holds
-            shut = UNFIT.search(f"{one}\n{other}")   # only its last words: what it wrote before can be about its task
+            shut = any(UNFIT.search("\n".join(words.strip().splitlines()[-LAST:])) for words in (end, err))   # only its last words: what it wrote before is about its task
             kind = Away if OVER.is_set() or done.returncode < 0 or done.returncode in (130, 137, 143) or shut else Failed   # ended from outside, or by what stops every task alike, says nothing of its task
             ended_so = f"the coding engine ended with {done.returncode}"   # its last words can differ each time, and this is the same
             if one and other:
