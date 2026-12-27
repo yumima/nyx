@@ -362,12 +362,15 @@ def effects(tour, place):
     place.cycle(engine)
     (late, typo), (mine,), (booking,) = place.items("outbox"), place.items("by-you"), place.items("booking")
     outbox = place.home.files("demo") / "outbox.jsonl"
-    yes = place.yes(late, later=time.time() + 1)
+    yes = place.yes(late, later=time.time() + 3600)
+    place.cycle(engine)
     early = outbox.exists()
-    time.sleep(1.1)
+    st = place.home.state()
+    st.db.execute("update approvals set later = ? where id = ?", (time.time() - 1, late["id"]))   # the hour is over, whatever this computer has to do meanwhile
+    st.db.close()
     place.cycle(engine)
     after = place.now(late)
-    tour.step("A yes for a time: here a second from now", (yes["result"], early, after["status"]) == ("held", False, "done"), told(yes), f"the first cycle after it: {after['status']}: {after['reason']}")
+    tour.step("A yes for a time: here for an hour from now, and the demonstration lets that hour pass at once", (yes["result"], early, after["status"]) == ("held", False, "done"), told(yes), f"the first cycle after it: {after['status']}: {after['reason']}")
     changed = service.edit(place.home, typo["id"], {"text": "New in the shop"}, "you")
     old, new = place.yes(typo), place.yes(place.now(typo))
     tour.step("The words changed before the yes: only a yes to the new ones counts", (changed["result"], old["result"], new["result"]) == ("waiting", "refused", "done"), told(changed), f"a yes to the old words: {told(old)}", f"a yes to the new: {told(new)}")
