@@ -69,6 +69,16 @@ class Ends(Base):
                 self.tearDown(); self.doCleanups(); self.setUp()
                 with unittest.mock.patch.object(run, "propose", lambda *given: run.REFUSED) if settings else contextlib.nullcontext(): self.ask_plan(lambda *given: [answer])
                 self.assertEqual((some(self.ended(PLAN)), self.ended(PLAN)["last"]["end"]), ({run.LOST: 1}, run.LOST))
+    def test_a_plan_asked_for_another_way_ends_as_any_asking(self):
+        self.host(test_flow.HOST + 'plans = "ask"\n'); same = {"kind": "item", "content": {"title": "add fixed.txt"}}
+        def away(*given): raise engines.Away("503")
+        def fails(*given): raise engines.Failed("no")
+        for name, engine, kind in (("nothing", lambda *given: [], run.EMPTY), ("the same", lambda *given: [same], run.EMPTY), ("two", lambda *given: [same, same | {"content": {"title": "y"}}], run.LOST), ("away", away, run.UNREADY), ("failed", fails, run.LOST),
+                                   ("another", lambda *given: [{"kind": "item", "content": {"title": "add fixed.txt", "spec": "here"}}], run.WELL)):
+            with self.subTest(name):
+                self.tearDown(); self.doCleanups(); self.setUp(); self.host(test_flow.HOST + 'plans = "ask"\n'); self.ask_plan(lambda *given: [same]); (plan,) = [one["id"] for one in self.state_items() if one["job"] == "plan"]
+                self.assertEqual(service.instead(self.home, plan, "In one line.", "the-owner")["result"], "asked"); before = some(self.ended(PLAN)); run.cycle(self.home, {"plain": engine}, only=PLAN)
+                after = some(self.ended(PLAN)); self.assertEqual({one: count - before.get(one, 0) for one, count in after.items() if count != before.get(one, 0)}, {kind: 1})
     def test_while_no_end_is_known_the_cards_say_nothing_of_it_and_the_report_does(self):
         ledger.append(self.home.ledger, {"app": "example", "job": "build", "stage": "decide", "result": "done"})
         self.assertIn("  ended: 1 not known", service.report_lines(self.home)); self.assertNotIn("not known in the last", self.command("status")[1]); self.assertNotIn("<small>ended</small>", ui.crew(service.agents(self.home), []))

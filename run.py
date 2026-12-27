@@ -1435,7 +1435,9 @@ def without_words(error):
     """The same failure as the ledger may tell it: the last words of an engine can repeat what it was asked, and a person's words stand in no line there."""
     if not isinstance(error, engines_failed) or isinstance(error, (engines_module.NotAsked, engines_module.Late)):   # told in Nyx's own words
         return error
-    return engines_failed("the engine failed; how is told with the plan it was asked about")
+    told = engines_failed("the engine failed; how is told with the plan it was asked about")
+    told.end = end_of(error)
+    return told
 
 
 def heading(one):
@@ -1744,8 +1746,8 @@ def worked(home, st, application, job_name, engines, host, again):
     left = f"skipped: {engines_module.CUT}, twice, for {cut} input{'s' if cut > 1 else ''}" if cut else ""
     if cut and not heard:   # nothing was answered at all, and that is not a run that found nothing
         return left
-    count = len(made) - made.count(NOTHING_CAME)
-    record(home, app=app, job=job_name, stage="decide", result="done", count=count, end=WELL if any(one not in (REFUSED, "dropped", NOTHING_CAME) for one in made) else LOST if made or refused else EMPTY, **({"reason": f"made {count}; {left}"} if left else {}))
+    count = len(made) - made.count(NOTHING_CAME) - made.count(NOT_TAKEN)
+    record(home, app=app, job=job_name, stage="decide", result="done", count=count, end=WELL if any(one not in (REFUSED, "dropped", NOTHING_CAME, NOT_TAKEN) for one in made) else LOST if refused or any(one != NOTHING_CAME for one in made) else EMPTY, **({"reason": f"made {count}; {left}"} if left else {}))
     return "; ".join([", ".join(made) or "made nothing", *([left] if left else [])])
 
 
@@ -3297,7 +3299,7 @@ def propose(home, st, application, job_name, proposal, source="", maker=None):
     return carry(home, st, application, st.item(id))[0]
 
 
-NOTHING_CAME = "nothing came of it"
+NOTHING_CAME, NOT_TAKEN = "nothing came of it", "what came of it could not be taken"
 
 
 def replaced(home, st, application, job_name, old, proposals, by):
@@ -3311,7 +3313,7 @@ def replaced(home, st, application, job_name, old, proposals, by):
         with st.whole():
             st.instead_stands(old["id"], "nothing", why)
             record(home, app=app, job=job_name, stage="instead", item=old["id"], kind="item", result="nothing", reason=why)
-        return NOTHING_CAME
+        return NOTHING_CAME if why in ("no plan came back", "the same plan came back") else NOT_TAKEN
 
     if proposals == engines_module.CUT:
         return nothing(f"{proposals}, twice")
