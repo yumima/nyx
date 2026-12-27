@@ -72,12 +72,12 @@ nav { border-right: 1px solid var(--line); padding: .5rem; }
 nav a { display: block; padding: .55rem .75rem; border-radius: .5rem; color: inherit; text-decoration: none; }
 nav a:hover, nav a.on { background: var(--line); }
 .job { margin: 0; padding: .4rem .75rem; } .job form { float: right; } nav small, .meta, dt { color: var(--soft); } nav h3, article h3 { margin: 1rem .75rem .25rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
-article { padding: 1.25rem 1.75rem; max-width: 52rem; }
+article { padding: 1.25rem 1.75rem; max-width: 52rem; } article, .wide { overflow-x: auto; }
 h2 { margin: 0 0 .25rem; font-size: 1.15rem; }
 pre { padding: .9rem 1rem; border: 1px solid var(--line); border-radius: .5rem; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, monospace; }
 article h3 { margin: 1.5rem 0 .4rem; } dl { margin: 1rem 0; } dt { font-size: .8rem; margin-top: .7rem; } dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .change { overflow-x: auto; white-space: pre; } .add { color: #1a6b3c; } .cut { color: #b3261e; }
-table { border-collapse: collapse; width: 100%; font-size: .9rem; } td { min-width: 3.5rem; overflow-wrap: anywhere; } td.at { white-space: nowrap; } td { padding: .25rem .75rem .25rem 0; vertical-align: top; border-top: 1px solid var(--line); }
+table { border-collapse: collapse; width: 100%; font-size: .9rem; } td { min-width: 3.5rem; overflow-wrap: break-word; } td a, td code { overflow-wrap: inherit; } .long { overflow-wrap: anywhere; } td.at { white-space: nowrap; } td { padding: .25rem .75rem .25rem 0; vertical-align: top; border-top: 1px solid var(--line); }
 form { display: inline; } button { font: inherit; padding: .45rem 1rem; border-radius: .5rem; border: 1px solid var(--line); background: none; color: inherit; cursor: pointer; }
 button.small { padding: .1rem .6rem; font-size: .8rem; margin-top: .2rem; } button.yes { background: #1a6b3c; border-color: #1a6b3c; color: #fff; } button.halt { border-color: #b3261e; color: #b3261e; }
 .said { padding: .6rem 1rem; border-radius: .5rem; background: var(--line); margin-bottom: 1rem; }
@@ -158,9 +158,16 @@ body.talk { display: block; height: auto; } .talk .top { position: sticky; top: 
 e = html.escape
 
 
-def cut(text, most):
-    """A title or an address in a line of its own: a longer one ends in an ellipsis and has the whole in its title attribute."""
-    return e(text) if len(text) <= most else f'<span title="{e(text)}">{e(text[:most - 1])}…</span>'
+def loose(text):
+    """Words for a cell of a table. A column is never narrower than its longest word, so no word is broken in its middle; only a run of more than
+    16 characters, an address or a path, may break anywhere. A hyphen ends a run, but for one before a digit, where a browser breaks no line."""
+    return "".join(f'<span class="long">{e(part)}</span>' if at % 2 else e(part) for at, part in enumerate(re.split(r"((?:[^\s-]|-(?=\d)){17,})", text)))
+
+
+def cut(text, most, words=e):
+    """A title or an address in a line of its own: a longer one ends in an ellipsis and has the whole in its title attribute. In a cell of a
+    table `words` is `loose`; anywhere else the style wraps a long run by itself, and the words stay in one piece."""
+    return words(text) if len(text) <= most else f'<span title="{e(text)}">{words(text[:most - 1])}…</span>'
 
 
 def button(action, token, label, css="", spoken="", **fields):
@@ -352,8 +359,8 @@ def whole(home, token, item):
     what = posting(hand) if hand else doubted(unsure) if unsure else letter(item, sent) if sent else fields(item["content"]) + calls(call) if call else named + fields({name: value for name, value in item["content"].items() if name not in TECHNICAL and not (name == "title" and isinstance(value, str) and len(value) <= 120)})
     technical = fields({"kind": item["kind"], "job": item["job"], "state": item["status"], "why": item["reason"], "fingerprint": f'{item["fingerprint"][:16]}: a yes is for this content only',
                         **({"reference": item["ref"]} if item["ref"] else {}), **{name: item["content"][name] for name in TECHNICAL if name in item["content"]}})
-    lines = "".join(f"<tr><td class=at>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('stage', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td>"
-                    f"<td>{e(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in service.timeline(home, item["id"]))
+    lines = "".join(f"<tr><td class=at>{e(moment(line.get('ts')))}</td><td>{loose(str(line.get('stage', '')))}</td><td>{loose(str(line.get('result', '') or line.get('by', '')))}</td>"
+                    f"<td>{loose(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in service.timeline(home, item["id"]))
     as_case = service.case(home, item["id"])[0] if verdict else None
     rounds = "".join(f"<p>{e(line)}</p>" for line in service.rounds_told(item))
     asked = f"<h3>Changes asked for</h3>{rounds}" if rounds else ""
@@ -606,9 +613,9 @@ def commits(found, opened):
     """The newest commits of every application's main branch and who made each; one of them in full when it is opened."""
     def row(one):
         where = "/?" + urllib.parse.urlencode({"view": "changes", "app": one["app"], "commit": one["commit"]})
-        who = f'<span class="tag by-{one["kind"]}">{e("agent · " + one["who"] if one["kind"] == "agent" else "merge · " + one["who"] if one["kind"] == "merge" else one["who"])}</span>'
-        return (f'<tr><td class=at>{e(moment(one["at"]))}</td><td>{e(one["app"])}</td><td>{who}{" <small>with " + e(one["with"]) + "</small>" if one["with"] else ""}</td>'
-                f'<td><a href="{e(where)}">{cut(one["subject"], 110) or "no subject"}</a></td><td><code>{e(one["commit"][:7])}</code></td></tr>')
+        who = f'<span class="tag by-{one["kind"]}">{loose("agent · " + one["who"] if one["kind"] == "agent" else "merge · " + one["who"] if one["kind"] == "merge" else one["who"])}</span>'
+        return (f'<tr><td class=at>{e(moment(one["at"]))}</td><td>{loose(one["app"])}</td><td>{who}{" <small>with " + loose(one["with"]) + "</small>" if one["with"] else ""}</td>'
+                f'<td><a href="{e(where)}">{cut(one["subject"], 110, loose) or "no subject"}</a></td><td><code>{e(one["commit"][:7])}</code></td></tr>')
     shown = "" if opened is None else (f'<h3>{e(opened["app"])} · {e(opened["commit"][:10])}</h3><pre class="said">{e(opened["text"])}</pre>'
                                        + ("<p class=meta>Cut here: the rest is in git.</p>" if opened["cut"] else ""))
     return (shown + f'<h3>What changed on the main branch, and who changed it</h3><p class="meta">An agent\'s commit is one Nyx made of what a coding engine changed. Every other commit is listed under the name it carries, with whoever it names as working with them.</p>'
@@ -631,8 +638,8 @@ def crew(found, lines, said=None):
                 f'<p><small>reads</small> {e(", ".join(agent["reads"]))} <small>makes</small> {e(", ".join(agent["makes"]))}</p>'
                 f'<p><small>last run</small> {e(moment(agent["ran"]) or "never")}{" · took " + last if last else ""} · {e(agent["last"] or "")}</p><p class="tags">{tags or "<small>no record yet</small>"}<span class="when">{runs}</span></p>'
                 + (f"<p><small>review</small> {e(review)}</p>" if review else "") + "</a>")
-    rows = "".join(f"<tr><td class=at>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('app', '')))}</td><td>{e(str(line.get('job', '')))}</td><td>{e(str(line.get('stage', '')))}</td>"
-                   f"<td>{e(str(line.get('kind', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td><td>{e(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in lines)
+    rows = "".join(f"<tr><td class=at>{e(moment(line.get('ts')))}</td><td>{loose(str(line.get('app', '')))}</td><td>{loose(str(line.get('job', '')))}</td><td>{loose(str(line.get('stage', '')))}</td>"
+                   f"<td>{loose(str(line.get('kind', '')))}</td><td>{loose(str(line.get('result', '') or line.get('by', '')))}</td><td>{loose(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in lines)
     def told(agent, one):
         where = "/?" + urllib.parse.urlencode({"view": "agents", "app": agent["app"], "out": one["name"]})
         return f'<a class="chip" href="{e(where)}"><span class="dot {"busy" if one["live"] else ""}"></span>{e(agent["job"])} · {e(moment(one["at"]))}{" · being written" if one["live"] else ""}</a>'
@@ -660,9 +667,9 @@ def boxed(box):
         return (f'<h2>{e(box["name"])}</h2><p class="meta">{e(box["app"])} · {e(box["note"])}</p>'
                 + (f'<dl><dt>{ends}</dt><dd>{e(", ".join(box["jobs"]))}</dd></dl>' if box["jobs"] else "") + (items if box["kind"] != "reading" else ""))
     state = box["problem"] or (box["last"] if box["state"] in ("idle", "skipped") and box["last"] else box["state"])   # the same word as on its card
-    lines = "".join(f"<tr><td class=at>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('stage', '')))}</td><td>{e(str(line.get('kind', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td>"
-                    f"<td>{e(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in reversed(box["lines"]))
-    idle = "" if not box["causes"] else ("<h3>Why it made nothing</h3><table>" + "".join(f"<tr><td>{count}</td><td>{e(cause)}</td></tr>" for cause, count in box["causes"]) + "</table>"
+    lines = "".join(f"<tr><td class=at>{e(moment(line.get('ts')))}</td><td>{loose(str(line.get('stage', '')))}</td><td>{loose(str(line.get('kind', '')))}</td><td>{loose(str(line.get('result', '') or line.get('by', '')))}</td>"
+                    f"<td>{loose(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in reversed(box["lines"]))
+    idle = "" if not box["causes"] else ("<h3>Why it made nothing</h3><table>" + "".join(f"<tr><td>{count}</td><td>{loose(cause)}</td></tr>" for cause, count in box["causes"]) + "</table>"
                                          + "".join(f'<p class="meta">{e(moment(one["at"]))} · {e(one["cause"])}</p><pre class="words">{e(one["said"]) or "the engine said nothing"}</pre>' for one in box["nothing"]))
     return (f'<h2>{e(box["name"])}</h2><p class="meta">job · {e(box["app"])} · <b>{e(box["mode"])}</b> · {e(box["schedule"]).replace("_", " ")} · last ran {e(moment(box["ran"]) or "never")}</p><p>{e(box["purpose"])}</p>'
             f'<dl><dt>now</dt><dd>{e(state)}</dd><dt>engine</dt><dd>{e(service.by_words(box))}</dd><dt>reads</dt><dd>{e(", ".join(box["reads"]))}</dd>'
@@ -1067,17 +1074,17 @@ def project(about, needs, drafts, made=(), start=None, token="", kinds=()):
             return f'<h2>Ask its agents</h2>{survey}<p class="meta">NOT USABLE: {e(start["problem"])}. Its jobs are not known.</p>'
         if not start["groups"]:
             return f'<h2>Ask its agents</h2>{survey}<p class="meta">No job of it takes what you ask: a job does once it lists owner in what it reads.</p>'
-        tables = "".join(f'<h3>{named(group)}</h3><table>' + "".join(f'<tr><td>{e(one["job"])}</td><td>{e(one["purpose"])}</td><td>makes {e(", ".join(one["makes"]))}</td></tr>' for one in group["jobs"]) + "</table>" for group in start["groups"])
+        tables = "".join(f'<h3>{named(group)}</h3><table>' + "".join(f'<tr><td>{loose(one["job"])}</td><td>{loose(one["purpose"])}</td><td>makes {loose(", ".join(one["makes"]))}</td></tr>' for one in group["jobs"]) + "</table>" for group in start["groups"])
         options = "".join(f'<optgroup label="{named(group)}">' + "".join(f'<option value="{e(start["app"])}/{e(one["job"])}">{e(one["job"])}: {e(one["purpose"])}</option>' for one in group["jobs"]) + "</optgroup>" for group in start["groups"])
         return (f'<h2>Ask its agents</h2>{survey}{tables}<form class="ask" method="post" action="/ask"><input type="hidden" name="token" value="{e(token)}"><label>Agent<select name="to">{options}</select></label>'
                 f'<label>The work<textarea name="text" maxlength="{service.ASKED}" required placeholder="Describe the work"></textarea></label><button>Ask this agent</button></form>')
     def listed(group):
         def row(one):
-            link = f'<a href="{e(one["ref"])}" rel="noreferrer noopener">{e(one["ref"])}</a>' if one["ref"].startswith("https://") else e(one["ref"])
-            return f'<tr><td class=at>{e(moment(one["at"]))}</td><td>{e(one["job"])}</td><td><a href="/?item={e(one["id"])}">{cut(one["title"], 110) or e(group["kind"])}</a></td><td>{e(one["end"])}</td><td>{link}</td></tr>'
+            link = f'<span class="long"><a href="{e(one["ref"])}" rel="noreferrer noopener">{e(one["ref"])}</a></span>' if one["ref"].startswith("https://") else loose(one["ref"])
+            return f'<tr><td class=at>{e(moment(one["at"]))}</td><td>{loose(one["job"])}</td><td><a href="/?item={e(one["id"])}">{cut(one["title"], 110, loose) or e(group["kind"])}</a></td><td>{loose(one["end"])}</td><td>{link}</td></tr>'
         return f'<h3>{e(group["kind"])}</h3><table>{"".join(row(one) for one in group["shown"])}</table>' + (f'<p class="meta">and {group["more"]} more</p>' if group["more"] else "")
     def rows(items):
-        return "<table>" + "".join(f'<tr><td>{e(one["status"])}</td><td>{e(one["job"])}</td><td>{e(one["kind"])}</td><td><a href="/?item={e(one["id"])}">{cut(service.title(one), 110) or e(one["kind"])}</a></td></tr>' for one in items) + "</table>"
+        return "<table>" + "".join(f'<tr><td>{loose(one["status"])}</td><td>{loose(one["job"])}</td><td>{loose(one["kind"])}</td><td><a href="/?item={e(one["id"])}">{cut(service.title(one), 110, loose) or e(one["kind"])}</a></td></tr>' for one in items) + "</table>"
     facts = " · ".join(part for part in (e(about["state"]), f'working on {e(about["doing"]["job"])} since {e(moment(about["doing"]["since"], short=True))}' if about["doing"] else "",
                                          "last ran " + e(moment(about["ran"]) or ("never" if about["usable"] else "not known"))) if part)
     return (f'<h2><span class="dot {SPOTS[about["state"]]}"></span>{e(about["name"])}</h2><p class="meta">{facts}</p>'

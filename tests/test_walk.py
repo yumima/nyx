@@ -130,6 +130,28 @@ class Walk(Two):
         for selector in ("td", "a", "code", "body"): self.assertIn(held[selector]["overflow-wrap"], ("anywhere", "break-word"), selector)
         for narrow, selector, held in rules(ui.STYLE):   # what never wraps ends in an ellipsis, scrolls, or is a time
             if held.get("white-space") in ("nowrap", "pre"): self.assertTrue(held.get("text-overflow") == "ellipsis" or "auto" in held.get("overflow-x", "") or selector == "td.at", selector)
+    def test_no_ordinary_word_of_a_table_is_broken_in_its_middle(self):
+        held = {}
+        for narrow, selector, one in rules(ui.STYLE):
+            if narrow is None: held.setdefault(selector, {}).update(one)
+        self.assertEqual([held[selector]["overflow-wrap"] for selector in ("td", "td a", "td code", ".long")], ["break-word", "inherit", "inherit", "anywhere"])   # `anywhere` lets a column be narrower than its words
+        for selector in ("article", ".wide"): self.assertEqual(held[selector]["overflow-x"], "auto", selector)   # words that still have no room scroll there, and not the page
+        self.assertEqual(ui.loose("a reviewer of pull-requests & responsibilities"), "a reviewer of pull-requests &amp; responsibilities"); self.assertEqual(ui.loose(""), "")
+        self.assertEqual(ui.loose("see /a/path/of/some<length now"), 'see <span class="long">/a/path/of/some&lt;length</span> now'); self.assertEqual(ui.loose("1-2-3-4-5-6-7-8-9-0"), '<span class="long">1-2-3-4-5-6-7-8-9-0</span>')
+        st = self.home.state(); st.add_item("odd", "another", "notes", "pull-request", {"title": "x" * 60}, ()); st.set_item("odd", "done", "merged", "y" * 60); st.db.close()
+        line = {"ts": 1, **{name: name[0] * 60 for name in ("app", "job", "stage", "kind", "result", "reason")}}
+        commit = {"at": 1, "app": "a" * 60, "who": "w" * 60, "kind": "person", "with": "v" * 60, "subject": "s" * 60, "commit": "bcef434" * 5}
+        pages = [self.ask(path)[1] for path in ("/?view=changes", "/?only=another", "/?view=agents", "/?app=another&box=job%2Fnotes")] + [ui.commits([commit], None)]
+        with unittest.mock.patch.object(service, "timeline", lambda *given, **named: [line]): pages.append(self.ask("/?item=odd")[1])
+        for at, body in enumerate(pages):
+            cells = re.findall(r"<td>(.*?)</td>", body); self.assertTrue(cells, at)
+            for cell in cells: self.assertNotRegex(html.unescape(re.sub(r"<[^>]*>", "", re.sub(r'<(\w+) class="long".*?</\1>', " ", cell))), r"[^\s-]{17,}")   # one that can't break holds its column open
+        self.assertIn(f'<span class="long">{"x" * 60}</span>', pages[1]); self.assertIn("<code>bcef434</code>", pages[4]); self.assertIn(f'<span class="long">{"r" * 60}</span>', pages[5])
+    def test_a_title_with_an_address_stays_in_one_piece_but_in_a_table(self):
+        words = "https://shop.example.com/ is down"; piece = '<span class="long">https://shop.example.com/</span> is down'
+        self.assertEqual((ui.cut(words, 80), ui.cut(words, 80, ui.loose)), (words, piece))
+        st = self.home.state(); st.add_item("down", "another", "notes", "pull-request", {"title": words}, ()); st.set_item("down", "done", "merged"); st.db.close()
+        self.assertIn(f"<h2>{words}</h2>", self.ask("/?item=down")[1]); self.assertIn(piece, self.ask("/?only=another")[1])   # a cell is held open by a run that can't break
     def test_the_style_has_no_font_below_12_and_nothing_wider_than_360_outside_a_box_that_scrolls(self):
         seen = 0
         for _, selector, held in rules(ui.STYLE):
