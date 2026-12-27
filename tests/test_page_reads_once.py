@@ -3,7 +3,7 @@
 page read and kept is for showing alone: a merge shows on the next page, and a yes is judged by what is there now."""
 import hashlib, http.client, os, pathlib, re, sqlite3, subprocess, sys, threading, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import drawing, ledger, nyx, run, service, state, ui
+import drawing, keys, ledger, nyx, run, seal, service, state, ui
 from test_one_application import Two
 
 JOBS = '''[jobs.plan]
@@ -21,7 +21,25 @@ makes = ["pull-request"]
 mode = "draft"
 schedule = "on_new"
 '''
-MOST = 12   # programs one page starts, with two applications
+KEYED = '''[secrets]
+host = "the token of the code host"
+toot = "the token of one account"
+sky = "the token of another"
+[code_host]
+connector = "github"
+secret = "host"
+[outputs.toot]
+connector = "mastodon"
+location = "https://social.example/@me"
+max_a_day = 2
+secret = "toot"
+[outputs.sky]
+connector = "bluesky"
+location = "https://sky.example/@me.sky.example"
+max_a_day = 2
+secret = "sky"
+'''
+MOST = 12   # programs one page starts, with two applications that name no keys: the key store's come on top
 APPS = ("example", "another")
 VIEWS = ("", "needs", "work", "pipeline", "system", "agents", "changes", "connections")
 
@@ -90,6 +108,33 @@ class Once(Kept):
         self.add("example", 5)
         with unittest.mock.patch.object(run, "applications", wraps=run.applications) as read: found = service.asks(self.home)
         self.assertEqual(len(found), 7); self.assertTrue(all(one["log"] for one in found)); self.assertEqual(read.call_count, 1)
+
+
+class Keyed(Kept):
+    """Both applications name a key for their code host and one for each of two networks, and something waits for each."""
+    def setUp(self):
+        Kept.setUp(self)
+        for name, folder in zip(APPS, (self.app, self.other)):
+            path = folder / ".nyx/app.toml"; path.write_text(path.read_text().replace('makes = ["outbox"]', 'makes = ["outbox", "toot", "sky"]') + KEYED); self.merge(folder)
+            for key in ("host", "toot", "sky"): kept = keys.place(self.home, name, key); kept.parent.mkdir(parents=True, exist_ok=True); kept.write_text("kept")
+            self.posts(name, 0, 1)
+        path = self.home.config / "host.toml"; path.write_text(path.read_text() + "".join(f'[applications.{name}]\nproposals = "open"\n' for name in APPS))
+        store = self.root / "bin/systemd-creds"; store.parent.mkdir(); store.write_text("#!/bin/sh\necho a value\n"); store.chmod(0o755)   # in the key store's place
+        for patch in (unittest.mock.patch.object(keys, "MAC", False), unittest.mock.patch.object(seal, "available", lambda: True), unittest.mock.patch.dict(os.environ, {"PATH": f"{store.parent}{os.pathsep}{os.environ['PATH']}"})):
+            patch.start(); self.addCleanup(patch.stop)
+    def posts(self, name, first, count):
+        self.record(lambda st: [(st.add_item(f"{name}-{kind}-{n}", name, "post", kind, {"text": f"{kind} {n}"}, ()), st.set_item(f"{name}-{kind}-{n}", run.WAITING, "")) for kind in ("toot", "sky") for n in range(first, first + count)])
+    def split(self, **how):
+        """(the keys one page asks the key store for, how many other programs it starts)"""
+        started = self.drawn(**how)[1]; asked = [words for words in started if words[0] == "systemd-creds"]
+        return sorted(word.removeprefix("--name=") for words in asked for word in words if word.startswith("--name=")), len(started) - len(asked)
+    def test_each_key_is_asked_for_once_for_a_page_however_much_waits_for_it(self):
+        each, before = sorted(f"{name}.{key}" for name in APPS for key in ("host", "toot", "sky")), {}
+        for what, how in self.views().items():
+            asked, before[what] = self.split(**how); self.assertEqual(asked, each, what)
+            self.assertLessEqual(before[what], 4 * len(APPS) + 1, what)
+        for name in APPS: self.add(name, 30); self.posts(name, 1, 30)
+        for what, how in self.views().items(): self.assertEqual(self.split(**how), (each, before[what]), what)
 
 
 class Now(Kept):
