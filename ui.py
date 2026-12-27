@@ -1895,7 +1895,7 @@ def handler(home, token, port, beside, window=None):
                         typed = form.get("turn", ""), chief.cleaned(words)
                         said, first = self.start_proposed(only, *typed)
                     elif self.path == "/chief-not-now":
-                        chief.not_now(home, only, form.get("turn", ""))
+                        chief.not_now(home, only, form.get("turn", ""), beside.ended(only))   # one that could not be written down is in memory
                     elif self.path == "/chief-stop":
                         chief.stop(home, only)
                     else:

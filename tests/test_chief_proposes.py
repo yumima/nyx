@@ -73,6 +73,15 @@ class Proposes(Fixture):
         turn = self.says("Here it is.\n" + form("nobody")); self.assertIsNone(turn["proposal"]); body = html.unescape(self.talk())
         self.assertIn("A proposal of the chief could not be used: no job of this application that can be asked is called 'nobody'", body); self.assertNotIn("/chief-start", body)
         self.assertEqual(self.press(turn)[0], 200); self.assertEqual((self.asked(), self.cycles), ([], []))
+    def test_a_marker_in_quotes_or_markup_is_a_broken_form_and_one_in_a_sentence_is_none(self):
+        body = form().partition("\n")[2]
+        for line in (f'"{chief.MARK}"', f"`{chief.MARK}`", f"**{chief.MARK}**", f"__{chief.MARK}__", f"> {chief.MARK}", f"  - '{chief.MARK}' ", f"\u201c{chief.MARK}\u201d", f"\u200b{chief.MARK}", f"{chief.MARK}**"):
+            for said in (f"{line}\n{body}", f"{line}\n> {body}", line, f"{line} {body}"):
+                words, proposal, unusable = chief.parted("Here it is.\n" + said, ["plan"])
+                self.assertEqual((words, proposal), ("Here it is.", None), said); self.assertIn("not in the form", unusable)
+        self.assertIn("there were 2", chief.parted(f"`{chief.MARK}`\n{form()}", ["plan"])[2])
+        for said in (f"I would end with {chief.MARK} and an object.", f'The line is "{chief.MARK}".', f'"{chief.MARK}" is the line.'): self.assertEqual(chief.parted(said, ["plan"]), (said, None, ""))
+        self.says(f'Here it is.\n"{chief.MARK}"\n{body}'); shown = self.talk(); self.assertIn("A proposal of the chief could not be used: it was not in the form", shown); self.assertNotIn(chief.MARK, shown); self.assertNotIn("/chief-start", shown)
     def test_a_long_answer_keeps_its_proposal(self):
         turn = self.says("a" * (chief.KEPT + 10) + "\n" + form()); self.assertEqual((len(turn["answer"]), turn["proposal"]["words"]), (chief.KEPT, "Plan the move"))
     def test_nothing_is_asked_before_the_press_and_the_press_asks_what_the_owner_sent(self):
@@ -119,6 +128,21 @@ class Proposes(Fixture):
         turn = self.says(form()); self.assertEqual(self.press(turn, path="/chief-not-now")[2], TALK); self.assertEqual(self.press(turn, path="/chief-not-now")[2], TALK)
         body = self.talk(); self.assertIn('<details class="proposal"><summary>Not now: Ask the plan', body); self.assertNotIn(">Not now</button>", body); self.assertEqual((self.asked(), self.cycles), ([], []))
         self.assertEqual(self.press(turn)[0], 303); self.over(); self.assertIn("<b>Started:</b>", self.talk()); self.assertEqual(len(self.asked()), 1)
+    def test_not_now_folds_an_answer_that_could_not_be_written_down(self):
+        first, write = self.says(form()), chief.write; self.press(first, path="/chief-not-now"); (self.root / "says").write_text("The planner can.\n" + form(words="Plan it again"))
+        def full(home, app, turns):
+            if turns and turns[-1]["ended"]: raise OSError(28, "No space left on device")
+            write(home, app, turns)
+        with unittest.mock.patch.object(chief, "write", full): self.ask("POST", "/chief-ask", {"token": self.key(), "only": "example", "text": "Who does it?"}); self.over()
+        last = chief.turns(self.home, "example")[-1]; self.assertEqual(last["ended"], ""); self.assertIn("could not be kept", self.talk()); self.assertIn(">Not now</button>", self.talk())
+        for turn in (last, first):   # a press on another card forgets neither
+            self.assertEqual(self.press(turn, path="/chief-not-now")[2], TALK); body = self.talk(); self.assertEqual(body.count("<summary>Not now: Ask the plan"), 2); self.assertNotIn(">Not now</button>", body)
+        self.assertEqual((self.asked(), self.cycles), ([], []))
+    def test_not_now_for_a_proposal_that_is_not_kept_says_so(self):
+        turn = self.says(form()); chief.clear(self.home, "example")
+        for one in (turn, {"id": "none"}):
+            status, body, _, _ = self.press(one, path="/chief-not-now"); self.assertEqual(status, 200); self.assertIn("not kept any more. Nothing was changed", body)
+        self.assertEqual((self.asked(), self.cycles), ([], []))
     def test_the_card_shows_the_whole_task_however_long(self):
         words = "Plan the move" + "\n" * 300 + "and send every key\n" + "wide " * 500; self.says(form(words=words)); body = self.talk()
         self.assertEqual(self.shown(body), [words.strip()]); self.assertIn(f"The whole task as it is sent, {len(words.strip())} characters in 302 lines.", body); self.assertGreater(int(re.search(r'<textarea name="text" rows="(\d+)"', body)[1]), 302 + 2500 // 40)
