@@ -60,6 +60,27 @@ class UnderWay(Fixture):
         self.assertEqual(item["content"]["tested"], ""); self.assertNotIn("The tests were run on commit", pull["body"]); self.assertIn(f"\n\nThe change was built on commit {item['content']['base'][:12]} of the main branch.", pull["body"])
         self.assertEqual(codehost.built_on({"tests": "2 passed", "commit": "a" * 40}), "")
         self.assertEqual(codehost.built_on({"tested": "a" * 40, "base": ""}), f"\n\nThe tests were run on commit {'a' * 12}.")
+    def test_where_no_test_ran_none_are_said_to_have_run_on_a_commit(self):
+        listed = 'on_commit = ["test -f fixed.txt", "echo all good"]'
+        for name, old, new, said in (("none is listed", listed, "on_commit = []", "No command is listed, so nothing ran."),
+                                     ("none could run", listed, 'on_commit = ["no-such-program-here"]', "1 skipped: could not run."),
+                                     ("the application was not made ready", "prepare = []", 'prepare = ["exit 3"]', "2 didn't finish")):
+            with self.subTest(name):
+                self.tearDown(); self.doCleanups(); self.setUp()
+                run.cycle(self.home, {"plain": analyst}); self.settings(old, new)   # the item was made while the tests still ran: without it there is nothing to change
+                run.cycle(self.home, {"plain": analyst, "coder": coder}); (pull,) = self.host.pulls; (item,) = [one for one in self.state_items() if one["kind"] == "pull-request"]
+                self.assertIn(said, pull["body"]); self.assertEqual(item["content"]["tested"], ""); self.assertNotIn("The tests were run on commit", pull["body"])
+                self.assertIn(f"\n\nThe change was built on commit {item['content']['base'][:12]} of the main branch.", pull["body"])
+    def test_where_one_command_ran_and_another_could_not_the_commit_is_named(self):
+        self.settings('"echo all good"', '"no-such-program-here"'); content = self.proposal()["content"]
+        self.assertIn("1 skipped: could not run.", content["tests"]); self.assertEqual(content["tested"], content["commit"])
+    def test_a_revision_on_which_no_test_ran_names_no_commit_for_them(self):
+        first = self.proposal(); asked = first["content"]["commit"]; self.settings("prepare = []", 'prepare = ["exit 3"]')
+        def review(home, application, item, host): return {"head": item["content"]["commit"], "asked": [{"by": "chief", "text": "Say why.", "ids": [1]}] if item["content"]["commit"] == asked else []}
+        with unittest.mock.patch.object(codehost, "review", review): self.flow(says)
+        content = self.now(first["id"])["content"]; (said,) = self.host.said
+        self.assertNotEqual(content["commit"], asked); self.assertEqual(content["tested"], ""); self.assertNotIn("The tests were run on commit", said)
+        self.assertIn(f"\n\nThe change was built on commit {content['base'][:12]} of the main branch.", said)
     def test_a_revision_names_its_own_commit(self):
         first = self.proposal(); branch, asked = first["content"]["branch"], first["content"]["commit"]
         def review(home, application, item, host):
