@@ -194,7 +194,7 @@ class Steps(Fixture):
         self.assertLess(body.index("Add this project</button>"), body.index('class="pick"'))   # Enter presses the first button of a form
         self.assertIn("example is added.", self.added(chosen=str(self.app))); self.assertEqual(self.listed(), f"{self.app}\n")
         for view in VIEWS: self.assertNotIn("How to begin", self.seen(view), view)
-        with unittest.mock.patch.object(ops, "checkouts_near", side_effect=AssertionError("the home folder was looked through")): body = self.seen()
+        with unittest.mock.patch.object(ops, "checkouts_near", side_effect=AssertionError("the home folder was looked through")): self.seen(); body = self.seen("/?view=applications")
         self.assertIn('href="/?view=add"', body); self.assertNotIn('action="/add"', body)
         body = self.seen("/?view=add"); self.assertIn('action="/add"', body); self.assertNotIn('class="pick"', body)   # the only one here is listed
 

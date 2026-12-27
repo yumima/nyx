@@ -18,13 +18,13 @@ class Desktop(Fixture):
         def loop(*given, **named): notes.append("loop"); return unittest.mock.Mock()
         with unittest.mock.patch.object(ui, "server", server), unittest.mock.patch.object(desktop, "tied", loop): show()
         return notes
-    def test_the_window_is_given_the_workbench_of_a_page_served_to_this_computer_only(self):
+    def test_the_window_is_given_the_home_of_a_page_served_to_this_computer_only(self):
         seen = []
         def window(url, folder, shown):
             with urllib.request.urlopen(url, timeout=10) as answer: seen.append((url, answer.status, answer.read().decode()))
         self.assertEqual(desktop.run(self.home, port=0, loop=False, show=window), 0)
         (url, status, body), = seen
-        self.assertTrue(url.startswith("http://127.0.0.1:")); self.assertTrue(url.endswith("/?view=work")); self.assertEqual(status, 200); self.assertIn("+ New task", body)
+        self.assertTrue(url.startswith("http://127.0.0.1:")); self.assertTrue(url.endswith("/?view=work")); self.assertEqual(status, 200); self.assertIn("+ New</a>", body); self.assertIn('action="/chief-ask"', body)
         with self.assertRaises(OSError): urllib.request.urlopen(url, timeout=2)   # the window is closed, and the page with it
     def test_a_computer_with_no_window_of_its_own_is_still_shown_the_first_that_opens(self):
         tried = []

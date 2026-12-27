@@ -2,7 +2,7 @@
 """What needs the owner: said once for the window, the terminal and the session, counted apart from what goes on by itself, and what came of each answer."""
 import contextlib, io, os, pathlib, sys, time, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import api, connectors, nyx, run, service, session, state
+import api, connectors, nyx, run, service, session, state, ui
 import test_ui
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in {**vars(test_ui.Fixture), **vars(test_ui.Page)}.items() if not name.startswith("test_")})   # its page and its set-up, without its tests
@@ -180,9 +180,9 @@ class Shown(Kept):
 
     def test_only_what_is_the_owners_is_counted_as_needing_them(self):
         self.three(); (one,) = service.projects(self.home); self.assertEqual((one["state"], one["waiting"], one["queued"]), ("needs you", 1, 2))
-        body = self.ask("GET", "/")[1]
-        for text in ("1 needs you</a>", "2 go on by themselves", 'href="/?only=example&amp;view=needs"', 'Needs you <span class="count due">1</span>'): self.assertIn(text, body)
-        service.reject(self.home, "e1", "the-owner"); (one,) = service.projects(self.home); self.assertEqual((one["state"], one["waiting"], one["queued"]), ("idle", 0, 2)); self.assertNotIn("count due", self.ask("GET", "/")[1])
+        body = self.ask("GET", "/?view=applications")[1]
+        for text in ("1 needs you</a>", "2 go on by themselves", 'href="/?only=example&amp;view=needs"', 'aria-label="1 needs you">1</a>'): self.assertIn(text, body)
+        service.reject(self.home, "e1", "the-owner"); (one,) = service.projects(self.home); self.assertEqual((one["state"], one["waiting"], one["queued"]), ("idle", 0, 2)); self.assertNotIn("tab due", self.ask("GET", "/")[1])
     def test_the_report_counts_the_same_and_names_the_rest(self):
         self.three()
         for app in (None, "example"): self.assertIn("Waiting for you: 1; 2 go on by themselves.", service.report_lines(self.home, app=app)[0])
@@ -193,8 +193,8 @@ class Shown(Kept):
     def test_the_view_has_a_card_for_each_and_the_rest_folded(self):
         self.three(); body = self.ask("GET", "/?view=needs")[1]
         for text in ("Send this post to outbox.jsonl?", '<pre class="sent">Hello\n\nDrafted with AI, approved by a person.</pre>', 'aria-label="Approve now: Hello"', 'aria-label="Reject: Hello"', "Goes on by itself (2)", 'href="/?item=e1"'): self.assertIn(text, body)
-        self.assertEqual(body.count('class="wanted"'), 1); self.assertLess(body.index("Send this post"), body.index("Goes on by itself (2)")); self.assertNotIn("<script", body); self.assertNotIn('class="flow"', body); self.assertNotIn("http-equiv", body)
-        self.assertIn('class="wanted"', self.ask("GET", "/?only=example")[1])   # an application's page has the same cards
+        self.assertEqual(body.count('class="wanted"'), 1); self.assertLess(body.index("Send this post"), body.index("Goes on by itself (2)")); self.assertNotIn("<script", body.replace(f"<script>{ui.SCRIPT}</script>", "")); self.assertNotIn('class="flow"', body); self.assertNotIn("http-equiv", body)
+        self.assertIn('class="wanted"', self.ask("GET", "/?only=example&view=needs")[1])   # with one application chosen, the same cards
     def test_with_nothing_to_answer_it_says_so_and_what_is_at_work(self):
         body = self.ask("GET", "/?view=needs")[1]; self.assertIn("Nothing needs you", body); self.assertIn("Nothing is at work now", body)
         with run.noted(self.home, "example", "notes"): self.assertIn("At work now: notes of example", self.ask("GET", "/?view=needs")[1])
@@ -204,7 +204,7 @@ class Shown(Kept):
     def test_what_a_stranger_wrote_is_text_on_the_card_and_in_the_box(self):
         self.keep("e1", "outbox", {"text": '<b>Follow me</b><script>x()</script>"', "reply_to": '"><img src=x>'}, run.WAITING)
         for body in (self.ask("GET", "/?view=needs")[1], self.ask("GET", "/?item=e1")[1], self.answered("/reject", "e1")[1]):
-            for text in ("<b>Follow", "<script", "<img"): self.assertNotIn(text, body)
+            for text in ("<b>Follow", "<script", "<img"): self.assertNotIn(text, body.replace(f"<script>{ui.SCRIPT}</script>", ""))   # but the page's own
             self.assertIn("&lt;b&gt;Follow me&lt;/b&gt;", body)
     def test_a_yes_says_where_it_was_sent_and_undo_takes_it_back(self):
         item = self.waiting(); _, body = self.answered("/approve", item["id"])

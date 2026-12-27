@@ -58,11 +58,11 @@ class First(Fixture):
 
     def test_the_bar_counts_only_what_needs_the_owner_and_leads_to_it(self):
         bar = lambda: self.shown().split("</header>")[0]
-        self.assertIn('href="/?view=needs" aria-label="Needs you: nothing">Needs you</a>', bar()); self.assertNotIn("count due", bar())
+        self.assertNotIn("tab due", bar()); self.assertNotIn("view=needs", bar())
         item = self.waiting()
-        self.assertIn('href="/?view=needs" aria-label="Needs you: 1">Needs you <span class="count due">1</span></a>', bar())
+        self.assertIn('Nyx</a><a class="tab due" href="/?only=&amp;view=needs" aria-label="1 needs you">1</a>', bar())
         st = self.home.state(); st.approve(item["id"], run.agreed(run.applications(self.home)["example"].config, item), "the-owner"); st.set_item(item["id"], run.HELD, "held for a test"); st.db.close()
-        self.assertNotIn("count due", bar()); self.assertIn("1 goes on by itself", self.shown())   # it has its yes: it is said, and not counted as the owner's
+        self.assertNotIn("tab due", bar()); self.assertIn("1 goes on by itself", self.shown("applications")); self.assertIn("<h3>Working</h3>", self.shown())   # it has its yes: it is said, and not counted as the owner's
 
     def test_a_job_named_as_a_reading_has_no_line_to_itself_and_no_line_crosses_a_card(self):
         self.jobs(("tests", "tests"), ("one", "two"), ("two", "one"), ("late", "two"))

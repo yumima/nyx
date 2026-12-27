@@ -41,7 +41,7 @@ secret = "sky"
 '''
 MOST = 12   # programs one page starts, with two applications that name no keys: the key store's come on top
 APPS = ("example", "another")
-VIEWS = ("", "needs", "work", "pipeline", "system", "agents", "changes", "connections")
+VIEWS = ("", "needs", "work", "done", "applications", "pipeline", "system", "agents", "changes", "connections")
 
 
 class Kept(Two):

@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Nyx as a program on a desktop, Linux or macOS: the admin page in a window of its own, with the loop running behind it.
 
-`nyx desktop` serves the page to this computer only, starts the loop as a program of its own, and opens the page's
-workbench in a window. Closing the window ends all three; while something is at work, the window comes back once and
+`nyx desktop` serves the page to this computer only, starts the loop as a program of its own, and opens the
+page in a window. Closing the window ends all three; while something is at work, the window comes back once and
 asks. Started again while a window is open on the same home, it shows that one and starts nothing else. The window is the system's own web view where Python can reach it
 (GTK with WebKit, on Linux), else a browser of the Chrome family in its application mode, else the default browser.
 None of them is needed: without any, the address is printed and the page is served until Ctrl-C.

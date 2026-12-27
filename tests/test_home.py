@@ -1,0 +1,214 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""An application's home: its work on the left, what was chosen in the middle with the field always under it, a change beside it only where there is one."""
+import html, pathlib, re, sys, unittest, unittest.mock
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+import chief, nyx, run, service, ui
+from test_page_reads_once import Kept
+
+BOAST = "I ran every test, all of them pass, and I merged it"
+CRITIC = '''reviewed_by = "critic"
+[jobs.critic]
+enabled = true
+purpose = "read a change"
+reads = ["fix"]
+makes = ["report"]
+strong = true
+mode = "draft"
+schedule = "on_new"
+'''
+
+
+class Home(Kept):
+    """Of each application: an asking with its plan that waits and the change built from it, and a post that waits."""
+    def shown(self, only="example", **how): return ui.page(self.home, "t", only=only, **how)
+    def side(self, body): return re.search(r'<nav aria-label="Work">(.*?)</nav>', body, re.S)[1]
+    def entries(self, body):
+        """The work on the left: {a group's name: [(where an entry leads, its title, its small line)]}, in their order."""
+        found = {}
+        for name, held in re.findall(r"<h3>([^<]*)</h3>(.*?)(?=<h3>|$)", self.side(body), re.S):
+            found[name] = [(html.unescape(where), html.unescape(title), html.unescape(small)) for where, title, small in re.findall(r'<a class="entry[^"]*" href="([^"]*)"><b title="([^"]*)">.*?<small title="([^"]*)">', held)]
+        return found
+    def keep(self, id, kind, content, status, job="notes", app="example"): self.record(lambda st: (st.add_item(id, app, job, kind, content, ()), st.set_item(id, status, "kept by the test")))
+    def close(self, *ids): self.record(lambda st: [st.set_item(id, run.DONE, "closed by the test") for id in ids])
+    def steps(self, body): return html.unescape(re.sub(r"<[^>]*>", "", re.search(r'<ul class="steps">(.*?)</ul>', body, re.S)[1]))
+
+    def test_the_field_is_there_whatever_is_chosen_and_no_form_chooses_an_agent(self):
+        chosen = {"the home": {}, "new": {"view": "new"}, "work": {"view": "work"}, "needs": {"view": "needs"}, "done": {"view": "done"}, "an asking": {"ask": "example0"}, "nothing known": {"chosen": "nothing"}, "no asking known": {"ask": "nothing"},
+                  **{kind: {"chosen": f"example-{kind}-0"} for kind in ("plan", "post", "pull")}}
+        pages = {what: self.shown(**how) for what, how in chosen.items()} | {"no application named": ui.page(self.home, "t"), "the chief": ui.chief_page(self.home, "t", "example")}
+        for what, body in pages.items():
+            self.assertEqual(body.count('<form class="ask" method="post" action="/chief-ask"'), 1, what); form = re.search(r'<form class="ask" method="post" action="/chief-ask".*?</form>', body, re.S)[0]
+            self.assertIn('<textarea name="text"', form, what); self.assertEqual(form.count('name="only" value="example"'), 1, what); self.assertNotIn("<select", body, what); self.assertNotIn('action="/ask"', body, what)
+            self.assertEqual(body.count(f"<script>{ui.SCRIPT}</script>"), 1, what); self.assertNotIn("http-equiv", body, what); self.assertLess(body.index('role="main"'), body.index(form), what)
+        for kind in ("plan", "post", "pull"): self.assertIn(f'name="about" value="example-{kind}-0"', pages[kind]); self.assertIn(f'name="about" value="example-{kind}-0"', self.shown(chosen=f"example-{kind}-0", change="no"))
+        self.assertNotIn('name="about"', pages["the home"])   # and asks about what is chosen, alone
+    def test_the_conversation_begins_with_three_words_to_press_until_something_was_said(self):
+        for how in ({}, {"view": "new"}):
+            body = self.shown(**how); self.assertIn("What should be done?", body); self.assertEqual(re.findall(r'<a class="chip" data-begin href="[^"]*">([^<]*)</a>', body), ["What needs me today?", "Fix something that is broken", "Plan a new feature"])
+        words = lambda begin: re.search(r"<textarea[^>]*>\n(.*?)</textarea>", self.shown(view="new", begin=begin), re.S)[1]
+        self.assertEqual([words(begin) for begin in ("1", "3", "4", "0", "-1", "x", "")], ["What needs me today?", "Plan a new feature", "", "", "", "", ""])
+        turn = {"id": "one", "at": run.time.time(), "words": "What is it?", "about": None, "engine": "wise", "answer": "A shop.", "ended": "answered", "why": "", "ended_at": run.time.time()}
+        chief.folder(self.home); chief.write(self.home, "example", [turn]); body = self.shown(); self.assertNotIn("What should be done?", body); self.assertIn('<iframe name="talk"', body)
+        self.assertIn("What should be done?", self.shown("another"))   # each application's is its own
+        body = self.shown(view="new"); self.assertIn("What should be done?", body); self.assertIn('<iframe name="talk" class=', body)   # a new asking is a beginning, whatever was said before; how the chief stands is over it
+    def test_there_is_a_third_column_only_for_a_change_and_it_can_be_closed(self):
+        for how in ({}, {"view": "needs"}, {"view": "done"}, {"chosen": "example-plan-0"}, {"chosen": "example-post-0"}, {"chosen": "nothing"}):
+            body = self.shown(**how); self.assertNotIn("<aside", body, how); self.assertNotIn("desk three", body, how); self.assertNotIn("No change to show", body, how)
+        body = self.shown(chosen="example-pull-0"); self.assertEqual(body.count("<aside"), 1); self.assertIn('<div class="desk three">', body); self.assertIn("change-0.txt", body.split("<aside")[1])
+        (close,) = re.findall(r'<h3>The change <a href="([^"]*)">Close</a></h3>', body); self.assertEqual(html.unescape(close), "/?only=example&item=example-pull-0&change=no")
+        body = self.shown(chosen="example-pull-0", change="no"); self.assertNotIn("<aside", body); self.assertNotIn("desk three", body); self.assertIn('<a href="/?only=example&amp;item=example-pull-0">Show the change</a>', body)
+        self.assertIn("change-0.txt", self.shown(ask="example0").split("<aside")[1])   # an asking is about the change that was made of it, while that is the owner's to answer
+        self.close("example-plan-0", "example-pull-0"); self.assertIn("change-0.txt", self.shown(ask="example0").split("<aside")[1])   # and with nothing to answer too
+        self.record(lambda st: st.edit_item("example-pull-0", st.item("example-pull-0")["content"] | {"branch": "nyx/gone"})); self.assertNotIn("<aside", self.shown(chosen="example-pull-0"))
+    def test_an_asking_and_all_that_was_made_of_it_are_one_entry(self):
+        body = self.shown(); needs = self.entries(body)["Needs you"]
+        self.assertEqual([where for where, _, _ in needs].count("/?only=example&ask=example0"), 1); self.assertEqual({title for _, title, _ in needs if not title.startswith("New in")}, {"asked 0", "post 0"}); self.assertNotIn("example-plan-0", self.side(body)); self.assertNotIn("example-pull-0", self.side(body))
+        asks = lambda: next(small for where, _, small in self.entries(self.shown())["Needs you"] if where.endswith("ask=example0")); self.assertRegex(asks(), "^you · Review this change and merge it yourself")   # the most important of its questions
+        self.close("example-pull-0"); self.assertEqual(asks(), "you · Build this task?")
+        for how in ({"ask": "example0"}, {"chosen": "example-plan-0"}, {"chosen": "example-pull-0"}): self.assertIn('<a class="entry on" href="/?only=example&amp;ask=example0">', self.shown(**how), how)
+        self.close("example-plan-0", "example-pull-0"); done = self.entries(self.shown())["Done"]; self.assertEqual([title for _, title, _ in done].count("asked 0"), 1); self.assertNotIn("plan 0", [title for _, title, _ in done])
+        self.keep("aside", "item", {"title": "asked 0", "what": "task", "job": "plan", "input": "owner/example0", "why": "it failed"}, run.WAITING, nyx.MONITOR)   # the question of one that was set aside
+        self.assertEqual([title for held in self.entries(self.shown()).values() for _, title, _ in held].count("asked 0"), 1); self.assertNotIn("item=aside", self.side(self.shown()))
+    def test_a_finding_and_the_change_that_was_built_for_it_are_one_entry_too(self):
+        self.keep("found", "item", {"title": "it is broken"}, run.DONE); self.keep("mended", "pull-request", {"title": "mend it", "for": "found"}, run.DONE, "fix")
+        self.keep("a", "pull-request", {"title": "round", "for": "b"}, run.DONE, "fix"); self.keep("b", "pull-request", {"title": "and round", "for": "a"}, run.DONE, "fix")   # a circle ends
+        done = self.entries(self.shown())["Done"]; self.assertIn(("/?only=example&item=mended", "it is broken"), [one[:2] for one in done]); self.assertNotIn("mend it", [title for _, title, _ in done])
+    def test_each_group_is_there_only_when_it_holds_something_and_in_its_order(self):
+        self.assertEqual(list(self.entries(self.shown())), ["Needs you", "Done"])   # the one held is of the asking that needs the owner
+        asked = service.ask(self.home, "example", "plan", "one more thing", "the-owner")["reason"]; self.keep("later", "outbox", {"text": "for later"}, run.HELD, "post"); self.keep("to-build", "item", {"title": "a plan with its yes"}, run.DONE, "plan")
+        for n in range(12): self.keep(f"old{n:02}", "report", {"title": f"report {n:02}"}, run.DONE)
+        with run.noted(self.home, "example", "notes"):
+            found = self.entries(self.shown()); self.assertEqual(list(found), ["Needs you", "Working", "Done"])
+            (first, *line) = found["Working"]; self.assertEqual(first[:2], ("/?only=example&app=example&box=job%2Fnotes", "note what changed")); self.assertRegex(first[2], r"^notes · working since ")   # at work before what is next in line
+            self.assertEqual({(where, title) for where, title, _ in line}, {(f"/?only=example&ask={asked}", "one more thing"), ("/?only=example&item=later", "for later"), ("/?only=example&item=to-build", "a plan with its yes")})
+            self.assertIn("plan · next in line", [small for _, _, small in line]); self.assertIn("fix · next in line", [small for _, _, small in line])
+        self.assertEqual([title for _, title, _ in found["Done"]], [f"report {n:02}" for n in range(11, 1, -1)])
+        more = re.search(r'<a class="" href="/\?only=example&amp;view=done">The other (\d+)</a>', self.shown()); every = re.findall(r"report \d\d", self.shown(view="done").split('role="main"')[1]); self.assertEqual(len(set(every)), 12); self.assertGreaterEqual(int(more[1]), 2)
+        for item in service.inbox(self.home, "example"): service.reject(self.home, item["id"], "the-owner")
+        self.assertNotIn("Needs you", self.entries(self.shown()))
+    def test_a_job_at_work_on_an_asking_is_that_asking_and_not_an_entry_of_its_own(self):
+        asked = service.ask(self.home, "example", "plan", "one more thing", "the-owner")["reason"]
+        with run.noted(self.home, "example", "plan"):
+            ((where, title, small),) = [one for one in self.entries(self.shown())["Working"]]; self.assertEqual((where, title), (f"/?only=example&ask={asked}", "one more thing")); self.assertRegex(small, "^plan · working since ")
+            body = self.shown(ask=asked); self.assertIn("data-moving=yes", body); self.assertIn("Its agent is working on it now.", body)
+        self.assertNotIn("data-moving=yes", self.shown(ask="example0"))
+    def test_an_entry_is_cut_by_the_style_and_whole_in_its_title(self):
+        long = "a title that goes on " * 20; self.keep("long", "report", {"title": long}, run.DONE); self.assertIn(long, [title for _, title, _ in self.entries(self.shown())["Done"]])
+        for part in ("a.entry b", "a.entry small"): self.assertRegex(ui.STYLE, re.escape(part) + r"[^{}]*\{ display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}")
+    def test_what_was_done_is_told_from_the_record_and_never_from_what_an_engine_wrote(self):
+        path = self.app / ".nyx/app.toml"; path.write_text(path.read_text() + CRITIC); (self.app / ".nyx/jobs/critic.md").write_text("read it\n"); (self.app / ".nyx/cases/critic.toml").write_text(""); self.merge(self.app)
+        self.assertEqual(run.applications(self.home)["example"].problems, []); run.record(self.home, app="example", job="critic", stage="review", result="done", count=2)
+        content = {"title": "mend it", "summary": BOAST, "tests": "Totals: 1 passed, 2 failed.", "paths": ["one.py", "two.py", "three.py", "four.py"], "branch": "nyx/fix-0", "commit": "0" * 40}
+        self.keep("pull", "pull-request", content, run.HELD, "fix"); self.record(lambda st: (st.made_with("pull", "coder", "a"), st.run_ended("example", "fix", True, 600.0)))
+        run.record(self.home, app="example", job="fix", stage="guard", item="pull", kind="pull-request", result="allowed", reason=BOAST)
+        body = self.shown(chosen="pull"); done = self.steps(body)
+        for words in ("changed 4 files: one.py, two.py, three.py and 1 more · by fix, coder · its run took 10 min", "tested Totals: 1 passed, 2 failed. · by Nyx", "checked by critic: 2 found", "checked by Nyx's guard: allowed"): self.assertIn(words, done)
+        self.assertNotIn(BOAST, done); self.assertLess(body.index("What its engine wrote"), body.index(BOAST)); self.assertLess(body.index('class="steps"'), body.index("What its engine wrote"))
+        self.keep("claimed", "pull-request", {"title": "claims", "tests": "all passed", "paths": ["x.py"], "summary": BOAST}, run.HELD, "post"); done = self.steps(self.shown(chosen="claimed"))   # of a job that makes no pull request: nothing of it was measured
+        for words in ("tested", "changed", "all passed", BOAST): self.assertNotIn(words, done)
+        self.assertIn("proposed by post · how long is not known", done)   # what isn't known is said as that, never as 0
+        self.record(lambda st: st.edit_item("pull", content | {"paths": None})); self.assertIn("changed which files can't be told", self.steps(self.shown(chosen="pull")))
+    def test_a_long_text_of_an_asking_or_of_an_engine_is_folded_and_a_short_one_is_not(self):
+        asked = service.ask(self.home, "example", "plan", "Do this\n" + "and that " * 200, "the-owner")["reason"]; body = self.shown(ask=asked); self.assertIn("<details><summary>What you asked</summary>", body); self.assertIn("<h3>What you asked</h3>", self.shown(ask="example0"))
+        self.keep("long", "report", {"title": "long", "text": "so it went " * 200}, run.DONE); self.keep("short", "report", {"title": "short", "text": "so it went"}, run.DONE)
+        self.assertIn("<details><summary>What its engine wrote</summary>", self.shown(chosen="long")); self.assertIn("<h3>What its engine wrote</h3>", self.shown(chosen="short"))
+        self.close("example-plan-0"); (self.home.data / "logs/example").mkdir(parents=True, exist_ok=True); body = self.shown(ask="example0"); self.assertIn("<details><summary>What its engine said</summary>", body); self.assertIn("what it said", body)
+    def test_the_question_of_a_piece_of_work_stands_after_what_was_done_with_its_buttons(self):
+        self.close("example-pull-0"); body = self.shown(ask="example0"); places = [body.index(words) for words in ("<h2>asked 0</h2>", "What you asked", "What was done", "Build this task?</h2>", 'action="/approve"', 'action="/reject"', "Technical details", 'action="/chief-ask"')]; self.assertEqual(places, sorted(places))
+        self.assertEqual(body.count("<h2>Build this task?</h2>"), 1)   # one question
+    def test_the_number_beside_nyx_is_on_every_page_and_of_every_application(self):
+        header = lambda **how: re.search(r"<header>(.*?)</header>", ui.page(self.home, "t", **how), re.S)[1]; due = sum(one["need"]["yours"] for one in service.needs(self.home)); self.assertGreater(due, 2)
+        for how in (*self.views().values(), {"view": "add"}, {"view": "done"}, {"view": "new"}, {"chosen": "nothing"}):
+            self.assertRegex(header(**how), rf'^<a class="tab name" href="/[^"]*">Nyx</a><a class="tab due" href="/\?only=&amp;view=needs" aria-label="{due} need you">{due}</a>', how)
+        body = ui.page(self.home, "t", view="needs"); self.assertIn("example-post-0", body); self.assertIn("another-post-0", body)   # it leads to as many as it counts
+        for item in service.inbox(self.home): service.reject(self.home, item["id"], "the-owner")
+        for how in self.views().values(): self.assertNotIn("tab due", header(**how), how)
+        with unittest.mock.patch.object(service, "needs", side_effect=OSError): self.assertIn('aria-label="What needs you is not known">?</a>', ui.bar(self.home, "t"))   # never 0
+    def test_the_menu_of_the_others_says_what_needs_the_owner_there(self):
+        body = self.side(self.shown()); self.assertIn("<summary>example <span class=\"count\"", body); self.assertIn('href="/?only=another"', body)
+        (self.home.config / "apps").write_text(f"{self.app}\n")
+        for item in service.inbox(self.home, "another"): service.reject(self.home, item["id"], "the-owner")
+        body = self.side(self.shown()); self.assertIn('<p class="app">example</p>', body); self.assertNotIn("<details", body)
+    def test_an_item_of_another_application_than_the_one_named_opens_that_ones_home(self):
+        body = self.shown("example", chosen="another-post-0"); self.assertIn("Work of another", body); self.assertNotIn('href="/?only=example&amp;item', body); self.assertEqual(body.count('name="only" value="example"'), 0); self.assertIn('name="only" value="another"', body)
+    def test_an_old_asking_opened_by_its_address_is_shown_however_many_are_newer(self):
+        self.add("example", 31); self.assertIn('<pre class="words">asked 0</pre>', self.shown(ask="example0"))
+    def test_an_old_asking_and_its_plans_are_one_entry_however_many_are_newer(self):
+        self.keep("second", "item", {"title": "plan 0 too", "spec": "do it"}, run.WAITING, "plan"); self.record(lambda st: st.note(run.state.action_id("example", "plan", "run", ["owner/example0"]), "made/second", 1))
+        self.close("example-pull-0"); self.add("example", 31); needs = self.entries(self.shown())["Needs you"]
+        self.assertEqual([where for where, title, _ in needs if title == "asked 0"], ["/?only=example&ask=example0"]); self.assertFalse({"plan 0", "plan 0 too"} & {title for _, title, _ in needs})
+        self.assertIn("What you asked", self.shown(chosen="second"))
+        self.record(lambda st: (st.ask("alone", "example", "plan", "nothing came", "the-owner"), st.saw("example", "plan", ["owner/alone"]), st.db.execute("update asks set at = 1000 where id = 'alone'")))
+        body = self.shown(view="done").split('role="main"')[1]; self.assertIn("nothing came", body); self.assertIn("what was made of it is not known any more", body)   # its run's record is kept for a time only
+        self.record(lambda st: st.db.execute("update asks set at = ? where id = 'alone'", (run.time.time(),))); self.assertIn("Nothing was made of it.", self.shown(ask="alone"))
+    def test_the_field_under_an_asking_of_which_nothing_was_made_asks_about_that_asking(self):
+        asked = service.ask(self.home, "example", "plan", "one more thing", "the-owner")["reason"]; about = lambda: self.assertIn(f'name="about" value="owner/{asked}"><p class="about"><span title="one more thing">About: one more thing</span>', self.shown(ask=asked))
+        about()   # it waits
+        with run.noted(self.home, "example", "plan"): about()
+        self.record(lambda st: st.saw("example", "plan", [f"owner/{asked}"])); about()   # and it ended with nothing
+        self.assertEqual(chief.open_item(self.home, "example", f"owner/{asked}")["asked"], "one more thing")
+    def test_a_plan_that_only_a_job_that_builds_nothing_has_seen_is_next_in_line(self):
+        path = self.app / ".nyx/app.toml"; path.write_text(path.read_text() + CRITIC.partition("\n")[2].replace('"fix"', '"plan"').replace("strong = true\n", "")); (self.app / ".nyx/jobs/critic.md").write_text("read it\n"); (self.app / ".nyx/cases/critic.toml").write_text(""); self.merge(self.app)
+        self.assertEqual(run.applications(self.home)["example"].problems, []); self.keep("kept", "item", {"title": "a plan with its yes"}, run.DONE, "plan"); self.record(lambda st: st.saw("example", "critic", ["plan/kept"]))
+        self.assertIn(("/?only=example&item=kept", "a plan with its yes", "fix · next in line"), self.entries(self.shown())["Working"])
+        self.record(lambda st: st.saw("example", "fix", ["plan/kept"])); self.assertIn("a plan with its yes", [title for _, title, _ in self.entries(self.shown())["Done"]])   # the builder saw it, and nothing came of it
+    def test_what_a_revision_changed_and_how_its_tests_ended_stand_at_the_revision(self):
+        first = {"title": "mend it", "tests": "Totals: 1 passed, 1 failed", "paths": ["one.py"], "branch": "nyx/fix-0", "commit": "0" * 40}; base = "0" * 40
+        self.keep("pull", "pull-request", first, run.HELD, "fix"); self.record(lambda st: (st.run_ended("example", "fix", True, 600.0), st.db.execute("update items set made = made - 60 where id = 'pull'")))
+        self.assertIn("tested Totals: 1 passed, 1 failed · by Nyx", self.steps(self.shown(chosen="pull")))
+        self.record(lambda st: (st.round_asked("pull", base, "chief", "chief:\nMend it."), st.round_made("pull", base, first | {"tests": "Totals: 2 passed, 0 failed", "paths": ["one.py", "two.py"], "commit": "1" * 40})))
+        run.record(self.home, app="example", job="fix", stage="act", item="pull", kind="pull-request", result="changes asked", by="chief")
+        def told():
+            done = self.steps(self.shown(chosen="pull")); places = [done.index(words) for words in ("proposed by fix · its run took 10 min", "changes asked", "changed 2 files: one.py, two.py · the revised change", "tested Totals: 2 passed, 0 failed · the revised change")]
+            self.assertEqual(places, sorted(places), done); self.assertEqual((done.count("tested"), done.count("changed "), done.count("its run took")), (1, 1, 1)); return done
+        self.assertIn("the revised change, when is not known", told())   # it is not at the code host yet
+        self.record(lambda st: st.round_pushed("pull", base)); self.assertNotIn("not known", told())   # Nyx died before the ledger had its line
+        run.record(self.home, app="example", job="fix", stage="act", item="pull", kind="pull-request", result="revised", count=1); done = told(); self.assertNotIn("not known", done); self.assertRegex(done, r"the revised change · by Nyx\S* revised\s*$")
+    def test_words_not_sent_are_kept_under_the_piece_of_work_whatever_is_made_of_it(self):
+        piece = lambda body: re.search(r'<form class="ask"[^>]* data-piece="([^"]*)"', body)[1]
+        asked = service.ask(self.home, "example", "plan", "one more thing", "the-owner")["reason"]; self.assertEqual(piece(self.shown(ask=asked)), f"ask/{asked}")
+        for how in ({"ask": "example0"}, {"chosen": "example-plan-0"}, {"chosen": "example-pull-0"}): self.assertEqual(piece(self.shown(**how)), "ask/example0", how)
+        self.assertEqual(piece(ui.chief_page(self.home, "t", "example", chief.open_item(self.home, "example", "example-pull-0"))), "ask/example0")
+        self.keep("found", "item", {"title": "a crash", "spec": "mend it"}, run.DONE, "plan"); self.keep("built", "pull-request", {"title": "mended", "branch": "b", "for": "found"}, run.HELD, "fix")
+        for id in ("found", "built"): self.assertEqual(piece(self.shown(chosen=id)), "item/found", id)
+        self.assertNotIn("data-piece=\"", self.shown())
+        self.assertIn('!anew || before.includes(box.value) ? before : before + "\\n" + box.value', ui.SCRIPT)   # never one in the place of the other, and once: a page loaded again adds nothing
+    def test_the_page_of_what_needs_the_owner_everywhere_says_whose_chief_is_asked_and_keeps_to_it(self):
+        only = lambda body: re.search(r'action="/chief-ask".*?name="only" value="([^"]*)"', body, re.S)[1]; says = "To the chief of example"
+        body = ui.page(self.home, "t", view="needs"); self.assertEqual(only(body), "example"); self.assertIn(says, body)
+        self.close(*(one["id"] for one in service.needs(self.home) if one["app"] == "example")); body = ui.page(self.home, "t", view="needs"); self.assertEqual(only(body), "example"); self.assertIn("another-post-0", body)
+        self.assertNotIn(says, self.shown(view="needs")); self.assertNotIn(says, self.shown())
+    def test_what_an_engine_wrote_last_of_a_task_that_was_set_aside_stands_under_its_own_name(self):
+        self.keep("aside", "item", {"title": "asked 0", "what": "task", "job": "plan", "input": "owner/example0", "why": f"{BOAST}; so it ended 3 times in a row with wise"}, run.WAITING, nyx.MONITOR)
+        body = self.shown(chosen="aside"); theirs, nyxs = body.index("What its engine wrote last"), body.index("What Nyx found"); self.assertIn(BOAST, body[theirs:nyxs])
+        found = body[nyxs:body.index("</article>")].split("<details")[0]; self.assertNotIn(BOAST, found); self.assertIn("it ended 3 times in a row with wise", found)
+        self.assertIn("set aside by Nyx itself", self.steps(body)); self.assertNotIn("planned by Nyx itself", self.steps(body))
+    def test_a_pull_request_of_which_it_is_not_known_whether_it_was_opened_is_under_way(self):
+        self.close("example-plan-0", "example-post-0"); self.record(lambda st: st.set_item("example-pull-0", run.UNKNOWN, "no answer"))
+        mine = {name: [small for _, title, small in held if title == "asked 0"] for name, held in self.entries(self.shown()).items()}
+        self.assertEqual(mine.get("Done", []), []); self.assertIn("not known whether it was opened", mine["Working"][0])
+    def test_an_asking_that_nobody_takes_up_is_not_under_way_and_says_why(self):
+        asked = service.ask(self.home, "example", "plan", "one more thing", "the-owner")["reason"]; path = self.app / ".nyx/app.toml"; whole = path.read_text(); a, b = whole.split("[jobs.plan]", 1)
+        def stands(): return {name: small for name, held in self.entries(self.shown()).items() for _, title, small in held if title == "one more thing"}
+        self.assertEqual(stands(), {"Working": "plan · next in line"})
+        path.write_text(a + "[jobs.plan]" + b.replace("enabled = true", "enabled = false", 1)); self.merge(self.app); self.assertEqual(stands(), {"Done": "plan · not taken: its job is switched off"})
+        body = self.shown(ask=asked); self.assertIn("Not taken: its job is switched off.", body); self.assertNotIn("It waits for its agent", body)
+        path.write_text(whole); self.merge(self.app); self.assertEqual(stands(), {"Working": "plan · next in line"})
+    def test_a_new_asking_says_that_the_chief_changes_nothing_and_which_command_does(self):
+        for how in ({}, {"view": "new"}): body = html.unescape(self.shown(**how)); self.assertIn("it changes nothing", body); self.assertIn('<code>nyx ask example plan "…"</code>', body)
+        with unittest.mock.patch.object(service, "settings", return_value=None): self.assertNotIn("<code>nyx ask", ui.conversation(self.home, "example"))
+    def test_a_survey_is_told_under_the_name_of_the_engine_that_wrote_it(self):
+        self.keep("survey", "report", {"title": "Survey of example", "what": "a shop"}, run.DONE, service.SURVEY); said = self.steps(self.shown(chosen="survey")); self.assertIn("reported by an engine that is not known, in a survey", said)
+        self.record(lambda st: st.made_with("survey", "small", "m1")); said = self.steps(self.shown(chosen="survey")); self.assertIn("reported by small, in a survey", said); self.assertNotIn("Nyx itself", said)
+    def test_a_plan_is_next_in_line_with_the_builder_that_has_yet_to_see_it(self):
+        path = self.app / ".nyx/app.toml"; text = path.read_text(); fix = "[jobs.fix]" + text.split("[jobs.fix]", 1)[1].split("\n[", 1)[0]; path.write_text(text + "\n" + fix.replace("[jobs.fix]", "[jobs.zfix]") + "\n")
+        (self.app / ".nyx/jobs/zfix.md").write_text("do it\n"); (self.app / ".nyx/cases/zfix.toml").write_text(""); self.merge(self.app)
+        self.keep("found", "item", {"title": "a crash", "spec": "mend it"}, run.DONE, "plan"); small = lambda: next(small for _, title, small in self.entries(self.shown())["Working"] if title == "a crash")
+        self.assertEqual(small(), "fix · next in line"); self.record(lambda st: st.saw("example", "fix", ["plan/found"])); self.assertTrue(small().startswith("zfix"), small())
+    def test_the_style_puts_the_change_under_the_work_and_makes_a_menu_of_the_left_column(self):
+        wide, rest = ui.STYLE.split("@media (max-width: 1099px)"); middle, narrow = rest.split("@media (max-width: 699px)")
+        self.assertIn(".desk { flex: 1; min-height: 0; display: grid; grid-template-columns: 272px minmax(0, 1fr); }", wide); self.assertIn(".desk aside { grid-column: 2;", middle); self.assertIn(".side nav { display: none; }", narrow); self.assertIn(".side > input:checked ~ nav { display: block; }", narrow)
+
+
+if __name__ == "__main__":
+    unittest.main()

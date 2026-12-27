@@ -5,8 +5,6 @@ sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Pa
 import service, ui
 from test_one_application import Two
 
-VIEWS = ("work", "pipeline", "system", "agents", "changes", "connections")
-
 
 class Views(Two):
     def setUp(self):
@@ -34,20 +32,20 @@ class Views(Two):
         self.assertEqual((self.home.data / "ledger.jsonl").read_bytes(), before)   # a look leaves no line
     def test_each_view_shows_the_chosen_application_alone_and_every_link_and_form_keeps_it(self):
         before = (self.home.data / "ledger.jsonl").read_bytes()
-        for view in VIEWS:
-            status, body = self.ask(f"/?view={view}&only=another"); rest, header = self.below(body), body.split("</header>")[0]
+        for view in (*ui.HOOD, *ui.AT_HOME):
+            status, body = self.ask(f"/?view={view}&only=another"); rest, header = re.sub(r'<div class="strip".*?</div>', "", self.below(body), flags=re.S), body.split("</header>")[0]
             self.assertEqual(status, 200, view); self.assertNotIn("example", rest, view); self.assertIn("another", rest, view); self.assertIn("example", self.below(self.ask(f"/?view={view}")[1]), view)
-            for name in VIEWS: self.assertIn(f'<a class="tab{" on" if name == view else ""}" href="/?only=another&amp;view={name}">', body)
-            self.assertIn('<a class="tab" href="/">Applications</a><a class="tab" href="/?only=another">another</a>', body); self.assertNotIn("All applications", body); self.assertEqual(body.count('href="/"'), 1)
-            for part in (rest, header): self.assertEqual(part.count('href="/?'), part.count('href="/?only=another'), view)   # every link of the page keeps it, but for the other tabs
-            self.assertEqual(body.count("</form>"), body.count('<input type="hidden" name="only" value="another"></form>'), view)   # and so does every form
+            for name in ui.HOOD if view in ui.HOOD else (): self.assertIn(f'<a class="tab{" on" if name == view else ""}" href="/?only=another&amp;view={name}">', body)
+            self.assertIn('<a class="tab name" href="/?only=another">Nyx</a>', header); self.assertNotIn('href="/"', body); self.assertEqual(rest.count('href="/?'), rest.count('href="/?only=another'), view)   # every link of the page keeps it, but for the menu's other entries
+            self.assertEqual(header.count('href="/?'), header.count('href="/?only=another') + 1, view)   # and for the number, which is of all of them
+            self.assertEqual(body.count("</form>"), body.count('<input type="hidden" name="only" value="another"></form>'), view); self.assertEqual(body.count("</form>"), body.count('name="only"'), view)   # and so does every form, once
             status, body = self.ask(f"/?view={view}&only=" + urllib.parse.quote("<b>nobody</b>"))
             self.assertEqual(status, 404, view); self.assertIn("another", body); self.assertIn("example", body); self.assertNotIn("<b>nobody", body); self.assertNotIn('action="/resume"', body)
-        self.assertIn('<a class="tab" href="/">Applications</a><a class="tab on" href="/?only=another">another</a>', self.ask("/?only=another")[1].split("</header>")[0])
-        body = self.ask("/?view=agents")[1]; self.assertIn('<a class="tab" href="/?view=pipeline">Pipeline</a>', body); self.assertIn('<a class="tab" href="/">Applications</a>', body); self.assertNotIn("only=", body.split("</header>")[0]); self.assertNotIn("only=", self.below(body))
+        body = self.ask("/?view=agents")[1]; self.assertIn('<a class="tab" href="/?view=pipeline">Pipeline</a>', body); self.assertIn('<a class="tab name" href="/">Nyx</a>', body); self.assertNotRegex(body.split("</header>")[0], r"only=\w"); self.assertNotIn("only=", self.below(body))
         body = self.ask("/?view=pipeline&only=another")[1]
-        self.assertIn(f'href="/?only=another&amp;item={service.inbox(self.home, "another")[0]["id"]}"', body); self.assertNotIn(service.inbox(self.home, "example")[0]["id"], body); self.assertIn('Needs you <span class="count due">1</span>', body)   # as many as the link leads to
-        body = self.ask("/?view=pipeline&app=another&box=job%2Fpost")[1]; self.assertNotIn("example", self.below(body)); self.assertIn('Needs you <span class="count due">2</span>', body)   # a box opens its application's tab, and chooses none
+        self.assertIn(f'href="/?only=another&amp;item={service.inbox(self.home, "another")[0]["id"]}"', body); self.assertNotIn(service.inbox(self.home, "example")[0]["id"], body); self.assertIn('href="/?only=&amp;view=needs" aria-label="2 need you">2</a>', body)   # whichever is chosen, as many as the link leads to
+        self.assertEqual(self.ask("/?only=&view=needs")[1].count('class="wanted"'), 2); self.assertEqual(self.ask("/?only=another&view=needs")[1].count('class="wanted"'), 1)
+        body = self.ask("/?view=pipeline&app=another&box=job%2Fpost")[1]; self.assertNotIn("example", self.below(body)); self.assertNotRegex(body.split("</header>")[0], r"only=\w")   # a box opens its application, and chooses none
         self.assertEqual(self.ask("/?only=" + "x" * 300)[0], 404); self.assertEqual(self.ask("/?view=agents&only=" + urllib.parse.quote("/" * 100))[0], 404)   # a name too long to ask a file for is not a known one
         self.assertEqual((self.home.data / "ledger.jsonl").read_bytes(), before)
     def test_a_button_leads_back_to_the_chosen_application_and_one_off_the_list_and_halted_says_so(self):
@@ -57,11 +55,12 @@ class Views(Two):
         answer = conn.getresponse(); answer.read(); conn.close()
         self.assertEqual(answer.status, 303); self.assertTrue(answer.getheader("Location").endswith("&only=another"), answer.getheader("Location"))
         service.stop(self.home, "the-owner", "another"); (self.home.config / "apps").write_text(f"{self.app}\n")
-        self.assertIn("Halted: ", self.ask("/?only=another")[1])   # something of it still waits: needs you, and halted is said
+        for path in ("/?only=another", "/?view=applications&only=another"): self.assertIn("Halted: ", self.ask(path)[1])   # something of it still waits: needs you, and halted is said
         (self.home.config / "apps").write_text(f"{self.app}\n{self.other}\n")
         for item in service.inbox(self.home, "another"): service.reject(self.home, item["id"], "the-owner")
         (self.home.config / "apps").write_text(f"{self.app}\n")
-        body = self.ask("/?only=another")[1]; self.assertIn("Halted: ", body); self.assertIn("halted", body.split("</header>")[1].split("</h2>")[1][:80])   # nothing waits: halted, not idle
+        self.assertIn("no application is listed by this name now", self.ask("/?only=another")[1])
+        body = self.ask("/?view=applications&only=another")[1]; self.assertIn("Halted: ", body); self.assertIn("halted", body.split("</header>")[1].split("</h2>")[1][:80])   # nothing waits: halted, not idle
 
 if __name__ == "__main__":
     unittest.main()

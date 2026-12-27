@@ -51,7 +51,7 @@
 <rect class="tag nyx" x="723.0" y="42" width="123.0" height="22" rx="11"/>
 <text class="g nyx" x="784.5" y="57.5" text-anchor="middle">one service API</text>
 <text class="t" x="456" y="80" text-anchor="start">terminal session · commands · admin page and desktop</text>
-<text class="t" x="456" y="99" text-anchor="start">window: workbench, pipeline, system, agents, changes</text>
+<text class="t" x="456" y="99" text-anchor="start">window: chief and work, and under the hood the rest</text>
 <rect class="box people" x="972" y="28" width="260" height="96" rx="14"/>
 <use href="#chief" x="986" y="40" width="26" height="26" class="i people"/>
 <text class="h" x="1020" y="59" text-anchor="start">Chief</text>

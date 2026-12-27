@@ -41,13 +41,13 @@ class Page(Fixture):
         self.assertIn("held: approved for " + later.replace("T", " "), where); self.assertEqual(self.sent(), [])
         st = self.home.state(); note = next(one for one in st.items() if one["kind"] == "item"); st.db.close()
         self.assertNotIn("datetime-local", self.ask("GET", f"/?item={note['id']}")[1])   # only an effect has a time to be carried out at
-    def test_the_workbench_takes_an_asking_and_shows_what_became_of_it(self):
+    def test_an_asking_that_is_sent_is_kept_and_the_home_shows_what_became_of_it(self):
         path = self.app / ".nyx/app.toml"
         path.write_text(path.read_text() + '[jobs.plan]\nenabled = true\npurpose = "plan what the owner asks"\nreads = ["owner"]\nmakes = ["item"]\nmode = "draft"\nschedule = "on_new"\n')
         (self.app / ".nyx/jobs/plan.md").write_text("plan it\n"); (self.app / ".nyx/cases/plan.toml").write_text(""); self.commit("a job that is asked")
         body = self.ask("GET", "/?view=work")[1]
-        for text in ("What should be done?", '<option value="example/plan">', "+ New task", "<h3>Agents</h3>"): self.assertIn(text, body)
-        self.assertNotIn("<script", body); self.assertNotIn('http-equiv="refresh"', body)   # nothing reloads under what is being typed
+        for text in ("What should be done?", "+ New</a>", 'action="/chief-ask"'): self.assertIn(text, body)
+        for text in ("<select", 'action="/ask"', 'http-equiv="refresh"'): self.assertNotIn(text, body)   # no form chooses an agent, and nothing reloads under what is being typed
         self.assertEqual(self.ask("POST", "/ask", {"to": "example/plan", "text": "x"})[0], 403)   # not without the page's token
         status, _, where, _ = self.ask("POST", "/ask", {"token": self.token(), "to": "example/nothing", "text": "x"}); self.assertIn("refused", where)
         status, _, where, _ = self.ask("POST", "/ask", {"token": self.token(), "to": "example/plan", "text": "<b>Plan</b> the move"})
@@ -55,13 +55,14 @@ class Page(Fixture):
         self.over()   # its job was started from the page; with no engine that can answer, it ends by itself
         body = self.ask("GET", where)[1]
         self.assertIn("&lt;b&gt;Plan&lt;/b&gt; the move", body); self.assertNotIn("<b>Plan</b>", body); self.assertIn("asked of plan of example by the-owner", body)
-    def test_the_workbench_says_what_a_waiting_item_waits_for(self):
-        asked = [{"id": "a1", "app": "example", "job": "plan", "text": "plan it", "who": "the-owner", "at": 0, "state": "done", "log": "",
-                  "items": [{"id": "i1", "app": "example", "job": "plan", "kind": "item", "status": "done", "reason": "", "ref": None, "content": {"title": "one"}, "waits": ""},
-                            {"id": "i2", "app": "example", "job": "plan", "kind": "item", "status": "done", "reason": "", "ref": None, "content": {"title": "two", "after": "one"}, "waits": "waits for 'one': <its> pull request is not merged yet"}]}]
-        with unittest.mock.patch.object(service, "asks", lambda home, app=None: asked):
-            body = ui.bench(self.home, "token", "a1")
-        self.assertEqual(body.count("waits for"), 1); self.assertIn("<p><b>waits for &#x27;one&#x27;: &lt;its&gt; pull request is not merged yet</b></p>", body)
+    def test_a_piece_of_work_says_what_a_waiting_item_waits_for(self):
+        st = self.home.state()
+        for id, content in (("i1", {"title": "one"}), ("i2", {"title": "two", "after": "one"})): st.add_item(id, "example", "plan", "item", content, ()); st.set_item(id, "done", "")
+        items = [service.shown(st.item(id)) | {"waits": waits} for id, waits in (("i1", ""), ("i2", "waits for 'one': <its> pull request is not merged yet"))]; st.db.close()
+        asked = [{"id": "a1", "app": "example", "job": "plan", "text": "plan it", "who": "the-owner", "at": 0, "state": "done", "log": "", "items": items}]
+        with unittest.mock.patch.object(service, "asks", lambda home, most=30, app=None: asked):
+            for how in ({"chosen": "i1"}, {"chosen": "i2"}):   # it is the one that is shown in full, or stands among the others
+                body = ui.page(self.home, "token", **how); self.assertEqual(body.count("waits for"), 1); self.assertIn("<b>waits for &#x27;one&#x27;: &lt;its&gt; pull request is not merged yet</b>", body)
 
     def test_a_verdict_is_given_on_the_page_and_shown_on_the_jobs_card(self):
         item = self.waiting()
@@ -131,7 +132,7 @@ class Page(Fixture):
         self.assertNotIn("<svg style", self.ask("GET", "/?view=pipeline")[1]); self.assertNotIn(' style="', self.ask("GET", "/?view=pipeline")[1])   # the page's own policy would drop an inline style
         path = self.app / ".nyx/app.toml"; path.write_text(path.read_text() + "\nnonsense = 1\n"); self.commit("settings that can't be used")
         body = self.ask("GET", "/?view=pipeline")[1]
-        self.assertIn('Needs you <span class="count due">1</span>', body); self.assertNotIn("no longer listed", body); self.assertNotIn("How to begin", body); self.assertIn("Not running", body)
+        self.assertIn('aria-label="1 needs you">1</a>', body); self.assertNotIn("no longer listed", body); self.assertNotIn("How to begin", body); self.assertIn("Not running", body)
     def test_what_a_coding_engine_said_and_what_changed_on_main_can_be_read_and_nothing_else_can(self):
         logs = self.home.data / "logs/example"; logs.mkdir(parents=True)
         (logs / "notes-0123456789.log").write_text("I read the file and <changed> it")
@@ -219,14 +220,14 @@ class Page(Fixture):
         settings = self.app / ".nyx/app.toml"; settings.write_text(settings.read_text().replace("enabled = true", "enabled = false")); self.commit("off")
         for path in ("/", "/?only=example"): self.assertIn("no job is switched on: enabled = true", self.ask("GET", path)[1])
     def test_an_application_halted_alone_is_not_shown_as_running(self):
-        self.assertIn("<span>stop off</span>", self.ask("GET", "/")[1])
+        self.assertNotIn("Halted", self.ask("GET", "/")[1]); self.assertIn("not stopped", self.ask("GET", "/?view=system")[1])
         service.stop(self.home, "the-owner", "example")
-        self.assertIn("Halted alone: example", self.ask("GET", "/")[1]); self.assertNotIn("<span>stop off</span>", self.ask("GET", "/")[1]); self.assertIn("halted alone: example", self.ask("GET", "/?view=system")[1])
+        self.assertIn("Halted alone: example", self.ask("GET", "/")[1]); self.assertIn("<p class=stopped>Halted: ", self.ask("GET", "/")[1]); self.assertIn("halted alone: example", self.ask("GET", "/?view=system")[1])
     def test_what_a_job_or_a_stranger_wrote_is_shown_as_text(self):
         nasty = '<script>alert(1)</script><img src=x onerror=alert(1)>"'
         run.cycle(self.home, {"plain": lambda app, job, *a: [{"kind": "outbox", "content": {"text": nasty}}] if job == "post" else []})
         for body in (self.ask("GET", "/")[1], self.ask("GET", "/?said=" + urllib.parse.quote(nasty) + "&item=" + urllib.parse.quote(nasty))[1]):
-            self.assertNotIn("<script>", body); self.assertNotIn("<img", body)
+            self.assertNotIn("<script>", body.replace(f"<script>{ui.SCRIPT}</script>", "")); self.assertNotIn("<img", body)   # but the page's own
         self.assertIn("&lt;script&gt;", body)
 
 

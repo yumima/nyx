@@ -88,6 +88,13 @@ class Chief(Fixture):
         item = self.waiting(); found = chief.open_item(self.home, "example", item["id"])
         self.assertEqual((found["id"], found["branch"], found["address"]), (item["id"], "", "")); self.assertIn("New in", found["title"])
         self.assertIsNone(chief.open_item(self.home, "other", item["id"])); self.assertIsNone(chief.open_item(self.home, "example", "nothing"))
+    def test_an_asking_that_is_open_is_told_whole_and_one_that_is_not_in_the_record_is_refused(self):
+        st = self.home.state(); st.ask("a1", "example", "notes", "Move the shop\nto a new address", "the-owner"); st.db.close()
+        found = chief.open_item(self.home, "example", "owner/a1"); self.assertEqual((found["id"], found["title"], found["asked"], found["of"]), ("owner/a1", "Move the shop", "Move the shop\nto a new address", "notes"))
+        turn = self.ask("Why does this take so long?", found); self.assertEqual(turn["ended"], "answered"); self.assertIn(json.dumps(found), turn["answer"])
+        self.assertIsNone(chief.open_item(self.home, "example", "owner/a2")); self.assertIn("carries business data", self.refused(about={**found, "id": "owner/a2"}).why)   # unknown is the worst
+        st = self.home.state(); st.db.execute("update asks set app = 'other'"); st.db.close()
+        self.assertIsNone(chief.open_item(self.home, "example", "owner/a1")); self.assertIn("carries business data", self.refused(about=found).why)
     def test_each_thing_a_chief_lacks_is_said_with_what_mends_it(self):
         path = self.home.config / "host.toml"
         def says(why, mend):

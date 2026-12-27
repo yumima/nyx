@@ -40,10 +40,10 @@ class PageChief(Fixture):
     def child(self): self.until((self.root / "child").exists); return int((self.root / "child").read_text())
 
     def test_it_alone_may_be_framed_and_the_form_never_reloads(self):
-        framed = ("SAMEORIGIN", PLAIN + "; frame-src 'self'; frame-ancestors 'self'")
-        for path in ("/chief", TALK): self.assertEqual(self.headers(path), framed)
-        self.assertEqual(self.headers(HERE), (framed[0], f"{framed[1]}; script-src {ui.SCRIPT_SOURCE}"))
-        for path in ("/", "/?only=example", "/style.css", "/nothing", "/chief-ask", "/chief?only=nobody"): self.assertEqual(self.headers(path), ("DENY", PLAIN), path)
+        self.assertEqual(self.headers(TALK), ("SAMEORIGIN", PLAIN + "; frame-ancestors 'self'"))
+        for path in (HERE, "/chief", "/", "/?only=example", "/?view=new"): self.assertEqual(self.headers(path), ("DENY", f"{PLAIN}; frame-src 'self'; script-src {ui.SCRIPT_SOURCE}"), path)   # it holds the frame, and stands in none
+        for path in ("/?view=needs", "/?view=done", "/?item=nothing"): self.assertEqual(self.headers(path), ("DENY", f"{PLAIN}; script-src {ui.SCRIPT_SOURCE}"), path)
+        for path in ("/?view=applications", "/?view=system", "/style.css", "/nothing", "/chief-ask", "/chief?only=nobody"): self.assertEqual(self.headers(path), ("DENY", PLAIN), path)
         body = self.ask("GET", HERE)[1]
         self.assertIn('action="/chief-ask"', body); self.assertIn('src="/chief?only=example&amp;part=talk"', body); self.assertNotIn(REFRESH, body); self.assertEqual(body.count("<script"), 1); self.assertEqual(self.field(body), "")
         self.assertNotIn(REFRESH, self.talk()); self.long()
@@ -68,7 +68,7 @@ class PageChief(Fixture):
         for one in (page, body, refused): self.assertNotIn("<script", one.replace(f"<script>{ui.SCRIPT}</script>", "")); self.assertNotIn("<img", one)
     def test_one_at_a_time_and_the_words_that_were_not_taken_stay(self):
         self.long(); words = "And <b>this</b>?\nSay so."
-        status, body, _, policy = self.send(words); self.assertEqual(status, 200); self.assertIn("one asking at a time", body); self.assertEqual(self.field(body), words); self.assertIn("frame-ancestors 'self'", policy); self.assertIn('role="alert"', body)
+        status, body, _, policy = self.send(words); self.assertEqual(status, 200); self.assertIn("one asking at a time", body); self.assertEqual(self.field(body), words); self.assertIn("frame-src 'self'", policy); self.assertIn('role="alert"', body)
         status, body, _, _ = self.ask("POST", "/chief-clear", {"token": self.key(), "only": "example"}); self.assertEqual(status, 200); self.assertIn("stop it first", body)
         self.assertIn('content="5;url=/chief?only=example&amp;part=talk"', body)   # its own address can't be asked for again
         self.assertEqual(len(chief.turns(self.home, "example")), 1)
@@ -121,7 +121,7 @@ class PageChief(Fixture):
         full, words = OSError(errno.ENOSPC, "No space left on device", "/a/path"), "Half a <b>page</b>\nof thought"
         for where, name, error, why in ((ledger, "append", full, "No space left on device"), (state.State, "start", sqlite3.OperationalError("database or disk is full"), "database or disk is full")):
             with unittest.mock.patch.object(where, name, side_effect=error): status, body, _, policy = self.send(words)
-            self.assertEqual((status, self.field(body)), (200, words)); self.assertIn("frame-ancestors 'self'", policy)
+            self.assertEqual((status, self.field(body)), (200, words)); self.assertIn("frame-src 'self'", policy)
             self.assertIn(why + ". Nothing was asked", body); self.assertIn('role="alert"', body); self.assertNotIn("/a/path", body)
         self.assertEqual((self.ran(), chief.turns(self.home, "example")), (0, []))
         self.long(); key = self.key()   # the right to ask was let go
@@ -224,49 +224,46 @@ class PageChief(Fixture):
             self.assertEqual(policy(path, token="of an earlier start", only="example"), (403, True)); self.assertEqual(policy(path, token=self.key(), only="nobody"), (404, True))
         self.assertEqual(policy("/chief-ask", token=self.key(), only="nobody"), (404, False)); self.assertEqual(policy("/approve", token="guess"), (403, False))
         self.assertEqual(self.headers("/chief?only=nobody&part=talk")[0], "SAMEORIGIN")
-    def test_an_unlisted_name_is_not_found_and_without_one_the_applications_are_named(self):
+    def test_an_unlisted_name_is_not_found_and_without_one_the_first_listed_is_meant(self):
         for path in ("/chief?only=nobody", "/chief?only=nobody&part=talk"): self.assertEqual(self.ask("GET", path)[0], 404)
         for path in ("/chief-ask", "/chief-again", "/chief-stop", "/chief-clear"): self.assertEqual(self.send("x", path, only="nobody")[0], 404)
         self.assertFalse(any((self.home.data / "chief").glob("*")))
-        status, body, _, _ = self.ask("GET", "/chief"); self.assertEqual(status, 200); self.assertIn(f'href="{HERE}" target="_top">example</a>', body); self.assertNotIn("<textarea", body); self.assertNotIn("<iframe", body)
+        status, body, _, _ = self.ask("GET", "/chief"); self.assertEqual(status, 200); self.assertIn('src="/chief?only=example&amp;part=talk"', body); self.assertIn('name="only" value="example"', body)
     def entries(self, path):
         """The header's entries in their order, each (its words, where it leads, is it on)."""
-        header = re.search(r"<header><b>Nyx</b>(.*?)</header>", self.ask("GET", path)[1], re.S)[1]
-        return [(re.sub(r" ?<.*", "", words), html.unescape(where), bool(on)) for on, where, words in re.findall(r'<a class="tab( on)?" href="([^"]*)"[^>]*>(.*?)</a>', header)]
-    def test_chief_stands_first_in_the_header_and_leads_to_the_chief(self):
-        views = ["Work", "Pipeline", "System", "Agents", "Changes", "Connections"]; plain, chosen = ["Chief", "Needs you", "Applications", *views], ["Chief", "Needs you", "Applications", "example", *views]
-        def look(path, names, where, on):
-            found = self.entries(path); self.assertEqual([one[0] for one in found], names, path); self.assertEqual(found[0][1], where, path); self.assertEqual([one[0] for one in found if one[2]], [on], path)
-            return [one[1] for one in found]
-        there = look("/?only=example&view=work", chosen, HERE, "Work"); self.assertEqual(look(HERE, chosen, HERE, "Chief"), there)   # the others stay, and keep the choice
-        look("/?view=work", plain, HERE, "Work"); look("/chief", plain, HERE, "Chief")   # only one is listed
+        header = re.search(r"<header>(.*?)</header>", self.ask("GET", path)[1], re.S)[1]
+        return [(words, html.unescape(where), " on" in kind) for kind, where, words in re.findall(r'<a class="tab([^"]*)" href="([^"]*)"[^>]*>(.*?)</a>', header)]
+    def test_the_header_is_the_same_and_short_on_every_page_and_chief_stands_in_the_home(self):
+        self.waiting(); due = ("1", "/?only=&view=needs", False)
+        for path in ("/", "/chief", "/?view=work", "/?view=needs", "/?view=done", "/nothing"): self.assertEqual(self.entries(path), [("Nyx", "/", False), due, ("Under the hood", "/?view=applications", False)], path)
+        for path in (HERE, "/?only=example", "/?only=example&view=work"): self.assertEqual(self.entries(path), [("Nyx", "/?only=example", False), due, ("Under the hood", "/?only=example&view=applications", False)], path)   # it keeps the choice
+        for view in ui.HOOD: self.assertEqual(self.entries(f"/?view={view}"), [("Nyx", "/", False), due, ("Under the hood", "/?view=applications", True)], view)
         header = self.ask("GET", HERE)[1].split("</header>")[0]; self.assertIn('action="/stop"', header); self.assertIn('<input type="hidden" name="only" value="example"></form>', header)
-        real = service.status
-        def two(home, app=None): now = real(home, app); return now | {"applications": now["applications"] | {"another": now["applications"]["example"]}}
-        with unittest.mock.patch.object(service, "status", two):
-            there = look("/?view=work", plain, "/chief", "Work"); self.assertEqual(look("/chief", plain, "/chief", "Chief"), there); look("/?only=example", chosen, HERE, "example")
-        (self.home.config / "apps").write_text(""); self.assertEqual(self.entries("/")[0], ("Chief", "/chief", False)); self.assertEqual(self.ask("GET", "/chief")[0], 200)
+        for path, on in ((HERE, "Chief"), ("/", "Chief"), ("/?view=new", "+ New")):
+            body = self.ask("GET", path)[1]; self.assertIn(f'href="{HERE}">Chief</a>', body); self.assertEqual(re.findall(r'<a class="[^"]*\bon" href="[^"]*">([^<]*)</a>', body.split("</header>")[1]), [on], path)
+        (self.home.config / "apps").write_text("")
+        for path in ("/", "/chief"): self.assertIn("How to begin", self.ask("GET", path)[1])
     def test_a_header_that_cannot_be_read_loses_no_words(self):
         self.long()   # so that what is sent now is not taken
         for error in (sqlite3.OperationalError("database is locked"), OSError(errno.EIO, "Input/output error"), state.Busy(), KeyError("title"), TypeError("not a record")):
             with unittest.mock.patch.object(service, "needs", side_effect=error): status, body, _, _ = self.send("Half a thought")
             self.assertEqual((status, self.field(body)), (200, "Half a thought")); header = body.split("</header>")[0]
-            self.assertIn('aria-label="Needs you: not known"', header); self.assertIn("can&#x27;t be read now", header); self.assertNotIn("stop off", header); self.assertIn('action="/stop"', header)
+            self.assertIn('aria-label="What needs you is not known">?</a>', header); self.assertIn("can&#x27;t be read now", header); self.assertIn('action="/stop"', header); self.assertIn("Its work can&#x27;t be read now", body)
     def scripts(self, answer):
         """The scripts a page holds, each of which its policy names by its hash, and nothing else."""
         held = re.findall(r"<script[^>]*>(.*?)</script>", answer[1], re.S); self.assertNotIn("unsafe", answer[3]); self.assertNotRegex(answer[1], r"<[^>]*\son\w+=")
         self.assertEqual(re.findall(r"script-src ([^;]*)", answer[3]), [f"'sha256-{base64.b64encode(hashlib.sha256(one.encode()).digest()).decode()}'" for one in held]); return held
-    def test_the_one_script_is_on_the_chiefs_page_alone_and_named_by_its_hash(self):
+    def test_the_one_script_is_on_the_home_alone_and_named_by_its_hash(self):
         item = self.waiting()
-        for path in (HERE, f"{HERE}&about={item['id']}"): self.assertEqual(self.scripts(self.ask("GET", path)), [ui.SCRIPT])
+        for path in (HERE, f"{HERE}&about={item['id']}", "/", "/chief", "/?only=example", f"/?item={item['id']}", *(f"/?view={view}" for view in ui.AT_HOME)): self.assertEqual(self.scripts(self.ask("GET", path)), [ui.SCRIPT], path)
         refused = self.send(" "); self.assertEqual(refused[0], 200); self.assertEqual(self.scripts(refused), [ui.SCRIPT])   # the same page, with why nothing was asked
-        views = ("needs", "work", "pipeline", "system", "agents", "changes", "connections", "add", "closing")
-        for path in ("/", "/chief", TALK, "/?only=example", f"/?item={item['id']}", "/chief?only=nobody", "/nothing", "/style.css", *(f"/?view={view}" for view in views)):
+        for path in (TALK, "/chief?only=nobody", "/nothing", "/style.css", "/?view=add", *(f"/?view={view}" for view in ui.HOOD)):
             answer = self.ask("GET", path); self.assertEqual(self.scripts(answer), [], path); self.assertNotIn("script", answer[3], path)
         for path in (*ui.IN_FRAME, "/chief-ask"): self.assertEqual(self.scripts(self.ask("POST", path, {"token": "guess", "only": "example", "text": "x"})), [], path)
         self.assertEqual(self.scripts(self.ask("POST", "/chief-again", {"token": self.key(), "only": "example", "turn": "none"})), [])   # a refusal in the frame
     def test_enter_is_the_scripts_and_the_form_is_sent_without_it(self):
         for words in ("isComposing", "shiftKey", "keyCode === 229", "event.repeat", "readOnly", "trim()", "focus()", "sessionStorage", "event.persisted", "stop()", "setTimeout(again, 5000)", "Enter sends, Shift+Enter begins a new line."): self.assertIn(words, ui.SCRIPT)
+        for words in ("data-begin", "preventDefault()", 'setTimeout(look, 5000) : location.reload()', "form.dataset.moving", '(about ? " " + (form.dataset.piece || about.value) : "")', "one.value !== one.defaultValue", "details[open]"): self.assertIn(words, ui.SCRIPT)   # a beginning fills the field, and a page is loaded anew only while nothing is written or open on it
         self.assertNotIn("</", ui.SCRIPT); self.assertNotIn("http", ui.SCRIPT)
         bare = re.sub(r"<script>.*?</script>", "", self.ask("GET", HERE)[1], flags=re.S); self.assertNotIn("Enter sends", bare)   # what a browser without scripts shows
         form = re.search(r'<form class="ask" method="post" action="/chief-ask">.*?</form>', bare, re.S)[0]; self.assertIn("<button>Send</button>", form)

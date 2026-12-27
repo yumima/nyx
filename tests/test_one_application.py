@@ -28,8 +28,8 @@ class Two(Fixture):
             code = nyx.main(list(args))
         return code, out.getvalue()
     def below(self, body):
-        """What a page shows under its header and under the tabs of the applications, where it has them."""
-        rest = body.split("</header>")[1]; return rest.split("</div>", 1)[1] if rest.startswith('<div class="strip"') else rest
+        """What a page shows under its header and under the row of tabs, which ends with the menu of the applications."""
+        rest = body.split("</header>")[1]; return rest.split("</section>", 1)[1] if rest.startswith('<section class="hood') else rest
 
 
 class One(Two):

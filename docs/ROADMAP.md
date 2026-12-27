@@ -35,7 +35,7 @@ Nyx is an AI operator for a small or personal software business. Its agents do t
 - Left to build: nothing. A job whose effects were approved unchanged 20 times in a row may carry out the next ones alone, where the application asks for it and the owner lets it (design 7).
 - Done when: 20 drafts in a row used unchanged. The network connectors are tested against stand-ins written from each network's published interface; no post or letter has been sent to a real network, no real account at X or TikTok has been signed in to. That waits for an account and its token: `nyx connect app <application>`.
 
-**☑ 7. Admin page,** `nyx ui`, its workbench where a job is asked for work, and the same page as a desktop window, `nyx desktop`. An application's page shows what `nyx ready` says of it. Each protection in design 6 has a test that shows the refusal; nothing can be done there that the command line can't do.
+**☑ 7. Admin page,** `nyx ui`, and the same page as a desktop window, `nyx desktop`. An application's page shows what `nyx ready` says of it. Each protection in design 6 has a test that shows the refusal; nothing can be done there that the command line can't do.
 
 **☐ 8. A second, different application,** once the first has saved its owner time, net, every week for a month with no harm. Done when it needed configuration and connectors only.
 
@@ -86,4 +86,4 @@ The template's cases pass, three runs each, which shows the plumbing and little 
 - Short work before long work in the engines' line: it is one line, first come, first served.
 - Converting the state when a column's meaning changes, which a person does.
 - Reviews by the chief in the window, with their buttons, and turning what was said with it into the planner's tasks: `nyx chief` asks it in the terminal, and it answers in words alone.
-- In the session and at the workbench: an answer to a task already under way, a no to one part of a change, and more than one task at a time.
+- In the session and at the page: an answer to a task already under way, a no to one part of a change, and more than one task at a time.
