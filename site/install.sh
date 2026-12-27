@@ -105,7 +105,7 @@ if [ "$mark" != yes ] && { [ "$system" = Darwin ] || [ -n "${DISPLAY:-}${WAYLAND
     fi
 fi
 say ""
-say "Next:  nyx demo             a cycle, a yes and the record, on a made-up application"
+say "Next:  nyx demo             what Nyx does, part by part, on made-up applications"
 say "       nyx init <account>   this computer's settings, then name a model in ~/.config/nyx/host.toml"
 say "       nyx help             every command"
 say "To remove it: nyx uninstall"
