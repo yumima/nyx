@@ -2,7 +2,7 @@
 """A plan that is built again: its job is told why nothing came of it before, and the engine's own words go only where they may."""
 import json, pathlib, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import engines, run, service
+import engines, run, service, state
 import test_again, test_flow
 
 Base = type("Base", (test_again.Base,), {name: value for name, value in vars(test_again.Again).items() if not name.startswith("test_")})
@@ -28,7 +28,7 @@ class TriedBefore(Base):
         st = self.home.state()
         try: return do(st)
         finally: st.db.close()
-    def kept(self, plan): return self.record(lambda st: st.said_of(f"earlier/{plan}"))
+    def kept(self, plan): return self.record(lambda st: st.said_of(f"earlier/build/{plan}"))
     def earlier(self, inputs): return [one["text"] for one in inputs if one["id"] == "earlier"]
     def outside(self, name="coder", model="one"):
         """From now on the coding engine is this one, outside this computer."""
@@ -39,7 +39,7 @@ class TriedBefore(Base):
     def test_the_next_attempt_is_told_the_cause_and_handed_the_words_as_data(self):
         self.first(); brief, inputs = self.tried()
         self.assertIn(CAUSE, brief); self.assertIn("under the id earlier", brief); self.assertNotIn("SECRET", brief)
-        self.assertEqual(inputs[1], {"id": "earlier", "text": WORDS}); self.assertNotIn("SECRET", self.home.ledger.read_text())
+        self.assertEqual(inputs[0], {"id": "earlier", "text": WORDS}); self.assertNotIn("SECRET", self.home.ledger.read_text())
     def test_a_first_attempt_is_told_nothing_more(self):
         given, coded = [], run.coded
         def seen(home, st, application, job_name, engine, brief, new, *more, **named): given.append((brief, list(new))); return coded(home, st, application, job_name, engine, brief, new, *more, **named)
@@ -51,7 +51,7 @@ class TriedBefore(Base):
         service.ask(self.home, "example", "plan", "add the file", "the-owner"); run.cycle(self.home, {"plain": plans}, only=("example", "plan"))
         (plan,) = [one["id"] for one in self.state_items() if one["job"] == "plan"]
         self.tried(); self.once_more(plan); brief, inputs = self.tried()
-        self.assertEqual([one["id"] for one in inputs[1:]], ["earlier", "done"]); self.assertTrue(brief.endswith(run.FINISH)); self.assertIn(CAUSE, brief)
+        self.assertEqual([one["id"] for one in inputs][::2], ["earlier", "done"]); self.assertEqual(len(inputs), 3); self.assertTrue(brief.endswith(run.FINISH)); self.assertIn(CAUSE, brief)
 
     def test_words_said_on_this_computer_go_to_no_engine_outside_it(self):
         self.may_leave(); plan = self.first(); self.outside()
@@ -64,6 +64,21 @@ class TriedBefore(Base):
         self.once_more(plan); self.outside(name="other", model="two")
         run.cycle(self.home, {"other": self.says()}, only=("example", "build")); self.assertEqual(len(self.told), 3)
         brief, inputs = self.told[-1]; self.assertIn(CAUSE, brief); self.assertEqual(self.earlier(inputs), [])
+    def test_an_engine_outside_whose_model_is_not_known_is_handed_no_words(self):
+        self.may_leave(); self.outside(); path = self.home.config / "host.toml"; path.write_text(path.read_text().replace(', "--model", "one"', "")); self.first()
+        brief, inputs = self.tried(); self.assertIn(CAUSE, brief); self.assertNotIn("under the id earlier", brief); self.assertEqual(self.earlier(inputs), [])   # another maker's program can stand under the same name now
+    def test_the_words_and_who_said_them_are_kept_together_or_not_at_all(self):
+        self.may_leave(); self.outside(); self.first(); (self.home.config / "host.toml").write_text(test_flow.HOST); real = state.State.say
+        def say(st, about, what):
+            if about.startswith("nothing/"): raise KeyboardInterrupt   # as if ended right there
+            return real(st, about, what)
+        with unittest.mock.patch.object(state.State, "say", say), self.assertRaises(KeyboardInterrupt): self.build(self.says("NEAR WORDS"))
+        self.assertEqual([one["said"] for one in self.record(lambda st: st.nothings("example", "build", -1))], [WORDS])
+    def test_with_a_long_plan_the_words_are_still_handed_over(self):
+        def plans(app, job, brief, inputs): return [{"kind": "item", "content": {"title": "add fixed.txt", "spec": "long " * 3000}}]
+        service.ask(self.home, "example", "plan", "add the file", "the-owner"); run.cycle(self.home, {"plain": plans}, only=("example", "plan"))
+        (plan,) = [one["id"] for one in self.state_items() if one["job"] == "plan"]
+        self.tried(); self.once_more(plan); self.assertIn(WORDS, json.dumps({"inputs": self.tried()[1]})[:engines.ROOM])   # an engine is handed the start of it
     def test_words_of_an_engine_outside_go_to_one_on_this_computer(self):
         self.may_leave(); self.outside(); self.first(); (self.home.config / "host.toml").write_text(test_flow.HOST)
         self.assertEqual(self.earlier(self.tried()[1]), [WORDS])
@@ -83,16 +98,22 @@ class TriedBefore(Base):
     def test_what_is_no_longer_kept_is_not_told(self):
         plan = self.first(); self.record(lambda st: st.forget(9e12))
         brief, inputs = self.tried(); self.assertIn(CAUSE, brief); self.assertNotIn("under the id earlier", brief); self.assertEqual(len(inputs), 1)
-        self.once_more(plan); self.record(lambda st: st.unsay(f"earlier/{plan}"))
+        self.once_more(plan); self.record(lambda st: st.unsay(f"earlier/build/{plan}"))
         brief, inputs = self.tried(); self.assertNotIn(BEFORE, brief); self.assertEqual(len(inputs), 1)
     def test_a_record_that_names_no_engine_gives_the_words_on_this_computer_alone(self):
         self.may_leave(); plan = self.first(); short = json.dumps(json.loads(self.kept(plan))[:3])
-        self.record(lambda st: st.say(f"earlier/{plan}", short)); brief, inputs = self.tried(); self.assertIn(CAUSE, brief); self.assertEqual(self.earlier(inputs), [WORDS])
-        self.once_more(plan); self.record(lambda st: st.say(f"earlier/{plan}", short)); self.outside()
+        self.record(lambda st: st.say(f"earlier/build/{plan}", short)); brief, inputs = self.tried(); self.assertIn(CAUSE, brief); self.assertEqual(self.earlier(inputs), [WORDS])
+        self.once_more(plan); self.record(lambda st: st.say(f"earlier/build/{plan}", short)); self.outside()
         brief, inputs = self.tried(); self.assertIn(CAUSE, brief); self.assertEqual(self.earlier(inputs), [])
     def test_another_jobs_attempt_is_not_told_as_its_own(self):
-        plan = self.first(); other = json.dumps(["other", *json.loads(self.kept(plan))[1:]]); self.record(lambda st: st.say(f"earlier/{plan}", other))
+        plan = self.first(); other = json.dumps(["other", *json.loads(self.kept(plan))[1:]]); self.record(lambda st: st.say(f"earlier/build/{plan}", other))
         brief, inputs = self.tried(); self.assertNotIn(BEFORE, brief); self.assertEqual(len(inputs), 1)
+    def test_another_job_that_came_to_nothing_in_between_takes_nothing_away(self):
+        plan = self.first(); self.record(lambda st: st.say(f"nothing/{plan}", json.dumps(["other", "it did something else", 1.0, "coder", "", True])))
+        brief, inputs = self.tried(); self.assertIn(CAUSE, brief); self.assertNotIn("something else", brief); self.assertEqual(self.earlier(inputs), [WORDS])
+    def test_a_record_of_the_job_and_the_cause_alone_is_read(self):
+        plan = self.first(); self.record(lambda st: st.say(f"earlier/build/{plan}", json.dumps(json.loads(self.kept(plan))[:2])))
+        brief, inputs = self.tried(); self.assertIn(CAUSE, brief); self.assertEqual(self.earlier(inputs), [WORDS])
     def test_a_stop_in_between_loses_nothing(self):
         plan = self.first(); service.stop(self.home, "the-owner"); self.build(self.says()); self.assertEqual(len(self.told), 1); self.assertTrue(self.kept(plan))
         service.resume(self.home, "the-owner"); self.assertIn(CAUSE, self.tried()[0])
