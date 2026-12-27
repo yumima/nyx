@@ -2433,7 +2433,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         try:
             at = git(folder, "merge-base", application.ref, "HEAD")   # where the change began: the main branch may have moved since
             without = with_only(home, application, at, git(folder, "rev-parse", "HEAD"), fresh, folder.with_name(folder.name + "-without"), testing, checkout)
-            return new_tests(lambda: main_branch(at), without)
+            return new_tests(lambda: main_branch(at, anew=bool(known.get(at, after)["not_run"])), without)   # a kept run in which something could not be run is no measure here: everything ran with the change
         except Exception as error:
             return f"{UNTOLD}measuring it failed ({type(error).__name__})"
 

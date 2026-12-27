@@ -242,6 +242,12 @@ class TheChange(Base):
             if aside.exists(): aside.rename(script)
             (folder / "broken.txt").write_text("x\n")
         self.build(self.does(away, back)); self.assertEqual([one["content"]["for"] for one in self.pulls()], [first]); self.assertIn(SAME, self.line()); self.assertIn("it breaks tests that pass without it", self.ask_of(second))
+    def test_a_tool_that_was_away_for_one_task_takes_no_word_from_the_new_tests_of_the_next(self):
+        script = self.tool("""on_commit = ["TOOL && { test ! -e tests/test_new.txt || test -e mended.txt; }"]"""); aside = self.root / "aside"; self.planned(two=True, after=False)
+        def away(folder): script.rename(aside)
+        def mends(folder): aside.rename(script); (folder / "tests").mkdir(exist_ok=True); (folder / "tests/test_new.txt").write_text("x\n"); (folder / "mended.txt").write_text("x\n")
+        self.build(self.does(away, mends)); lines = [one["content"]["tests"] for one in self.pulls()]; self.assertEqual(len(lines), 2)
+        self.assertEqual([run.SHOWN in line for line in lines].count(True), 1, lines); self.assertNotIn("own tests don't all pass", " ".join(lines))
     def test_a_command_the_change_makes_missing_is_not_excused_by_an_old_run_without_it(self):
         self.settings(LISTED, 'on_commit = ["./check.sh"]'); script = self.app / "check.sh"; script.write_text(f"#!/bin/sh\ntest ! -e {self.blocked} || exit 127\n"); script.chmod(0o755); self.commit("check"); first, second = self.planned(two=True, after=False)
         def removes(folder): self.blocked.unlink(missing_ok=True); (folder / "check.sh").unlink(missing_ok=True)
