@@ -1346,7 +1346,9 @@ def worked(home, st, application, job_name, engines, host, again):
         return answer
     own = git(application.path, "rev-parse", "HEAD") in (application.began, git(application.path, "rev-parse", application.ref)) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
     heard = cut = 0
-    for batch in [*([one] for one in new if "asked" in one), *batches([one for one in new if "asked" not in one], room)]:   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
+    late, unheard = lambda one: f"late/{app}/{job_name}/{one['id']}", None
+    for batch in [*([one] for one in sorted((one for one in new if "asked" in one), key=lambda one: bool(st.said_of(late(one))))),   # one that ran out of time before stands behind the others
+                  *batches([one for one in new if "asked" not in one], room)]:   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
         batch = taking(st, app, job_name, batch)
         if not batch:
             continue
@@ -1356,7 +1358,15 @@ def worked(home, st, application, job_name, engines, host, again):
         # What it is shown is kept first, and as long as its answer: a wrong answer and its input make a case.
         st.step(state.action_id(app, job_name, "run", ids), "input", lambda: [one["text"] if isinstance(one.get("text"), str) else json.dumps({name: value for name, value in one.items() if name != "id"}, ensure_ascii=False, default=str) for one in batch])
         step = state.action_id(app, job_name, "run", ids)
-        proposals = st.step(step, "decide", lambda: answered(batch, step))
+        try:
+            proposals = st.step(step, "decide", lambda: answered(batch, step))
+        except (engines_module.Late, engines_module.TooLong) as error:
+            if "asked" not in batch[0]:
+                raise
+            st.say(late(batch[0]), "yes")   # the fault of this asking alone: those behind it are not kept waiting, and it is tried again
+            record(home, app=app, job=job_name, stage="decide", result="skipped", reason=f"{batch[0]['asked'].splitlines()[0][:120]}: {error}")
+            unheard = unheard or error
+            continue
         by = st.noted(step, "maker")
         if step in fresh:   # what can't be used came to nothing, however much it was
             st.turn(app, job_name, *maker, "failed" if not isinstance(proposals, list) else "made" if cases.made(job, [one for one in proposals if not unfit(config, job_name, one)]) else "nothing")
@@ -1381,7 +1391,10 @@ def worked(home, st, application, job_name, engines, host, again):
         made += [propose(home, st, application, job_name, one, step, by) for one in proposals] if isinstance(proposals, list) else []
         st.saw(app, job_name, [id for id in ids if id not in commits])
         if "asked" in batch[0]:   # each asking can take an engine minutes
+            st.unsay(late(batch[0]))
             moved_on(home, st, application)
+    if unheard:   # the job did not do all it was given: it ends as one that failed, and looks again
+        raise unheard
     st.saw(app, job_name, commits)
     # A test run of the main branch's own commit, in which every command finished and the engine answered, is a whole look:
     # what it no longer shows is over, and would be a new item if it came back. Anything less says nothing about what stands.
