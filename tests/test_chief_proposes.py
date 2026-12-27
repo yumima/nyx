@@ -82,17 +82,60 @@ class Proposes(Fixture):
         self.assertIn("there were 2", chief.parted(f"`{chief.MARK}`\n{form()}", ["plan"])[2])
         for said in (f"I would end with {chief.MARK} and an object.", f'The line is "{chief.MARK}".', f'"{chief.MARK}" is the line.'): self.assertEqual(chief.parted(said, ["plan"]), (said, None, ""))
         self.says(f'Here it is.\n"{chief.MARK}"\n{body}'); shown = self.talk(); self.assertIn("A proposal of the chief could not be used: it was not in the form", shown); self.assertNotIn(chief.MARK, shown); self.assertNotIn("/chief-start", shown)
+    def test_a_marker_behind_other_words_is_a_broken_form_where_an_object_follows_and_else_a_mention(self):
+        for text in (f"Proposal: {form()}", f"Proposal: {chief.MARK} " + json.dumps({"job": "plan", "words": "Plan the move"}), f"Proposal: {chief.MARK}\n```json\n" + json.dumps({"job": "plan", "words": "Plan the move"}) + "\n```"):
+            words, given, why = chief.parted("It can.\n" + text, ["plan"]); self.assertIsNone(given, text); self.assertIn("it was not in the form Nyx reads", why); self.assertNotIn(chief.MARK, words); self.assertNotIn("Plan the move", words); self.assertTrue(words.startswith("It can.\nProposal:"), words)
+        for text in (f"I end with {chief.MARK} and then an object.", f"A line {chief.MARK}\nis what I write, such as {{this}}."): self.assertEqual(chief.parted(text, ["plan"]), (text, None, ""))
+    def test_an_asking_the_record_refuses_for_another_reason_is_never_taken_as_started(self):
+        turn = self.says(form()); st = self.home.state(); st.db.execute("create trigger refuses before insert on asks begin select raise(abort, 'no'); end"); st.db.commit(); st.db.close()
+        with self.assertRaises(sqlite3.IntegrityError): service.ask(self.home, "example", "plan", "Plan the move", "the-owner", once=turn["id"])
+        body = self.press(turn)[1]; self.assertNotIn("started already", body); self.assertIn("Nothing was asked", body); self.assertEqual(self.asked(), []); self.assertEqual(self.shown(body), ["Plan the move"])
+    def test_only_the_broken_form_is_left_out_and_what_follows_it_stays(self):
+        broken = '{"job": "plan", "words": "x",}'
+        for said, stays in ((f"{chief.MARK}\n{broken}\nMy real answer.", "My real answer."), (f"{chief.MARK}\n```json\n{broken}\n```\nMy real answer.", "My real answer."), (f'{chief.MARK}\n{{\n"job": "plan",\n"words": "x",\n}}\nMy real answer.', "My real answer."), (f"{chief.MARK}\nplan: move it", "plan: move it")):
+            self.assertEqual(chief.parted("Here.\n" + said, ["plan"])[:2], ("Here.\n\n" + stays, None), said)
+        said = f"{chief.MARK} is the line I would end with.\nAnd why."; self.assertEqual(chief.parted(said, ["plan"]), (said, None, ""))
+        for text in ("[" * 100000, "{" * 100000, "_ " * 50000, "{\n" * 50000):   # an answer can hold anything, and is read at once
+            began = run.time.monotonic(); chief.parted(f"{chief.MARK}\n{text}", ["plan"]); chief.parted(f"x {chief.MARK} {text}", ["plan"]); self.assertLess(run.time.monotonic() - began, 5)
+    def test_a_joiner_is_spelling_in_some_languages_and_hidden_in_latin_words(self):
+        for words in ("\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", "\u0915\u094d\u200d\u0937", "\U0001f469\u200d\U0001f4bb", "\U0001f3f3\ufe0f\u200d\U0001f308", "\U0001fae9"): self.assertEqual(chief.parted(form(words=words), ["plan"])[1], chief.Proposal("plan", words), ascii(words))
+        for words, why in (("pl\u200can", "U+200C"), ("\u0645\u200c", "U+200C"), ("\u0645\u200c\u200c\u0645", "U+200C"), ("a\U000e0fff", "U+E0FFF"), ("a\uffff", "U+FFFF"), ("a\u2065", "U+2065")): self.assertIn(why, chief.parted(form(words=words), ["plan"])[2])
+    def test_no_task_of_a_talk_with_a_strangers_words_or_private_data_open_is_taken_for_the_owners(self):
+        st = self.home.state()
+        for id, marks in (("letter", "U"), ("books", "P"), ("clean", "")): st.add_item(id, "example", "notes", "item", {"title": id}, list(marks))
+        config = chief.usable(self.home, "example").config; about = lambda id: {"about": {"id": id}}; none = {"about": None}; may = {**config, "data": {"business_data_may_leave": True}}
+        try:
+            for talk, settings, held in (((none,), config, False), ((about("clean"),), config, False), ((about("letter"),), config, True), ((about("letter"), none), may, True), ((about("books"),), config, True), ((about("books"),), may, False), ((about("gone"),), may, True)): self.assertEqual(bool(chief.bound(st, settings, talk)), held, (talk, settings.get("data")))
+        finally: st.db.close()
+        self.assertEqual(chief.parted("Here.\n" + form(), ["plan"], "it is a stranger's"), ("Here.", None, "it is a stranger's"))
+        with unittest.mock.patch.object(chief, "bound", return_value="it is a stranger's"): turn = self.says("The planner can.\n" + form())
+        self.assertNotIn("The jobs of this application that can be asked", (self.root / "told").read_text(encoding="utf-8")); self.assertIsNone(turn["proposal"]); body = html.unescape(self.talk()); self.assertIn("could not be used: it is a stranger's", body); self.assertNotIn("/chief-start", body)
+        self.press(turn); self.assertEqual((self.asked(), self.cycles), ([], []))
+    def test_not_now_keeps_the_words_as_the_owner_left_them(self):
+        turn = self.says(form()); self.assertEqual(self.press(turn, "Plan it my way", path="/chief-not-now")[2], TALK); body = self.talk(); self.assertIn("<summary>Not now: Ask the plan", body); self.assertEqual(self.shown(body), ["Plan it my way"])
+        body = self.press(turn, "x" * (service.ASKED + 1), path="/chief-not-now")[1]; self.assertIn("characters at most", body); self.assertEqual(self.shown(body), ["x" * (service.ASKED + 1)])
+        self.press(turn, " ", path="/chief-not-now"); self.assertEqual(self.shown(self.talk()), ["Plan the move"])
+        self.press(turn, "Mine again", path="/chief-not-now"); chief.clear(self.home, "example"); self.assertEqual(self.copied(self.press(turn, "Mine again", path="/chief-not-now")[1]), ["Mine again"])
+        status, body, _, _ = self.ask("POST", "/chief-not-now", {"token": "wrong", "only": "example", "turn": turn["id"], "text": "Mine"}); self.assertEqual((status, self.copied(body)), (403, ["Mine"]))
+    def test_a_refused_start_while_the_chief_answers_leaves_the_frame_asked_for_anew_or_says_how_to_go_on(self):
+        turn = self.says(form()); self.long()
+        with unittest.mock.patch.object(service, "ask", return_value={"result": "refused", "reason": "it is switched off"}):
+            body = self.press(turn)[1]; self.assertIn("it is switched off", body); self.assertIn(test_page_chief.REFRESH, body)   # the chief's own words are kept anyway
+            body = self.press(turn, "Mine")[1]; self.assertNotIn(test_page_chief.REFRESH, body); self.assertIn(f'<a href="{html.escape(TALK)}">Go on with the conversation</a>', body)
+        chief.stop(self.home, "example"); self.over()
     def test_a_long_answer_keeps_its_proposal(self):
         turn = self.says("a" * (chief.KEPT + 10) + "\n" + form()); self.assertEqual((len(turn["answer"]), turn["proposal"]["words"]), (chief.KEPT, "Plan the move"))
     def test_nothing_is_asked_before_the_press_and_the_press_asks_what_the_owner_sent(self):
         turn = self.says("It was started already, and the plan is at work.\n" + form())   # its own word for that counts for nothing
         for path in (TALK, "/chief?only=example", "/?only=example"): self.ask("GET", path)
         self.assertEqual((self.asked(), self.cycles), ([], [])); self.assertEqual(self.shown(self.talk()), ["Plan the move"]); self.assertNotIn("<b>Started:</b>", self.talk())
-        status, _, where, _ = self.press(turn, "Plan the move\r\n<i>and</i> the way back"); self.assertEqual((status, where), (303, TALK)); self.over()
+        status, _, where, _ = self.press(turn, "Plan the move\r\n<i>and</i> the way back"); self.assertEqual((status, where), (303, TALK + "#started")); self.over()
         self.assertEqual(self.asked(), [("example", "plan", "Plan the move\n<i>and</i> the way back", "the-owner")]); self.assertEqual(self.cycles, [("example", "plan")])
         body, (one,) = self.talk(), service.asks(self.home); self.assertIn("<b>Started:</b> the plan was asked", body); self.assertIn("&lt;i&gt;and&lt;/i&gt; the way back", body); self.assertIn(f'href="/?only=example&amp;ask={one["id"]}" target="_top"', body); self.assertEqual(self.shown(body), [])
         self.assertIn("the way back", self.ask("GET", f"/?only=example&ask={one['id']}")[1])
         self.says("Yes."); self.assertIn("the owner started it. The plan was asked: ", (self.root / "told").read_text(encoding="utf-8"))
+    def test_the_page_around_the_frame_shows_the_new_piece_of_work_after_start_alone(self):
+        self.assertIn('talk.contentWindow.location.hash === "#started"', ui.SCRIPT); turn = self.says(form()); self.assertEqual(self.press(turn, path="/chief-not-now")[2], TALK); self.assertEqual(self.press(turn)[2], TALK + "#started"); self.over()
     def test_a_second_press_begins_nothing_and_leads_to_the_first(self):
         turn = self.says(form()); self.press(turn); self.over(); (first,) = service.asks(self.home)
         for text in ("Plan the move", "Something else", ""):

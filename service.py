@@ -683,7 +683,7 @@ def ask(home, app, job, text, who, once=""):
     try:
         st.ask(id, app, job, text, who)   # one row and nothing else: it can be kept while a cycle runs
     except sqlite3.IntegrityError:   # the record holds one row for each id: it decides which of two presses was the first
-        if not once:
+        if not once or not any(one["id"] == id for one in st.asks(app=app)):   # another rule of the record refused it, and nothing was kept
             raise
         return answer("asked already", id)
     finally:

@@ -93,7 +93,7 @@ class PageChief(Fixture):
         body = self.talk(); self.assertIn(chief.ENDED["died"], body); self.assertIn("Send again", body); self.assertNotIn("Answering", body)
         chief.file_of(self.home, "example").write_text("{"); body = self.talk(); self.assertIn("can&#x27;t be read", body); self.assertIn("nyx chief example --clear", body)
     def test_one_that_begins_while_the_talk_is_read_is_not_said_as_died(self):
-        real, looks = chief.standing, []
+        real, looks, key = chief.standing, [], self.key(); self.key = lambda: key   # the page around the frame looks too
         def standing(home, app):
             found = real(home, app); looks.append(found["state"])
             if len(looks) == 1: self.long()   # as from a terminal or a second tab: after the look, and before the turns are read
@@ -102,7 +102,7 @@ class PageChief(Fixture):
         self.assertEqual(looks, ["ready", "answering"]); self.assertIn("Answering", body); self.assertIn(REFRESH, body); self.assertIn('action="/chief-stop"', body)
         self.assertNotIn(chief.ENDED["died"], body); self.assertNotIn("Send again", body)
     def test_one_that_begins_and_ends_while_the_talk_is_read_is_said_as_it_ended(self):
-        real, looks = chief.standing, []
+        real, looks, key = chief.standing, [], self.key(); self.key = lambda: key   # the page around the frame looks too
         def standing(home, app):
             if looks: chief.stop(home, app); self.over()   # it ended before the second look
             found = real(home, app); looks.append(found["state"])
