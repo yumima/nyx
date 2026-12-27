@@ -1167,7 +1167,7 @@ def proposal_waits(home, st, item, application, no, known):
         job, row = item["job"], st.instead(item["id"])
         options = [(APPROVE, taken_up(home, item, application)), no, *([(INSTEAD, f"{job} is asked again with your words, and what comes back waits for your yes")] if not not_instead(st, config, item) else [])]
         if row and row["stands"] == "asked":
-            why = "its application has no such job now" if job not in config["jobs"] else "it is switched off" if not config["jobs"][job]["enabled"] else plain_line(row["why"])[:300].rstrip(".")
+            why = not_asked(st, config, item, row)
             if why:
                 return wants(True, f"Your words are kept, and {job} can't be asked now: {why}. Build this task as it is?", options)
             return wants(False, f"Nothing to do. You asked for this another way, and {job} is asked again by itself{paused}.", options)
@@ -1238,6 +1238,12 @@ def not_instead(st, config, item):
     if "pull-request" in job["makes"]:   # it would build what the words say
         return f"{item['job']} makes changes itself, so nothing would stand between your words and a change"
     return "what it was made from is no longer kept, so its job can't be asked again" if st.made_from(item["id"]) is None else ""
+
+
+def not_asked(st, config, item, row):
+    """Why a job is not asked now for another plan in the place of this one, though a person's words are kept; "" when it is asked by itself. A stop is said beside it."""
+    job = config["jobs"].get(item["job"])
+    return "its application has no such job now" if job is None else "it is switched off" if not job["enabled"] else not_instead(st, config, item) or plain_line(row["why"])[:300].rstrip(".")
 
 
 def instead_told(item):
@@ -1359,6 +1365,9 @@ def item(home, id, shares=False):
     found = st.find_item(id)
     found = with_verdict(st, with_times(st, found)) if found else None
     if found and (wanted := st.instead(found["id"])):
+        if wanted["stands"] == "asked" and found["status"] == run.WAITING:
+            config = settings(run.applications(home), found["app"])
+            wanted["why"] = "the settings of its application can't be read" if config is None else not_asked(st, config, found, wanted) or ("a stop is on" if run.stopped(home, found["app"]) is not None else "")
         found["instead"] = wanted
     if found and found["job"] != nyx.MONITOR:   # what Nyx itself found, no engine made
         by = st.makers().get(found["id"])

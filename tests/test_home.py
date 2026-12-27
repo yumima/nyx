@@ -116,6 +116,10 @@ class Home(Kept):
     def test_the_question_of_a_piece_of_work_stands_after_what_was_done_with_its_buttons(self):
         self.close("example-pull-0"); body = self.shown(ask="example0"); places = [body.index(words) for words in ("<h2>asked 0</h2>", "What you asked", "What was done", "Build this task?</h2>", 'action="/approve"', 'action="/reject"', "Technical details", 'action="/chief-ask"')]; self.assertEqual(places, sorted(places))
         self.assertEqual(body.count("<h2>Build this task?</h2>"), 1)   # one question
+    def test_a_long_history_is_folded_above_a_question_and_stands_open_elsewhere(self):
+        many = [(at, "checked", f"line {at}") for at in range(1, 9)]
+        with unittest.mock.patch.object(ui, "steps", lambda home, one: many): body = self.shown(chosen="example-plan-0"); self.assertIn("<details><summary>What was done (8)</summary>", body); self.close("example-plan-0", "example-pull-0"); self.assertIn("<h3>What was done</h3>", self.shown(ask="example0"))
+        with unittest.mock.patch.object(ui, "steps", lambda home, one: many[:5]): self.assertNotIn("What was done (", self.shown(chosen="example-post-0"))
     def test_the_number_beside_nyx_is_on_every_page_and_of_every_application(self):
         header = lambda **how: re.search(r"<header>(.*?)</header>", ui.page(self.home, "t", **how), re.S)[1]; due = sum(one["need"]["yours"] for one in service.needs(self.home)); self.assertGreater(due, 2)
         for how in (*self.views().values(), {"view": "add"}, {"view": "done"}, {"view": "new"}, {"chosen": "nothing"}):

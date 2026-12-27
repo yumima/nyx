@@ -155,7 +155,7 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .need p { margin: .1rem 0; font-size: .85rem; } .need code, .begin code { overflow-wrap: anywhere; } .scroll { overflow-x: auto; }
 .wanted, .came { max-width: 46rem; margin: 0 0 1rem; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow-wrap: anywhere; } .wanted p, .came p { margin: .3rem 0; } .closely { border-left: 4px solid #ff9f0a; padding-left: .6rem; overflow-wrap: anywhere; }
 .suggested { max-width: 46rem; margin: .6rem 0; padding: .6rem .9rem; border-radius: .6rem; background: var(--pill); overflow-wrap: anywhere; } .suggested p { margin: .2rem 0; }
-.ways { display: flex; flex-wrap: wrap; gap: .9rem 1.4rem; align-items: flex-start; margin: .9rem 0; } .way { max-width: 100%; } .way > small { display: block; max-width: 15rem; margin-top: .3rem; color: var(--soft); } .way code { display: block; margin-top: .2rem; overflow-wrap: anywhere; } .way details { margin: 0; } .way summary { padding: .45rem 0; cursor: pointer; } .way .later { margin: 0; }
+.way:has(details.whole[open]) { flex: 1 0 100%; } .way details.whole textarea { min-height: 6rem; } .ways { display: flex; flex-wrap: wrap; gap: .9rem 1.4rem; align-items: flex-start; margin: .9rem 0; } .way { max-width: 100%; } .way > small { display: block; max-width: 15rem; margin-top: .3rem; color: var(--soft); } .way code { display: block; margin-top: .2rem; overflow-wrap: anywhere; } .way details { margin: 0; } .way summary { padding: .45rem 0; cursor: pointer; } .way .later { margin: 0; }
 a.go { display: inline-block; padding: .45rem 1rem; border-radius: .5rem; background: var(--tint); color: #fff; text-decoration: none; }
 .came { border-left-width: 5px; } .came.good { border-color: #30a46c; background: color-mix(in srgb, #30a46c 14%, var(--card)); } .came.soon { border-color: #ff9f0a; background: color-mix(in srgb, #ff9f0a 14%, var(--card)); } .came.bad { border-color: #e5484d; background: color-mix(in srgb, #e5484d 14%, var(--card)); }
 .tile { position: relative; } a.yours { position: absolute; top: .8rem; right: .9rem; font-size: .85rem; padding: .2rem .8rem; border-radius: 1rem; background: #ff9f0a; color: #1c1c1e; font-weight: 600; text-decoration: none; } .queue li { margin: .5rem 0; }
@@ -484,7 +484,7 @@ def rewording(token, item):
 def another_way(token, item):
     """The form that asks for a waiting plan another way, in the person's own words."""
     hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("id", item["id"]), ("fingerprint", item["fingerprint"])))
-    return (f'<details><summary>{e(service.INSTEAD)}</summary><form class="ask" method="post" action="/instead">{hidden}'
+    return (f'<details class="whole"><summary>{e(service.INSTEAD)}</summary><form class="ask" method="post" action="/instead">{hidden}'
             f'<label>How it is to be done, in your words<textarea name="text" maxlength="{service.ASKED}" required></textarea></label><button aria-label="{e("Ask for it this way: " + called(item))}">Ask for it this way</button></form></details>')
 
 
@@ -939,13 +939,17 @@ def steps(home, one):
     return [each for at, each in enumerate(found) if not at or each[1:] != found[at - 1][1:]]   # the same again and again is said once
 
 
+SHORT = 5   # the most lines of what was done that stand open above a question
+
+
 def worked(home, token, one, item):
     """One piece of work: how it stands, what was asked, what was done as Nyx recorded it, and `item`, the one of its items it is about now, in full, its question first."""
     ask = one.ask
     head = f'<h2>{cut(one.title, 120)}</h2><p class="meta"><span class="dot {one.dot}"></span>{e(one.who)} · {e(one.how)}</p>'
     if ask:
         head += folded("What you asked", ask["text"], f'<pre class="words">{e(ask["text"])}</pre>') + f'<p class="meta">asked of {e(ask["job"])} of {e(ask["app"])} by {e(ask["who"])} · {e(moment(ask["at"]))}</p>'
-    done = "".join(f'<li title="{e(f"{what} {more}")}"><small>{e(moment(at, short=True))}</small> <b>{e(what)}</b> {e(more)}</li>' for at, what, more in steps(home, one))
+    told = steps(home, one)
+    done = "".join(f'<li title="{e(f"{what} {more}")}"><small>{e(moment(at, short=True))}</small> <b>{e(what)}</b> {e(more)}</li>' for at, what, more in told)
     waits = {each["id"]: each["waits"] for each in (ask["items"] if ask else ()) if each.get("waits")}
     held = f'<p><b>{e(waits[item["id"]])}</b></p>' if item and item["id"] in waits else ""
     others = "".join(f'<p><a href="/?item={e(each["id"])}">{cut(service.title(each), 120) or e(each["kind"])}</a><br><small>{e(each["job"])} · {e(each["status"])}</small>{"<br><b>" + e(waits[each["id"]]) + "</b>" if each["id"] in waits else ""}</p>'
@@ -956,7 +960,8 @@ def worked(home, token, one, item):
     if ask and not ask["items"] and ask["state"] in ("done", "set aside"):
         state = nothing_of(ask).capitalize() + "."
     said = service.output(home, ask["app"], ask["log"]) if ask and ask["log"] else None
-    return (head + (f'<h3>What was done</h3><ul class="steps">{done}</ul>' if done else "") + (f'<p class="meta">{state}</p>' if state else "") + held
+    done = done and (f'<details><summary>What was done ({len(told)})</summary><ul class="steps">{done}</ul></details>' if one.group == "needs" and len(told) > SHORT else f'<h3>What was done</h3><ul class="steps">{done}</ul>')   # where it waits for the owner, a long history doesn't push the question out of sight
+    return (head + done + (f'<p class="meta">{state}</p>' if state else "") + held
             + (whole(home, token, item, one.title) if item else "") + (f"<h3>What else belongs to it</h3>{others}" if others else "")
             + (f'<details><summary>What its engine said{", so far" if said["live"] else ""}</summary><pre class="said">{e(said["text"])}</pre></details>' if said else ""))
 

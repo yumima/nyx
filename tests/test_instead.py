@@ -160,6 +160,51 @@ class Instead(Base):
         service.ask(self.home, "example", "plan", title, "the-owner"); self.look(lambda *told: [plan(title)])
         return next(one["id"] for one in self.plans("waiting") if one["content"]["title"] == title)
 
+    def test_the_plan_as_it_was_before_an_edit_is_said_by_the_same_plan_and_never_replaces_itself(self):
+        self.settings('same = ["title"]\n', ""); (first,) = self.planned(); self.assertEqual(service.edit(self.home, first, {"title": "another"}, "the-owner")["result"], "waiting"); self.instead(first, "Put it back as it was.")
+        self.answer = [plan()]; self.look(); self.assertEqual(self.status(first), "waiting"); (one,) = self.plans("waiting"); self.assertEqual(one["content"], {"title": "add fixed.txt"}); self.assertIn("as it was first made", self.need(first)["note"])
+
+    def test_an_engine_outside_is_not_given_what_a_plan_was_made_from_on_this_computer(self):
+        (first,) = self.planned(); self.instead(first)
+        with unittest.mock.patch.object(run, "near", lambda host, engine: False): self.look()
+        self.assertEqual(self.heard, []); need = self.need(first); self.assertTrue(need["yours"]); self.assertIn("may not be given what this plan was made from", need["ask"])
+        item = self.record(lambda st: st.item(first)); config = {"data": {"business_data_may_leave": False}}; host = {"engines": {"far": {"runs": "outside"}, "plain": {"runs": "local"}}}
+        for maker, marks, may in (("far", "", True), ("far", "P", False), ("plain", "", False), (None, "", False)):
+            st = unittest.mock.Mock(makers=lambda: {first: (maker, "")} if maker else {})
+            self.assertEqual(run.may_have(st, config, {**item, "marks": marks}, host, "far"), may, (maker, marks))
+        self.look(); self.assertEqual(len(self.heard), 1)
+
+    def test_what_the_old_one_was_found_for_is_found_again_as_the_new_one(self):
+        (first,) = self.planned(); self.assertEqual(self.instead(first)["result"], "asked"); self.answer = [plan("another title")]; self.look(); (new,) = self.plans("waiting")
+        def again(st):
+            began = time.time(); key = run.same({"same": ["title"]}, {"title": "add fixed.txt"}); standing = st.standing("example", "plan", key); st.found("example", "plan", key, standing[0], "a later run")
+            return standing[0], st.close_unseen("example", "plan", began), st.seen_times(new["id"])[2], st.close_unseen("example", "plan", time.time() + 1)
+        self.assertEqual(self.record(again), (new["id"], [], None, [new["id"]]))
+
+    def test_words_that_were_not_asked_yet_do_not_wait_for_the_schedule_and_those_that_failed_do(self):
+        (first,) = self.planned()
+        with unittest.mock.patch.object(run, "due", lambda *told: False):
+            run.cycle(self.home, {"plain": self.planner}, due_only=True); self.assertEqual(self.heard, []); self.instead(first)
+            def fails(*told): self.heard.append(told); raise engines.Failed("no")
+            run.cycle(self.home, {"plain": fails}, due_only=True); self.assertEqual(len(self.heard), 1); self.assertTrue(self.need(first)["yours"])
+            run.cycle(self.home, {"plain": fails}, due_only=True); self.assertEqual(len(self.heard), 1)
+
+    def test_a_job_that_makes_changes_by_now_gives_the_plan_back_to_its_owner(self):
+        (first,) = self.planned(); self.instead(first)
+        with unittest.mock.patch.object(service, "not_instead", lambda *told: "plan makes changes itself"): need = self.need(first); self.assertTrue(need["yours"]); self.assertIn("makes changes itself", need["ask"])
+
+    def test_the_page_of_the_plan_says_too_that_its_job_is_off_or_a_stop_is_on(self):
+        (first,) = self.planned(); self.instead(first); told = lambda: service.instead_told(service.item(self.home, first))[1]; self.assertIn("is asked again by itself", told())
+        service.stop(self.home, "the-owner"); self.assertIn("could not be asked yet: a stop is on.", told()); service.resume(self.home, "the-owner")
+        self.settings('[jobs.plan]\nenabled = true', '[jobs.plan]\nenabled = false'); self.assertIn("could not be asked yet: it is switched off.", told())
+
+    def test_words_an_engine_declines_keep_no_other_work_waiting(self):
+        (first,) = self.planned(); self.instead(first); self.assertEqual(service.ask(self.home, "example", "plan", "Another thing.", "the-owner")["result"], "asked"); done = []
+        def declines(app, job, brief, inputs):
+            if WORDS in brief: raise engines.Failed("it declined")
+            done.append(brief); return [plan("another thing")]
+        self.look(declines); self.assertEqual(len(done), 1); self.assertIn("another thing", [one["content"]["title"] for one in self.plans("waiting")]); self.assertIn("it declined", self.need(first)["ask"]); self.silent()
+
     def test_the_new_one_waits_also_where_plans_no_longer_do(self):
         (first,) = self.planned(); self.instead(first); (self.home.config / "host.toml").write_text(test_flow.HOST); self.look()
         (new,) = self.plans("waiting"); self.cycle(); self.assertEqual(self.built, []); self.assertEqual(self.say_yes(new["id"]), "done")

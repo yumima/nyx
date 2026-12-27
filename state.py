@@ -605,6 +605,10 @@ class State:
         """The item that stands for this thing now, if it was found before and is not over: (item id, times seen)."""
         return self.db.execute("select item, times from same where app = ? and job = ? and key = ? and over is null", (app, job, key)).fetchone()
 
+    def stands_for(self, item):
+        """The things this item stands for now, each by its key."""
+        return [key for (key,) in self.db.execute("select key from same where item = ? and over is null", (item,))]
+
     def let_go(self, item):
         """The thing this item stands for is over: found again, it is a new item."""
         self.db.execute("update same set over = ? where item = ? and over is null", (time.time(), item))
@@ -632,14 +636,15 @@ class State:
         return self.db.execute("select count(*) from same where app = ? and job = ? and key = ?", (app, job, key)).fetchone()[0]
 
     def close_unseen(self, app, job, since):
-        """What a job's last whole look no longer shows is over. Returns the items it stood for."""
-        rows = self.db.execute("select item from same where app = ? and job = ? and over is null and last < ?", (app, job, since)).fetchall()
-        self.db.execute("update same set over = ? where app = ? and job = ? and over is null and last < ?", (time.time(), app, job, since))
+        """What a job's last whole look no longer shows is over. Returns the items it stood for. One that stands for more than one thing is over with the last of them."""
+        rows = self.db.execute("select item from same where app = ? and job = ? and over is null group by item having max(last) < ?", (app, job, since)).fetchall()
+        for (item,) in rows:
+            self.let_go(item)
         return [row[0] for row in rows]
 
     def seen_times(self, item):
         """How often the thing an item stands for was found, when it was last found and whether it is over; None for an item with no such record."""
-        return self.db.execute("select times, last, over from same where item = ?", (item,)).fetchone()
+        return self.db.execute("select times, last, over from same where item = ? order by over is not null, last desc", (item,)).fetchone()
 
     def ask(self, id, app, job, text, who):
         """Keep what the owner asked a job to do. The same words asked again are a new asking."""

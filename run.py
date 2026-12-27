@@ -1540,6 +1540,10 @@ def worked(home, st, application, job_name, engines, host, again):
         inputs = [{**one, "id": f"{one['id']}@asked-{int(time.time())}"} if "tests" in one else one for one in inputs]
     unseen = set(st.unseen(app, job_name, [one["id"] for one in inputs]))
     new = [one for one in inputs if one["id"] in unseen]
+    for one in [one for one in new if "instead" in one]:
+        if not may_have(st, config, st.item(one["instead"]), host, chosen):
+            new.remove(one)
+            st.instead_stands(one["instead"], "asked", f"engine {chosen!r} runs outside this computer, and may not be given what this plan was made from")
     st.say(f"asked/{app}/{job_name}", json.dumps([one["id"] for one in new if one["id"].startswith("owner/")]))   # what the owner asked that this run read, also what was asked after it began
     freed = []
     for one in [one for one in new if isinstance(one.get("item"), str)]:   # an item that comes after another is left alone until that one's change is merged
@@ -1648,7 +1652,7 @@ def worked(home, st, application, job_name, engines, host, again):
                     record(home, app=app, job=job_name, stage="decide", result="skipped", reason=f"{heading(batch[0])}: {error}")
                 unheard = unheard or error
                 break
-            if not isinstance(error, (engines_module.Late, engines_module.TooLong)):
+            if not isinstance(error, (engines_module.Late, engines_module.TooLong)) and "instead" not in batch[0]:   # one plan that is wanted another way keeps nothing else from being done
                 raise error
             if "asked" not in batch[0]:   # the job's other work stops here, and the askings behind it still have their turn
                 broken, slow = error, slow + isinstance(error, engines_module.Late)
@@ -2354,6 +2358,15 @@ def tried_before(st, app, job_name, one, host, engine):
 PLANS = 5   # how many of its earlier items a planner is told of, the newest
 
 
+def may_have(st, config, item, host, engine):
+    """May this engine be handed an item with what it was made from? One on this computer may. One outside it only where
+    an engine outside it was given that before, as host.toml still lists it, and private data only where the application
+    lets that leave now."""
+    made_by = st.makers().get(item["id"])
+    return near(host, engine) or bool(made_by) and (host or {}).get("engines", {}).get(made_by[0], {}).get("runs") == "outside" \
+        and ("P" not in item["marks"] or config.get("data", {}).get("business_data_may_leave", False))
+
+
 def may_know(st, config, job_name, item, host, engine):
     """May this engine be told the title of an item this job made before? Never one made from a stranger's text, for it
     would stand among what the job itself made. One made from private data only where all the job makes is marked so. An
@@ -2361,11 +2374,7 @@ def may_know(st, config, job_name, item, host, engine):
     since: one on this computer may have repeated the owner's notes in it."""
     if "U" in item["marks"] or "P" in item["marks"] and "P" not in nyx.risks(config["jobs"][job_name], config):
         return False
-    if near(host, engine):
-        return True
-    made_by = st.makers().get(item["id"])
-    outside_too = bool(made_by) and (host or {}).get("engines", {}).get(made_by[0], {}).get("runs") == "outside"
-    return outside_too and item["id"] not in st.edited() and ("P" not in item["marks"] or config.get("data", {}).get("business_data_may_leave", False))
+    return may_have(st, config, item, host, engine) and (near(host, engine) or item["id"] not in st.edited())
 
 
 def plans_before(home, st, config, job_name, host, engine):
@@ -3001,7 +3010,8 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
             record(home, app=name, job=job_name, stage="demote", result="shadow", reason=bad, by="nyx")
         if "pull-request" in job["makes"]:   # what a reviewer asked for doesn't wait for the job's schedule
             revise(home, st, application, job_name, engines, host)
-        if due_only and not due(job["schedule"], st.last_ran(name, job_name)[0], now, st.last_ran(name, job_name)[1]):
+        words = "pull-request" not in job["makes"] and any(not row["why"] for row in st.insteads(name, job_name))   # a person wants a plan another way, and the job was not asked yet: that doesn't wait for its schedule. Where it was and could not, it does
+        if due_only and not words and not due(job["schedule"], st.last_ran(name, job_name)[0], now, st.last_ran(name, job_name)[1]):
             continue
         began, mark = time.time(), None
         try:
@@ -3250,8 +3260,11 @@ def replaced(home, st, application, job_name, old, proposals, by):
         return nothing("another task that was made with it has the same title")
     if state.digest(content) == state.digest(old["content"]):
         return nothing("the same plan came back")
-    key = same(job, content)
+    key, stood_for = same(job, content), st.stands_for(old["id"])
     stands = (st.standing(app, job_name, key) or ("",))[0] if key else ""
+    if not key and state.action_id(app, job_name, "item", content) == old["id"]:   # a person changed it since, and what came back is what it said first: an item is named by that, so it is this one that says it again
+        st.edit_item(old["id"], content)
+        return nothing("the plan as it was first made came back, and it says that again")
     there = st.item(stands if key else state.action_id(app, job_name, "item", content))
     if there and there["id"] != old["id"]:   # it would be that one seen again, with what was said and done of it, and not this answer
         return nothing(f"item {there['id'][:8]} is there already for the same thing, and is {there['status']}")
@@ -3268,6 +3281,8 @@ def replaced(home, st, application, job_name, old, proposals, by):
             if alone is not None:   # what the old one came after got a no, and the question is the same
                 st.say(f"alone/{new['id']}", alone)
             st.let_go(old["id"])
+            for each in stood_for:   # what the old one was found for is found again as the new one, whatever that is called
+                st.found(app, job_name, each, new["id"], st.run_of(old["id"]))
             st.instead_stands(old["id"], "replaced", "", new["id"])
             st.set_item(old["id"], REPLACED, f"item {new['id'][:8]} takes its place")
             record(home, app=app, job=job_name, stage="instead", item=old["id"], kind="item", result=REPLACED, reason=f"item {new['id'][:8]} takes its place")
