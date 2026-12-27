@@ -204,6 +204,34 @@ class Instead(Base):
         session.run(self.home, lambda prompt: lines.pop(0), said.append, lambda app, job: []); self.assertEqual(self.row(last["id"])["words"], "--short, please")
         with unittest.mock.patch.object(run, "cycle", side_effect=state.Busy): code, told = self.command("instead", last["id"][:8], "Longer."); self.assertEqual(code, 3); self.assertIn("kept: ", told)
 
+    def test_the_same_words_again_start_the_job_where_it_failed_on_them_or_never_began(self):
+        self.planned(); mended = self.planner
+        def waits(): (one,) = self.plans("waiting"); return one["id"]
+        def fails(*told): raise engines.Failed("the model ended with 1")
+        def failed():
+            """The plan that waits, once its job failed on the words; its engine is mended by then."""
+            self.answer, self.planner = [plan(spec=f"way {len(self.heard)}")], fails; self.assertEqual(self.command("instead", waits()[:8], WORDS)[0], 0)
+            self.assertIn("the model ended with 1", self.row(waits())["why"]); self.planner = mended; return waits()
+        def replaced(old, times): self.assertEqual((self.status(old), len(self.heard)), ("replaced", times)); self.assertEqual(len([line for line in self.lines(old, "instead") if line.get("by")]), 1)   # one asking, however often it is said
+        old = failed(); code, told = self.command("instead", old[:8], WORDS); self.assertEqual(code, 0)   # in the terminal
+        self.assertTrue(told.startswith("asked already: plan is asked again at once"), told); self.assertIn(f"Item {waits()[:8]} took its place.", told); replaced(old, 1)
+        old, said, lines = failed(), [], [f"/instead 1 {WORDS}", "/quit"]   # in the session
+        session.run(self.home, lambda prompt: lines.pop(0), said.append, lambda app, job: [what for _, _, what in self.look()])
+        self.assertIn(f"  Item {waits()[:8]} took its place.", said); replaced(old, 2)
+        old = waits(); self.answer = [plan(spec="longer")]   # kept while a cycle was at work, and never begun
+        with unittest.mock.patch.object(run, "cycle", side_effect=state.Busy): self.assertEqual(self.command("instead", old[:8], WORDS)[0], 3)
+        self.command("instead", old[:8], WORDS); replaced(old, 3)
+        old = failed(); server = ui.server(self.home, 0); port = server.server_address[1]   # and on the page
+        self.addCleanup(server.server_close); self.addCleanup(server.shutdown); threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+        def ask(method, path, **form):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10); conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Content-Type": "application/x-www-form-urlencoded"})
+            answer = conn.getresponse(); body = answer.read().decode(); conn.close(); return answer.status, body
+        token = re.search(r'name="token" value="([^"]+)"', ask("GET", "/?view=needs")[1]).group(1)
+        with unittest.mock.patch.object(engines, "available", lambda *told: {"plain": self.planner}):
+            self.assertEqual(ask("POST", "/instead", token=token, id=old, fingerprint=service.item(self.home, old)["fingerprint"], text=WORDS)[0], 303); until = time.monotonic() + 20
+            while self.status(old) != "replaced" and time.monotonic() < until: time.sleep(0.05)
+        replaced(old, 4)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -222,7 +222,7 @@ class Session:
         """Keep how a plan is wanted instead and have its job asked now; the plan that comes back waits like any other."""
         result = service.instead(self.home, chosen["id"], words, self.who, chosen["fingerprint"])
         self.answer(result)
-        if result["result"] != "asked":
+        if result["result"] not in ("asked", "asked already"):   # the same words again have it asked too: it may have failed on them, or never have begun
             return
         try:
             for line in self.work(chosen["app"], chosen["job"]):

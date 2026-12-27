@@ -1613,7 +1613,7 @@ def command(home, name, rest, run, service):
         result = service.reject(home, rest[0], who)
     elif name == "instead" and len(rest) >= 2:   # kept, and the job that made the plan asked now, as with `nyx ask`
         result = service.instead(home, rest[0], " ".join(rest[1:]), who)
-        if result["result"] == "asked":
+        if result["result"] in ("asked", "asked already"):   # the same words again too: the job may have failed on them, or never have begun
             import engines
             print(f"{result['result']}: {result['reason']}")
             plan = service.item(home, rest[0])

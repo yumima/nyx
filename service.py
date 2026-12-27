@@ -1875,7 +1875,9 @@ def instead(home, id, words, who, fingerprint=None):
     """A person's third answer to a waiting plan: what they want in its place, in their own words. They are kept, and the
     job that made the plan is asked again with the plan, the words and what the plan was made from. The plan stands until
     exactly one other comes back, which waits for a yes in its place. It is no verdict and makes no lesson, and the ledger
-    says who asked and never what. With `fingerprint`, only while the content is the one it names."""
+    says who asked and never what. With `fingerprint`, only while the content is the one it names. The same words given
+    again are the same asking, `asked already`: whoever calls this starts the job after it as after `asked`, for the try
+    before may have failed, or never have begun."""
     words = words.replace("\r\n", "\n").strip()   # a browser sends each line break as two characters
     with state.lock(home.data):
         st = home.state()

@@ -2022,7 +2022,7 @@ def handler(home, token, port, beside, window=None):
                 result = service.reject(home, id, who, letting=form.get("letting") == "yes")
             elif self.path == "/instead":   # the same as `nyx instead <id> "<words>"`: kept, and the job that made the plan started here and left to finish on its own
                 result = service.instead(home, id, form.get("text", ""), who, form.get("fingerprint", ""))
-                item = service.item(home, id) if result["result"] == "asked" else None
+                item = service.item(home, id) if result["result"] in ("asked", "asked already") else None   # the same words again too: the job may have failed on them, or never have begun
                 if item:
                     with contextlib.suppress(RuntimeError):   # no thread can be started: the words are kept, and the loop takes them up
                         self.take_up(item["app"], item["job"])
