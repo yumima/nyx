@@ -1532,7 +1532,8 @@ def tested(home, application, one, folder=None):
     skipped = f". {counts['skipped']} skipped: could not run." if counts["skipped"] else ". Nothing was skipped."
     lines.insert(1, "Totals: " + ", ".join(f"{count} {name}" for name, count in counts.items() if name != "skipped") + skipped if sum(counts.values()) else "No command is listed, so nothing ran.")
     whole = bool(commands) and not counts["didn't finish"] and not counts["skipped"] and not why
-    return {**one, "text": "\n".join(lines), "totals": lines[1], "whole": whole, "failed": counts["failed"], "each": each}   # each: how every command ended, in their order
+    return {**one, "text": "\n".join(lines), "totals": lines[1], "whole": whole, "failed": counts["failed"], "each": each,   # each: how every command ended, in their order
+            "started": not why and any(how != "skipped" for how in each)}   # did any of them run at all
 
 
 def answers(url):
@@ -2154,11 +2155,13 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 if revising is not None and not newer and git(folder, "rev-parse", "HEAD^{tree}") == git(folder, "rev-parse", f"{start}^{{tree}}"):   # the earlier change as it was: nothing came of the asking
                     changed = []
                 checked, broke, unsure, alone, after = "not run on this change" + (f": {barred}" if barred else ""), "", "", "", None
-                ran_at = ""   # the commit the tests were run on
+                ran_at = ""   # the commit the tests were run on; "" where none ran
                 if changed:
                     if tests:   # the application's own tests, on the change itself
                         ran_at = git(folder, "rev-parse", "HEAD")
                         after = measure(folder)
+                        if not after["started"]:   # none is listed, none could run, or the application could not be made ready
+                            ran_at = ""
                         checked = after["totals"]
                         shown = after["text"][-TAIL:] if proof else ""   # how it failed, for whoever judges whether it failed for the right reason
                         if proof and len(changed) > 1 and changed == added_paths(folder, application.ref) and after["whole"] and after["failed"]:
