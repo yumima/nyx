@@ -1498,7 +1498,7 @@ def keep_cause(st, id):
     """The question to the owner is answered, and why nothing came of the plan stays for the next attempt."""
     kept = st.said_of(f"nothing/{id}")
     if kept:
-        st.say(f"earlier/{id}", kept)
+        st.say(f"earlier/{json.loads(kept)[0]}/{id}", kept)   # each job's own: two can read the same plan
         st.say(f"nothing/{id}", "")
 
 

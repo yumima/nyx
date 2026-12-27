@@ -1990,16 +1990,16 @@ def read_over(home, st, application, job_name, engine, brief, one, outcome, engi
 def tried_before(st, app, job_name, one, host, engine):
     """Why nothing came of this task when this job last took it up: (the cause as Nyx measured it, the end of what the
     engine said then), each "" where it is not kept. The words can repeat a lesson or the owner's notes, so they go to an
-    engine on this computer, or back to the very engine and model outside it that said them, and to no other."""
+    engine on this computer, or back to the very engine and model outside it that said them, and to no other: where
+    Nyx can't see which model that is, it can't tell that it is the same one."""
     if not isinstance(one.get("item"), str):
         return "", ""
-    kept = st.said_of(f"nothing/{one['item']}") or st.said_of(f"earlier/{one['item']}")   # the first is always the newer
-    if not kept:
+    both = (json.loads(st.said_of(about) or "[]") for about in (f"nothing/{one['item']}", f"earlier/{job_name}/{one['item']}"))   # the first is always the newer
+    job, cause, *more = next((each for each in both if each and each[0] == job_name), ("", ""))
+    if not job:
         return "", ""
-    job, cause, _, *by = json.loads(kept)
-    if job != job_name:
-        return "", ""
-    may = near(host, engine) or by == [*maker_of(host, engine), False]
+    by, (name, model) = more[1:], maker_of(host, engine)   # the first of the rest is when it was
+    may = near(host, engine) or bool(model) and by == [name, model, False]
     last = next((each for each in st.nothings(app, job_name, -1) if each["input"] == one["id"]), None)   # -1: all that are kept
     return cause, last["said"] if may and last and last["cause"] == cause else ""
 
@@ -2107,7 +2107,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         finish = wanted["done"] if plain_done(wanted.get("done")) else []
         cause_before, words = ("", "") if revising is not None else keep(lambda st: tried_before(st, app, job_name, one, host, chosen))
         tried = TRIED % cause_before + (TRIED_SAID if words else "") if cause_before else ""
-        earlier = [{"id": "earlier", "text": words}] if words else []   # what an engine said is data, never among the instructions
+        earlier = [{"id": "earlier", "text": words}] if words else []   # what an engine said is data, never among the instructions; handed first, since the end of what is too long is cut
         try:
             again, seen, since = "", [], time.time()
             for attempt in range(TRIES):
@@ -2115,7 +2115,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 try:
                     try:
                         with outside(home, host, chosen):
-                            said = engine(app, job_name, brief + wish(one) + tried + ("" if revising is None else REVISE) + again + (FINISH if finish else ""), [given(one), *earlier, *review, *seen, *finish_line(finish)], folder)
+                            said = engine(app, job_name, brief + wish(one) + tried + ("" if revising is None else REVISE) + again + (FINISH if finish else ""), [*earlier, given(one), *review, *seen, *finish_line(finish)], folder)
                     except Exception as error:   # beside other tasks an engine is a program, which each try asks once
                         error.asked = was_asked(error, max(attempt * 2, 0 if width > 1 else keep(lambda st: st.asked_since(chosen, since, app))))
                         raise
@@ -2233,10 +2233,11 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             if not changed:
                 git(application.path, "branch", "--quiet", "-D", branch)
                 record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""), reason=outcome["cause"])
-                st.made_nothing(app, job_name, one["id"], outcome["cause"], ended_with(str(said or ""), REASON))
-                if isinstance(one.get("item"), str):
-                    st.say(f"nothing/{one['item']}", json.dumps([job_name, outcome["cause"], time.time(), *maker_of(host, chosen), near(host, chosen)]))   # kept with the item, for the owner and the next attempt: a plan that came to nothing is not lost without a word
-                    st.unsay(f"earlier/{one['item']}")
+                with st.whole():   # the words and who said them are kept together or not at all: by them `tried_before` tells where the words may go
+                    st.made_nothing(app, job_name, one["id"], outcome["cause"], ended_with(str(said or ""), REASON))
+                    if isinstance(one.get("item"), str):
+                        st.say(f"nothing/{one['item']}", json.dumps([job_name, outcome["cause"], time.time(), *maker_of(host, chosen), near(host, chosen)]))   # kept with the item, for the owner and the next attempt: a plan that came to nothing is not lost without a word
+                        st.unsay(f"earlier/{job_name}/{one['item']}")
                 made.append("made nothing")
             else:
                 outcome, lead, listed_last, answers = read_over(home, st, application, job_name, engine, brief, one, {**outcome, "commit": outcome["commit"] or git(application.path, "rev-parse", branch)}, engines or {}, host, chosen)
@@ -2250,7 +2251,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 if isinstance(one.get("item"), str):
                     if st.said_of(f"nothing/{one['item']}"):
                         st.say(f"nothing/{one['item']}", "")
-                    st.unsay(f"earlier/{one['item']}")
+                    st.unsay(f"earlier/{job_name}/{one['item']}")
             st.saw(app, job_name, [one["id"]])
         if failed is not None:
             raise failed
