@@ -137,7 +137,7 @@ class Desktop(Fixture):
             asked = http.client.HTTPConnection("127.0.0.1", page.server_address[1], timeout=10); asked.request(method, path, body, headers); answer = asked.getresponse()
             return answer.status, answer.read().decode(), answer.headers["Content-Security-Policy"]
         status, body, policy = ask("GET", "/?view=closing"); token = re.search(r'name="token" value="([^"]+)"', body)[1]
-        self.assertIn("Nothing is under way", body); self.assertNotIn("<script", body); self.assertEqual(policy, "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'")
+        self.assertIn("Nothing is under way", body); self.assertNotIn("<script", body); self.assertEqual(policy, "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'")
         self.assertEqual(ask("POST", "/window")[0], 403); self.assertEqual(ask("POST", "/window", **{"X-Nyx": "alone", "Host": "evil.example.com"})[0], 403)
         self.assertEqual(ask("POST", "/close", "token=wrong")[0], 403); self.assertEqual(shut, [])
         self.assertEqual(ask("POST", "/close", f"token={token}")[0], 200); self.assertEqual((shut, shown.answer), ([True], "end"))

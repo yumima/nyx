@@ -80,14 +80,13 @@ class Felt(Fixture):
     def test_whatever_is_pressed_shows_it_at_once(self):
         told = rules(ui.STYLE); held = {}
         for narrow, selector, one in told: held.setdefault((narrow, selector), {}).update(one)
-        for kind in ("a", "button", "summary", "label"): self.assertEqual(held[None, f"{kind}:active"]["opacity"], ".5", kind)   # nothing a page presses is of another kind
+        for selector in ("button:active", "summary:active", "a:not(:has(button:active)):active", ".side > label:active"): self.assertEqual(held[None, selector]["opacity"], ".5", selector)   # nothing a page presses is of another kind; a box is not pressed by its button, nor a label by the words in it
         for selector in ("header a.tab:active", ".hood a.tab:active", ".strip a:active", "a.agent:active"): self.assertIn("background", held[None, selector], selector)
-        self.assertIn("stroke", held[None, "a.box:active .card"])
+        self.assertIn("stroke", held[None, "a.box:not(:has(button:active)):active .card"])
         for _, selector, one in told: self.assertFalse("opacity" in one and ":active" not in selector and re.search(r"(^|[ >])(a|button|summary|label)([.:\[]|$)", selector) and selector != "a.box.dim", selector)   # none takes it back; a dim box shows it by its edge
-    def test_a_page_fades_into_the_next_but_not_for_who_asked_for_less_motion(self):
-        plain, less = ui.STYLE.split("@media (prefers-reduced-motion: reduce) {"); self.assertIn("@view-transition { navigation: auto; }", plain)
-        self.assertIn("@view-transition { navigation: none; }", less); self.assertIn(".dot.busy { animation: none; }", less)
-        self.assertLessEqual(float(re.search(r"::view-transition-new\(root\) \{ animation-duration: (\.\d+)s; \}", plain)[1]), .2)
+    def test_nothing_lies_over_a_page_that_has_just_come_and_less_motion_is_kept_to(self):
+        self.assertNotIn("view-transition", ui.STYLE)   # while a browser fades one page into the next, what is pressed is lost
+        plain, less = ui.STYLE.split("@media (prefers-reduced-motion: reduce) {"); self.assertIn(".dot.busy { animation: none; }", less)
         self.assertEqual(re.findall(r"(?<!-)transform: [^;]*;", ui.STYLE), ["transform: scale(.97);"]); self.assertIn("@media (prefers-reduced-motion: no-preference) { button:active { transform: scale(.97); } }", plain)
     def test_the_header_and_the_tabs_keep_their_size_from_view_to_view(self):
         for narrow, selector, held in rules(ui.STYLE):
@@ -107,7 +106,7 @@ class Felt(Fixture):
         for path in ("/", "/?view=system", "/nothing"):
             body = self.got(path)[1]; header = re.search(r"<header>.*?</header>", body, re.S)[0]; self.assertEqual(header.count(ui.SIGN), 1, path)
             icon = re.search(r'<link rel="icon" type="image/svg\+xml" href="([^"]*)">', body)[1]
-        status, body, heads = self.got(icon); self.assertEqual((status, body, heads["Content-Type"]), (200, ui.ICON, "image/svg+xml")); self.assertIn("immutable", heads["Cache-Control"])
+        status, body, heads = self.got(icon); self.assertEqual((status, body, heads["Content-Type"]), (200, ui.ICON, "image/svg+xml")); self.assertIn("; img-src 'self';", heads["Content-Security-Policy"]); self.assertIn("immutable", heads["Cache-Control"])
         light, dark = (re.findall(r"\.sign \.g[^{}]*\{ fill: (#\w+)", one) for one in ui.STYLE.split("@media (prefers-color-scheme: dark) { .sign")); self.assertEqual((light, dark), (["#c98500"], ["#ffd479"]))
         self.assertIn((None, "header .sign"), [(narrow, selector) for narrow, selector, held in rules(ui.STYLE) if held.get("order") == "-1"])
 

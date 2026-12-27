@@ -90,7 +90,7 @@ table { border-collapse: collapse; width: 100%; font-size: .9rem; } td { min-wid
 form { display: inline; } button { font: inherit; padding: .45rem 1rem; border-radius: .5rem; border: 1px solid var(--line); background: none; color: inherit; cursor: pointer; }
 button.small { padding: .1rem .6rem; font-size: .8rem; margin-top: .2rem; } button.yes { background: #1a6b3c; border-color: #1a6b3c; color: #fff; } button.halt { border-color: #b3261e; color: #b3261e; }
 .said { padding: .6rem 1rem; border-radius: .5rem; background: var(--line); margin-bottom: 1rem; }
-.flows { padding: .6rem 1.25rem 1rem; border-bottom: 1px solid var(--line); background: var(--band); overflow-x: auto; }
+.flows { margin: 0; padding: .6rem 1.25rem 1rem; border-bottom: 1px solid var(--line); background: var(--band); overflow-x: auto; }
 .flows > summary { cursor: pointer; list-style: none; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; font-size: .8rem; color: var(--soft); padding: .2rem 0; } .flows > summary::-webkit-details-marker { display: none; }
 .flows > summary::before { content: "▸"; } .flows[open] > summary::before { content: "▾"; } .chip { display: inline-flex; align-items: center; padding: .1rem .6rem; border-radius: 1rem; background: var(--card); border: 1px solid var(--line); color: CanvasText; }
 .flow { margin: .6rem 0 0; } .flow svg { margin: 0 auto; } .offs { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .8rem; font-size: .8rem; color: var(--soft); align-items: center; }
@@ -109,7 +109,7 @@ pre.words { white-space: pre-wrap; font: inherit; font-size: .9rem; padding: .8r
 .timeline text { font-size: 12px; fill: var(--soft); } .timeline .who { font-size: 12px; fill: CanvasText; } .bar.fine { fill: #34c759; } .bar.wrong { fill: #ff3b30; } .bar.busy { fill: var(--tint); }
 pre.said { max-height: 32rem; overflow: auto; background: var(--card); } a.chip { text-decoration: none; } .tag.by-agent { background: var(--tint); color: #fff; } .tag.by-merge { background: none; border: 1px solid var(--line); }
 .dot.fine { background: #34c759; } .dot.skip { background: #ff9f0a; } .dot.wrong { background: #ff3b30; }
-.tags { display: flex; gap: .3rem; align-items: center; } .tag { padding: .05rem .5rem; border-radius: 1rem; background: var(--pill); font-size: .75rem; } .tag.open { background: #ff9f0a; color: #fff; } .tag.right { background: color-mix(in srgb, #30a46c 18%, transparent); color: #1a6b3c; } .tag.wrong { background: color-mix(in srgb, #e5484d 16%, transparent); color: #b3261e; }
+.tags { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; } .tag { padding: .05rem .5rem; border-radius: 1rem; background: var(--pill); font-size: .75rem; } .tag.open { background: #ff9f0a; color: #fff; } .tag.right { background: color-mix(in srgb, #30a46c 18%, transparent); color: #1a6b3c; } .tag.wrong { background: color-mix(in srgb, #e5484d 16%, transparent); color: #b3261e; }
 header a.tab, .hood a.tab { color: var(--soft); text-decoration: none; padding: .25rem .7rem; border-radius: 1rem; font-size: .9rem; font-weight: 500; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } header a.tab.on, .hood a.tab.on { background: var(--pill); color: inherit; }
 header .sign { order: -1; flex: none; z-index: 1; margin-right: -2.6rem; pointer-events: none; } .sign .m, .sign .l { fill: #2a2560; } .sign .g { fill: #c98500; } .sign .n { fill: Canvas; } .sign .o { stroke: Canvas; }
 @media (prefers-color-scheme: dark) { .sign .m { fill: #f4f2ff; } .sign .g, .sign .l { fill: #ffd479; } }
@@ -124,7 +124,7 @@ header a.tab.name { color: inherit; font-size: 1.05rem; font-weight: 700; paddin
   .card.r-people { fill: #23142d; stroke: #c77dff; } .card.r-nyx { fill: #0c1f36; } .card.r-app { fill: #0e2616; stroke: #4cd97b; } .card.r-engine { fill: #2b1f0a; stroke: #ffb340; } .card.r-outside { fill: #1b1e23; stroke: #6c7683; } }
 .in.sys { white-space: normal; } .in.sys small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in.sys code { font: 12px ui-monospace, monospace; color: inherit; }
 .agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 1rem; } a.agent { display: block; padding: .9rem 1rem; border-radius: 14px; background: var(--card); border: 1px solid var(--line); color: inherit; text-decoration: none; box-shadow: 0 1px 2px rgb(0 0 0 / .06), 0 4px 12px rgb(0 0 0 / .05); }
-a.agent:hover { border-color: var(--tint); } .agent b { font-size: 1rem; } .agent p { margin: .35rem 0 0; font-size: .85rem; } .agent small { color: var(--soft); } .agent .state { float: right; font-size: .8rem; font-weight: 600; } .agent .tags { flex-wrap: wrap; }
+a.agent:hover { border-color: var(--tint); } .agent b { font-size: 1rem; } .agent p { margin: .35rem 0 0; font-size: .85rem; } .agent small { color: var(--soft); } .agent .state { float: right; font-size: .8rem; font-weight: 600; }
 .agent .when .dot { margin: 0 0 0 .2rem; width: .45rem; height: .45rem; } .dot.busy { background: var(--tint); animation: beat 1.2s ease-in-out infinite; } @keyframes beat { 50% { opacity: .35; } } .wide table { background: var(--card); border-radius: 12px; } .wide td { padding: .35rem .8rem; }
 .judge { display: flex; gap: .4rem; align-items: center; margin-top: .6rem; } .judge input[type=text] { font: inherit; flex: 1; max-width: 26rem; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: .5rem; background: none; color: inherit; } .judge label { display: inline-flex; align-items: center; min-height: 1.75rem; } .when { margin-left: auto; font-size: .75rem; }
 button.run { padding: .1rem .7rem; font-size: .75rem; font-weight: 600; border: 0; border-radius: 1rem; background: color-mix(in srgb, var(--tint) 14%, transparent); color: var(--tint); }
@@ -182,10 +182,9 @@ body.talk { background: var(--card); } .talk .top { position: sticky; top: 0; pa
 @media (max-width: 699px) { body.home { height: auto; min-height: 100vh; } .desk, .desk.three { display: flex; flex-direction: column; } .mid { flex: 1; } .mid iframe { min-height: 16rem; } .mid > .ask { position: sticky; bottom: 0; } .desk aside { border-top: 1px solid var(--line); }
   .side { overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); } .side nav { display: none; } .side > input { display: block; position: absolute; opacity: 0; } .side > label { display: flex; align-items: center; min-height: 2.5rem; padding: 0 1.25rem; font-weight: 600; cursor: pointer; } .side > label::after { content: "▾"; margin-left: auto; color: var(--soft); }
   .side > input:checked ~ nav { display: block; } .side > input:focus-visible + label { outline: 2px solid var(--tint); outline-offset: -2px; } }
-a:active, button:active, summary:active, label:active { opacity: .5; } a.agent:active { border-color: var(--tint); background: var(--pill); } a.box:active .card { stroke: var(--tint); stroke-width: 3; }
-@view-transition { navigation: auto; } ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .12s; }
+button:active, summary:active { opacity: .5; } a:not(:has(button:active)):active { opacity: .5; } .side > label:active { opacity: .5; } a.agent:active { border-color: var(--tint); background: var(--pill); } a.box:not(:has(button:active)):active .card { stroke: var(--tint); stroke-width: 3; }
 @media (prefers-reduced-motion: no-preference) { button:active { transform: scale(.97); } }
-@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } .dot.busy { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .dot.busy { animation: none; } }
 """
 
 
@@ -1405,7 +1404,7 @@ AT_HOME = ("needs", "work", "new", "done")   # what an application's home is ask
 def begins(named, more=""):
     """How every page begins: `named` says which page it is, in its title, and `more` is what else its head holds."""
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            f'<title>{e(" ".join(" · ".join(filter(None, (*named, "Nyx"))).split()))}</title>{more}<link rel="icon" type="image/svg+xml" href="{marked("/icon.svg", ICON)}">{SHEET}')   # a browser that holds a tab's picture to the page's policy, which lets no picture be loaded, shows none
+            f'<title>{e(" ".join(" · ".join(filter(None, (*named, "Nyx"))).split()))}</title>{more}<link rel="icon" type="image/svg+xml" href="{marked("/icon.svg", ICON)}">{SHEET}')
 
 
 def header_bar(token, now, inbox, app="", under=False):
@@ -1795,7 +1794,7 @@ def handler(home, token, port, beside, window=None):
             data = body.encode("utf-8")
             self.send_response(code)
             for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "private, max-age=31536000, immutable" if lasting else "no-store"), ("X-Frame-Options", "SAMEORIGIN" if framed else "DENY"),
-                                ("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'" + ("; frame-ancestors 'self'" if framed else "") + ("; frame-src 'self'" if '<iframe name="talk"' in body else "")
+                                ("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'" + ("; frame-ancestors 'self'" if framed else "") + ("; frame-src 'self'" if '<iframe name="talk"' in body else "")
                                  + (f"; script-src {SCRIPT_SOURCE}" if f"<script>{SCRIPT}</script>" in body else "")), ("Referrer-Policy", "no-referrer")):
                 self.send_header(name, value)
             if location:   # after a button, back to the application that was chosen, where one was
