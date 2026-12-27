@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A coding task whose engine fails three times in a row with the same cause is set aside, and stands among what needs the owner."""
-import contextlib, io, os, pathlib, sys, tempfile, unittest, unittest.mock
+import contextlib, io, json, os, pathlib, sys, tempfile, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import api, connectors, engines, nyx, run, service, session, state, ui
 import test_again, test_coder, test_flow, test_revisions
@@ -180,6 +180,24 @@ class FoundAgain(test_flow.Flow):
                 for _ in range(2): self.happened(broken)
                 self.assertEqual((len(calls), len(self.listed(plan))), (4, 1)); self.assertEqual(service.again(self.home, plan, "the-owner")["result"], "done")
                 self.happened(works); self.assertEqual(self.listed(plan), []); self.assertEqual(len([each for each in self.state_items() if each["kind"] == "pull-request"]), 2)
+    def test_one_with_nothing_to_build_is_not_taken_up_by_itself(self):
+        def written(sql, *given): st = self.home.state(); st.db.execute(sql, given); st.db.close()
+        def told(plan): (self.app / ".nyx/jobs/fix.md").write_text("do it in small steps\n"); self.commit("instructions")
+        def over(plan): (self.app / "fixed.txt").write_text("x"); self.again(broken, "mended"); self.assertTrue(service.item(self.home, plan)["over"])
+        def over_and_told(plan): over(plan); told(plan)
+        def over_long_ago(plan): over(plan); written("update items set marks = 'P', changed = 1 where id = ?", plan)
+        def emptied(plan): written("update items set content = ? where id = ?", json.dumps({"forgotten": True}), plan)
+        for change, taken, forgotten in ((told, True, False), (over_and_told, False, False), (over_long_ago, False, True), (emptied, False, True)):
+            with self.subTest(change.__name__):
+                self.tearDown(); self.doCleanups(); self.setUp(); self.settings('reads = ["tests"]', 'reads = ["tests"]\nsame = ["command"]'); calls = []
+                def fails(*given): calls.append(1); raise engines.Failed(CAUSE)
+                broken = {"plain": self.worded(), "coder": fails}
+                for _ in range(4): self.happened(broken)
+                (plan,) = [one["id"] for one in self.state_items() if one["job"] == "finder"]; self.assertEqual((len(calls), len(self.listed(plan))), (3, 1)); change(plan)
+                for _ in range(2): self.happened(broken)
+                self.assertEqual(len(calls), 5 if taken else 3); self.assertEqual("taken up again" in [line.get("result") for line in service.timeline(self.home, plan)], taken)
+                self.assertEqual(service.item(self.home, plan)["content"].get("forgotten") is True, forgotten)
+                if not taken: self.assertEqual(self.listed(plan), []); self.assertEqual(service.again(self.home, plan, "the-owner")["result"], "refused")
     def test_while_a_change_for_it_is_open_that_one_is_what_is_answered(self):
         self.settings('reads = ["tests"]', 'reads = ["tests"]\nsame = ["command"]')
         def fails(*given): raise engines.Failed(CAUSE)
