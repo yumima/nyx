@@ -1351,9 +1351,9 @@ def command(home, name, rest, run, service):
         on_path = str(where.parent) in os.environ.get("PATH", "").split(os.pathsep)
         print(f"nyx is now a command of this account: {where}" + ("" if on_path else f"\n{where.parent} is not on your PATH: add it, then open a new terminal"))
         return 0
-    if name == "desktop" and rest in ([], ["--install"], ["--no-loop"]):
+    if name == "desktop" and (rest in ([], ["--no-loop"]) or rest[:1] == ["--install"] and rest[1:] in ([], ["desktop"], ["dock"], ["desktop", "dock"])):
         import desktop, ops
-        if rest == ["--install"]:
+        if rest[:1] == ["--install"]:   # its icon in both places, or where the installer names what is still owed, there alone
             try:
                 made = desktop.install()
             except desktop.Another as other:
@@ -1363,9 +1363,10 @@ def command(home, name, rest, run, service):
                 print(f"nyx: Nyx could not be listed among this account's applications: {error}", file=sys.stderr)
                 return 1
             print(f"listed among this account's applications: {made}")
-            print(desktop.on_desk(made))
-            print(desktop.in_dock())
-            ops.icon_placed(True)
+            placed = {place: put() for place, put in (("desktop", lambda: desktop.on_desk(made)), ("dock", desktop.in_dock)) if place in (rest[1:] or ("desktop", "dock"))}
+            for line, _ in placed.values():
+                print(line)
+            ops.icon_placed(True, [place for place, (_, failed) in placed.items() if failed])
             if desktop.MAC:
                 print("Quitting the window's browser ends Nyx; closing its window alone does not." if any(desktop.found_browsers()) else
                       "No browser of the Chrome family is here: the page opens in the default browser, and Nyx runs until this account logs out or its program is ended: pkill -f 'nyx.py desktop'")
@@ -1485,7 +1486,7 @@ def command(home, name, rest, run, service):
     if name == "lessons" and len(rest) <= 1:
         found = service.lessons(home, rest[0] if rest else None)
         for one in found:
-            print(f"{one['source'][:8]}  {one['state']:<9} {one['app']} · {one['job']} · {one['verdict']}: {one['text']}\n          on its cases: {one['tested'] or 'not tested'}" + (f"\n          {one['without']}" if one["without"] else ""))
+            print(f"{one['source'][:8]}  {one['state']:<9} {one['app']} · {one['job']} · {one['verdict']}: {one['text']}\n          on its cases: {one['tested'] or 'not tested'}" + (f"\n          {one['without']}" if one["without"] else "") + f"\n          {one['reach']}")
         if not found:
             print("no lessons: a verdict with a reason makes one (nyx judge <id> right|wrong <why>)")
         return 0

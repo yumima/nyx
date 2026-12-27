@@ -94,12 +94,18 @@ git -C "$dir" config nyx.installer yes   # so that `nyx uninstall` knows the fol
 if [ -n "$before" ] && [ "$before" != "$(git -C "$dir" rev-parse HEAD)" ]; then   # a loop that runs has the earlier version in it until it is started again
     "$py" "$dir/nyx.py" update --moved || true
 fi
-# Its icon, once: one that was taken off the desktop or the dock stays off.
-if [ "$(git -C "$dir" config nyx.icon || true)" != yes ] && { [ "$system" = Darwin ] || [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; }; then
-    if "$py" "$dir/nyx.py" desktop --install; then say "Open Nyx from its icon."; fi   # it keeps the mark itself, where it did it
+# Its icon, once: one that was taken off the desktop or the dock stays off. nyx desktop --install keeps the mark itself:
+# yes, or the places, desktop and dock, where it failed and a later install could still do it. Only those are tried again.
+mark="$(git -C "$dir" config nyx.icon || true)"
+if [ "$mark" != yes ] && { [ "$system" = Darwin ] || [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; }; then
+    # shellcheck disable=SC2086   # the places are words of their own
+    if told="$("$py" "$dir/nyx.py" desktop --install $mark)"; then
+        say "$told"
+        if say "$told" | grep -Eq '^(already )?(on the desktop: |in the dock$)'; then say "Open Nyx from its icon."; fi   # only where one is there
+    fi
 fi
 say ""
-say "Next:  nyx demo             a cycle, a yes and the record, on a made-up application"
+say "Next:  nyx demo             what Nyx does, part by part, on made-up applications"
 say "       nyx init <account>   this computer's settings, then name a model in ~/.config/nyx/host.toml"
 say "       nyx help             every command"
 say "To remove it: nyx uninstall"
