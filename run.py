@@ -296,7 +296,8 @@ def situation(home, st, config, item):
         "earned": None if item["kind"] not in config.get("outputs", {}) else 0 if anew else earned(st, config, item["job"], st.makers().get(item["id"])),   # of the engine that made this effect, not of the one chosen now
         "alone": (home.host() or {}).get("applications", {}).get(app, {}).get("alone") == "open",
         "plans": (home.host() or {}).get("applications", {}).get(app, {}).get("plans"),
-        "alarm_to": (home.host() or {}).get("applications", {}).get(app, {}).get("alarm_to"),
+        "alarm_to": None if (host := home.host()) is None else host.get("applications", {}).get(app, {}).get("alarm_to", ""),   # None: the settings can't be read now, which is not the same as no address
+        "alarms_today": st.alarms_since(day, app),
         "stop": stopped(home, app),
         "demoted": st.demoted(app),
         "approved_by": st.approved_by(item["id"], agreed(config, item)),

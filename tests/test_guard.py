@@ -173,15 +173,18 @@ class Guard(unittest.TestCase):
     def test_an_alarm_of_the_monitor_needs_no_yes_and_nothing_else_goes_that_way(self):
         def cfg(most=20, **more):
             made = config(mode="alone", makes=("report", "social")); made["outputs"]["alarm"] = {"connector": "mail", "location": "smtps://mail.example.com", "secret": "mail", "max_a_day": most, **more}; made["monitor"]["alarm"] = "alarm"; made["secrets"] = {"mail": "sends"}; return made
-        mine = "the-owner@example.com"; letter, today = {"job": guard.nyx.MONITOR, "kind": "alarm", "id": "a1", "to": mine}, lambda count: {"effects_today": {"social": 0, "alarm": count}, "alarm_to": mine}
+        mine = "the-owner@example.com"; letter, today = {"job": guard.nyx.MONITOR, "kind": "alarm", "id": "a1", "to": mine}, lambda count: {"effects_today": {"social": 0, "alarm": count}, "alarms_today": count, "alarm_to": mine}
         for to in ("a-customer@example.com", "", None, mine + ",a-customer@example.com", mine.upper()): self.assertIn("goes elsewhere", self.refused(letter | {"to": to}, cfg(), **today(0)), to)
-        for let in (None, "", 1, [mine]): self.assertIn("names no address", self.refused(letter | {"to": ""}, cfg(), **today(0) | {"alarm_to": let}), let); self.assertFalse(self.allowed(letter, cfg(), **today(0) | {"alarm_to": let}))   # what the application asks for alone lets nothing out
+        for to in ("", mine):   # what the application asks for alone lets nothing out
+            self.assertIn("names no address", self.refused(letter | {"to": to}, cfg(), **today(0) | {"alarm_to": ""}))
+            for unknown in (None, 1, [mine]): self.assertIn("is unknown", self.refused(letter | {"to": to}, cfg(), **today(0) | {"alarm_to": unknown}), unknown); self.assertEqual(self.decide(letter | {"to": to}, cfg(), **today(0) | {"alarm_to": unknown}).waits, "later")   # settings that can't be read now lose no letter
+        for count in (4, 9, None, True): self.assertIn("of 4 today", self.refused(letter, cfg(), **today(0) | {"alarms_today": count}), count)   # through another output, whose own count begins at 0
         for marks in (["U"], ["P"], None): self.assertIn("made from what was read", self.refused(letter, cfg(), **today(0) | {"marks": marks}), marks)
         self.assertEqual(guard.nyx.shape(cfg()), []); decision = self.decide(letter, cfg(), **today(3)); self.assertTrue(decision.allowed, decision.reason); self.assertIn("Nyx's own", decision.reason)
         self.assertIn("stopped", self.refused(letter, cfg(), stop="the owner said so", **today(0)))
-        for most, count in ((20, 4), (20, 99), (2, 2)): self.assertEqual(self.decide(letter, cfg(most), **today(count)).waits, "later"); self.assertIn(f"{count} of {min(most, 4)} today", self.refused(letter, cfg(most), **today(count)))   # an application can lower it, never raise it
+        for most, count in ((20, 4), (20, 99), (2, 2)): self.assertEqual(self.decide(letter, cfg(most), **today(count)).waits, "later"); self.assertIn(f"{count} of {4 if count == 4 else most} today", self.refused(letter, cfg(most), **today(count)))   # an application can lower it, never raise it
         for unknown in (None, True, -1, "0"): self.assertFalse(self.allowed(letter, cfg(), **today(unknown)), unknown)
-        self.assertIn("is unknown", self.refused(letter, cfg(), effects_today={"social": 0}, alarm_to=mine))
+        self.assertIn("an unknown number of 20", self.refused(letter, cfg(), effects_today={"social": 0}, alarms_today=0, alarm_to=mine))
         self.assertIn("needs an id", self.refused(letter | {"id": ""}, cfg(), **today(0)))
         self.assertIn("is not enabled", self.refused(letter | {"kind": "social"}, cfg(), **today(0)))   # another output
         for kind in ("issue", "pull-request", "item"): self.assertIn("is not enabled", self.refused(letter | {"kind": kind}, cfg(), **today(0)), kind)

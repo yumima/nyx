@@ -346,6 +346,10 @@ class State:
             query, values = query + " and app = ?", values + [app]
         return self.db.execute(query, values).fetchone()[0]
 
+    def alarms_since(self, since, app):
+        """How many letters Nyx's own monitor sent an owner since a time, whatever output they went through."""
+        return self.db.execute(f"select count(*) from actions where job = ? and app = ? and at >= ? and kind not in ({', '.join('?' * len(nyx.INSIDE))})", (nyx.MONITOR, app, since, *nyx.INSIDE)).fetchone()[0]
+
     def add_item(self, id, app, job, kind, content, marks):
         """Keep something a job made. The same thing made twice is kept once; says whether it was new."""
         now = time.time()
