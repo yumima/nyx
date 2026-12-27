@@ -135,9 +135,10 @@ def waiting_for(st, item):
 
 def recorded(do):
     """For a command that changes something and says so in the ledger: refused before anything is changed while no line
-    can be added there. A stop and a demotion are not among them: those always take effect."""
+    can be added there, and with what was read to draw a page. A stop and a demotion are not among them: those always take effect."""
     @functools.wraps(do)
     def asked(home, *given, **named):
+        run.anew(home)
         ledger.ready(home.ledger)
         return do(home, *given, **named)
     return asked
@@ -214,7 +215,7 @@ def status(home, app=None):
     does = {name: {job: engine_of(ready, job, one.config, host, st, name) for job, values in one.config["jobs"].items() if values["enabled"]} if one.config else {} for name, one in apps.items()}
     st.db.close()
     reviewed = reviews(home, app)
-    return {"down": fallen, "stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home, apps).items() if app in (None, name)}, "ledger": ledger.verify(home.ledger), "owner": owner(home), "items": counts,
+    return {"down": fallen, "stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home, apps).items() if app in (None, name)}, "ledger": verified(home), "owner": owner(home), "items": counts,
             "applications": {name: {"usable": config is not None, "problems": wrong,
                                     "jobs": {job: values["mode"] for job, values in config["jobs"].items() if values["enabled"]} if config else {},
                                     "engines": does[name],
@@ -434,6 +435,10 @@ def change(home, item):
 
 def doing(home):
     """What is being worked on right now, one job at most for each application: [{"app", "job", "since", "pid"}], the longest at work first."""
+    return nyx.once(home, "doing", lambda: at_it_now(home))
+
+
+def at_it_now(home):
     found = []
     for note in (home.data / "now").glob("*.json"):
         try:
@@ -481,11 +486,12 @@ def outputs(home, app, job, running=False, most=3):
     return sorted(found, key=lambda one: -one["at"])[:most]
 
 
-def output(home, app, name, most=40000):
-    """The end of what one coding engine said: {"name", "text", "live", "at", "cut"}; None when there is none by that name."""
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+-[0-9a-f]{10}", name) or app not in run.applications(home):
+def output(home, app, name, most=40000, apps=None, now=None):
+    """The end of what one coding engine said: {"name", "text", "live", "at", "cut"}; None when there is none by that name.
+    `apps` and `now` are the applications and what is being worked on, when the caller has just read them."""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+-[0-9a-f]{10}", name) or app not in (run.applications(home) if apps is None else apps):
         return None
-    running = bool(at_work(doing(home), app, name.rsplit("-", 1)[0]))
+    running = bool(at_work(doing(home) if now is None else now, app, name.rsplit("-", 1)[0]))
     for folder, live in ((home.data / "work" / app, running), (home.data / "logs" / app, False)):
         try:
             with open(folder / (name + ".log"), "rb") as told:
@@ -558,7 +564,7 @@ def topology(home, port=None, app=None):
             except ValueError:
                 return "no address that can be read"
         return " ".join(setting.get("command", [])[:2]) or "no command"
-    return {"nyx": {"page": f"127.0.0.1:{port}" if port else "", "owner": owner(home), "stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home).items() if app in (None, name)}, "ledger": not ledger.verify(home.ledger),
+    return {"nyx": {"page": f"127.0.0.1:{port}" if port else "", "owner": owner(home), "stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home).items() if app in (None, name)}, "ledger": not verified(home),
                     "last": last, "doing": [one for one in doing(home) if app in (None, one["app"])], "data": str(home.data), "settings": str(home.config)},
             "applications": [{"name": name, "usable": one.config is not None, "problem": (one.problems or [""])[0] if one.config is None else "", "where": str(one.path),
                               "repo": one.config["repo"] if one.config else "", "jobs": sum(1 for values in one.config["jobs"].values() if values["enabled"]) if one.config else 0,
@@ -688,7 +694,7 @@ def asks(home, most=30, app=None, but=()):
             working = not taken and run_now is not None and (one["at"] <= run_now["since"] or input in json.loads(st.said_of(f"asked/{one['app']}/{one['job']}") or "[]"))   # one asked later is this run's only where it noted that it read it
             listed = one["app"] in apps and bool(apps[one["app"]].config) and one["job"] in apps[one["app"]].config["jobs"]
             found.append(one | {"state": "done" if taken else "working" if working else "waiting" if listed else "not taken: its job is not there", "items": [shown(item) | {"waits": waiting_for(st, item)} for item in items],
-                                "log": f"{one['job']}-{short}" if output(home, one["app"], f"{one['job']}-{short}") else ""})
+                                "log": f"{one['job']}-{short}" if output(home, one["app"], f"{one['job']}-{short}", apps=apps, now=now) else ""})
     finally:
         st.db.close()
     return found
@@ -823,7 +829,7 @@ def need(home, item, apps):
     nothing known is the owner's, with its reason as it stands: that nothing is needed is never guessed."""
     st = home.state()
     try:
-        return answerable(home, st, item, apps, {})
+        return answerable(home, st, item, apps, nyx.once(home, "known", dict))
     finally:
         st.db.close()
 
@@ -854,7 +860,7 @@ def needs(home, app=None, apps=None):
     suggest.of tells it: what is the owner's first, each part in the inbox's own order. No engine is asked. With `app`, of that application alone."""
     import suggest   # here, not at the top: it reads this module
     apps = run.applications(home) if apps is None else apps
-    items, known, st = inbox(home, app, apps), {}, home.state()
+    items, known, st = inbox(home, app, apps), nyx.once(home, "known", dict), home.state()
     try:
         items = [item | {"need": answerable(home, st, item, apps, known)} for item in items]
         return sorted((item | {"suggestion": suggest.of(home, item, apps, item["need"], known)} for item in items), key=lambda item: not item["need"]["yours"])
@@ -928,11 +934,11 @@ def answered_name(st, item, output, reply_to):
     return (named.pop() if len(named) == 1 else reply_to)[:80]
 
 
-def merging(application, branch):
+def merging(home, application, branch):
     """The command that merges one of Nyx's branches in the application's checkout, for a person to type."""
     if not isinstance(branch, str) or not guard.BRANCH.fullmatch(branch):
         return "git merge <its branch>"
-    there, main, far = f"git -C {shlex.quote(str(application.path))}", shlex.quote(codehost.main_branch(application)), application.ref.startswith("origin/")
+    there, main, far = f"git -C {shlex.quote(str(application.path))}", shlex.quote(run.main_name(home, application)), application.ref.startswith("origin/")
     return " && ".join([f"{there} checkout {main}", *([f"{there} pull --ff-only origin {main}"] if far else []), f"{there} merge --no-edit {branch}", *([f"{there} push origin {main}"] if far else [])])
 
 
@@ -978,8 +984,8 @@ def needed(home, st, item, apps, known):
     no = (REJECT, "nothing is sent" if output else {"pull-request": "Nyx closes it and removes its branch", "item": "it is not built, and neither is what comes after it"}.get(kind, "nothing is opened" if kind == "issue" else "nothing happens with it"))
     if output:
         done, most = st.started_since(kind, day, app), min(output["max_a_day"], nyx.EFFECTS_A_DAY)
-    by_hand = lambda note="": wants(True, "Review this change and merge it yourself: it is a branch of the checkout, and no code host is named for it. Once it is merged, Nyx sees it by itself.", [(COMMAND, merging(application, content.get("branch"))), no], note=note)
-    if kind == "pull-request" and run.merged(application, content.get("commit")) and not (known.get("before its merge") and (item["ref"] or st.said_of(f"closed/{id}"))):
+    by_hand = lambda note="": wants(True, "Review this change and merge it yourself: it is a branch of the checkout, and no code host is named for it. Once it is merged, Nyx sees it by itself.", [(COMMAND, merging(home, application, content.get("branch"))), no], note=note)
+    if kind == "pull-request" and run.merged(application, content.get("commit"), home) and not (known.get("before its merge") and (item["ref"] or st.said_of(f"closed/{id}"))):
         if not known.get("before its merge") or "code_host" in config:
             return wants(False, "Its change is in the main branch. Nyx closes this by itself at its next look.")
         if item["status"] != run.WAITING:   # nothing is left of its change to ask the guard about; one that still waited for a yes was asked for that yes, below
@@ -1008,7 +1014,7 @@ def needed(home, st, item, apps, known):
     if kind == "pull-request" and item["ref"]:
         goes_on = "once merged, Nyx sees it by itself and goes on with what waited for it"
         return (wants(True, f"Review this change and merge it at {host_of(place)}." + (f" Nyx can't follow it there: {unseen}." if unseen else ""), [(THERE, goes_on), no], place, note=beside(home, st, application, item)) if place
-                else wants(True, "Review this change and merge it: its branch is at the checkout's remote.", [(COMMAND, merging(application, content.get("branch"))), no], note=beside(home, st, application, item)))
+                else wants(True, "Review this change and merge it: its branch is at the checkout's remote.", [(COMMAND, merging(home, application, content.get("branch"))), no], note=beside(home, st, application, item)))
     closed = st.said_of(f"closed/{id}") if kind == "pull-request" else None
     if closed:   # a person opened its branch and closed it: Nyx does not open it again, and what becomes of it is theirs to say
         return wants(True, f"This was closed at {host_of(closed)} without a merge, and Nyx does not open it again.",
@@ -1299,8 +1305,17 @@ def timeline(home, id):
     return [line for line in log(home, limit=None) if line.get("item") == id]
 
 
+def verified(home):
+    """What is wrong with the ledger, as ledger.verify tells it: verified once for each page, and at each asking of anyone else."""
+    return nyx.once(home, "verified", lambda: ledger.verify(home.ledger))
+
+
 def ledger_lines(home):
     """The ledger's lines that can be read, the oldest first, and how many can't be: (lines, unread)."""
+    return nyx.once(home, "ledger", lambda: ledger_read(home))
+
+
+def ledger_read(home):
     try:
         data = home.ledger.read_bytes()
     except FileNotFoundError:

@@ -51,7 +51,7 @@ def kind_of(job, config):
 def found(home, app=None):
     """How each application stands, or the one named: [{"app", "problem", "kinds"}], kinds as `of_kind` tells each. problem
     says why its settings are not usable, or "". A name nothing is known by raises service.Unlisted."""
-    apps, (host, wrong) = service.chosen(home, app), nyx.read_host(home.config / "host.toml")
+    apps, (host, wrong) = service.chosen(home, app), home.read_host()
     host = host or {}
     ready, st = engines.available(host, home), home.state()
     try:

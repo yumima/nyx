@@ -559,7 +559,7 @@ def of(home, item, apps, need, known=None):
     item that is not the owner's to answer. It starts no engine and changes nothing. `known` holds what was read once for one look at many items."""
     if not need["yours"]:
         return None
-    known = {} if known is None else known
+    known = nyx.once(home, "known", dict) if known is None else known
     host = service.told_once(known, "host", home.host)
     ready = service.told_once(known, "engines", lambda: engines.available(host, home))
     application, st = apps.get(item["app"]), home.state()

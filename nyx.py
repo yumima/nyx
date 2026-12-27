@@ -649,6 +649,16 @@ def read_host(path):
     return (None, wrong) if wrong else (host, [])
 
 
+def once(home, key, ask):
+    """What `ask` tells. For one page that is being drawn (see drawing.py) it is asked once and kept with that page; for anyone else it is asked anew."""
+    kept = getattr(home, "kept", None)
+    if kept is None:
+        return ask()
+    if key not in kept:
+        kept[key] = ask()
+    return kept[key]
+
+
 def host_wrong(home, apps):
     """What is wrong with host.toml, where there is one: that it can't be used, so that no job of any application finds an
     engine, or that it names engines for the jobs of an application that none of these calls itself."""

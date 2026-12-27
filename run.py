@@ -76,9 +76,13 @@ class Home:
     def state(self): return state.State(self.data / "state.db")
     def files(self, app): return self.data / "files" / app
 
+    def read_host(self):
+        """The owner's settings and what is wrong with them, as nyx.read_host tells them."""
+        return nyx.once(self, "host.toml", lambda: nyx.read_host(self.config / "host.toml"))
+
     def host(self):
         """The owner's settings on this computer, or None when they are missing or unusable."""
-        host = nyx.read_host(self.config / "host.toml")[0]
+        host = self.read_host()[0]
         if host is None:   # the folders kept out of every room stay kept out
             return None
         seal.keep_out([host["hidden"]] if "hidden" in host else [])   # the hidden cases: there in no room this program starts
@@ -98,9 +102,16 @@ class App:
     def where(self, home): return connectors.Where(home, self.config["name"], self.files)
 
 
+def anew(home):
+    """Asked before anything is decided or done: refuses the home of a page that is being drawn, which keeps what it read."""
+    if hasattr(home, "kept"):
+        raise ValueError("what was read to draw a page decides nothing")
+
+
 def record(home, **entry):
     """One ledger line. Values are cut to the ledger's length; a reason the ledger refuses is left out and said to be, and
     any other line it refuses is recorded as refused."""
+    anew(home)
     entry = {key: value[:ledger.LONGEST] if isinstance(value, str) else value for key, value in entry.items()}
     try:
         try:
@@ -126,6 +137,9 @@ def followed(home, application):
             git(application.path, "checkout", "--quiet", "--force", "--detach", application.ref)
 
 
+MAINS = ("origin/HEAD", "origin/main", "origin/master", "main", "master")   # where the main branch is looked for; the first that is there counts
+
+
 def main_ref(path, fetch):
     """The application's main branch as its remote has it; without a remote, its local main branch. A cycle fetches it
     first; a query reads it as last fetched. Never the branch that happens to be checked out: that may be one of Nyx's own."""
@@ -135,7 +149,7 @@ def main_ref(path, fetch):
             git(path, "fetch", "--quiet", "origin")
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
             fetched = False   # offline: go on with what was fetched last, and say so
-    for ref in ("origin/HEAD", "origin/main", "origin/master", "main", "master"):
+    for ref in MAINS:
         try:
             git(path, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
             return ref, fetched
@@ -146,17 +160,28 @@ def main_ref(path, fetch):
 
 def applications(home, fetch=False, only=None):
     """Each application this computer manages, read from its main branch: name -> App. With `only`, a name, only that
-    one's remote is asked for what is new. Two applications with one name would be judged by each other's settings, so neither is usable."""
+    one's remote is asked for what is new. A page that is being drawn is given what it read once for all it shows."""
+    if hasattr(home, "kept") and not fetch:
+        return home.applications()
+    def read(path):
+        ref, fetched = main_ref(path, fetch and not only)
+        files = nyx.read_main(path, ref)
+        config, wrong = nyx.load(files)
+        if fetch and only and (config["name"] if config else path.name) == only:   # which one it is was read first, as last fetched
+            ref, fetched = main_ref(path, True)
+            files = nyx.read_main(path, ref)
+            config, wrong = nyx.load(files)
+        return ref, files, config, wrong
+    return by_name(home, read)
+
+
+def by_name(home, read):
+    """Each application by its name, as `read` gives (its main branch, its files, its settings, what is wrong with them) for
+    its path. Two applications with one name would be judged by each other's settings, so neither is usable."""
     found, names = {}, {}
     for path in nyx.app_paths(home.config / "apps"):
         try:
-            ref, fetched = main_ref(path, fetch and not only)
-            files = nyx.read_main(path, ref)
-            config, wrong = nyx.load(files)
-            if fetch and only and (config["name"] if config else path.name) == only:   # which one it is was read first, as last fetched
-                ref, fetched = main_ref(path, True)
-                files = nyx.read_main(path, ref)
-                config, wrong = nyx.load(files)
+            ref, files, config, wrong = read(path)
         except (OSError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:   # ValueError: a file name there that is not UTF-8, or an answer of git's that is not what was asked for
             ref, files, config, wrong = None, {}, None, [f"its .nyx can't be read from its main branch: {type(error).__name__}"]
         name = config["name"] if config else path.name
@@ -284,14 +309,22 @@ def question(home, st, application, item):
     action, now = {"job": item["job"], "kind": kind, "id": item["id"]}, situation(home, st, config, item)
     if kind == "pull-request":   # what it changes is read with git, never taken from what an engine said
         branch = item["content"].get("branch")
-        try:
-            paths = guard.changed_paths(application.path, application.ref, branch) if isinstance(branch, str) and guard.BRANCH.fullmatch(branch) else None
-        except subprocess.CalledProcessError:
-            paths = None
+        paths = changing(home, application, branch) if isinstance(branch, str) and guard.BRANCH.fullmatch(branch) else None
         day = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
         action |= {"branch": branch, "paths": paths}
         now |= {"open_pull_requests": len(ahead(st, item)), "coding_tasks_a_day": max(st.starts_since(app, "coding", day) - 1, 0)}
     return action, now
+
+
+def changing(home, application, branch):
+    """The paths one of Nyx's branches changes, or None where git can't say. For a page that is being drawn git is asked of all the open ones at once."""
+    known = home.paths(application, branch) if hasattr(home, "kept") else ()
+    if known:
+        return known[0]
+    try:
+        return guard.changed_paths(application.path, application.ref, branch)
+    except subprocess.CalledProcessError:
+        return None
 
 
 def put_to(content, way):
@@ -352,6 +385,7 @@ def answered(home, st, config, item, word, who=None):
 
 def carry(home, st, application, item):
     """Ask the guard about one item and do what it allows. Returns the item's new state and the reason."""
+    anew(home)
     config, where, before = application.config, application.where(home), item
     app, job, kind, id = item["app"], item["job"], item["kind"], item["id"]
     if kind in config.get("outputs", {}) and item["status"] in (DONE, UNDONE, UNKNOWN, NOT_POSTED, REJECTED, LET_GO):   # an effect that is over, or that may have been sent, is never sent again, whoever comes here with it
@@ -841,16 +875,25 @@ def taken_over(home, st, application, host):
             record(home, app=app, job=item["job"], stage="act", item=item["id"], kind=item["kind"], result=DONE, reason=TAKEN_OVER, ref=there["ref"])
 
 
-def merged(application, commit):
+def merged(application, commit, home=None):
     """Is a proposal's change in the main branch now? Asked of its commit, kept when it was proposed, so the answer
-    stands when the branch is gone. Merged as it is, or squashed or moved: merging it again would change nothing."""
+    stands when the branch is gone. Merged as it is, or squashed or moved: merging it again would change nothing.
+    With the `home` of a page that is being drawn, git is asked of all the open ones at once."""
     if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40,64}", commit):
         return False
+    known = home.merged(application, commit) if hasattr(home, "kept") else None
+    if known is not None:
+        return known
     ask = lambda *args: subprocess.run(["git", "-C", str(application.path), *args], capture_output=True, text=True)
     if ask("merge-base", "--is-ancestor", commit, application.ref).returncode == 0:
         return True
     again, tree = ask("merge-tree", "--write-tree", application.ref, commit), ask("rev-parse", f"{application.ref}^{{tree}}")
     return again.returncode == 0 and tree.returncode == 0 and again.stdout.split()[:1] == tree.stdout.split()[:1]
+
+
+def main_name(home, application):
+    """The main branch's own name, as codehost.main_branch tells it: asked once for a page that is being drawn."""
+    return nyx.once(home, ("main branch", str(application.path)), lambda: hasattr(home, "kept") and home.main_name(application) or codehost.main_branch(application))
 
 
 class Untold(Exception):
@@ -2440,6 +2483,7 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
     Returns one line per job: (app, job, what happened). One job that fails is recorded and skipped; the others still run.
     The record is kept under the one lock, which is let go while an engine works or tests run. An application another
     cycle is working on is left to it; asked for by name, that is said with state.Busy."""
+    anew(home)
     happened, now, named = [], time.time() if now is None else now, app or (only[0] if only else None)
     ledger.ready(home.ledger)   # nothing is started that could not be recorded
     found = applications(home, fetch=True, only=named)   # each remote is asked before the lock is taken
