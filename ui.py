@@ -8,7 +8,7 @@ them and take nothing. With two or more applications each has a tab, and no view
 which then waits for a yes to the new ones. Of an item that is a person's to post by hand it takes the two answers:
 posted, with the address of the post where there is one, and not posted, with why; and of an effect that may have been
 sent the same two, that it went out, and that it did not, with why; one that did not can then be asked for again, and waits for a new yes. It can't resume or restore: those
-are the terminal's. No script runs in it, and everything a job or a stranger wrote is shown as text.
+are the terminal's. No script runs in it but the one of the chief's page, and everything a job or a stranger wrote is shown as text.
 
 On a computer with no application it shows three steps, one open at a time, each done by what is really there: the
 owner's name, an installed coding agent and a project are set here, with buttons. The form that adds a project is also
@@ -18,10 +18,13 @@ a model on this computer only; the merge is the person's. No key is ever typed i
 The conversation with an application's chief is a page of its own, /chief?only=<application>: a form that stands still, and
 above it, in a frame, what was said, which is asked for anew every 2 seconds while an answer is on its way, so nothing
 reloads under what is being typed. These two alone may be framed, and only by this page; every other answer refuses it.
-The chief is started by Send, or Send again, and by nothing else. No key is typed there either.
+The chief is started by Send, or Send again, and by nothing else. No key is typed there either. The page around
+the frame holds the one script there is, SCRIPT, by which Enter sends; its policy names it by its hash, and without it the button sends.
 """
+import base64
 import collections
 import contextlib
+import hashlib
 import html
 import http.server
 import json
@@ -136,8 +139,7 @@ a.go { display: inline-block; padding: .45rem 1rem; border-radius: .5rem; backgr
 .strip a:hover { background: var(--pill); color: inherit; } .strip a.on { background: var(--band); color: inherit; font-weight: 600; border-color: var(--line); border-bottom-color: var(--band); box-shadow: inset 0 2.5px 0 var(--tint); }
 .strip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .strip .dot { flex: none; margin: 0; } .strip .count { padding: 0 .5rem; border-radius: 1rem; background: #ff9f0a; color: #1c1c1e; font-size: .75rem; font-weight: 600; }
 .strip ~ .bench { height: calc(100vh - 6.6rem); } .strip + .flows { margin-top: 0; padding-top: 1rem; } .strip + .flows h3 { display: none; }
-header a.tab:focus, header a.apart:focus, .strip a:focus { background: color-mix(in srgb, var(--tint) 14%, transparent); color: inherit; } header a.tab:active, header a.apart:active, .strip a:active { background: var(--tint); color: #fff; } .strip a:focus-visible { outline-offset: -3px; }
-a.apart { color: var(--tint); }
+header a.tab:focus, .strip a:focus { background: color-mix(in srgb, var(--tint) 14%, transparent); color: inherit; } header a.tab:active, .strip a:active { background: var(--tint); color: #fff; } .strip a:focus-visible { outline-offset: -3px; }
 body.chief { display: flex; flex-direction: column; height: 100vh; margin: 0; background: var(--card); } .chief iframe { flex: 1; min-height: 0; width: 100%; border: 0; } .chief > .said { margin: 0; border-radius: 0; overflow-wrap: anywhere; }
 .chief .top { padding: .8rem 1rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; } .chief .top p { margin: .3rem 0; } .chief .ask { max-width: none; padding: .8rem 1rem; border-top: 1px solid var(--line); } .chief .ask p { margin: 0; overflow-wrap: anywhere; } .chief .ask textarea { min-height: 5rem; }
 .ask button.leave { border: 0; background: none; padding: 0; color: var(--tint); font-weight: normal; text-decoration: underline; }
@@ -1079,11 +1081,35 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out=
     doing = beside.now if beside else Doing()   # read before anything else: what a step that is said to be over made is there when the page looks
     with drawing.of(home) as once:   # all this page shows is read once, for this page; a button is answered with the home itself
         drawn = sheet(once, token, chosen, said, box, view, port, out, commit, ask, only, doing, did, about)
-    if not only:
-        return drawn
+    return keep_chosen(drawn, only) if only else drawn
+
+
+def keep_chosen(drawn, only):
+    """What was drawn, with the chosen application's name in each of its links and forms."""
     carried = e(urllib.parse.urlencode({"only": only}))
     drawn = re.sub(r'href="/\?(?!only=)', lambda found: f'href="/?{carried}&amp;', drawn)
     return drawn.replace("</form>", f'<input type="hidden" name="only" value="{e(only)}"></form>')
+
+
+def header_bar(token, now, inbox, app, view, front=False):
+    """The header. `now` and `inbox` are what service.status and service.needs tell, or None where that can't be read, which
+    is said. `app` is the application that was chosen, `view` the entry that is on."""
+    def tab(label, on, **query):
+        return f'<a class="tab{" on" if on else ""}" href="{e("/" + ("?" + urllib.parse.urlencode(query) if query else ""))}">{e(label)}</a>'
+    listed = list(now["applications"]) if now else []
+    its = app or (listed[0] if len(listed) == 1 else "")   # with one application there is nothing to choose
+    talk = f'<a class="tab{" on" if view == "chief" else ""}" href="{e(chief_at(its) if its else "/chief")}">Chief</a>'
+    due = sum(one["need"]["yours"] for one in inbox if not app or one["app"] == app) if now else 0   # with one application chosen, what is its own
+    first = (f'<a class="tab{" on" if view == "needs" else ""}" href="/?view=needs" aria-label="Needs you: {due or ("nothing" if now else "not known")}">Needs you'
+             + (f' <span class="count due">{due}</span>' if due else "") + "</a>")
+    views = (talk + first + tab("Applications", front and not app) + (tab(app, front, only=app) if app else "")   # the chosen one is named, and its own page is one step away; `keep_chosen` adds its name to every link here but the one to all of them
+             + "".join(tab(label, view == name, view=name) for name, label in (("work", "Work"), ("pipeline", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes"), ("connections", "Connections"))))
+    if not now:
+        standing = '<span class="stopped">How Nyx stands can&#x27;t be read now</span>'
+    else:
+        standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else (f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else "<span>stop off</span>")
+        standing += f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>' if now["ledger"] else ""
+    return f'<header><b>Nyx</b>{views}{standing}{"" if now and now["stop"] else button("stop", token, "Stop everything", "halt")}</header>'
 
 
 def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, doing, did="", about=""):
@@ -1107,21 +1133,11 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
         """Of rows about every application, those of one no longer listed: it may have no tab, so with none chosen they stand in every tab, and nothing is lost from sight."""
         return [one for one in rows() if one["app"] not in listed and one["app"] != shown] if tabs and not app else []
     moving = view == "work" and any(one["id"] == ask and one["state"] in ("waiting", "working") for one in service.asks(home, app=shown))   # an asking still under way keeps its page current; where something is typed, nothing reloads
-    def tab(label, on, **query):
-        return f'<a class="tab{" on" if on else ""}" href="{e("/" + ("?" + urllib.parse.urlencode(query) if query else ""))}">{e(label)}</a>'
     here = [one for one in inbox if not app or one["app"] == app]   # with one application chosen, what is its own
-    due = sum(one["need"]["yours"] for one in here)
-    first = (f'<a class="tab{" on" if view == "needs" else ""}" href="/?view=needs" aria-label="{"Needs you: " + str(due) if due else "Needs you: nothing"}">Needs you'
-             + (f' <span class="count due">{due}</span>' if due else "") + "</a>")
-    views = (first + tab("Applications", front and not app) + (tab(app, front, only=app) if app else "")   # the chosen one is named, and its own page is one step away; `page` adds its name to every link here but the one to all of them
-             + "".join(tab(label, view == name, view=name) for name, label in (("work", "Work"), ("pipeline", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes"), ("connections", "Connections"))))
-    standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else (f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else "<span>stop off</span>")
-    ledger = "" if not now["ledger"] else f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>'
     alone = not now["applications"] and not (app or said or ask) and (front or view == "work")   # the first steps are the page
-    talk = f'<a class="apart" href="{e(chief_at(app))}">Chief</a>' if app else ""
     top = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nyx</title>'
            + ('<meta http-equiv="refresh" content="10">' if view in ("system", "agents") and now["applications"] else '<meta http-equiv="refresh" content="5">' if moving or doing.working and (alone or add and front) else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them, but for the first steps where there is no application, whose own page is kept current while work is under way, when they hold no form
-           f'{FIGURES}<header><b>Nyx</b>{views}{standing}{ledger}{"" if now["stop"] else button("stop", token, "Stop everything", "halt")}{talk}</header>{"" if now["applications"] else begin(home, token, doing)}{strip(tabs, view, shown) if tabs else ""}')
+           f'{FIGURES}{header_bar(token, now, inbox, app, view, front)}{"" if now["applications"] else begin(home, token, doing)}{strip(tabs, view, shown) if tabs else ""}')
     if alone:   # only what still waits for an application no longer listed is under them
         return top + (f'<div class="wide">{listing(found)}</div>' if found else "") + "</html>"
     if front:
@@ -1206,13 +1222,40 @@ def chief_at(app, **more):
     return "/chief?" + urllib.parse.urlencode({"only": app, **more})
 
 
+# The one script there is, on the chief's page alone. Without it the button sends, and nothing is said of Enter.
+SCRIPT = """
+const form = document.querySelector("form.ask"), box = form.elements.text, line = document.createElement("p");
+line.className = "meta"; line.textContent = "Enter sends, Shift+Enter begins a new line.";
+box.after(line);
+box.addEventListener("keydown", event => {
+  if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+  event.preventDefault();
+  if (!event.repeat && !box.readOnly && box.value.trim()) form.requestSubmit();
+});
+form.addEventListener("submit", () => { box.readOnly = true; });
+addEventListener("pageshow", () => { box.readOnly = false; box.focus(); });
+"""
+SCRIPT_SOURCE = f"'sha256-{base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()}'"   # what the policy of that page allows, and nothing else
+
+
+def chief_bar(home, token, app):
+    """The header of the chief's page. Where the record or a folder can't be read it is there all the same, so that no words are lost for it."""
+    try:
+        with drawing.of(home) as once:
+            now, inbox = service.status(once), service.needs(once)
+    except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError, state.Busy):
+        now, inbox = None, None
+    drawn = header_bar(token, now, inbox, app, "chief")
+    return keep_chosen(drawn, app) if app else drawn
+
+
 def chief_page(home, token, app, item=None, words="", said=""):
     """The conversation with an application's chief as a whole page: what was said in a frame, which alone is asked for anew,
-    and under it the form, which stands still. `item` is what chief.open_item told of what is open beside the words, `words`
+    and under it the form, which stands still, with the script by which Enter sends it. `item` is what chief.open_item told of what is open beside the words, `words`
     what stands in the field, and `said` why nothing was asked. With no application, the ones there are to choose from."""
     import chief   # here, not at the top: only the conversation needs it
     top = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Chief</title>'
-           '<link rel="stylesheet" href="/style.css"><body class="chief">')
+           f'<link rel="stylesheet" href="/style.css"><body class="chief">{chief_bar(home, token, app)}')
     if not app:
         links = " ".join(f'<a href="{e("/?" + urllib.parse.urlencode({"only": name}))}" target="_top">{e(name)}</a>' for name in run.applications(home))
         return top + f'{FIGURES}<div class="top">{figure("chief", "people")}<b>Chief</b><p>Each application has a chief of its own. Choose a tab: {links}</p></div></body></html>'
@@ -1221,7 +1264,7 @@ def chief_page(home, token, app, item=None, words="", said=""):
     return (top + f'<iframe name="talk" title="The conversation" src="{e(chief_at(app, part="talk"))}"></iframe>'
             + (f'<p class="said failed" role="alert">{e(said)}</p>' if said else "")
             + f'<form class="ask" method="post" action="/chief-ask"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="only" value="{e(app)}"><input type="hidden" name="once" value="{secrets.token_hex(8)}">{about}'
-              f'<textarea name="text" maxlength="{chief.WORDS}" required aria-label="{e("What you ask the chief of " + app)}">\n{e(words)}</textarea><button>Send</button></form></body></html>')
+              f'<textarea name="text" maxlength="{chief.WORDS}" required aria-label="{e("What you ask the chief of " + app)}">\n{e(words)}</textarea><button>Send</button></form><script>{SCRIPT}</script></body></html>')
 
 
 def unkept(error):
@@ -1305,12 +1348,12 @@ def handler(home, token, port, beside, window=None):
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *args): pass
 
-        def send(self, code, body, kind="text/html; charset=utf-8", location=None, framed=False):
-            """`framed` is for the conversation with the chief alone: it may hold a frame, and be in one, of this page and no other."""
+        def send(self, code, body, kind="text/html; charset=utf-8", location=None, framed=False, scripted=False):
+            """`framed` is for the conversation with the chief alone: it may hold a frame, and be in one, of this page and no other. `scripted` is for the page of it that holds SCRIPT."""
             data = body.encode("utf-8")
             self.send_response(code)
             for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"), ("X-Frame-Options", "SAMEORIGIN" if framed else "DENY"),
-                                ("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'" + ("; frame-src 'self'; frame-ancestors 'self'" if framed else "")), ("Referrer-Policy", "no-referrer")):
+                                ("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'" + ("; frame-src 'self'; frame-ancestors 'self'" if framed else "") + (f"; script-src {SCRIPT_SOURCE}" if scripted else "")), ("Referrer-Policy", "no-referrer")):
                 self.send_header(name, value)
             if location:   # after a button, back to the application that was chosen, where one was
                 self.send_header("Location", location + ("&" + urllib.parse.urlencode({"only": self.only}) if getattr(self, "only", "") else ""))
@@ -1360,7 +1403,7 @@ def handler(home, token, port, beside, window=None):
                 item = chief.open_item(home, only, about) if only and about else None
             except (OSError, sqlite3.Error) as error:
                 item, said = unread(about), unkept(error)
-            self.send(200, chief_page(home, token, only, item, said=said), framed=True)
+            self.send(200, chief_page(home, token, only, item, said=said), framed=True, scripted=bool(only))
 
         def do_POST(self):
             try:
@@ -1449,7 +1492,7 @@ def handler(home, token, port, beside, window=None):
                     said = f"refused: {unkept(error)}. Nothing was " + {"/chief-stop": "stopped", "/chief-clear": "cleared"}.get(self.path, "asked")
                 if not said and not leave:
                     return self.send(303, "", location=where)
-                self.send(200, chief_page(home, token, only, item, words, said) if asks else chief_talk(home, token, only, said, beside.ended), framed=True)
+                self.send(200, chief_page(home, token, only, item, words, said) if asks else chief_talk(home, token, only, said, beside.ended), framed=True, scripted=asks)
 
         def answered(self, id, said, did=""):
             """After a button: an answer to an item leads back to what needs the owner, where what came of it stands on top; anything else to the pipeline."""

@@ -268,7 +268,7 @@ class Heard(Kept):
         for how in self.views().values():   # whatever link a header holds, the one to the chief among them
             header = re.search(r"<header>.*?</header>", ui.page(self.home, "t", **how), re.S)[0]
             for link in re.findall(r"<a\b[^>]*>", header): links.add("header a." + re.search(r'class="([\w-]+)', link)[1])
-        self.assertEqual(links, {"header a.tab", "header a.apart"})
+        self.assertEqual(links, {"header a.tab"})
         for link in (*links, ".strip a"):
             for when in (":active", ":focus"): self.assertRegex(ui.STYLE, re.escape(link + when) + r"[^{}]*\{ background: ")
         self.assertIn(":focus-visible { outline: 2px solid", ui.STYLE); self.assertNotIn("<script", ui.STYLE)
