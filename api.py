@@ -21,6 +21,7 @@ only this account can read: what it answers holds what the page shows, customers
     in /report, waiting counts what of it is the owner's to answer and queued what goes on by itself
     in /inbox, an effect that may have been sent has "unsure": the question, where to look, why it is not known, its exact words, and the commands that answer it on the Nyx computer
     /lessons takes app=<name> too, and is empty for a name no lesson is kept of; /log takes refused=yes and then holds the refusals alone
+    in /lessons, each lesson has "engine", the one its job uses now, or empty; "local", whether that one runs on this computer, null when not known; "unknown", why none can be told or used now; "reviews", whether another one may do it when it reads a change; and "reach", the same in words
 """
 import http.server
 import json
