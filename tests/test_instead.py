@@ -78,6 +78,20 @@ class Instead(Base):
         self.assertEqual(held()[0], "")
         self.assertFalse([line for line in service.log(self.home, limit=None) if line.get("item") == second and line.get("result") == "skipped"])
 
+    def test_a_task_after_the_plan_goes_on_waiting_for_the_old_one_where_the_new_one_cannot_wait(self):
+        first, second = self.planned(two=True)
+        spec = next(words for words in map(str, range(100000)) if state.action_id("example", "plan", "item", plan(spec=words)["content"]) < first)   # it would be found before the old one, were it among what that run made
+        self.answer = [plan(spec=spec)]; service.demote(self.home, "example", "plan", "shadow", "", "the-owner"); self.instead(first); self.look()
+        (dead,) = self.plans("draft"); self.assertEqual(dead["content"], {"title": "add fixed.txt", "spec": spec}); self.assertLess(dead["id"], first)
+        self.assertEqual((self.status(first), self.row(first)["stands"]), ("waiting", "nothing")); self.assertIn("in shadow", self.need(first)["note"])
+        self.assertEqual(set(self.record(lambda st: st.made_by(st.run_of(first)))), {first, second})
+        service.restore(self.home, "example", "plan", "the-owner"); self.assertEqual([self.say_yes(one) for one in (first, second)], ["done", "done"])
+        held = lambda: self.record(lambda st: run.held_back(st, "example", st.item(second)))
+        word, before, _ = held(); self.assertEqual((word, before["id"]), ("waits", first))
+        self.build(); (pull,) = self.pulls(); self.assertEqual(pull["content"]["for"], first); self.assertEqual(held()[0], "waits")
+        self.git("merge", "-q", "--no-edit", pull["content"]["branch"]); self.git("update-ref", "refs/remotes/origin/main", "HEAD"); run.cycle(self.home, {})
+        self.assertEqual(held()[0], "")
+
     def test_the_second_of_two_keeps_what_it_comes_after(self):
         first, second = self.planned(two=True); self.answer = [plan("use it well")]; self.instead(second); self.look()
         (new,) = [one for one in self.plans("waiting") if one["id"] != first]; self.assertEqual(new["content"], {"title": "use it well", "after": "add fixed.txt"})

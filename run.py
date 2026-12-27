@@ -3189,6 +3189,7 @@ def replaced(home, st, application, job_name, old, proposals, by):
             record(home, app=app, job=job_name, stage="instead", item=old["id"], kind="item", result=REPLACED, reason=f"item {new['id'][:8]} takes its place")
         else:
             st.let_go(new["id"])
+            st.not_made(st.run_of(old["id"]), new["id"])   # it may have the old one's title, and what comes after the old one goes on waiting for that one
             if stands:
                 st.back(app, job_name, key, old["id"])
     return WAITING if taken else nothing(new["reason"])

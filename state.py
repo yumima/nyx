@@ -315,6 +315,10 @@ class State:
         row = self.db.execute("select run from steps where name = ? order by at limit 1", (f"made/{id}",)).fetchone()
         return row[0] if row else None
 
+    def not_made(self, run, id):
+        """Take an item out of what a run made: nothing that run made is tied to it."""
+        self.db.execute("delete from steps where run = ? and name = ?", (run, f"made/{id}"))
+
     def once(self, id, app, job, kind, do, find=None):
         """Do an action at most once.
 
