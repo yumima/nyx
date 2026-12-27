@@ -10,6 +10,7 @@ import contextlib
 import fcntl
 import os
 import pathlib
+import random
 import re
 import secrets
 import shutil
@@ -20,7 +21,7 @@ import time
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 AGAIN = 0.5   # seconds before the key store is asked once more
-BUSY = (1, 2, 4)   # and then again, while it turns askers away
+BUSY = (1, 2, 4, 8)   # and while it turns askers away: a random share of each, half of it at least, so that they don't all come back at once
 TURNED_AWAY = b"varlink call"   # systemd's key store takes only so many askers at once, and its program says this of a call that didn't get through; of a value it can't read it says something else
 MAC = sys.platform == "darwin"
 NEEDS = "security" if MAC else "systemd-creds"   # the program that is this computer's key store
@@ -28,6 +29,7 @@ KEYCHAIN = None   # on macOS, the keychain file that holds the values; None is t
 SERVICE = "nyx"
 RENEWED = "nyx-renewed:"   # how a value begins that holds a sign-in Nyx renews: see renewal.py
 MARK = re.compile(r"[0-9a-f]{32}")
+SIGN_INS = set()   # (settings' folder, application, key) of each key that held a sign-in Nyx renews when `get` last read it; never a value
 PIECE, PIECES = 1000, 64   # characters of one piece of a value in the keychain, and how many pieces a value may have
 
 
@@ -44,16 +46,17 @@ def place(home, app, name):
 
 def asked(words, value=None):
     """What the key store answers. A busy computer makes it fail now and then: it is asked once more before a key
-    counts as not there, and a few times more while it turned this asker away and so said nothing about the key."""
+    counts as one that can't be read, and a few times more while it turned this asker away and so said nothing about the key."""
     if shutil.which(words[0]) is None:
         raise Unavailable(f"{words[0]} is not installed")
-    waits = [AGAIN, *BUSY]
+    again, busy = [AGAIN], [*BUSY]
     while True:
         try:
             return subprocess.run(words, input=value, capture_output=True, check=True, timeout=30).stdout
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
-            if len(waits) > len(BUSY) or waits and TURNED_AWAY in (error.stderr or b""):
-                time.sleep(waits.pop(0))
+            away = TURNED_AWAY in (error.stderr or b"")
+            if busy if away else again:
+                time.sleep(busy.pop(0) * random.uniform(0.5, 1) if away else again.pop(0))
                 continue
             failed = Unavailable(f"{words[0]} failed: {type(error).__name__}")   # never its output: it may hold the value
             failed.code = getattr(error, "returncode", None)
@@ -185,7 +188,26 @@ def get(home, app, name, renewed=False):
         value = fetch(home, app, name)
     except (Unavailable, ValueError):
         return None
-    return None if value is not None and value.startswith(RENEWED) and not renewed else value
+    renews = value is not None and value.startswith(RENEWED)
+    (SIGN_INS.add if renews else SIGN_INS.discard)((str(home.config), app, name))
+    return None if renews and not renewed else value
+
+
+def lacking(home, app, name):
+    """Why `get` gives no value, which is read once for it: "" when it gives one, else what `withheld` says."""
+    return "" if get(home, app, name) else withheld(home, app, name)   # an empty one is no key: `nyx key set` keeps none
+
+
+def withheld(home, app, name):
+    """Why `get` gave no value a moment ago, with nothing read again: "not kept" when this computer holds none, "unread" when it
+    holds one that could not be read, and "renewed" when that is a sign-in Nyx renews, which `get` hands to nobody who asks like this."""
+    return "renewed" if (str(home.config), app, name) in SIGN_INS else "unread" if name in held(home, app) else "not kept"
+
+
+def told(name, lack="unread"):
+    """What is said of a key this computer holds and could not hand over, by what `lacking` says of it. Keeping it again mends neither."""
+    return (f"the key {name!r} is a sign-in Nyx renews for another connector, and is handed to that one alone" if lack == "renewed"
+            else f"the key {name!r} is kept, and this computer could not read it now; it is read again by itself")
 
 
 def drop(home, app, name, sure=False):

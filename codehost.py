@@ -87,7 +87,8 @@ def missing(home, application, host):
     if (host or {}).get("applications", {}).get(app, {}).get("proposals") != "open":
         return "proposals", f"the owner hasn't let Nyx push this application's proposals from this computer: [applications.{app}] proposals = \"open\" in host.toml"
     if "secret" in table and keys.get(home, app, table["secret"]) is None:
-        return "key", f"the key {table['secret']!r} is not kept on this computer: nyx key set {app} {table['secret']}"
+        lack = keys.withheld(home, app, table["secret"])
+        return "key", f"the key {table['secret']!r} is not kept on this computer: nyx key set {app} {table['secret']}" if lack == "not kept" else keys.told(table["secret"], lack)
     if table["connector"] == "git" and "origin" not in run_git(application.path, "remote").stdout.split():
         return "remote", "the checkout has no remote to push to"
     if table["connector"] == "github" and "secret" not in table and shutil.which("gh") is None:
@@ -204,9 +205,12 @@ def unsigned(home, config, token):
     table = config["code_host"]
     if token != "":
         return ""
-    if "app" in table and keys.get(home, app_name(config), table["secret"]):
-        return f"the App's token could not be made: {UNMADE.get((config['repo'], table['app']), 'the code host made none')}"
-    return f"the key {table['secret']!r} is not kept on this computer"
+    lack = keys.lacking(home, app_name(config), table["secret"])
+    if not lack and "app" in table and (config["repo"], table["app"]) in UNMADE:
+        return f"the App's token could not be made: {UNMADE[config['repo'], table['app']]}"
+    if lack == "not kept":
+        return f"the key {table['secret']!r} is not kept on this computer"
+    return keys.told(table["secret"], lack)   # one that can be read by now could not be when it was asked for
 
 
 def main_branch(application):

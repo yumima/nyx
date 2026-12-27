@@ -1074,13 +1074,15 @@ def needed(home, st, item, apps, known):
     if reached and config.get("limits", {}).get(reached) != 0:   # a limit of 0 never ends by itself
         return wants(False, ENDS[reached], [no], there=[linked(one["ref"]) for one in run.ahead(st, item) if linked(one["ref"])] if reached == "open_pull_requests" else ())
     if counts and not reached:
-        missing, _ = told_once(known, (app, ""), lambda: codehost.lacking(home, application, home.host()))
+        missing, lacks = told_once(known, (app, ""), lambda: codehost.lacking(home, application, home.host()))
         if missing == "code_host" and kind == "pull-request":
             return by_hand(closely(home, st, application, item))
         if missing == "proposals":
             return wants(True, "This can't be opened at the code host until you let Nyx open things there.", [(SETTING, f'proposals = "open" under [applications.{app}]'), no])
         if missing == "key":
             table = config["code_host"]
+            if table["secret"] in keys.held(home, app):   # it is kept, and not to be set again: the words say what stands in the way
+                return wants(True, f"This can't be opened at the code host yet: {lacks}.", [no])
             return wants(True, f"The key {table['secret']} is missing, so this can't be opened at the code host.", [(COMMAND, f"nyx key set {app} {table['secret']}" + (" < <the key's file>" if "app" in table else "")), no])
         if missing == "remote":
             return wants(True, "The checkout has no remote, so this can't be opened there.", [(COMMAND, f"git -C {shlex.quote(str(application.path))} remote add origin <address>"), no])

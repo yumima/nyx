@@ -54,7 +54,7 @@ class NotReady(Exception):
 
 
 class Unsigned(NotReady):
-    """A key could not be renewed, and nothing was started."""
+    """A key could not be renewed, or could not be read now, and nothing was started."""
 
 
 class Ended(NotReady):
@@ -108,11 +108,10 @@ def not_ready(where, table):
         return reason
     if table["connector"] in renewal.SERVICES:
         return renewal.lacks(where.home, where.app, table)
-    if "secret" in table and keys.get(where.home, where.app, table["secret"]) is None:
-        if keys.get(where.home, where.app, table["secret"], renewed=True) is not None:
-            return f"the key {table['secret']!r} is a sign-in Nyx renews for another connector, and is handed to that one alone"
+    lack = keys.lacking(where.home, where.app, table["secret"]) if "secret" in table else ""
+    if lack == "not kept":
         return f"the key {table['secret']!r} is not on this computer: nyx key set {where.app} {table['secret']}"
-    return ""
+    return lack and keys.told(table["secret"], lack)
 
 
 def unusable(where, table):
@@ -172,7 +171,12 @@ def once(where, table, request):
     key, renews = None, table["connector"] in renewal.SERVICES   # its key is looked at under the key's own lock, in `access`: while another program renews it, it looks spent
     reason = "a person carries this out by hand: Nyx sends nothing there" if table["connector"] == nyx.BY_HAND else (unusable if renews else not_ready)(where, table)
     if reason:
-        raise NotReady(reason)
+        raise (Unsigned if "secret" in table and reason == keys.told(table["secret"]) else NotReady)(reason)
+    if "secret" in table and not renews:
+        key = keys.get(where.home, where.app, table["secret"])
+        if key is None:   # it was given a moment ago
+            lack = keys.withheld(where.home, where.app, table["secret"])
+            raise Unsigned(f"the key {table['secret']!r} is not on this computer any more" if lack == "not kept" else keys.told(table["secret"], lack))
     if renews:
         try:
             key = renewal.access(where.home, where.app, table)
@@ -189,7 +193,7 @@ def once(where, table, request):
         if not own(table):
             (pathlib.Path(folder) / "common.py").write_bytes((NETWORK / "common.py").read_bytes())
         (pathlib.Path(folder) / "connector").chmod(0o755)
-        env = {"NYX_SECRET": key or keys.get(where.home, where.app, table["secret"])} if "secret" in table else {}
+        env = {"NYX_SECRET": key} if "secret" in table else {}
         command = ["python3", "connector"] if name.endswith(".py") else ["./connector"]
         try:
             said = seal.run(command, asked, folder, env=env, host=host, **({"further": (further, 443)} if further else {}))

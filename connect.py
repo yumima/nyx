@@ -189,6 +189,14 @@ def reads_of(setting):
     return {**setting, **({"reads": found} if found else {})}
 
 
+def owners_key(home, name):
+    """The value of an engine's key, None when this computer holds none; Refused when it holds one that can't be read now: it is not asked for again."""
+    try:
+        return engines.owners_key(home, name)
+    except engines.NotAsked as error:
+        raise Refused(str(error)) from None
+
+
 def engine(home, name, model=None, cap=None, say=print, ask=None, secret=None, tried=tried, models_at=models_at):
     """Connect one engine: a known one that is not listed yet, or a listed one whose key is missing or that is to be
     tried again. `ask` and `secret` put a question to the owner and return the answer, the second without showing it;
@@ -213,7 +221,7 @@ def engine(home, name, model=None, cap=None, say=print, ask=None, secret=None, t
         if listed is not None and ("url" not in setting or "model" not in setting):   # a table the owner began: what it lacks is theirs to write
             raise Refused(f"its table in {path} names no {'address (url)' if 'url' not in setting else 'model'}: write it there, then try again")
         if "key" in setting:
-            value = keys.get(home, engines.OWNERS, setting["key"]) if listed is not None else None
+            value = owners_key(home, setting["key"]) if listed is not None else None
             if value is None:
                 if secret is None:
                     raise Refused(f"its key is asked for in a terminal: nyx connect engine {name}")
@@ -258,7 +266,7 @@ def engine(home, name, model=None, cap=None, say=print, ask=None, secret=None, t
         raise Refused(f"{name} did not do it: {wrong}")
     done = []
     if not kept:
-        earlier = keys.get(home, engines.OWNERS, setting["key"])   # one the owner kept by hand before
+        earlier = owners_key(home, setting["key"])   # one the owner kept by hand before; one that can't be read now could not be put back, so it is not written over
         try:
             keys.put(home, engines.OWNERS, setting["key"], value)
         except keys.Unavailable as error:
@@ -473,8 +481,11 @@ def asked_and_tried(home, name, say, secret, found_out):
             say(f"  {kind} {one}: {said}")
     if "code_host" in config:
         wrong = codehost.not_ready(home, found, home.host())
-        if not wrong and config["code_host"]["connector"] == "github":
-            status, repo = codehost.ask(codehost.table_of(home, config), codehost.token_of(home, config), "GET", f"/repos/{config['repo']}")
+        github = config["code_host"]["connector"] == "github"
+        token = codehost.token_of(home, config) if github and not wrong else None
+        wrong = wrong or codehost.unsigned(home, config, token)   # with nothing to sign in with, the code host is not asked
+        if not wrong and github:
+            status, repo = codehost.ask(codehost.table_of(home, config), token, "GET", f"/repos/{config['repo']}")
             may = (repo or {}).get("permissions", {}) if isinstance(repo, dict) else {}
             wrong = "" if status == 200 and (may.get("push") or "app" in config["code_host"]) else f"the sign-in can't push to {config['repo']}" if status == 200 else f"{config['repo']} can't be read with the sign-in (the code host answered {status}): gh auth login, or its key"
         say(f"  code host: {'not connected: ' + wrong if wrong else 'the token its App made reads ' + config['repo'] + '; whether it may push shows at the first proposal' if 'app' in config['code_host'] else 'the sign-in reads and pushes to ' + config['repo'] if config['code_host']['connector'] == 'github' else 'ready'}")

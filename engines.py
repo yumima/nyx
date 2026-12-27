@@ -577,6 +577,14 @@ def ended(done):
                 break
 
 
+def owners_key(home, name):
+    """The value of an engine's key, None when this computer holds none. Raises NotAsked when it holds one that can't be read now."""
+    value = keys.get(home, OWNERS, name)
+    if value is None and name in keys.held(home, OWNERS):
+        raise NotAsked(keys.told(name))
+    return value
+
+
 def available(host, home=None):
     """name -> function, for every engine in host.toml that can be started. One that can't is left out, and its jobs are
     skipped: a model with a key is one of them where Nyx's own folders are not given."""
@@ -591,7 +599,7 @@ def available(host, home=None):
             if "key" not in setting:
                 found[name] = model(setting)
             elif home is not None:   # its key is read when it is asked: kept for the owner under `engines`, where no application's keys are
-                found[name] = model(setting, lambda name=name, setting=setting: keys.get(home, OWNERS, setting["key"]))
+                found[name] = model(setting, lambda setting=setting: owners_key(home, setting["key"]))
         elif setting["kind"] == "coding" and setting.get("command") and shutil.which(setting["command"][0]):
             found[name] = coding(setting)
     return found
