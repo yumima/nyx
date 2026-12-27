@@ -74,17 +74,19 @@ class PlansBefore(Base):
         first = self.failed(); self.no(first); self.assertEqual(len(self.told()), 1); self.asks("add  fixed.txt")
         self.assertEqual(self.told(), [])   # planned anew, and not yet built
         self.build(); (pull,) = self.pulls(); self.assertNotEqual(pull["content"]["for"], first); self.record(lambda st: st.set_item(pull["id"], run.DONE, "merged")); self.assertEqual(self.told(), [])
-    def before(self, near=True, made_near=True):
-        """What a planner whose engine is on this computer or not is told, of items that were made by one that is or not."""
-        host = {"engines": {"asked": {"runs": "local" if near else "outside"}, "maker": {"runs": "local" if made_near else "outside"}}}
-        with unittest.mock.patch.object(run, "near", lambda host, engine: near if engine == "asked" else made_near):
-            return self.record(lambda st: (st.db.execute("update makers set engine = 'maker'"), run.plans_before(self.home, st, run.applications(self.home)["example"].config, "plan", host, "asked"))[1])
+    def before(self, runs="local", maker="outside", **settings):
+        """What a planner whose engine runs there is told of its items, made by an engine that runs there; `maker` None: one that host.toml no longer lists."""
+        host = {"engines": {"asked": {"runs": runs}, **({"maker": {"runs": maker}} if maker else {})}}
+        return self.record(lambda st: (st.db.execute("update makers set engine = 'maker'"), run.plans_before(self.home, st, run.applications(self.home)["example"].config | settings, "plan", host, "asked"))[1])
     def test_a_title_goes_only_to_an_engine_that_may_know_it(self):
-        plan = self.failed(); hidden = [self.line(plan, NOTHING, "whose title is not told here")]
-        self.assertEqual(self.before(), [self.line(plan, NOTHING)]); self.assertEqual(self.before(near=False, made_near=False), [self.line(plan, NOTHING)])
-        self.assertEqual(self.before(near=False), hidden)   # made on this computer, where the owner's notes are told
-        self.record(lambda st: st.db.execute("delete from makers")); self.assertEqual(self.before(near=False), hidden)   # unknown is not outside
-        for marks in ("U", "P"): self.record(lambda st: st.db.execute("update items set marks = ? where id = ?", (marks, plan))); self.assertEqual(self.before(), hidden)
+        plan = self.failed(); hidden, shown = [self.line(plan, NOTHING, "whose title is not told here")], [self.line(plan, NOTHING)]
+        def marked(marks): self.record(lambda st: st.db.execute("update items set marks = ? where id = ?", (marks, plan)))
+        public, private, lets = {"visibility": "public"}, {"visibility": "private", "data": {}}, {"visibility": "private", "data": {"business_data_may_leave": True}}
+        marked(""); self.assertEqual(self.before(**public), shown); self.assertEqual(self.before("outside", **public), shown)
+        for maker in ("local", None): self.assertEqual(self.before("outside", maker, **public), hidden); self.assertEqual(self.before("local", maker, **public), shown)   # made where the owner's notes are told, or where is not known
+        marked("P"); self.assertEqual(self.before(**private), shown); self.assertEqual(self.before("outside", **private), hidden); self.assertEqual(self.before("outside", **lets), shown); self.assertEqual(self.before(**public), hidden)   # there what the job makes now would lose the mark
+        for marks in ("U", "PU"): marked(marks); self.assertEqual(self.before(**private), hidden); self.assertEqual(self.before("outside", **lets), hidden)
+        marked(""); self.record(lambda st: st.db.execute("insert into edited (id) values (?)", (plan,))); self.assertEqual(self.before("outside", **public), hidden); self.assertEqual(self.before(**public), shown)   # the owner's own words
     def test_one_that_another_job_has_yet_to_take_up_has_not_ended(self):
         plan = self.failed()
         for word, told in (("to come", []), ("at work", []), ("nothing", [self.line(plan, NOTHING)])):
@@ -93,8 +95,11 @@ class PlansBefore(Base):
         plan, pull = self.pulled(); self.record(lambda st: st.set_item(pull, run.REJECTED, run.CLOSED)); self.assertIn("its pull request was closed", self.before()[0])
         self.record(lambda st: st.found("example", "plan", st.db.execute("select key from same where item = ?", (plan,)).fetchone()[0], plan, "a later run")); self.assertEqual(self.before(), [])   # planned anew, and not yet built
         self.record(lambda st: st.say(f"nothing/{plan}", json.dumps(["build", "it changed no file", time.time()])))
-        with unittest.mock.patch.object(service, "taker", lambda *given: ("nothing", "build", "")): self.assertEqual(self.before(), [self.line(plan, NOTHING)])   # and what came of it then
+        for word in ("nothing", "became"):   # the second where the one that made nothing of it is another job than the one whose pull request was closed
+            with unittest.mock.patch.object(service, "taker", lambda *given: (word, "build", "")): self.assertEqual(self.before(), [self.line(plan, NOTHING)])   # and what came of it then
         self.record(lambda st: service.keep_cause(st, plan)); self.assertEqual(self.before(), [])   # to be built again
+    def test_a_finding_that_still_stands_after_nothing_came_of_it_is_told_of(self):
+        plan = self.failed(); self.record(lambda st: st.found("example", "plan", st.db.execute("select key from same where item = ?", (plan,)).fetchone()[0], plan, "a later run")); self.assertEqual(self.before(), [self.line(plan, NOTHING)])
     def test_five_are_told_of_the_newest_first(self):
         titles = [f"plan {number}" for number in range(7)]
         for title in titles: self.asks(title)

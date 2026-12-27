@@ -2262,14 +2262,26 @@ def tried_before(st, app, job_name, one, host, engine):
 PLANS = 5   # how many of its earlier items a planner is told of, the newest
 
 
+def may_know(st, config, job_name, item, host, engine):
+    """May this engine be told the title of an item this job made before? Never one made from a stranger's text, for it
+    would stand among what the job itself made. One made from private data only where all the job makes is marked so. An
+    engine outside this computer only one that another outside it wrote, as host.toml still lists it, and nobody changed
+    since: one on this computer may have repeated the owner's notes in it."""
+    if "U" in item["marks"] or "P" in item["marks"] and "P" not in nyx.risks(config["jobs"][job_name], config):
+        return False
+    if near(host, engine):
+        return True
+    made_by = st.makers().get(item["id"])
+    outside_too = bool(made_by) and (host or {}).get("engines", {}).get(made_by[0], {}).get("runs") == "outside"
+    return outside_too and item["id"] not in st.edited() and ("P" not in item["marks"] or config.get("data", {}).get("business_data_may_leave", False))
+
+
 def plans_before(home, st, config, job_name, host, engine):
     """What became of the latest items a job made of which nothing was merged: a line for each, the newest first. An item
     that was planned anew since is left out, and so is one that has not ended, or of which that or when is not known.
     The reasons are Nyx's own words, without what an engine said: the planner's engine may be another one, outside this computer. No person is named.
-    A title is told where its item was made from no stranger's text and no private data, and to an engine outside this computer only where one outside
-    made it: one on this computer may have repeated the owner's notes in it."""
+    A title is told where `may_know` lets it."""
     import service   # here, not at the top: it reads this module
-    makers = st.makers()
     now, lines, met, items = time.time(), [], set(), st.items(app=config["name"])
     for item in reversed(items):   # from the newest made to the oldest
         if item["job"] != job_name or item["kind"] != "item":
@@ -2288,21 +2300,20 @@ def plans_before(home, st, config, job_name, host, engine):
         about = [f"nothing/{item['id']}", *(f"earlier/{job}/{item['id']}" for job in config["jobs"])]
         kept = max((one for one in (json.loads(st.said_of(each) or "[]") for each in about) if len(one) > 2), key=lambda one: one[2], default=None)
         if pulls and (kept is None or kept[2] < pulls[-1]["changed"]):   # else what came after them is how it ended
+            if (seen := st.seen_times(item["id"])) is not None and seen[1] > pulls[-1]["changed"]:   # found again since, and offered to its readers as the item it was
+                continue
             ended, last = pulls[-1]["changed"], last_round(st, pulls[-1]["id"])
             why = f"its pull request was {CLOSED}" if pulls[-1]["reason"] == CLOSED else "a person said no to its pull request"
             if last is not None and last["stands"] == "handed":
                 why += f"; Nyx had handed it back: {NOWHERE if last['why'].startswith(NOWHERE) else last['why']}"   # what follows there is how the engine ended, in its words
         else:
-            if kept is None or item["status"] == DONE and (not st.said_of(f"nothing/{item['id']}") or service.taker(home, st, config, item)[0] != "nothing"):   # to be built again, or by another job that has yet to take it up: it has not ended
+            if kept is None or item["status"] == DONE and (not st.said_of(f"nothing/{item['id']}") or service.taker(home, st, config, item)[0] not in ("nothing", *(["became"] if pulls else []))):   # to be built again, or by another job that has yet to take it up: it has not ended
                 continue
             job, cause, ended, *more = kept
             why = f"{job} took it up and no change came of it: {more[2] if len(more) > 2 else cause}" + ("; it was withdrawn then" if item["status"] == REJECTED else "")   # the cause of one that was set aside repeats the engine, as in `tried_before`
-        seen = st.seen_times(item["id"])
-        if ended < now - KEEP_DAYS * 86400 or item["status"] == DONE and seen is not None and float(seen[1]) > ended:   # planned anew since, and kept as the item it was
+        if ended < now - KEEP_DAYS * 86400:
             continue
-        made_by = makers.get(item["id"])
-        may = not item["marks"] and (near(host, engine) or bool(made_by) and not near(host, made_by[0]))
-        lines.append(f"- item {item['id'][:8]}, {'whose title is not kept' if title is None else 'whose title is not told here' if not may else json.dumps(title[:120], ensure_ascii=False)}: {' '.join(why.split())[:300]}")
+        lines.append(f"- item {item['id'][:8]}, {'whose title is not kept' if title is None else 'whose title is not told here' if not may_know(st, config, job_name, item, host, engine) else json.dumps(title[:120], ensure_ascii=False)}: {' '.join(why.split())[:300]}")
         if len(lines) == PLANS:
             break
     return lines
