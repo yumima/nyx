@@ -366,9 +366,9 @@ def unruled(home, application, host, table, token):
                                 f"{main_branch(application)}; the owner can accept that with [applications.{app}] review_rule = \"waived\" in host.toml")
 
 
-def open(home, application, item, host=None):
-    """Push the proposal's branch and open its pull request. Returns {"ref": where it is}. Raises NotReady when it is
-    certain that nothing is left opened; any other error means it can't be told."""
+def open(home, application, item, host=None, beside=()):
+    """Push the proposal's branch and open its pull request; each line of `beside` is a paragraph of its own in its text.
+    Returns {"ref": where it is}. Raises NotReady when it is certain that nothing is left opened; any other error means it can't be told."""
     config, content = application.config, item["content"]
     table, branch = table_of(home, config), content["branch"]
     if not guard.BRANCH.fullmatch(branch):
@@ -387,7 +387,8 @@ def open(home, application, item, host=None):
         raise NotReady(f"the branch could not be pushed: {pushed.stderr.replace(token or 'no key in use', '…').strip()[-200:]}")
     if table["connector"] == "git":
         return {"ref": f"{branch} at the checkout's remote"}
-    body = (f"{told_outside(home, application, content)}\n\nThe application's tests on this change: {content.get('tests', 'not run')}\n\n"
+    others = "".join(f"\n\n{line}" for line in beside)
+    body = (f"{told_outside(home, application, content)}\n\nThe application's tests on this change: {content.get('tests', 'not run')}{built_on(content)}{others}\n\n"
             f"Proposed by Nyx (job `{item['job']}`); the change was written by a coding engine. Nyx does not merge: review and merge are the authority's.\n\n<!-- nyx:{item['id']} -->")
     status, made = ask(table, token, "POST", f"/repos/{repo}/pulls", {"title": placeless(home, application, content.get("title", branch))[:200], "head": branch, "base": main_branch(application), "body": body})
     if status == 201 and isinstance(made, dict) and isinstance(made.get("html_url"), str):
@@ -432,6 +433,14 @@ def revise(home, application, item, host):
         raise NotReady(f"the branch could not be pushed: {pushed.stderr.replace(token or 'no key in use', '…').strip()[-200:]}")
 
 
+def built_on(content):
+    """The commit the tests were run on and the main branch's commit the change was built on, as a paragraph that follows
+    what the tests said; "" where neither is known."""
+    tested, base = content.get("tested"), content.get("base")
+    said = [*([f"The tests were run on commit {tested[:12]}."] if tested else []), *([f"The change was built on commit {base[:12]} of the main branch."] if base else [])]
+    return "\n\n" + " ".join(said) if said else ""
+
+
 def placeless(home, application, text):
     """A text without where things are on this computer, which is no one else's business: the application's folder by its
     name alone, Nyx's own two as <nyx>, the home folder as ~. Each as it is written, and as it is where it is reached through a link."""
@@ -460,7 +469,7 @@ def comment(home, application, item):
     status, there = pages(table, token, path)
     if status != 200:
         return False
-    text = f"Revised as asked, in {content['commit'][:12]}.\n\n{told_outside(home, application, content)}\n\nThe application's tests on the whole change as it is now: {content.get('tests', 'not run')}\n\n{mark}"
+    text = f"Revised as asked, in {content['commit'][:12]}.\n\n{told_outside(home, application, content)}\n\nThe application's tests on the whole change as it is now: {content.get('tests', 'not run')}{built_on(content)}\n\n{mark}"
     return any(isinstance(one, dict) and mark in str(one.get("body")) for one in there) or ask(table, token, "POST", path, {"body": text})[0] == 201
 
 
