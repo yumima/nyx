@@ -194,8 +194,9 @@ class Home(Kept):
         path.write_text(a + "[jobs.plan]" + b.replace("enabled = true", "enabled = false", 1)); self.merge(self.app); self.assertEqual(stands(), {"Done": "plan · not taken: its job is switched off"})
         body = self.shown(ask=asked); self.assertIn("Not taken: its job is switched off.", body); self.assertNotIn("It waits for its agent", body)
         path.write_text(whole); self.merge(self.app); self.assertEqual(stands(), {"Working": "plan · next in line"})
-    def test_a_new_asking_says_that_the_chief_changes_nothing_and_which_command_does(self):
-        for how in ({}, {"view": "new"}): body = html.unescape(self.shown(**how)); self.assertIn("it changes nothing", body); self.assertIn('<code>nyx ask example plan "…"</code>', body)
+    def test_a_new_asking_says_how_work_begins_and_where_there_is_no_chief_which_command_does_it(self):
+        for how in ({}, {"view": "new"}): body = html.unescape(self.shown(**how)); self.assertIn("proposes who does it: you press once", body); self.assertIn('<code>nyx ask example plan "…"</code>', body)
+        with unittest.mock.patch.object(chief, "standing", return_value={"state": "ready"}): self.assertNotIn("<code>nyx ask", self.shown(view="new"))
         with unittest.mock.patch.object(service, "settings", return_value=None): self.assertNotIn("<code>nyx ask", ui.conversation(self.home, "example"))
     def test_a_survey_is_told_under_the_name_of_the_engine_that_wrote_it(self):
         self.keep("survey", "report", {"title": "Survey of example", "what": "a shop"}, run.DONE, service.SURVEY); said = self.steps(self.shown(chosen="survey")); self.assertIn("reported by an engine that is not known, in a survey", said)

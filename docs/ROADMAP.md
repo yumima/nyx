@@ -85,5 +85,5 @@ The template's cases pass, three runs each, which shows the plumbing and little 
 - A new ledger file each month; quiet hours.
 - Short work before long work in the engines' line: it is one line, first come, first served.
 - Converting the state when a column's meaning changes, which a person does.
-- Reviews by the chief in the window, with their buttons, and turning what was said with it into the planner's tasks: `nyx chief` asks it in the terminal, and it answers in words alone.
+- Reviews by the chief in the window, with their buttons, and starting what it proposes from a terminal. It answers in words, and may propose one task, which the owner starts at the page with one press.
 - In the session and at the page: an answer to a task already under way, a no to one part of a change, and more than one task at a time.
