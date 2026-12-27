@@ -32,6 +32,7 @@
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
   nyx approve <id> --at "<date> <hour>"   the same yes for a time: the effect is carried out then, if the stop and the limits allow it then
   nyx reject <id>           say no; nothing happens. A plan that has its yes too, until a job takes it up, or once no change came of it
+  nyx instead <id> "<words>"   have a waiting plan made another way: the job that made it is asked again, now, with your words, and what comes back takes its place and waits for your yes
   nyx again <id>            have a plan built again that a job took up and of which no change came, or a task tried once more that was set aside after three same failures; the job's next run takes it up
   nyx posted <id> [address]   say that you posted an item that is yours to post, with the address of the post where there is one
   nyx posted <id> --not "<why>"   say that you did not post it, and why
@@ -1018,7 +1019,7 @@ def operate(home, name, rest):
     return usage(name, rest)
 
 
-CODES = {"right": 0, "wrong": 0, "done": 0, "running": 0, "stopped": 0, "rejected": 0, "let go": 0, "undone": 0, "demoted": 0, "restored": 0, "remembered": 0, "forgot": 0, "not posted": 0, "waiting": 3, "held": 3, "yours to post": 3, "refused": 4, "unknown": 5}   # what a command's result exits with
+CODES = {"right": 0, "wrong": 0, "done": 0, "running": 0, "stopped": 0, "rejected": 0, "let go": 0, "undone": 0, "demoted": 0, "restored": 0, "remembered": 0, "forgot": 0, "not posted": 0, "asked already": 0, "waiting": 3, "held": 3, "yours to post": 3, "refused": 4, "unknown": 5}   # what a command's result exits with
 
 
 def get_git_tag():
@@ -1037,6 +1038,8 @@ def show(home, item):
     if item["reason"]:
         print(f"  {item['reason']}")
     for line in service.rounds_told(item):
+        print(f"  {line}")
+    for line in service.instead_told(item):
         print(f"  {line}")
     if service.merge_words(item):
         print(f"  {service.merge_words(item)}")
@@ -1293,7 +1296,7 @@ def command(home, name, rest, run, service):
         said = service.draft(home, rest[0])
         print("\n".join(said))
         return CODES["refused"] if said[0].startswith("refused") else 0
-    if name in ("run", "suggest", "chief"):   # ended from outside, Nyx still stops what it started: an engine or a test is not left running on its own
+    if name in ("run", "ask", "instead", "suggest", "chief"):   # ended from outside, Nyx still stops what it started: an engine or a test is not left running on its own
         import engines, signal
         def ended(number, frame):
             for one in (signal.SIGTERM, signal.SIGHUP):   # asked once is enough: a second ask would break off the stopping. A function and not SIG_IGN, which programs started later would inherit
@@ -1608,6 +1611,21 @@ def command(home, name, rest, run, service):
         result = service.approve(home, item["id"], fingerprint, who, later) if fingerprint else {"result": "waiting", "reason": "not approved"}
     elif name == "reject" and len(rest) == 1:
         result = service.reject(home, rest[0], who)
+    elif name == "instead" and len(rest) >= 2:   # kept, and the job that made the plan asked now, as with `nyx ask`
+        result = service.instead(home, rest[0], " ".join(rest[1:]), who)
+        if result["result"] in ("asked", "asked already"):   # the same words again too: the job may have failed on them, or never have begun
+            import engines
+            print(f"{result['result']}: {result['reason']}")
+            plan = service.item(home, rest[0])
+            try:
+                for app, job, what in run.cycle(home, engines.available(home.host(), home), only=(plan["app"], plan["job"])):
+                    print(f"{app:<16} {job:<14} {what}")
+            except state.Busy:   # the words are kept, whoever is at work
+                print("kept: a cycle is working on this application, and your words are taken up next")
+                return CODES["held"]
+            for line in service.instead_told(service.item(home, plan["id"]))[1:]:
+                print(line)
+            return 0
     elif name == "again" and len(rest) == 1:
         result = service.again(home, rest[0], who)
     elif name == "posted" and len(rest) >= 3 and rest[1] == "--not":

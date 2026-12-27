@@ -63,6 +63,8 @@ create table if not exists reads (app text, source text, location text not null,
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 create table if not exists suggested (item text, mark text, app text not null, job text not null, kind text not null, engine text not null, model text not null, content text not null, status text not null,
     came text not null, label text not null, does text not null, why text not null, wrong_if text not null, missing text not null, cut text not null, at real not null, answered text not null, answered_at real not null, primary key (item, mark));   -- what a strong engine suggested for an item as it stood then, which is its mark; content is a fingerprint, never the words; answered is what the owner then said, yes, no, words or again, and '' while they said nothing
+create table if not exists instead (item text primary key, app text not null, job text not null, words text not null, who text not null, at real not null,
+    input text not null, stands text not null, why text not null, new text not null);   -- what a person wants done in place of a waiting plan, in their words: the last asking for each plan; input names that asking to the job, stands is asked, nothing (why says why no other plan came) or replaced (by the item new); why beside asked says why the job can't be asked now
 """
 SUGGESTION = ("item", "mark", "app", "job", "kind", "engine", "model", "content", "status", "came", "label", "does", "why", "wrong_if", "missing", "cut", "at")   # the columns of `suggested` that hold the suggestion; the answer to it stands beside them
 
@@ -308,6 +310,15 @@ class State:
             return None
         return json.loads(shown[0]), [name[5:] for (name,) in self.db.execute("select name from steps where run = ? and name like 'made/%'", (row[0],))]
 
+    def run_of(self, id):
+        """The first run that made an item, which is the one `made_from` tells of; None when it is not kept."""
+        row = self.db.execute("select run from steps where name = ? order by at limit 1", (f"made/{id}",)).fetchone()
+        return row[0] if row else None
+
+    def not_made(self, run, id):
+        """Take an item out of what a run made: nothing that run made is tied to it."""
+        self.db.execute("delete from steps where run = ? and name = ?", (run, f"made/{id}"))
+
     def once(self, id, app, job, kind, do, find=None):
         """Do an action at most once.
 
@@ -446,6 +457,26 @@ class State:
         self.db.execute("insert into rounds (item, base, who, asked, stands, at, why) values (?, ?, '', '', 'handed', ?, ?) "
                         "on conflict (item, base) do update set stands = excluded.stands, at = excluded.at, why = excluded.why", (id, base, time.time(), why))
 
+    def ask_instead(self, item, app, job, words, who, input):
+        """Keep what a person wants done in place of a waiting plan. Said anew, the later words stand, and `input` names them to the job."""
+        self.db.execute("insert into instead (item, app, job, words, who, at, input, stands, why, new) values (?, ?, ?, ?, ?, ?, ?, 'asked', '', '') on conflict (item) do update set "
+                        "words = excluded.words, who = excluded.who, at = excluded.at, input = excluded.input, stands = 'asked', why = '', new = ''", (item, app, job, words, who, time.time(), input))
+
+    def instead(self, item):
+        """What a person last wanted done in place of this plan and how that stands, or None."""
+        names = ("item", "app", "job", "words", "who", "at", "input", "stands", "why", "new")
+        row = self.db.execute(f"select {', '.join(names)} from instead where item = ?", (item,)).fetchone()
+        return dict(zip(names, row)) if row else None
+
+    def insteads(self, app, job):
+        """What this job is still to be asked in place of its plans that wait, the oldest first."""
+        rows = self.db.execute("select item from instead where app = ? and job = ? and stands = 'asked' and item in (select id from items where status = 'waiting') order by at, rowid", (app, job)).fetchall()
+        return [self.instead(item) for (item,) in rows]
+
+    def instead_stands(self, item, stands, why="", new=""):
+        """How the asking in place of a plan stands from now on, and why."""
+        self.db.execute("update instead set stands = ?, why = ?, new = ? where item = ?", (stands, why, new, item))
+
     def approved(self):
         """The ids of the items a person said yes to."""
         return {row[0] for row in self.db.execute("select distinct id from approvals")}
@@ -489,6 +520,7 @@ class State:
             made_for = json.loads(content).get("for")
             self.db.execute("update rounds set revised = (revised = 1 or was != ''), asked = '', was = '' where item = ?", (id,))   # first: one that is emptied is not looked at again
             self.db.execute("update suggested set why = '', wrong_if = '', missing = '' where item = ?", (id,))
+            self.db.execute("update instead set words = '' where item = ?", (id,))
             self.db.execute("update items set content = ? where id = ?", (json.dumps({"forgotten": True, **({"for": made_for} if isinstance(made_for, str) else {})}), id))
         return len(old)
 
@@ -573,6 +605,10 @@ class State:
         """The item that stands for this thing now, if it was found before and is not over: (item id, times seen)."""
         return self.db.execute("select item, times from same where app = ? and job = ? and key = ? and over is null", (app, job, key)).fetchone()
 
+    def stands_for(self, item):
+        """The things this item stands for now, each by its key."""
+        return [key for (key,) in self.db.execute("select key from same where item = ? and over is null", (item,))]
+
     def let_go(self, item):
         """The thing this item stands for is over: found again, it is a new item."""
         self.db.execute("update same set over = ? where item = ? and over is null", (time.time(), item))
@@ -600,14 +636,15 @@ class State:
         return self.db.execute("select count(*) from same where app = ? and job = ? and key = ?", (app, job, key)).fetchone()[0]
 
     def close_unseen(self, app, job, since):
-        """What a job's last whole look no longer shows is over. Returns the items it stood for."""
-        rows = self.db.execute("select item from same where app = ? and job = ? and over is null and last < ?", (app, job, since)).fetchall()
-        self.db.execute("update same set over = ? where app = ? and job = ? and over is null and last < ?", (time.time(), app, job, since))
+        """What a job's last whole look no longer shows is over. Returns the items it stood for. One that stands for more than one thing is over with the last of them."""
+        rows = self.db.execute("select item from same where app = ? and job = ? and over is null group by item having max(last) < ?", (app, job, since)).fetchall()
+        for (item,) in rows:
+            self.let_go(item)
         return [row[0] for row in rows]
 
     def seen_times(self, item):
         """How often the thing an item stands for was found, when it was last found and whether it is over; None for an item with no such record."""
-        return self.db.execute("select times, last, over from same where item = ?", (item,)).fetchone()
+        return self.db.execute("select times, last, over from same where item = ? order by over is not null, last desc", (item,)).fetchone()
 
     def ask(self, id, app, job, text, who):
         """Keep what the owner asked a job to do. The same words asked again are a new asking."""

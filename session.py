@@ -29,6 +29,7 @@ COMMANDS = (
     ("Decide", "show", (), "<number>", "One waiting item in full"),
     ("Decide", "approve", ("a",), "<number> [<date> <hour>]", "Say yes to one item's exact content, at once or for a time"),
     ("Decide", "reject", ("r",), "<number>", "Say no; nothing happens"),
+    ("Decide", "instead", (), "<number> <words>", "Have a plan made another way, in your words"),
     ("Decide", "posted", (), "<number> [address] | --not <why> | --again", "It was posted, or not"),
     ("Decide", "again", (), "<number>", "Have a plan nothing came of built again"),
     ("Decide", "judge", (), "<n|id> right|wrong [why]", "Was what an agent made right?"),
@@ -46,7 +47,7 @@ COMMANDS = (
 NAMES = {name: one[1] for one in COMMANDS for name in (one[1], *one[2])}
 SHORT = {"a": "approve", "r": "reject", "u": "undo", "q": "quit", "stop": "stop", "resume": "resume", "status": "status", "log": "log", "report": "report", "help": "help"}   # typed without the /
 OF_ONE = ("inbox", "lessons", "stop", "resume", "status", "ready", "log", "report")   # commands of `nyx` that take an application's name
-PLAIN = (*OF_ONE, "run", "show", "approve", "reject", "posted", "again", "judge", "undo", "help")   # the commands of `nyx` that the session has too, under the same name
+PLAIN = (*OF_ONE, "run", "show", "approve", "reject", "instead", "posted", "again", "judge", "undo", "help")   # the commands of `nyx` that the session has too, under the same name
 HINT = "  Type what you want done, or / for the commands. A number shows that item; a <number> approves it; q leaves."
 SPOT = {"working": "●", "waiting": "○", "done": "◆", "set aside": "◌", "idle": "◇"}
 WIDE = 78
@@ -96,6 +97,8 @@ def card(home, item, say):
     if item["reason"]:
         say(f"  {here(item['reason'])}")
     for line in service.rounds_told(item):   # a reviewer's words stay as they are
+        say(f"  {line}")
+    for line in service.instead_told(item):   # and a person's
         say(f"  {line}")
     for line in item.get("shares_told", ()):
         say(f"  {line}")
@@ -215,6 +218,21 @@ class Session:
         self.asked = service.asks(self.home, app=self.app)
         self.view(next((one for one in self.asked if one["id"] == result["reason"]), None))
 
+    def other_way(self, chosen, words):
+        """Keep how a plan is wanted instead and have its job asked now; the plan that comes back waits like any other."""
+        result = service.instead(self.home, chosen["id"], words, self.who, chosen["fingerprint"])
+        self.answer(result)
+        if result["result"] not in ("asked", "asked already"):   # the same words again have it asked too: it may have failed on them, or never have begun
+            return
+        try:
+            for line in self.work(chosen["app"], chosen["job"]):
+                self.say(f"  {line}")
+        except state.Busy:
+            self.say("  kept: a cycle is running on this computer, and your words are taken up next")
+            return
+        for line in service.instead_told(service.item(self.home, chosen["id"]))[1:]:
+            self.say(f"  {line}")
+
     def view(self, one, change=False):
         if one is None:
             return
@@ -321,6 +339,10 @@ class Session:
             chosen = self.numbered(rest[0], ids)
             if chosen:
                 self.answer(service.reject(home, chosen["id"], self.who))
+        elif name == "instead" and len(rest) >= 2 and (ids or rest[0].isdigit()):
+            chosen = self.numbered(rest[0], ids)
+            if chosen:
+                self.other_way(chosen, " ".join(rest[1:]))
         elif name == "posted" and len(rest) >= 3 and rest[1] == "--not":   # as `nyx posted` takes it
             chosen = self.numbered(rest[0], ids=True)
             if chosen:
@@ -381,6 +403,8 @@ class Session:
             rest = [rest[0], *(unquoted(rest[2:]).split() or [""])]   # no time in the quotes is no time that can be read, never a yes for at once
         elif name == "judge" and len(rest) > 2:
             rest = [*rest[:2], unquoted(rest[2:])]
+        elif name == "instead" and len(rest) > 1:   # its words are free: one that begins with -- is a word like any other
+            rest = [rest[0], unquoted(rest[1:])]
         elif name not in PLAIN or name in OF_ONE and rest or name == "run" and len(rest) != 2 or name != "posted" and any(word.startswith("--") for word in rest):
             return self.say(f"  A line that begins with nyx is a command, and this one is typed in a terminal, outside the session: {text}")
         return self.command(name, rest, ids=True)

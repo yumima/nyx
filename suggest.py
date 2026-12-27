@@ -50,7 +50,7 @@ LATEST = 20           # answered suggestions that count, the newest
 FEW = 10              # with fewer answered it is said that they are too few
 BAR = 0.8             # with that many answered, the share that agreed below which none of the kind is shown
 WORDS = {service.APPROVE: "yes", service.NOW: "yes", service.LATER: "yes", service.THERE: "yes", service.REJECT: "no", service.WITHDRAW: "no", service.LET_GO: "no",
-         service.REWORD: "words", service.AGAIN: "again"}   # what each offered answer comes to, in the words the owner's own is kept in
+         service.REWORD: "words", service.INSTEAD: "words", service.AGAIN: "again"}   # what each offered answer comes to, in the words the owner's own is kept in
 
 # What Nyx itself says beside a suggestion. The words are a fixed English list: they warn too often rather than too seldom.
 WATCHED = ("**/guard.py", "**/limits.py", *guard.GUARDED)
@@ -67,8 +67,8 @@ Answer with one JSON object and nothing else: {"answer": "<number of one offered
 
 
 def choices(need):
-    """The answers an engine may suggest, each by its number among those offered: {"1": option}. A time is the person's to name, so that answer is left out."""
-    return {str(number): option for number, option in enumerate(need["options"], 1) if option["label"] != service.LATER}
+    """The answers an engine may suggest, each by its number among those offered: {"1": option}. A time is the person's to name, and so are the words for another plan, so those answers are left out."""
+    return {str(number): option for number, option in enumerate(need["options"], 1) if option["label"] not in (service.LATER, service.INSTEAD)}
 
 
 def told(option):
