@@ -364,6 +364,8 @@ def shape(config):
         if outputs.get(alarm, {}).get("connector") != "mail":
             found.append("monitor.alarm must name an [outputs.<name>] with connector mail: an alarm is a letter to the owner")
         else:
+            if "secret" not in outputs[alarm]:
+                found.append(f"outputs.{alarm}.secret: the mail server lets nobody send without a key, so an alarm would never go out")
             found += [f"outputs.{alarm}.{name}: an alarm is sent by Nyx itself, in its own words and with nobody's yes, so its output has none" for name in ("approvals", "disclosure", "alone") if name in outputs[alarm]]
     for name, job in config["jobs"].items():
         where = f"jobs.{name}: "
@@ -559,16 +561,19 @@ def host_problems(host):
     # plans = "ask": what a job that reads owner plans, its items, waits for a yes before another job builds it; absent, such an item is kept at once.
     # engines = {<job> = "<engine>"}: that job is done by that engine and by no other. Only the shape is checked here: a wrong name skips its job, and no other.
     # chief = "<engine>": the engine the owner asks as this application's chief, with `nyx chief`. Only the shape is checked here too: `nyx chief` says what it still needs.
+    # alarm_to = "<address>": the owner's own address. Nyx's monitor may write to it by itself, and to no other, when an address is down or back.
     grants = host.get("applications", {})
-    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief"}
-                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief"))
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief", "alarm_to"}
+                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief", "alarm_to"))
                                          for grant in grants.values()):
-        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", monthly_cap, suggestions, engines, chief, keeps, reads, and web and api, the addresses of its code host']
+        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", monthly_cap, suggestions, engines, chief, alarm_to, keeps, reads, and web and api, the addresses of its code host']
     for name, grant in grants.items():
         if "engines" in grant and (not isinstance(grant["engines"], dict) or not all(isinstance(engine, str) and engine for engine in grant["engines"].values())):
             return [f"applications.{name}.engines must be a table of job = the engine that does it"]
         if "chief" in grant and not (isinstance(grant["chief"], str) and grant["chief"]):
             return [f"applications.{name}.chief must be the name of an engine"]
+        if "alarm_to" in grant and not (isinstance(grant["alarm_to"], str) and re.fullmatch(r"[^\s@<>,;\"]+@[^\s@<>,;\"]+", grant["alarm_to"])):
+            return [f"applications.{name}.alarm_to must be the one mail address an alarm goes to, and nothing beside it"]
         if "monthly_cap" in grant and (type(grant["monthly_cap"]) is not int or grant["monthly_cap"] < 0):
             return [f"applications.{name}.monthly_cap must be a whole number, 0 or more: how often this application may ask each engine outside this computer in a month"]
         if "suggestions" in grant and (type(grant["suggestions"]) is not int or grant["suggestions"] < 0):

@@ -284,6 +284,14 @@ class Flow(Fixture):
         (self.app / ".nyx/app.toml").write_text((self.app / ".nyx/app.toml").read_text().replace('"echo all good"', '"touch ran-anyway"')); self.commit("x")
         self.assertIn("the owner hasn't let this application's tests run", self.happened({"plain": analyst})["finder"]); self.assertFalse((self.app / "ran-anyway").exists())
         self.assertIn("may hold only tests", " ".join(nyx.host_problems({"owner": "o", "applications": {"example": {"tests": "open", "anything": True}}})))
+    def test_the_guard_is_told_whom_an_effect_goes_to_and_the_one_address_the_owner_lets_alarms_go_to(self):
+        said = lambda to: nyx.host_problems({"owner": "o", "applications": {"example": {"alarm_to": to}}}); self.assertEqual(said("me@example.com"), [])
+        for wrong in ("", "me", "me@example.com, you@example.com", "Me <me@example.com>", "me@example.com\n", ["me@example.com"], True): self.assertIn("must be the one mail address", " ".join(said(wrong)), wrong)
+        self.assertNotIn("you@example.com", " ".join(said("me@example.com you@example.com")))   # what stands there is not repeated
+        host = self.home.config / "host.toml"; application, st = run.applications(self.home)["example"], self.home.state(); self.addCleanup(st.db.close)
+        item = {"id": "a1", "app": "example", "job": nyx.MONITOR, "kind": "letter", "marks": [], "content": {"to": "me@example.com"}}
+        self.assertEqual([one.get(name) for one, name in zip(run.question(self.home, st, application, item), ("to", "alarm_to"))], ["me@example.com", None])
+        host.write_text(HOST.replace('[applications.example]\n', '[applications.example]\nalarm_to = "me@example.com"\n')); self.assertEqual(run.question(self.home, st, application, item)[1]["alarm_to"], "me@example.com")
     def test_tests_run_only_sealed_where_the_application_names_live_hosts(self):
         import contextlib
         none, named, ran = 'blocked_hosts = []', 'blocked_hosts = ["shop.example.com"]', self.app / "ran-anyway"

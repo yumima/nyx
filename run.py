@@ -296,6 +296,7 @@ def situation(home, st, config, item):
         "earned": None if item["kind"] not in config.get("outputs", {}) else 0 if anew else earned(st, config, item["job"], st.makers().get(item["id"])),   # of the engine that made this effect, not of the one chosen now
         "alone": (home.host() or {}).get("applications", {}).get(app, {}).get("alone") == "open",
         "plans": (home.host() or {}).get("applications", {}).get(app, {}).get("plans"),
+        "alarm_to": (home.host() or {}).get("applications", {}).get(app, {}).get("alarm_to"),
         "stop": stopped(home, app),
         "demoted": st.demoted(app),
         "approved_by": st.approved_by(item["id"], agreed(config, item)),
@@ -310,7 +311,7 @@ def question(home, st, application, item):
     """What the guard is asked about one item, as things stand now: (the action, the situation). Read and never changed, so
     an interface can say beforehand what an answer would do, by the same rules that decide it."""
     config, app, kind = application.config, item["app"], item["kind"]
-    action, now = {"job": item["job"], "kind": kind, "id": item["id"]}, situation(home, st, config, item)
+    action, now = {"job": item["job"], "kind": kind, "id": item["id"], "to": item["content"].get("to")}, situation(home, st, config, item)
     if kind == "pull-request":   # what it changes is read with git, never taken from what an engine said
         branch = item["content"].get("branch")
         paths = changing(home, application, branch) if isinstance(branch, str) and guard.BRANCH.fullmatch(branch) else None
