@@ -48,8 +48,21 @@ PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <key>CFBundleShortVersionString</key><string>1</string>
 </dict></plist>
 """
-ICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#12131a"/>'
-        '<path d="M84 26a40 40 0 1 0 18 62 32 32 0 0 1-18-62z" fill="#f5f5f7"/><circle cx="92" cy="40" r="5" fill="#0a84ff"/></svg>\n')
+# The goddess of night: her face is the crescent moon, her crown the roof of a factory, her brain a chip; before her a hammer and a ruler.
+ICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><defs><linearGradient id="night" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2560"/>'
+        '<stop offset="1" stop-color="#0d0d1c"/></linearGradient></defs><rect width="128" height="128" rx="28" fill="url(#night)"/><g transform="translate(64 64) scale(0.8) translate(-72 -62)">'
+        '<path d="M95 38 C80 40 73 45 73 52 C73 54 75 56 77 59 L85 69 C86 71 84 72.5 80 73 C79 75 83 76 83 78 C83 79.5 80 80 80 81 C80 82 82.5 83 82 85 C81 87 78 87 78 90 C78 95 84 100 95 101 A43 43 0 1 1 95 38 z" fill="#f4f2ff"/>'
+        '<path d="M54 57 L54 44 M62 57 L62 51 L69 46 M46 57 L46 52 L39 46 M42 64 L30 64 M42 73 L35 73 L30 80 M47 80 L47 88 L40 95 M60 80 L60 92" fill="none" stroke="#2a2560" stroke-width="2.8" stroke-linejoin="round"/>'
+        '<circle cx="54" cy="44" r="3.4" fill="#2a2560"/><circle cx="69" cy="46" r="3.4" fill="#2a2560"/><circle cx="39" cy="46" r="3.4" fill="#2a2560"/><circle cx="30" cy="64" r="3.4" fill="#2a2560"/>'
+        '<circle cx="30" cy="80" r="3.4" fill="#2a2560"/><circle cx="40" cy="95" r="3.4" fill="#2a2560"/><circle cx="60" cy="92" r="3.4" fill="#2a2560"/>'
+        '<rect x="39" y="54" width="30" height="28" rx="5" fill="#2a2560"/>'
+        '<path d="M45 76 L51 60.5 L57 76 M47.300 71.300 H54.700 M63 60 V76.200" fill="none" stroke="#ffd479" stroke-width="3.2" stroke-linejoin="round"/>'
+        '<path transform="translate(44 25) rotate(-22) scale(0.95)" d="M-27 6 V-20 L-9 -5 V-20 L9 -5 V-20 L27 -5 V6 Q0 -7 -27 6 z" fill="#ffd479"/><g transform="translate(114 72) scale(0.8)">'
+        '<g transform="rotate(45)"><rect x="-5.5" y="-22" width="11" height="44" rx="1.5" fill="#ffd479"/><rect x="-5.5" y="-17" width="5.5" height="2.2" fill="#1a183b"/>'
+        '<rect x="-5.5" y="-11" width="3.6" height="2.2" fill="#1a183b"/><rect x="-5.5" y="-5" width="5.5" height="2.2" fill="#1a183b"/><rect x="-5.5" y="7" width="3.6" height="2.2" fill="#1a183b"/>'
+        '<rect x="-5.5" y="13" width="5.5" height="2.2" fill="#1a183b"/></g><g transform="rotate(-45)">'
+        '<path d="M-3 -13 H3 V22 Q3 24.5 0 24.5 Q-3 24.5 -3 22 z M-14 -26 H-7 V-24 H7 L15 -21 V-17 L7 -13 H-7 V-11 H-14 z" fill="#1a183b" stroke="#1a183b" stroke-width="6" stroke-linejoin="round"/>'
+        '<path d="M-3 -13 H3 V22 Q3 24.5 0 24.5 Q-3 24.5 -3 22 z M-14 -26 H-7 V-24 H7 L15 -21 V-17 L7 -13 H-7 V-11 H-14 z" fill="#ffd479"/></g></g></g></svg>\n')
 ENTRY = """[Desktop Entry]
 Type=Application
 Name=Nyx
