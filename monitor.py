@@ -27,6 +27,7 @@ import state
 EVERY = 300            # seconds between two rounds
 SIGNED = "Nyx sent this by itself, from your computer."
 SLOW = 10              # seconds after which a mail server that took no letter is asked no more in this round
+BETWEEN = 0.2          # seconds between two letters, in which another can take the lock
 LAST = "This is the last such letter today; the inbox tells the rest."
 APART = 60             # seconds between the two tries of one round
 SECONDS = 10           # how long an address has to answer
@@ -225,13 +226,18 @@ def owner_of(home, app):
     return None if host is None else host.get("applications", {}).get(app, {}).get("alarm_to", "")
 
 
+def called(address, urls):
+    """An address as a letter names it: without its query, which can carry a token, and with its place in the list where another reads the same."""
+    plain = lambda url: urllib.parse.urlsplit(url)._replace(query="", fragment="").geturl()
+    urls = list(dict.fromkeys(urls))
+    return plain(address) + (f" (number {urls.index(address) + 1} in [monitor] urls)" if address in urls and [plain(url) for url in urls].count(plain(address)) > 1 else "")
+
+
 def written(st, config, told, to):
-    """A letter as it is sent now. Its words are fixed and hold nothing that was read; the address is named without its
-    query, which can carry a token. The last letter that the day's limit lets out says so."""
-    import connect   # here, not at the top: it reads this module's neighbours
+    """A letter as it is sent now. Its words are fixed and hold nothing that was read. The last letter that the day's limit lets out says so."""
     midnight = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
     most = min(config["outputs"][config["monitor"]["alarm"]]["max_a_day"], nyx.ALARMS_A_DAY)
-    address, since = connect.shown(told["address"], path=True), told["since"]
+    address, since = called(told["address"], config["monitor"]["urls"]), told["since"]
     subject, text = (f"{address} is down", f"{address} does not answer since {since}.") if told["word"] == "down" else (f"{address} answers again", f"{address} answers again. It was down since {since}.")
     last = [LAST] if st.alarms_since(midnight, config["name"]) + 1 >= most else []
     return {"to": to or "", "subject": subject, "text": "\n\n".join([text, *last, SIGNED])}
@@ -239,8 +245,8 @@ def written(st, config, told, to):
 
 def as_what(config, to):
     """As what a letter goes out: to whom, and through which output, set how."""
-    output = config["monitor"]["alarm"]
-    return {"to": to, "way": {"output": output, **{name: config["outputs"][output][name] for name in run.WAY if name in config["outputs"][output]}}}
+    output = config["monitor"].get("alarm")
+    return {"to": to, "way": output and {"output": output, **{name: config["outputs"][output][name] for name in run.WAY if name in config["outputs"][output]}}}
 
 
 def alarm(home, st, application, outage, word):
@@ -266,13 +272,14 @@ def alarm(home, st, application, outage, word):
     if there is None:
         st.say(f"alarm/{id}", json.dumps(told))
         st.add_item(id, app, nyx.MONITOR, output, written(st, config, told, to), ())
-    elif there["status"] == run.REFUSED and to and st.started(id) is None and st.result(id) is None and (tried := about(st, id)).get("way") and {name: tried[name] for name in ("to", "way")} != as_what(config, to):   # what it was refused for may be mended
+    elif there["status"] == run.REFUSED and to and st.started(id) is None and st.result(id) is None and {name: about(st, id).get(name) for name in ("to", "way")} != as_what(config, to):   # what it was refused for may be mended
         st.set_item(id, "new", "")
 
 
 def deliver(home, st, everything, found):
     """Take the letters that wait to the guard, each brought up to date first, and only where this round found the address
-    to stand as the letter says. The one lock is taken anew for each: a mail server that is slow holds nobody up for all of them."""
+    to stand as the letter says. The one lock is taken anew for each, and let go in between for
+    long enough that whoever waits for it gets it. A mail server that is slow is asked once in a round."""
     stands = {(name, address): stands for name, address, stands, why in found}
     for name in dict.fromkeys(name for name, address, _, why in found):
         application = everything[name]
@@ -284,19 +291,20 @@ def deliver(home, st, everything, found):
                 if item["status"] not in ("new", run.HELD) or stands.get((name, told["address"])) != ("down" if told["word"] == "down" else "up"):
                     continue
                 to, output = owner_of(home, name), config["monitor"].get("alarm")
+                if to is not None and st.started(id) is None and st.result(id) is None:   # as what it is tried: should it be refused, it is tried again once that is another
+                    st.say(f"alarm/{id}", json.dumps(told | as_what(config, to)))
                 if not output:
                     closed(home, st, item, "[monitor] names no output for alarms now")
                     continue
                 if st.started(id) is None and st.result(id) is None:   # nothing of it went out
                     st.renewed(id, output, written(st, config, told, to))
-                    if to:
-                        st.say(f"alarm/{id}", json.dumps(told | as_what(config, to)))
                 elif to is not None and (item["kind"], item["content"]["to"]) != (output, to):   # it can only be looked for where it was sent
                     closed(home, st, item, "its address or its output is another now")
                     continue
                 status, reason = run.carry(home, st, application, st.item(id))
-            if status == run.HELD and time.monotonic() - began > SLOW:   # the server is slow: the others wait for the next round
-                break
+            if status != run.DONE and time.monotonic() - began > SLOW:   # held, or it can't be told: the others, of any application, wait for the next round
+                return
+            time.sleep(BETWEEN)
 
 
 def kept(home, st, application, address, waves, dark, now):

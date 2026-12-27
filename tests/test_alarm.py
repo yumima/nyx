@@ -32,7 +32,7 @@ def later(action, config, now): return guard.refuse("'alarms': 4 of 4 today", wa
 
 class Alarm(Fixture):
     def setUp(self):
-        super().setUp()
+        super().setUp(); between = patch(monitor, "BETWEEN", 0); between.start(); self.addCleanup(between.stop)
         self.site, self.answers, _ = serving(self); self.url, self.now, self.handed = f"{self.site}/a", int(time.time()), []
         self.host(f'alarm_to = "{ME}"'); self.settle()
         def act(where, output, id, content): self.handed.append(content); return {"ref": "mail:1", "undo": None}
@@ -49,7 +49,7 @@ class Alarm(Fixture):
     def letters(self): return self.record(lambda st: [item for item in st.items() if item["kind"] == "alarms"])
     def outage(self, after): self.round(after, True); self.round(after + 300, True); self.round(after + 600, False)
     def words(self, after):
-        said, since = self.url.split("://")[1].replace(f":{self.url.split(':')[2].split('/')[0]}", ""), time.strftime("%Y-%m-%d %H:%M", time.localtime(self.now + after))
+        said, since = self.url, time.strftime("%Y-%m-%d %H:%M", time.localtime(self.now + after))
         return [{"to": ME, "subject": f"{said} is down", "text": f"{said} does not answer since {since}.{UNDER}"},
                 {"to": ME, "subject": f"{said} answers again", "text": f"{said} answers again. It was down since {since}.{UNDER}"}]
 
@@ -120,13 +120,24 @@ class Alarm(Fixture):
         (self.app / ".nyx/app.toml").write_text(settings().replace(json.dumps(["https://shop.example.com/"]), json.dumps([*urls, f"{self.site}/up"]))); self.commit("six")
         self.answers.update({f"/{n}": (503, None) for n in range(6)}); look = lambda after: monitor.watch(self.home, now=self.now + after, sleep=lambda seconds: None)
         tried = []
-        def slow(*given): tried.append(given); raise connectors.NotNow("no answer")
-        with patch(connectors, "act", slow), patch(monitor, "SLOW", -1): look(0)
-        self.assertEqual(len(tried), 1); self.record(lambda st: st.db.execute("delete from said where about like 'later/%'"))
-        look(300); self.assertEqual([LAST in letter["text"] for letter in self.handed], [False, False, False, True]); look(600); self.assertEqual(len(self.handed), 4)
+        def slow(*given): tried.append(given); raise error
+        for error in (connectors.NotNow("no answer"), OSError("cut")):   # held, or it can't be told: the server is asked once
+            tried.clear(); self.record(lambda st: st.db.execute("delete from said where about like 'later/%'"))
+            with patch(connectors, "act", slow), patch(monitor, "SLOW", -1): look(0)
+            self.assertEqual(len(tried), 1)
+        self.record(lambda st: st.db.execute("delete from said where about like 'later/%'"))
+        look(300); self.assertEqual([LAST in letter["text"] for letter in self.handed], [False, False, True]); look(600); self.assertEqual(len(self.handed), 3)   # the one of which it can't be told counts
     def test_an_address_is_named_without_what_its_query_carries(self):
         self.url = f"{self.site}/a?token=abc"; self.settle(); self.answers.update({"/a?token=abc": (503, None), "/a": (503, None)})
         monitor.watch(self.home, now=self.now, sleep=lambda seconds: None); self.assertEqual(len(self.handed), 1); self.assertNotIn("token", json.dumps(self.handed)); self.assertNotIn("abc", json.dumps(self.handed))
+        two = ["https://shop.example.com/", "https://shop.example.com:8443/", "https://a.example.com/h?token=x", "https://a.example.com/h?token=y"]
+        self.assertEqual([monitor.called(one, two) for one in two], [*two[:2], "https://a.example.com/h (number 3 in [monitor] urls)", "https://a.example.com/h (number 4 in [monitor] urls)"])
+    def test_an_address_that_was_taken_away_and_put_back_brings_the_letter_back(self):
+        with patch(guard, "decide", later): self.round(0, True)
+        self.host('plans = "ask"'); self.round(300, True); self.assertEqual(self.letters()[0]["status"], run.REFUSED)
+        self.host(f'alarm_to = "{ME}"'); self.settle(alarm=""); self.round(600, True); self.settle(); self.round(900, True); self.assertEqual(self.handed, self.words(0)[:1])
+        with patch(guard, "decide", later): self.round(1200, False)
+        self.settle(alarm=""); self.round(1500, False); self.assertEqual(len(self.handed), 1)
     def test_no_answer_is_taken_for_a_letter_of_nyxs_own(self):
         with patch(connectors, "act", side_effect=OSError), patch(connectors, "find", lambda *given: None): self.round(0, True)
         (letter,) = self.letters(); self.assertEqual(letter["status"], run.UNKNOWN); self.assertIn("can't be told whether it went out", service.need(self.home, letter, run.applications(self.home))["ask"])
