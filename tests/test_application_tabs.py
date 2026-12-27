@@ -57,6 +57,18 @@ class Tabs(Two):
         for path in ("/?view=applications", "/?view=add"): self.assertNotIn('class="strip"', self.seen(path), path)
         self.reject("another"); self.list(self.app)
         for path in ("/", "/?only=example", *(f"/?view={view}" for view in VIEWS)): self.assertNotIn('class="strip"', self.seen(path), path)
+    def test_with_one_application_the_list_and_adding_a_project_are_reached_after_anything_was_pressed(self):
+        ways = ('<a class="chip" href="/?only=&amp;view=applications">All applications</a>', '<a class="chip" href="/?only=&amp;view=add">Add a project</a>')
+        body = self.seen("/?only=another&view=applications")
+        for way in ways: self.assertNotIn(way, body)   # with two the menu has All, which leads to the list and its link
+        self.reject("another"); self.reject("example"); self.list(self.app)   # nothing needs the owner, so no number leads out of the choice
+        pressed = re.search(r'<a class="[^"]*" href="([^"]*)">Chief</a>', self.seen("/"))[1]
+        hood = re.search(r'href="([^"]*)">Under the hood</a>', self.seen(html.unescape(pressed)))[1]; self.assertIn("only=example", hood)
+        body = self.seen(html.unescape(hood))
+        for way in ways: self.assertIn(way, body)
+        body = self.seen("/?only=&view=applications"); self.assertIn('href="/?only=example&amp;view=applications"', body); self.assertIn('href="/?view=add"', body); self.assertNotIn(ways[0], body)
+        self.assertIn('action="/add"', self.seen("/?only=&view=add"))
+        for way in ways: self.assertIn(way, self.seen("/?only=another&view=applications"))   # nor does one no longer listed hold the owner
     def test_an_opened_box_opens_its_application(self):
         body = self.seen("/?app=another&box=job%2Fpost"); self.assertEqual(self.open(body), ["another"]); self.assertNotIn("example", self.below(body))
         self.assertEqual(self.open(self.seen("/?app=nobody&box=job%2Fpost")), ["example"])

@@ -1225,6 +1225,7 @@ SPOTS = {"needs you": "skip", "working": "busy", "halted": "wrong", "not usable"
 
 
 ADD = '<a class="chip" href="/?view=add">Add a project</a>'
+LEAVE = '<a class="chip" href="/?only=&amp;view=applications">All applications</a>'   # the empty only= is what `keep_chosen` never fills in
 ALL_OFF = "no job is switched on: enabled = true for one in its .nyx/app.toml, merged into its main branch"
 UNLISTED = "no application is listed by this name now"
 
@@ -1457,7 +1458,8 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
             about = {"name": app, "usable": False, "on": None, "problem": UNLISTED, "state": "halted" if stop else "idle", "waiting": 0, "queued": 0, "doing": None, "ran": None, "stop": stop}
         kinds = next((one["kinds"] for one in ready.found(home, app)), ())
         needs = f'<p><a href="/?view=needs">{need_you(about["waiting"])}</a></p>' if about["waiting"] else ""
-        return top + f'<div class="wide">{project(about, needs, service.drafts(home, app), service.made(home, app), service.start(home, app), kinds)}</div></html>'
+        ways = "" if tabs else LEAVE + ADD.replace("/?", "/?only=&amp;")   # both leave the choice, as the menu's All does where there is a menu
+        return top + f'<div class="wide">{ways}{project(about, needs, service.drafts(home, app), service.made(home, app), service.start(home, app), kinds)}</div></html>'
     if view == "system":   # these two are asked for again and again, so of the pipeline only what is counted above is read for them
         return top + f'<div class="wide">{system(service.topology(home, port, app))}</div></html>'
     if view == "agents":
