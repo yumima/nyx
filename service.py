@@ -1291,7 +1291,8 @@ def settings(apps, name):
     return apps[name].config if name in apps else None
 
 
-def item(home, id):
+def item(home, id, shares=False):
+    """One item with all that is known of it; with `shares`, for a view that shows it, also what else is under way in its files."""
     st = home.state()
     found = st.find_item(id)
     found = with_verdict(st, with_times(st, found)) if found else None
@@ -1300,9 +1301,13 @@ def item(home, id):
         found["made_with"] = {"engine": by[0], "model": by[1]} if by else None
     found = shown(found) if found else None
     if found and found["kind"] == "pull-request":
-        found = with_rounds(st, found, home.host(), settings(run.applications(home), found["app"]))
+        apps = run.applications(home)
+        found = with_rounds(st, found, home.host(), settings(apps, found["app"]))
         merge = st.merges().get(found["id"])
         found |= {"merge": merge} if merge else {}
+        if shares and settings(apps, found["app"]):   # worked out at each look, so it says what is so now
+            others = run.sharing(st, apps[found["app"]], found)
+            found |= {"shares": others, "shares_told": run.sharing_words(others)} if others else {}
     st.db.close()
     return found
 

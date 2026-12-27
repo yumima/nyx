@@ -22,6 +22,7 @@ only this account can read: what it answers holds what the page shows, customers
     and the median share of the merged lines that was added at review ("added"), a number from 0 to 1; null is not known. Those that were made anew after changes were asked for ("revised") and those not compared yet ("pending") stand in none of these numbers. In /report each engine of a job has its own, in "by_engine"
     in /report, waiting counts what of it is the owner's to answer and queued what goes on by itself
     in /inbox, an effect that may have been sent has "unsure": the question, where to look, why it is not known, its exact words, and the commands that answer it on the Nyx computer
+    in /items/<id>, an open pull request has "shares" where others not yet closed change the same files: of each its "id", "ref", "status" and "paths", those both change, null where that can't be told; and "shares_told", the same in words
     /lessons takes app=<name> too, and is empty for a name no lesson is kept of; /log takes refused=yes and then holds the refusals alone
     in /lessons, each lesson has "engine", the one its job uses now, or empty; "local", whether that one runs on this computer, null when not known; "unknown", why none can be told or used now; "reviews", whether another one may do it when it reads a change; and "reach", the same in words
 """
@@ -86,7 +87,7 @@ def answer(home, path, query):
     if path == "/report":
         return service.report(home, number(query, "days", 7, 366), app)
     if path.startswith("/items/") and path[len("/items/"):].isalnum():
-        item = service.item(home, path[len("/items/"):])
+        item = service.item(home, path[len("/items/"):], shares=True)
         return item and {"item": item, "timeline": service.timeline(home, item["id"]), "change": service.change(home, item)}
     return None
 
