@@ -5,6 +5,7 @@ can lower a number here and never raise it. See docs/DESIGN.md, sections 7 and 8
 NEVER = ("merge", "approve", "release")      # no job may do these, so no output may be called this
 MODES = ("shadow", "draft", "approve", "alone")   # keep the result here · propose · carry out effects, each after a yes · carry out alone what the job has earned
 EFFECTS_A_DAY = 20                           # the most any one output may be used in a day; an application can only lower it
+ALARMS_A_DAY = 4                             # letters Nyx's own monitor may send the owner in a day about addresses that are down or back, for one application
 LIMITS = {"open_pull_requests": 2, "issues_a_day": 10}   # per repository; per application. What reaches other people is bounded by Nyx itself
 OWN_LIMITS = ("coding_tasks_a_day",)         # work on this computer is bounded only when the application says so: no number is Nyx's
 OWNER_NOTES = 2000                           # bytes of the notes the owner keeps on this computer for every application: told on every run of every job

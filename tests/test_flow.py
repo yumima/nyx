@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Tests run by Nyx, a job that reads what another made, and a coding engine whose change becomes a proposed pull request."""
-import os, pathlib, shutil, subprocess, sys, unittest, unittest.mock
+import os, pathlib, shutil, subprocess, sys, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import nyx, run, seal, service, state
 import test_path
@@ -284,6 +284,17 @@ class Flow(Fixture):
         (self.app / ".nyx/app.toml").write_text((self.app / ".nyx/app.toml").read_text().replace('"echo all good"', '"touch ran-anyway"')); self.commit("x")
         self.assertIn("the owner hasn't let this application's tests run", self.happened({"plain": analyst})["finder"]); self.assertFalse((self.app / "ran-anyway").exists())
         self.assertIn("may hold only tests", " ".join(nyx.host_problems({"owner": "o", "applications": {"example": {"tests": "open", "anything": True}}})))
+    def test_the_guard_is_told_whom_an_effect_goes_to_and_the_one_address_the_owner_lets_alarms_go_to(self):
+        said = lambda to: nyx.host_problems({"owner": "o", "applications": {"example": {"alarm_to": to}}}); self.assertEqual(said("me@example.com"), [])
+        for wrong in ("", "me", "me@example.com, you@example.com", "Me <me@example.com>", "me@example.com\n", ["me@example.com"], True): self.assertIn("must be the one mail address", " ".join(said(wrong)), wrong)
+        self.assertNotIn("you@example.com", " ".join(said("me@example.com you@example.com")))   # what stands there is not repeated
+        host = self.home.config / "host.toml"; application, st = run.applications(self.home)["example"], self.home.state(); self.addCleanup(st.db.close)
+        item = {"id": "a1", "app": "example", "job": nyx.MONITOR, "kind": "letter", "marks": [], "content": {"to": "me@example.com"}}
+        self.assertEqual([one.get(name) for one, name in zip(run.question(self.home, st, application, item), ("to", "alarm_to"))], ["me@example.com", ""])
+        host.write_text(HOST.replace('[applications.example]\n', '[applications.example]\nalarm_to = "me@example.com"\n')); self.assertEqual(run.question(self.home, st, application, item)[1]["alarm_to"], "me@example.com")
+        host.write_text("this is no settings file"); self.assertIsNone(run.question(self.home, st, application, item)[1]["alarm_to"])   # unknown, not none
+        for id, app, job, kind in (("b1", "example", nyx.MONITOR, "letter"), ("b2", "example", nyx.MONITOR, "letter2"), ("b3", "example", nyx.MONITOR, "item"), ("b4", "other", nyx.MONITOR, "letter"), ("b5", "example", "finder", "letter")): st.db.execute("insert into actions (id, app, job, kind, status, result, at) values (?, ?, ?, ?, 'intended', null, ?)", (id, app, job, kind, time.time()))
+        self.assertEqual(run.question(self.home, st, application, item)[1]["alarms_today"], 2)   # whatever output they went through, and one that may have gone out counts
     def test_tests_run_only_sealed_where_the_application_names_live_hosts(self):
         import contextlib
         none, named, ran = 'blocked_hosts = []', 'blocked_hosts = ["shop.example.com"]', self.app / "ran-anyway"

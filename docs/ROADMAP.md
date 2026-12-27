@@ -80,7 +80,6 @@ The template's cases pass, three runs each, which shows the plumbing and little 
 - A room that lets an engine reach one outside address and no other.
 - The ranks of the inbox above effects (owner-only matters, deadlines), which need sources that don't exist yet.
 - The error tracker, crash reports and the stores' ratings as sources.
-- Telling the owner of an outage outside this computer: it is said in the inbox, the status and the report.
 - Holding posts while an address is down.
 - A new ledger file each month; quiet hours.
 - Short work before long work in the engines' line: it is one line, first come, first served.
