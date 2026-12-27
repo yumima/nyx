@@ -85,6 +85,8 @@ class Proposes(Fixture):
     def test_a_marker_behind_other_words_is_a_broken_form_where_an_object_follows_and_else_a_mention(self):
         for text in (f"Proposal: {form()}", f"Proposal: {chief.MARK} " + json.dumps({"job": "plan", "words": "Plan the move"}), f"Proposal: {chief.MARK}\n```json\n" + json.dumps({"job": "plan", "words": "Plan the move"}) + "\n```"):
             words, given, why = chief.parted("It can.\n" + text, ["plan"]); self.assertIsNone(given, text); self.assertIn("it was not in the form Nyx reads", why); self.assertNotIn(chief.MARK, words); self.assertNotIn("Plan the move", words); self.assertTrue(words.startswith("It can.\nProposal:"), words)
+        for text in (f"{chief.MARK} for the builder:\n" + form().partition("\n")[2], f"{chief.MARK} for the builder: " + form().partition("\n")[2], f"{chief.MARK} for the builder:\n```json\n" + form().partition("\n")[2] + "\n```"):
+            words, given, why = chief.parted("It can.\n" + text, ["plan"]); self.assertEqual((words, given), ("It can.\n\nfor the builder:", None), text); self.assertIn("it was not in the form Nyx reads", why)
         for text in (f"I end with {chief.MARK} and then an object.", f"A line {chief.MARK}\nis what I write, such as {{this}}."): self.assertEqual(chief.parted(text, ["plan"]), (text, None, ""))
     def test_an_asking_the_record_refuses_for_another_reason_is_never_taken_as_started(self):
         turn = self.says(form()); st = self.home.state(); st.db.execute("create trigger refuses before insert on asks begin select raise(abort, 'no'); end"); st.db.commit(); st.db.close()
