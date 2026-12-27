@@ -122,7 +122,7 @@ class Tabs(Two):
         body = self.seen("/?view=pipeline"); self.assertEqual(self.names(body), ["example", "another"]); self.assertIn('aria-label="example: halted"><span class="dot wrong"></span>', body)
     def test_the_workbench_leaves_room_for_the_tabs_and_not_on_a_narrow_window(self):
         wide, narrow = ui.STYLE.split("@media (max-width: 720px)")
-        self.assertIn(".strip ~ .bench { height: calc(100vh - 6.6rem); }", wide); self.assertRegex(narrow, r"\.strip ~ \.bench[^{}]*\{[^}]*height: auto")
+        self.assertIn(".strip ~ .bench { height: calc(100vh - 7.25rem); }", wide); self.assertRegex(narrow, r"\.strip ~ \.bench[^{}]*\{[^}]*height: auto")
 
 
 if __name__ == "__main__":
