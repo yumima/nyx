@@ -757,8 +757,9 @@ def inbox(home, app=None, apps=None):
 
 def doubtful(item):
     """Is this an effect of which it can't be told whether it happened, or whether it was taken back? Nyx asks nobody about
-    it any more: a person says it. What it may have opened at a code host it looks for there by itself."""
-    return item["status"] == run.UNKNOWN and item["kind"] not in (*nyx.PROPOSALS, *nyx.INSIDE)
+    it any more: a person says it. What it may have opened at a code host it looks for there by itself, and for a letter of
+    Nyx's own no person can answer."""
+    return item["status"] == run.UNKNOWN and item["kind"] not in (*nyx.PROPOSALS, *nyx.INSIDE) and item.get("job") != nyx.MONITOR
 
 
 NAMED = {"bluesky": "Bluesky", "x": "X", "facebook": "Facebook"}   # networks a person knows by another name than the host a program asks
@@ -973,6 +974,8 @@ def needed(home, st, item, apps, known):
     """What `need` says, with the record open."""
     app, kind, id, content, application = item["app"], item["kind"], item["id"], item["content"], apps.get(item["app"])
     if item["job"] == nyx.MONITOR and not set_aside(item):
+        if kind != "item":
+            return wants(False, f"A letter to you, not sent yet: {item['reason']}")
         what = content.get("what")
         return wants(False, f"{content.get('address')} does not answer. This closes by itself when the address answers again." if what == "down"
                      else f"The certificate of {content.get('address')} ends on {content.get('ends')}. This closes by itself when it is replaced." if what == "certificate"

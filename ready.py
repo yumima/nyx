@@ -131,8 +131,23 @@ def of_kind(home, st, name, application, host, ready, kind, wrong=()):
             proof.append(f"{called} is asked by the monitor")
         else:
             lacks(REAL, f"the address {called}: {NEVER}, or it never answered", "nyx run --once")
+    if kind == "operate" and config["monitor"].get("alarm"):
+        alarmed(home, st, name, config["monitor"]["alarm"], host, lacks, proof)
     missing.sort(key=lambda one: one[0])
     return {"kind": kind, "state": NOT_YET if missing else WORKS, "proof": "; ".join(proof), "missing": [{"what": what, "next": then} for _, what, then in missing]}
+
+
+def alarmed(home, st, name, output, host, lacks, proof):
+    """Whether a letter tells the owner that an address is down: that it has an address to go to, and that one was sent."""
+    if not host.get("applications", {}).get(name, {}).get("alarm_to"):
+        lacks(REACH, "no address for its alarm: an outage is said in the inbox alone", f'in {home.config / "host.toml"}: alarm_to = "<your address>" under [applications.{name}]')
+        return
+    letters = [item for item in st.items(app=name) if item["job"] == nyx.MONITOR and item["kind"] == output]
+    sent, last = newest(item for item in letters if item["status"] == run.DONE), newest(letters)
+    if sent:
+        proof.append(f"an alarm was sent on {day(sent['changed'])}")
+    else:
+        lacks(REAL, f"the alarm through {output}: {NEVER}" + (f"; the last one was {last['status']}: {last['reason']}" if last else ""), f"nyx show {last['id'][:8]}" if last else f"nyx connect app {name}")
 
 
 def engine_next(home, name, job, why):

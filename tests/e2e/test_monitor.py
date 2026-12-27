@@ -40,6 +40,15 @@ class Monitor(world.World):
         page, ask = self.page(); status, text = ask("GET", "/?view=needs"); self.assertEqual(status, 200); self.assertIn(f"{address} is down", text); page.kill()
         self.site.says.clear(); self.assertIn(f"{address}: up\n", self.nyx("run", "--once")); self.assertEqual(self.items(), []); self.assertIn("it answers again", self.nyx("show", id))
         self.site.says["/"] = 500; self.assertIn(f"{address}: down", self.nyx("run", "--once")); (second,) = self.items(); self.assertNotEqual(second["id"][:8], id); self.assertIn("verified", self.nyx("status"))
+    def test_the_letter_of_an_outage_is_refused_by_the_guard_and_that_is_said(self):
+        address = self.monitored(); settings = self.app / ".nyx/app.toml"
+        settings.write_text(settings.read_text().replace("[monitor]\n", '[monitor]\nalarm = "alarms"\n') + '[secrets]\nmail-key = "the mailbox"\n[outputs.alarms]\nconnector = "mail"\nlocation = "smtps://smtp.example.com"\nsecret = "mail-key"\nmax_a_day = 20\n'); self.merge()
+        host = self.config / "host.toml"; host.write_text(host.read_text() + '\n[applications.shop]\nalarm_to = "me@example.com"\n'); self.assertIn("shop: ok", self.nyx("check"))
+        self.nyx("key", "set", "shop", "mail-key", typed=[f"{self.post.account}:{self.post.password}"])
+        self.env["NYX_E2E_SOON"] = "yes"; self.site.says["/"] = 503
+        for _ in range(2): self.assertIn(f"{address}: down", self.nyx("run", "--once"))
+        self.assertEqual(self.post.letters, []); self.assertEqual(self.nyx("log", "shop", "--refused").count("job 'nyx monitor' is not enabled"), 1)
+        (item,) = self.items(); self.assertEqual((item["kind"], item["content"]["address"]), ("item", address)); self.assertIn("never tried for real; the last one was refused", self.nyx("ready", "shop"))
     def test_under_a_stop_no_address_is_asked(self):
         address = self.monitored(); self.site.says["/"] = 500
         for stop in (("stop",), ("stop", "shop")):   # of everything, and of this application alone

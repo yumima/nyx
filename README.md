@@ -63,7 +63,7 @@ Each application carries a `.nyx/` directory in its own repository. `app.toml` d
 - `[outputs.<name>]`: effects outside Nyx, such as a reply or a post, each through a connector and with a daily limit;
 - `[jobs.<name>]`: what a job reads, what it makes, its mode and its schedule. Its instructions are in `jobs/<name>.md`, and the cases that grade it in `cases/<name>.toml`;
 - `[notes.<name>]`: what is known about the application, in `notes/<name>.md`. A job is told a note only when what it reads holds one of the note's words;
-- `[tests]`, `[build]`, `[monitor]`, `[paths]`: test commands, live URLs, protected paths;
+- `[tests]`, `[build]`, `[monitor]`, `[paths]`: test commands, live URLs, protected paths. In `[monitor]`, `alarm` names the output for a letter to the owner when an address is down, which the guard doesn't let out yet;
 - `[secrets]`: the names of the secrets it needs. Values are stored encrypted on the Nyx host and never committed;
 - `[data]`: whether code or business data may leave the host. The default is no, and the guard refuses an outside engine accordingly.
 

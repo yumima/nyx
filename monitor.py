@@ -5,8 +5,10 @@ that is down. See docs/DESIGN.md, section 11.
     monitor.watch(home)          # one round, now: [(application, address, "up" | "down" | "unknown", why)]
     monitor.beside(home, say)    # a round every five minutes, for as long as this program runs
 
-It starts no engine, uses no key and changes nothing of what it asks. An address is down after two failed tries a
-minute apart. When no address of any application answers at all, the fault may be here, and that is unknown.
+It starts no engine, uses no key to ask and changes nothing of what it asks. Where [monitor] alarm names an output, an
+address that is down makes a letter to the owner, and so does its answering again: the guard decides on both. An address
+is down after two failed tries a minute apart. When no address of any application answers at all, the fault may be here,
+and that is unknown.
 """
 import datetime
 import http.client
@@ -168,14 +170,40 @@ def watch(home, due_only=False, now=None, sleep=None):
         with state.lock(home.data, patient=True):
             st.say("monitor", repr(now))
             st.forget_tries(now - run.KEEP_DAYS * 86400)
-            return [(name, address, *kept(home, st, name, address, waves, dark, now)) for name, address in listed]
+            return [(name, address, *kept(home, st, everything[name], address, waves, dark, now)) for name, address in listed]
     finally:
         st.db.close()
 
 
-def kept(home, st, app, address, waves, dark, now):
-    """Keep what one round found of one address: each try, a ledger line when it stands differently than before, and its
-    items. Returns (how it stands, why). The caller holds the one lock."""
+def alarm(home, st, application, outage, over=False):
+    """Make the one letter to the owner that an address is down or, with `over`, that it answers again, and take it to the
+    guard. `outage` is the monitor's item of that address. The words are fixed, and hold nothing that was read. The caller
+    holds the one lock."""
+    config = application.config
+    app, output = config["name"], config["monitor"].get("alarm")
+    if not output:
+        return
+    down, back = (state.action_id(app, nyx.MONITOR, output, [outage["id"], word]) for word in ("down", "back"))   # one of each for an outage, however many rounds find it
+    if over:
+        told = st.item(down)
+        if told is None or told["status"] == run.REFUSED:
+            return
+        if told["status"] in ("new", run.HELD) and st.started(down) is None and st.result(down) is None:   # one that was started may have gone out, and counts as told
+            st.set_item(down, run.REFUSED, "the address answers again, and this was never sent")
+            return
+    to = (home.host() or {}).get("applications", {}).get(app, {}).get("alarm_to")
+    if not to:
+        return
+    id, address, since = back if over else down, outage["content"]["address"], outage["content"]["since"]
+    subject, text = (f"{address} answers again", f"{address} answers again. It was down since {since}.") if over else (f"{address} is down", f"{address} does not answer since {since}.")
+    if st.add_item(id, app, nyx.MONITOR, output, {"to": to, "subject": subject, "text": f"{text}\n\nNyx sent this by itself, from your computer."}, ()) or st.item(id)["status"] == "new":   # new still: Nyx ended before the guard was asked
+        run.carry(home, st, application, st.item(id))
+
+
+def kept(home, st, application, address, waves, dark, now):
+    """Keep what one round found of one address: each try, a ledger line when it stands differently than before, its
+    items and the letters to the owner. Returns (how it stands, why). The caller holds the one lock."""
+    app = application.config["name"]
     went = [None if address in out else not answers[address][0] for (at, answers), out in zip(waves, dark)]
     for (at, answers), ok in zip(waves, went):
         st.tried(app, address, at, ok)
@@ -185,9 +213,13 @@ def kept(home, st, app, address, waves, dark, now):
         run.record(home, app=app, job=nyx.MONITOR, stage="monitor", result=stands, ref=address, reason=why)
     minute = lambda at: f"{datetime.datetime.fromtimestamp(at):%Y-%m-%d %H:%M}"
     if stands == "down":
-        run.raised(home, st, app, f"down/{address}", {"title": f"{address} is down", "what": "down", "address": address, "since": minute(now), "cause": why},
-                   lambda content: f"{address} is down since {content['since']}: {why}", now)
+        id = run.raised(home, st, app, f"down/{address}", {"title": f"{address} is down", "what": "down", "address": address, "since": minute(now), "cause": why},
+                        lambda content: f"{address} is down since {content['since']}: {why}", now)
+        alarm(home, st, application, st.item(id))
     elif stands == "up":
+        standing = st.standing(app, nyx.MONITOR, f"down/{address}")
+        if standing:   # before the item is closed: ended between the two, the next round finds it standing and makes the letter, never a second one
+            alarm(home, st, application, st.item(standing[0]), over=True)
         run.settled(home, st, app, f"down/{address}", "it answers again", now)
     ends = next((answers[address][1] for at, answers in reversed(waves) if answers[address][1] is not None), None)
     if ends is not None:
