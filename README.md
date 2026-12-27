@@ -115,7 +115,7 @@ nyx connect account my-app https://bsky.social/@name.example.com   # an account 
 nyx connect account my-app https://x.com/name  # an account at X: you sign in in your browser, through an app of your own there, and Nyx renews the sign-in; X charges for each use
 nyx check                                      # validate every path listed in ~/.config/nyx/apps
 nyx run --once                                 # one cycle: every enabled job of every application
-nyx inbox                                      # what needs you and what each answer does; then show, approve, reject, again <id>
+nyx inbox                                      # what needs you and what each answer does; then show, approve, reject, again <id>, or instead <id> "<words>" to have a plan made another way
 nyx suggest <id>                               # which answer an engine you called strong would give to one of them, and why; you decide
 nyx suggest --past my-app                      # how often that engine would have been right on what is answered already
 nyx status                                     # stop, ledger, applications; also stop, resume, log, report

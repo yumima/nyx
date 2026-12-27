@@ -255,6 +255,8 @@ def answers(token, item, need, one=None):
                     f'<button aria-label="{e(spoken)}">{e(label)}</button></form>')
         elif label == service.REWORD:
             form = rewording(token, item)
+        elif label == service.INSTEAD:
+            form = another_way(token, item)
         elif label == service.AGAIN:
             form = button("again", token, label, css, spoken, id=item["id"])
         elif label in (service.REJECT, service.LET_GO, service.WITHDRAW):
@@ -435,6 +437,7 @@ def whole(home, token, item, under=None):
     as_case = service.case(home, item["id"])[0] if verdict else None
     rounds = "".join(f"<p>{e(line)}</p>" for line in service.rounds_told(item))
     asked = f"<h3>Changes asked for</h3>{rounds}" if rounds else ""
+    asked += "".join(f"<p>{e(line)}</p>" for line in service.instead_told(item))
     merge = f"<p>{e(service.merge_words(item))}</p>" if service.merge_words(item) else ""
     shares = "".join(f"<p>{e(line)}</p>" for line in item.get("shares_told", ()))
     fold = lambda name, body: f"<details><summary>{e(name)}</summary>{body}</details>" if body else ""
@@ -476,6 +479,13 @@ def rewording(token, item):
     hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("id", item["id"]), ("fingerprint", item["fingerprint"])))
     return (f'<details><summary>Change the words</summary><form class="ask" method="post" action="/edit">{hidden}'
             f'<label>The words, without the disclosure line<textarea name="text" required>\n{e(item["content"]["text"])}</textarea></label><button aria-label="{e("Keep these words: " + called(item))}">Keep these words</button></form></details>')
+
+
+def another_way(token, item):
+    """The form that asks for a waiting plan another way, in the person's own words."""
+    hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("id", item["id"]), ("fingerprint", item["fingerprint"])))
+    return (f'<details><summary>{e(service.INSTEAD)}</summary><form class="ask" method="post" action="/instead">{hidden}'
+            f'<label>How it is to be done, in your words<textarea name="text" maxlength="{service.ASKED}" required></textarea></label><button aria-label="{e("Ask for it this way: " + called(item))}">Ask for it this way</button></form></details>')
 
 
 def moment(at, short=False):
@@ -874,7 +884,7 @@ def pieces(home, app, inbox):
     return sorted(found, key=lambda one: (list(GROUPS).index(one.group), one.place))
 
 
-ANSWERED = {"yes": "approved", "no": "turned down", "again": "asked for again", "edit": "reworded", "undo": "taken back", "verdict": "judged", "by-hand": "answered", "said": "answered"}   # what a person did, by the stage the ledger has it under
+ANSWERED = {"yes": "approved", "no": "turned down", "instead": "asked for another way", "again": "asked for again", "edit": "reworded", "undo": "taken back", "verdict": "judged", "by-hand": "answered", "said": "answered"}   # what a person did, by the stage the ledger has it under
 
 
 def steps(home, one):
@@ -1981,7 +1991,7 @@ def handler(home, token, port, beside, window=None):
 
         def answered(self, id, said, did=""):
             """After a button: an answer to an item leads back to what needs the owner, where what came of it stands on top; anything else to the pipeline."""
-            did = (did or self.path[1:]) if self.path in ("/approve", "/edit", "/reject", "/again", "/undo", "/judge", "/posted", "/not-posted", "/posted-again") else ""
+            did = (did or self.path[1:]) if self.path in ("/approve", "/edit", "/reject", "/instead", "/again", "/undo", "/judge", "/posted", "/not-posted", "/posted-again") else ""
             self.send(303, "", location="/?" + urllib.parse.urlencode({"view": "needs", "did": did, "about": id, "said": said} if did else {"item": id, "said": said}))
 
         def back(self, where):
@@ -2010,6 +2020,12 @@ def handler(home, token, port, beside, window=None):
                     result = service.edit(home, id, {**item["content"], "text": words}, who, item["fingerprint"])
             elif self.path == "/reject":
                 result = service.reject(home, id, who, letting=form.get("letting") == "yes")
+            elif self.path == "/instead":   # the same as `nyx instead <id> "<words>"`: kept, and the job that made the plan started here and left to finish on its own
+                result = service.instead(home, id, form.get("text", ""), who, form.get("fingerprint", ""))
+                item = service.item(home, id) if result["result"] == "asked" else None
+                if item:
+                    with contextlib.suppress(RuntimeError):   # no thread can be started: the words are kept, and the loop takes them up
+                        self.take_up(item["app"], item["job"])
             elif self.path == "/again":   # the same as `nyx again <id>`
                 result = service.again(home, id, who)
             elif self.path == "/undo":   # the same as `nyx undo <id>`
