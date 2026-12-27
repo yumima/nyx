@@ -118,17 +118,22 @@ def objects(path):
         late.cancel()
 
 
-def folder(get, tree, under=""):
-    """The files of one folder as nyx.read_main gives them, path inside it -> bytes, from what `get` gave for the folder."""
-    (id, _, data), found, at = tree, {}, 0
-    while at < len(data):   # each entry: its mode, a space, its name, a zero byte and its id in bytes
-        space, end = data.index(b" ", at), data.index(b"\0", at)
-        mode, name, one = data[at:space], data[space + 1:end].decode(), data[end + 1:end + 1 + len(id) // 2].hex()
-        at, held = end + 1 + len(id) // 2, get(one)
-        if held is None or held[1] != ("tree" if mode == b"40000" else "blob"):
-            raise OSError(f"git holds no file {under}{name}")
-        found |= folder(get, held, f"{under}{name}/") if mode == b"40000" else {under + name: held[2]}
-    return found
+def folder(get, tree):
+    """The files of one folder as nyx.read_main gives them, path inside it -> bytes, from what `get` gave for the folder. Not by calling itself: how deep it is is an application's to choose."""
+    found, left = {}, [("", tree)]
+    while left:
+        (under, (id, _, data)), at = left.pop(), 0
+        while at < len(data):   # each entry: its mode, a space, its name, a zero byte and its id in bytes
+            space, end = data.index(b" ", at), data.index(b"\0", at)
+            mode, name, one = data[at:space], data[space + 1:end].decode(), data[end + 1:end + 1 + len(id) // 2].hex()
+            at, held = end + 1 + len(id) // 2, get(one)
+            if held is None or held[1] != ("tree" if mode == b"40000" else "blob"):
+                raise OSError(f"git holds no file {under}{name}")
+            if mode == b"40000":
+                left.append((f"{under}{name}/", held))
+            else:
+                found[under + name] = held[2]
+    return dict(sorted(found.items(), key=lambda one: one[0].encode()))
 
 
 def settings_at(get, path, commit):
@@ -136,7 +141,7 @@ def settings_at(get, path, commit):
     with KEEPING:
         kept = SETTINGS.get(str(path), {}).get(commit)
     if kept is None:
-        there = get(f"{commit}:.nyx")
+        there = get(f"{commit}:./.nyx")   # of the listed folder, as nyx.read_main reads it, and not of a repository around it
         files = folder(get, there) if there and there[1] == "tree" else {}
         kept = (*nyx.load(files), files)
         with KEEPING:

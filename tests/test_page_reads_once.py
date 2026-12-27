@@ -3,7 +3,7 @@
 page read and kept is for showing alone: a merge shows on the next page, and a yes is judged by what is there now."""
 import hashlib, http.client, os, pathlib, re, sqlite3, subprocess, sys, threading, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import drawing, keys, ledger, nyx, run, seal, service, state, ui
+import drawing, engines, keys, ledger, nyx, run, seal, service, state, ui
 from test_one_application import Two
 
 JOBS = '''[jobs.plan]
@@ -208,6 +208,23 @@ class ForShowingAlone(Kept):
         os.symlink("raw", top / "link"); self.merge(self.app)
         with drawing.of(self.home) as once: mine = run.applications(once)["example"].files
         self.assertEqual(mine, nyx.read_main(self.app)); self.assertEqual(list(mine), list(nyx.read_main(self.app))); self.assertEqual(mine["line\nbreak"], b"y")
+    def test_a_page_leaves_what_is_kept_from_every_room_as_it_is(self):
+        for name in ("one", "two"): (self.root / name).mkdir()
+        path, text = self.home.config / "host.toml", (self.home.config / "host.toml").read_text(); kept = list(seal.KEPT_OUT); self.addCleanup(seal.keep_out, kept)
+        with drawing.of(self.home) as drawn:
+            path.write_text(f'hidden = "{self.root / "one"}"\n' + text); self.assertIn("hidden", drawn.host())
+            path.write_text(f'hidden = "{self.root / "two"}"\n' + text); self.home.host(); now = list(seal.KEPT_OUT); self.assertIn(str(self.root / "two"), now)
+            drawn.host(); engines.available(drawn.host(), drawn); self.assertEqual(seal.KEPT_OUT, now)
+        ui.page(self.home, "t", view="system"); self.assertEqual(seal.KEPT_OUT, now)
+    def test_a_listed_folder_inside_a_repository_is_not_shown_with_the_settings_of_that_repository(self):
+        inner = self.app / "inner"; inner.mkdir(); (inner / "a.txt").write_text("x\n"); self.merge(self.app)
+        with drawing.of(self.home) as drawn:
+            _, files, config, _ = drawing.read(drawn, inner); self.assertEqual((files, config), ({}, nyx.load({})[0]))
+        self.assertEqual(nyx.read_main(inner, "origin/main"), {})
+    def test_a_folder_however_deep_is_read_and_closes_no_page(self):
+        blob, held = "a" * 40, {"a" * 40: ("a" * 40, "blob", b"x")}; under = blob
+        for n in range(3000): name = f"{n:040x}"; held[name] = (name, "tree", (b"100644 f\0" if under == blob else b"40000 d\0") + bytes.fromhex(under)); under = name
+        found = drawing.folder(held.get, held[under]); self.assertEqual(found, {"d/" * 2999 + "f": b"x"})
     def test_one_that_cant_be_read_is_told_as_everyone_else_tells_it(self):
         (self.home.config / "apps").write_text(f"{self.app}\n{self.root / 'nothing'}\n{self.other}\n{self.other}\n")
         told = lambda home: {name: (one.path, one.ref, one.config, one.problems, one.files) for name, one in run.applications(home).items()}

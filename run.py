@@ -85,7 +85,8 @@ class Home:
         host = self.read_host()[0]
         if host is None:   # the folders kept out of every room stay kept out
             return None
-        seal.keep_out([host["hidden"]] if "hidden" in host else [])   # the hidden cases: there in no room this program starts
+        if not hasattr(self, "kept"):   # a page that is being drawn starts no room, and what it read at its beginning may be older than what a cycle beside it goes by
+            seal.keep_out([host["hidden"]] if "hidden" in host else [])   # the hidden cases: there in no room this program starts
         return host
 
 
