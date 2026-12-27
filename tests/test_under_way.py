@@ -27,7 +27,7 @@ class UnderWay(Fixture):
         st = self.home.state()
         try: return do(st)
         finally: st.db.close()
-    def now(self, id): return service.item(self.home, id)
+    def now(self, id): return service.item(self.home, id, shares=True)
     def told(self, id): return self.now(id).get("shares_told", [])
     def sharing(self, id): return self.record(lambda st: run.sharing(st, run.applications(self.home)["example"], st.item(id)))
     def second(self):
@@ -115,7 +115,7 @@ class UnderWay(Fixture):
                 self.assertEqual(self.told(one), [f"Also under way: item {lost[:8]}, not opened yet. Whether it changes the same files can't be told."]); self.record(lambda st: st.set_item(lost, "done", ""))
     def test_the_second_ones_text_names_the_first_and_the_firsts_text_stays(self):
         first = self.proposal(); text = self.host.pulls[0]["body"]; self.assertNotIn("shares", first); second = self.second(); self.assertEqual(second["ref"], SECOND)
-        self.assertIn(f'of the main branch.\n\nAlso under way: {FIRST}. It changes these files too: "fixed.txt".\n\nProposed by Nyx', self.host.pulls[1]["body"])
+        self.assertIn(f'of the main branch.\n\nAlso under way: {FIRST}. It changes these files too: `fixed.txt`.\n\nProposed by Nyx', self.host.pulls[1]["body"])
         self.assertEqual(self.host.made("PATCH"), []); self.assertEqual(self.host.pulls[0]["body"], text)
         found = self.now(first["id"]); self.assertEqual(found["shares"], [{"id": second["id"], "ref": SECOND, "status": "held", "paths": ["fixed.txt"]}]); (line,) = found["shares_told"]; self.assertIn(SECOND, line)
         out, card = io.StringIO(), []
@@ -125,6 +125,24 @@ class UnderWay(Fixture):
         answer = api.answer(self.home, f"/items/{first['id']}", {})["item"]; self.assertEqual((answer["shares"], answer["shares_told"]), (found["shares"], [line]))
         self.host.pulls[1]["state"] = "closed"; run.cycle(self.home, {"plain": another, "coder": coder})
         self.assertEqual(self.now(second["id"])["status"], "rejected"); self.assertNotIn("shares", self.now(first["id"])); self.assertNotIn("shares_told", self.now(first["id"]))
+    def test_a_path_is_written_so_that_a_code_host_reads_no_mark_and_no_name_in_it(self):
+        self.assertEqual([run.as_code(path) for path in ("pkg/__init__.py", "@types/node.ts", "a`b.py", "a\nb")], ["`pkg/__init__.py`", "`@types/node.ts`", "`` a`b.py ``", "`a?b`"])
+        found = [{"id": "x" * 20, "ref": SECOND, "status": "held", "paths": ["pkg/__init__.py"]}]
+        self.assertIn("too: `pkg/__init__.py`.", run.sharing_words(found, run.as_code)[0]); self.assertIn('too: "pkg/__init__.py".', run.sharing_words(found)[0])
+    def test_git_is_asked_once_for_a_change_and_only_for_a_view_that_shows_it(self):
+        run.touches.cache_clear(); one = self.kept("one", self.commit_of("b.py")); real, asked = subprocess.run, []
+        for number in range(6): self.kept(f"more{number}", self.commit_of("b.py", f"{number}.py"))
+        def ran(args, *more, **how): asked.append("diff" in args and "--name-only" in args); return real(args, *more, **how)
+        with unittest.mock.patch.object(subprocess, "run", ran):
+            service.item(self.home, one); self.assertEqual(sum(asked), 0)
+            self.assertEqual(len(self.told(one)), 6); self.assertEqual(sum(asked), 7); self.told(one); self.assertEqual(sum(asked), 7)
+    def test_a_git_that_does_not_answer_is_said_to_be_unknown(self):
+        run.touches.cache_clear(); one, _ = self.kept("one", self.commit_of("b.py")), self.kept("two", self.commit_of("b.py", "c.py")); real = subprocess.run
+        def ran(args, *more, **how):
+            if "diff" in args and "--name-only" in args: self.assertEqual(how["timeout"], run.SLOW); raise subprocess.TimeoutExpired(args, run.SLOW)
+            return real(args, *more, **how)
+        with unittest.mock.patch.object(subprocess, "run", ran): self.assertIn("can't be told", self.told(one)[0])
+        self.assertIn('"b.py"', self.told(one)[0])   # not kept: the next look asks again
     def test_ten_are_named_and_then_how_many_more(self):
         commit = self.commit_of("b.py"); one = self.kept("one", commit)
         for number in range(12): self.kept(f"more{number}", commit)

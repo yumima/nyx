@@ -422,7 +422,7 @@ def carry(home, st, application, item):
         if not why and there is None and ours:   # it may be there, opened by a person: nothing is pushed or opened until the code host can tell
             why = codehost.unsigned(home, config, codehost.token_of(home, config)) or "the code host can't tell now whether its branch was opened there already, so nothing is opened"
         if not why:
-            beside = sharing_words(sharing(st, application, item))   # before anything is noted as started: what goes wrong while reading leaves nothing that may have been opened
+            beside = sharing_words(sharing(st, application, item), as_code)   # before anything is noted as started: what goes wrong while reading leaves nothing that may have been opened
             try:
                 ref = st.once(id, app, job, kind, lambda: codehost.open(home, application, item, home.host(), beside), lambda id: there)["ref"]
                 reason = f"open for the authority at {ref}{note}: review and merge are theirs"
@@ -777,6 +777,15 @@ def ahead(st, item):
 
 
 SHARING = 10   # how many of them are named
+SLOW = 20      # seconds git may take to say what one change touches
+
+
+@functools.lru_cache(maxsize=512)
+def touches(path, base, commit):
+    """The paths a change touches since the main branch's commit `base`, as git says. Between two commits that never
+    changes, so git is asked once for as long as this program runs. For what is said, never for what the guard decides."""
+    out = subprocess.run(["git", "-C", path, "diff", "--no-renames", "--ignore-submodules=none", "--name-only", "-z", f"{base}...{commit}"], check=True, capture_output=True, timeout=SLOW).stdout
+    return tuple(name.decode("utf-8", "surrogateescape") for name in out.split(b"\0") if name)
 
 
 def sharing(st, application, item):
@@ -791,10 +800,14 @@ def sharing(st, application, item):
         if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40,64}", commit):
             return None
         try:
-            return guard.changed_paths(application.path, application.ref, commit)
+            return touches(str(application.path), base, commit)
         except (OSError, subprocess.SubprocessError):
             return None
 
+    try:
+        base = git(application.path, "rev-parse", "--verify", f"{application.ref}^{{commit}}")
+    except (OSError, subprocess.SubprocessError):
+        base = "unknown"   # git can't read it, so of none can it be told
     others = [one for one in st.items(WAITING, HELD, UNKNOWN, app=item["app"]) if one["kind"] == "pull-request" and one["id"] != item["id"] and not st.said_of(f"closed/{one['id']}")]
     mine, found = touched(item) if others else None, []
     for one in others:
@@ -805,12 +818,22 @@ def sharing(st, application, item):
     return found
 
 
-def sharing_words(found):
-    """The same in lines: one for each, SHARING at most, and then how many more there are."""
+def as_code(path):
+    """A path as a code host shows it letter for letter: no mark in it is read as writing, and no @ as somebody's name."""
+    fence = "`" * (max(map(len, re.findall("`+", path)), default=0) + 1)
+    pad = " " if "`" in path else ""
+    return f"{fence}{pad}{plain_path(path)}{pad}{fence}"
+
+
+def plain_path(path): return "".join(letter if letter.isprintable() else "?" for letter in path)
+
+
+def sharing_words(found, name_of=json.dumps):
+    """The same in lines: one for each, SHARING at most, and then how many more there are. `name_of` writes one path."""
     lines = []
     for one in found[:SHARING]:
         name = one["ref"] or f"item {one['id'][:8]}" + ("" if one["status"] == UNKNOWN else ", not opened yet")   # of an unknown one it can't be told whether it was opened
-        lines.append(f"Also under way: {name}. " + ("Whether it changes the same files can't be told." if one["paths"] is None else f"It changes these files too: {listed(one['paths'])}."))
+        lines.append(f"Also under way: {name}. " + ("Whether it changes the same files can't be told." if one["paths"] is None else f"It changes these files too: {listed(one['paths'], name_of)}."))
     return lines + ([f"{len(found) - SHARING} more are not listed here."] if len(found) > SHARING else [])
 
 
@@ -1487,9 +1510,9 @@ def looks_like(text):
     return next((what for what, pattern in nyx.SECRETS.items() if pattern.search(text)), None)
 
 
-def listed(paths):
-    """Paths as words, each in quotes: at most twenty, and how many more. A name with an @ in it, as pictures for sharp screens have, which would be left out at a code host and take the words after it along, is said to be one."""
-    return ", ".join(json.dumps(path) if (what := looks_like(json.dumps(path))) is None else f"one whose name holds what looks like {what}" for path in paths[:20]) + (f" and {len(paths) - 20} more" if len(paths) > 20 else "")
+def listed(paths, name_of=json.dumps):
+    """Paths as words, each in quotes, or as `name_of` writes it: at most twenty, and how many more. A name with an @ in it, as pictures for sharp screens have, which would be left out at a code host and take the words after it along, is said to be one."""
+    return ", ".join(name_of(path) if (what := looks_like(json.dumps(path))) is None else f"one whose name holds what looks like {what}" for path in paths[:20]) + (f" and {len(paths) - 20} more" if len(paths) > 20 else "")
 
 
 def ordered(proposals):
