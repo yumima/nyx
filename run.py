@@ -50,6 +50,7 @@ import state
 
 WAITING, HELD, DONE, DRAFT, REFUSED, REJECTED, UNDONE, UNKNOWN = "waiting", "held", "done", "draft", "refused", "rejected", "undone", "unknown"
 LET_GO = "let go"   # what an application no longer listed left behind, closed by the owner of this computer: nothing outside was touched, and it says nothing about the job
+REPLACED = "replaced"   # a plan in whose place another one stands, made after a person asked for it another way: it is never built, and it says nothing about the job
 YOURS, NOT_POSTED = "yours to post", "not posted"   # an effect a person carries out by hand: handed over after its yes, and closed by that person's answer alone
 WENT_OUT, NOT_SENT, STILL_THERE, GONE = "was sent", "was not sent", "is still there", "is gone"   # a person's word on an effect of which it couldn't be told, kept as word/<its id>
 # How a job's run or a task ended, set from what happened and never from an engine's words. `not ready` is this computer or a network.
@@ -952,7 +953,7 @@ def held_back(st, app, item, above=()):
         return (word, before, why) if word == "waits" else ("", without, "")   # what that one came after must still be there
     made = st.made_from(item["id"])
     others = [st.item(id) for id in (made[1] if made else []) if id != item["id"]]
-    first = next((one for one in others if one and one["kind"] == "item" and isinstance(one["content"].get("title"), str) and " ".join(one["content"]["title"].split()) == " ".join(after.split())), None)
+    first = next((one for one in others if one and one["status"] != REPLACED and one["kind"] == "item" and isinstance(one["content"].get("title"), str) and " ".join(one["content"]["title"].split()) == " ".join(after.split())), None)
     if first is None:
         return "waits", None, "the item it comes after is not in Nyx's record"
     if first["status"] == REJECTED:   # a plan that waited for a yes and got a no: nothing is ever built for it
@@ -1230,9 +1231,24 @@ def sense(application, home, job_name, st, asked=False, unread=None):
                 unread.append(f"source {name} can't be read: {why}")
             else:
                 found += [{"source": name, **one, "id": f"{name}/{one['id']}"} for one in items]
+    if "pull-request" not in job["makes"]:   # a job that builds would take the words alone for its task
+        found += [one for one in (asked_instead(st, row) for row in st.insteads(config["name"], job_name)) if one]
     if unread and not found:
         raise connectors.NotReady("; ".join(unread))
     return found
+
+
+def asked_instead(st, row):
+    """What a job is asked anew where a person wants its waiting plan done another way: the plan, what that was made from
+    and their words. None where what it was made from is no longer kept, which is noted: the plan stands."""
+    import suggest   # here, not at the top: it reads this module
+    made = st.made_from(row["item"])
+    if made is None:
+        st.instead_stands(row["item"], "nothing", "what it was made from is no longer kept")
+        return None
+    plan = json.dumps(st.item(row["item"])["content"], ensure_ascii=False, sort_keys=True)
+    return {"id": row["input"], "asked": row["words"], "by": row["who"], "instead": row["item"],
+            "text": "\n\n".join([f"The plan as it is:\n{plan}", "What it was made from:", *(suggest.unsigned(text) for text in made[0]), f"What was asked for instead:\n{row['words']}"])}   # an engine is told no account of who asked
 
 
 def month():
@@ -1399,9 +1415,31 @@ def work(home, st, application, job_name, engines, host, again=False):
     """One job, once: sense, decide, and take each proposal to the guard. Returns what happened, in a few words."""
     try:
         return worked(home, st, application, job_name, engines, host, again)
+    except Exception as error:
+        for row in st.insteads(application.config["name"], job_name):   # whatever stood in the way, a person whose words are kept is told why no other plan is there yet
+            if not row["why"]:
+                st.instead_stands(row["item"], "asked", why_unasked(error))
+        raise
     finally:
         for what in ("taken", "asked"):   # whatever became of it, it is at work on none of them now
             st.say(f"{what}/{application.config['name']}/{job_name}", "[]")
+
+
+def why_unasked(error):
+    """Why a job could not be asked, for the person whose words are kept: told with their plan, and written in no ledger."""
+    return str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
+
+
+def without_words(error):
+    """The same failure as the ledger may tell it: the last words of an engine can repeat what it was asked, and a person's words stand in no line there."""
+    if not isinstance(error, engines_failed) or isinstance(error, (engines_module.NotAsked, engines_module.Late)):   # told in Nyx's own words
+        return error
+    return engines_failed("the engine failed; how is told with the plan it was asked about")
+
+
+def heading(one):
+    """An asking in a line of the ledger: how it begins; of what a person wants in place of a plan, only which plan."""
+    return f"other words for item {one['instead'][:8]}" if "instead" in one else one["asked"].splitlines()[0][:120]
 
 
 def maker_of(host, name):
@@ -1514,8 +1552,12 @@ def worked(home, st, application, job_name, engines, host, again):
     if engine is None:
         if st.news(f"engine/{app}/{job_name}", chosen):
             record(home, app=app, job=job_name, stage="decide", result="skipped", reason=chosen, end=unchosen(engines, job_name, config, host, app))
+        for row in st.insteads(app, job_name):
+            st.instead_stands(row["item"], "asked", chosen)
         return f"skipped: {chosen}"
     st.news(f"engine/{app}/{job_name}", "")
+    for row in st.insteads(app, job_name):   # it is asked now: what stood in the way before is over, or is found again
+        st.instead_stands(row["item"], "asked")
     maker = maker_of(host, chosen)
     if "files" in job["reads"] and "pull-request" not in job["makes"] and hasattr(engine, "ask"):   # it looks before it answers, and changes nothing
         # A program that may not be started where the files are is shown them as text, like any model.
@@ -1529,6 +1571,10 @@ def worked(home, st, application, job_name, engines, host, again):
         inputs = [{**one, "id": f"{one['id']}@asked-{int(time.time())}"} if "tests" in one else one for one in inputs]
     unseen = set(st.unseen(app, job_name, [one["id"] for one in inputs]))
     new = [one for one in inputs if one["id"] in unseen]
+    for one in [one for one in new if "instead" in one]:
+        if not may_have(st, config, st.item(one["instead"]), host, chosen):
+            new.remove(one)
+            st.instead_stands(one["instead"], "asked", f"engine {chosen!r} runs outside this computer, and may not be given what this plan was made from")
     st.say(f"asked/{app}/{job_name}", json.dumps([one["id"] for one in new if one["id"].startswith("owner/")]))   # what the owner asked that this run read, also what was asked after it began
     freed = []
     for one in [one for one in new if isinstance(one.get("item"), str)]:   # an item that comes after another is left alone until that one's change is merged
@@ -1564,7 +1610,7 @@ def worked(home, st, application, job_name, engines, host, again):
     new = [part for one in new for part in (changes(application, st, job_name, one, by_file) if "commit" in one else [tested(home, application, one)] if "tests" in one else [one])]
     record(home, app=app, job=job_name, stage="sense", result="done", count=len(new), engine=chosen)
     for one in new:
-        if "asked" in one:   # who asked is Nyx's own record, written where the ledger is written: under the lock
+        if "asked" in one and "instead" not in one:   # who asked is Nyx's own record, written where the ledger is written: under the lock. Who wants a plan done another way is recorded as they say it, without their words
             record(home, app=app, job=job_name, stage="ask", result="taken up", by=one["by"], reason=one["asked"].splitlines()[0][:200])
     room = getattr(engine, "room", engines_module.ROOM)
     began, whole = time.time(), not any(isinstance(one.get("text"), str) and len(one["text"]) > room for one in new)   # an input that was cut was not looked at whole
@@ -1579,7 +1625,7 @@ def worked(home, st, application, job_name, engines, host, again):
     fresh = []   # the runs whose answer was given just now, and not taken from what an interrupted one had saved
     def answered(batch, run):
         fresh.append(run)
-        before = plans_before(home, st, config, job_name, host, chosen) if "asked" in batch[0] and planned(config, job_name) else []
+        before = plans_before(home, st, config, job_name, host, chosen) if "asked" in batch[0] and "instead" not in batch[0] and planned(config, job_name) else []
         since = time.time()
         try:
             with outside(home, host, chosen):
@@ -1597,7 +1643,7 @@ def worked(home, st, application, job_name, engines, host, again):
     own = git(application.path, "rev-parse", "HEAD") in (application.began, git(application.path, "rev-parse", application.ref)) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
     heard = cut = 0
     late, unheard, broken, slow = lambda one: f"late/{app}/{job_name}/{one['id']}", None, None, 0
-    askings = [one for one in new if "asked" in one]; before = [one for one in askings if st.said_of(late(one))]
+    askings = [next(batches([one], room))[0] for one in new if "asked" in one]; before = [one for one in askings if st.said_of(late(one))]
     for batch in [*([one] for one in askings if one not in before),
                   *batches([one for one in new if "asked" not in one], room),   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
                   *([one] for one in before)]:   # one that ran out of time before stands behind all else, so that it keeps nothing waiting
@@ -1606,6 +1652,18 @@ def worked(home, st, application, job_name, engines, host, again):
         again = any(batch[0] is one for one in before)
         batch = taking(st, app, job_name, batch)
         if not batch:
+            continue
+        def overtaken():
+            """Was the plan this asking is about answered, or were other words given for it, since it was read? Then it is done with, and nothing is made of it."""
+            if "instead" not in batch[0]:
+                return False
+            row = st.instead(batch[0]["instead"])
+            if (st.item(row["item"])["status"], row["input"], row["stands"]) == (WAITING, batch[0]["id"], "asked"):
+                return False
+            st.saw(app, job_name, [batch[0]["id"]])
+            st.unsay(late(batch[0]))
+            return True
+        if overtaken():
             continue
         ids = [one["id"] for one in batch]
         # The engine's answer is saved before anything is made from it. After a crash the same inputs give the same run,
@@ -1616,18 +1674,22 @@ def worked(home, st, application, job_name, engines, host, again):
         try:
             proposals = st.step(step, "decide", lambda: answered(batch, step))
         except Exception as error:
-            if again and not isinstance(error, (engines_module.Late, engines_module.TooLong)):   # all else is done, and is kept as done before the run ends as failed
+            if "instead" in batch[0]:
+                if not overtaken():
+                    st.instead_stands(batch[0]["instead"], "asked", why_unasked(error))
+                error = without_words(error)
+            if again and "instead" not in batch[0] and not isinstance(error, (engines_module.Late, engines_module.TooLong)):   # all else is done, and is kept as done before the run ends as failed
                 if unheard or broken:   # the run ends with the first, so this one is said here
-                    record(home, app=app, job=job_name, stage="decide", result="skipped", reason=f"{batch[0]['asked'].splitlines()[0][:120]}: {error}", end=end_of(error))
+                    record(home, app=app, job=job_name, stage="decide", result="skipped", reason=f"{heading(batch[0])}: {error}", end=end_of(error))
                 unheard = unheard or error
                 break
-            if not isinstance(error, (engines_module.Late, engines_module.TooLong)):
-                raise
+            if not isinstance(error, (engines_module.Late, engines_module.TooLong)) and "instead" not in batch[0]:   # one plan that is wanted another way keeps nothing else from being done
+                raise error
             if "asked" not in batch[0]:   # the job's other work stops here, and the askings behind it still have their turn
                 broken, slow = error, slow + isinstance(error, engines_module.Late)
                 continue
             st.say(late(batch[0]), "yes")   # the fault of this asking alone: those behind it are not kept waiting, and it is tried again
-            record(home, app=app, job=job_name, stage="decide", result="skipped", reason=f"{batch[0]['asked'].splitlines()[0][:120]}: {error}", end=end_of(error))
+            record(home, app=app, job=job_name, stage="decide", result="skipped", reason=f"{heading(batch[0])}: {error}", end=end_of(error))
             error.counted = True   # the run can end with this very error, which is one end and not two
             unheard, slow = unheard or error, slow + isinstance(error, engines_module.Late)
             continue
@@ -1644,6 +1706,10 @@ def worked(home, st, application, job_name, engines, host, again):
             if len(kept) < len(proposals):
                 record(home, app=app, job=job_name, stage="decide", result="skipped", count=len(proposals) - len(kept), reason="the tests ran in a checkout that is not the main branch's own commit: nothing goes to the code host from it", end="")   # said beside how the run ends, and no end of its own
             proposals = kept
+        if "instead" in batch[0]:   # one plan for one plan, in its place, or none
+            if not overtaken():
+                made.append(replaced(home, st, application, job_name, st.item(batch[0]["instead"]), proposals, by))
+            proposals = None
         if isinstance(proposals, list):
             fit = [one for one in proposals if not unfit(config, job_name, one)]   # first, so that an item that comes after a refused one is refused with it
             reasons = [why for one in proposals if (why := unfit(config, job_name, one))]
@@ -1675,7 +1741,8 @@ def worked(home, st, application, job_name, engines, host, again):
     left = f"skipped: {engines_module.CUT}, twice, for {cut} input{'s' if cut > 1 else ''}" if cut else ""
     if cut and not heard:   # nothing was answered at all, and that is not a run that found nothing
         return left
-    record(home, app=app, job=job_name, stage="decide", result="done", count=len(made), end=WELL if any(one != "dropped" for one in made) else EMPTY, **({"reason": f"made {len(made)}; {left}"} if left else {}))
+    count = len(made) - made.count(NOTHING_CAME)
+    record(home, app=app, job=job_name, stage="decide", result="done", count=count, end=WELL if any(one not in ("dropped", NOTHING_CAME) for one in made) else EMPTY, **({"reason": f"made {count}; {left}"} if left else {}))
     return "; ".join([", ".join(made) or "made nothing", *([left] if left else [])])
 
 
@@ -2323,6 +2390,15 @@ def tried_before(st, app, job_name, one, host, engine):
 PLANS = 5   # how many of its earlier items a planner is told of, the newest
 
 
+def may_have(st, config, item, host, engine):
+    """May this engine be handed an item with what it was made from? One on this computer may. One outside it only where
+    an engine outside it was given that before, as host.toml still lists it, and private data only where the application
+    lets that leave now."""
+    made_by = st.makers().get(item["id"])
+    return near(host, engine) or bool(made_by) and (host or {}).get("engines", {}).get(made_by[0], {}).get("runs") == "outside" \
+        and ("P" not in item["marks"] or config.get("data", {}).get("business_data_may_leave", False))
+
+
 def may_know(st, config, job_name, item, host, engine):
     """May this engine be told the title of an item this job made before? Never one made from a stranger's text, for it
     would stand among what the job itself made. One made from private data only where all the job makes is marked so. An
@@ -2330,11 +2406,7 @@ def may_know(st, config, job_name, item, host, engine):
     since: one on this computer may have repeated the owner's notes in it."""
     if "U" in item["marks"] or "P" in item["marks"] and "P" not in nyx.risks(config["jobs"][job_name], config):
         return False
-    if near(host, engine):
-        return True
-    made_by = st.makers().get(item["id"])
-    outside_too = bool(made_by) and (host or {}).get("engines", {}).get(made_by[0], {}).get("runs") == "outside"
-    return outside_too and item["id"] not in st.edited() and ("P" not in item["marks"] or config.get("data", {}).get("business_data_may_leave", False))
+    return may_have(st, config, item, host, engine) and (near(host, engine) or item["id"] not in st.edited())
 
 
 def plans_before(home, st, config, job_name, host, engine):
@@ -2999,7 +3071,8 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
             record(home, app=name, job=job_name, stage="demote", result="shadow", reason=bad, by="nyx")
         if "pull-request" in job["makes"]:   # what a reviewer asked for doesn't wait for the job's schedule
             revise(home, st, application, job_name, engines, host)
-        if due_only and not due(job["schedule"], st.last_ran(name, job_name)[0], now, st.last_ran(name, job_name)[1]):
+        words = "pull-request" not in job["makes"] and any(not row["why"] for row in st.insteads(name, job_name))   # a person wants a plan another way, and the job was not asked yet: that doesn't wait for its schedule. Where it was and could not, it does
+        if due_only and not words and not due(job["schedule"], st.last_ran(name, job_name)[0], now, st.last_ran(name, job_name)[1]):
             continue
         began, mark = time.time(), None
         try:
@@ -3216,6 +3289,73 @@ def propose(home, st, application, job_name, proposal, source="", maker=None):
     return carry(home, st, application, st.item(id))[0]
 
 
+NOTHING_CAME = "nothing came of it"
+
+
+def replaced(home, st, application, job_name, old, proposals, by):
+    """Put what a job answered to a person's words in the place of the plan they are about: exactly one plan, which waits
+    for a yes whatever the settings say by now, since the old one did. Where that can't be, the old one stands and why is kept.
+    It is done whole or not at all, so two plans never wait for one. The caller holds the one lock."""
+    config = application.config
+    app, job, plain = config["name"], config["jobs"][job_name], lambda words: " ".join(words.split()) if isinstance(words, str) else None
+
+    def nothing(why):
+        with st.whole():
+            st.instead_stands(old["id"], "nothing", why)
+            record(home, app=app, job=job_name, stage="instead", item=old["id"], kind="item", result="nothing", reason=why)
+        return NOTHING_CAME
+
+    if proposals == engines_module.CUT:
+        return nothing(f"{proposals}, twice")
+    came = cases.made(job, proposals)
+    if len(came) != 1 or came[0]["kind"] != "item":
+        return nothing("no plan came back" if not came else "what came back is no plan" if len(came) == 1 else f"{len(came)} came back, and one plan is to take its place")
+    if why := unfit(config, job_name, came[0]):
+        return nothing(why)
+    content = {name: value for name, value in came[0]["content"].items() if name != "after"} | ({"after": old["content"]["after"]} if "after" in old["content"] else {})
+    made, title = st.made_from(old["id"]), plain(old["content"].get("title"))
+    beside = [one for one in (st.item(id) for id in (made[1] if made else ()) if id != old["id"]) if one and one["kind"] == "item" and one["status"] != REPLACED]
+    if title is not None and any(plain(one["content"].get("after")) == title for one in beside):   # what comes after it finds it by its title
+        content["title"] = old["content"]["title"]
+    elif plain(content.get("title")) not in (None, title) and any(plain(one["content"].get("title")) == plain(content["title"]) for one in beside):
+        return nothing("another task that was made with it has the same title")
+    if state.digest(content) == state.digest(old["content"]):
+        return nothing("the same plan came back")
+    key, stood_for = same(job, content), st.stands_for(old["id"])
+    stands = (st.standing(app, job_name, key) or ("",))[0] if key else ""
+    if not key and state.action_id(app, job_name, "item", content) == old["id"]:   # a person changed it since, and what came back is what it said first: an item is named by that, so it is this one that says it again
+        st.edit_item(old["id"], content)
+        return nothing("the plan as it was first made came back, and it says that again")
+    there = st.item(stands if key else state.action_id(app, job_name, "item", content))
+    if there and there["id"] != old["id"]:   # it would be that one seen again, with what was said and done of it, and not this answer
+        return nothing(f"item {there['id'][:8]} is there already for the same thing, and is {there['status']}")
+    with st.whole():
+        if stands:   # found again, it would be the old one seen once more
+            st.let_go(old["id"])
+        propose(home, st, application, job_name, {"kind": "item", "content": content, "from": old["id"]}, st.run_of(old["id"]), by)   # as of the run that made the old one: it stands under the same asking, and what comes after the old one finds it
+        new = st.item(st.standing(app, job_name, key)[0] if key else state.action_id(app, job_name, "item", content))
+        taken = new["status"] in (WAITING, HELD, DONE)
+        if taken:
+            if new["status"] != WAITING:   # its owner no longer has plans wait, or a stop came: words alone are no yes
+                st.set_item(new["id"], WAITING, f"it takes the place of item {old['id'][:8]}, which waited for a yes, and so does this one")
+            alone = st.said_of(f"alone/{old['id']}")
+            if alone is not None:   # what the old one came after got a no, and the question is the same
+                st.say(f"alone/{new['id']}", alone)
+            st.let_go(old["id"])
+            for each in stood_for:   # what the old one was found for is found again as the new one, whatever that is called
+                st.found(app, job_name, each, new["id"], st.run_of(old["id"]))
+            st.instead_stands(old["id"], "replaced", "", new["id"])
+            st.set_item(old["id"], REPLACED, f"item {new['id'][:8]} takes its place")
+            record(home, app=app, job=job_name, stage="instead", item=old["id"], kind="item", result=REPLACED, reason=f"item {new['id'][:8]} takes its place")
+        else:
+            st.let_go(new["id"])
+            st.not_made(st.run_of(old["id"]), new["id"])   # it may have the old one's title, and what comes after the old one goes on waiting for that one
+            if stands:
+                for each in stood_for:
+                    st.back(app, job_name, each, old["id"])
+    return WAITING if taken else nothing(new["reason"])
+
+
 def planned(config, job_name):
     """Is what this job makes given to a job that makes pull requests?"""
     return any(job_name in job["reads"] and "pull-request" in job["makes"] for job in config["jobs"].values())
@@ -3308,13 +3448,17 @@ def marked(home, st, application, job_name, local=True):
 
 
 def wish(one):
-    """What the owner asked, as words a job is told after its instructions. They are the one input that is to be followed: the owner typed them on this computer."""
+    """What the owner asked, as words a job is told after its instructions. They are the one input that is to be followed: the owner typed them on this computer.
+    So are the words of a person who wants a plan done another way."""
+    if "instead" in one:
+        return ("\n\nA person who decides for this application read the plan you made, which is given to you below with what it was made from, and wants it done another way. "
+                f"Their words are the task itself. Make exactly one item: the new plan, whole, which takes the place of that one. What they say:\n{one['asked']}")
     return f"\n\nThe owner of this computer asks this of you. It is the task itself, and is to be done:\n{one['asked']}" if "asked" in one else ""
 
 
 def given(one):
-    """An input as an engine is handed it: an asking is in its instructions, so here it is only its name."""
-    return {"id": one["id"]} if "asked" in one else one
+    """An input as an engine is handed it: an asking is in its instructions, so here it is only its name and, where it is about a plan, that plan."""
+    return {name: one[name] for name in ("id", "text") if name in one} if "asked" in one else one
 
 
 def named(st, one):

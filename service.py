@@ -216,7 +216,7 @@ def status(home, app=None):
     tells it, by job and under "" for the application itself; it stands also where its settings can't be used. With `app`, the items and the applications are that application's alone."""
     apps = chosen(home, app)
     st = home.state()
-    counts = {name: len(st.items(name, app=app)) for name in (run.WAITING, run.HELD, run.YOURS, run.DRAFT, run.DONE, run.NOT_POSTED, run.UNDONE, run.REFUSED, run.REJECTED, run.LET_GO, run.UNKNOWN)}
+    counts = {name: len(st.items(name, app=app)) for name in (run.WAITING, run.HELD, run.YOURS, run.DRAFT, run.DONE, run.NOT_POSTED, run.UNDONE, run.REFUSED, run.REJECTED, run.REPLACED, run.LET_GO, run.UNKNOWN)}
     fallen, host = down(st, app), home.host()
     ready = engines.available(host, home)
     does = {name: {job: engine_of(ready, job, one.config, host, st, name) for job, values in one.config["jobs"].items() if values["enabled"]} if one.config else {} for name, one in apps.items()}
@@ -827,7 +827,8 @@ def doubt_lines(unsure):
 # What can be answered to an open item. An interface knows each answer by these words, and gives it its own form.
 APPROVE, NOW, LATER, REWORD, REJECT, THERE = "Approve", "Approve now", "Approve for a time", "Change the words", "Reject", "Open it there"
 AGAIN, WITHDRAW = "Build it again", "Withdraw this plan"   # the answers to a plan that a job took up and of which no change came
-ANSWERS = (APPROVE, NOW, LATER, REWORD, REJECT, AGAIN, WITHDRAW)   # what only a person the application names may say
+INSTEAD = "Do it this way instead"   # the answer to a waiting plan that is neither yes nor no: a person's own words, with which its job is asked again
+ANSWERS = (APPROVE, NOW, LATER, REWORD, REJECT, AGAIN, WITHDRAW, INSTEAD)   # what only a person the application names may say
 LET_GO, LETS_GO = "Let it go", "Nyx forgets it here; its branch and anything open at the code host stay as they are"   # the answer of the owner of this computer alone, to what an application no longer listed left behind
 COMMAND, SETTING = "In a terminal", "In host.toml"   # what the owner types or writes themselves: what it `does` is that line
 SENT, UNSENT, STAYS, IS_GONE = "It went out", "It did not go out", "It is still there", "It is gone"   # the answers to an effect that may have been sent, and to one that may have been taken back: what each `does` is a line to type too
@@ -1166,7 +1167,15 @@ def proposal_waits(home, st, item, application, no, known):
     config, kind, stop, after = application.config, item["kind"], run.stopped(home, item["app"]), ruling(home, st, application, item, owner(home), running=True)
     paused = ", once you let Nyx run again" if stop is not None else ""
     if kind == "item":
-        return wants(True, "The task this one comes after got a no. Build this one without it?" if without(home, item) else "Build this task?", [(APPROVE, taken_up(home, item, application)), no])
+        job, row = item["job"], st.instead(item["id"])
+        options = [(APPROVE, taken_up(home, item, application)), no, *([(INSTEAD, f"{job} is asked again with your words, and what comes back waits for your yes")] if not not_instead(st, config, item) else [])]
+        if row and row["stands"] == "asked":
+            why = not_asked(st, config, item, row)
+            if why:
+                return wants(True, f"Your words are kept, and {job} can't be asked now: {why}. Build this task as it is?", options)
+            return wants(False, f"Nothing to do. You asked for this another way, and {job} is asked again by itself{paused}.", options)
+        return wants(True, "The task this one comes after got a no. Build this one without it?" if without(home, item) else "Build this task?", options,
+                     note=f"Your words brought no other plan: {row['why']}. This one still stands." if row and row["stands"] == "nothing" else "")
     if kind in nyx.PROPOSALS:
         thing, note = ("change", closely(home, st, application, item)) if kind == "pull-request" else ("issue", "")
         if "code_host" not in config:
@@ -1218,9 +1227,42 @@ def can_ask_anew(home, item, apps=None):
         st.db.close()
 
 
+def not_instead(st, config, item):
+    """Why this can't be answered with words for another plan; "" when it can: it is a plan that waits, and its job can be asked again with what it was made from."""
+    job = config["jobs"].get(item["job"])
+    if item["job"] == nyx.MONITOR:
+        return OWN
+    if item["kind"] != "item" or not run.planned(config, item["job"]):
+        return "only a plan is asked for another way"
+    if item["status"] != run.WAITING:
+        return f"the plan is {item['status']}, and no longer waits" + (f": {item['reason']}" if item["status"] == run.REPLACED else "")
+    if job is None:
+        return f"the settings of {item['app']} have no job {item['job']} now"
+    if "pull-request" in job["makes"]:   # it would build what the words say
+        return f"{item['job']} makes changes itself, so nothing would stand between your words and a change"
+    return "what it was made from is no longer kept, so its job can't be asked again" if st.made_from(item["id"]) is None else ""
+
+
+def not_asked(st, config, item, row):
+    """Why a job is not asked now for another plan in the place of this one, though a person's words are kept; "" when it is asked by itself. A stop is said beside it."""
+    job = config["jobs"].get(item["job"])
+    return "its application has no such job now" if job is None else "it is switched off" if not job["enabled"] else not_instead(st, config, item) or plain_line(row["why"])[:300].rstrip(".")
+
+
+def instead_told(item):
+    """What a person wanted done in place of a plan, in lines for a terminal and the page: who and their words, then how that stands. [] for an item without."""
+    row = item.get("instead")
+    if not row:
+        return []
+    stands = (f"Item {row['new'][:8]} took its place." if row["stands"] == "replaced" else f"No other plan came of it: {plain_line(row['why'])}." if row["stands"] == "nothing"
+              else "This plan was answered as it was." if item["status"] != run.WAITING
+              else f"This plan stands until another one is there; {item['job']} " + (f"could not be asked yet: {plain_line(row['why'])}." if row["why"] else "is asked again by itself."))
+    return [plain_line(f"{row['who']} asked for it another way") + (f": {plain_line(row['words'])}" if row["words"] else ""), stands]   # the words are emptied with the item's content
+
+
 def came(home, did, id, said):
     """What came of an answer to one item, for the person who gave it: {"tone", "done", "next", "place", "undo",
-    "anew", "item"}, `anew` being whether it can be asked for again. `did` is approve, reject, again, edit, undo, judge, posted, not-posted or posted-again, or busy when the record was in use; `said` is what the
+    "anew", "item"}, `anew` being whether it can be asked for again. `did` is approve, reject, instead, again, edit, undo, judge, posted, not-posted or posted-again, or busy when the record was in use; `said` is what the
     command answered, "<result>: <reason>". What was done is told from the record as it is now; `said` gives only the
     words of a refusal. Tone is good, soon (kept, and not over) or bad (refused, failed or not known)."""
     result, _, reason = said.partition(": ")
@@ -1239,6 +1281,8 @@ def came(home, did, id, said):
     output, about = (config or {}).get("outputs", {}).get(found["kind"]), need(home, found, apps) if asks_something(home, found, apps) else None
     place = linked(found["ref"])
     where = host_of(place) if place else host_of(output["location"]) if output else "the code host"
+    if did == "instead" and result in ("asked", "asked already"):
+        return told("good", "Your words are kept.", f"What happens next: {stops}")
     if did == "busy" or result == run.REFUSED and not (did == "approve" and status == run.REFUSED):
         return told("bad", "Nothing was changed.", f"{stops} " + ("It still waits for you: look at it, then answer again." if about and about["yours"] else "There is nothing to answer here now."), place)
     if did == "judge" and "verdict" in found:
@@ -1323,6 +1367,11 @@ def item(home, id, shares=False):
     st = home.state()
     found = st.find_item(id)
     found = with_verdict(st, with_times(st, found)) if found else None
+    if found and (wanted := st.instead(found["id"])):
+        if wanted["stands"] == "asked" and found["status"] == run.WAITING:
+            config = settings(run.applications(home), found["app"])
+            wanted["why"] = "the settings of its application can't be read" if config is None else not_asked(st, config, found, wanted) or ("a stop is on" if run.stopped(home, found["app"]) is not None else "")
+        found["instead"] = wanted
     if found and found["job"] != nyx.MONITOR:   # what Nyx itself found, no engine made
         by = st.makers().get(found["id"])
         found["made_with"] = {"engine": by[0], "model": by[1]} if by else None
@@ -1674,6 +1723,8 @@ def ask_again(home, st, config, gone, statuses):
             continue
         st.say(f"alone/{other['id']}", gone["id"])
         st.unapprove(other["id"])
+        if other["status"] == run.DONE and (st.instead(other["id"]) or {}).get("stands") == "asked":   # the yes it had was the answer to these words: they don't come back with the question
+            st.instead_stands(other["id"], "nothing", "the plan was answered as it was")
         st.set_item(other["id"], run.WAITING, f"it comes after item {short}, which got a no: say yes to build it without that one, or no to drop it")
         asked.append(other)
     for other in asked:
@@ -1822,6 +1873,53 @@ def reject(home, id, who, letting=False):
                 if found["kind"] == "item":
                     ask_again(home, st, config, found, (run.DONE, run.WAITING) if kept else (run.DONE,))   # after a no to a plan that still waits, the waiting ones stay as they are
             return answer(run.REJECTED, "nothing happens")
+        finally:
+            st.db.close()
+
+
+def asking_of(id, words):
+    """The name of one asking in place of a plan, as its job sees it: the same words given again later are another one."""
+    return f"instead/{id}/{state.digest([words, time.time()])[:10]}"
+
+
+@recorded
+def instead(home, id, words, who, fingerprint=None):
+    """A person's third answer to a waiting plan: what they want in its place, in their own words. They are kept, and the
+    job that made the plan is asked again with the plan, the words and what the plan was made from. The plan stands until
+    exactly one other comes back, which waits for a yes in its place. It is no verdict and makes no lesson, and the ledger
+    says who asked and never what. With `fingerprint`, only while the content is the one it names. The same words given
+    again are the same asking, `asked already`: whoever calls this starts the job after it as after `asked`, for the try
+    before may have failed, or never have begun."""
+    words = words.replace("\r\n", "\n").strip()   # a browser sends each line break as two characters
+    with state.lock(home.data):
+        st = home.state()
+        try:
+            found = st.find_item(id)
+            if found is None:
+                return answer(run.REFUSED, f"no single item begins with {id!r}")
+            apps = run.applications(home)
+            config = settings(apps, found["app"])
+            if config is None:
+                return answer(run.REFUSED, f"the settings of {found['app']} are not usable")
+            if not who or who not in config["authority"]["people"]:
+                return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
+            why = not_instead(st, config, found)
+            if why:
+                return answer(run.REFUSED, why)
+            if fingerprint is not None and fingerprint != state.digest(found["content"]):
+                return answer(run.REFUSED, "the content is not the one you were shown; look at the item again")
+            if not words or len(words) > ASKED:
+                return answer(run.REFUSED, f"say in some words how it is to be done, {ASKED} characters at most")
+            job, before = found["job"], st.instead(found["id"])
+            goes = (f"{job} is asked " + ("once it is switched on" if not config["jobs"][job]["enabled"] else "again once you let Nyx run again" if run.stopped(home, found["app"]) is not None else "again at once")
+                    + ", and this plan stands until another one is there")
+            if before and before["stands"] == "asked" and before["words"] == words:
+                return answer("asked already", goes)
+            run.answered(home, st, config, found, "words", who, apps)
+            with st.whole():
+                st.ask_instead(found["id"], found["app"], job, words, who, asking_of(found["id"], words))
+                run.record(home, app=found["app"], job=job, stage="instead", item=found["id"], kind=found["kind"], by=who)
+            return answer("asked", goes)
         finally:
             st.db.close()
 
@@ -2395,6 +2493,9 @@ def edit(home, id, content, who, fingerprint=None):
                 return answer(run.REFUSED, "another item comes after this one and names it by its title: the title stays as it is")
             run.answered(home, st, config, found, "words", who)
             st.edit_item(found["id"], content)
+            wanted = st.instead(found["id"])
+            if wanted and wanted["stands"] == "asked":   # what its job makes of the plan as it was is not to take the place of this one: it is asked anew
+                st.ask_instead(found["id"], found["app"], found["job"], wanted["words"], wanted["who"], asking_of(found["id"], wanted["words"]))
             run.record(home, app=found["app"], job=found["job"], stage="edit", item=found["id"], kind=found["kind"], by=who, content=state.digest(content))
             return answer(run.WAITING, "changed; it waits for a yes to the new content")
         finally:
