@@ -1526,6 +1526,8 @@ def worked(home, st, application, job_name, engines, host, again):
             proposals = st.step(step, "decide", lambda: answered(batch, step))
         except Exception as error:
             if again and not isinstance(error, (engines_module.Late, engines_module.TooLong)):   # all else is done, and is kept as done before the run ends as failed
+                if unheard or broken:   # the run ends with the first, so this one is said here
+                    record(home, app=app, job=job_name, stage="decide", result="skipped", reason=f"{batch[0]['asked'].splitlines()[0][:120]}: {error}")
                 unheard = unheard or error
                 break
             if not isinstance(error, (engines_module.Late, engines_module.TooLong)):

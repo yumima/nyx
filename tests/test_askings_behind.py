@@ -64,6 +64,10 @@ class Behind(test_again.Base):
             if "the long one" in brief: raise engines.Failed("the model answered 503")
             read.extend(one["id"] for one in inputs); return []
         self.look(engine); self.assertTrue(read); read.clear(); self.look(engine); self.assertEqual(read, [])
+    def test_a_second_cause_in_one_run_is_said_too(self):
+        self.look(self.plans(engines.Late("its time was up"))); service.ask(self.home, "example", "plan", "the second", "the-owner")
+        def engine(app, job, brief, inputs): raise engines.Late("its time was up") if "the second" in brief else engines.Failed("the sign-in is over")
+        self.look(engine); self.assertTrue([line for line in service.log(self.home, limit=None) if line.get("stage") == "decide" and "the long one: the sign-in is over" in str(line.get("reason"))])
     def test_the_run_ends_as_one_that_failed(self):
         ((app, job, said),) = self.look(self.plans(engines.Late("its time was up"))); self.assertIn("its time was up", said)
         st = self.home.state(); self.assertFalse(st.last_ran("example", "plan")[1]); st.db.close()
