@@ -50,6 +50,20 @@ class Behind(test_again.Base):
             if "the long one" in brief: raise engines.Late("its time was up")
             read.extend(one["id"] for one in inputs if "commit" in one or "@" in one["id"]); return []
         self.look(engine); self.assertTrue(read); read.clear(); self.look(engine); self.assertEqual(read, [])
+    def test_other_work_that_always_fails_keeps_no_late_asking_from_its_turn(self):
+        self.settings('reads = ["owner"]\nmakes = ["item"]', 'reads = ["owner", "code"]\nmakes = ["item"]'); turns = []
+        def engine(app, job, brief, inputs):
+            turns.append("asked" if "the long one" in brief else "other")
+            if "the second" in brief or "the third" in brief: return []
+            raise engines.Late("its time was up")
+        self.look(engine); turns.clear(); self.look(engine); self.assertEqual(turns, ["other", "asked"])
+    def test_what_was_read_stays_read_when_a_late_asking_then_fails_otherwise(self):
+        self.settings('reads = ["owner"]\nmakes = ["item"]', 'reads = ["owner", "code"]\nmakes = ["item"]'); self.look(self.plans(engines.Late("its time was up"))); read = []
+        (self.app / "more.py").write_text("x = 1\n"); self.commit("more")
+        def engine(app, job, brief, inputs):
+            if "the long one" in brief: raise engines.Failed("the model answered 503")
+            read.extend(one["id"] for one in inputs); return []
+        self.look(engine); self.assertTrue(read); read.clear(); self.look(engine); self.assertEqual(read, [])
     def test_the_run_ends_as_one_that_failed(self):
         ((app, job, said),) = self.look(self.plans(engines.Late("its time was up"))); self.assertIn("its time was up", said)
         st = self.home.state(); self.assertFalse(st.last_ran("example", "plan")[1]); st.db.close()
