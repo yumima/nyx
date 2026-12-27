@@ -2766,6 +2766,8 @@ def moved_on(home, st, application):
 def attended(home, st, host, name, application, engines, now, due_only, only):
     """One application's part of a cycle, by whoever has the right to work on it: what is held is tried again, then its jobs."""
     config, happened = application.config, []
+    import monitor   # here, not at the top: it reads this module
+    monitor.withdraw(st, name, config["monitor"]["urls"], "its address is no longer in [monitor] urls")   # before what is held is tried again: this cycle may be the first to read that the address was taken out
     for item in st.items(HELD, app=name) + [one for one in st.items(WAITING, app=name) if one["kind"] == "pull-request"] \
             + [one for one in st.items(UNKNOWN, app=name) if one["kind"] in nyx.PROPOSALS]:   # the code host is asked again whether it is there
         carry(home, st, application, st.item(item["id"]))   # whatever was in the way may be gone, and a proposal may have been merged; read anew, since a person may have answered meanwhile

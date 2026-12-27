@@ -147,7 +147,9 @@ def watch(home, due_only=False, now=None, sleep=None):
                 and (item["content"]["address"] not in apps[item["app"]]["monitor"]["urls"] if item["app"] in apps else known)]
         left = [name for name in st.failing_apps() if name not in apps and known]   # no application here now: what failed of its sources is never read again
         broken = [item["app"] for item in st.items(run.WAITING) if item["job"] == nyx.MONITOR and item["content"].get("what") == "cycle" and item["app"] not in apps and known]
-        if gone or left or broken:
+        urls = lambda name: apps[name]["monitor"]["urls"] if name in apps else ()
+        late = [name for name in {item["app"] for item in st.items("new", run.HELD)} if (name in apps or known) and unsent(st, name, urls(name))]
+        if gone or left or broken or late:
             with state.lock(home.data, patient=True):
                 for name in left:
                     for source in st.failing_of(name):
@@ -157,6 +159,8 @@ def watch(home, due_only=False, now=None, sleep=None):
                     run.settled(home, st, name, "cycle", "its application is no longer listed", now)
                 for item in gone:
                     run.settled(home, st, item["app"], f"{item['content']['what']}/{item['content']['address']}", "its address is no longer in [monitor] urls", now)
+                for name in late:
+                    withdraw(st, name, urls(name), "its address is no longer in [monitor] urls" if name in apps else "its application is no longer listed")
         if not listed or due_only and 0 <= now - float(st.said_of("monitor") or 0) < EVERY:   # a last round that lies ahead was kept before the clock was set back
             return []
         addresses = list(dict.fromkeys(address for name, address in listed))   # one that two applications list is asked once
@@ -173,6 +177,26 @@ def watch(home, due_only=False, now=None, sleep=None):
             return [(name, address, *kept(home, st, everything[name], address, waves, dark, now)) for name, address in listed]
     finally:
         st.db.close()
+
+
+def unsent(st, app, urls):
+    """The letters of an application that are held or were never taken to the guard, and whose address is not in `urls`. The
+    address is told from the letter itself, whose words are Nyx's own: the outage it is of may be closed, or forgotten."""
+    return [item for item in st.items("new", run.HELD, app=app)
+            if item["job"] == nyx.MONITOR and item["kind"] != "item" and item["content"]["subject"].split(" ")[0] not in urls]
+
+
+def withdraw(st, app, urls, why):
+    """Close each letter of an application whose address is not in `urls`, so that none goes out later about an address
+    Nyx no longer asks. One whose sending was started is never said to be unsent. The caller holds the one lock."""
+    for item in unsent(st, app, urls):
+        id, did = item["id"], st.result(item["id"])
+        if did is not None:   # Nyx ended between sending it and noting that
+            st.set_item(id, run.DONE, "carried out", did["ref"])
+        elif st.started(id) is not None:
+            st.set_item(id, run.UNKNOWN, f"{why}, and it can't be told whether this was sent before")
+        else:
+            st.set_item(id, run.REFUSED, f"{why}, and this was never sent")
 
 
 def alarm(home, st, application, outage, over=False):

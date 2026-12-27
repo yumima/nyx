@@ -74,6 +74,30 @@ class Alarm(Fixture):
             self.round(300, False)
         (letter,) = self.letters(); self.assertEqual((letter["status"], letter["reason"]), (run.REFUSED, "the address answers again, and this was never sent")); self.assertEqual(self.handed, [])
         self.assertNotIn(ME, self.home.ledger.read_text())
+    def test_a_held_letter_is_closed_once_its_address_is_taken_out_or_its_application_is_not_listed(self):
+        apps, url = self.home.config / "apps", self.url; listed = apps.read_text()
+        def elsewhere(): self.url = f"{self.site}/b"; self.settle(); self.url = url   # another address in place of this one
+        def look(after): monitor.watch(self.home, now=self.now + after, sleep=lambda seconds: None)
+        def last(): return max(self.letters(), key=lambda item: item["made"])
+        gone, unlisted = "its address is no longer in [monitor] urls", "its application is no longer listed"
+        for turn, (take_out, then, why) in enumerate(((elsewhere, look, gone), (lambda: apps.write_text(""), look, unlisted), (elsewhere, lambda after: None, gone))):   # in the last, a cycle comes before any round of the monitor
+            with self.subTest(turn):
+                with patch(guard, "decide", later): self.round(turn * 3000, True); self.assertEqual(last()["status"], run.HELD)
+                take_out(); then(turn * 3000 + 300)
+                with patch(guard, "decide", lets): run.cycle(self.home, {})   # what held it back is gone
+                self.assertEqual((last()["status"], last()["reason"]), (run.REFUSED, f"{why}, and this was never sent")); self.assertEqual(self.handed, [])
+                look(turn * 3000 + 600); self.assertEqual([one for one in service.inbox(self.home) if one["job"] == nyx.MONITOR], [])
+                apps.write_text(listed); self.settle()
+        with patch(guard, "decide", lets): self.round(9000, True)
+        with patch(guard, "decide", later): self.round(9300, False)
+        elsewhere(); look(9600); self.assertEqual((last()["content"], last()["status"]), (self.words(9000)[1], run.REFUSED)); self.assertEqual(len(self.handed), 1)   # nor one that it is back
+    def test_a_letter_whose_sending_was_started_is_never_called_unsent_when_its_address_is_taken_out(self):
+        with patch(guard, "decide", later): self.round(0, True)
+        id = self.letters()[0]["id"]
+        with self.assertRaises(ZeroDivisionError): self.record(lambda st: st.once(id, "example", nyx.MONITOR, "alarms", lambda: 1 / 0))   # cut short
+        self.record(lambda st: monitor.withdraw(st, "example", (), "gone")); self.assertEqual(self.letters()[0]["status"], run.UNKNOWN)
+        self.record(lambda st: (st.set_item(id, run.HELD, ""), st.happened(id, {"ref": "mail:1"}), monitor.withdraw(st, "example", (), "gone")))
+        self.assertEqual((self.letters()[0]["status"], self.letters()[0]["ref"]), (run.DONE, "mail:1"))
     def test_a_letter_of_which_it_cant_be_told_counts_as_told_and_nobody_is_asked(self):
         with patch(guard, "decide", lets):
             with patch(connectors, "act", side_effect=OSError), patch(connectors, "find", lambda *given: None): self.round(0, True)
