@@ -297,6 +297,8 @@ def situation(home, st, config, item):
         "earned": None if item["kind"] not in config.get("outputs", {}) else 0 if anew else earned(st, config, item["job"], st.makers().get(item["id"])),   # of the engine that made this effect, not of the one chosen now
         "alone": (home.host() or {}).get("applications", {}).get(app, {}).get("alone") == "open",
         "plans": (home.host() or {}).get("applications", {}).get(app, {}).get("plans"),
+        "alarm_to": None if (host := home.host()) is None else host.get("applications", {}).get(app, {}).get("alarm_to", ""),   # None: the settings can't be read now, which is not the same as no address
+        "alarms_today": st.alarms_since(day, app),
         "stop": stopped(home, app),
         "demoted": st.demoted(app),
         "approved_by": st.approved_by(item["id"], agreed(config, item)),
@@ -311,7 +313,7 @@ def question(home, st, application, item):
     """What the guard is asked about one item, as things stand now: (the action, the situation). Read and never changed, so
     an interface can say beforehand what an answer would do, by the same rules that decide it."""
     config, app, kind = application.config, item["app"], item["kind"]
-    action, now = {"job": item["job"], "kind": kind, "id": item["id"]}, situation(home, st, config, item)
+    action, now = {"job": item["job"], "kind": kind, "id": item["id"], "to": item["content"].get("to")}, situation(home, st, config, item)
     if kind == "pull-request":   # what it changes is read with git, never taken from what an engine said
         branch = item["content"].get("branch")
         paths = changing(home, application, branch) if isinstance(branch, str) and guard.BRANCH.fullmatch(branch) else None
@@ -2813,9 +2815,9 @@ def moved_on(home, st, application):
 def attended(home, st, host, name, application, engines, now, due_only, only):
     """One application's part of a cycle, by whoever has the right to work on it: what is held is tried again, then its jobs."""
     config, happened = application.config, []
-    for item in st.items(HELD, app=name) + [one for one in st.items(WAITING, app=name) if one["kind"] == "pull-request"] \
+    for item in [one for one in st.items(HELD, app=name) if one["job"] != nyx.MONITOR] + [one for one in st.items(WAITING, app=name) if one["kind"] == "pull-request"] \
             + [one for one in st.items(UNKNOWN, app=name) if one["kind"] in nyx.PROPOSALS]:   # the code host is asked again whether it is there
-        carry(home, st, application, st.item(item["id"]))   # whatever was in the way may be gone, and a proposal may have been merged; read anew, since a person may have answered meanwhile
+        carry(home, st, application, st.item(item["id"]))   # not a letter of the monitor: it tries that itself, once it asked the address again. Whatever was in the way may be gone, and a proposal may have been merged; read anew, since a person may have answered meanwhile
     taken_over(home, st, application, host)
     compared(home, st, application)
     read = {source for job in config["jobs"].values() if job["enabled"] for source in job["reads"]} & set(config.get("sources", {}))

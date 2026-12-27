@@ -63,7 +63,7 @@ Each application carries a `.nyx/` directory in its own repository. `app.toml` d
 - `[outputs.<name>]`: effects outside Nyx, such as a reply or a post, each through a connector and with a daily limit;
 - `[jobs.<name>]`: what a job reads, what it makes, its mode and its schedule. Its instructions are in `jobs/<name>.md`, and the cases that grade it in `cases/<name>.toml`;
 - `[notes.<name>]`: what is known about the application, in `notes/<name>.md`. A job is told a note only when what it reads holds one of the note's words;
-- `[tests]`, `[build]`, `[monitor]`, `[paths]`: test commands, live URLs, protected paths;
+- `[tests]`, `[build]`, `[monitor]`, `[paths]`: test commands, live URLs, protected paths. In `[monitor]`, `alarm` names the output for a letter to the owner when an address is down and when it answers again, sent to `alarm_to` in `host.toml` and to nobody else;
 - `[secrets]`: the names of the secrets it needs. Values are stored encrypted on the Nyx host and never committed;
 - `[data]`: whether code or business data may leave the host. The default is no, and the guard refuses an outside engine accordingly.
 
@@ -136,9 +136,9 @@ nyx uninstall                                  # remove what makes Nyx run; --pu
 
 With an engine called `strong = true` in `host.toml`, each item that needs you leads with one suggestion: which answer that engine would give, why, and what would make it wrong. It answers nothing: you decide. While Nyx is open it asks by itself, five times a day for one application at most, each asking of an engine outside this computer counted in its monthly cap; `suggestions = 0` under `[applications.<name>]` in `host.toml` switches it off.
 
-`nyx demo` prints:
+`nyx demo` walks through eleven parts, each on made-up applications of its own. Here is their list, and the first of them:
 
-![The output of nyx demo: a cycle, the inbox, a refused yes, the owner's yes and its effect, the verified ledger, and a verdict whose reason becomes a lesson.](docs/demo.svg)
+![The output of nyx demo --list, its eleven parts, and of nyx demo cycle: a cycle, the inbox, a refused yes, the owner's yes and its effect, the verified ledger, and a verdict whose reason becomes a lesson.](docs/demo.svg)
 
 ## License
 

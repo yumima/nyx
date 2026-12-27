@@ -346,6 +346,10 @@ class State:
             query, values = query + " and app = ?", values + [app]
         return self.db.execute(query, values).fetchone()[0]
 
+    def alarms_since(self, since, app):
+        """How many letters Nyx's own monitor sent an owner since a time, whatever output they went through."""
+        return self.db.execute(f"select count(*) from actions where job = ? and app = ? and at >= ? and kind not in ({', '.join('?' * len(nyx.INSIDE))})", (nyx.MONITOR, app, since, *nyx.INSIDE)).fetchone()[0]
+
     def add_item(self, id, app, job, kind, content, marks):
         """Keep something a job made. The same thing made twice is kept once; says whether it was new."""
         now = time.time()
@@ -394,6 +398,10 @@ class State:
         """Change what a waiting item says. An earlier yes was for other content, so it no longer counts."""
         self.db.execute("update items set content = ?, changed = ? where id = ?", (json.dumps(content, sort_keys=True), time.time(), id))
         self.db.execute("insert into edited (id) values (?) on conflict do nothing", (id,))
+
+    def renewed(self, id, kind, content):
+        """Bring up to date what a letter of Nyx's own says and the output it goes through; no person's yes hangs on it, and no person changed it."""
+        self.db.execute("update items set kind = ?, content = ? where id = ?", (kind, json.dumps(content, sort_keys=True), id))
 
     def edited(self):
         """The ids of the items a person changed."""
