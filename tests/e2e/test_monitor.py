@@ -40,6 +40,18 @@ class Monitor(world.World):
         page, ask = self.page(); status, text = ask("GET", "/?view=needs"); self.assertEqual(status, 200); self.assertIn(f"{address} is down", text); page.kill()
         self.site.says.clear(); self.assertIn(f"{address}: up\n", self.nyx("run", "--once")); self.assertEqual(self.items(), []); self.assertIn("it answers again", self.nyx("show", id))
         self.site.says["/"] = 500; self.assertIn(f"{address}: down", self.nyx("run", "--once")); (second,) = self.items(); self.assertNotEqual(second["id"][:8], id); self.assertIn("verified", self.nyx("status"))
+    def test_an_outage_is_one_letter_to_the_owner_and_one_when_it_is_over(self):
+        address = self.monitored(); settings = self.app / ".nyx/app.toml"
+        settings.write_text(settings.read_text().replace("[monitor]\n", '[monitor]\nalarm = "alarms"\n') + '[secrets]\nmail-key = "the mailbox"\n[outputs.alarms]\nconnector = "mail"\nlocation = "smtps://smtp.example.com"\nsecret = "mail-key"\nmax_a_day = 20\n'); self.merge()
+        host = self.config / "host.toml"; host.write_text(host.read_text() + '\n[applications.shop]\nalarm_to = "me@example.com"\n'); self.assertIn("shop: ok", self.nyx("check"))
+        self.nyx("key", "set", "shop", "mail-key", typed=[f"{self.post.account}:{self.post.password}"])
+        self.env["NYX_E2E_SOON"] = "yes"; self.site.says["/"] = 503
+        for _ in range(2): self.assertIn(f"{address}: down", self.nyx("run", "--once"))
+        (down,) = self.post.letters; self.assertEqual(down["to"], ["me@example.com"]); self.assertIn(b"is down", down["data"]); self.assertIn(b"does not answer since", down["data"]); self.assertNotIn(b"503", down["data"])
+        (item,) = self.items(); self.assertEqual((item["kind"], item["content"]["address"]), ("item", address)); self.assertNotIn("alarm", self.nyx("ready", "shop"))   # it lacks nothing
+        self.site.says.clear(); self.assertIn(f"{address}: up", self.nyx("run", "--once")); self.nyx("run", "--once"); self.assertEqual(len(self.post.letters), 2)
+        self.assertEqual(self.post.letters[1]["to"], ["me@example.com"]); self.assertIn(b"answers again. It was down since", self.post.letters[1]["data"]); self.assertEqual(self.items(), [])
+        self.assertNotIn("me@example.com", self.nyx("log", "shop"))
     def test_under_a_stop_no_address_is_asked(self):
         address = self.monitored(); self.site.says["/"] = 500
         for stop in (("stop",), ("stop", "shop")):   # of everything, and of this application alone

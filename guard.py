@@ -87,6 +87,7 @@ class Action:
     repo: str | None     # "" means the application's own repository; None means a value of the wrong kind was given
     branch: str
     paths: tuple | None  # each path cleaned, or None where it tries to leave the repository; None when no list was given
+    to: str = ""         # whom an effect goes to, for the one rule that asks
 
     @classmethod
     def read(cls, raw):
@@ -94,7 +95,7 @@ class Action:
         paths = raw.get("paths")
         repo = raw.get("repo", "")
         return cls(text(raw.get("job")), text(raw.get("kind")), text(raw.get("id")), repo if isinstance(repo, str) else None, text(raw.get("branch")),
-                   tuple(clean(path) for path in paths) if isinstance(paths, list) else None)
+                   tuple(clean(path) for path in paths) if isinstance(paths, list) else None, text(raw.get("to")))
 
 
 @dataclasses.dataclass(frozen=True)
@@ -111,6 +112,8 @@ class Situation:
     earned: int | None            # how many of the job's latest effects in a row a person approved exactly as it made them; None is unknown
     alone: bool                   # the owner of this computer lets this application's jobs act alone where they have earned it
     plans_wait: bool              # the owner of this computer has this application's plans wait for a yes: plans = "ask" in host.toml
+    alarm_to: str | None = None   # the owner's own address, where the owner of this computer lets alarms go to it: alarm_to in host.toml; "" where they name none, None is unknown
+    alarms_today: int | None = None   # the letters Nyx's monitor sent for this application today, through whatever output; None is unknown
 
     @classmethod
     def read(cls, raw):
@@ -129,6 +132,8 @@ class Situation:
             whole(raw.get("earned")),
             raw.get("alone") is True,
             raw.get("plans") == "ask",
+            raw.get("alarm_to") if isinstance(raw.get("alarm_to"), str) else None,
+            whole(raw.get("alarms_today")),
         )
 
 
@@ -191,6 +196,19 @@ def decide(action, config, situation):
         return refuse(f"no job may {kind!r}")
     if not action.id:
         return refuse("an action needs an id, so a second attempt does nothing")
+    if name == nyx.MONITOR and kind in outputs and kind == config["monitor"].get("alarm"):   # a letter of Nyx's own to the owner, by which no job can act: `nyx.shape` lets none have this name or make this output
+        if now.alarm_to is None:
+            return refuse("whom an alarm goes to is unknown: this computer's host.toml can't be used now", waits="later")
+        if not now.alarm_to:   # the application asks for alarms; only the owner of this computer lets them out
+            return refuse("the owner of this computer names no address for alarms: alarm_to in host.toml")
+        if action.to != now.alarm_to:
+            return refuse("an alarm goes to the owner's own address in host.toml, and this letter goes elsewhere")
+        if now.marks:
+            return refuse("an alarm holds Nyx's own words alone, and this letter was made from what was read")
+        for what, done, most in ((repr(kind), now.effects_today.get(kind), outputs[kind]["max_a_day"]), ("alarms", now.alarms_today, nyx.ALARMS_A_DAY)):   # the second whatever output they went through: another name for it starts no new count
+            if done is None or done >= most:
+                return refuse(f"{what}: {'an unknown number' if done is None else done} of {most} today", waits="later")
+        return Decision(True, "an alarm of Nyx's own to the owner")
     job = config["jobs"].get(name)
     if job is None or not job["enabled"]:
         return refuse(f"job {name!r} is not enabled")
