@@ -713,7 +713,7 @@ def crew(found, lines, said=None):
         where = "/?" + urllib.parse.urlencode({"app": agent["app"], "box": "job/" + agent["job"]})
         runs = "".join(f'<span class="dot {"fine" if ran["ok"] else "wrong"}" title="{"did its work" if ran["ok"] else "failed or was skipped"}{" · " + took(ran["took"]) if took(ran["took"]) else ""}"></span>' for ran in agent["runs"][-12:])   # its last runs, oldest first
         last = took(agent["runs"][-1]["took"]) if agent["runs"] and agent["runs"][-1]["at"] >= (agent["ran"] or 0) else ""   # only of the run the line is about: one that found nothing new is not in the list
-        review, ended = service.review_words(agent["review"]), service.ends_words(agent["ends"])
+        review, ended = service.review_words(agent["review"]), service.ends_shown(agent["ends"])
         return (f'<a class="agent" href="{e(where)}"><span class="state"><span class="dot {dot}"></span>{e(word)}</span>{figure("robot", "nyx")}<b>{e(agent["job"])}</b> <small>{e(agent["app"])}</small>'
                 f'<p>{e(agent["purpose"])}</p><p><small>engine</small> {e(service.by_words(agent))} · <small>{e(agent["mode"])} · {e(agent["schedule"]).replace("_", " ")}</small></p>'
                 f'<p><small>reads</small> {e(", ".join(agent["reads"]))} <small>makes</small> {e(", ".join(agent["makes"]))}</p>'
@@ -750,7 +750,7 @@ def boxed(box):
     state = box["problem"] or (box["last"] if box["state"] in ("idle", "skipped") and box["last"] else box["state"])   # the same word as on its card
     lines = "".join(f"<tr><td class=at>{e(moment(line.get('ts')))}</td><td>{loose(str(line.get('stage', '')))}</td><td>{loose(str(line.get('kind', '')))}</td><td>{loose(str(line.get('result', '') or line.get('by', '')))}</td>"
                     f"<td>{loose(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in reversed(box["lines"]))
-    ended = service.ends_words(box["ends"])
+    ended = service.ends_shown(box["ends"])
     idle = "" if not box["causes"] else ("<h3>Why it made nothing</h3><table>" + "".join(f"<tr><td>{count}</td><td>{loose(cause)}</td></tr>" for cause, count in box["causes"]) + "</table>"
                                          + "".join(f'<p class="meta">{e(moment(one["at"]))} · {e(one["cause"])}</p><pre class="words">{e(one["said"]) or "the engine said nothing"}</pre>' for one in box["nothing"]))
     return (f'<h2>{e(box["name"])}</h2><p class="meta">job · {e(box["app"])} · <b>{e(box["mode"])}</b> · {e(box["schedule"]).replace("_", " ")} · last ran {e(moment(box["ran"]) or "never")}</p><p>{e(box["purpose"])}</p>'

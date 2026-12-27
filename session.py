@@ -302,7 +302,7 @@ class Session:
                 say(f"  {SPOT.get(one['state'], '◇')} {one['app'] + ' · ' + one['job']:<24} {one['engine'] or 'no engine':<12} {judged:<22} {(one['problem'] or one['state'])[:90]}")
                 if service.review_words(one["review"]):
                     say(f"      {service.review_words(one['review'])}")
-                if service.ends_words(one["ends"]):
+                if service.ends_shown(one["ends"]):
                     say(f"      ended {service.ends_words(one['ends'])} in the last {service.WEEK_OF_ENDS} days")
         elif name == "run" and len(rest) == 2:
             if self.app and rest[0] != self.app:   # a session of one application runs no job of another

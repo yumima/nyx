@@ -2393,15 +2393,19 @@ def records(home):
     return found
 
 
-def cost(items, rows, known):
-    """What one engine's merged pull requests for one job cost: {"askings", "timed", "seconds", "merged", "before"}, from
+def cost(items, rows, known, everyone, merged_ids):
+    """What one engine's merged pull requests for one job cost: {"askings", "timed", "seconds", "merged", "before", "helped", "helpers"}, from
     its items and the rows `state.askings` holds of it. Every asking counts, also one that nothing came of: `askings` is how
     many are kept, `timed` of how many the time is known, and `seconds` those together, None, not 0, when it is known of none.
     `known` are the items whose first making is kept; `merged` counts those of its own that were merged, and `before` the other
-    merged ones: of these at most a revision's asking is kept, so their whole cost is not known. One that a person took over is not the job's own work, and is passed over."""
+    merged ones: of these at most a revision's asking is kept, so their whole cost is not known. One that a person took over is not the job's own work, and is passed over.
+    Who first made a pull request may not be who revised it: of `everyone`'s rows, `helpers` counts those of other engines
+    that went into its merged ones, and `helped` the merged ones of others, among `merged_ids`, that its own went into."""
     took = [row["took"] for row in rows if row["took"] is not None]
     merged = [item["id"] in known for item in items if item["kind"] == "pull-request" and item["status"] == run.DONE and item["reason"] != run.TAKEN_OVER]
-    return {"askings": len(rows), "timed": len(took), "seconds": sum(took) if took else None, "merged": sum(merged), "before": len(merged) - sum(merged)}
+    own, mine = {item["id"] for item in items} & merged_ids, {row["id"] for row in rows}
+    return {"askings": len(rows), "timed": len(took), "seconds": sum(took) if took else None, "merged": sum(merged), "before": len(merged) - sum(merged),
+            "helped": len({row["item"] for row in rows if row["item"] in merged_ids - own}), "helpers": sum(row["item"] in own and row["id"] not in mine for row in everyone)}
 
 
 def cost_words(cost):
@@ -2412,7 +2416,7 @@ def cost_words(cost):
         return "what its merged changes cost is not known"
     asked = f"{cost['askings']} asking{'' if cost['askings'] == 1 else 's'}"
     if not cost["merged"]:
-        words = asked + ("" if cost["before"] else ", and nothing merged from them yet")   # a revision's asking can have gone into one of those before
+        words = asked + (f", which went into {cost['helped']} merged that another engine made" if cost["helped"] else "" if cost["before"] else ", and nothing merged from them yet")   # a revision's asking can have gone into one of those before
     else:
         words = f"{asked} for {cost['merged']} merged, {cost['askings'] / cost['merged']:.1f} for each"
         if not cost["timed"]:
@@ -2420,6 +2424,8 @@ def cost_words(cost):
         else:
             each = run.lasted(cost["seconds"] / cost["merged"])
             words += f", {each} for each" if cost["timed"] == cost["askings"] else f", at least {each} for each (the time is known of {cost['timed']} of {cost['askings']})"
+    if cost["helpers"]:
+        words += f"; beside them {cost['helpers']} asking{'' if cost['helpers'] == 1 else 's'} of another engine went into those"
     return words + (f"; of {cost['before']} merged, made before this was kept, it is not known" if cost["before"] else "")
 
 
@@ -2439,7 +2445,7 @@ def by_engine(home, app=None):
     rows = {}
     for row in askings:
         rows.setdefault((row["app"], row["job"], row["engine"], row["model"]), []).append(row)
-    known = {row["item"] for row in askings if row["built"]}
+    known, merged = {row["item"] for row in askings if row["built"]}, {item["id"] for item in items if item["kind"] == "pull-request" and item["status"] == run.DONE and item["reason"] != run.TAKEN_OVER}
     coding = {key[:2] for key in rows} | {(item["app"], item["job"]) for item in items if item["kind"] == "pull-request"}
     groups = {key: [] for key in (*turns, *rows)}
     for item in items:
@@ -2451,7 +2457,7 @@ def by_engine(home, app=None):
         record = tally(groups[key], verdicts, against).get((which, job)) or dict.fromkeys(("right", "wrong", "refused", "open", "unjudged"), 0)
         times, nothing, failed = turns.get(key, (0, 0, 0))
         found.setdefault((which, job), []).append({"engine": engine, "model": model, "record": record, "asked": times, "nothing": nothing, "failed": failed, "review": review_share(groups[key], merges, revised),
-                                                  "cost": cost(groups[key], rows.get(key, []), known) if (which, job) in coding else None})
+                                                  "cost": cost(groups[key], rows.get(key, []), known, askings, merged) if (which, job) in coding else None})
     return found
 
 
@@ -2653,9 +2659,14 @@ def ends_words(one):
     return ", ".join([*(f"{one['kinds'][end]} {end}" for end in run.ENDS if one["kinds"][end]), *([f"{one['unknown']} not known"] if one["unknown"] else [])])
 
 
+def ends_shown(one):
+    """The same where little is shown: "" also while it is not known of any how it ended."""
+    return ends_words(one) if any(one["kinds"].values()) else ""
+
+
 def ended_lines(about):
     """What `status` tells of an application's ends, a line for each job that has any and one without a name for the application itself."""
-    return [f"{job + ': ' if job else ''}ended {ends_words(one)} in the last {WEEK_OF_ENDS} days" for job, one in about["ends"].items() if ends_words(one)]
+    return [f"{job + ': ' if job else ''}ended {ends_words(one)} in the last {WEEK_OF_ENDS} days" for job, one in about["ends"].items() if ends_shown(one)]
 
 
 UNPOSTED = 7   # days an item that is yours to post may stay open before the report says so

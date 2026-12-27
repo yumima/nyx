@@ -22,6 +22,7 @@ import os
 import pathlib
 import re
 import shutil
+import sqlite3
 import signal
 import ssl
 import subprocess
@@ -683,14 +684,14 @@ def unmade(st, application, item):
     return st.item(item["id"])
 
 
-def handed_back(home, st, application, item, base, why):
-    """Leave a pull request to the authority for good, with the reason: Nyx revises it no more. Returns the item's new state and the reason."""
+def handed_back(home, st, application, item, base, why, end=OWNERS):
+    """Leave a pull request to the authority for good, with the reason: Nyx revises it no more. `end` is how the revision that led to it ended. Returns the item's new state and the reason."""
     unmade(st, application, item)
     reason = f"open for the authority at {item['ref']}: {why}, so Nyx hands it back; what becomes of it is theirs"
     with st.whole():
         st.round_handed(item["id"], base, why)
         st.set_item(item["id"], HELD, reason)
-    record(home, app=item["app"], job=item["job"], stage="act", item=item["id"], kind=item["kind"], result="handed back", reason=why, ref=item["ref"], end=OWNERS)
+    record(home, app=item["app"], job=item["job"], stage="act", item=item["id"], kind=item["kind"], result="handed back", reason=why, ref=item["ref"], end=end)
     return HELD, reason
 
 
@@ -724,7 +725,7 @@ def further(home, st, application, item):
     if st.news(f"guard/{id}", f"{decision.allowed}/{status}/{decision.reason}/{state.digest(content)}"):
         record(home, app=app, job=job, stage="guard", item=id, kind=kind, result="allowed" if decision.allowed else status, reason=decision.reason)
     if status == REFUSED:
-        return handed_back(home, st, application, item, last["base"], f"the guard refused the revision: {decision.reason}")
+        return handed_back(home, st, application, item, last["base"], f"the guard refused the revision: {decision.reason}", LOST)
     reason = decision.reason if status == WAITING else f"a revision is ready, and waits: {decision.reason}"
     if not decision.allowed:
         st.unsay(f"hindered/{id}")   # what stood in the way before is over: the next begins anew
@@ -780,7 +781,7 @@ def revise(home, st, application, job_name, engines, host):
             st.say(f"revise/{id}", str(time.time() + AGAIN))
             if last is not None and still_asked(st, st.item(id), last["base"]):
                 if times >= IN_A_ROW:
-                    handed_back(home, st, application, st.item(id), last["base"], f"{NOWHERE}: {why}")
+                    handed_back(home, st, application, st.item(id), last["base"], f"{NOWHERE}: {why}", "")   # its three tries were counted as they ended
                     st.unstuck(app, job_name, input)
                 else:
                     not_revised(st, st.item(id), last["who"], why)
@@ -841,7 +842,7 @@ def revised(home, st, application, job_name, engines, host, id):
         if found["head"] != base or not found["asked"] or more_asked(st, id, found["asked"]):
             carry(home, st, application, st.item(id))
             return
-        handed_back(home, st, application, item, base, f"a revision came to nothing: {outcome['cause']}")
+        handed_back(home, st, application, item, base, f"a revision came to nothing: {outcome['cause']}", outcome["end"])
         return
     content = {**item["content"], "commit": outcome["commit"], "tested": outcome["tested"], "base": outcome["base"], "tests": outcome["checked"], "summary": outcome["first"] + finish_words(outcome) + (ended_with(str(outcome["said"])) or "The engine said nothing about its change."),
                "paths": guard.changed_paths(application.path, application.ref, outcome["commit"])}
@@ -1641,7 +1642,7 @@ def worked(home, st, application, job_name, engines, host, again):
         st.note(run, "maker", maker)   # just before the answer is saved: after a crash a saved answer goes with the engine that gave it, whichever is chosen next
         return answer
     own = git(application.path, "rev-parse", "HEAD") in (application.began, git(application.path, "rev-parse", application.ref)) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
-    heard = cut = 0
+    heard = cut = refused = 0   # refused: how many proposals could not be taken as they were written
     late, unheard, broken, slow = lambda one: f"late/{app}/{job_name}/{one['id']}", None, None, 0
     askings = [next(batches([one], room))[0] for one in new if "asked" in one]; before = [one for one in askings if st.said_of(late(one))]
     for batch in [*([one] for one in askings if one not in before),
@@ -1714,8 +1715,10 @@ def worked(home, st, application, job_name, engines, host, again):
             fit = [one for one in proposals if not unfit(config, job_name, one)]   # first, so that an item that comes after a refused one is refused with it
             reasons = [why for one in proposals if (why := unfit(config, job_name, one))]
             misnamed = len(reasons)
+            refused += len(reasons)
             whole = whole and not misnamed   # what a refused item is about was still found: it isn't gone
             proposals, unordered = ordered(fit)
+            refused += unordered
             for reason in reasons + [UNORDERED] * unordered:
                 record(home, app=app, job=job_name, stage="decide", kind="item", result=REFUSED, reason=reason)
         made += [propose(home, st, application, job_name, one, step, by) for one in proposals] if isinstance(proposals, list) else []
@@ -1742,7 +1745,7 @@ def worked(home, st, application, job_name, engines, host, again):
     if cut and not heard:   # nothing was answered at all, and that is not a run that found nothing
         return left
     count = len(made) - made.count(NOTHING_CAME)
-    record(home, app=app, job=job_name, stage="decide", result="done", count=count, end=WELL if any(one not in ("dropped", NOTHING_CAME) for one in made) else EMPTY, **({"reason": f"made {count}; {left}"} if left else {}))
+    record(home, app=app, job=job_name, stage="decide", result="done", count=count, end=WELL if any(one not in (REFUSED, "dropped", NOTHING_CAME) for one in made) else LOST if made or refused else EMPTY, **({"reason": f"made {count}; {left}"} if left else {}))
     return "; ".join([", ".join(made) or "made nothing", *([left] if left else [])])
 
 
@@ -2503,6 +2506,11 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         with state.keeping(st) as record:
             return do(record)
 
+    def noting(do):
+        """The same for what no rule reads: where the record can't be had, it stays as not known, and no work is lost for it."""
+        with contextlib.suppress(state.Busy, sqlite3.Error):
+            keep(do)
+
     def begun(one):
         """A coding engine is given a task: counted when it starts, since a run that fails or changes nothing was still a run. Returns the id its asking is kept under."""
         name, model = maker_of(host, chosen)
@@ -2589,11 +2597,11 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                         error.asked = was_asked(error, max(attempt * 2, sent(since)))
                         if not was_asked(error, sent(this)):   # of this try alone: the one before it can have had its turn where this one didn't
                             took = None   # its id is free again, and may be another task's the next moment
-                            keep(lambda st: st.asking_dropped(asking))
+                            noting(lambda st: st.asking_dropped(asking))
                         raise
                     finally:   # with the one lock held again, so that no wait for it stands between the engine and its answer
                         if took is not None:
-                            keep(lambda st: st.asking_ended(asking, took))
+                            noting(lambda st: st.asking_ended(asking, took))
                 except engines_failed as error:   # how an engine ended is its own word. A proof is measured by Nyx, so what it left is measured all the same; any other change is taken only from an engine that finished
                     git(folder, "add", "--all")
                     if not proof or isinstance(error, engines_module.NotAsked) and not isinstance(error, engines_module.TooLong) or not (

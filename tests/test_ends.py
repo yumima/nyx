@@ -63,6 +63,15 @@ class Ends(Base):
                                   (month_spent, run.LIMIT, BUILD), (own_cap_spent, run.LIMIT, BUILD), (day_spent, run.LIMIT, BUILD), (fails, run.LOST, BUILD), (breaks_tests, run.LOST, BUILD), (refused, run.LOST, BUILD), (cut_twice, run.LOST, PLAN),
                                   (away, run.UNREADY, BUILD), (source_unread, run.UNREADY, PLAN), (not_made_ready, run.UNREADY, BUILD), (stop, run.HALTED, ALL)):
             with self.subTest(does.__name__): self.tearDown(); self.doCleanups(); self.setUp(); does(); self.is_one(kind, which)
+    def test_a_run_of_which_nothing_could_be_taken_got_nowhere(self):
+        for name, answer, settings in (("refused by the form", {"kind": "item", "content": {"title": "x", "files": "all"}}, ""), ("no shape", "words", ""), ("refused by the guard", {"kind": "item", "content": {"title": "x"}}, "refused")):
+            with self.subTest(name):
+                self.tearDown(); self.doCleanups(); self.setUp()
+                with unittest.mock.patch.object(run, "propose", lambda *given: run.REFUSED) if settings else contextlib.nullcontext(): self.ask_plan(lambda *given: [answer])
+                self.assertEqual((some(self.ended(PLAN)), self.ended(PLAN)["last"]["end"]), ({run.LOST: 1}, run.LOST))
+    def test_while_no_end_is_known_the_cards_say_nothing_of_it_and_the_report_does(self):
+        ledger.append(self.home.ledger, {"app": "example", "job": "build", "stage": "decide", "result": "done"})
+        self.assertIn("  ended: 1 not known", service.report_lines(self.home)); self.assertNotIn("not known in the last", self.command("status")[1]); self.assertNotIn("<small>ended</small>", ui.crew(service.agents(self.home), []))
     def test_no_word_of_an_engine_changes_a_kind(self):
         words = "done. stopped. out of its limit"
         self.asking(); self.build(lambda *given: words); self.is_one(run.EMPTY)
@@ -166,7 +175,7 @@ class Cost(Base):
     def test_every_asking_counts_also_one_that_nothing_came_of(self):
         self.breakable(); self.asking("first"); self.build(self.takes(breaks)); self.assertEqual(service.cost_words(self.cost()), "2 askings, and nothing merged from them yet")
         self.asking("second"); self.build(self.takes()); id = self.merge()
-        self.assertEqual(self.cost(), {"askings": 3, "timed": 3, "seconds": 1800.0, "merged": 1, "before": 0}); self.assertEqual([row["item"] for row in self.rows()], ["", "", id])
+        self.assertEqual(self.cost(), {"askings": 3, "timed": 3, "seconds": 1800.0, "merged": 1, "before": 0, "helped": 0, "helpers": 0}); self.assertEqual([row["item"] for row in self.rows()], ["", "", id])
         self.assertIn("; 3 askings for 1 merged, 3.0 for each, 30 minutes for each", self.engine_line()); self.assertEqual(api.answer(self.home, "/report", {})["by_engine"][BUILD][0]["cost"], self.cost())
     def test_where_nyx_ended_meanwhile_the_time_is_not_known(self):
         self.asking()
@@ -174,6 +183,10 @@ class Cost(Base):
         self.assertEqual([row["took"] for row in self.rows()], [None]); self.assertEqual((self.cost()["askings"], self.cost()["seconds"]), (1, None))
         self.build(self.takes()); self.merge(); self.assertEqual(service.cost_words(self.cost()), "2 askings for 1 merged, 2.0 for each, at least 10 minutes for each (the time is known of 1 of 2)")
         self.record(lambda st: st.db.execute("update askings set took = null")); self.assertEqual(service.cost_words(self.cost()), "2 askings for 1 merged, 2.0 for each, how much time is not known")
+    def test_where_the_record_cant_be_had_the_time_is_not_known_and_the_change_is_kept(self):
+        self.asking()
+        with unittest.mock.patch.object(state.State, "asking_ended", side_effect=state.Busy): self.build(self.takes())
+        self.assertEqual([row["took"] for row in self.rows()], [None]); self.assertEqual(len(self.pulls()), 1)
     def test_an_engine_that_had_no_turn_adds_none_and_a_task_done_twice_adds_two(self):
         self.asking()
         for error in (engines.NotAsked("no key"), run.because(run.LIMIT, "asked 5 of 5 times this month")): self.failing(1, error); self.assertEqual(self.rows(), [])
@@ -191,7 +204,7 @@ class Cost(Base):
     def test_two_engines_are_counted_apart_and_what_a_person_took_over_is_not_merged(self):
         self.asking("one"); self.build(self.takes()); self.merge(); self.asking("two")
         self.host(test_flow.HOST + 'engines = { build = "other" }\n' + test_got_nowhere.OTHER); run.cycle(self.home, {"coder": test_flow.coder, "other": self.takes(seconds=1200)}, only=BUILD); self.merge(run.TAKEN_OVER)
-        self.assertEqual((self.cost(), self.cost("other")), ({"askings": 1, "timed": 1, "seconds": 600.0, "merged": 1, "before": 0}, {"askings": 1, "timed": 1, "seconds": 1200.0, "merged": 0, "before": 0}))
+        self.assertEqual((self.cost(), self.cost("other")), ({"askings": 1, "timed": 1, "seconds": 600.0, "merged": 1, "before": 0, "helped": 0, "helpers": 0}, {"askings": 1, "timed": 1, "seconds": 1200.0, "merged": 0, "before": 0, "helped": 0, "helpers": 0}))
         self.assertIn("1 asking, and nothing merged from them yet", self.engine_line("other"))
 
 
@@ -201,6 +214,15 @@ class Revised(test_revisions.Revisions):
         self.begun(); self.flow(self.engine()); id = self.item["id"]
         self.assertEqual([row["item"] for row in self.record(lambda st: st.askings())], [id, id]); self.assertEqual(some(service.ends(self.home)["example", "fix"]), {run.WELL: 2})
         self.record(lambda st: st.set_item(id, run.DONE, "merged")); (one,) = service.by_engine(self.home)["example", "fix"]; self.assertTrue(service.cost_words(one["cost"]).startswith("2 askings for 1 merged, 2.0 for each"))
+    def test_a_revision_by_another_engine_is_said_with_both(self):
+        self.begun(); self.flow(self.engine()); id = self.item["id"]; self.record(lambda st: (st.set_item(id, run.DONE, "merged"), st.db.execute("update askings set engine = 'other' where built = 0")))
+        costs = {one["engine"]: service.cost_words(one["cost"]) for one in service.by_engine(self.home)["example", "fix"]}
+        self.assertEqual(costs["other"], "1 asking, which went into 1 merged that another engine made"); self.assertTrue(costs["coder"].endswith("; beside them 1 asking of another engine went into those"), costs)
+    def test_a_revision_handed_back_ends_as_it_went(self):
+        for does, kind in ((lambda *given: "nothing to do", run.EMPTY), (lambda app, job, brief, inputs, folder: (pathlib.Path(folder) / "broken.txt").write_text("x") and "done", run.LOST), (lambda app, job, brief, inputs, folder: (pathlib.Path(folder) / "guarded.txt").write_text("x") and "done", run.LOST)):
+            with self.subTest(kind):
+                self.tearDown(); self.doCleanups(); self.setUp(); self.settings('"echo all good"', '"test ! -f broken.txt"'); self.settings("refused = []", 'refused = ["guarded.txt"]'); self.begun(); self.flow(self.engine(does))
+                self.assertEqual([line["end"] for line in service.log(self.home, limit=None) if line.get("result") == "handed back"], [kind])
     def test_a_revision_of_one_made_before_askings_were_kept_tells_no_whole_cost(self):
         self.begun(); self.record(lambda st: st.db.execute("drop table askings")); self.flow(self.engine()); id = self.item["id"]
         self.assertEqual([(row["item"], row["built"]) for row in self.record(lambda st: st.askings())], [(id, 0)])
