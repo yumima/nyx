@@ -1016,6 +1016,8 @@ def show(home, item):
         print(f"  {line}")
     if service.merge_words(item):
         print(f"  {service.merge_words(item)}")
+    for line in item.get("shares_told", ()):
+        print(f"  {line}")
     if "times" in item:
         print(f"  found {item['times']} time(s){', and no longer' if item['over'] else ''}")
     if "verdict" in item:
@@ -1500,7 +1502,7 @@ def command(home, name, rest, run, service):
             print(line)
         return 0
     if name == "show" and len(rest) == 1:
-        item = service.item(home, rest[0])
+        item = service.item(home, rest[0], shares=True)
         if item is None:
             print(f"nyx: no single item begins with {rest[0]!r}")
             return 4

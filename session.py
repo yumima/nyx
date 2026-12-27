@@ -97,6 +97,8 @@ def card(home, item, say):
         say(f"  {here(item['reason'])}")
     for line in service.rounds_told(item):   # a reviewer's words stay as they are
         say(f"  {line}")
+    for line in item.get("shares_told", ()):
+        say(f"  {line}")
     for line in json.dumps(item["content"], indent=2, ensure_ascii=False, sort_keys=True).splitlines():
         say(f"  │ {line}")
     for line in service.as_sent(home, item):
@@ -179,11 +181,11 @@ class Session:
         """The waiting item with this number, in full; None, and a word about it, when there is none. With `ids`, the one
         whose id begins like this too; a few digits are always a number, never the beginning of an id."""
         if ids and not (word.isdigit() and len(word) < 8):
-            chosen = service.item(self.home, word)
+            chosen = service.item(self.home, word, shares=True)
             if chosen is None:
                 self.say(f"  refused: no single item begins with {word!r}")
             return chosen if chosen and self.ours(chosen["id"]) else None
-        chosen = service.item(self.home, self.waiting[int(word) - 1]["id"]) if word.isdigit() and 0 < int(word) <= len(self.waiting) else None
+        chosen = service.item(self.home, self.waiting[int(word) - 1]["id"], shares=True) if word.isdigit() and 0 < int(word) <= len(self.waiting) else None
         if chosen is None:
             self.say("  No item has that number; press Enter to look again.")
         return chosen

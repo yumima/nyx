@@ -422,8 +422,9 @@ def carry(home, st, application, item):
         if not why and there is None and ours:   # it may be there, opened by a person: nothing is pushed or opened until the code host can tell
             why = codehost.unsigned(home, config, codehost.token_of(home, config)) or "the code host can't tell now whether its branch was opened there already, so nothing is opened"
         if not why:
+            beside = sharing_words(sharing(st, application, item), as_code)   # before anything is noted as started: what goes wrong while reading leaves nothing that may have been opened
             try:
-                ref = st.once(id, app, job, kind, lambda: codehost.open(home, application, item, home.host()), lambda id: there)["ref"]
+                ref = st.once(id, app, job, kind, lambda: codehost.open(home, application, item, home.host(), beside), lambda id: there)["ref"]
                 reason = f"open for the authority at {ref}{note}: review and merge are theirs"
                 record(home, app=app, job=job, stage="act", item=id, kind=kind, result="opened", ref=ref)
             except codehost.NotReady as error:   # certain: nothing was opened
@@ -776,7 +777,7 @@ def revised(home, st, application, job_name, engines, host, id):
             return
         handed_back(home, st, application, item, base, f"a revision came to nothing: {outcome['cause']}")
         return
-    content = {**item["content"], "commit": outcome["commit"], "tests": outcome["checked"], "summary": outcome["first"] + finish_words(outcome) + (ended_with(str(outcome["said"])) or "The engine said nothing about its change."),
+    content = {**item["content"], "commit": outcome["commit"], "tested": outcome["tested"], "base": outcome["base"], "tests": outcome["checked"], "summary": outcome["first"] + finish_words(outcome) + (ended_with(str(outcome["said"])) or "The engine said nothing about its change."),
                "paths": guard.changed_paths(application.path, application.ref, outcome["commit"])}
     if config["jobs"][job_name].get("proof"):
         content = {name: value for name, value in content.items() if name != "alone"} | {"failure": outcome["shown"], **({"alone": outcome["alone"]} if outcome["alone"] else {})}
@@ -789,6 +790,67 @@ def ahead(st, item):
     or refused is not open, nor is one a person closed without a merge; one that may be open counts, and a later proposal never stands in the way of an earlier one."""
     return [one for one in st.items(WAITING, HELD, UNKNOWN, app=item["app"])
             if one["kind"] == "pull-request" and (one["made"], one["id"]) < (item["made"], item["id"]) and not st.said_of(f"closed/{one['id']}")]
+
+
+SHARING = 10   # how many of them are named
+SLOW = 20      # seconds git may take to say what one change touches
+
+
+@functools.lru_cache(maxsize=512)
+def touches(path, base, commit):
+    """The paths a change touches since the main branch's commit `base`, as git says. Between two commits that never
+    changes, so git is asked once for as long as this program runs. For what is said, never for what the guard decides."""
+    out = subprocess.run(["git", "-C", path, "diff", "--no-renames", "--ignore-submodules=none", "--name-only", "-z", f"{base}...{commit}"], check=True, capture_output=True, timeout=SLOW).stdout
+    return tuple(name.decode("utf-8", "surrogateescape") for name in out.split(b"\0") if name)
+
+
+def sharing(st, application, item):
+    """The other proposed pull requests in Nyx's own record, not yet closed, that change the same files as this one:
+    [{"id", "ref", "status", "paths"}], with the paths both change, read with git, or None where that can't be told. One
+    that shares only documents is left out. It is said, and holds nothing back."""
+    if item["kind"] != "pull-request" or item["status"] not in ("new", WAITING, HELD, UNKNOWN) or st.said_of(f"closed/{item['id']}"):
+        return []
+
+    def touched(one):
+        commit = one["content"].get("commit")   # git alone says what it changes, never the paths kept beside it
+        if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40,64}", commit):
+            return None
+        try:
+            return touches(str(application.path), base, commit)
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    try:
+        base = git(application.path, "rev-parse", "--verify", f"{application.ref}^{{commit}}")
+    except (OSError, subprocess.SubprocessError):
+        base = "unknown"   # git can't read it, so of none can it be told
+    others = [one for one in st.items(WAITING, HELD, UNKNOWN, app=item["app"]) if one["kind"] == "pull-request" and one["id"] != item["id"] and not st.said_of(f"closed/{one['id']}")]
+    mine, found = touched(item) if others else None, []
+    for one in others:
+        theirs = None if mine is None else touched(one)
+        paths = None if theirs is None else [path for path in mine if path in theirs]
+        if paths is None or any(not path.lower().endswith(".md") for path in paths):
+            found.append({"id": one["id"], "ref": one["ref"] or "", "status": one["status"], "paths": paths})
+    return found
+
+
+def as_code(path):
+    """A path as a code host shows it letter for letter: no mark in it is read as writing, and no @ as somebody's name."""
+    fence = "`" * (max(map(len, re.findall("`+", path)), default=0) + 1)
+    pad = " " if "`" in path else ""
+    return f"{fence}{pad}{plain_path(path)}{pad}{fence}"
+
+
+def plain_path(path): return "".join(letter if letter.isprintable() else "?" for letter in path)
+
+
+def sharing_words(found, name_of=json.dumps):
+    """The same in lines: one for each, SHARING at most, and then how many more there are. `name_of` writes one path."""
+    lines = []
+    for one in found[:SHARING]:
+        name = one["ref"] or f"item {one['id'][:8]}" + ("" if one["status"] == UNKNOWN else ", not opened yet")   # of an unknown one it can't be told whether it was opened
+        lines.append(f"Also under way: {name}. " + ("Whether it changes the same files can't be told." if one["paths"] is None else f"It changes these files too: {listed(one['paths'], name_of)}."))
+    return lines + ([f"{len(found) - SHARING} more are not listed here."] if len(found) > SHARING else [])
 
 
 def again(st, app, item):
@@ -1545,9 +1607,9 @@ def looks_like(text):
     return next((what for what, pattern in nyx.SECRETS.items() if pattern.search(text)), None)
 
 
-def listed(paths):
-    """Paths as words, each in quotes: at most twenty, and how many more. A name with an @ in it, as pictures for sharp screens have, which would be left out at a code host and take the words after it along, is said to be one."""
-    return ", ".join(json.dumps(path) if (what := looks_like(json.dumps(path))) is None else f"one whose name holds what looks like {what}" for path in paths[:20]) + (f" and {len(paths) - 20} more" if len(paths) > 20 else "")
+def listed(paths, name_of=json.dumps):
+    """Paths as words, each in quotes, or as `name_of` writes it: at most twenty, and how many more. A name with an @ in it, as pictures for sharp screens have, which would be left out at a code host and take the words after it along, is said to be one."""
+    return ", ".join(name_of(path) if (what := looks_like(json.dumps(path))) is None else f"one whose name holds what looks like {what}" for path in paths[:20]) + (f" and {len(paths) - 20} more" if len(paths) > 20 else "")
 
 
 def ordered(proposals):
@@ -1597,7 +1659,8 @@ def tested(home, application, one, folder=None):
     skipped = f". {counts['skipped']} skipped: could not run." if counts["skipped"] else ". Nothing was skipped."
     lines.insert(1, "Totals: " + ", ".join(f"{count} {name}" for name, count in counts.items() if name != "skipped") + skipped if sum(counts.values()) else "No command is listed, so nothing ran.")
     whole = bool(commands) and not counts["didn't finish"] and not counts["skipped"] and not why
-    return {**one, "text": "\n".join(lines), "totals": lines[1], "whole": whole, "failed": counts["failed"], "each": each}   # each: how every command ended, in their order
+    return {**one, "text": "\n".join(lines), "totals": lines[1], "whole": whole, "failed": counts["failed"], "each": each,   # each: how every command ended, in their order
+            "started": not why and any(how != "skipped" for how in each)}   # did any of them run at all
 
 
 def answers(url):
@@ -2241,9 +2304,13 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 if revising is not None and not newer and git(folder, "rev-parse", "HEAD^{tree}") == git(folder, "rev-parse", f"{start}^{{tree}}"):   # the earlier change as it was: nothing came of the asking
                     changed = []
                 checked, broke, unsure, alone, after = "not run on this change" + (f": {barred}" if barred else ""), "", "", "", None
+                ran_at = ""   # the commit the tests were run on; "" where none ran
                 if changed:
                     if tests:   # the application's own tests, on the change itself
+                        ran_at = git(folder, "rev-parse", "HEAD")
                         after = measure(folder)
+                        if not after["started"]:   # none is listed, none could run, or the application could not be made ready
+                            ran_at = ""
                         checked = after["totals"]
                         shown = after["text"][-TAIL:] if proof else ""   # how it failed, for whoever judges whether it failed for the right reason
                         if proof and len(changed) > 1 and changed == added_paths(folder, application.ref) and after["whole"] and after["failed"]:
@@ -2279,6 +2346,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             if word:
                 checked = f"{checked.rstrip('.')}. Nyx: {word}."
             commit = git(folder, "rev-parse", "HEAD") if revising is not None and changed else ""
+            built = git(folder, "merge-base", application.ref, "HEAD") if changed else ""   # where the change began: the main branch may have moved since
         except BaseException:   # nothing was proposed, so nothing of the attempt stays but what the engine said
             said_kept(home, app, folder)
             with checkout:
@@ -2289,7 +2357,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         said_kept(home, app, folder)
         with checkout:
             git(application.path, "worktree", "remove", "--force", str(folder))
-        return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone, "cause": cause, "commit": commit, "ran": after["text"][-TAIL:] if after else "", "done": finish, "garbled": "done" in wanted and not finish,
+        return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone, "cause": cause, "commit": commit, "tested": ran_at, "base": built, "ran": after["text"][-TAIL:] if after else "", "done": finish, "garbled": "done" in wanted and not finish,
                 "first": f"Changed beyond the files its task names: {listed(beyond)}.\n\n" if beyond else "The files its task names can't be read as a list of paths, so what it changed was not compared with them.\n\n" if "files" in plan and files is None else ""}
 
     def beside(one):
@@ -2349,7 +2417,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 outcome, lead, listed_last, answers = read_over(home, st, application, job_name, engine, brief, one, {**outcome, "commit": outcome["commit"] or git(application.path, "rev-parse", branch)}, engines or {}, host, chosen)
                 branch, changed, said, checked, shown, alone = (outcome[name] for name in ("branch", "changed", "said", "checked", "shown", "alone"))
                 content = {"title": f"{job_name}: a test that fails on the main branch, {changed[0]}" if proof else f"{job_name}: {named(st, one)[:120]}", "branch": branch, "summary": outcome["first"] + (f"{lead}\n\n" if lead else "") + finish_words(outcome, answers) + (ended_with(str(said)) or "The engine said nothing about its change.") + (f"\n\n{listed_last}" if listed_last else ""), "tests": checked,
-                           "commit": git(application.path, "rev-parse", branch), **({"for": one["item"]} if "item" in one else {}),
+                           "commit": git(application.path, "rev-parse", branch), "tested": outcome["tested"], "base": outcome["base"], **({"for": one["item"]} if "item" in one else {}),
                            **({"proof": "Nyx saw the tests pass without these files and fail with them. Whether they fail for the right reason is the reviewer's to judge.", "failure": shown, **({"alone": alone} if alone else {})} if proof else {}),
                            "paths": guard.changed_paths(application.path, application.ref, branch)}
                 st.step(state.action_id(app, job_name, "pull-request", content), "task", lambda: json.loads(json.dumps(one, default=str)))   # under the id `propose` gives the item: what the change was made for, should it be done again
