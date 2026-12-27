@@ -1940,24 +1940,32 @@ def lessons(home, app=None, st=None):
 
 
 def reach(st, application, job, host, ready):
-    """Who would hear a lesson of this job now: {"engine", "local", "unknown"}. `engine` is the one that does the job as things
-    stand, or ""; `local` whether it runs on this computer, None when that is not known; `unknown` why it is not, or ""."""
+    """Who would hear a lesson of this job now: {"engine", "local", "unknown", "reviews"}. `engine` is the one that does the job
+    as things stand, or ""; `local` whether it runs on this computer, None when that is not known, and False too where none
+    can be used now and every one the job could have runs outside; `unknown` why there is none, or ""; `reviews` whether
+    another engine may do it when it reads a change, since the one that made the change never does."""
     config = application.config if application else None
     why = ("the settings of its application can't be used now" if not config else "its job is no longer there" if job not in config["jobs"]
            else "its job is switched off" if not config["jobs"][job]["enabled"] else "")
     if why:
-        return {"engine": "", "local": None, "unknown": why}
-    by = engine_of(ready, job, config, host, st, config["name"])
-    return {"engine": by["engine"], "local": run.near(host, by["engine"]) if by["engine"] else None, "unknown": by["problem"]}
+        return {"engine": "", "local": None, "unknown": why, "reviews": False}
+    by, named = engine_of(ready, job, config, host, st, config["name"]), run.named_engine(host, config["name"], job)
+    could = [named] if named is not None else list((host or {}).get("engines", {}))
+    local = run.near(host, by["engine"]) if by["engine"] else False if could and not any(run.near(host, one) for one in could) else None
+    reads = any(one["enabled"] and one.get("reviewed_by") == job for one in config["jobs"].values())
+    return {"engine": by["engine"], "local": local, "unknown": by["problem"], "reviews": reads and len(could) > 1 and any(run.near(host, one) for one in could)}
 
 
 def reach_words(one):
     """The same in words, for every interface."""
     if one["local"] is None:
         return f"which engine its job uses now is not known: {one['unknown']}; a lesson goes to no engine outside this computer"
+    other = "; where it reads a change, another one may do it: never the one that made the change" if one["reviews"] else ""
     if one["local"]:
-        return f"its job uses engine {one['engine']} now, on this computer; a lesson goes to no engine outside it"
-    return f"its job uses engine {one['engine']} now, outside this computer: a lesson goes to no such engine, so it is told to no one"
+        return f"its job uses engine {one['engine']} now, on this computer; a lesson goes to no engine outside it{other}"
+    if not one["engine"]:
+        return f"its job has no engine on this computer, and a lesson goes to no other, so it is told to no one; none does the job now: {one['unknown']}"
+    return f"its job uses engine {one['engine']} now, outside this computer: a lesson goes to no such engine, so it is told to no one{other}"
 
 
 @recorded

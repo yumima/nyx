@@ -52,10 +52,23 @@ class LessonReach(test_flow.Fixture):
         finally: st.db.close()
     def test_settings_of_this_computer_that_can_not_be_read_leave_it_not_known(self):
         (self.home.config / "host.toml").write_text("owner = "); self.unknown("")
-    def test_an_outside_engine_at_its_cap_leaves_it_not_known(self):
-        self.outside(); self.host(OUTSIDE.replace("= 50", "= 1")); self.assertIs(self.one()["local"], False)
+    def test_an_outside_engine_at_its_cap_is_still_said_to_hear_nothing(self):
+        self.outside(); capped = OUTSIDE.replace("= 50", "= 1"); self.host(capped); self.assertIs(self.one()["local"], False)
         st = self.home.state(); st.start("example", "asked coder"); st.db.commit(); st.db.close()
-        self.unknown("spent this month")
+        one = self.one(); self.assertEqual((one["engine"], one["local"]), ("", False)); self.assertIn("spent this month", one["unknown"]); self.assertIn(FAR, one["reach"]); self.assertIn("spent this month", one["reach"])
+        self.host(capped + LOCAL.replace("coder", "near").replace('"true"', '"no-such-program"')); self.unknown("spent this month")   # one on this computer could hear it, once it can be started
+    def test_a_job_that_reads_changes_may_have_another_engine_then(self):
+        path = self.app / ".nyx/app.toml"; path.write_text(path.read_text() + '\n[jobs.reads]\nenabled = true\npurpose = "read a change"\nreads = ["build"]\nmakes = ["report"]\nstrong = true\nmode = "draft"\nschedule = "on_new"\n')
+        for kind, text in (("jobs", "read it\n"), ("cases", "")): (self.app / ".nyx" / kind / ("reads.md" if kind == "jobs" else "reads.toml")).write_text(text)
+        self.settings("[jobs.build]\nenabled = true", '[jobs.build]\nenabled = true\nreviewed_by = "reads"'); application = run.applications(self.home)["example"]; self.assertEqual(application.problems, [])
+        near, far = LOCAL.replace("coder", "near").replace('kind = "coding"', 'kind = "model"\nstrong = true'), OUTSIDE.replace("coder", "far").replace('kind = "coding"', 'kind = "model"\nstrong = true')
+        def said(text, job="reads"):
+            self.host(text); st, host = self.home.state(), self.home.host()
+            try: return service.reach_words(service.reach(st, application, job, host, engines.available(host, self.home)))
+            finally: st.db.close()
+        self.assertIn("another one may do it", said(near + far)); self.assertIn("uses engine near now", said(near + far))
+        self.assertNotIn("another one", said(near)); self.assertNotIn("another one", said(far)); self.assertNotIn("another one", said(near + far + '[applications.example.engines]\nreads = "near"\n'))
+        self.assertNotIn("another one", said(near + LOCAL, "build"))
     def test_a_job_switched_off_or_gone_and_an_application_that_can_not_be_read_leave_it_not_known(self):
         path = self.app / ".nyx/app.toml"; whole = path.read_text()
         self.settings("[jobs.build]\nenabled = true", "[jobs.build]\nenabled = false"); self.unknown("its job is switched off")
