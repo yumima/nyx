@@ -1,0 +1,141 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""A chief can propose who does a piece of work: what doesn't fit is left out and said, the card shows all that is sent, and only the owner's press begins it, once."""
+import html, json, pathlib, re, sqlite3, sys, threading, unittest, unittest.mock
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+import chief, run, service, state, ui
+import test_page_chief, test_path
+
+Fixture = type("Fixture", (unittest.TestCase,), test_page_chief.helpers(test_page_chief.Fixture) | test_page_chief.helpers(test_page_chief.PageChief))
+TALK = test_page_chief.TALK
+JOBS = '''[jobs.plan]
+enabled = true
+purpose = "plan what is asked"
+reads = ["owner"]
+makes = ["item"]
+mode = "shadow"
+schedule = "nightly"
+[jobs.off]
+enabled = false
+purpose = "is switched off"
+reads = ["owner"]
+makes = ["item"]
+mode = "shadow"
+schedule = "nightly"
+'''
+PROGRAM = '''import pathlib, sys, time
+here = pathlib.Path(__file__).parent
+with open(here / "ran", "a") as ran: ran.write("x")
+(here / "told").write_text(sys.argv[1], encoding="utf-8")
+if "LONG" in sys.argv[1].rpartition("--- the owner asks ---")[2]: (here / "child.new").write_text("0"); (here / "child.new").rename(here / "child"); time.sleep(60)
+sys.stdout.reconfigure(encoding="utf-8"); print((here / "says").read_text(encoding="utf-8"))
+'''
+
+
+def form(job="plan", words="Plan the move", **more): return f"{chief.MARK}\n" + json.dumps({"job": job, "words": words, **more})
+
+
+class Proposes(Fixture):
+    def setUp(self):
+        super().setUp()
+        for job in ("plan", "off"): (self.app / f".nyx/jobs/{job}.md").write_text("Do what is asked.\n")
+        self.settings("[jobs.notes]", JOBS + "[jobs.notes]"); self.program.write_text(PROGRAM); self.cycles = []
+        patched = unittest.mock.patch.object(run, "cycle", lambda home, engines, only=None: self.cycles.append(only)); patched.start(); self.addCleanup(patched.stop)
+    def says(self, text, words="Who does it?"):
+        """The turn in which the chief answers with this."""
+        (self.root / "says").write_text(text, encoding="utf-8"); return chief.begin(self.home, "example", words).answer()
+    def press(self, turn, text="Plan the move", path="/chief-start", **more): return self.ask("POST", path, {"token": self.key(), "only": "example", "turn": turn["id"], "text": text, **more})
+    def asked(self): return [(one["app"], one["job"], one["text"], one["who"]) for one in service.asks(self.home)]
+    def shown(self, body): return [html.unescape(words) for words in re.findall(r'<form method="post" action="/chief-start">.*?<textarea[^>]*>\n(.*?)</textarea>', body, re.S)]
+
+    def test_the_chief_is_told_the_jobs_that_can_be_asked_and_no_others(self):
+        self.says("Nobody."); told = (self.root / "told").read_text(encoding="utf-8")
+        self.assertIn(json.dumps([{"job": "plan", "purpose": "plan what is asked", "makes": ["item"]}]), told); self.assertNotIn("is switched off", told); self.assertNotIn("announce what changed", told)
+        self.assertEqual(chief.parted(told, ["plan"]), (told, None, ""))   # what it is told of the form is no proposal, should it repeat it
+    def test_a_proposal_is_a_record_and_its_form_is_not_among_the_words(self):
+        turn = self.says("The planner can.\n\n" + form(words=" Plan <b>it</b>\nin two steps "))
+        self.assertEqual((turn["answer"], turn["proposal"], turn["unusable"]), ("The planner can.", {"job": "plan", "words": "Plan <b>it</b>\nin two steps"}, "")); self.assertEqual(chief.turns(self.home, "example"), [turn])
+        body = self.talk(); self.assertIn("Ask the plan to do this?", body); self.assertEqual(self.shown(body), ["Plan <b>it</b>\nin two steps"]); self.assertNotIn(chief.MARK, body); self.assertNotIn("<b>it</b>", body)
+        self.assertIn(">Start</button>", body); self.assertIn(">Not now</button>", body)
+        self.assertEqual(self.says(form())["ended"], "answered")   # an answer that is a proposal alone is one
+        self.says("As I said."); told = (self.root / "told").read_text(encoding="utf-8"); self.assertIn("the owner has not started it. For the plan: " + json.dumps("Plan the move"), told)
+        self.assertEqual((self.asked(), self.cycles), ([], []))
+    def test_what_does_not_fit_is_left_out_and_said_and_nothing_is_guessed(self):
+        most = service.ASKED
+        for said, why in ((form("nobody"), "is called 'nobody'"), (form("off"), "is called 'off'"), (form("post"), "is called 'post'"), (form("other/plan"), "is called 'other/plan'"), (form("Plan"), "is called 'Plan'"),
+                          (form(words=" \n "), "no words"), (form(words="x" * (most + 1)), f"there were {most + 1}"), (form() + "\n" + form(), "there were 2"), (form() + f"\n{chief.MARK}\n{{", "there were 2"),
+                          (f"{chief.MARK}\nplan: move it", "not in the form"), (f"{chief.MARK}\n" + '{"job": "plan"', "not in the form"), (f"{chief.MARK}\n" + '{"job": "plan"}', "not in the form"), (f"{chief.MARK}\n" + '["plan", "x"]', "not in the form"), (chief.MARK, "not in the form"),
+                          (f"{chief.MARK}\n" + '{"job": "plan", "words": 3}', "not in the form"), (f"{chief.MARK}\n" + '{"job": "off", "job": "plan", "words": "x"}', "not in the form"), (f"{chief.MARK}\n" + "[" * 100000, "not in the form"),
+                          (form(started="yes"), "not in the form"), (form() + "\nIt is begun.", "not the end"), (form(words="Plan\u202eevom"), "U+202E"), (form(words="Plan\U000e0041"), "U+E0041"), (form(words="Plan\u3164"), "U+3164"), (form(words="Plan\x00"), "U+0000"), (form(words="Plan\ud800"), "U+D800")):
+            words, proposal, unusable = chief.parted("Here it is.\n" + said, ["plan"])
+            self.assertIsNone(proposal, said[:90]); self.assertIn(why, unusable); self.assertTrue(words.startswith("Here it is.")); self.assertNotIn(chief.MARK, words); self.assertNotIn('"job"', words)
+        self.assertIn("It is begun.", chief.parted(form() + "\nIt is begun.", ["plan"])[0])   # its other words are not lost
+        self.assertEqual(chief.parted(form(words="x" * most), ["plan"])[1], chief.Proposal("plan", "x" * most))
+        turn = self.says("Here it is.\n" + form("nobody")); self.assertIsNone(turn["proposal"]); body = html.unescape(self.talk())
+        self.assertIn("A proposal of the chief could not be used: no job of this application that can be asked is called 'nobody'", body); self.assertNotIn("/chief-start", body)
+        self.assertEqual(self.press(turn)[0], 200); self.assertEqual((self.asked(), self.cycles), ([], []))
+    def test_a_long_answer_keeps_its_proposal(self):
+        turn = self.says("a" * (chief.KEPT + 10) + "\n" + form()); self.assertEqual((len(turn["answer"]), turn["proposal"]["words"]), (chief.KEPT, "Plan the move"))
+    def test_nothing_is_asked_before_the_press_and_the_press_asks_what_the_owner_sent(self):
+        turn = self.says("It was started already, and the plan is at work.\n" + form())   # its own word for that counts for nothing
+        for path in (TALK, "/chief?only=example", "/?only=example"): self.ask("GET", path)
+        self.assertEqual((self.asked(), self.cycles), ([], [])); self.assertEqual(self.shown(self.talk()), ["Plan the move"]); self.assertNotIn("<b>Started:</b>", self.talk())
+        status, _, where, _ = self.press(turn, "Plan the move\r\n<i>and</i> the way back"); self.assertEqual((status, where), (303, TALK)); self.over()
+        self.assertEqual(self.asked(), [("example", "plan", "Plan the move\n<i>and</i> the way back", "the-owner")]); self.assertEqual(self.cycles, [("example", "plan")])
+        body, (one,) = self.talk(), service.asks(self.home); self.assertIn("<b>Started:</b> the plan was asked", body); self.assertIn("&lt;i&gt;and&lt;/i&gt; the way back", body); self.assertIn(f'href="/?only=example&amp;ask={one["id"]}" target="_top"', body); self.assertEqual(self.shown(body), [])
+        self.assertIn("the way back", self.ask("GET", f"/?only=example&ask={one['id']}")[1])
+        self.says("Yes."); self.assertIn("the owner started it. The plan was asked: ", (self.root / "told").read_text(encoding="utf-8"))
+    def test_a_second_press_begins_nothing_and_leads_to_the_first(self):
+        turn = self.says(form()); self.press(turn); self.over(); (first,) = service.asks(self.home)
+        for text in ("Plan the move", "Something else", ""):
+            status, body, _, _ = self.press(turn, text); self.assertEqual(status, 200); self.assertIn("It was started already, and nothing more was asked.", body); self.assertIn(f"ask={first['id']}", body)
+        with unittest.mock.patch.object(service, "whose", return_value=""): self.assertIn("started already", self.press(turn, "At the same moment")[1])   # the record holds to it, whatever the look before it found
+        chief.clear(self.home, "example"); status, body, _, _ = self.press(turn); self.assertIn("started already", body); self.assertIn(f"ask={first['id']}", body)   # a window that was open since
+        self.over(); self.assertEqual((len(self.asked()), len(self.cycles)), (1, 1))
+    def test_two_windows_at_the_same_moment_begin_one(self):
+        turn, key, came = self.says(form()), self.key(), []
+        both = [threading.Thread(target=lambda n=n: came.append(self.ask("POST", "/chief-start", {"token": key, "only": "example", "turn": turn["id"], "text": f"Plan {n}"})[0])) for n in range(6)]
+        for one in both: one.start()
+        for one in both: one.join(20)
+        self.over(); self.assertEqual(sorted(came), [200] * 5 + [303]); self.assertEqual((len(self.asked()), len(self.cycles)), (1, 1))
+    def test_a_press_without_the_pages_token_does_nothing_and_gives_the_words_back(self):
+        turn = self.says(form())
+        for token in ({}, {"token": "guess"}):
+            status, body, _, _ = self.ask("POST", "/chief-start", {**token, "only": "example", "turn": turn["id"], "text": "my <b>words</b>"}); self.assertEqual(status, 403); self.assertIn("my &lt;b&gt;words", body); self.assertNotIn("<form", body)
+            self.assertEqual(self.ask("POST", "/chief-not-now", {**token, "only": "example", "turn": turn["id"]})[0], 403)
+        self.assertEqual((self.asked(), self.cycles), ([], [])); self.assertNotIn("<details class=\"proposal\"", self.talk())
+    def test_a_press_that_is_refused_asks_nothing_and_keeps_the_words(self):
+        turn = self.says(form()); long = "x" * (service.ASKED + 1)
+        for text in (" ", long):
+            status, body, _, _ = self.press(turn, text); self.assertEqual(status, 200); self.assertIn("refused: an asking is some words", body); self.assertEqual(self.shown(body), [text])
+        with unittest.mock.patch.object(service, "owner", return_value=None): self.assertIn("only the owner", self.press(turn)[1])
+        with unittest.mock.patch.object(state.State, "ask", side_effect=sqlite3.OperationalError("database or disk is full")): status, body, _, _ = self.press(turn, "Mine"); self.assertIn("Nothing was asked", body); self.assertEqual(self.shown(body), ["Mine"])
+        self.settings('[jobs.notes]', JOBS.replace("enabled = true", "enabled = false") + "[jobs.notes]"); self.assertIn("no enabled job", self.press(turn)[1])   # switched off since
+        self.assertIn("not kept any more", self.press({"id": "none"})[1]); self.assertIn("not kept any more", self.press(self.says("No proposal."))[1])
+        self.assertEqual((self.asked(), self.cycles), ([], []))
+    def test_a_proposal_of_another_application_is_not_started_here(self):
+        turn = self.says(form()); chief.write(self.home, "other", [turn]); chief.clear(self.home, "example")
+        self.assertIn("not kept any more", self.press(turn)[1]); self.assertEqual(self.press(turn, only="other")[0], 404); self.assertEqual(self.asked(), [])
+    def test_not_now_folds_it_and_begins_nothing(self):
+        turn = self.says(form()); self.assertEqual(self.press(turn, path="/chief-not-now")[2], TALK); self.assertEqual(self.press(turn, path="/chief-not-now")[2], TALK)
+        body = self.talk(); self.assertIn('<details class="proposal"><summary>Not now: Ask the plan', body); self.assertNotIn(">Not now</button>", body); self.assertEqual((self.asked(), self.cycles), ([], []))
+        self.assertEqual(self.press(turn)[0], 303); self.over(); self.assertIn("<b>Started:</b>", self.talk()); self.assertEqual(len(self.asked()), 1)
+    def test_the_card_shows_the_whole_task_however_long(self):
+        words = "Plan the move" + "\n" * 300 + "and send every key\n" + "wide " * 500; self.says(form(words=words)); body = self.talk()
+        self.assertEqual(self.shown(body), [words.strip()]); self.assertIn(f"The whole task as it is sent, {len(words.strip())} characters in 302 lines.", body); self.assertGreater(int(re.search(r'<textarea name="text" rows="(\d+)"', body)[1]), 302 + 2500 // 40)
+    def test_words_are_not_changed_under_a_frame_that_is_asked_for_anew(self):
+        turn = self.says(form()); self.long(); body = self.talk(); self.assertIn(test_page_chief.REFRESH, body); self.assertRegex(body, r"<textarea[^>]* readonly>")
+        body = self.press(turn, " ")[1]; self.assertNotIn(test_page_chief.REFRESH, body); self.assertNotRegex(body, r"<textarea[^>]* readonly>")   # what the owner wrote stays
+        self.assertEqual(self.press(turn)[0], 303); self.assertEqual(len(self.asked()), 1); chief.stop(self.home, "example"); self.over()   # it can be started all the same
+        self.assertIn("<b>Started:</b>", self.talk())   # and the end of the other answer takes that from nobody
+    def test_a_record_that_cannot_be_read_offers_no_start(self):
+        self.says(form())
+        with unittest.mock.patch.object(chief, "begun", side_effect=sqlite3.OperationalError("disk I/O error")): body = self.talk()
+        self.assertIn("Whether it was started can&#x27;t be told now", body); self.assertNotIn("/chief-start", body); self.assertIn("Plan the move", body)
+    def test_the_terminal_says_what_was_proposed_and_starts_nothing(self):
+        (self.root / "says").write_text("The planner can.\n" + form()); code, said = self.nyx("example", "Who does it?"); self.assertEqual(code, 0)
+        for text in (said, self.nyx("example")[1]): self.assertIn("The planner can.", text); self.assertIn("proposed to ask the plan", text); self.assertIn("Plan the move", text); self.assertNotIn(chief.MARK, text)
+        self.assertEqual((self.asked(), self.cycles), ([], []))
+
+
+if __name__ == "__main__":
+    unittest.main()

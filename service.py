@@ -18,6 +18,7 @@ import os
 import pathlib
 import re
 import shlex
+import sqlite3
 import statistics
 import subprocess
 import tempfile
@@ -660,10 +661,16 @@ def start(home, app):
     return {"app": app, "survey": survey, "groups": groups, "problem": problem}
 
 
+def once_id(app, once):
+    """The id of the one asking that can come of a thing, such as a chief's proposal."""
+    return state.digest(["once", app, once])[:16]
+
+
 @recorded
-def ask(home, app, job, text, who):
+def ask(home, app, job, text, who, once=""):
     """Keep what the owner asks of a job, in their own words. The job takes it up on its next run, like anything else it reads:
-    what it makes of it goes to the guard and waits where every proposal waits. Only the owner of this computer asks."""
+    what it makes of it goes to the guard and waits where every proposal waits. Only the owner of this computer asks.
+    `once` names what the asking comes of: one is kept for it and no second, and whoever asks again is given the first."""
     text = text.strip()
     if not who or who != owner(home):
         return answer(run.REFUSED, "only the owner of this computer asks a job for work")
@@ -671,10 +678,14 @@ def ask(home, app, job, text, who):
         return answer(run.REFUSED, f"{app} has no enabled job {job!r} that reads owner")
     if not text or len(text) > ASKED:
         return answer(run.REFUSED, f"an asking is some words, {ASKED} characters at most")
-    id = state.digest([app, job, text, time.time()])[:16]
+    id = once_id(app, once) if once else state.digest([app, job, text, time.time()])[:16]
     st = home.state()
     try:
         st.ask(id, app, job, text, who)   # one row and nothing else: it can be kept while a cycle runs
+    except sqlite3.IntegrityError:   # the record holds one row for each id: it decides which of two presses was the first
+        if not once:
+            raise
+        return answer("asked already", id)
     finally:
         st.db.close()
     return answer("asked", id)

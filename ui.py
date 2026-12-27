@@ -19,7 +19,8 @@ a model on this computer only; the merge is the person's. No key is ever typed i
 The conversation with an application's chief is what its home opens on, also at /chief?only=<application>: a form that stands still, and
 above it, in a frame, what was said, which is asked for anew every 2 seconds while an answer is on its way, so nothing
 reloads under what is being typed. What the frame shows alone may be framed, and only by this page; every other answer refuses it.
-The chief is started by Send, or Send again, and by nothing else. No key is typed there either. The home around
+The chief is started by Send, or Send again, and by nothing else. Where its answer proposes a piece of work, a card under it shows
+the whole task, and only its button Start asks the job for it, once. No key is typed there either. The home around
 the frame holds the one script there is, SCRIPT, by which Enter sends; its policy names it by its hash, and without it the button sends.
 """
 import base64
@@ -38,6 +39,7 @@ import subprocess
 import threading
 import time
 import typing
+import unicodedata
 import urllib.parse
 
 import drawing
@@ -161,6 +163,8 @@ header a.tab:focus, .strip a:focus { background: color-mix(in srgb, var(--tint) 
 .ask button.leave { border: 0; background: none; padding: 0; color: var(--tint); font-weight: normal; text-decoration: underline; }
 body.talk { background: var(--card); } .talk .top { position: sticky; top: 0; padding: .8rem 1rem; border-bottom: 1px solid var(--line); background: var(--card); overflow-wrap: anywhere; } .talk .top p { margin: .3rem 0; } .talk .top details { display: inline-block; } .turns { max-width: 48.5rem; margin: 0 auto; padding: 1rem; } .turns p { overflow-wrap: anywhere; }
 .mine, .theirs { white-space: pre-wrap; overflow-wrap: anywhere; } .mine { width: fit-content; max-width: 85%; margin: .8rem 0 .8rem auto; padding: .6rem .9rem; border-radius: 1rem; background: var(--tint); color: #fff; }
+.proposal { margin: .8rem 0; padding: .8rem 1rem; border: 1px solid var(--line); border-left: 4px solid var(--tint); border-radius: .7rem; overflow-wrap: anywhere; } .proposal p { margin: .3rem 0; } .proposal .task { white-space: pre-wrap; }
+.proposal textarea { display: block; box-sizing: border-box; width: 100%; margin: .4rem 0; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--card); color: inherit; resize: vertical; field-sizing: content; } .proposal .choices { display: flex; flex-wrap: wrap; gap: .5rem; }
 @media (max-width: 1099px) { main { grid-template-columns: minmax(14rem, 30%) minmax(0, 1fr); }
   .desk.three { grid-template-columns: 272px minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); } .desk.three .side { grid-row: 1 / -1; } .desk aside { grid-column: 2; border-left: 0; border-top: 1px solid var(--line); } }
 @media (max-width: 720px) { header { flex-wrap: wrap; gap: .25rem; } header form { margin-left: 0; } main, .hood ~ main { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; } nav { border-right: 0; border-bottom: 1px solid var(--line); }
@@ -975,7 +979,7 @@ def conversation(home, app, said="", anew=False):
     takes = next((job for job, values in config["jobs"].items() if values["enabled"] and "owner" in values["reads"]), None) if config else None
     to_do = f' To have it done, in a terminal: <code>nyx ask {e(shlex.quote(app))} {e(takes)} "…"</code>' if takes else ""
     return (f'<iframe name="talk"{" class=short" if new or anew and not ready else " class=bar scrolling=no" if anew else ""} title="The conversation" src="{e(chief_at(app, part="talk"))}"></iframe>'
-            + (f'<div class="fresh"><h2>What should be done?</h2><p class="meta">Say it in your own words. The chief reads the code and answers; it changes nothing.{to_do}</p><p>{ways}</p></div>' if new or anew else "") + (f'<p class="said failed" role="alert">{e(said)}</p>' if said else ""))
+            + (f'<div class="fresh"><h2>What should be done?</h2><p class="meta">Say it in your own words. The chief reads the code and answers; it changes nothing. Where it proposes who does the work, one press of yours begins it.{to_do}</p><p>{ways}</p></div>' if new or anew else "") + (f'<p class="said failed" role="alert">{e(said)}</p>' if said else ""))
 
 
 def desk(named, header, left, middle, asks, right=""):
@@ -1634,9 +1638,42 @@ def to_mend(why, mend):
     return f"<p>{e(why)}</p>" + (f"<p>To mend it: <code>{e(mend)}</code></p>" if mend else "")
 
 
-def chief_talk(home, token, app, said="", ended=lambda app: None):
+def tall(words):
+    """The lines a field needs to show these words whole where it is as narrow as on a telephone: too many rather than too few, for a browser that doesn't fit a field to its words."""
+    wide = lambda line: sum(8 if mark == "\t" else 2 if unicodedata.east_asian_width(mark) in "WF" else 1 for mark in line)
+    return sum(1 + wide(line) // 32 for line in words.split("\n")) + 1
+
+
+def proposal(token, app, turn, started, folded, under, words=None):
+    """The card under an answer that proposes work: the whole task as it is sent, which can be changed first, and the owner's two
+    answers. `started` is the asking that came of it, None where there is none, or False where that can't be told; `folded` whether they
+    said "Not now"; `under` whether the frame is being asked for anew, which would lose what is typed; `words` what they had made of it."""
+    if turn.get("unusable"):
+        return f'<p class="meta">A proposal of the chief could not be used: {e(turn["unusable"])}. Nothing was asked.</p>'
+    given = turn.get("proposal")
+    if not given:
+        return ""
+    if started:
+        return (f'<div class="proposal"><p><b>Started:</b> the {e(started["job"])} was asked to do this. <a href="{e("/?" + urllib.parse.urlencode({"only": app, "ask": started["id"]}))}" target="_top">Go to the piece of work</a></p>'
+                f'<div class="task">{e(started["text"])}</div></div>')
+    asks, task = f"Ask the {given['job']} to do this?", given["words"] if words is None else words
+    if started is False:
+        return f'<div class="proposal"><p><b>{e(asks)}</b></p><div class="task">{e(given["words"])}</div><p class="meta">Whether it was started can&#x27;t be told now.</p></div>'
+    later = "" if folded else '<button formaction="/chief-not-now" formnovalidate>Not now</button>'
+    lines = task.count("\n") + 1
+    says = f"The whole task as it is sent, {len(task)} characters in {lines} line{'' if lines == 1 else 's'}. " + ("It can be changed once the chief has answered." if under else "You can change it first.")
+    form = (f'<form method="post" action="/chief-start"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="only" value="{e(app)}"><input type="hidden" name="turn" value="{e(turn["id"])}">'
+            f'<label class="meta">{says}<textarea name="text" rows="{tall(task)}" maxlength="{service.ASKED}" required autocomplete="off"{" readonly" if under else ""}>\n{e(task)}</textarea></label>'
+            f'<div class="choices"><button class="go">Start</button>{later}</div></form>')
+    if folded and words is None:
+        return f'<details class="proposal"><summary>Not now: {e(asks)}</summary>{form}</details>'
+    return f'<div class="proposal"><p><b>{e(asks)}</b></p>{form}</div>'
+
+
+def chief_talk(home, token, app, said="", ended=lambda app: None, typed=None, first=""):
     """What the frame of that page shows: how the chief stands and what was said, asked for anew only while an answer is on
-    its way. `said` is why a button here did nothing, and `ended` tells the last turn asked for at this page once it has ended."""
+    its way. `said` is what became of a button here that did nothing, and `ended` tells the last turn asked for at this page once it has ended.
+    `typed` is the task the owner had written for a turn's proposal that was not started: (the turn's id, the words); and `first` the asking that had come of one already."""
     import chief   # here, not at the top: only the conversation needs it
     unknown = {"state": "not known", "engine": "", "since": None, "why": "", "mend": ""}
     stands, turns, unread, unsure = unknown, [], "", False
@@ -1658,10 +1695,22 @@ def chief_talk(home, token, app, said="", ended=lambda app: None):
     under = stands["state"] == "answering"
     whole = ended(app)   # after both looks: one that could not be written down is in memory before the right to ask is let go
     turns = [whole if whole and turn["id"] == whole["id"] else turn for turn in turns]
+    moves = (under or unsure) and not typed   # asked for anew by itself, but never from under words the owner wrote
+    way = f' <a href="{e("/?" + urllib.parse.urlencode({"only": app, "ask": first}))}" target="_top">Go to the piece of work</a>' if first else ""
+    begun, off = {}, []
+    if any(turn.get("proposal") for turn in turns):
+        try:
+            st = home.state()
+            try:
+                begun, off = chief.begun(st, app, turns), chief.put_off(st, app)
+            finally:
+                st.db.close()
+        except (OSError, sqlite3.Error):   # then no card has a button
+            begun = None
     def one(turn):
         about = f'<p class="meta">About: {e(turn["about"]["title"])}</p>' if turn.get("about") else ""
         if turn["ended"] == "answered":
-            came = f'<div class="theirs">{e(turn["answer"])}</div>'
+            came = (f'<div class="theirs">{e(turn["answer"])}</div>' if turn["answer"] else "") + proposal(token, app, turn, False if begun is None else begun.get(turn.get("id")), turn.get("id") in off, moves, typed[1] if typed and typed[0] == turn.get("id") else None)
         elif under and not turn["ended"] and turn is turns[-1]:
             came = '<p class="meta"><span class="dot busy"></span>Answering</p>'
         elif unsure and not turn["ended"]:
@@ -1676,14 +1725,14 @@ def chief_talk(home, token, app, said="", ended=lambda app: None):
     anew = "5;url=" + chief_at(app, part="talk") if said or unsure else "2"   # a refusal stands at its button's address, which can't be asked for again, and long enough to be read
     # the newest stands on top and the document itself scrolls, so that a browser that asks for it anew stays where the reader is
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Chief</title>'
-            + (f'<meta http-equiv="refresh" content="{e(anew)}">' if under or unsure else "") + f'<link rel="stylesheet" href="/style.css"><body class="chief talk">{FIGURES}'
+            + (f'<meta http-equiv="refresh" content="{e(anew)}">' if moves else "") + f'<link rel="stylesheet" href="/style.css"><body class="chief talk">{FIGURES}'
             + f'<div class="top">{figure("chief", "people")}<b>Chief</b> of <a href="{e("/?" + urllib.parse.urlencode({"only": app}))}" target="_top">{e(app)}</a> · '
             + (e(stands["engine"]) + " · " if stands["engine"] else "") + f'<span class="dot {spot}"></span>{e(stands["state"])}' + (f' since {e(moment(stands["since"], short=True))}' if stands["since"] else "") + f" {act}"
-            + (to_mend(stands["why"], stands["mend"]) if stands["why"] else "") + unread + (f'<p class="said failed" role="alert">{e(said)}</p>' if said else "")
+            + (to_mend(stands["why"], stands["mend"]) if stands["why"] else "") + unread + (f'<p class="said failed" role="alert">{e(said)}{way}</p>' if said else "")
             + f'</div><div class="turns">{"".join(map(one, reversed(turns)))}</div></body></html>')   # the newest on top, and the document itself scrolls: a browser that asks for it anew stays where the reader is
 
 
-IN_FRAME = ("/chief-again", "/chief-stop", "/chief-clear")   # the buttons whose answer is shown in the frame of the conversation
+IN_FRAME = ("/chief-again", "/chief-stop", "/chief-clear", "/chief-start", "/chief-not-now")   # the buttons whose answer is shown in the frame of the conversation
 NOT_STARTED = "this computer could not start the work. It was not asked, and is counted all the same"
 LONGEST_FORM = 65536   # bytes of one form
 NEWER = 'Nyx was updated since this window was opened, and still runs the earlier version. <a href="/?view=closing">Close it</a>, and open Nyx again.'
@@ -1778,8 +1827,8 @@ def handler(home, token, port, beside, window=None):
             if not secrets.compare_digest(form.get("token", ""), token):   # in the frame it is said too, as where Nyx was started anew under an open page
                 if self.path == "/chief-ask":   # the words are given back to copy, never in a form with this start's key: another site could have sent them
                     return self.send(403, given_back(home, "this page is of an earlier start of Nyx", form))
-                if self.path in IN_FRAME:
-                    return self.send(403, "refused: this page is of an earlier start of Nyx; open it again", framed=True)
+                if self.path in IN_FRAME:   # the words of a task, which may have been changed, are given back to copy
+                    return self.send(403, "refused: this page is of an earlier start of Nyx; open it again" + (f'<pre class="sent copy">{e(form.get("text", ""))}</pre>' if self.path == "/chief-start" else ""), framed=True)
                 return self.lost(403, "refused: the page you pressed it on is of an earlier start of Nyx. Nothing was done; open it again", "")   # with no key: another site could have sent this
             if window and self.path == "/keep":
                 window.answer = "keep"
@@ -1811,6 +1860,7 @@ def handler(home, token, port, beside, window=None):
             import chief   # here, not at the top: only the conversation needs it
             self.only = ""
             only, words, item, said, asks = form.get("only", "")[:200], form.get("text", ""), None, "", self.path == "/chief-ask"
+            typed, first = None, ""
             where, leave = chief_at(only) if asks else chief_at(only, part="talk"), asks and form.get("leave") == "yes"
             if self.path not in ("/chief-ask", *IN_FRAME):
                 return self.lost(404, "not found: nothing was done")
@@ -1834,6 +1884,11 @@ def handler(home, token, port, beside, window=None):
                             raise chief.Refused("that asking is not kept any more")
                         if not beside.ask(only, chief.begin(home, only, turn["words"], turn["about"])):
                             raise chief.Refused(NOT_STARTED)
+                    elif self.path == "/chief-start":   # the owner's press, and the one way from a proposal to an asking
+                        typed = form.get("turn", ""), chief.cleaned(words)
+                        said, first = self.start_proposed(only, *typed)
+                    elif self.path == "/chief-not-now":
+                        chief.not_now(home, only, form.get("turn", ""))
                     elif self.path == "/chief-stop":
                         chief.stop(home, only)
                     else:
@@ -1848,10 +1903,35 @@ def handler(home, token, port, beside, window=None):
                 except state.Busy:
                     said = "refused: the record is in use on this computer; try again in a moment"
                 except (OSError, sqlite3.Error) as error:   # a full disk: what can't be noted is not begun. Nothing is sent within the try, so this is never a browser that went away
-                    said = f"refused: {unkept(error)}. Nothing was " + {"/chief-stop": "stopped", "/chief-clear": "cleared"}.get(self.path, "asked")
+                    said = f"refused: {unkept(error)}. Nothing was " + {"/chief-stop": "stopped", "/chief-clear": "cleared", "/chief-not-now": "changed"}.get(self.path, "asked")
                 if not said and not leave:
                     return self.send(303, "", location=where)
-                self.send(200, chief_page(home, token, only, item, words, said) if asks else chief_talk(home, token, only, said, beside.ended), framed=not asks)
+                self.send(200, chief_page(home, token, only, item, words, said) if asks else chief_talk(home, token, only, said, beside.ended, typed, first), framed=not asks)
+
+        def start_proposed(self, app, id, words):
+            """Ask the job a chief proposed for the task as the owner sent it, as `nyx ask` does: (why nothing was asked, or "", the asking that had come of it already, or "")."""
+            import chief   # here, not at the top: only the conversation needs it
+            already = "It was started already, and nothing more was asked."
+            if service.whose(home, service.once_id(app, id)) == app:   # first, for it is so whatever is kept of the talk
+                return already, service.once_id(app, id)
+            turn = next((one for one in (beside.ended(app), *chief.turns(home, app)) if one and one.get("id") == id and one.get("proposal")), None)   # one that could not be written down is in memory
+            if turn is None:
+                raise chief.Refused("that proposal is not kept any more. Nothing was asked")
+            result = service.ask(home, app, turn["proposal"]["job"], words, service.owner(home), once=id)
+            if result["result"] == "asked already":   # by another window, since the look above
+                return already, result["reason"]
+            if result["result"] != "asked":
+                return f"{result['result']}: {result['reason']}. Nothing was asked", ""
+            with contextlib.suppress(RuntimeError):   # no thread can be started: the asking is kept, and the loop takes it up
+                self.take_up(app, turn["proposal"]["job"])
+            return "", ""
+
+        def take_up(self, app, job):
+            """Have a job that was asked begin now, and finish on its own."""
+            def later():
+                with contextlib.suppress(Exception):   # a cycle is running, or the job failed: the asking is kept, and the loop takes it up
+                    run.cycle(home, engines.available(home.host(), home), only=(app, job))
+            beside.go(later)
 
         def answered(self, id, said, did=""):
             """After a button: an answer to an item leads back to what needs the owner, where what came of it stands on top; anything else to the pipeline."""
@@ -1918,10 +1998,7 @@ def handler(home, token, port, beside, window=None):
                 app, _, job = form.get("to", "").partition("/")
                 result = service.ask(home, app, job, form.get("text", ""), who)
                 if result["result"] == "asked":
-                    def later():
-                        with contextlib.suppress(Exception):   # a cycle is running, or the job failed: the asking is kept, and the loop takes it up
-                            run.cycle(home, engines.available(home.host(), home), only=(app, job))
-                    beside.go(later)
+                    self.take_up(app, job)
                     return self.send(303, "", location="/?" + urllib.parse.urlencode({"view": "work", "ask": result["reason"]}))
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"view": "work", "said": f"{result['result']}: {result['reason']}"}))
             elif self.path == "/begin-name":   # the same as `nyx init <account>`

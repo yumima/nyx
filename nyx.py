@@ -1202,6 +1202,8 @@ def chief_asked(home, app, rest, service):
                 print(f"\n{time.strftime('%Y-%m-%d %H:%M', time.localtime(turn['at']))} you asked {turn['engine']}:\n{plain(turn['words'])}")
                 if turn["ended"] or stands["state"] != "answering":   # one left without an end, with nobody at work on it, is of a Nyx that died
                     print(f"\n{plain(turn['answer'])}" if turn["ended"] == "answered" else f"\n({chief.ENDED[turn['ended'] or 'died']}{': ' + plain(turn['why']) if turn['why'] else ''})")
+                if chief.offered(turn):
+                    print(f"\n{plain(chief.offered(turn))}")
             return 0
         if not sys.stdin.isatty():   # so that no script starts it
             return refused("the chief is asked at the page or in a terminal")
@@ -1220,6 +1222,8 @@ def chief_asked(home, app, rest, service):
         return refused(error.why, error.mend)
     if turn["ended"] == "answered":
         print(plain(turn["answer"]))
+    if chief.offered(turn):
+        print(f"\n{plain(chief.offered(turn))}")
     if turn["stale"]:
         print("(its remote did not answer: this is of the main branch as last fetched)")
     if turn.get("lost"):
