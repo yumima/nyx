@@ -1723,7 +1723,8 @@ def tested(home, application, one, folder=None):
     """Run the application's test commands for this schedule, in its checkout or in the folder given, and say exactly what happened.
     A command that was stopped or timed out didn't finish: it is never reported as passed or as failed. One that could
     not run at all is skipped, and is neither passed nor failed. `not_run` is why a command could not be run, or why none
-    could where the application could not be made ready, in Nyx's own words on one line; "" when every one could."""
+    could where the application could not be made ready, in Nyx's own words on one line; "" when every one could.
+    `reasons` holds the same as a list, one for each such command."""
     commands, folder = application.config["tests"].get(one["tests"], []), folder or application.path
     at = git(folder, "rev-parse", "--short", "HEAD") + (" with changes not committed" if git(folder, "status", "--porcelain") else "")
     lines, counts, each = [f"Checkout at {at}. {len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0, "skipped": 0}, []
@@ -1744,7 +1745,7 @@ def tested(home, application, one, folder=None):
     skipped = f". {counts['skipped']} skipped: could not run." if counts["skipped"] else ". Nothing was skipped."
     lines.insert(1, "Totals: " + ", ".join(f"{count} {name}" for name, count in counts.items() if name != "skipped") + skipped if sum(counts.values()) else "No command is listed, so nothing ran.")
     whole = bool(commands) and not counts["didn't finish"] and not counts["skipped"] and not why
-    return {**one, "text": "\n".join(lines), "totals": lines[1], "whole": whole, "failed": counts["failed"], "not_run": "; ".join(reasons), "each": each,   # each: how every command ended, in their order
+    return {**one, "text": "\n".join(lines), "totals": lines[1], "whole": whole, "failed": counts["failed"], "not_run": "; ".join(reasons), "reasons": reasons, "each": each,   # each: how every command ended, in their order
             "ready": not why, "started": not why and any(how != "skipped" for how in each)}   # did any of them run at all
 
 
@@ -2430,7 +2431,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                         checked = after["totals"]
                         if elsewhere:
                             none = f"not run on this change: {after['not_run']}. {len(after['each'])} " + ("skipped: could not run" if after["ready"] else "didn't finish: none of them was started")
-                            same = "It was the same on the main branch at that moment, so this says nothing about the change." if there["not_run"] == after["not_run"] \
+                            same = "It was the same on the main branch at that moment, so this says nothing about the change." if set(after["reasons"]) <= set(there["reasons"]) \
                                 else f"On the main branch at that moment they could not be run either, for another reason: {there['not_run']}. So whether this is the change's own fault can't be told."
                             checked = (f"{checked} Not run: {after['not_run']}" if after["started"] else none) + f". {same}"
                         shown = after["text"][-TAIL:] if proof else ""   # how it failed, for whoever judges whether it failed for the right reason

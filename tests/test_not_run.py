@@ -90,6 +90,12 @@ class ThisComputer(Base):
         said = self.line(); self.assertTrue(said.startswith("not run on this change: `test ! -e stops.txt` failed (exit 1)"), said)
         self.assertIn(f"for another reason: the application already runs at {address}", said); self.assertIn("whether this is the change's own fault can't be told", said)
         self.assertNotIn(SAME, said); self.assertNotIn("says nothing about the change", said)
+    def test_a_command_missing_on_both_is_the_same_also_where_the_main_branch_misses_one_more(self):
+        self.settings(LISTED, 'on_commit = ["no-such-program-here", "./check.sh"]'); self.planned()
+        def mends(folder): script = folder / "check.sh"; script.write_text("#!/bin/sh\nexit 0\n"); script.chmod(0o755)
+        self.build(self.does(mends)); self.assertEqual(len(self.asked), 1); said = self.line()
+        self.assertIn("Totals: 1 passed, 0 failed", said); self.assertIn(f"Not run: `no-such-program-here` could not run (exit 127). {SAME}", said)
+        self.assertNotIn("for another reason", said); self.assertNotIn("can't be told", said)
     def test_a_trouble_that_is_over_at_the_second_measuring_leaves_the_real_results(self):
         self.needs_no_block(); self.planned()
         with self.measuring(after=lambda count, folder: self.blocked.unlink(missing_ok=True)): self.build(self.does(self.blocks))
