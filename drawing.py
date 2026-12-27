@@ -67,6 +67,11 @@ class Drawing(run.Home):
         found = changes(self, application)["paths"]
         return (found[branch],) if branch in found else ()
 
+    def touched(self, application, commit):
+        """The paths the commit of an open pull request changes, in a tuple, (None,) where that can't be told; () where that is to be asked by itself."""
+        found = changes(self, application)["touched"]
+        return (found[commit],) if commit in found else ()
+
     def main_name(self, application): return changes(self, application)["name"]
 
 
@@ -145,7 +150,7 @@ def settings_at(get, path, commit):
 def proposed(home):
     """What the open pull requests of every application name: (their branches, their commits), each once."""
     st, branches, commits = home.state(), {}, {}
-    for item in st.items(run.WAITING, run.HELD, run.YOURS):
+    for item in st.items(run.WAITING, run.HELD, run.UNKNOWN, run.YOURS):
         if item["kind"] == "pull-request":
             branch, commit = item["content"].get("branch"), item["content"].get("commit")
             if isinstance(branch, str) and guard.BRANCH.fullmatch(branch):
@@ -170,10 +175,10 @@ def read(home, path):
 
 def changes(home, application):
     """What git says of the open pull requests of one application, asked for all of them at once: {"merged": {commit: is it
-    in the main branch}, "paths": {branch: the paths it changes, or None where they can't be read}, "name": the main
+    in the main branch}, "paths": {branch: the paths it changes, or None where they can't be read}, "touched": the same for each commit, "name": the main
     branch's own name at the remote, or ""}. What git doesn't say this way is left out, and is asked for by itself."""
     def asked():
-        found, there = {"merged": {}, "paths": {}, "name": ""}, home.kept.get(("commits", str(application.path)))
+        found, there = {"merged": {}, "paths": {}, "touched": {}, "name": ""}, home.kept.get(("commits", str(application.path)))
         if there and application.ref in there:
             with contextlib.suppress(OSError, ValueError, IndexError, subprocess.SubprocessError):
                 compared(application, *nyx.once(home, "proposed", lambda: proposed(home)), there, found)
@@ -188,6 +193,7 @@ def compared(application, branches, commits, there, found):
     main = there[application.ref]
     found["merged"] |= {commit: False for commit in commits if there[commit] is None}
     found["paths"] |= {branch: None for branch in branches if there[branch] is None}
+    found["touched"] |= {commit: None for commit in commits if there[commit] is None}
     heads = list(dict.fromkeys(there[name] for name in (*branches, *commits) if there[name]))
     if not heads:
         return
@@ -203,7 +209,7 @@ def compared(application, branches, commits, there, found):
         while at < len(lines) and lines[at].startswith("^"):
             bases[head].append(lines[at][1:])
             at += 1
-    one_base = [head for head in dict.fromkeys(there[branch] for branch in branches) if head and len(bases[head]) == 1]
+    one_base = [head for head in heads if len(bases[head]) == 1]
     if one_base:   # with several, git picks one: it is asked by itself
         paths, head = {one: [] for one in one_base}, None
         fields = collections.deque(git("diff-tree", "--stdin", "-r", "--raw", "-z", "--no-renames", "--ignore-submodules=none", input="".join(f"{one} {bases[one][0]}\n" for one in one_base).encode()).split(b"\0")[:-1])
@@ -216,7 +222,9 @@ def compared(application, branches, commits, there, found):
                 if head not in paths:
                     raise ValueError("not what was asked for")
         found["paths"] |= {branch: paths[there[branch]] for branch in branches if there[branch] in paths}
+        found["touched"] |= {commit: paths[there[commit]] for commit in commits if there[commit] in paths}
     found["paths"] |= {branch: None for branch in branches if there[branch] and not bases[there[branch]]}   # nothing in common with the main branch
+    found["touched"] |= {commit: None for commit in commits if there[commit] and not bases[there[commit]]}
     found["merged"] |= {commit: there[commit] in bases[there[commit]] for commit in commits if there[commit] and (there[commit] in bases[there[commit]] or not bases[there[commit]])}
     left = [commit for commit in commits if commit not in found["merged"]]
     if left:   # squashed or moved: merging it again would change nothing

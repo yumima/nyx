@@ -838,10 +838,11 @@ def touches(path, base, commit):
     return tuple(name.decode("utf-8", "surrogateescape") for name in out.split(b"\0") if name)
 
 
-def sharing(st, application, item):
+def sharing(st, application, item, home=None):
     """The other proposed pull requests in Nyx's own record, not yet closed, that change the same files as this one:
     [{"id", "ref", "status", "paths"}], with the paths both change, read with git, or None where that can't be told. One
-    that shares only documents is left out. It is said, and holds nothing back."""
+    that shares only documents is left out. It is said, and holds nothing back. For a page that is being drawn, its `home`
+    tells what git says of all the open ones, asked at once."""
     if item["kind"] != "pull-request" or item["status"] not in ("new", WAITING, HELD, UNKNOWN) or st.said_of(f"closed/{item['id']}"):
         return []
 
@@ -849,15 +850,21 @@ def sharing(st, application, item):
         commit = one["content"].get("commit")   # git alone says what it changes, never the paths kept beside it
         if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40,64}", commit):
             return None
+        known = home.touched(application, commit) if hasattr(home, "kept") else ()
+        if known:
+            return known[0]
         try:
-            return touches(str(application.path), base, commit)
+            return touches(str(application.path), base(), commit)
         except (OSError, subprocess.SubprocessError):
             return None
 
-    try:
-        base = git(application.path, "rev-parse", "--verify", f"{application.ref}^{{commit}}")
-    except (OSError, subprocess.SubprocessError):
-        base = "unknown"   # git can't read it, so of none can it be told
+    @functools.cache
+    def base():
+        try:
+            return git(application.path, "rev-parse", "--verify", f"{application.ref}^{{commit}}")
+        except (OSError, subprocess.SubprocessError):
+            return "unknown"   # git can't read it, so of none can it be told
+
     others = [one for one in st.items(WAITING, HELD, UNKNOWN, app=item["app"]) if one["kind"] == "pull-request" and one["id"] != item["id"] and not st.said_of(f"closed/{one['id']}")]
     mine, found = touched(item) if others else None, []
     for one in others:

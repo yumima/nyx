@@ -1312,7 +1312,7 @@ def item(home, id, shares=False):
         merge = st.merges().get(found["id"])
         found |= {"merge": merge} if merge else {}
         if shares and settings(apps, found["app"]):   # worked out at each look, so it says what is so now
-            others = run.sharing(st, apps[found["app"]], found)
+            others = run.sharing(st, apps[found["app"]], found, home)
             found |= {"shares": others, "shares_told": run.sharing_words(others)} if others else {}
     st.db.close()
     return found

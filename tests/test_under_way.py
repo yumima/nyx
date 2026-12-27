@@ -2,7 +2,7 @@
 """A pull request says which commit was tested and which one it was built on, and what else is under way in its files; it is said and holds nothing back."""
 import contextlib, hashlib, io, pathlib, subprocess, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import api, codehost, guard, nyx, run, service, session, ui
+import api, codehost, guard, nyx, drawing, run, service, session, ui
 import test_codehost
 from test_flow import analyst, coder
 
@@ -29,7 +29,11 @@ class UnderWay(Fixture):
         finally: st.db.close()
     def now(self, id): return service.item(self.home, id, shares=True)
     def told(self, id): return self.now(id).get("shares_told", [])
-    def sharing(self, id): return self.record(lambda st: run.sharing(st, run.applications(self.home)["example"], st.item(id)))
+    def sharing(self, id):
+        found = self.record(lambda st: run.sharing(st, run.applications(self.home)["example"], st.item(id)))
+        with drawing.of(self.home) as drawn:   # a page that is being drawn asks for all of them at once, and says the same
+            st = drawn.state(); self.assertEqual(run.sharing(st, run.applications(drawn)["example"], st.item(id), drawn), found)
+        return found
     def second(self):
         """A second pull request that changes the same file as the one there is: its item."""
         before = {one["id"] for one in self.state_items()}
