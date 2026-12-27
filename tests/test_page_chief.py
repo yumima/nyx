@@ -228,7 +228,7 @@ class PageChief(Fixture):
         for path in ("/chief?only=nobody", "/chief?only=nobody&part=talk"): self.assertEqual(self.ask("GET", path)[0], 404)
         for path in ("/chief-ask", "/chief-again", "/chief-stop", "/chief-clear"): self.assertEqual(self.send("x", path, only="nobody")[0], 404)
         self.assertFalse(any((self.home.data / "chief").glob("*")))
-        status, body, _, _ = self.ask("GET", "/chief"); self.assertEqual(status, 200); self.assertIn('href="/?only=example" target="_top">example</a>', body); self.assertNotIn("<textarea", body); self.assertNotIn("<iframe", body)
+        status, body, _, _ = self.ask("GET", "/chief"); self.assertEqual(status, 200); self.assertIn(f'href="{HERE}" target="_top">example</a>', body); self.assertNotIn("<textarea", body); self.assertNotIn("<iframe", body)
     def entries(self, path):
         """The header's entries in their order, each (its words, where it leads, is it on)."""
         header = re.search(r"<header><b>Nyx</b>(.*?)</header>", self.ask("GET", path)[1], re.S)[1]
@@ -248,7 +248,7 @@ class PageChief(Fixture):
         (self.home.config / "apps").write_text(""); self.assertEqual(self.entries("/")[0], ("Chief", "/chief", False)); self.assertEqual(self.ask("GET", "/chief")[0], 200)
     def test_a_header_that_cannot_be_read_loses_no_words(self):
         self.long()   # so that what is sent now is not taken
-        for error in (sqlite3.OperationalError("database is locked"), OSError(errno.EIO, "Input/output error"), state.Busy()):
+        for error in (sqlite3.OperationalError("database is locked"), OSError(errno.EIO, "Input/output error"), state.Busy(), KeyError("title"), TypeError("not a record")):
             with unittest.mock.patch.object(service, "needs", side_effect=error): status, body, _, _ = self.send("Half a thought")
             self.assertEqual((status, self.field(body)), (200, "Half a thought")); header = body.split("</header>")[0]
             self.assertIn('aria-label="Needs you: not known"', header); self.assertIn("can&#x27;t be read now", header); self.assertNotIn("stop off", header); self.assertIn('action="/stop"', header)
@@ -266,7 +266,7 @@ class PageChief(Fixture):
         for path in (*ui.IN_FRAME, "/chief-ask"): self.assertEqual(self.scripts(self.ask("POST", path, {"token": "guess", "only": "example", "text": "x"})), [], path)
         self.assertEqual(self.scripts(self.ask("POST", "/chief-again", {"token": self.key(), "only": "example", "turn": "none"})), [])   # a refusal in the frame
     def test_enter_is_the_scripts_and_the_form_is_sent_without_it(self):
-        for words in ("isComposing", "shiftKey", "keyCode === 229", "event.repeat", "readOnly", "trim()", "focus()", "Enter sends, Shift+Enter begins a new line."): self.assertIn(words, ui.SCRIPT)
+        for words in ("isComposing", "shiftKey", "keyCode === 229", "event.repeat", "readOnly", "trim()", "focus()", "sessionStorage", "event.persisted", "stop()", "Enter sends, Shift+Enter begins a new line."): self.assertIn(words, ui.SCRIPT)
         self.assertNotIn("</", ui.SCRIPT); self.assertNotIn("http", ui.SCRIPT)
         bare = re.sub(r"<script>.*?</script>", "", self.ask("GET", HERE)[1], flags=re.S); self.assertNotIn("Enter sends", bare)   # what a browser without scripts shows
         form = re.search(r'<form class="ask" method="post" action="/chief-ask">.*?</form>', bare, re.S)[0]; self.assertIn("<button>Send</button>", form)

@@ -1223,17 +1223,26 @@ def chief_at(app, **more):
 
 
 # The one script there is, on the chief's page alone. Without it the button sends, and nothing is said of Enter.
+# Words not yet sent are kept for this window alone, by the browser, so that a look at another view costs none of them.
+# While they are on their way the field is locked, and says so; Escape opens it again, and takes back nothing that has arrived.
 SCRIPT = """
 const form = document.querySelector("form.ask"), box = form.elements.text, line = document.createElement("p");
-line.className = "meta"; line.textContent = "Enter sends, Shift+Enter begins a new line.";
-box.after(line);
+const mine = "unsent " + form.elements.only.value, says = "Enter sends, Shift+Enter begins a new line.";
+const keep = words => { try { words ? sessionStorage.setItem(mine, words) : sessionStorage.removeItem(mine); } catch {} };
+const kept = () => { try { return sessionStorage.getItem(mine) || ""; } catch { return ""; } };
+const unlock = () => { box.readOnly = false; line.textContent = says; keep(box.value); };
+line.className = "meta"; line.setAttribute("role", "status"); box.after(line);
+if (!box.value) box.value = kept();
+unlock(); box.focus(); box.setSelectionRange(box.value.length, box.value.length);
+box.addEventListener("input", () => keep(box.value));
 box.addEventListener("keydown", event => {
+  if (event.key === "Escape" && box.readOnly) { stop(); unlock(); }
   if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
   if (!event.repeat && !box.readOnly && box.value.trim()) form.requestSubmit();
 });
-form.addEventListener("submit", () => { box.readOnly = true; });
-addEventListener("pageshow", () => { box.readOnly = false; box.focus(); });
+form.addEventListener("submit", () => { box.readOnly = true; line.textContent = "Sending. Escape opens the field again."; keep(""); });
+addEventListener("pageshow", event => { if (event.persisted) unlock(); });
 """
 SCRIPT_SOURCE = f"'sha256-{base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()}'"   # what the policy of that page allows, and nothing else
 
@@ -1243,7 +1252,7 @@ def chief_bar(home, token, app):
     try:
         with drawing.of(home) as once:
             now, inbox = service.status(once), service.needs(once)
-    except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError, state.Busy):
+    except Exception:   # whatever is wrong in what is kept of any application, the header is not worth the owner's words
         now, inbox = None, None
     drawn = header_bar(token, now, inbox, app, "chief")
     return keep_chosen(drawn, app) if app else drawn
@@ -1257,8 +1266,8 @@ def chief_page(home, token, app, item=None, words="", said=""):
     top = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Chief</title>'
            f'<link rel="stylesheet" href="/style.css"><body class="chief">{chief_bar(home, token, app)}')
     if not app:
-        links = " ".join(f'<a href="{e("/?" + urllib.parse.urlencode({"only": name}))}" target="_top">{e(name)}</a>' for name in run.applications(home))
-        return top + f'{FIGURES}<div class="top">{figure("chief", "people")}<b>Chief</b><p>Each application has a chief of its own. Choose a tab: {links}</p></div></body></html>'
+        links = " ".join(f'<a href="{e(chief_at(name))}" target="_top">{e(name)}</a>' for name in run.applications(home))
+        return top + f'{FIGURES}<div class="top">{figure("chief", "people")}<b>Chief</b><p>Each application has a chief of its own. Choose whose: {links}</p></div></body></html>'
     about = (f'<input type="hidden" name="about" value="{e(item["id"])}"><p>About: {e(item["title"])} '
              '<button class="leave" name="leave" value="yes" formnovalidate>leave it out</button></p>') if item else ""   # a button, since a link would lose what is typed
     return (top + f'<iframe name="talk" title="The conversation" src="{e(chief_at(app, part="talk"))}"></iframe>'
