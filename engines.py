@@ -80,6 +80,12 @@ def cause(error):
     return getattr(error, "cause", str(error))
 
 
+# What a program says at its end when it could not work at all: a limit was reached, its sign-in is over, nothing answers.
+UNFIT = re.compile(r"(?i)(usage|rate|session|weekly|monthly|spending|request)[ -]?limit|limit (was |is |has been )?(reached|exceeded|hit)|hit your limit|quota|credit balance|too many requests|overloaded|at capacity"
+                   r"|not (logged|signed) in|(log|sign)[ -]?in (again|required|expired)|please (log|sign) ?in|/login|unauthori[sz]ed|authenticat|(invalid|expired|missing) (api key|token|credentials)"
+                   r"|ENOTFOUND|ECONN|EAI_AGAIN|network (is )?(error|unreachable|down)|connection (error|refused|reset|closed|failed)|could not resolve|no internet|\b(429|500|502|503|504|529)\b")
+
+
 def the_tasks(error):
     """Did the engine fail on the task itself, so that the next try would likely end the same? Not where its address, its key, a cap or this computer stood in the way."""
     return isinstance(error, TooLong) or isinstance(error, Failed) and not isinstance(error, (Away, NotAsked))
@@ -480,7 +486,8 @@ def coding(setting, longest=None):
                 told.write(f"\n--- it ended with {done.returncode} ---\n")
             last = lambda words: (words.strip().splitlines() or [""])[-1].strip()
             one, other, room = last(end), last(err), 136   # which of the two names the cause can't be told: both are said, within what one line of the ledger holds
-            kind = Away if OVER.is_set() or done.returncode < 0 or done.returncode in (130, 137, 143) else Failed   # ended from outside, by a signal, says nothing of its task
+            shut = UNFIT.search(f"{one}\n{other}")   # only its last words: what it wrote before can be about its task
+            kind = Away if OVER.is_set() or done.returncode < 0 or done.returncode in (130, 137, 143) or shut else Failed   # ended from outside, or by what stops every task alike, says nothing of its task
             ended_so = f"the coding engine ended with {done.returncode}"   # its last words can differ each time, and this is the same
             if one and other:
                 one = one[:max(room // 2, room - len(other))]

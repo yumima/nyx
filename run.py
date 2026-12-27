@@ -710,7 +710,7 @@ def revise(home, st, application, job_name, engines, host):
             why = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
             record(home, app=app, job=job_name, stage="decide", item=id, kind="pull-request", result="skipped", reason=why)
             chosen = getattr(error, "chosen", None)   # the engine that failed: by now another may be the one to ask, or none
-            times = st.got_nowhere(app, job_name, input, *taker_mark(home, st, application, job_name, host, chosen), "", engines_module.cause(error)) \
+            times = st.got_nowhere(app, job_name, input, *taker_mark(home, st, application, job_name, host, chosen), state.digest(last["asked"]), engines_module.cause(error)) \
                 if last is not None and chosen is not None and engines_module.the_tasks(error) and stopped(home, app) is None else 0
             st.say(f"revise/{id}", str(time.time() + AGAIN))
             if last is not None and still_asked(st, st.item(id), last["base"]):
@@ -1288,8 +1288,10 @@ def task_mark(one):
 
 
 def taker_mark(home, st, application, job_name, host, chosen):
-    """Who would do a job's tasks now, and what it is told: (the engine and model, the mark of its instructions)."""
-    return json.dumps(maker_of(host, chosen)), marked(home, st, application, job_name)
+    """Who would do a job's tasks now, and what it is told: (a mark of the engine as the owner set it up, one of what this
+    engine is told). A mended command, address, model or room is another engine to a task that was set aside."""
+    room = (host or {}).get("engines", {}).get(chosen, {}).get("room")
+    return state.digest([entry_of(host, chosen), room]), marked(home, st, application, job_name, near(host, chosen))
 
 
 def got_nowhere(home, st, application, job_name, one, error, host, chosen):
@@ -1306,7 +1308,8 @@ def got_nowhere(home, st, application, job_name, one, error, host, chosen):
         why = f"{str(error)[:300]}; so it ended {IN_A_ROW} times in a row with {chosen}"
         if isinstance(one.get("item"), str):   # a plan stands for itself
             id = one["item"]
-            st.say(f"nothing/{id}", json.dumps([job_name, why, time.time()]))
+            measured = f"its engine failed on it {IN_A_ROW} times in a row" + (f": {error.cause}" if hasattr(error, "cause") else "")   # without the engine's own words, which `why` holds for the owner alone
+            st.say(f"nothing/{id}", json.dumps([job_name, why, time.time(), entry_of(host, chosen), near(host, chosen), measured]))
         else:
             id = raised(home, st, app, f"task/{job_name}/{one['id']}", {"title": named(st, one)[:200], "what": "task", "job": job_name, "input": one["id"], "why": why},
                         lambda content: f"{job_name} got nowhere with it: {content['why']}"[:400])
@@ -2098,8 +2101,10 @@ def tried_before(st, app, job_name, one, host, engine):
     job, cause, *more = next((each for each in both if each and each[0] == job_name), ("", ""))
     if not job:
         return "", ""
-    may = near(host, engine) or more[1:] == [entry_of(host, engine), False]   # the first of the rest is when it was
+    may = near(host, engine) or more[1:3] == [entry_of(host, engine), False]   # the first of the rest is when it was
     last = next((each for each in st.nothings(app, job_name, -1) if each["input"] == one["id"]), None)   # -1: all that are kept
+    if len(more) > 3:   # it was set aside: the cause as the owner reads it repeats the engine, and these are Nyx's own words
+        return more[3], ""
     return cause, last["said"] if may and last and last["cause"] == cause else ""
 
 
