@@ -155,6 +155,11 @@ def unrecorded(home, **entry):
 OWN = "Nyx itself found this and no answer is taken: it closes by itself when what was found is over"
 
 
+def set_aside(item):
+    """Is this the item of a task that was set aside, since its engine got nowhere with it? Alone of what Nyx itself found, it takes an answer. A plan stands for itself, and has none."""
+    return item["job"] == nyx.MONITOR and item["content"].get("what") == "task"
+
+
 def down(st, app=None):
     """The addresses that are down now, from the monitor's items that wait: {application: [address]}. With `app`, that application's alone."""
     found = {}
@@ -671,7 +676,7 @@ def ask(home, app, job, text, who):
 
 def asks(home, most=30, app=None, but=()):
     """What the owner asked and what became of each, the newest first: {"id", "app", "job", "text", "who", "at", "state", "items", "log"}.
-    State is waiting, working (its job is at work, and began after it was asked or read it all the same) or done; items are what the job made of it, from Nyx's own record; log names what its coding engine said. With `app`, of that application alone; a name nothing is known by raises Unlisted. With `but`, of none of the applications it names."""
+    State is waiting, working (its job is at work, and began after it was asked or read it all the same), set aside (its engine got nowhere with it, and the owner is asked) or done; items are what the job made of it, from Nyx's own record; log names what its coding engine said. With `app`, of that application alone; a name nothing is known by raises Unlisted. With `but`, of none of the applications it names."""
     if app is not None:
         chosen(home, app)
     st, now, apps, found = home.state(), doing(home), run.applications(home), []
@@ -687,7 +692,8 @@ def asks(home, most=30, app=None, but=()):
             run_now = at_work(now, one["app"], one["job"])
             working = not taken and run_now is not None and (one["at"] <= run_now["since"] or input in json.loads(st.said_of(f"asked/{one['app']}/{one['job']}") or "[]"))   # one asked later is this run's only where it noted that it read it
             listed = one["app"] in apps and bool(apps[one["app"]].config) and one["job"] in apps[one["app"]].config["jobs"]
-            found.append(one | {"state": "done" if taken else "working" if working else "waiting" if listed else "not taken: its job is not there", "items": [shown(item) | {"waits": waiting_for(st, item)} for item in items],
+            aside = (st.stuck(one["app"], one["job"], input) or {}).get("aside")
+            found.append(one | {"state": "set aside" if aside else "done" if taken else "working" if working else "waiting" if listed else "not taken: its job is not there", "items": [shown(item) | {"waits": waiting_for(st, item)} for item in items],
                                 "log": f"{one['job']}-{short}" if output(home, one["app"], f"{one['job']}-{short}") else ""})
     finally:
         st.db.close()
@@ -945,7 +951,7 @@ def ruling(home, st, application, item, yes=None, running=False):
 def needed(home, st, item, apps, known):
     """What `need` says, with the record open."""
     app, kind, id, content, application = item["app"], item["kind"], item["id"], item["content"], apps.get(item["app"])
-    if item["job"] == nyx.MONITOR:
+    if item["job"] == nyx.MONITOR and not set_aside(item):
         what = content.get("what")
         return wants(False, f"{content.get('address')} does not answer. This closes by itself when the address answers again." if what == "down"
                      else f"The certificate of {content.get('address')} ends on {content.get('ends')}. This closes by itself when it is replaced." if what == "certificate"
@@ -965,9 +971,14 @@ def needed(home, st, item, apps, known):
     if unsure:
         return wants(True, first + unsure["ask"], [(one["label"], one["does"]) for one in unsure["answers"]], unsure["place"], note=note)
     nothing = unbuilt(home, st, config, item)
+    row = st.set_aside_as(id, nothing[0] if nothing else None)
+    another = [(COMMAND, f"nyx connect job {shlex.quote(app)} {shlex.quote(row['job'])} <engine>")] if row else []   # another engine has it taken up by itself
+    if set_aside(item):
+        there = row is not None and row["job"] in config["jobs"]
+        return wants(True, f"{content.get('job')} got nowhere with it: {content.get('why')}.", [*([(AGAIN, next_run(home, config, item, row["job"])), *another] if there else []), (WITHDRAW, "it is never taken up again")])
     if nothing:
         job, why = nothing
-        return wants(True, f"{job} took it up and no change came of it: {why}.", [(AGAIN, next_run(home, config, item, taker_)) for taker_ in [taken_up_by(home, st, config, item)] if taker_] + [(WITHDRAW, "it is never built, and what comes after it waits for your word again")])
+        return wants(True, f"{job} took it up and no change came of it: {why}.", [(AGAIN, next_run(home, config, item, taker_)) for taker_ in [taken_up_by(home, st, config, item)] if taker_] + another + [(WITHDRAW, "it is never built, and what comes after it waits for your word again")])
     output, stop = config.get("outputs", {}).get(kind), run.stopped(home, app)
     if item["status"] == run.YOURS:   # it has its yes, and only the person's answer closes it
         hand = handed(config, item)
@@ -1225,6 +1236,8 @@ def came(home, did, id, said):
             return told("good", f"Sent to {where}.", "Nothing more is to be done.", place, undoable(home, found, apps))
         if about and did in ("again", "reject"):   # whatever was answered, it still asks the same
             return told("bad", "Nothing was changed.", "It still waits for you: look at it, then answer again.")
+        if did == "again" and set_aside(found):   # its job is another than the one it stands under
+            return told("good", "Asked for again.", f"What happens next: {stops}")
         if found["kind"] == "item":
             return told("good", "Asked for again." if did == "again" else "Approved.", f"What happens next: {taken_up(home, found, apps[found['app']])}." if config else "It is kept.")
         return told("good", f"Opened at {where}." if found["kind"] == "issue" else "Its change is in the main branch.", "It is followed there from now on." if found["kind"] == "issue" else "Nothing more is to be done.", place)
@@ -1614,15 +1627,37 @@ def ask_again(home, st, config, gone, statuses):
         run.record(home, app=other["app"], job=other["job"], stage="decide", item=other["id"], kind="item", result=run.WAITING, reason=f"it comes after item {short}, which got a no")   # by its number: the ledger holds no text
 
 
+def again_aside(home, st, found, who):
+    """The same for a task that was set aside and is no plan. It is one more try: ended the same way, it is set aside at once."""
+    config = settings(run.applications(home), found["app"])
+    if config is None or not who or who not in config["authority"]["people"]:
+        return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
+    row = st.set_aside_as(found["id"])
+    if found["status"] != run.WAITING or row is None:
+        return answer(run.REFUSED, f"the item is {found['status']}, and its task is not set aside now")
+    if row["job"] not in config["jobs"]:
+        return answer(run.REFUSED, f"{found['app']} has no job {row['job']!r} any more, so nothing would take it up")
+    with st.whole():
+        run.answered(home, st, config, found, "again", who)
+        st.unsaw(row["app"], row["job"], row["input"])
+        st.once_more(row["app"], row["job"], row["input"], run.IN_A_ROW - 1)
+        run.settled(home, st, found["app"], f"task/{row['job']}/{row['input']}", f"asked for again by {who}")
+        run.record(home, app=found["app"], job=row["job"], stage="again", item=found["id"], kind=found["kind"], by=who, reason=f"{row['job']} is to take it up once more")
+    return answer(run.DONE, next_run(home, config, found, row["job"]))
+
+
 @recorded
 def again(home, id, who):
-    """A person has a plan built again that a job took up and of which no pull request came: the job's next run takes it up."""
+    """A person has a plan built again that a job took up and of which no pull request came, or a task tried again that was
+    set aside: the job's next run takes it up."""
     with state.lock(home.data):
         st = home.state()
         try:
             found = st.find_item(id)
             if found is None:
                 return answer(run.REFUSED, f"no single item begins with {id!r}")
+            if set_aside(found):
+                return again_aside(home, st, found, who)
             if found["job"] == nyx.MONITOR:
                 return answer(run.REFUSED, OWN)
             if found["kind"] != "item":
@@ -1652,6 +1687,9 @@ def again(home, id, who):
                 if isinstance(found["content"].get("after"), str):   # noted now: what it comes after may be forgotten before the next run
                     st.say(f"let-through/{found['id']}", "yes")
                 st.unsaw(found["app"], job, f"{found['job']}/{found['id']}")
+                row = st.set_aside_as(found["id"], job)
+                if row:   # one more try: ended the same way, it is set aside at once
+                    st.once_more(row["app"], row["job"], row["input"], run.IN_A_ROW - 1)
                 st.set_item(found["id"], run.DONE, found["reason"], found["ref"])   # as of now: the 90 days its words are kept begin again
                 st.say(f"nothing/{found['id']}", "")
                 run.record(home, app=found["app"], job=found["job"], stage="again", item=found["id"], kind=found["kind"], by=who, reason=f"{job} is to take it up once more")
@@ -1669,7 +1707,7 @@ def reject(home, id, who, letting=False):
         st = home.state()
         try:
             found = st.find_item(id)
-            if found is not None and found["job"] == nyx.MONITOR:
+            if found is not None and found["job"] == nyx.MONITOR and not set_aside(found):
                 return answer(run.REFUSED, OWN)
             kept = found is not None and found["kind"] == "item" and found["status"] == run.DONE   # a plan that has its yes, or needed none
             unsure = found is not None and doubtful(found)
@@ -1684,6 +1722,8 @@ def reject(home, id, who, letting=False):
                     st.say(f"doubted/{found['id']}", str(found["changed"]))
                 else:
                     st.let_go(found["id"])   # what it stands for, found again should the application be listed again, is a new item
+                    if row := st.set_aside_as(found["id"]):
+                        st.unstuck(row["app"], row["job"], row["input"])
                 run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.LET_GO)
                 st.set_item(found["id"], run.LET_GO, f"let go by {who}: {found['app']} was not listed on this computer" + ("; it can't be told whether it is outside, and Nyx never sends it again" if outside else ""))
                 return answer(run.LET_GO, LETS_GO)
@@ -1718,6 +1758,8 @@ def reject(home, id, who, letting=False):
             tried = kept and taker(home, st, config, found)[0] in ("nothing", "to come")
             with st.whole():   # what comes after it is asked about anew, or the no is not kept either
                 st.not_started(found["id"])
+                while row := st.set_aside_as(found["id"]):   # its input stays seen, so no job takes it up again
+                    st.unstuck(row["app"], row["job"], row["input"])
                 if tried:
                     st.say(f"nothing/{found['id']}", "")
                 if found["kind"] == "item" and not (kept and "owner" not in config["jobs"].get(found["job"], {}).get("reads", ())):   # a plan that got a no: planned again, it is a new item that waits again, not this one seen again. What a job found by itself stays known, or its next look would bring back what was withdrawn

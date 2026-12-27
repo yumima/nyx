@@ -48,7 +48,7 @@ SHORT = {"a": "approve", "r": "reject", "u": "undo", "q": "quit", "stop": "stop"
 OF_ONE = ("inbox", "lessons", "stop", "resume", "status", "ready", "log", "report")   # commands of `nyx` that take an application's name
 PLAIN = (*OF_ONE, "run", "show", "approve", "reject", "posted", "again", "judge", "undo", "help")   # the commands of `nyx` that the session has too, under the same name
 HINT = "  Type what you want done, or / for the commands. A number shows that item; a <number> approves it; q leaves."
-SPOT = {"working": "●", "waiting": "○", "done": "◆", "idle": "◇"}
+SPOT = {"working": "●", "waiting": "○", "done": "◆", "set aside": "◌", "idle": "◇"}
 WIDE = 78
 
 
@@ -231,7 +231,7 @@ class Session:
                     if name != "title":
                         self.say(f"    {name}: " + str(value).replace("\n", "\n      "))
         if not one["items"]:
-            self.say("  Nothing was made of it yet." if one["state"] != "done" else "  Nothing was made of it.")
+            self.say("  Nothing was made of it yet." if one["state"] not in ("done", "set aside") else "  Nothing was made of it.")
         said = service.output(self.home, one["app"], one["log"]) if one.get("log") and not change else None
         if said:
             self.say("  what its engine said, the end of it:")
@@ -270,7 +270,7 @@ class Session:
             self.asked = service.asks(home, app=self.app)
             for number, one in enumerate(self.asked, 1):
                 made = ", ".join(f"{item['kind']} {item['status']}" for item in one["items"]) or "nothing made"
-                say(f"  {number:>2}  {SPOT.get(one['state'], '·')} {one['state']:<8} {one['app']} · {one['job']:<10} {one['text'].splitlines()[0][:40]:<40}  {made}")
+                say(f"  {number:>2}  {SPOT.get(one['state'], '·')} {one['state']:<9} {one['app']} · {one['job']:<10} {one['text'].splitlines()[0][:40]:<40}  {made}")
             if not self.asked:
                 say("  Nothing was asked yet. Type what you want done.")
         elif name in ("view", "diff") and len(rest) == 1:
