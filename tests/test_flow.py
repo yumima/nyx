@@ -680,7 +680,7 @@ class Flow(Fixture):
             self.assertTrue(run.answers(f"http://127.0.0.1:{port}/nothing-here"))
             self.flow(coder)
         finally: server.kill(); server.wait()
-        self.assertIn("0 passed, 0 failed, 2 didn't finish", service.inbox(self.home)[0]["content"]["tests"])
+        self.assertIn("not run on this change: the application already runs at", service.inbox(self.home)[0]["content"]["tests"])
     def test_a_command_out_of_time_takes_what_it_started_with_it(self):
         import time
         started = time.time()

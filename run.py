@@ -1722,7 +1722,8 @@ LOOK_EVERY = 0.1        # seconds between two looks whether a started applicatio
 def tested(home, application, one, folder=None):
     """Run the application's test commands for this schedule, in its checkout or in the folder given, and say exactly what happened.
     A command that was stopped or timed out didn't finish: it is never reported as passed or as failed. One that could
-    not run at all is skipped, and is neither passed nor failed."""
+    not run at all is skipped, and is neither passed nor failed. `not_run` is why a command could not be run, or why none
+    could where the application could not be made ready, in Nyx's own words on one line; "" when every one could."""
     commands, folder = application.config["tests"].get(one["tests"], []), folder or application.path
     at = git(folder, "rev-parse", "--short", "HEAD") + (" with changes not committed" if git(folder, "status", "--porcelain") else "")
     lines, counts, each = [f"Checkout at {at}. {len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0, "skipped": 0}, []
@@ -1735,16 +1736,16 @@ def tested(home, application, one, folder=None):
         try:
             served, why = (None, barred) if barred and commands else serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application), room=room, left=left) if commands else (None, "")
             if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure
-                counts["didn't finish"], each, commands = len(commands), ["didn't finish"] * len(commands), []
+                counts["didn't finish"], each, commands = len(commands), ["skipped"] * len(commands), []   # the totals count them among those that didn't finish; what is compared goes by `each`
                 lines.append(f"\nThe application could not be made ready, so no command ran: {why}")
-            results(home, application, commands, folder, lines, counts, each, room)
+            reasons = why.splitlines()[:1] + results(home, application, commands, folder, lines, counts, each, room)
         finally:
             end_all(*([served] if served else []), *left)   # only what Nyx started is stopped, and it is gone before anything else starts
     skipped = f". {counts['skipped']} skipped: could not run." if counts["skipped"] else ". Nothing was skipped."
     lines.insert(1, "Totals: " + ", ".join(f"{count} {name}" for name, count in counts.items() if name != "skipped") + skipped if sum(counts.values()) else "No command is listed, so nothing ran.")
     whole = bool(commands) and not counts["didn't finish"] and not counts["skipped"] and not why
-    return {**one, "text": "\n".join(lines), "totals": lines[1], "whole": whole, "failed": counts["failed"], "each": each,   # each: how every command ended, in their order
-            "started": not why and any(how != "skipped" for how in each)}   # did any of them run at all
+    return {**one, "text": "\n".join(lines), "totals": lines[1], "whole": whole, "failed": counts["failed"], "not_run": "; ".join(reasons), "each": each,   # each: how every command ended, in their order
+            "ready": not why, "started": not why and any(how != "skipped" for how in each)}   # did any of them run at all
 
 
 def answers(url):
@@ -1900,18 +1901,19 @@ def last_words(output):
 def serve(build, folder, reuse=True, keeps=(), room=None, left=None):
     """Get the application ready for its tests: run its prepare commands, and start it unless it already answers.
     Returns (the process Nyx started or None, why it isn't ready or ""). With reuse off, one that already runs is not
-    used: it was started from other code, and its results would be that code's."""
+    used: it was started from other code, and its results would be that code's. The first line of the reason is Nyx's own
+    words; what a command said stands on the lines after it."""
     if room is not None and "serve" in build:
         return None, "its tests are to run sealed, and a sealed test reaches no application that is served: tests = \"open\" in host.toml lets them"
     for command in build["prepare"]:
         code, output = shell(command, folder, READY * 4, keeps, room, left)
-        how = ending(code)
+        how, named = ending(code), f"`{' '.join(command.split())}`"
         if how == "didn't finish":
-            return None, f"`{command}` didn't finish"
+            return None, f"{named} didn't finish"
         if how == "skipped":
-            return None, f"`{command}` could not run (exit {code}): {last_words(output)}"
+            return None, f"{named} could not run (exit {code})\n{last_words(output)}"
         if how == "failed":
-            return None, f"`{command}` failed (exit {code}): {output.strip()[-300:]}"
+            return None, f"{named} failed (exit {code})\n{output.strip()[-300:]}"
     url = build.get("ready_url")
     if "serve" in build and not reuse and answers(url):
         return None, f"the application already runs at {url} from other code, so tests here would test that code"
@@ -1928,6 +1930,8 @@ def serve(build, folder, reuse=True, keeps=(), room=None, left=None):
 
 
 def results(home, application, commands, folder, lines, counts, each, room=None):
+    """Run these commands and write down how each of them ended. Returns one reason for each that could not run."""
+    reasons = []
     for command in commands:
         started = time.time()
         code, output = shell(command, folder, LONGEST_TEST, kept(home, application), room)
@@ -1936,8 +1940,11 @@ def results(home, application, commands, folder, lines, counts, each, room=None)
                   "didn't finish": "didn't finish (stopped after its time)" if code is None else "didn't finish (a part of its pipe was cut off when the next one ended)" if code == 128 + signal.SIGPIPE else f"didn't finish (it was killed, exit {code})"}[how]
         counts[how] += 1
         each.append(how)
+        if how == "skipped":
+            reasons.append(f"`{' '.join(command.split())}` could not run (exit {code})")
         record(home, app=application.config["name"], stage="test", result=how, seconds=round(time.time() - started))
         lines.append(f"\n$ {command}\nresult: {result}, {round(time.time() - started)}s\noutput (the end of it):\n{output[-TAIL:].strip()}")
+    return reasons
 
 
 REASON = 400   # characters of a coding engine's own words that are kept when nothing came of its work
@@ -2012,16 +2019,22 @@ def new_tests(before, without):
 
 
 def broken(before, after):
-    """Does a change break what the main branch passes? Command by command: one that passed there and doesn't here."""
-    return any(was == "passed" and now != "passed" for was, now in zip(before["each"], after["each"])) or len(before["each"]) != len(after["each"])
+    """Does a change break what the main branch passes? Command by command: one that passed there and doesn't here. One that could not be run says nothing of that: see `unready`."""
+    return any(was == "passed" and now not in ("passed", "skipped") for was, now in zip(before["each"], after["each"])) or len(before["each"]) != len(after["each"])
 
 
 def still(before, after):
     """Does a command that doesn't pass on the main branch not pass with the change either? What the change did within it can't then be told."""
-    return any(was != "passed" and now != "passed" for was, now in zip(before["each"], after["each"]))
+    return any(was != "passed" and now not in ("passed", "skipped") for was, now in zip(before["each"], after["each"]))
+
+
+def unready(before, after):
+    """Is there a command that can be run on the main branch and can't be with the change?"""
+    return any(was != "skipped" and now == "skipped" for was, now in zip(before["each"], after["each"]))
 
 
 UNSURE = "a command that doesn't pass on the main branch doesn't pass with it either, so whether it breaks anything within that command can't be told"
+UNFIT = "the application can't be made ready with it, and can be on the main branch"
 VACUOUS = "with only its new test files added, the main branch's tests still pass, so these may not show the change"
 SHOWN = "with only its new test files added, the main branch's tests fail"
 UNTOLD = "whether its new tests show the change can't be told: "
@@ -2297,7 +2310,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
     if proof and new:   # against tests that don't pass, a failing one proves nothing: looked at first, in a copy of its own, before any task is started
         before = on_main(home, application, application.ref, contextlib.nullcontext())
         if not before["whole"] or before["failed"]:
-            raise connectors.NotReady(f"the main branch's own tests don't all pass, so nothing can be proved against them: {before['totals']}")
+            raise connectors.NotReady(f"the main branch's own tests don't all pass, so nothing can be proved against them: {before['not_run'] or before['totals']}")
     width = min(max((host or {}).get("engines", {}).get(chosen, {}).get("at_once", 1), 1), nyx.TASKS_AT_ONCE)   # how many tasks the engine is given at the same time: more than one only where the owner says so
     checkout, testing, known = threading.Lock(), threading.Lock(), {}   # known: the main branch's own tests, run once for each of its commits that something is measured against
 
@@ -2310,10 +2323,15 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         with testing:   # tests run one at a time, whatever else goes on beside them: they may start the application, and two of it would share its ports
             return tested(home, application, {"tests": "on_commit"}, folder)
 
-    def main_branch(at):
+    def main_branch(at, anew=False):
+        """The main branch's own tests on this commit, as they are known; with `anew`, as they end at this moment."""
         with testing:
-            known[at] = known.get(at) or on_main(home, application, at, checkout)
-        return known[at]
+            found = None if anew else known.get(at)
+            if found is None:
+                found = on_main(home, application, at, checkout)
+                if not found["not_run"]:   # a passing trouble of this computer is never the measure of a later change
+                    known[at] = found
+        return found
 
     def said_of_tests(folder, changed, after):
         """Whether the tests a change adds fail without it, in words; "" where it adds none, or nothing else. Measured and said, never acted on: a measurement that fails takes nothing from the change."""
@@ -2323,6 +2341,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             return ""
         if not tests:
             return UNTOLD + "the tests were not run on this change"
+        if after["not_run"]:
+            return UNTOLD + "the tests could not all be run with the change"
         if not after["whole"] or after["failed"]:
             return UNTOLD + ("a test fails with the change" if after["failed"] else "not every test ran to its end with the change")
         named = [one for one in guard.TESTS if not one.endswith("/**")]   # a test by its own name, not by the folder it is in: data and helpers lie there too
@@ -2388,29 +2408,41 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 if revising is not None and not newer and git(folder, "rev-parse", "HEAD^{tree}") == git(folder, "rev-parse", f"{start}^{{tree}}"):   # the earlier change as it was: nothing came of the asking
                     changed = []
                 checked, broke, unsure, alone, after = "not run on this change" + (f": {barred}" if barred else ""), "", "", "", None
+                unfit, elsewhere = "", False   # why its tests can't be run where the main branch's can; whether it is this computer that can't run them
                 ran_at = ""   # the commit the tests were run on; "" where none ran
                 if changed:
                     if tests:   # the application's own tests, on the change itself
                         ran_at = git(folder, "rev-parse", "HEAD")
+                        at = git(folder, "merge-base", application.ref, "HEAD")
                         after = measure(folder)
+                        if after["not_run"] and unready(main_branch(at, anew=True), after):   # against the main branch at this moment, and twice, so one unlucky run throws no work away
+                            after = measure(folder)
+                            if after["not_run"] and unready(main_branch(at, anew=True), after):
+                                unfit = after["not_run"]
+                        elsewhere = bool(after["not_run"]) and not unfit
+                        if proof and elsewhere:   # it is taken up again later: nothing was measured, so it is not called no proof
+                            raise connectors.NotReady(f"the tests can't be run on this computer now, so nothing can be proved: {after['not_run']}")
                         if not after["started"]:   # none is listed, none could run, or the application could not be made ready
                             ran_at = ""
                         checked = after["totals"]
+                        if elsewhere:
+                            none = f"not run on this change: {after['not_run']}. {len(after['each'])} " + ("skipped: could not run" if after["ready"] else "didn't finish")
+                            checked = (f"{checked} Not run: {after['not_run']}" if after["started"] else none) + ". It was the same on the main branch at that moment, so this says nothing about the change."
                         shown = after["text"][-TAIL:] if proof else ""   # how it failed, for whoever judges whether it failed for the right reason
                         if proof and len(changed) > 1 and changed == added_paths(folder, application.ref) and after["whole"] and after["failed"]:
                             alone = passing_alone(home, application, folder, changed)   # measured and said, never acted on: such a file may prove nothing, or may be what another needs
-                        if not proof and (after["failed"] or not after["whole"]):   # a change is not proposed when it breaks what the main branch passes
-                            before = main_branch(git(folder, "merge-base", application.ref, "HEAD"))
+                        if not proof and not unfit and (after["failed"] or "didn't finish" in after["each"]):   # a change is not proposed when it breaks what the main branch passes
+                            before = main_branch(at)
                             if broken(before, after) and broken(before, measure(folder)):   # twice, so one unlucky run throws no work away
                                 broke = f"with it: {after['totals']} On the main branch: {before['totals']}"
                             elif still(before, after):   # unknown is unknown: it is handed back once, and then proposed with that said
-                                unsure, checked = UNSURE, f"{after['totals']} Nyx could not tell: {UNSURE}."
+                                unsure, checked = "" if elsewhere else UNSURE, f"{checked} Nyx could not tell: {UNSURE}."
                 # A proof is new test files and nothing else, and Nyx saw the tests fail with them that passed without them.
                 # Anything less is no proof, and nothing is proposed from it.
                 lacking = "" if not proof or not changed else "it changed or removed a file that was there" if changed != added_paths(folder, application.ref) \
-                    else "its tests didn't all finish" if not after["whole"] else "the tests still pass with it" if not after["failed"] \
+                    else f"{UNFIT}: {unfit}" if unfit else "its tests didn't all finish" if not after["whole"] else "the tests still pass with it" if not after["failed"] \
                     else next((f"what the tests said holds {word!r}, which this application counts as a test that failed by its own mistake" for word in config["jobs"][job_name].get("unproven", ()) if word in after["text"]), "")
-                why = lacking or (f"it breaks tests that pass without it, {broke}" if broke else unsure)
+                why = lacking or (f"it breaks tests that pass without it, {broke}" if broke else f"{UNFIT}: {unfit}" if unfit else unsure)
                 if not why or attempt + 1 == TRIES or (most is not None and keep(lambda st: st.starts_since(app, "coding", day)) >= most):
                     break
                 # Told why, once, with its change still in its folder: what Nyx measured is worth more to it than starting over.
@@ -2418,12 +2450,16 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 seen = [{"id": "tests", "text": after["text"][-TAIL // 2:]}] if after and not lacking.startswith("it changed") else []   # what the tests said is data like the rest: it may hold a stranger's words
                 again = (f"\n\nYou did this task once already, and your change is still in this folder. It was not taken: {why}.\n"
                          + ("The end of what the tests said with it is among what you are given, under the id `tests`.\n" if seen else "") + "Put it right in this folder, by the same rules.")
-            cause = "" if changed and not lacking and not broke else "its change was not taken: " + (lacking or "it breaks tests that pass without it") if changed else "it changed no file"
+            refusal = lacking or ("it breaks tests that pass without it" if broke else f"{UNFIT}: {unfit}" if unfit else "")
+            cause = "it changed no file" if not changed else f"its change was not taken: {refusal}" if refusal else ""
             if lacking:
                 record(home, app=app, job=job_name, stage="decide", result="no proof", reason=lacking)
                 changed = []
             elif broke:
                 record(home, app=app, job=job_name, stage="decide", result="breaks tests", reason=broke[:400])
+                changed = []
+            elif unfit:
+                record(home, app=app, job=job_name, stage="decide", result="not made ready", reason=unfit[:400])
                 changed = []
             beyond = strayed(changed, added_paths(folder, application.ref), files) if files else []   # said, and never by itself a reason to hand the change back
             word = said_of_tests(folder, changed, after) if changed and not proof else ""
