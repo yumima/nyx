@@ -1505,13 +1505,14 @@ def worked(home, st, application, job_name, engines, host, again):
         return answer
     own = git(application.path, "rev-parse", "HEAD") in (application.began, git(application.path, "rev-parse", application.ref)) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
     heard = cut = 0
-    late, unheard, slow = lambda one: f"late/{app}/{job_name}/{one['id']}", None, 0
+    late, unheard, broken, slow = lambda one: f"late/{app}/{job_name}/{one['id']}", None, None, 0
     askings = [one for one in new if "asked" in one]; before = [one for one in askings if st.said_of(late(one))]
     for batch in [*([one] for one in askings if one not in before),
                   *batches([one for one in new if "asked" not in one], room),   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
                   *([one] for one in before)]:   # one that ran out of time before stands behind all else, so that it keeps nothing waiting
-        if slow > 1 and "asked" in batch[0]:   # two in one run point at the engine: the other askings are not given its whole time each, and stay for the next look
+        if slow > 1 and "asked" in batch[0] or broken and "asked" not in batch[0]:   # two out of time in one run point at the engine: the other askings are not given its whole time each, and stay for the next look
             continue
+        again = any(batch[0] is one for one in before)
         batch = taking(st, app, job_name, batch)
         if not batch:
             continue
@@ -1523,9 +1524,15 @@ def worked(home, st, application, job_name, engines, host, again):
         step = state.action_id(app, job_name, "run", ids)
         try:
             proposals = st.step(step, "decide", lambda: answered(batch, step))
-        except (engines_module.Late, engines_module.TooLong) as error:
-            if "asked" not in batch[0]:
+        except Exception as error:
+            if again and not isinstance(error, (engines_module.Late, engines_module.TooLong)):   # all else is done, and is kept as done before the run ends as failed
+                unheard = unheard or error
+                break
+            if not isinstance(error, (engines_module.Late, engines_module.TooLong)):
                 raise
+            if "asked" not in batch[0]:   # the job's other work stops here, and the askings behind it still have their turn
+                broken, slow = error, slow + isinstance(error, engines_module.Late)
+                continue
             st.say(late(batch[0]), "yes")   # the fault of this asking alone: those behind it are not kept waiting, and it is tried again
             record(home, app=app, job=job_name, stage="decide", result="skipped", reason=f"{batch[0]['asked'].splitlines()[0][:120]}: {error}")
             unheard, slow = unheard or error, slow + isinstance(error, engines_module.Late)
@@ -1556,6 +1563,8 @@ def worked(home, st, application, job_name, engines, host, again):
         if "asked" in batch[0]:   # each asking can take an engine minutes
             st.unsay(late(batch[0]))
             moved_on(home, st, application)
+    if broken:   # not all of it was read, so nothing below may take it for read
+        raise broken
     st.saw(app, job_name, commits)
     # A test run of the main branch's own commit, in which every command finished and the engine answered, is a whole look:
     # what it no longer shows is over, and would be a new item if it came back. Anything less says nothing about what stands.
