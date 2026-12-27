@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Tests that could not be run are never a change that breaks tests: Nyx looks at the main branch at that moment before it blames a change."""
-import contextlib, html, io, os, pathlib, socket, subprocess, sys, time, unittest, unittest.mock
+"""Tests that could not be run are never a change that breaks tests: Nyx looks at the main branch too before it blames a change."""
+import contextlib, html, io, os, pathlib, socket, subprocess, sys, threading, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import api, codehost, nyx, run, service
 import test_again, test_flow, test_under_way
 
-SAME = "It was the same on the main branch at that moment"
+SAME = "It was the same on the main branch"
 LISTED = 'on_commit = ["test -f fixed.txt", "echo all good"]'
 STRANGER = "words of a stranger"
 
@@ -120,6 +120,22 @@ class ThisComputer(Base):
         self.build(proves(False)); self.assertEqual(len(self.asked), 1)   # while the main branch can't be made ready no engine is asked
         self.blocked.unlink(); self.build(proves(False))
         self.assertEqual(len(self.asked), 2); self.assertIn("1 failed", self.line()); self.assertNotIn("no proof", self.results())
+    def test_one_proof_that_cant_be_measured_now_takes_nothing_from_the_one_beside_it(self):
+        self.needs_no_block(); self.settings(LISTED, """on_commit = ["sh -c '! grep -rqs BROKEN tests'"]"""); self.settings("[jobs.build]", "[jobs.build]\nproof = true")
+        self.settings("[build]", "[data]\ncode_may_leave = true\nbusiness_data_may_leave = true\n[build]"); self.planned(two=True, after=False)
+        host = self.home.config / "host.toml"; text = host.read_text(); self.assertIn('runs = "local"\ncommand', text); host.write_text(text.replace('runs = "local"\ncommand', 'runs = "outside"\nmonthly_cap = 50\nat_once = 2\ncommand'))
+        together, folders = threading.Barrier(2, timeout=20), []
+        def proves(app, job, brief, inputs, folder):
+            folders.append(pathlib.Path(folder)); together.wait(); (pathlib.Path(folder) / "tests").mkdir(exist_ok=True); (pathlib.Path(folder) / f"tests/test_{pathlib.Path(folder).name}.txt").write_text("BROKEN\n"); return "wrote it"
+        late, last = [], []
+        def before(count, folder):   # the first that is measured meets the trouble, and so does the main branch right after it
+            if not folders: return
+            if folder.name != "main-base" and not late: late.append(folder)
+            trouble = folder in late or folder.name == "main-base" and last[-1:] == late
+            last.append(folder); self.blocked.touch() if trouble else self.blocked.unlink(missing_ok=True)
+        with self.measuring(before=before): ((_, _, happened),) = self.build(proves)
+        (pull,) = self.pulls(); self.assertIn("1 failed", pull["content"]["tests"]); self.assertIn("held: the tests can't be run on this computer now", happened); self.assertEqual(self.stuck(), []); self.assertEqual(len(self.branches()), 1)
+        self.blocked.unlink(missing_ok=True); together = threading.Barrier(1); st = self.home.state(); st.db.execute("delete from ran"); st.db.close(); self.build(proves); self.assertEqual((len(folders), len(self.pulls())), (3, 2))   # the other is taken up at the next run, and none twice
     def test_settings_that_became_unreadable_meanwhile_are_said_and_no_test_passed(self):
         self.planned(); host = self.home.config / "host.toml"; kept = host.read_text()
         self.build(self.does(lambda folder: host.write_text("owner = "))); host.write_text(kept)
@@ -190,9 +206,28 @@ class TheChange(Base):
                 if len(measured) == 1: self.blocked.touch()
         with self.measuring(before=before): self.build(self.does())
         self.assertEqual((len(self.asked), len(measured)), (1, 2)); self.assertNotIn("could not tell", self.line())
+    def main_blocked(self, *blocked):
+        """A change that breaks a test, and this computer in trouble at these runs of the main branch, counted from 1."""
+        self.needs_no_block(); self.settings(LISTED, 'on_commit = ["test ! -f broken.txt"]'); (plan,) = self.planned(); self.main = 0
+        def before(count, folder):
+            self.blocked.unlink(missing_ok=True)
+            if folder.name == "main-base":
+                self.main += 1
+                if self.main in blocked: self.blocked.touch()
+        with self.measuring(before=before): self.build(self.does(lambda folder: (folder / "broken.txt").write_text("x\n")))
+        return plan
+    def test_a_main_branch_that_could_not_be_run_for_a_moment_excuses_no_broken_test(self):
+        plan = self.main_blocked(1); self.assertEqual((len(self.asked), self.main, self.pulls()), (2, 2, [])); self.assertIn("it breaks tests that pass without it", self.ask_of(plan))
+    def test_a_main_branch_that_cant_be_run_is_not_said_to_fail(self):
+        self.main_blocked(1, 2, 3, 4); self.assertEqual((len(self.asked), self.main), (2, 4)); self.assertIn(run.UNMEASURED, self.asked[1][0])
+        self.assertIn(f"Nyx could not tell: {run.UNMEASURED}: `test ! -e {self.blocked}` failed (exit 1).", self.line()); self.assertNotIn(run.UNSURE, self.line())
+    def test_the_main_branch_is_run_once_for_many_tasks_also_where_a_command_is_always_missing(self):
+        self.settings(LISTED, 'on_commit = ["no-such-program-here", "test ! -f broken.txt"]'); self.planned(two=True, after=False); main = []
+        with self.measuring(before=lambda count, folder: main.append(folder) if folder.name == "main-base" else None): self.build(self.does(lambda folder: (folder / "broken.txt").write_text("x\n")))
+        self.assertEqual((len(self.asked), len(main), self.pulls()), (4, 1, []))
     def test_what_is_compared_goes_by_what_could_be_run(self):
         each = lambda *how: {"each": list(how)}
-        self.assertFalse(run.broken(each("passed"), each("skipped"))); self.assertFalse(run.still(each("failed"), each("skipped"))); self.assertTrue(run.broken(each("passed"), each()))
+        self.assertFalse(run.broken(each("passed"), each("skipped"))); self.assertFalse(run.still(each("failed"), each("skipped"))); self.assertFalse(run.still(each("skipped"), each("failed"))); self.assertTrue(run.unmeasured(each("skipped"), each("failed"))); self.assertFalse(run.unmeasured(each("skipped"), each("skipped"))); self.assertTrue(run.broken(each("passed"), each()))
         self.assertTrue(run.unready(each("failed", "skipped"), each("skipped", "skipped"))); self.assertFalse(run.unready(each("skipped", "passed"), each("skipped", "failed")))
 
 

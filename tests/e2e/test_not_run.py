@@ -16,7 +16,7 @@ class NotRun(world.World):
         blocked = self.home / "blocked"; blocked.touch()
         self.nyx("ask", "shop", "builder", "Make the price 12."); (first,) = self.items("pull-request")
         said = " ".join(self.nyx("show", first["id"][:8]).split())
-        for words in ("not run on this change: `test ! -e $HOME/blocked` failed (exit 1)", "It was the same on the main branch at that moment"): self.assertIn(words, said)
+        for words in ("not run on this change: `test ! -e $HOME/blocked` failed (exit 1)", "It was the same on the main branch"): self.assertIn(words, said)
         self.assertEqual(starts.read_text().splitlines(), ["started"])
         blocked.unlink(); self.nyx("ask", "shop", "builder", "Make the price 12 after all.")
         (second,) = [one for one in self.items("pull-request") if one["id"] != first["id"]]

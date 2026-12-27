@@ -2030,7 +2030,12 @@ def broken(before, after):
 
 def still(before, after):
     """Does a command that doesn't pass on the main branch not pass with the change either? What the change did within it can't then be told."""
-    return any(was != "passed" and now not in ("passed", "skipped") for was, now in zip(before["each"], after["each"]))
+    return any(was not in ("passed", "skipped") and now not in ("passed", "skipped") for was, now in zip(before["each"], after["each"]))
+
+
+def unmeasured(before, after):
+    """Does a command not pass with the change that could not be run on the main branch? Then nothing tells whose fault that is."""
+    return any(was == "skipped" and now not in ("passed", "skipped") for was, now in zip(before["each"], after["each"]))
 
 
 def unready(before, after):
@@ -2038,7 +2043,12 @@ def unready(before, after):
     return any(was != "skipped" and now == "skipped" for was, now in zip(before["each"], after["each"]))
 
 
+class Later(connectors.NotReady):
+    """One task can't be measured now, for a reason that lies in this computer: it is taken up again, and nothing is wrong with it or with those beside it."""
+
+
 UNSURE = "a command that doesn't pass on the main branch doesn't pass with it either, so whether it breaks anything within that command can't be told"
+UNMEASURED = "a command doesn't pass with it that could not be run on the main branch, so whether the change breaks it can't be told"
 UNCONFIRMED = "a command that passes on the main branch didn't pass with it, and the second run, which tells a broken test from one unlucky run, could not be made"
 UNFIT = "the application can't be made ready with it, and can be on the main branch"
 VACUOUS = "with only its new test files added, the main branch's tests still pass, so these may not show the change"
@@ -2389,13 +2399,19 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         with testing:   # tests run one at a time, whatever else goes on beside them: they may start the application, and two of it would share its ports
             return tested(home, application, {"tests": "on_commit"}, folder)
 
+    def beside_it(at, after):
+        """The main branch's own tests at this moment, to hold against a run in which something could not be run. A command
+        that could not be run there either, when all else could, is no passing trouble, and is not looked at twice."""
+        was = known.get(at)
+        return was if was and after["ready"] and set(after["reasons"]) <= set(was["reasons"]) else main_branch(at, anew=True)
+
     def main_branch(at, anew=False):
         """The main branch's own tests on this commit, as they are known; with `anew`, as they end at this moment."""
         with testing:
             found = None if anew else known.get(at)
             if found is None:
                 found = on_main(home, application, at, checkout)
-                if not found["not_run"]:   # a passing trouble of this computer is never the measure of a later change
+                if found["ready"]:   # a passing trouble of this computer is never the measure of a later change
                     known[at] = found
         return found
 
@@ -2481,28 +2497,32 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                         ran_at = git(folder, "rev-parse", "HEAD")
                         at = git(folder, "merge-base", application.ref, "HEAD")
                         after = measure(folder)
-                        there = main_branch(at, anew=True) if after["not_run"] else None   # the main branch at this moment
+                        there = beside_it(at, after) if after["not_run"] else None
                         if there and unready(there, after):   # looked at twice, so one unlucky run throws no work away
                             after = measure(folder)
-                            there = main_branch(at, anew=True) if after["not_run"] else None
+                            there = beside_it(at, after) if after["not_run"] else None
                             if there and unready(there, after):
                                 unfit = after["not_run"]
                         elsewhere = bool(after["not_run"]) and not unfit
                         if proof and elsewhere:   # it is taken up again later: nothing was measured, so it is not called no proof
-                            raise connectors.NotReady(f"the tests can't be run on this computer now, so nothing can be proved: {after['not_run']}")
+                            raise Later(f"the tests can't be run on this computer now, so nothing can be proved: {after['not_run']}")
                         if not after["started"]:   # none is listed, none could run, or the application could not be made ready
                             ran_at = ""
                         checked = after["totals"]
                         if elsewhere:
-                            none = f"not run on this change: {after['not_run']}. {len(after['each'])} " + ("skipped: could not run" if after["ready"] else "didn't finish: none of them was started")
-                            same = "It was the same on the main branch at that moment, so this says nothing about the change." if set(after["reasons"]) <= set(there["reasons"]) \
+                            none = f"not run on this change: {after['not_run']}. {len(after['each'])} " + "skipped: could not run"
+                            same = "It was the same on the main branch, so this says nothing about the change." if after["ready"] and set(after["reasons"]) <= set(there["reasons"]) \
+                                else "It was the same on the main branch right after. That points to this computer, but what making the change ready left behind can't be ruled out." if set(after["reasons"]) <= set(there["reasons"]) \
                                 else f"On the main branch at that moment they could not be run either, for another reason: {there['not_run']}. So whether this is the change's own fault can't be told."
                             checked = (f"{checked} Not run: {after['not_run']}" if after["started"] else none) + f". {same}"
                         shown = after["text"][-TAIL:] if proof else ""   # how it failed, for whoever judges whether it failed for the right reason
                         if proof and len(changed) > 1 and changed == added_paths(folder, application.ref) and after["whole"] and after["failed"]:
-                            alone = passing_alone(home, application, folder, changed)   # measured and said, never acted on: such a file may prove nothing, or may be what another needs
+                            with testing:
+                                alone = passing_alone(home, application, folder, changed)   # measured and said, never acted on: such a file may prove nothing, or may be what another needs
                         if not proof and not unfit and (after["failed"] or "didn't finish" in after["each"]):   # a change is not proposed when it breaks what the main branch passes
-                            before = main_branch(at)
+                            before = there or main_branch(at)
+                            if unmeasured(before, after) and not before["ready"]:   # one passing trouble is not the end of it
+                                before = main_branch(at, anew=True)
                             second = measure(folder) if broken(before, after) else None   # twice, so one unlucky run throws no work away
                             if second and not broken(before, second) and unready(after, second):   # what ran the first time could not be run now: that is no second look, so it is taken once more
                                 second = measure(folder)
@@ -2510,6 +2530,9 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                                 broke = f"with it: {after['totals']} On the main branch: {before['totals']}"
                             elif second and unready(after, second):   # never taken for a second run that passed
                                 unsure = f"{UNCONFIRMED}: {second['not_run']}"
+                                checked = f"{checked} Nyx could not tell: {unsure}."
+                            elif unmeasured(before, after):
+                                unsure = f"{UNMEASURED}: {before['not_run']}"
                                 checked = f"{checked} Nyx could not tell: {unsure}."
                             elif still(before, after):   # unknown is unknown: it is handed back once, and then proposed with that said
                                 unsure, checked = "" if elsewhere else UNSURE, f"{checked} Nyx could not tell: {UNSURE}."
@@ -2587,8 +2610,11 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         else:   # each in a copy and on a branch of its own; the record is free meanwhile
             with state.away(home.data), concurrent.futures.ThreadPoolExecutor(len(wave)) as pool:
                 outcomes = list(pool.map(beside, wave))
-        failed = next((outcome for outcome in outcomes if isinstance(outcome, BaseException)), None)
+        failed = next((outcome for outcome in outcomes if isinstance(outcome, BaseException) and not isinstance(outcome, Later)), None)
+        later = next((outcome for outcome in outcomes if isinstance(outcome, Later)), None)
         for one, outcome in zip(wave, outcomes):
+            if isinstance(outcome, Later):   # not seen, so the next run takes it up
+                continue
             if not isinstance(outcome, BaseException):
                 st.turn(app, job_name, *maker_of(host, chosen), "made" if outcome["changed"] else "nothing")
             elif getattr(outcome, "asked", False):   # what went wrong outside the engine's own work is not the engine's
@@ -2626,6 +2652,11 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             st.unstuck(app, job_name, one["id"])
         if failed is not None:
             raise failed
+        if later is not None:   # the next task would be measured on the same computer
+            if not made:
+                raise later
+            made.append(f"held: {later}")
+            break
         if left and not proof:   # each group can take an engine an hour; a proof's tests were measured against the main branch as it was, which stays so until it is done
             moved_on(home, st, application)
     return ", ".join(made) or "made nothing"
