@@ -94,7 +94,7 @@ import time
 import tomllib
 import urllib.parse
 
-from limits import ALONE_AFTER, ALONE_A_DAY, ALONE_CONNECTORS, APP_NOTES, EFFECTS_A_DAY, LIMITS, MODES, NEVER, OWNER_NOTES, OWN_LIMITS, REVISIONS, TASKS_AT_ONCE   # what Nyx fixes for every application, kept where no agent may change it
+from limits import ALARMS_A_DAY, ALONE_AFTER, ALONE_A_DAY, ALONE_CONNECTORS, APP_NOTES, EFFECTS_A_DAY, LIMITS, MODES, NEVER, OWNER_NOTES, OWN_LIMITS, REVISIONS, TASKS_AT_ONCE   # what Nyx fixes for every application, kept where no agent may change it
 
 def apps_file():
     """Where this computer lists its applications, one checkout per line: with the owner's settings, wherever those are kept."""
@@ -142,6 +142,7 @@ REQUIRED = {
 }
 OPTIONAL = {
     "": {"repos": list},                                                  # the application's other repositories
+    "monitor": {"alarm": str},                                            # the output through which its owner is told that an address is down, and that it answers again
     "limits": {name: int for name in (*LIMITS, *OWN_LIMITS)},   # lower than Nyx's, never higher; a limit of the application's own is any number from 0
     "authority": {"reviewers": list},
     "build": {"serve": str, "ready_url": str},
@@ -358,8 +359,16 @@ def shape(config):
     if MONITOR in config["jobs"]:
         found.append(f"jobs.{MONITOR}: this name is Nyx's own: what its monitor finds stands under it")
     found += [f"monitor.urls: number {place} of the list must be an http or https address, with no sign-in in it" for place, url in enumerate(config["monitor"]["urls"], 1) if not askable_address(url)]   # not repeated here: it can carry a password
+    alarm = config["monitor"].get("alarm")
+    if alarm is not None:
+        if outputs.get(alarm, {}).get("connector") != "mail":
+            found.append("monitor.alarm must name an [outputs.<name>] with connector mail: an alarm is a letter to the owner")
+        else:
+            found += [f"outputs.{alarm}.{name}: an alarm is sent by Nyx itself, in its own words and with nobody's yes, so its output has none" for name in ("approvals", "disclosure", "alone") if name in outputs[alarm]]
     for name, job in config["jobs"].items():
         where = f"jobs.{name}: "
+        if alarm is not None and alarm in job["makes"]:
+            found.append(f"{where}makes {alarm!r}, which is kept for alarms: give the job an output of its own")
         for source in job["reads"]:
             if source not in OWN_READINGS and source not in sources and (source not in config["jobs"] or source == name):
                 found.append(f"{where}reads {source!r}, which is neither code, tests, owner, another job nor a [sources.{source}]")

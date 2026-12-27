@@ -191,6 +191,11 @@ def decide(action, config, situation):
         return refuse(f"no job may {kind!r}")
     if not action.id:
         return refuse("an action needs an id, so a second attempt does nothing")
+    if name == nyx.MONITOR and kind in outputs and kind == config["monitor"].get("alarm"):   # a letter of Nyx's own to the owner, by which no job can act: `nyx.shape` lets none have this name or make this output
+        done, most = now.effects_today.get(kind), min(outputs[kind]["max_a_day"], nyx.ALARMS_A_DAY)
+        if done is None:
+            return refuse(f"how often {kind!r} was used today is unknown", waits="later")
+        return Decision(True, "an alarm of Nyx's own to the owner") if done < most else refuse(f"{kind!r}: {done} of {most} today", waits="later")
     job = config["jobs"].get(name)
     if job is None or not job["enabled"]:
         return refuse(f"job {name!r} is not enabled")

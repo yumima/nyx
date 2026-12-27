@@ -168,8 +168,25 @@ class Guard(unittest.TestCase):
         for path in ("guard.py", "limits.py", "cases.py", ".nyx/app.toml", ".nyx/cases/builder.toml"):
             decision = guard.decide({"job": "builder", "kind": "pull-request", "id": "a1", "branch": "nyx/builder-1", "paths": ["run.py", path]}, own, CALM | {"effects_today": {}})
             self.assertFalse(decision.allowed, path); self.assertIn(path, decision.reason)
-        self.assertEqual({name for name in ("NEVER", "MODES", "EFFECTS_A_DAY", "LIMITS", "ALONE_AFTER", "ALONE_A_DAY", "ALONE_CONNECTORS", "OWNER_NOTES", "APP_NOTES") if name not in (root / "limits.py").read_text()}, set())   # they are kept where no agent reaches
+        self.assertEqual({name for name in ("NEVER", "MODES", "EFFECTS_A_DAY", "ALARMS_A_DAY", "LIMITS", "ALONE_AFTER", "ALONE_A_DAY", "ALONE_CONNECTORS", "OWNER_NOTES", "APP_NOTES") if name not in (root / "limits.py").read_text()}, set())   # they are kept where no agent reaches
         self.assertTrue(guard.decide({"job": "builder", "kind": "pull-request", "id": "a1", "branch": "nyx/builder-1", "paths": ["run.py"]}, own, CALM | {"effects_today": {}}).allowed)
+    def test_an_alarm_of_the_monitor_needs_no_yes_and_nothing_else_goes_that_way(self):
+        def cfg(most=20, **more):
+            made = config(mode="alone", makes=("report", "social")); made["outputs"]["alarm"] = {"connector": "mail", "location": "smtps://mail.example.com", "secret": "mail", "max_a_day": most, **more}; made["monitor"]["alarm"] = "alarm"; made["secrets"] = {"mail": "sends"}; return made
+        letter, today = {"job": guard.nyx.MONITOR, "kind": "alarm", "id": "a1"}, lambda count: {"effects_today": {"social": 0, "alarm": count}}
+        self.assertEqual(guard.nyx.shape(cfg()), []); decision = self.decide(letter, cfg(), **today(3)); self.assertTrue(decision.allowed, decision.reason); self.assertIn("Nyx's own", decision.reason)
+        self.assertIn("stopped", self.refused(letter, cfg(), stop="the owner said so", **today(0)))
+        for most, count in ((20, 4), (20, 99), (2, 2)): self.assertEqual(self.decide(letter, cfg(most), **today(count)).waits, "later"); self.assertIn(f"{count} of {min(most, 4)} today", self.refused(letter, cfg(most), **today(count)))   # an application can lower it, never raise it
+        for unknown in (None, True, -1, "0"): self.assertFalse(self.allowed(letter, cfg(), **today(unknown)), unknown)
+        self.assertIn("is unknown", self.refused(letter, cfg(), effects_today={"social": 0}))
+        self.assertIn("needs an id", self.refused(letter | {"id": ""}, cfg(), **today(0)))
+        self.assertIn("is not enabled", self.refused(letter | {"kind": "social"}, cfg(), **today(0)))   # another output
+        for kind in ("issue", "pull-request", "item"): self.assertIn("is not enabled", self.refused(letter | {"kind": kind}, cfg(), **today(0)), kind)
+        for job in ("fix", "nobody", "Nyx monitor", "nyx monitor ", ""): self.assertFalse(self.allowed(letter | {"job": job}, cfg(), **today(0)), job)   # any job's name
+        without = cfg(); del without["monitor"]["alarm"]; self.assertIn("is not enabled", self.refused(letter, without, **today(0)))
+        named, makes, other = cfg(), cfg(), cfg(); named["jobs"][guard.nyx.MONITOR] = named["jobs"]["fix"]; makes["jobs"]["fix"]["makes"] = ["alarm"]; other["monitor"]["alarm"] = "social"
+        for wrong, why in ((named, "this name is Nyx's own"), (makes, "kept for alarms"), (other, "connector mail"), (cfg(approvals=2), "nobody's yes"), (cfg(disclosure="x"), "nobody's yes"), (cfg(alone=True), "nobody's yes")):
+            self.assertIn("not usable", self.refused(letter, wrong, **today(0))); self.assertIn(why, " ".join(guard.nyx.shape(wrong)))
     def test_an_effect_has_a_daily_limit(self):
         send, cfg = pr(kind="social", approved_by="the-owner"), config(mode="approve")
         self.assertIn("3 of 3 today", self.refused(send, cfg, effects_today={"social": 3}))
