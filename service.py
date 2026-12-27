@@ -1546,7 +1546,8 @@ def came_to_nothing(st, id):
 
 
 def keep_cause(st, id):
-    """The question to the owner is answered, and why nothing came of the plan stays for the next attempt."""
+    """The question to the owner is answered, and why nothing came of the plan stays: for the next
+    attempt, and for the planner, which is told of it when it is asked again."""
     kept = st.said_of(f"nothing/{id}")
     if kept:
         st.say(f"earlier/{json.loads(kept)[0]}/{id}", kept)   # each job's own: two can read the same plan
@@ -1810,7 +1811,7 @@ def reject(home, id, who, letting=False):
                 while row := st.set_aside_as(found["id"]):   # its input stays seen, so no job takes it up again
                     st.unstuck(row["app"], row["job"], row["input"])
                 if tried:
-                    st.say(f"nothing/{found['id']}", "")
+                    keep_cause(st, found["id"])
                 if found["kind"] == "item" and not (kept and "owner" not in config["jobs"].get(found["job"], {}).get("reads", ())):   # a plan that got a no: planned again, it is a new item that waits again, not this one seen again. What a job found by itself stays known, or its next look would bring back what was withdrawn
                     st.let_go(found["id"])
                 st.set_item(found["id"], run.REJECTED, f"rejected by {who}", found["ref"])
