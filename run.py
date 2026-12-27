@@ -709,8 +709,9 @@ def revise(home, st, application, job_name, engines, host):
         except Exception as error:
             why = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
             record(home, app=app, job=job_name, stage="decide", item=id, kind="pull-request", result="skipped", reason=why)
-            times = st.got_nowhere(app, job_name, input, choose(engines, job_name, application.config, host, st, app)[1] or "", marked(home, st, application, job_name), "", engines_module.cause(error)) \
-                if last is not None and engines_module.the_tasks(error) and stopped(home, app) is None else 0
+            chosen = getattr(error, "chosen", None)   # the engine that failed: by now another may be the one to ask, or none
+            times = st.got_nowhere(app, job_name, input, *taker_mark(home, st, application, job_name, host, chosen), "", engines_module.cause(error)) \
+                if last is not None and chosen is not None and engines_module.the_tasks(error) and stopped(home, app) is None else 0
             st.say(f"revise/{id}", str(time.time() + AGAIN))
             if last is not None and still_asked(st, st.item(id), last["base"]):
                 if times >= IN_A_ROW:
@@ -759,7 +760,11 @@ def revised(home, st, application, job_name, engines, host, id):
     brief = cases.brief(config, job_name, files[f"jobs/{job_name}.md"].decode("utf-8", "replace"))
     brief += own_notes(files) + remembered(home, host, chosen) + told(st, application, job_name, host, chosen) + cases.known(config, files, [task])
     with noted(home, app, job_name):
-        outcome = coded(home, st, application, job_name, engine, brief, [task], host, chosen, revising={"commit": commit, "asked": last["asked"]})
+        try:
+            outcome = coded(home, st, application, job_name, engine, brief, [task], host, chosen, revising={"commit": commit, "asked": last["asked"]})
+        except Exception as error:
+            error.chosen = chosen   # for `revise`, which counts how often it failed
+            raise
     if not still_asked(st, item, base):   # answered by a person meanwhile: what was made is dropped
         return
     if not outcome["changed"]:

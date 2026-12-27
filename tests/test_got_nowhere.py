@@ -158,6 +158,38 @@ class SetAside(Base):
         self.record(lambda st: st.db.execute("drop table stuck")); self.assertEqual(self.rows(), []); self.asking(); self.failing(); self.assertEqual(self.counted(), [(1, False)])
 
 
+class FoundAgain(test_flow.Flow):
+    """A plan that was built once, whose pull request was closed, and which was then found again."""
+    locals().update(without_tests(test_flow.Flow))
+    def stands(self, id, status): st = self.home.state(); st.set_item(id, status, "as the test has it"); st.db.close()
+    def listed(self, plan): return [one for one in service.needs(self.home) if one["id"] == plan]
+    def test_it_is_asked_about_and_answered_like_any_other(self):
+        for closed, answer in (("rejected", "again"), ("done", "again"), ("rejected", "reject")):
+            with self.subTest(closed=closed, answer=answer):
+                self.tearDown(); self.doCleanups(); self.setUp(); self.settings('reads = ["tests"]', 'reads = ["tests"]\nsame = ["command"]'); calls = []
+                def fails(*given): calls.append(1); raise engines.Failed(CAUSE)
+                works, broken = {"plain": self.worded(), "coder": test_flow.coder}, {"plain": self.worded(), "coder": fails}
+                self.happened(works); (pull,) = service.inbox(self.home); plan = pull["content"]["for"]
+                self.stands(pull["id"], closed); self.again(broken, "found again"); self.assertEqual((len(calls), self.listed(plan)), (1, []))
+                for _ in range(4): self.happened(broken)
+                self.assertEqual(len(calls), 3); (one,) = self.listed(plan); self.assertTrue(one["need"]["yours"]); self.assertIn(CAUSE, one["need"]["ask"]); self.assertEqual([each["label"] for each in one["need"]["options"]], LABELS)
+                self.assertIn(plan, [each["id"] for each in api.answer(self.home, "/inbox", {})]); self.assertIn(CAUSE, ui.whole(self.home, "token", service.item(self.home, plan)))
+                if answer == "reject":
+                    self.assertEqual(service.reject(self.home, plan, "the-owner")["result"], "rejected"); self.assertEqual(self.listed(plan), []); self.happened(broken); self.assertEqual(len(calls), 3); continue
+                self.assertEqual(service.again(self.home, plan, "the-owner")["result"], "done"); self.assertEqual(self.listed(plan), [])
+                for _ in range(2): self.happened(broken)
+                self.assertEqual((len(calls), len(self.listed(plan))), (4, 1)); self.assertEqual(service.again(self.home, plan, "the-owner")["result"], "done")
+                self.happened(works); self.assertEqual(self.listed(plan), []); self.assertEqual(len([each for each in self.state_items() if each["kind"] == "pull-request"]), 2)
+    def test_while_a_change_for_it_is_open_that_one_is_what_is_answered(self):
+        self.settings('reads = ["tests"]', 'reads = ["tests"]\nsame = ["command"]')
+        def fails(*given): raise engines.Failed(CAUSE)
+        broken = {"plain": self.worded(), "coder": fails}; self.happened({"plain": self.worded(), "coder": test_flow.coder}); (pull,) = service.inbox(self.home); plan = pull["content"]["for"]
+        self.stands(pull["id"], "rejected"); self.again(broken, "found again")
+        for _ in range(3): self.happened(broken)
+        self.assertEqual(len(self.listed(plan)), 1); self.stands(pull["id"], "held"); self.assertEqual(self.listed(plan), [])
+        self.assertIn("it became", service.again(self.home, plan, "the-owner")["reason"]); self.assertIn("it became", service.reject(self.home, plan, "the-owner")["reason"])
+
+
 class Whose(test_coder.Asked):
     """Which of an engine's failures are its task's."""
     locals().update(without_tests(test_coder.Asked))
@@ -204,6 +236,20 @@ class Revision(test_revisions.Revisions):
         self.look(fails); self.assertEqual((len(self.started), self.rounds()[-1]["stands"]), (3, "handed")); self.as_before(first); self.assertEqual(self.record(lambda st: st.stuck_of()), [])
         need = self.need(); self.assertTrue(need["yours"]); self.assertIn(f"a revision got nowhere 3 times in a row: {CAUSE}", need["ask"])
         self.look(fails); self.assertEqual(len(self.started), 3)
+    def host_says(self, old, new):
+        path = self.home.config / "host.toml"; text = path.read_text(); self.assertIn(old, text); path.write_text(text.replace(old, new))
+    def test_another_model_under_the_same_name_is_counted_anew(self):
+        self.begun()
+        def fails(*given): raise engines.Failed(CAUSE)
+        for _ in range(2): self.look(fails)
+        self.host_says('command = ["true"]', 'command = ["true", "--model", "another"]')
+        for count in (1, 2): self.look(fails); self.assertEqual(self.rounds()[-1]["stands"], "asked"); self.assertEqual([one["times"] for one in self.record(lambda st: st.stuck_of())], [count])
+        self.look(fails); self.assertEqual(self.rounds()[-1]["stands"], "handed")
+    def test_a_failure_that_used_up_the_cap_is_counted_for_the_engine_that_failed(self):
+        self.begun(); self.host_says('runs = "local"\ncommand', 'runs = "outside"\nmonthly_cap = 3\ncommand')
+        def fails(*given): raise engines.Failed(CAUSE)
+        for _ in range(3): self.look(fails)
+        self.assertEqual((len(self.started), self.rounds()[-1]["stands"]), (3, "handed"))
     def test_a_revision_that_goes_through_is_counted_no_more(self):
         first = self.begun()
         def fails(*given): raise engines.Failed(CAUSE)
