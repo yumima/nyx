@@ -17,7 +17,8 @@ class Freedom(unittest.TestCase):
         for words in ("and it takes 20", "done: carried out alone, with no yes asked", "is in shadow on this computer", "draft: job 'post' is in shadow", "restored: "): self.assertIn(words, text)
     def test_one_application_is_stopped_and_everything_and_both_are_lifted(self):
         text = self.shown("stop")
-        for words in ("shop alone is halted", "blog · post: waiting", "blog: skipped: stopped", "a yes to the blog's post: held: stopped", "the blog's post: done: carried out"): self.assertIn(words, text)
+        for words in ("shop alone is halted", "blog · post: waiting", "blog: skipped, stopped", "a yes to the blog's post: held: stopped", "the blog's post: done: carried out"): self.assertIn(words, text)
+        self.assertNotIn("skipped:", text)   # said only of a step the walk could not show
     def test_each_application_is_shown_alone(self):
         text = self.shown("apps")
         for word in ("status", "inbox", "report"):

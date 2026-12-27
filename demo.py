@@ -427,12 +427,13 @@ def two(place):
 
 def stops(tour, place):
     engine = two(place)
+    shown = lambda went: [line.replace("skipped: ", "skipped, ") for line in went]   # "skipped:" is the walk's own word for a step it could not show
     one, went = service.stop(place.home, "you", "shop"), place.cycle(engine)
-    tour.step("One application is stopped, and the other goes on", went == ["shop: skipped: stopped", "blog · post: waiting"], told(one), *went)
+    tour.step("One application is stopped, and the other goes on", went == ["shop: skipped: stopped", "blog · post: waiting"], told(one), *shown(went))
     every, went = service.stop(place.home, "you"), place.cycle(engine)
     item, = place.items("outbox", "blog")
     yes = place.yes(item)
-    tour.step("Everything is stopped, and even a yes carries nothing out", went == ["shop: skipped: stopped", "blog: skipped: stopped"] and yes["result"] == "held", told(every), *went, f"a yes to the blog's post: {told(yes)}")
+    tour.step("Everything is stopped, and even a yes carries nothing out", went == ["shop: skipped: stopped", "blog: skipped: stopped"] and yes["result"] == "held", told(every), *shown(went), f"a yes to the blog's post: {told(yes)}")
     answers = [service.resume(place.home, "you"), service.resume(place.home, "you", "shop")]
     went, item = place.cycle(engine), place.now(item)
     tour.step("Both stops are lifted, each by its own command, and what was held is carried out", went[0] == "shop · post: waiting" and item["status"] == "done", *map(told, answers), went[0], f"the blog's post: {item['status']}: {item['reason']}")
