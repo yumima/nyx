@@ -13,7 +13,10 @@ class Page(Fixture):
         self.server = ui.server(self.home, 0); self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     def tearDown(self):
-        self.server.shutdown(); self.server.server_close(); Fixture.tearDown(self)
+        self.over(); self.server.shutdown(); self.server.server_close(); Fixture.tearDown(self)
+    def over(self):
+        """What a button started beside the page has ended: it writes in folders that go when a test does."""
+        for one in self.server.beside.started: one.join(60); self.assertFalse(one.is_alive(), "what the page started still runs")
     def ask(self, method, path, form=None, host=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Host": host or f"127.0.0.1:{self.port}", "Content-Type": "application/x-www-form-urlencoded"})
@@ -49,9 +52,7 @@ class Page(Fixture):
         status, _, where, _ = self.ask("POST", "/ask", {"token": self.token(), "to": "example/nothing", "text": "x"}); self.assertIn("refused", where)
         status, _, where, _ = self.ask("POST", "/ask", {"token": self.token(), "to": "example/plan", "text": "<b>Plan</b> the move"})
         self.assertEqual(status, 303); (one,) = service.asks(self.home); self.assertEqual(where, f"/?view=work&ask={one['id']}")
-        for _ in range(100):   # its job was started from the page; with no engine that can answer, it ends by itself
-            if not any(thread.name.startswith("Thread") and thread.is_alive() and thread is not threading.current_thread() and not thread.daemon for thread in threading.enumerate()): break
-            time.sleep(0.05)
+        self.over()   # its job was started from the page; with no engine that can answer, it ends by itself
         body = self.ask("GET", where)[1]
         self.assertIn("&lt;b&gt;Plan&lt;/b&gt; the move", body); self.assertNotIn("<b>Plan</b>", body); self.assertIn("asked of plan of example by the-owner", body)
     def test_the_workbench_says_what_a_waiting_item_waits_for(self):
