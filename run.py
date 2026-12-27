@@ -1548,7 +1548,7 @@ def worked(home, st, application, job_name, engines, host, again):
     fresh = []   # the runs whose answer was given just now, and not taken from what an interrupted one had saved
     def answered(batch, run):
         fresh.append(run)
-        before = plans_before(st, config, job_name) if "asked" in batch[0] and planned(config, job_name) else []
+        before = plans_before(home, st, config, job_name, host, chosen) if "asked" in batch[0] and planned(config, job_name) else []
         since = time.time()
         try:
             with outside(home, host, chosen):
@@ -2262,10 +2262,14 @@ def tried_before(st, app, job_name, one, host, engine):
 PLANS = 5   # how many of its earlier items a planner is told of, the newest
 
 
-def plans_before(st, config, job_name):
+def plans_before(home, st, config, job_name, host, engine):
     """What became of the latest items a job made of which nothing was merged: a line for each, the newest first. An item
     that was planned anew since is left out, and so is one that has not ended, or of which that or when is not known.
-    The reasons are Nyx's own words, without what an engine said: the planner's engine may be another one, outside this computer. No person is named."""
+    The reasons are Nyx's own words, without what an engine said: the planner's engine may be another one, outside this computer. No person is named.
+    A title is told where its item was made from no stranger's text and no private data, and to an engine outside this computer only where one outside
+    made it: one on this computer may have repeated the owner's notes in it."""
+    import service   # here, not at the top: it reads this module
+    makers = st.makers()
     now, lines, met, items = time.time(), [], set(), st.items(app=config["name"])
     for item in reversed(items):   # from the newest made to the oldest
         if item["job"] != job_name or item["kind"] != "item":
@@ -2279,23 +2283,26 @@ def plans_before(st, config, job_name):
         if item["status"] not in (DONE, REJECTED):
             continue
         pulls = [one for one in items if one["kind"] == "pull-request" and one["content"].get("for") == item["id"]]
-        if pulls:
-            if any(one["status"] != REJECTED for one in pulls):
-                continue
+        if any(one["status"] != REJECTED for one in pulls):
+            continue
+        about = [f"nothing/{item['id']}", *(f"earlier/{job}/{item['id']}" for job in config["jobs"])]
+        kept = max((one for one in (json.loads(st.said_of(each) or "[]") for each in about) if len(one) > 2), key=lambda one: one[2], default=None)
+        if pulls and (kept is None or kept[2] < pulls[-1]["changed"]):   # else what came after them is how it ended
             ended, last = pulls[-1]["changed"], last_round(st, pulls[-1]["id"])
             why = f"its pull request was {CLOSED}" if pulls[-1]["reason"] == CLOSED else "a person said no to its pull request"
             if last is not None and last["stands"] == "handed":
                 why += f"; Nyx had handed it back: {NOWHERE if last['why'].startswith(NOWHERE) else last['why']}"   # what follows there is how the engine ended, in its words
         else:
-            about = [f"nothing/{item['id']}", *([f"earlier/{job}/{item['id']}" for job in config["jobs"]] if item["status"] == REJECTED else [])]   # a plan that is to be built again has only the second, and has not ended
-            kept = [one for one in (json.loads(st.said_of(each) or "[]") for each in about) if len(one) > 2]
-            if not kept:
+            if kept is None or item["status"] == DONE and (not st.said_of(f"nothing/{item['id']}") or service.taker(home, st, config, item)[0] != "nothing"):   # to be built again, or by another job that has yet to take it up: it has not ended
                 continue
-            job, cause, ended, *more = max(kept, key=lambda one: one[2])
+            job, cause, ended, *more = kept
             why = f"{job} took it up and no change came of it: {more[2] if len(more) > 2 else cause}" + ("; it was withdrawn then" if item["status"] == REJECTED else "")   # the cause of one that was set aside repeats the engine, as in `tried_before`
-        if ended < now - KEEP_DAYS * 86400:
+        seen = st.seen_times(item["id"])
+        if ended < now - KEEP_DAYS * 86400 or item["status"] == DONE and seen is not None and float(seen[1]) > ended:   # planned anew since, and kept as the item it was
             continue
-        lines.append(f"- item {item['id'][:8]}, {'whose title is not kept' if title is None else json.dumps(title[:120], ensure_ascii=False)}: {' '.join(why.split())[:300]}")
+        made_by = makers.get(item["id"])
+        may = not item["marks"] and (near(host, engine) or bool(made_by) and not near(host, made_by[0]))
+        lines.append(f"- item {item['id'][:8]}, {'whose title is not kept' if title is None else 'whose title is not told here' if not may else json.dumps(title[:120], ensure_ascii=False)}: {' '.join(why.split())[:300]}")
         if len(lines) == PLANS:
             break
     return lines

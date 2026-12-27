@@ -59,7 +59,9 @@ class New(Fixture):
     def test_an_empty_folder_keeps_its_group(self):
         self.dates.mkdir(); others = [one for one in os.getgroups() if one != self.dates.stat().st_gid]
         if not others: self.skipTest("this account is in one group alone")
-        os.chown(self.dates, -1, others[0]); self.dates.chmod(0o2770); self.made(); now = self.dates.stat(); self.assertEqual((now.st_gid, now.st_mode & 0o7777), (others[0], 0o2770))
+        try: os.chown(self.dates, -1, others[0])
+        except OSError as error: self.skipTest(f"no folder can be given to another group here: {error}")   # in a room
+        self.dates.chmod(0o2770); self.made(); now = self.dates.stat(); self.assertEqual((now.st_gid, now.st_mode & 0o7777), (others[0], 0o2770))
     def test_a_ledger_that_cannot_be_read_either_leaves_nothing(self):
         with unittest.mock.patch.object(run, "record", side_effect=OSError()), unittest.mock.patch.object(service, "log", side_effect=OSError()): said = self.made()
         self.nothing(said, "nothing was made")
