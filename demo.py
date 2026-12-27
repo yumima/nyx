@@ -10,23 +10,29 @@ use. No model, account, network or key is used: a plain function stands in an en
 the demo's own in a service's place.
 """
 import contextlib
+import http.server
 import io
 import json
 import os
 import pathlib
 import shlex
 import shutil
+import socketserver
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import types
 
 import ledger
+import monitor
 import nyx
 import run
 import seal
 import service
 import state
+import suggest
 
 APP = '''name = "{name}"
 repo = "you/{name}"
@@ -390,6 +396,96 @@ def effects(tour, place):
     tour.step(title, (yes["result"], word["result"]) == ("unknown", "not posted") and any(booking["id"][:8] in line for line in asked), told(yes), *asked[1:3], f"your word: {told(word)}")
 
 
+def freedom(tour, place):
+    place.grant("demo", 'alone = "open"\n')
+    place.app("demo", output("letter", most=nyx.EFFECTS_A_DAY) + output("outbox", more="alone = true\n") + job("post", "code", "letter outbox", "alone"), {"notes.txt": "first\n"})
+    first = [{"kind": "letter", "content": {"text": f"letter {number}"}} for number in range(1, nyx.ALONE_AFTER + 1)] + [{"kind": "outbox", "content": {"text": "New: the first"}}]
+    turns = [first, [{"kind": "outbox", "content": {"text": "New: the second"}}], [{"kind": "outbox", "content": {"text": "New: the third"}}]]
+    engine = lambda app, job, brief, inputs: turns.pop(0)
+    place.cycle(engine)
+    early, = place.items("outbox")
+    tour.step("A job that may act alone, and has not earned it yet, still waits for you", early["status"] == "waiting", f"{early['status']}: {early['reason']}")
+    done = [place.yes(item)["result"] for item in place.items("letter")]
+    place.commit("demo", {"notes.txt": "second\n"})
+    place.cycle(engine)
+    second = next(one for one in place.items("outbox") if one["content"]["text"] == "New: the second")
+    tour.step(f"After {len(done)} of its effects were approved as it made them, it posts the next one alone", done == ["done"] * nyx.ALONE_AFTER and second["status"] == "done", f"{second['status']}: {second['reason']}")
+    put = service.demote(place.home, "demo", "post", "shadow", "for this walk", "you")
+    place.commit("demo", {"notes.txt": "third\n"})
+    place.cycle(engine)
+    third = next(one for one in place.items("outbox") if one["content"]["text"] == "New: the third")
+    back = service.restore(place.home, "demo", "post", "you")
+    tour.step("Put in shadow, it goes on working and does nothing, until you restore it", (put["result"], third["status"], back["result"]) == ("demoted", "draft", "restored"), told(put), f"{third['status']}: {third['reason']}", told(back))
+
+
+def two(place):
+    """Two made-up applications, each with a job that posts. Returns what stands in their engine's place."""
+    for name in ("shop", "blog"):
+        place.app(name, output("outbox") + job("post", "code", "outbox", "approve"))
+    return lambda app, job, brief, inputs: [{"kind": "outbox", "content": {"text": f"News of the {app}"}}]
+
+
+def stops(tour, place):
+    engine = two(place)
+    one, went = service.stop(place.home, "you", "shop"), place.cycle(engine)
+    tour.step("One application is stopped, and the other goes on", went == ["shop: skipped: stopped", "blog · post: waiting"], told(one), *went)
+    every, went = service.stop(place.home, "you"), place.cycle(engine)
+    item, = place.items("outbox", "blog")
+    yes = place.yes(item)
+    tour.step("Everything is stopped, and even a yes carries nothing out", went == ["shop: skipped: stopped", "blog: skipped: stopped"] and yes["result"] == "held", told(every), *went, f"a yes to the blog's post: {told(yes)}")
+    answers = [service.resume(place.home, "you"), service.resume(place.home, "you", "shop")]
+    went, item = place.cycle(engine), place.now(item)
+    tour.step("Both stops are lifted, each by its own command, and what was held is carried out", went[0] == "shop · post: waiting" and item["status"] == "done", *map(told, answers), went[0], f"the blog's post: {item['status']}: {item['reason']}")
+
+
+def applications(tour, place):
+    place.cycle(two(place))
+    for word, title in (("status", "How one application stands, by its name"), ("inbox", "What waits for you in one"), ("report", "What was done for one in the last days")):
+        said = {name: place.command(word, name) for name in ("shop", "blog")}
+        alone = all(name in "\n".join(lines) and other not in "\n".join(lines) for (name, lines), other in zip(said.items(), ("blog", "shop")))
+        tour.step(title, alone, *(f"nyx {word} {name}: {lines[1] if word == 'inbox' else lines[-1]}" for name, lines in said.items()))
+
+
+class Page(http.server.BaseHTTPRequestHandler):
+    """A made-up page on this computer: it answers with its server's `status` and nothing else."""
+    def do_GET(self):
+        self.send_response(self.server.status)
+        self.end_headers()
+
+    def log_message(self, *given): pass
+
+
+def an_address(tour, place):
+    page = socketserver.TCPServer(("127.0.0.1", 0), Page)   # on this computer alone, at any port that is free; an HTTPServer would look its own name up
+    page.status = 503
+    threading.Thread(target=page.serve_forever, args=(0.05,), daemon=True).start()
+    try:
+        address = f"http://127.0.0.1:{page.server_address[1]}/"
+        place.app("demo", job("notes", "code", "item"), urls=[address])
+        look = lambda: monitor.watch(place.home, sleep=lambda seconds: None)[0]   # its two tries are a minute apart; here the minute is not waited for
+        (_, _, stands, why), alert = look(), place.command("inbox", "demo")
+        tour.step("An address that fails twice is down, and an alert says so (the minute between the two tries is left out here)", stands == "down" and any("does not answer" in line for line in alert), f"{address} {stands}: {why}", alert[1])
+        page.status = 200
+        (_, _, stands, why), last = look(), service.log(place.home)[-1]
+        tour.step("It answers again, and the alert closes by itself", stands == "up" and last.get("result") == "over" and not service.inbox(place.home), f"{address} {stands}", f"the alert is over: {last.get('reason', '')}")
+    finally:
+        page.shutdown()
+        page.server_close()
+
+
+def a_suggestion(tour, place):
+    place.app("demo", output("outbox") + job("post", "code", "outbox", "approve"))
+    place.cycle(lambda app, job, brief, inputs: [{"kind": "outbox", "content": {"text": "We close for ever"}}])
+    known, item = run.applications(place.home), service.inbox(place.home)[0]
+    def ask(system, turns, **more):   # in a strong model's place: it names one of the answers it is offered, by its number
+        number = next(number for number, one in suggest.choices(service.need(place.home, item, known)).items() if one["label"] == service.REJECT)
+        return json.dumps({"answer": number, "why": "Nothing in the commit says so.", "wrong_if": "You do mean to close."})
+    row = suggest.make(place.home, item, known, {"stand-in": types.SimpleNamespace(ask=ask)})
+    said = place.command("inbox", "demo")
+    tour.step("A strong engine says which answer it would give, beside the item; nothing is answered by it", row["came"] == suggest.SUGGESTED and any("suggested by stand-in: Reject" in line for line in said) and place.now(item)["status"] == "waiting",
+              *(line.strip() for line in said[1:8]))
+
+
 # Every part, in the order it is shown: name -> (its function, what it shows, the commands for it).
 PARTS = {
     "cycle": (a_cycle, "a cycle, a yes, the ledger and a lesson", "nyx run --once, nyx inbox, nyx approve <id>, nyx log, nyx judge <id>, nyx lesson <id> tell"),
@@ -398,6 +494,11 @@ PARTS = {
     "guard": (refusals, "what the guard refuses", "nyx log --refused"),
     "outside": (customers, "what strangers write is sorted, and never obeyed", "nyx inbox, nyx approve <id>"),
     "effects": (effects, "a yes for a time, changed words, an undo, a post by hand, an unknown outcome", "nyx approve <id> --at, nyx edit <id>, nyx undo <id>, nyx posted <id>"),
+    "alone": (freedom, "a job earns acting alone, and is put in shadow", "nyx demote <application> <job> shadow, nyx restore <application> <job>"),
+    "stop": (stops, "stop and resume, of one application and of everything", "nyx stop [application], nyx resume [application]"),
+    "apps": (applications, "two applications, each looked at alone", "nyx status <application>, nyx inbox <application>, nyx report <application>"),
+    "monitor": (an_address, "an address that is down, and its end", "nyx run, with the address in [monitor] urls"),
+    "suggest": (a_suggestion, "a strong engine's suggestion beside what waits", "nyx suggest <id>"),
 }
 
 
