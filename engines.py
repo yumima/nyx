@@ -272,6 +272,7 @@ def model(setting, key=None):
 
 
 LONGEST_ANSWER = 15 * 60   # seconds a program has for one answer
+LONGEST_LOOKING = LONGEST_CODING   # seconds it has where it is started in a copy of the files: it reads them and runs what it wants, as a coding engine does
 LONGEST_ASKING = 120_000   # bytes of one asking handed to a program: one word of a command, which the system cuts off a little above that
 
 
@@ -286,7 +287,7 @@ def spoken(setting, where=None):
     writes is its answer. It is given no file of any application: what a job reads reaches it as the asking's text.
     For a job that reads the main branch's files, Nyx names a `folder` that holds a copy of them, and the program is
     started there: it reads them and runs what it wants, and Nyx takes nothing from that folder but removes it."""
-    program = coding(setting, LONGEST_ANSWER)
+    program, looking = coding(setting, LONGEST_ANSWER), coding(setting, LONGEST_LOOKING)
     @turned
     def once(system, turns, folder=None):
         task = system + "".join(f"\n\n--- {'you were asked' if turn.get('role') == 'user' else 'you answered'} ---\n{turn.get('content', '')}" for turn in turns)
@@ -294,7 +295,7 @@ def spoken(setting, where=None):
             raise TooLong("the asking is longer than a command takes; set a smaller room in its [engines] table")
         if folder is not None:
             try:
-                return program.say(task, folder, setting.get("looks", ()))   # only there may it be let run what it wants: `looks`, the words that let it
+                return looking.say(task, folder, setting.get("looks", ()))   # only there may it be let run what it wants: `looks`, the words that let it
             finally:
                 with contextlib.suppress(OSError):
                     pathlib.Path(str(folder) + ".log").unlink()
