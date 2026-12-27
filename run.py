@@ -1647,7 +1647,7 @@ def worked(home, st, application, job_name, engines, host, again):
                 if not overtaken():
                     st.instead_stands(batch[0]["instead"], "asked", why_unasked(error))
                 error = without_words(error)
-            if again and not isinstance(error, (engines_module.Late, engines_module.TooLong)):   # all else is done, and is kept as done before the run ends as failed
+            if again and "instead" not in batch[0] and not isinstance(error, (engines_module.Late, engines_module.TooLong)):   # all else is done, and is kept as done before the run ends as failed
                 if unheard or broken:   # the run ends with the first, so this one is said here
                     record(home, app=app, job=job_name, stage="decide", result="skipped", reason=f"{heading(batch[0])}: {error}")
                 unheard = unheard or error
@@ -3290,7 +3290,8 @@ def replaced(home, st, application, job_name, old, proposals, by):
             st.let_go(new["id"])
             st.not_made(st.run_of(old["id"]), new["id"])   # it may have the old one's title, and what comes after the old one goes on waiting for that one
             if stands:
-                st.back(app, job_name, key, old["id"])
+                for each in stood_for:
+                    st.back(app, job_name, each, old["id"])
     return WAITING if taken else nothing(new["reason"])
 
 

@@ -193,6 +193,21 @@ class Instead(Base):
         (first,) = self.planned(); self.instead(first)
         with unittest.mock.patch.object(service, "not_instead", lambda *told: "plan makes changes itself"): need = self.need(first); self.assertTrue(need["yours"]); self.assertIn("makes changes itself", need["ask"])
 
+    def test_words_that_are_declined_each_time_keep_no_other_plan_waiting(self):
+        first, second = self.planned(two=True, after=False); self.instead(first); self.instead(second, "In one line."); broken = True
+        def engine(app, job, brief, inputs):
+            if broken or WORDS in brief: raise engines.Failed("it declined")
+            return [plan("then use it", spec="one line")]
+        self.look(engine); self.assertEqual([self.row(one)["stands"] for one in (first, second)], ["asked", "asked"]); broken = False
+        self.look(engine); self.assertEqual([self.row(one)["stands"] for one in (first, second)], ["asked", "replaced"])
+
+    def test_a_plan_whose_new_one_cannot_wait_stands_for_all_it_was_found_for(self):
+        (first,) = self.planned(); self.record(lambda st: st.found("example", "plan", "another key", first, "a run")); before = sorted(self.record(lambda st: st.stands_for(first))); self.assertEqual(len(before), 2)
+        self.instead(first)
+        def refuses(home, st, application, item): st.set_item(item["id"], run.DRAFT, "only shown"); return run.DRAFT, "only shown"
+        with unittest.mock.patch.object(run, "carry", refuses): self.look()
+        self.assertEqual(self.row(first)["stands"], "nothing"); self.assertEqual(sorted(self.record(lambda st: st.stands_for(first))), before)
+
     def test_the_page_of_the_plan_says_too_that_its_job_is_off_or_a_stop_is_on(self):
         (first,) = self.planned(); self.instead(first); told = lambda: service.instead_told(service.item(self.home, first))[1]; self.assertIn("is asked again by itself", told())
         service.stop(self.home, "the-owner"); self.assertIn("could not be asked yet: a stop is on.", told()); service.resume(self.home, "the-owner")
