@@ -1198,7 +1198,7 @@ def can_ask_anew(home, item, apps=None):
 
 
 def came(home, did, id, said):
-    """What came of an answer to one item, for the person who gave it: {"tone", "done", "title", "next", "place", "undo",
+    """What came of an answer to one item, for the person who gave it: {"tone", "done", "next", "place", "undo",
     "anew", "item"}, `anew` being whether it can be asked for again. `did` is approve, reject, again, edit, undo, judge, posted, not-posted or posted-again, or busy when the record was in use; `said` is what the
     command answered, "<result>: <reason>". What was done is told from the record as it is now; `said` gives only the
     words of a refusal. Tone is good, soon (kept, and not over) or bad (refused, failed or not known)."""
@@ -1206,7 +1206,7 @@ def came(home, did, id, said):
     reason, found, apps = plain_line(reason), item(home, id) if id else None, run.applications(home)
     stops = reason + ("" if reason.endswith((".", "?", "!")) or not reason else ".")
     def told(tone, done, then, place="", undo=False, anew=False):
-        return {"tone": tone, "done": done, "next": then, "title": title(found)[:80] if found else "", "place": place, "undo": undo, "anew": anew, "item": found}
+        return {"tone": tone, "done": done, "next": then, "place": place, "undo": undo, "anew": anew, "item": found}
     if found is None:
         return told("bad", "Nothing was changed.", stops)
     status, config, st = found["status"], settings(apps, found["app"]), home.state()

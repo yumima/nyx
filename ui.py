@@ -321,7 +321,7 @@ def outcome(token, told, did):
     next, where it can be seen, a way back where there is one, and in one line whether it was right."""
     item, link = told["item"], f' <a href="{e(told["place"])}" rel="noreferrer noopener">See it</a>' if told["place"] else ""
     asked = item is not None and did in ("approve", "reject") and told["tone"] != "bad" and "verdict" not in item and item["status"] not in service.OPEN and judged(item, False)
-    title = f' <a href="/?item={e(item["id"])}">{e(told["title"] or item["kind"])}</a>' if item else ""
+    title = f' <a href="/?item={e(item["id"])}">{cut(service.title(item), 80) or e(item["kind"])}</a>' if item else ""
     return (f'<div class="came {told["tone"]}" role="status"><p><b>{e(told["done"])}</b>{title}</p><p>{e(told["next"])}{link}</p>'
             f'{undoing(token, item) if told["undo"] else ""}{asking_anew(token, item) if told.get("anew") else ""}{judging(token, item) if asked else ""}</div>')
 
@@ -1250,10 +1250,11 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
 
 def closing(home, token, work):
     """What the window of `nyx desktop` shows when it was closed while something was at work: it comes back once, to ask.
-    Whoever goes on to a view from there keeps Nyx open: each link of the header says so."""
+    Whoever goes on to a view from there keeps Nyx open: each link of the header says so. The header has no button there,
+    for its answer would lead on to another page with the question left open."""
     says = (f"<h2>Work is under way</h2><p>{e(work[:1].upper() + work[1:])}. Closing Nyx ends it, and what it has done so far may be lost.</p>" if work
             else "<h2>Close Nyx?</h2><p>Nothing is under way.</p>")
-    kept = re.sub(r'href="(/[^"]*)"', lambda found: f'href="{found[1]}{"&amp;" if "?" in found[1] else "?"}kept=yes"', bar(home, token))
+    kept = re.sub(r'href="(/[^"]*)"', lambda found: f'href="{found[1]}{"&amp;" if "?" in found[1] else "?"}kept=yes"', bar(home, ""))
     return (begins(("Close Nyx?",), '<meta http-equiv="refresh" content="5">') + f'{kept}<section class="closing"><b>Nyx</b>{says}'
             f'<div class="choices">{button("keep", token, "Keep Nyx open")}{button("close", token, "End it and close" if work else "Close Nyx", "halt" if work else "")}</div></section></html>')
 

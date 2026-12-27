@@ -113,7 +113,8 @@ class Walk(Two):
         self.assertEqual(on(service.inbox(self.home, "another")[0]["id"]), ["Needs you 2"]); self.assertEqual(on("draft-example"), ["Pipeline"]); self.assertEqual(on("nothing"), ["Pipeline"])
     def test_whoever_goes_on_from_the_question_whether_to_close_keeps_nyx_open(self):
         shown = desktop.Shown(self.home); port = self.serve(shown); shown.closed()
-        page = Page(self.ask("/?view=closing", port=port)[1]); self.every_view(page, "closing"); self.assertEqual(page.title, "Close Nyx? · Nyx"); self.assertEqual(shown.answer, "")
+        body = self.ask("/?view=closing", port=port)[1]; page = Page(body); self.every_view(page, "closing"); self.assertEqual(page.title, "Close Nyx? · Nyx"); self.assertEqual(shown.answer, "")
+        self.assertEqual(re.findall(r'<form method="post" action="([^"]*)"', body), ["/keep", "/close"])   # any other button would lead on and leave the question open
         for _, where, _ in page.entries:
             shown.closed(); self.assertEqual(self.ask(where, port=port)[0], 200, where); self.assertEqual(shown.answer, "keep", where)
         shown.closed(); self.ask("/?view=work", port=port); self.assertEqual(shown.answer, "")   # another window's page answers nothing
@@ -122,6 +123,7 @@ class Walk(Two):
     def test_a_title_that_is_cut_has_the_whole_in_its_title_attribute(self):
         for path in ("/?only=another", "/?view=pipeline&only=another", f"/?view=work&ask={self.asked}", "/?item=pull-another", "/?app=another&box=job%2Fnotes"):
             body = self.ask(path)[1]; self.assertIn(f'<span title="{LONG}">A title', body, path); self.assertRegex(body, r"[^<]…</span>", path)
+        body = self.ask("/?view=needs&did=approve&about=pull-another&said=done%3A+merged")[1]; self.assertRegex(body, rf'<div class="came [^>]*><p><b>[^<]*</b> <a href="/\?item=pull-another"><span title="{LONG}">A title[^<]*…</span></a>')   # what came of the last answer
         self.assertEqual(ui.cut("<b>", 9), "&lt;b&gt;"); self.assertEqual(ui.cut('a"' * 9, 3), f'<span title="{html.escape(chr(97) + chr(34)) * 9}">a&quot;…</span>'); self.assertEqual(ui.cut("", 9), "")
         body = self.ask("/?only=another")[1]; self.assertIn(f">{ADDRESS}</a>", body)
         held = {selector: held for narrow, selector, held in rules(ui.STYLE) if narrow is None and "overflow-wrap" in held}
