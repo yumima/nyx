@@ -141,7 +141,8 @@ def settings_at(get, path, commit):
     with KEEPING:
         kept = SETTINGS.get(str(path), {}).get(commit)
     if kept is None:
-        there = get(f"{commit}:./.nyx")   # of the listed folder, as nyx.read_main reads it, and not of a repository around it
+        bare = (path / "objects").is_dir() and (path / "HEAD").is_file()   # a repository without files of its own has no folder to start from
+        there = get(f"{commit}:{"" if bare else "./"}.nyx")   # of the listed folder, as nyx.read_main reads it, and not of a repository around it
         files = folder(get, there) if there and there[1] == "tree" else {}
         kept = (*nyx.load(files), files)
         with KEEPING:

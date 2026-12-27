@@ -221,6 +221,10 @@ class ForShowingAlone(Kept):
         with drawing.of(self.home) as drawn:
             _, files, config, _ = drawing.read(drawn, inner); self.assertEqual((files, config), ({}, nyx.load({})[0]))
         self.assertEqual(nyx.read_main(inner, "origin/main"), {})
+    def test_a_repository_without_files_of_its_own_is_read_as_everyone_else_reads_it(self):
+        bare = self.root / "bare"; subprocess.run(["git", "clone", "-q", "--bare", str(self.app), str(bare)], check=True)
+        with drawing.of(self.home) as drawn: ref, files, config, wrong = drawing.read(drawn, bare)
+        self.assertEqual(files, nyx.read_main(bare, ref)); self.assertIn("app.toml", files); self.assertEqual(wrong, [])
     def test_a_folder_however_deep_is_read_and_closes_no_page(self):
         blob, held = "a" * 40, {"a" * 40: ("a" * 40, "blob", b"x")}; under = blob
         for n in range(3000): name = f"{n:040x}"; held[name] = (name, "tree", (b"100644 f\0" if under == blob else b"40000 d\0") + bytes.fromhex(under)); under = name
