@@ -131,6 +131,31 @@ class Proposes(Fixture):
         self.says(form())
         with unittest.mock.patch.object(chief, "begun", side_effect=sqlite3.OperationalError("disk I/O error")): body = self.talk()
         self.assertIn("Whether it was started can&#x27;t be told now", body); self.assertNotIn("/chief-start", body); self.assertIn("Plan the move", body)
+    def copied(self, body): return [html.unescape(words) for words in re.findall(r'<pre class="sent copy">(.*?)</pre>', body, re.S)]
+    def test_words_of_a_refused_start_are_given_back_where_no_form_holds_them(self):
+        turn, broken = self.says(form()), sqlite3.OperationalError("disk I/O error")
+        with unittest.mock.patch.object(service, "whose", side_effect=broken), unittest.mock.patch.object(chief, "begun", side_effect=broken):
+            body = self.press(turn, "My <b>own</b> words")[1]; self.assertIn("Nothing was asked", body); self.assertIn('<div class="task">My &lt;b&gt;own&lt;/b&gt; words</div>', body); self.assertEqual(self.copied(body), [])
+            self.assertIn('<div class="task">Plan the move</div>', self.press(turn, " ")[1])
+            with unittest.mock.patch.object(chief, "standing", side_effect=broken):   # whether it answers can't be told either
+                self.assertNotIn(test_page_chief.REFRESH, self.press(turn, "Mine")[1]); self.assertIn(test_page_chief.REFRESH, self.press(turn)[1])
+        key = self.key()
+        with unittest.mock.patch.object(service, "chosen", side_effect=service.Unlisted("it is not listed")): status, body, _, _ = self.ask("POST", "/chief-start", {"token": key, "only": "example", "turn": turn["id"], "text": "Mine"}); self.assertEqual((status, self.copied(body)), (404, ["Mine"]))
+        chief.clear(self.home, "example"); self.long(); body = self.press(turn, "My <b>own</b> words")[1]
+        self.assertIn("not kept any more", body); self.assertEqual(self.copied(body), ["My <b>own</b> words"]); self.assertNotIn(test_page_chief.REFRESH, body)
+        self.assertEqual((self.asked(), self.cycles), ([], []))
+    def test_a_second_press_while_the_chief_answers_leaves_the_frame_asked_for_anew(self):
+        turn = self.says(form()); self.press(turn, "Plan it my way"); self.over(); self.long()
+        for text in ("Plan the move", "Plan it my way"):
+            body = self.press(turn, text)[1]; self.assertIn("started already", body); self.assertIn("Answering", body); self.assertIn(test_page_chief.REFRESH, body); self.assertEqual(self.copied(body), [])
+        body = self.press(turn, "Something else")[1]; self.assertEqual(self.copied(body), ["Something else"]); self.assertNotIn(test_page_chief.REFRESH, body); self.assertIn(f'<a href="{html.escape(TALK)}">go on', body)   # words that stand nowhere else
+        chief.stop(self.home, "example"); self.over(); chief.clear(self.home, "example"); self.assertEqual(self.copied(self.press(turn, "Plan it my way")[1]), [])   # what was sent is known from the record
+    def test_the_terminal_says_what_was_started_and_what_is_not_known(self):
+        turn = self.says(form())
+        with unittest.mock.patch.object(chief, "begun", side_effect=sqlite3.OperationalError("disk I/O error")): code, said = self.nyx("example")
+        self.assertEqual(code, 0); self.assertIn("Whether it was started can't be told now", said); self.assertNotIn("It is started at the page", said); self.assertIn("Plan the move", said)
+        self.press(turn, "Plan it my way"); self.over(); said = self.nyx("example")[1]
+        self.assertIn("it was started: the plan was asked to do this:\nPlan it my way", said); self.assertNotIn("It is started at the page", said); self.assertNotIn("Plan the move", said)
     def test_the_terminal_says_what_was_proposed_and_starts_nothing(self):
         (self.root / "says").write_text("The planner can.\n" + form()); code, said = self.nyx("example", "Who does it?"); self.assertEqual(code, 0)
         for text in (said, self.nyx("example")[1]): self.assertIn("The planner can.", text); self.assertIn("proposed to ask the plan", text); self.assertIn("Plan the move", text); self.assertNotIn(chief.MARK, text)

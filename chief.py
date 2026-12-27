@@ -330,11 +330,15 @@ def not_now(home, app, id):
         st.db.close()
 
 
-def offered(turn):
-    """What a turn holds of a proposal, in words for a terminal, or ""."""
+def offered(turn, started=None):
+    """What a turn holds of a proposal, in words for a terminal, or "". `started` is the asking that came of it, None where there is none, or False where that can't be told."""
     if turn.get("unusable"):
         return f"(a proposal of the chief could not be used: {turn['unusable']})"
     given = turn.get("proposal")
+    if given and started:
+        return f"The chief proposed work, and it was started: the {started['job']} was asked to do this:\n{started['text']}"
+    if given and started is False:
+        return f"The chief proposed to ask the {given['job']} to do this. Whether it was started can't be told now:\n{given['words']}"
     return f"The chief proposed to ask the {given['job']} to do this. It is started at the page, nyx ui, in the conversation with the chief:\n{given['words']}" if given else ""
 
 

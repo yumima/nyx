@@ -1658,7 +1658,7 @@ def proposal(token, app, turn, started, folded, under, words=None):
                 f'<div class="task">{e(started["text"])}</div></div>')
     asks, task = f"Ask the {given['job']} to do this?", given["words"] if words is None else words
     if started is False:
-        return f'<div class="proposal"><p><b>{e(asks)}</b></p><div class="task">{e(given["words"])}</div><p class="meta">Whether it was started can&#x27;t be told now.</p></div>'
+        return f'<div class="proposal"><p><b>{e(asks)}</b></p><div class="task">{e(task if task.strip() else given["words"])}</div><p class="meta">Whether it was started can&#x27;t be told now.</p></div>'
     later = "" if folded else '<button formaction="/chief-not-now" formnovalidate>Not now</button>'
     lines = task.count("\n") + 1
     says = f"The whole task as it is sent, {len(task)} characters in {lines} line{'' if lines == 1 else 's'}. " + ("It can be changed once the chief has answered." if under else "You can change it first.")
@@ -1673,7 +1673,8 @@ def proposal(token, app, turn, started, folded, under, words=None):
 def chief_talk(home, token, app, said="", ended=lambda app: None, typed=None, first=""):
     """What the frame of that page shows: how the chief stands and what was said, asked for anew only while an answer is on
     its way. `said` is what became of a button here that did nothing, and `ended` tells the last turn asked for at this page once it has ended.
-    `typed` is the task the owner had written for a turn's proposal that was not started: (the turn's id, the words); and `first` the asking that had come of one already."""
+    `typed` is the task the owner sent for a turn's proposal, of which no asking came: (the turn's id, the words); and `first` the asking that had come of one already.
+    What they wrote is shown again: in the proposal's card, or where that has no place for it, to copy."""
     import chief   # here, not at the top: only the conversation needs it
     unknown = {"state": "not known", "engine": "", "since": None, "why": "", "mend": ""}
     stands, turns, unread, unsure = unknown, [], "", False
@@ -1695,22 +1696,28 @@ def chief_talk(home, token, app, said="", ended=lambda app: None, typed=None, fi
     under = stands["state"] == "answering"
     whole = ended(app)   # after both looks: one that could not be written down is in memory before the right to ask is let go
     turns = [whole if whole and turn["id"] == whole["id"] else turn for turn in turns]
-    moves = (under or unsure) and not typed   # asked for anew by itself, but never from under words the owner wrote
     way = f' <a href="{e("/?" + urllib.parse.urlencode({"only": app, "ask": first}))}" target="_top">Go to the piece of work</a>' if first else ""
-    begun, off = {}, []
-    if any(turn.get("proposal") for turn in turns):
+    begun, off, sent = {}, [], ""
+    if first or any(turn.get("proposal") for turn in turns):
         try:
             st = home.state()
             try:
                 begun, off = chief.begun(st, app, turns), chief.put_off(st, app)
+                sent = next((one["text"] for one in st.asks(app=app) if one["id"] == first), "")   # its turn may not be kept any more
             finally:
                 st.db.close()
         except (OSError, sqlite3.Error):   # then no card has a button
             begun = None
+    id, words = typed or ("", "")
+    card = next((turn for turn in turns if typed and turn.get("id") == id and turn["ended"] == "answered" and turn.get("proposal")), None)
+    placed = card is not None and (begun is None or id not in begun)   # its card shows the words the owner sent
+    own = words.strip() not in ("", sent, card["proposal"]["words"] if card else "")   # they stand nowhere else
+    copied = (f'<p>These words of yours were not sent. Copy them if you need them, then <a href="{e(chief_at(app, part="talk"))}">go on with the conversation</a>:</p><pre class="sent copy">{e(words)}</pre>') if own and not placed else ""
+    moves = (under or unsure) and not own and not (placed and begun is not None)   # asked for anew by itself, but never from under words the owner wrote, or the field they go on writing in
     def one(turn):
         about = f'<p class="meta">About: {e(turn["about"]["title"])}</p>' if turn.get("about") else ""
         if turn["ended"] == "answered":
-            came = (f'<div class="theirs">{e(turn["answer"])}</div>' if turn["answer"] else "") + proposal(token, app, turn, False if begun is None else begun.get(turn.get("id")), turn.get("id") in off, moves, typed[1] if typed and typed[0] == turn.get("id") else None)
+            came = (f'<div class="theirs">{e(turn["answer"])}</div>' if turn["answer"] else "") + proposal(token, app, turn, False if begun is None else begun.get(turn.get("id")), turn.get("id") in off, moves, words if turn is card else None)
         elif under and not turn["ended"] and turn is turns[-1]:
             came = '<p class="meta"><span class="dot busy"></span>Answering</p>'
         elif unsure and not turn["ended"]:
@@ -1728,7 +1735,7 @@ def chief_talk(home, token, app, said="", ended=lambda app: None, typed=None, fi
             + (f'<meta http-equiv="refresh" content="{e(anew)}">' if moves else "") + f'<link rel="stylesheet" href="/style.css"><body class="chief talk">{FIGURES}'
             + f'<div class="top">{figure("chief", "people")}<b>Chief</b> of <a href="{e("/?" + urllib.parse.urlencode({"only": app}))}" target="_top">{e(app)}</a> · '
             + (e(stands["engine"]) + " · " if stands["engine"] else "") + f'<span class="dot {spot}"></span>{e(stands["state"])}' + (f' since {e(moment(stands["since"], short=True))}' if stands["since"] else "") + f" {act}"
-            + (to_mend(stands["why"], stands["mend"]) if stands["why"] else "") + unread + (f'<p class="said failed" role="alert">{e(said)}{way}</p>' if said else "")
+            + (to_mend(stands["why"], stands["mend"]) if stands["why"] else "") + unread + (f'<p class="said failed" role="alert">{e(said)}{way}</p>' if said else "") + copied
             + f'</div><div class="turns">{"".join(map(one, reversed(turns)))}</div></body></html>')   # the newest on top, and the document itself scrolls: a browser that asks for it anew stays where the reader is
 
 
@@ -1788,10 +1795,10 @@ def handler(home, token, port, beside, window=None):
             """What can't be shown or done is said on a page with the header, never on a bare one that leads nowhere."""
             self.send(code, lost(home, key, said))
 
-        def unlisted(self, error, framed=False):
+        def unlisted(self, error, framed=False, words=""):
             if not framed:
                 return self.lost(404, str(error))
-            self.send(404, f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><link rel="stylesheet" href="/style.css"><p>{e(str(error))}</p></html>', framed=True)
+            self.send(404, f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><link rel="stylesheet" href="/style.css"><p>{e(str(error))}</p>' + (f'<pre class="sent copy">{e(words)}</pre>' if words else "") + "</html>", framed=True)
 
         def chief_shown(self, only, part, about):
             """The conversation with an application's chief: that application's home with it open, or the part of it that its frame shows. Opening it asks the chief nothing."""
@@ -1895,7 +1902,7 @@ def handler(home, token, port, beside, window=None):
                         chief.clear(home, only)
                         beside.asked.pop(only, None)   # gone from memory too
                 except service.Unlisted as error:
-                    return self.send(404, given_back(home, str(error), form)) if asks else self.unlisted(error, True)
+                    return self.send(404, given_back(home, str(error), form)) if asks else self.unlisted(error, True, words if self.path == "/chief-start" else "")
                 except chief.Refused as error:
                     said = f"refused: {error.why}" + (f". To mend it: {error.mend}" if error.mend else "")
                 except service.ledger.Broken as error:

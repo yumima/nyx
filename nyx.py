@@ -1182,7 +1182,7 @@ def survey_outside(home, target, engine):
 
 def chief_asked(home, app, rest, service):
     """nyx chief <application> ["<words>" | --again | --clear]: how its chief stands and what was said, or one asking of it, waited for."""
-    import chief, unicodedata
+    import chief, sqlite3, unicodedata
     service.chosen(home, app)
     plain = lambda text: "".join(mark for mark in str(text) if mark in "\n\t" or unicodedata.category(mark)[0] != "C")   # an engine's words, with nothing a terminal would act on
     def refused(why, mend=""):
@@ -1198,12 +1198,23 @@ def chief_asked(home, app, rest, service):
             print(f"chief of {app}: {stands['state']}" + (f", {stands['engine']}" if stands["engine"] else "") + (f", since {time.strftime('%Y-%m-%d %H:%M', time.localtime(stands['since']))}" if stands["since"] else ""))
             if stands["why"]:
                 print(plain(stands["why"]) + (f"\nTo mend it: {stands['mend']}" if stands["mend"] else ""))
-            for turn in chief.turns(home, app):
+            turns, begun = chief.turns(home, app), {}
+            if any(turn.get("proposal") for turn in turns):
+                try:
+                    st = home.state()
+                    try:
+                        begun = chief.begun(st, app, turns)
+                    finally:
+                        st.db.close()
+                except (OSError, sqlite3.Error):   # then it is said that this can't be told
+                    begun = None
+            for turn in turns:
                 print(f"\n{time.strftime('%Y-%m-%d %H:%M', time.localtime(turn['at']))} you asked {turn['engine']}:\n{plain(turn['words'])}")
                 if turn["ended"] or stands["state"] != "answering":   # one left without an end, with nobody at work on it, is of a Nyx that died
                     print(f"\n{plain(turn['answer'])}" if turn["ended"] == "answered" else f"\n({chief.ENDED[turn['ended'] or 'died']}{': ' + plain(turn['why']) if turn['why'] else ''})")
-                if chief.offered(turn):
-                    print(f"\n{plain(chief.offered(turn))}")
+                offered = chief.offered(turn, False if begun is None else begun.get(turn["id"]))
+                if offered:
+                    print(f"\n{plain(offered)}")
             return 0
         if not sys.stdin.isatty():   # so that no script starts it
             return refused("the chief is asked at the page or in a terminal")
