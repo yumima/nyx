@@ -1224,19 +1224,21 @@ def chief_at(app, **more):
 
 # The one script there is, on the chief's page alone. Without it the button sends, and nothing is said of Enter.
 # Words not yet sent are kept for this window alone, by the browser, so that a look at another view costs none of them.
-# While they are on their way the field is locked, and says so; Escape opens it again, and takes back nothing that has arrived.
+# While they are on their way the field is locked, and says so; Escape opens it again, and takes back nothing that has arrived: what was said is
+# loaded again then, for what stops the sending stops that too, and once more for words that arrived late.
 SCRIPT = """
 const form = document.querySelector("form.ask"), box = form.elements.text, line = document.createElement("p");
 const mine = "unsent " + form.elements.only.value, says = "Enter sends, Shift+Enter begins a new line.";
 const keep = words => { try { words ? sessionStorage.setItem(mine, words) : sessionStorage.removeItem(mine); } catch {} };
 const kept = () => { try { return sessionStorage.getItem(mine) || ""; } catch { return ""; } };
 const unlock = () => { box.readOnly = false; line.textContent = says; keep(box.value); };
+const talk = document.querySelector("iframe"), again = () => { talk.src = talk.src; };
 line.className = "meta"; line.setAttribute("role", "status"); box.after(line);
 if (!box.value) box.value = kept();
 unlock(); box.focus(); box.setSelectionRange(box.value.length, box.value.length);
 box.addEventListener("input", () => keep(box.value));
 box.addEventListener("keydown", event => {
-  if (event.key === "Escape" && box.readOnly) { stop(); unlock(); }
+  if (event.key === "Escape" && box.readOnly) { stop(); unlock(); again(); setTimeout(again, 5000); }
   if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
   if (!event.repeat && !box.readOnly && box.value.trim()) form.requestSubmit();

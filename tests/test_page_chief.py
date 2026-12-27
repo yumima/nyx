@@ -266,7 +266,7 @@ class PageChief(Fixture):
         for path in (*ui.IN_FRAME, "/chief-ask"): self.assertEqual(self.scripts(self.ask("POST", path, {"token": "guess", "only": "example", "text": "x"})), [], path)
         self.assertEqual(self.scripts(self.ask("POST", "/chief-again", {"token": self.key(), "only": "example", "turn": "none"})), [])   # a refusal in the frame
     def test_enter_is_the_scripts_and_the_form_is_sent_without_it(self):
-        for words in ("isComposing", "shiftKey", "keyCode === 229", "event.repeat", "readOnly", "trim()", "focus()", "sessionStorage", "event.persisted", "stop()", "Enter sends, Shift+Enter begins a new line."): self.assertIn(words, ui.SCRIPT)
+        for words in ("isComposing", "shiftKey", "keyCode === 229", "event.repeat", "readOnly", "trim()", "focus()", "sessionStorage", "event.persisted", "stop()", "setTimeout(again, 5000)", "Enter sends, Shift+Enter begins a new line."): self.assertIn(words, ui.SCRIPT)
         self.assertNotIn("</", ui.SCRIPT); self.assertNotIn("http", ui.SCRIPT)
         bare = re.sub(r"<script>.*?</script>", "", self.ask("GET", HERE)[1], flags=re.S); self.assertNotIn("Enter sends", bare)   # what a browser without scripts shows
         form = re.search(r'<form class="ask" method="post" action="/chief-ask">.*?</form>', bare, re.S)[0]; self.assertIn("<button>Send</button>", form)
