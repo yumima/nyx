@@ -32,7 +32,7 @@
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
   nyx approve <id> --at "<date> <hour>"   the same yes for a time: the effect is carried out then, if the stop and the limits allow it then
   nyx reject <id>           say no; nothing happens. A plan that has its yes too, until a job takes it up, or once no change came of it
-  nyx again <id>            have a plan built again that a job took up and of which no change came; the job's next run takes it up
+  nyx again <id>            have a plan built again that a job took up and of which no change came, or a task tried once more that was set aside after three same failures; the job's next run takes it up
   nyx posted <id> [address]   say that you posted an item that is yours to post, with the address of the post where there is one
   nyx posted <id> --not "<why>"   say that you did not post it, and why
                             the same two answer an effect of which Nyx can't tell whether it was sent, or whether it was taken back: it did go out or is still there, or not; nothing is sent again
@@ -1016,6 +1016,8 @@ def show(home, item):
         print(f"  {line}")
     if service.merge_words(item):
         print(f"  {service.merge_words(item)}")
+    for line in item.get("shares_told", ()):
+        print(f"  {line}")
     if "times" in item:
         print(f"  found {item['times']} time(s){', and no longer' if item['over'] else ''}")
     if "verdict" in item:
@@ -1500,7 +1502,7 @@ def command(home, name, rest, run, service):
             print(line)
         return 0
     if name == "show" and len(rest) == 1:
-        item = service.item(home, rest[0])
+        item = service.item(home, rest[0], shares=True)
         if item is None:
             print(f"nyx: no single item begins with {rest[0]!r}")
             return 4
