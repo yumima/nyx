@@ -244,7 +244,7 @@ class Flow(Fixture):
     def test_when_the_application_cant_be_made_ready_no_test_ran(self):
         self.settings('prepare = []', 'prepare = ["echo no database >&2; exit 3"]'); self.settings('"echo all good"', '"touch ran-anyway"')
         text = self.results()
-        self.assertIn("Totals: 0 passed, 0 failed, 2 didn't finish", text); self.assertIn("could not be made ready", text); self.assertIn("no database", text)
+        self.assertIn("Totals: 0 passed, 0 failed, 0 didn't finish. 2 skipped: could not run.", text); self.assertIn("could not be made ready", text); self.assertIn("no database", text)
         self.assertFalse((self.app / "ran-anyway").exists())
     def test_a_started_application_is_looked_for_several_times_a_second(self):
         import socket, time
@@ -680,7 +680,7 @@ class Flow(Fixture):
             self.assertTrue(run.answers(f"http://127.0.0.1:{port}/nothing-here"))
             self.flow(coder)
         finally: server.kill(); server.wait()
-        self.assertIn("0 passed, 0 failed, 2 didn't finish", service.inbox(self.home)[0]["content"]["tests"])
+        self.assertIn("not run on this change: the application already runs at", service.inbox(self.home)[0]["content"]["tests"])
     def test_a_command_out_of_time_takes_what_it_started_with_it(self):
         import time
         started = time.time()
