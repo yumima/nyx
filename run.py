@@ -1524,6 +1524,8 @@ def worked(home, st, application, job_name, engines, host, again):
                 raise
             st.say(late(batch[0]), "yes")   # the fault of this asking alone: those behind it are not kept waiting, and it is tried again
             record(home, app=app, job=job_name, stage="decide", result="skipped", reason=f"{batch[0]['asked'].splitlines()[0][:120]}: {error}")
+            if isinstance(error, engines_module.Late) and isinstance(unheard, engines_module.Late):   # two in one run point at the engine: the others are not given its whole time each
+                raise
             unheard = unheard or error
             continue
         by = st.noted(step, "maker")
@@ -1552,12 +1554,10 @@ def worked(home, st, application, job_name, engines, host, again):
         if "asked" in batch[0]:   # each asking can take an engine minutes
             st.unsay(late(batch[0]))
             moved_on(home, st, application)
-    if unheard:   # the job did not do all it was given: it ends as one that failed, and looks again
-        raise unheard
     st.saw(app, job_name, commits)
     # A test run of the main branch's own commit, in which every command finished and the engine answered, is a whole look:
     # what it no longer shows is over, and would be a new item if it came back. Anything less says nothing about what stands.
-    whole = whole and not unread and not getattr(engine, "dropped", 0)   # what a second look took away was still found: it isn't gone
+    whole = whole and not unread and not unheard and not getattr(engine, "dropped", 0)   # what a second look took away was still found: it isn't gone
     if whole and own and any("tests" in one for one in new) and all(one["whole"] for one in new if "tests" in one):
         for gone in st.close_unseen(app, job_name, began):
             record(home, app=app, job=job_name, stage="decide", item=gone, kind="item", result="no longer seen")
@@ -1565,6 +1565,8 @@ def worked(home, st, application, job_name, engines, host, again):
         record(home, app=app, job=job_name, stage="verify", result="dropped", count=engine.dropped)
     if getattr(engine, "unchecked", 0):
         record(home, app=app, job=job_name, stage="verify", result="unknown", count=engine.unchecked, reason="the second look gave no clear word: kept, not checked")
+    if unheard:   # last, when all that was done is kept: the job did not do all it was given, ends as one that failed, and looks again
+        raise unheard
     left = f"skipped: {engines_module.CUT}, twice, for {cut} input{'s' if cut > 1 else ''}" if cut else ""
     if cut and not heard:   # nothing was answered at all, and that is not a run that found nothing
         return left
