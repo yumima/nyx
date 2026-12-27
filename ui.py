@@ -35,6 +35,7 @@ import time
 import typing
 import urllib.parse
 
+import drawing
 import engines
 import keys
 import ops
@@ -135,6 +136,7 @@ a.go { display: inline-block; padding: .45rem 1rem; border-radius: .5rem; backgr
 .strip a:hover { background: var(--pill); color: inherit; } .strip a.on { background: var(--band); color: inherit; font-weight: 600; border-color: var(--line); border-bottom-color: var(--band); box-shadow: inset 0 2.5px 0 var(--tint); }
 .strip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .strip .dot { flex: none; margin: 0; } .strip .count { padding: 0 .5rem; border-radius: 1rem; background: #ff9f0a; color: #1c1c1e; font-size: .75rem; font-weight: 600; }
 .strip ~ .bench { height: calc(100vh - 6.6rem); } .strip + .flows { margin-top: 0; padding-top: 1rem; } .strip + .flows h3 { display: none; }
+header a.tab:focus, header a.apart:focus, .strip a:focus { background: color-mix(in srgb, var(--tint) 14%, transparent); color: inherit; } header a.tab:active, header a.apart:active, .strip a:active { background: var(--tint); color: #fff; } .strip a:focus-visible { outline-offset: -3px; }
 a.apart { color: var(--tint); }
 body.chief { display: flex; flex-direction: column; height: 100vh; margin: 0; background: var(--card); } .chief iframe { flex: 1; min-height: 0; width: 100%; border: 0; } .chief > .said { margin: 0; border-radius: 0; overflow-wrap: anywhere; }
 .chief .top { padding: .8rem 1rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; } .chief .top p { margin: .3rem 0; } .chief .ask { max-width: none; padding: .8rem 1rem; border-top: 1px solid var(--line); } .chief .ask p { margin: 0; overflow-wrap: anywhere; } .chief .ask textarea { min-height: 5rem; }
@@ -1075,7 +1077,8 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out=
     form of the page carries the name on, so it stays chosen until the owner goes back to all of them; the tabs of the applications name their own. `beside` is the
     work the first steps started."""
     doing = beside.now if beside else Doing()   # read before anything else: what a step that is said to be over made is there when the page looks
-    drawn = sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, doing, did, about)
+    with drawing.of(home) as once:   # all this page shows is read once, for this page; a button is answered with the home itself
+        drawn = sheet(once, token, chosen, said, box, view, port, out, commit, ask, only, doing, did, about)
     if not only:
         return drawn
     carried = e(urllib.parse.urlencode({"only": only}))

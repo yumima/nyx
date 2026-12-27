@@ -581,7 +581,7 @@ def available(host, home=None):
     """name -> function, for every engine in host.toml that can be started. One that can't is left out, and its jobs are
     skipped: a model with a key is one of them where Nyx's own folders are not given."""
     found = {}
-    if host:   # settings that can't be read take nothing out of what is kept from every room
+    if host and not hasattr(home, "kept"):   # settings that can't be read take nothing out of what is kept from every room, nor does a page that is being drawn, which may have read them earlier
         seal.keep_out([host["hidden"]] if isinstance(host.get("hidden"), str) else [])   # the hidden cases: there in no room
     for name, setting in (host or {}).get("engines", {}).items():
         if setting["kind"] == "model" and setting.get("command"):   # a program in a model's place

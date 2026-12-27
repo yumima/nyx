@@ -97,6 +97,12 @@ def settings(home):
     return path, text, host
 
 
+def usable(home):
+    """The owner's settings alone, to show how things stand. Refused as `settings` refuses."""
+    host = home.host()
+    return settings(home)[2] if host is None else host   # read once more only to say why it can't be used
+
+
 def written(path, text):
     """Write host.toml anew, whole or not at all, and only when it is usable as it would then read."""
     try:
@@ -1063,7 +1069,7 @@ def connections(home, app=None):
     """What can be connected and how each stands, as Nyx last recorded it: {"problem", "engines", "accounts", "reads"}.
     With `app`, the accounts and what is read are that application's alone. No network is asked for it and no key's value is read."""
     try:
-        _, _, host = settings(home)
+        host = usable(home)
     except Refused as error:
         return {"problem": str(error), "engines": [], "accounts": [], "reads": []}
     applications = {name: found for name, found in run.applications(home).items() if app in (None, name)}
@@ -1120,7 +1126,7 @@ def state_of(home, engines_alone=False):
     """Everything outside Nyx that this computer's settings name or could name, and what each still needs: lines to
     read, each with the one command that finishes it. Nothing is asked of any network for it. With `engines_alone`, what needs no key read."""
     try:
-        _, _, host = settings(home)
+        host = usable(home)
     except Refused as error:
         return [f"settings   {error}"]
     ready, lines = engines.available(host, home), []

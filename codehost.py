@@ -76,6 +76,10 @@ def table_of(home, config):
 def lacking(home, application, host):
     """What is missing before anything can be opened for this application now: (one word for it, why in words). The word
     is code_host, proposals, key, remote or program, and "" when nothing is missing."""
+    return nyx.once(home, ("lacking", application.config["name"]), lambda: missing(home, application, host))
+
+
+def missing(home, application, host):
     config = application.config
     app, table = config["name"], config.get("code_host")
     if table is None:
