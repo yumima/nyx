@@ -39,17 +39,19 @@ jobs:
           page.write_text(page.read_text().replace("@PROJECTS@", sys.argv[1]))
           PY
           # Clones: the record the landing page's source keeps (GitHub gives 14 days, to the
-          # owner only), else what the served page shows. Downloads: the release files.
+          # owner only), else what the served page shows. Downloads: the release files, and those
+          # of the releases GitHub no longer lists (kept there too).
           n=$(gh api --paginate "repos/${{ github.repository }}/releases?per_page=100" --jq '.[].assets[] | select(.name | test("^nyx-")) | .download_count' | jq -s 'add // 0')
           if curl -fsS --retry 3 https://yumima.github.io/nyx-clones.json -o counts.json &&
              jq -e '(.clones | numbers) and (.unique | numbers)' counts.json > /dev/null; then
-            clones=$(jq .clones counts.json) unique=$(jq .unique counts.json)
+            clones=$(jq .clones counts.json) unique=$(jq .unique counts.json) kept=$(jq '.downloads_kept // 0' counts.json)
           else
             echo "::warning::no /nyx-clones.json; the served page's clones are kept"
             page=$(curl -fsS --retry 3 https://yumima.github.io/nyx/)
             clones=$(sed -n 's/.*data-clones="\([0-9]*\)".*/\1/p' <<< "${page}")
             unique=$(sed -n 's/.*data-unique="\([0-9]*\)".*/\1/p' <<< "${page}")
           fi
+          kept=${kept:-0} n=$((n + ${kept:-0}))
           [ -n "${clones}" ] && [ -n "${unique}" ] || { echo "::error::no clone count"; exit 1; }
           # The version and its day: the highest version among the releases, which is the one the install command takes.
           newest=$(gh api --paginate "repos/${{ github.repository }}/releases?per_page=100" | jq -rs 'add | map(select(.tag_name | test("^v[0-9]+(\\.[0-9]+)*$")))
