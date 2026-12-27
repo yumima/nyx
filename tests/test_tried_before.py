@@ -64,9 +64,11 @@ class TriedBefore(Base):
         self.once_more(plan); self.outside(name="other", model="two")
         run.cycle(self.home, {"other": self.says()}, only=("example", "build")); self.assertEqual(len(self.told), 3)
         brief, inputs = self.told[-1]; self.assertIn(CAUSE, brief); self.assertEqual(self.earlier(inputs), [])
-    def test_an_engine_outside_whose_model_is_not_known_is_handed_no_words(self):
-        self.may_leave(); self.outside(); path = self.home.config / "host.toml"; path.write_text(path.read_text().replace(', "--model", "one"', "")); self.first()
-        brief, inputs = self.tried(); self.assertIn(CAUSE, brief); self.assertNotIn("under the id earlier", brief); self.assertEqual(self.earlier(inputs), [])   # another maker's program can stand under the same name now
+    def test_another_program_under_the_same_name_is_handed_no_words(self):
+        self.may_leave(); self.outside(); path = self.home.config / "host.toml"; path.write_text(path.read_text().replace(', "--model", "one"', "")); plan = self.first()
+        self.assertEqual(self.earlier(self.tried()[1]), [WORDS])   # the same one, though its command names no model
+        self.once_more(plan); path.write_text(path.read_text().replace('command = ["true"]\n', 'command = ["true", "--other"]\n').replace('command = ["true"]', 'command = ["true", "--other"]'))
+        self.assertIn("--other", path.read_text()); brief, inputs = self.tried(); self.assertIn(CAUSE, brief); self.assertNotIn("under the id earlier", brief); self.assertEqual(self.earlier(inputs), [])
     def test_the_words_and_who_said_them_are_kept_together_or_not_at_all(self):
         self.may_leave(); self.outside(); self.first(); (self.home.config / "host.toml").write_text(test_flow.HOST); real = state.State.say
         def say(st, about, what):
@@ -109,7 +111,7 @@ class TriedBefore(Base):
         plan = self.first(); other = json.dumps(["other", *json.loads(self.kept(plan))[1:]]); self.record(lambda st: st.say(f"earlier/build/{plan}", other))
         brief, inputs = self.tried(); self.assertNotIn(BEFORE, brief); self.assertEqual(len(inputs), 1)
     def test_another_job_that_came_to_nothing_in_between_takes_nothing_away(self):
-        plan = self.first(); self.record(lambda st: st.say(f"nothing/{plan}", json.dumps(["other", "it did something else", 1.0, "coder", "", True])))
+        plan = self.first(); self.record(lambda st: st.say(f"nothing/{plan}", json.dumps(["other", "it did something else", 1.0, "", True])))
         brief, inputs = self.tried(); self.assertIn(CAUSE, brief); self.assertNotIn("something else", brief); self.assertEqual(self.earlier(inputs), [WORDS])
     def test_a_record_of_the_job_and_the_cause_alone_is_read(self):
         plan = self.first(); self.record(lambda st: st.say(f"earlier/build/{plan}", json.dumps(json.loads(self.kept(plan))[:2])))
