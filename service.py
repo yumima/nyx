@@ -2797,6 +2797,7 @@ DRAFT_SWAPS = (   # the seven places of examples/template/.nyx/app.toml a draft 
     'location = "https://api.github.com/repos/owner/name"\n',
     "to_authority = [] ",
 )
+ABOUT = 'about = "one phrase saying what the application is"\n'   # and the one that only an application begun from its owner's words replaces
 
 
 def comment_lines(words):
@@ -2828,13 +2829,14 @@ def unnamed(name):
     return f"the folder's name, {str(name)[:80]!r}, can't be an application's name as it is: letters, digits, dots, dashes and underscores, and not engines"
 
 
-def draft_files(name, repo, tests, commit, github=False, migrations=False):
+def draft_files(name, repo, tests, commit, github=False, migrations=False, new=None):
     """The files of a .nyx at rest for an application that has none, made from Nyx's template by fixed text:
     ({path inside .nyx: bytes}, []) or (None, why not). Nothing is written and no program is run. A model's words,
-    what a survey said about the tests, go in as comments only."""
+    what a survey said about the tests, go in as comments only. `new`, (the owner's account, their words), is for an
+    application that `nyx new` begins: it has no survey and no commit yet, and the words say what it is about."""
     if unnamed(name):
         return None, [unnamed(name)]
-    if not isinstance(commit, str) or re.fullmatch(r"[0-9a-f]{40,64}", commit) is None or not isinstance(tests, str):
+    if new is None and (not isinstance(commit, str) or re.fullmatch(r"[0-9a-f]{40,64}", commit) is None or not isinstance(tests, str)):
         return None, ["the survey names no commit or says nothing of the tests"]
     if not isinstance(repo, str) or codehost.REPO.fullmatch(repo) is None:
         repo = ""   # the owner writes it
@@ -2842,10 +2844,17 @@ def draft_files(name, repo, tests, commit, github=False, migrations=False):
     if "app.toml" not in files:
         return None, ["Nyx's own template, examples/template/.nyx, is missing"]
     text = files["app.toml"].decode("utf-8")
-    for old in DRAFT_SWAPS:
+    for old in (*DRAFT_SWAPS, *((ABOUT,) if new else ())):
         if text.count(old) != 1:   # the template changed under the draft: refuse, never guess
             return None, [f"Nyx's own template is not as a draft expects it: {old[:40]!r}"]
     head, named, held, tested, people, issues, marked = DRAFT_SWAPS
+    if new:   # each stands in the place of a draft's own, so the replacements below find nothing more to change there
+        text = text.replace(head, "# This application's settings, written by nyx new from Nyx's template: fixed text, and nothing a model chose.\n"
+                                  "# Every job is switched off and no test command is listed, until that is changed here and committed to the main branch.\n", 1)
+        text = text.replace(people, f"people = [{json.dumps(new[0], ensure_ascii=False)}]\n", 1)
+        text = text.replace(held, 'repo = "owner/name"   # no code host yet: write its repository here once there is one\n', 1)
+        text = text.replace(tested, '[tests]\n# Once the first change is merged, the skeleton and its tests: on_commit = ["sh test.sh"]\n'
+                                    "on_commit = []\nnightly = []\nweekly = []\n", 1)
     text = text.replace(head, "# A draft of this application's settings, written by nyx draft from Nyx's template: fixed text, and nothing a model chose.\n"
                               "# Nothing here counts until you merge it into the main branch. Fill it in first, then run from Nyx:\n"
                               "#   nyx check /path/to/your/app\n"
@@ -2864,6 +2873,8 @@ def draft_files(name, repo, tests, commit, github=False, migrations=False):
                                 f"# What the survey of {commit[:12]} said about the tests. A model's words, not checked: write the commands that are right into the lists below.\n"
                                 + "".join(line + "\n" for line in comment_lines(tests)) + "on_commit = []\nnightly = []\nweekly = []\n", 1)
     text = text.replace("enabled = true", "enabled = false")
+    if new:   # after every other replacement, so that none of them changes the owner's words
+        text = text.replace(ABOUT, f"about = {json.dumps(new[1][:200], ensure_ascii=False)}\n", 1)
     files["app.toml"] = text.encode("utf-8")
     config, wrong = nyx.load(files)
     if config is None:
