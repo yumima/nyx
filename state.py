@@ -51,6 +51,8 @@ create table if not exists lessons (source text primary key, app text not null, 
 create table if not exists asks (id text primary key, app text not null, job text not null, text text not null, who text not null, at real not null);
 create table if not exists brought (id text primary key, counts text not null, at real not null);   -- what an effect brought, in numbers, as its connector last told
 create table if not exists used (engine text not null, at real not null, tokens_in integer not null, tokens_out integer not null);   -- what an outside model's address counted for one answer
+create table if not exists askings (id integer primary key, app text not null, job text not null, engine text not null, model text not null, input text not null,
+    item text not null default '', at real not null, took real);   -- each time a coding engine was given a task, and the pull request it went into; took is null where the time is not known
 create table if not exists edited (id text primary key);   -- the items a person changed before saying yes
 create table if not exists rounds (item text, base text, who text not null, asked text not null, stands text not null, at real not null,
     why text not null default '', was text not null default '', revised integer not null default 0, primary key (item, base));   -- what was asked for of a pull request, one row for each commit it was asked of; stands is asked, made (committed here, not yet at the code host), pushed or handed (back to the authority, and why); was is the item's content before the revision, and revised says that one was made, also once was is forgotten
@@ -621,6 +623,27 @@ class State:
     def start(self, app, what):
         """Note that something costly was started, whatever becomes of it."""
         self.db.execute("insert into started (app, what, at) values (?, ?, ?)", (app, what, time.time()))
+
+    def asking_began(self, app, job, engine, model, input):
+        """Note that a coding engine is given a task; the id of that asking. How long it took is not known until `asking_ended` says so."""
+        return self.db.execute("insert into askings (app, job, engine, model, input, at) values (?, ?, ?, ?, ?, ?)", (app, job, engine, model, input, time.time())).lastrowid
+
+    def asking_ended(self, id, took):
+        """The seconds the engine worked, whatever came of it."""
+        self.db.execute("update askings set took = ? where id = ?", (took, id))
+
+    def asking_dropped(self, id):
+        """The engine never had its turn, so this was no asking."""
+        self.db.execute("delete from askings where id = ?", (id,))
+
+    def askings_for(self, app, job, input, item):
+        """The askings of this task that went into no pull request yet went into this one."""
+        self.db.execute("update askings set item = ? where app = ? and job = ? and input = ? and item = ''", (item, app, job, input))
+
+    def askings(self, app=None):
+        """Every asking of a coding engine, the oldest first; with an application's name, its own alone."""
+        names = ("id", "app", "job", "engine", "model", "input", "item", "at", "took")
+        return [dict(zip(names, row)) for row in self.db.execute(f"select {', '.join(names)} from askings where ? is null or app = ? order by id", (app, app))]
 
     def unstart(self, app, what):
         """Take the latest start of this back: it was not made after all."""

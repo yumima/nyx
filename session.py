@@ -284,6 +284,8 @@ class Session:
                 say(f"  {SPOT.get(one['state'], '◇')} {one['app'] + ' · ' + one['job']:<24} {one['engine'] or 'no engine':<12} {judged:<22} {(one['problem'] or one['state'])[:90]}")
                 if service.review_words(one["review"]):
                     say(f"      {service.review_words(one['review'])}")
+                if service.ends_words(one["ends"]):
+                    say(f"      ended {service.ends_words(one['ends'])} in the last {service.WEEK_OF_ENDS} days")
         elif name == "run" and len(rest) == 2:
             if self.app and rest[0] != self.app:   # a session of one application runs no job of another
                 say(f"  This session is of {self.app} alone: /run {self.app} <job>")
@@ -350,6 +352,8 @@ class Session:
             now = service.status(home, self.app)
             for app, about in now["applications"].items():
                 say(f"  {app:<16} " + ((f"STOPPED: {now['alone'][app]}. in a terminal: nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode}" for job, mode in about["jobs"].items())) if about["usable"] else f"NOT USABLE: {about['problems'][0]}"))
+                for line in service.ended_lines(about):
+                    say(f"    {line}")
         elif name == "ready" and not rest:
             certain = self.app is None or service.unlisted(service.run.applications(home), self.app)   # as `nyx ready` says it, also of one no longer listed
             for line in ready.lines(ready.found(home, self.app), self.app, certain):

@@ -1480,6 +1480,8 @@ def command(home, name, rest, run, service):
             for app, about in now["applications"].items():
                 print(said(app, about))
                 reviewed(about)
+                for line in service.ended_lines(about):
+                    print(f"  {line}")
             return 0
         listed = [one for one in service.projects(home) if one["name"] in now["applications"]]
         for state in service.STATES:   # grouped by how each stands, those that need the owner first
@@ -1488,7 +1490,8 @@ def command(home, name, rest, run, service):
                 print(f"{state}:")
             for one in mine:
                 print(said(one["name"], now["applications"][one["name"]]) + (f" · {one['waiting']} waiting" if one["waiting"] else "") + (f" · {service.on_their_own(one['queued'])}" if one["queued"] else "") + (f" · working on {one['doing']['job']}" if one["doing"] else "")
-                      + (" · last ran " + time.strftime("%b %d %H:%M", time.localtime(one["ran"])) if one["ran"] else ""))
+                      + (" · last ran " + time.strftime("%b %d %H:%M", time.localtime(one["ran"])) if one["ran"] else "")
+                      + "".join(f" · {line}" for line in service.ended_lines(now["applications"][one["name"]])))   # on its own line, so that the list stays one line for each
                 reviewed(now["applications"][one["name"]])
         return 0
     if name == "inbox" and len(rest) <= 1:
