@@ -8,8 +8,8 @@ The applications, host.toml, the record and what git says of the open pull reque
 kept with the page. The main branch is resolved anew for each page, so a merge shows on the next one. Only what a .nyx
 folder held at one commit, which never changes, is kept from one page to the next, and each page is handed a copy.
 
-It is for showing alone. A command, the guard and a cycle are given the home itself, which reads everything anew, and
-refuse this one: `run.anew`. The record is opened here so that nothing can be written to it.
+It is for showing alone. A command, the guard and a cycle are given the home itself, which reads everything anew (the
+applications by `plain`, which takes nothing that is kept here), and refuse this one: `run.anew`. The record is opened here so that nothing can be written to it.
 """
 import collections
 import contextlib
@@ -136,14 +136,35 @@ def folder(get, tree):
     return dict(sorted(found.items(), key=lambda one: one[0].encode()))
 
 
+def main_of(get):
+    """The main branch as run.main_ref finds it, without asking the remote: (its name, its commit)."""
+    for name in run.MAINS:
+        if found := get(f"{name}^{{commit}}"):
+            return name, found[0]
+    raise OSError("no main branch found")
+
+
+def files_at(get, path, commit):
+    """The files of the .nyx at this commit, read now."""
+    bare = (path / "objects").is_dir() and (path / "HEAD").is_file()   # a repository without files of its own has no folder to start from
+    there = get(commit + (":.nyx" if bare else ":./.nyx"))   # of the listed folder, as nyx.read_main reads it, and not of a repository around it
+    return folder(get, there) if there and there[1] == "tree" else {}
+
+
+def plain(path):
+    """One application for `run.by_name`, for whoever decides or acts: all of it read now by one program, and nothing taken from what is kept for a page, nor kept for one."""
+    with objects(path) as get:
+        ref, main = main_of(get)
+        files = files_at(get, path, main)
+    return ref, files, *nyx.load(files)
+
+
 def settings_at(get, path, commit):
     """The settings, what is wrong with them and the files of the .nyx at this commit: a copy of what is kept, or read now."""
     with KEEPING:
         kept = SETTINGS.get(str(path), {}).get(commit)
     if kept is None:
-        bare = (path / "objects").is_dir() and (path / "HEAD").is_file()   # a repository without files of its own has no folder to start from
-        there = get(commit + (":.nyx" if bare else ":./.nyx"))   # of the listed folder, as nyx.read_main reads it, and not of a repository around it
-        files = folder(get, there) if there and there[1] == "tree" else {}
+        files = files_at(get, path, commit)
         kept = (*nyx.load(files), files)
         with KEEPING:
             mine = SETTINGS.setdefault(str(path), {})
@@ -171,9 +192,7 @@ def read(home, path):
     pull requests name is looked up by the same program."""
     branches, commits = nyx.once(home, "proposed", lambda: proposed(home))
     with objects(path) as get:
-        ref, main = next(((name, found[0]) for name in run.MAINS if (found := get(f"{name}^{{commit}}"))), (None, ""))
-        if ref is None:
-            raise OSError("no main branch found")
+        ref, main = main_of(get)
         config, wrong, files = settings_at(get, path, main)
         home.kept["commits", str(path)] = {ref: main} | {name: found[0] if (found := get(f"{name}^{{commit}}")) else None for name in (*branches, *commits)}
     return ref, files, config, wrong

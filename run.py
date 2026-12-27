@@ -164,11 +164,14 @@ def applications(home, fetch=False, only=None):
     one's remote is asked for what is new. A page that is being drawn is given what it read once for all it shows."""
     if hasattr(home, "kept") and not fetch:
         return home.applications()
+    if not fetch:
+        import drawing   # here, not at the top: it reads this module
+        return by_name(home, drawing.plain)
     def read(path):
-        ref, fetched = main_ref(path, fetch and not only)
+        ref, fetched = main_ref(path, not only)
         files = nyx.read_main(path, ref)
         config, wrong = nyx.load(files)
-        if fetch and only and (config["name"] if config else path.name) == only:   # which one it is was read first, as last fetched
+        if only and (config["name"] if config else path.name) == only:   # which one it is was read first, as last fetched
             ref, fetched = main_ref(path, True)
             files = nyx.read_main(path, ref)
             config, wrong = nyx.load(files)
@@ -367,11 +370,11 @@ def looked(home, st, application, item, took):
     return status, reason
 
 
-def answered(home, st, config, item, word, who=None):
+def answered(home, st, config, item, word, who=None, apps=None):
     """Keep what the owner answered beside what was suggested for this item: yes, no, words or again. It is called before
     the answer is written, with the item as it was, so an answer counts only for the very question it was given to.
     Another person's answer counts for nothing, and so does what became of a pull request (`who` is None) that anyone but
-    the owner may merge or close: Nyx can't tell who did."""
+    the owner may merge or close: Nyx can't tell who did. `apps` are the applications, where the caller has just read them for this very answer."""
     me, authority = (home.host() or {}).get("owner"), config["authority"]
     if not st.was_suggested(item["id"]):
         return
@@ -381,7 +384,7 @@ def answered(home, st, config, item, word, who=None):
     elif who != me:
         return
     import service, suggest   # here, not at the top: they read this module
-    st.suggestion_answered(item["id"], suggest.mark(st, item, service.answerable(home, st, item, applications(home), {"before its merge": True} if who is None else {})), word)
+    st.suggestion_answered(item["id"], suggest.mark(st, item, service.answerable(home, st, item, applications(home) if apps is None else apps, {"before its merge": True} if who is None else {})), word)
 
 
 def carry(home, st, application, item):

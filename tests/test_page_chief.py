@@ -7,7 +7,7 @@ import test_chief, test_ui
 
 helpers = lambda of: {name: value for name, value in vars(of).items() if not name.startswith(("test_", "__"))}
 Fixture = type("Fixture", (unittest.TestCase,), helpers(test_chief.Fixture) | helpers(test_chief.Chief) | {name: vars(test_ui.Page)[name] for name in ("ask", "token")})
-PLAIN = "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'"
+PLAIN = "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'"
 HERE, TALK, REFRESH = "/chief?only=example", "/chief?only=example&part=talk", 'http-equiv="refresh"'
 
 
