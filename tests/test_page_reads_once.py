@@ -196,9 +196,14 @@ class ForShowingAlone(Kept):
         self.assertEqual([name for name in seen if seen[name]], ["as-it-is", "squashed", "empty", "crossed"]); self.assertEqual([seen["conflict"], seen["open"], seen["alone"], seen["never"]], [False] * 4)
 
 
-class Heard(unittest.TestCase):
+class Heard(Kept):
     def test_a_link_that_is_pressed_shows_it_by_style_alone(self):
-        for link in ("header a.tab", ".strip a"):
+        links = set()
+        for how in self.views().values():   # whatever link a header holds, the one to the chief among them
+            header = re.search(r"<header>.*?</header>", ui.page(self.home, "t", **how), re.S)[0]
+            for link in re.findall(r"<a\b[^>]*>", header): links.add("header a." + re.search(r'class="([\w-]+)', link)[1])
+        self.assertEqual(links, {"header a.tab", "header a.apart"})
+        for link in (*links, ".strip a"):
             for when in (":active", ":focus"): self.assertRegex(ui.STYLE, re.escape(link + when) + r"[^{}]*\{ background: ")
         self.assertIn(":focus-visible { outline: 2px solid", ui.STYLE); self.assertNotIn("<script", ui.STYLE)
 
