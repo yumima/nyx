@@ -42,6 +42,8 @@ create table if not exists turns (app text not null, job text not null, at real 
 create table if not exists makers (id text primary key, engine text not null, model text not null);   -- which engine and model made an item, as Nyx chose it
 create table if not exists merges (id text primary key, proposed integer, went integer, added integer, why text not null, at real not null);   -- how much review changed of a merged pull request, in lines: proposed, how many of them went in, and added at review; null where it can't be told, and why
 create table if not exists idle (app text not null, job text not null, input text not null, cause text not null, said text not null, at real not null);   -- a coding task nothing came of: the cause as Nyx measured it, and the end of what the engine said
+create table if not exists stuck (app text, job text, input text, engine text not null, told text not null, task text not null, cause text not null, times integer not null,
+    aside real not null default 0, item text not null default '', primary key (app, job, input));   -- a task its engine got nowhere with: how often in a row with the same cause, when it was set aside (0 while it is counted), and the item that stands for it
 create table if not exists versions (app text, job text, mark text, main text not null, at real not null, primary key (app, job, mark));
 create table if not exists told (id text primary key, brief text not null);
 create table if not exists lessons (source text primary key, app text not null, job text not null, verdict text not null, text text not null,
@@ -690,6 +692,39 @@ class State:
     def nothings(self, app, job, most=5):
         """The last coding tasks of a job that nothing came of, newest first."""
         return [dict(zip(("input", "cause", "said", "at"), row)) for row in self.db.execute("select input, cause, said, at from idle where app = ? and job = ? order by rowid desc limit ?", (app, job, most))]
+
+    def got_nowhere(self, app, job, input, engine, told, task, cause):
+        """Count that an engine failed on a task: how often in a row now, by the same engine, told the same, of the same task and with the same cause. Anything else begins at 1."""
+        row = self.stuck(app, job, input)
+        times = row["times"] + 1 if row and (row["engine"], row["told"], row["task"], row["cause"]) == (engine, told, task, cause) else 1
+        self.db.execute("insert into stuck (app, job, input, engine, told, task, cause, times, aside, item) values (?, ?, ?, ?, ?, ?, ?, ?, 0, '') on conflict (app, job, input) do update set "
+                        "engine = excluded.engine, told = excluded.told, task = excluded.task, cause = excluded.cause, times = excluded.times, aside = 0, item = ''", (app, job, input, engine, told, task, cause, times))
+        return times
+
+    def stuck_of(self, app=None, job=None):
+        """Every task an engine got nowhere with, counted or set aside, the oldest first."""
+        names = ("app", "job", "input", "engine", "told", "task", "cause", "times", "aside", "item")
+        return [dict(zip(names, row)) for row in self.db.execute(f"select {', '.join(names)} from stuck where (? is null or app = ?) and (? is null or job = ?) order by rowid", (app, app, job, job))]
+
+    def stuck(self, app, job, input):
+        """The same of one task; None when no engine failed on it since it was last built."""
+        return next((row for row in self.stuck_of(app, job) if row["input"] == input), None)
+
+    def set_aside(self, app, job, input, item):
+        """A task is set aside from now on, and this item stands for it."""
+        self.db.execute("update stuck set aside = ?, item = ? where app = ? and job = ? and input = ?", (time.time(), item, app, job, input))
+
+    def set_aside_as(self, item, job=None):
+        """The task that was set aside and that this item stands for, with `job` the one of that job; None when there is none."""
+        return next((row for row in self.stuck_of(job=job) if row["item"] == item and row["aside"]), None)
+
+    def once_more(self, app, job, input, times):
+        """A task that was set aside is tried again, with so many failures counted already."""
+        self.db.execute("update stuck set aside = 0, item = '', times = ? where app = ? and job = ? and input = ?", (times, app, job, input))
+
+    def unstuck(self, app, job, input):
+        """Nothing is counted of this task any more."""
+        self.db.execute("delete from stuck where app = ? and job = ? and input = ?", (app, job, input))
 
     def last_runs(self, app, job, most=12):
         """A job's last runs, oldest first: when each ended, whether it did its work, and the seconds it took (None when that isn't known)."""

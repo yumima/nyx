@@ -315,7 +315,7 @@ def outcome(token, told, did):
             f'{undoing(token, item) if told["undo"] else ""}{asking_anew(token, item) if told.get("anew") else ""}{judging(token, item) if asked else ""}</div>')
 
 
-TECHNICAL = ("branch", "commit", "paths", "for", "failure", "alone")   # what of a proposal's content is for whoever looks closer
+TECHNICAL = ("branch", "commit", "tested", "base", "paths", "for", "failure", "alone")   # what of a proposal's content is for whoever looks closer
 
 
 def whole(home, token, item):
@@ -328,7 +328,7 @@ def whole(home, token, item):
     if need:
         there = "".join(f' <a href="{e(address)}" rel="noreferrer noopener">{e(address)}</a>' for address in need["there"])
         one = suggest.of(home, item, apps, need)
-        head = f'<h2>{e(need["ask"])}{there}</h2>{suggested(one)}{noted(need)}{answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR else "")
+        head = f'<h2>{e(need["ask"])}{there}</h2>{suggested(one)}{noted(need)}{answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR and not service.set_aside(item) else "")
     else:
         withdraw = button("reject", token, service.WITHDRAW, "", f"Withdraw: {called(item)}", id=item["id"]) if service.can_withdraw(home, item, apps) else ""
         head = f'<h2>{e(service.title(item)[:120] or item["kind"])}</h2><p>{e(item["reason"])}</p>{undoing(token, item) if service.undoable(home, item, apps) else ""}{asking_anew(token, item) if service.can_ask_anew(home, item, apps) else ""}{withdraw}'
@@ -347,8 +347,9 @@ def whole(home, token, item):
     rounds = "".join(f"<p>{e(line)}</p>" for line in service.rounds_told(item))
     asked = f"<h3>Changes asked for</h3>{rounds}" if rounds else ""
     merge = f"<p>{e(service.merge_words(item))}</p>" if service.merge_words(item) else ""
+    shares = "".join(f"<p>{e(line)}</p>" for line in item.get("shares_told", ()))
     fold = lambda name, body: f"<details><summary>{e(name)}</summary>{body}</details>" if body else ""
-    return (f'{head}{asks}<p class="meta">{e(item["app"])} · {e(item["job"])} · {e(moment(item["made"]))}{seen}</p>{asked}{merge}{where}{what}'
+    return (f'{head}{asks}<p class="meta">{e(item["app"])} · {e(item["job"])} · {e(moment(item["made"]))}{seen}</p>{asked}{merge}{shares}{where}{what}'
             f'{fold("Technical details", technical)}{fold("The change", changed(change) if change else "")}{fold("How Nyx got here", f"<table>{lines}</table>" if lines else "")}'
             f'{fold("As a case for .nyx/cases/" + item["job"] + ".toml", "<pre>" + e(as_case) + "</pre>" if as_case else "")}')
 
@@ -663,7 +664,7 @@ def boxed(box):
             + ("<h3>Lessons, from the reasons people gave with their verdicts</h3><ul>" + "".join(f'<li><span class="tag {e(one["verdict"])}">{e(one["verdict"])}</span> {e(one["text"])} <small>{e(LESSON[one["state"]])} · {e(one["reach"])} · on its cases: {e(one["tested"] or "not tested")}{" · " + e(one["without"]) if one["without"] else ""}</small></li>' for one in box["lessons"]) + "</ul>" if box["lessons"] else ""))
 
 
-SPOT = {"done": "fine", "working": "busy", "waiting": "skip"}   # an asking's state as a dot
+SPOT = {"done": "fine", "working": "busy", "waiting": "skip", "set aside": "wrong"}   # an asking's state as a dot
 
 
 def bench(home, token, chosen="", said="", app="", others=()):
@@ -708,7 +709,7 @@ def bench(home, token, chosen="", said="", app="", others=()):
     waits = {"waiting": "It waits for its agent: within a minute, or when the work now running is done.", "working": "Its agent is working on it now. This page keeps itself current."}.get(ask["state"], "")
     middle = (f'<h2>{e(ask["text"].splitlines()[0][:120])}</h2><p class="meta">asked of {e(ask["job"])} of {e(ask["app"])} by {e(ask["who"])} · {e(moment(ask["at"]))} · <b>{e(ask["state"])}</b></p>'
               f'<pre class="words">{e(ask["text"])}</pre>{"<p class=meta>" + waits + "</p>" if waits else ""}'
-              f'{"<h3>What was made of it</h3>" + made if made else "<p class=meta>Nothing was made of it.</p>" if ask["state"] == "done" else ""}'
+              f'{"<h3>What was made of it</h3>" + made if made else "<p class=meta>Nothing was made of it.</p>" if ask["state"] in ("done", "set aside") else ""}'
               f'{"<h3>What its engine said" + (", so far" if told["live"] else "") + "</h3><pre class=said>" + e(told["text"]) + "</pre>" if told else ""}')
     right = changed(change) if change else '<p class="meta">No change to show.</p>'
     return f'<div class="bench">{left}<article>{note}{middle}</article><aside><h3>The change</h3>{right}</aside></div>'
@@ -1136,7 +1137,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
         box_said = outcome(token, service.came(home, did, about, said), did) if said else ""
         return top + f'<div class="wide">{box_said}{needing(home, token, here, app or "")}</div></html>'
     if view == "item":
-        item = service.item(home, chosen)
+        item = service.item(home, chosen, shares=True)
         note = f'<div class="said">{e(said)}</div>' if said else ""
         return top + f'<div class="wide"><article class="whole">{note}{whole(home, token, item) if item else "<p class=meta>No single item is known by this.</p>"}</article></div></html>'
     if view == "work":
@@ -1167,7 +1168,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
     chips = "".join(f'<span class="chip"><span class="dot {spot.get(node["state"], "wrong")}"></span>{e(node["name"])}</span>' for one in drawable for node in one["nodes"] if node["kind"] == "job")
     opened = service.detail(home, *box) if all(box) else None
     lit = f"{box[0]}/{box[1]}" if opened else ""   # the box that is shown in full
-    item = service.item(home, chosen) if chosen else (mine[0] if mine and not opened else None)
+    item = service.item(home, chosen, shares=True) if chosen else (mine[0] if mine and not opened else None)
     def link(one):
         text = service.title(one)
         return (f'<a class="{"on" if item and one["id"] == item["id"] else ""}" href="/?item={e(one["id"])}">{e(text[:70]) or e(one["kind"])}'
