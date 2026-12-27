@@ -31,9 +31,19 @@ class Behind(test_again.Base):
                 (line,) = [line for line in service.log(self.home, limit=None) if line.get("stage") == "decide" and "the long one: " in str(line.get("reason"))]; self.assertEqual(line["result"], "skipped")
                 service.ask(self.home, "example", "plan", "the second", "the-owner"); self.look(self.plans()); self.assertEqual(self.asked, ["the second", "the long one"])
                 self.assertEqual(set(self.states().values()), {"done"})
-    def test_a_second_one_out_of_time_ends_the_run(self):
+    def test_after_a_second_one_out_of_time_no_other_asking_is_begun(self):
         def engine(app, job, brief, inputs): self.asked.append(1); raise engines.Late("its time was up")
         self.look(engine); self.assertEqual(len(self.asked), 2)
+    def test_one_that_was_too_long_does_not_hide_that_two_ran_out_of_time(self):
+        service.ask(self.home, "example", "plan", "the fourth", "the-owner"); ends = [engines.TooLong("no room"), *[engines.Late("its time was up")] * 3]
+        def engine(app, job, brief, inputs): self.asked.append(1); raise ends[len(self.asked) - 1]
+        self.look(engine); self.assertEqual(len(self.asked), 3)
+    def test_askings_that_always_run_out_of_time_keep_the_ordinary_work_from_nothing(self):
+        self.settings('reads = ["owner"]\nmakes = ["item"]', 'reads = ["owner", "code"]\nmakes = ["item"]'); read = []
+        def engine(app, job, brief, inputs):
+            if any(one in brief for one in ("the long one", "the second", "the third")): raise engines.Late("its time was up")
+            read.extend(one["id"] for one in inputs); return []
+        self.look(engine); self.assertTrue(read)
     def test_what_was_read_beside_a_late_one_is_not_read_again(self):
         self.settings('reads = ["owner"]\nmakes = ["item"]', 'reads = ["owner", "code"]\nmakes = ["item"]'); read = []
         def engine(app, job, brief, inputs):

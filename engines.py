@@ -83,9 +83,9 @@ def cause(error):
 # What a program says at its end when it could not work at all: its limit was reached, its sign-in is over, its service or
 # the network doesn't answer. Whole phrases of such programs and of the network, since a task's own last words can speak of
 # a sign-in, a quota or a 500 too: what is taken for an outage is tried without end.
-UNFIT = re.compile(r"(?i)API Error: ?(401|403|408|429|5\d\d)|(rate_limit|overloaded|authentication|permission|api)_error|(usage|rate|session|weekly|monthly|spending)[ _-]limit (was |is |has been )?(reached|exceeded|hit)"
+UNFIT = re.compile(r"(?i)API Error: ?(401|403|408|429|5\d\d|Connection error)|\b429 Too Many Requests\b|\d+-hour limit (was |is |has been )?(reached|exceeded|hit)|(rate_limit|overloaded|authentication|permission|api)_error|(usage|rate|session|weekly|monthly|spending)[ _-]limit (was |is |has been )?(reached|exceeded|hit)"
                    r"|you.ve (hit|reached) your( \w+)? limit|credit balance is too low|(please )?run /login|\bnot (logged|signed) in\b|please (log|sign) in|OAuth token has expired|invalid api key"
-                   r"|\b(ENOTFOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENETUNREACH)\b|\bfetch failed\b|\brequest timed out\b|network is unreachable|could not resolve host")
+                   r"|\b(ENOTFOUND|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENETUNREACH)\b|\bfetch failed\b|\brequest timed out\b|\bconnection (refused|reset by peer)\b|network is unreachable|could not resolve host")
 LAST = 5   # lines at the end of what it wrote in which that is looked for
 
 

@@ -189,7 +189,7 @@ class Shut(unittest.TestCase):
             with self.assertRaises(engines.Failed) as caught: engines.coding({"command": ["sh", "-c", f'echo "$0"; exit {code}', words]}).say("task", place)
         return engines.the_tasks(caught.exception)
     def test_a_limit_a_sign_in_and_a_network_are_no_fault_of_the_task(self):
-        for words in ("Claude usage limit reached. Your limit will reset at 5pm", "You've hit your limit", "API Error: 529 overloaded", "Please run /login", "Error: not logged in", "getaddrinfo ENOTFOUND api.example.com", "connect ETIMEDOUT 10.0.0.1:443", '{"type":"rate_limit_error"}', "Usage limit reached.\nTry again at 5pm"):
+        for words in ("Claude usage limit reached. Your limit will reset at 5pm", "You've hit your limit", "API Error: 529 overloaded", "Please run /login", "Error: not logged in", "getaddrinfo ENOTFOUND api.example.com", "connect ETIMEDOUT 10.0.0.1:443", '{"type":"rate_limit_error"}', "Usage limit reached.\nTry again at 5pm", "API Error: Connection error.", "connection refused", "429 Too Many Requests", "5-hour limit reached"):
             with self.subTest(words): self.assertFalse(self.ended(words))
         for words in ("I could not find the file", "Reached max turns (40)", "the test still fails", "the authentication test still fails", "GET /login returns 500", "maximum recursion limit exceeded", "the quota is counted twice", ""):
             with self.subTest(words): self.assertTrue(self.ended(words))

@@ -1505,9 +1505,13 @@ def worked(home, st, application, job_name, engines, host, again):
         return answer
     own = git(application.path, "rev-parse", "HEAD") in (application.began, git(application.path, "rev-parse", application.ref)) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
     heard = cut = 0
-    late, unheard = lambda one: f"late/{app}/{job_name}/{one['id']}", None
-    for batch in [*([one] for one in sorted((one for one in new if "asked" in one), key=lambda one: bool(st.said_of(late(one))))),   # one that ran out of time before stands behind the others
-                  *batches([one for one in new if "asked" not in one], room)]:   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
+    late, unheard, slow = lambda one: f"late/{app}/{job_name}/{one['id']}", None, 0
+    askings = [one for one in new if "asked" in one]; before = [one for one in askings if st.said_of(late(one))]
+    for batch in [*([one] for one in askings if one not in before),
+                  *batches([one for one in new if "asked" not in one], room),   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
+                  *([one] for one in before)]:   # one that ran out of time before stands behind all else, so that it keeps nothing waiting
+        if slow > 1 and "asked" in batch[0]:   # two in one run point at the engine: the other askings are not given its whole time each, and stay for the next look
+            continue
         batch = taking(st, app, job_name, batch)
         if not batch:
             continue
@@ -1524,9 +1528,7 @@ def worked(home, st, application, job_name, engines, host, again):
                 raise
             st.say(late(batch[0]), "yes")   # the fault of this asking alone: those behind it are not kept waiting, and it is tried again
             record(home, app=app, job=job_name, stage="decide", result="skipped", reason=f"{batch[0]['asked'].splitlines()[0][:120]}: {error}")
-            if isinstance(error, engines_module.Late) and isinstance(unheard, engines_module.Late):   # two in one run point at the engine: the others are not given its whole time each
-                raise
-            unheard = unheard or error
+            unheard, slow = unheard or error, slow + isinstance(error, engines_module.Late)
             continue
         by = st.noted(step, "maker")
         if step in fresh:   # what can't be used came to nothing, however much it was
