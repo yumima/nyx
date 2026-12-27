@@ -13,6 +13,7 @@ and that is unknown.
 import datetime
 import http.client
 import ipaddress
+import json
 import socket
 import ssl
 import threading
@@ -25,6 +26,7 @@ import state
 
 EVERY = 300            # seconds between two rounds
 SIGNED = "Nyx sent this by itself, from your computer."
+SLOW = 10              # seconds after which a mail server that took no letter is asked no more in this round
 LAST = "This is the last such letter today; the inbox tells the rest."
 APART = 60             # seconds between the two tries of one round
 SECONDS = 10           # how long an address has to answer
@@ -150,7 +152,7 @@ def watch(home, due_only=False, now=None, sleep=None):
         left = [name for name in st.failing_apps() if name not in apps and known]   # no application here now: what failed of its sources is never read again
         broken = [item["app"] for item in st.items(run.WAITING) if item["job"] == nyx.MONITOR and item["content"].get("what") == "cycle" and item["app"] not in apps and known]
         urls = lambda name: apps[name]["monitor"]["urls"] if name in apps else ()
-        late = [name for name in {item["app"] for item in st.items("new", run.HELD)} if (name in apps or known) and unsent(st, name, urls(name))]
+        late = {item["app"] for item in waiting(st) if (item["app"] in apps or known) and about(st, item["id"])["address"] not in urls(item["app"])}
         if gone or left or broken or late:
             with state.lock(home.data, patient=True):
                 for name in left:
@@ -176,16 +178,21 @@ def watch(home, due_only=False, now=None, sleep=None):
         with state.lock(home.data, patient=True):
             st.say("monitor", repr(now))
             st.forget_tries(now - run.KEEP_DAYS * 86400)
-            return [(name, address, *kept(home, st, everything[name], address, waves, dark, now)) for name, address in listed]
+            found = [(name, address, *kept(home, st, everything[name], address, waves, dark, now)) for name, address in listed]
+        deliver(home, st, everything, found)
+        return found
     finally:
         st.db.close()
 
 
-def unsent(st, app, urls):
-    """The letters of an application that are held or were never taken to the guard, and whose address is not in `urls`. The
-    address is told from the letter itself, whose words are Nyx's own: the outage it is of may be closed, or forgotten."""
-    return [item for item in st.items("new", run.HELD, app=app)
-            if item["job"] == nyx.MONITOR and item["kind"] != "item" and item["content"]["subject"].split(" ")[0] not in urls]
+def waiting(st, app=None):
+    """The letters to an owner that are held or were never taken to the guard, oldest first."""
+    return [item for item in st.items("new", run.HELD, **({"app": app} if app else {})) if item["job"] == nyx.MONITOR and item["kind"] != "item"]
+
+
+def about(st, id):
+    """What a letter tells of: {"outage": the item's id, "address", "since", "word": "down" or "back"}, and, once it was tried, as what: "to" and "way"."""
+    return json.loads(st.said_of(f"alarm/{id}") or '{"outage": "", "address": "", "since": "", "word": ""}')
 
 
 def closed(home, st, item, why):
@@ -205,71 +212,91 @@ def closed(home, st, item, why):
 
 
 def withdraw(home, st, app, urls, why):
-    """Close each letter of an application whose address is not in `urls`, so that none goes out later about an address
-    Nyx no longer asks. The caller holds the one lock."""
-    for item in unsent(st, app, urls):
-        closed(home, st, item, why)
+    """Close each waiting letter of an application whose address is not in `urls`, so that none goes out later about an
+    address Nyx no longer asks. The caller holds the one lock."""
+    for item in waiting(st, app):
+        if about(st, item["id"])["address"] not in urls:
+            closed(home, st, item, why)
 
 
-def letters_of(app, output, outage):
-    """The ids of the two letters of one outage: that the address is down, and that it answers again."""
-    return [state.action_id(app, nyx.MONITOR, output, [outage, word]) for word in ("down", "back")]
+def owner_of(home, app):
+    """The address the owner lets alarms go to: "" where they name none, None while this computer's settings can't be read."""
+    host = home.host()
+    return None if host is None else host.get("applications", {}).get(app, {}).get("alarm_to", "")
 
 
-def ended(st, config, text):
-    """A letter's text with its end, which says so where it is the last that the day's limit lets out."""
+def written(st, config, told, to):
+    """A letter as it is sent now. Its words are fixed and hold nothing that was read; the address is named without its
+    query, which can carry a token. The last letter that the day's limit lets out says so."""
+    import connect   # here, not at the top: it reads this module's neighbours
     midnight = datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
     most = min(config["outputs"][config["monitor"]["alarm"]]["max_a_day"], nyx.ALARMS_A_DAY)
-    return text.split("\n\n")[0] + (f"\n\n{LAST}" if st.alarms_since(midnight, config["name"]) + 1 >= most else "") + f"\n\n{SIGNED}"
+    address, since = connect.shown(told["address"], path=True), told["since"]
+    subject, text = (f"{address} is down", f"{address} does not answer since {since}.") if told["word"] == "down" else (f"{address} answers again", f"{address} answers again. It was down since {since}.")
+    last = [LAST] if st.alarms_since(midnight, config["name"]) + 1 >= most else []
+    return {"to": to or "", "subject": subject, "text": "\n\n".join([text, *last, SIGNED])}
 
 
-def attend(home, st, application):
-    """Before the letters that wait are tried again: close each that is no longer so, and bring the others up to date.
-    Returns the ids of those that are not to be tried now. The caller has the right to work on this application."""
-    config, wait = application.config, set()
-    app, output = config["name"], config["monitor"].get("alarm")
-    withdraw(home, st, app, config["monitor"]["urls"], "its address is no longer in [monitor] urls")
-    host = home.host()
-    to = None if host is None else host.get("applications", {}).get(app, {}).get("alarm_to")
-    for item in [item for item in st.items("new", run.HELD, app=app) if item["job"] == nyx.MONITOR and item["kind"] != "item"]:
-        address, down = item["content"]["subject"].split(" ")[0], item["content"]["subject"].endswith(" is down")
-        standing = st.standing(app, nyx.MONITOR, f"down/{address}")
-        if item["kind"] != output:
-            closed(home, st, item, "[monitor] alarm names this output no longer")
-        elif item["id"] not in letters_of(app, output, standing[0]) if standing else down:
-            closed(home, st, item, "the address is down again" if standing and not down else "that outage is over")
-        elif time.time() - float(st.said_of("monitor") or 0) > 3 * EVERY:   # Nyx was away: whether it is still so is looked at first
-            wait.add(item["id"])
-        elif st.started(item["id"]) is None:   # nothing of it went out: it goes to the address the owner names now
-            content = {**item["content"], "to": to or item["content"]["to"], "text": ended(st, config, item["content"]["text"])}
-            if content != item["content"]:
-                st.renewed(item["id"], content)
-    return wait
+def as_what(config, to):
+    """As what a letter goes out: to whom, and through which output, set how."""
+    output = config["monitor"]["alarm"]
+    return {"to": to, "way": {"output": output, **{name: config["outputs"][output][name] for name in run.WAY if name in config["outputs"][output]}}}
 
 
-def alarm(home, st, application, outage, over=False):
-    """Make the one letter to the owner that an address is down or, with `over`, that it answers again, and take it to the
-    guard. `outage` is the monitor's item of that address. The words are fixed, and hold nothing that was read. The caller
-    holds the one lock."""
+def alarm(home, st, application, outage, word):
+    """Keep the one letter to the owner that an address is "down", or that it is "back". `outage` is the monitor's item of
+    that address. Nothing is sent here: see `deliver`. The caller holds the one lock."""
     config = application.config
-    app, output = config["name"], config["monitor"].get("alarm")
-    if not output:
-        return
-    down, back = letters_of(app, output, outage["id"])   # one of each for an outage, however many rounds find it
-    if over:
+    app, output, address = config["name"], config["monitor"].get("alarm"), outage["content"]["address"]
+    down, id = (state.action_id(app, nyx.MONITOR, "alarm", [outage["id"], one]) for one in ("down", word))   # one of each for an outage, however many rounds find it and whatever its output is called by then
+    if word == "down":
+        for item in waiting(st, app):   # that it was back is no longer so
+            if (told := about(st, item["id"]))["address"] == address and told["outage"] != outage["id"]:
+                closed(home, st, item, "the address is down again")
+    else:
         told = st.item(down)
         if told is None or told["status"] == run.REFUSED:
             return
-        if told["status"] in ("new", run.HELD) and closed(home, st, told, "the address answers again") == run.REFUSED:   # settled here: once the outage is closed no round comes back to it. One that was started may have gone out, and counts as told
+        if told["status"] in ("new", run.HELD) and closed(home, st, told, "the address answers again") == run.REFUSED:   # one that was started may have gone out, and counts as told
             return
-    host = home.host()
-    to = "" if host is None else host.get("applications", {}).get(app, {}).get("alarm_to")   # "": the settings can't be read now, so the letter waits and is given its address by `attend`
-    if to is None:
+    to = owner_of(home, app)
+    if not output or to == "":   # None: the settings can't be read now, so the letter waits
         return
-    id, address, since = back if over else down, outage["content"]["address"], outage["content"]["since"]
-    subject, text = (f"{address} answers again", f"{address} answers again. It was down since {since}.") if over else (f"{address} is down", f"{address} does not answer since {since}.")
-    if st.add_item(id, app, nyx.MONITOR, output, {"to": to, "subject": subject, "text": ended(st, config, text)}, ()) or st.item(id)["status"] == "new":   # new still: Nyx ended before the guard was asked
-        run.carry(home, st, application, st.item(id))
+    told, there = {"outage": outage["id"], "address": address, "since": outage["content"]["since"], "word": word}, st.item(id)
+    if there is None:
+        st.say(f"alarm/{id}", json.dumps(told))
+        st.add_item(id, app, nyx.MONITOR, output, written(st, config, told, to), ())
+    elif there["status"] == run.REFUSED and to and st.started(id) is None and st.result(id) is None and (tried := about(st, id)).get("way") and {name: tried[name] for name in ("to", "way")} != as_what(config, to):   # what it was refused for may be mended
+        st.set_item(id, "new", "")
+
+
+def deliver(home, st, everything, found):
+    """Take the letters that wait to the guard, each brought up to date first, and only where this round found the address
+    to stand as the letter says. The one lock is taken anew for each: a mail server that is slow holds nobody up for all of them."""
+    stands = {(name, address): stands for name, address, stands, why in found}
+    for name in dict.fromkeys(name for name, address, _, why in found):
+        application = everything[name]
+        config = application.config
+        for id in [item["id"] for item in waiting(st, name)]:
+            began = time.monotonic()
+            with state.lock(home.data, patient=True):
+                item, told = st.item(id), about(st, id)
+                if item["status"] not in ("new", run.HELD) or stands.get((name, told["address"])) != ("down" if told["word"] == "down" else "up"):
+                    continue
+                to, output = owner_of(home, name), config["monitor"].get("alarm")
+                if not output:
+                    closed(home, st, item, "[monitor] names no output for alarms now")
+                    continue
+                if st.started(id) is None and st.result(id) is None:   # nothing of it went out
+                    st.renewed(id, output, written(st, config, told, to))
+                    if to:
+                        st.say(f"alarm/{id}", json.dumps(told | as_what(config, to)))
+                elif to is not None and (item["kind"], item["content"]["to"]) != (output, to):   # it can only be looked for where it was sent
+                    closed(home, st, item, "its address or its output is another now")
+                    continue
+                status, reason = run.carry(home, st, application, st.item(id))
+            if status == run.HELD and time.monotonic() - began > SLOW:   # the server is slow: the others wait for the next round
+                break
 
 
 def kept(home, st, application, address, waves, dark, now):
@@ -287,11 +314,11 @@ def kept(home, st, application, address, waves, dark, now):
     if stands == "down":
         id = run.raised(home, st, app, f"down/{address}", {"title": f"{address} is down", "what": "down", "address": address, "since": minute(now), "cause": why},
                         lambda content: f"{address} is down since {content['since']}: {why}", now)
-        alarm(home, st, application, st.item(id))
+        alarm(home, st, application, st.item(id), "down")
     elif stands == "up":
         standing = st.standing(app, nyx.MONITOR, f"down/{address}")
         if standing:   # before the item is closed: ended between the two, the next round finds it standing and makes the letter, never a second one
-            alarm(home, st, application, st.item(standing[0]), over=True)
+            alarm(home, st, application, st.item(standing[0]), "back")
         run.settled(home, st, app, f"down/{address}", "it answers again", now)
     ends = next((answers[address][1] for at, answers in reversed(waves) if answers[address][1] is not None), None)
     if ends is not None:

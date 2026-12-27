@@ -132,22 +132,26 @@ def of_kind(home, st, name, application, host, ready, kind, wrong=()):
         else:
             lacks(REAL, f"the address {called}: {NEVER}, or it never answered", "nyx run --once")
     if kind == "operate" and config["monitor"].get("alarm"):
-        alarmed(home, st, name, config["monitor"]["alarm"], host, lacks, proof)
+        alarmed(home, st, name, config["monitor"]["alarm"], config["outputs"][config["monitor"]["alarm"]], host, held, lacks, proof)
     missing.sort(key=lambda one: one[0])
     return {"kind": kind, "state": NOT_YET if missing else WORKS, "proof": "; ".join(proof), "missing": [{"what": what, "next": then} for _, what, then in missing]}
 
 
-def alarmed(home, st, name, output, host, lacks, proof):
-    """Whether a letter tells the owner that an address is down: that it has an address to go to, and that one was sent."""
+def alarmed(home, st, name, output, table, host, held, lacks, proof):
+    """Whether a letter tells the owner that an address is down: that it has an address to go to, that its output stands well, and that one was sent as it is set now."""
     if not host.get("applications", {}).get(name, {}).get("alarm_to"):
         lacks(REACH, "no address for its alarm: an outage is said in the inbox alone", f'in {home.config / "host.toml"}: alarm_to = "<your address>" under [applications.{name}]')
         return
+    stands = connect.standing(home, st, name, [("outputs", output, table)], held)
+    if stands["ok"] is False:
+        lacks(REACH, f"the alarm through {output}: {stands['said']}", connect.mends(name, table, stands))
+        return
     letters = [item for item in st.items(app=name) if item["job"] == nyx.MONITOR and item["kind"] == output]
-    sent, last = newest(item for item in letters if item["status"] == run.DONE), newest(letters)
+    sent, last = newest(item for item in letters if item["status"] == run.DONE and same_way(st, item, table)), newest(item for item in letters if item["status"] != run.DONE)
     if sent:
         proof.append(f"an alarm was sent on {day(sent['changed'])}")
     else:
-        lacks(REAL, f"the alarm through {output}: {NEVER}" + (f"; the last one was {last['status']}: {last['reason']}" if last else ""), f"nyx show {last['id'][:8]}" if last else f"nyx connect app {name}")
+        lacks(REAL, f"the alarm through {output}: " + ("not known to be tried as it is set now" if any(item["status"] == run.DONE for item in letters) else NEVER) + (f"; the last one was {last['status']}: {last['reason']}" if last else ""), f"nyx show {last['id'][:8]}" if last else f"nyx connect app {name}")
 
 
 def engine_next(home, name, job, why):
@@ -190,6 +194,12 @@ def uncased(home, st, application, job, host, engine):
 def newest(items): return max(items, key=lambda item: item["changed"], default=None)
 
 
+def same_way(st, item, table):
+    """Whether an effect went out through its output as that is set now."""
+    kept = st.said_of(f"way/{item['id']}")
+    return kept is not None and json.loads(kept) == {field: table[field] for field in run.WAY if field in table}
+
+
 def reached(st, home, name, section, one, table, held, tries, lacks, proof):
     """Whether one source or output is reached, and was used for real, from Nyx's record alone. `tries` is the command that tries it."""
     local, output = table["connector"] in (*connectors.LOCAL, nyx.BY_HAND), section == "outputs"
@@ -213,11 +223,8 @@ def reached(st, home, name, section, one, table, held, tries, lacks, proof):
     if table["connector"] in (*connectors.CHECKS, "mcp") and stands["ok"] is None:   # one that can't say who it signs in as has only what it did
         lacks(REACH, f"{word}: its sign-in was not tried", f"nyx connect app {name}")
     items = [item for item in st.items(app=name) if item["kind"] == one and item["job"] != nyx.MONITOR]
-    def same_way(item):
-        kept = st.said_of(f"way/{item['id']}")
-        return kept is not None and json.loads(kept) == {field: table[field] for field in run.WAY if field in table}
     carried = [item for item in items if item["status"] in (run.DONE, run.UNDONE)]   # one that was taken back went out all the same
-    done, waits = newest(item for item in carried if same_way(item)), newest(item for item in items if item["status"] in service.OPEN or service.doubtful(item))
+    done, waits = newest(item for item in carried if same_way(st, item, table)), newest(item for item in items if item["status"] in service.OPEN or service.doubtful(item))
     if done:
         proof.append(f"{one} was carried out on {day(done['changed'])}")
     else:

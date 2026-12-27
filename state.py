@@ -399,9 +399,9 @@ class State:
         self.db.execute("update items set content = ?, changed = ? where id = ?", (json.dumps(content, sort_keys=True), time.time(), id))
         self.db.execute("insert into edited (id) values (?) on conflict do nothing", (id,))
 
-    def renewed(self, id, content):
-        """Bring up to date what a letter of Nyx's own says; no person's yes hangs on it, and no person changed it."""
-        self.db.execute("update items set content = ?, changed = ? where id = ?", (json.dumps(content, sort_keys=True), time.time(), id))
+    def renewed(self, id, kind, content):
+        """Bring up to date what a letter of Nyx's own says and the output it goes through; no person's yes hangs on it, and no person changed it."""
+        self.db.execute("update items set kind = ?, content = ? where id = ?", (kind, json.dumps(content, sort_keys=True), id))
 
     def edited(self):
         """The ids of the items a person changed."""
