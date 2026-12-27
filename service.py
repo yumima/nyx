@@ -2299,8 +2299,8 @@ def cost(items, rows, known):
     """What one engine's merged pull requests for one job cost: {"askings", "timed", "seconds", "merged", "before"}, from
     its items and the rows `state.askings` holds of it. Every asking counts, also one that nothing came of: `askings` is how
     many are kept, `timed` of how many the time is known, and `seconds` those together, None, not 0, when it is known of none.
-    `known` are the items any asking is kept for; `merged` counts those of its own that were merged, and `before` the merged
-    ones of whose askings nothing is kept. One that a person took over is not the job's own work, and is passed over."""
+    `known` are the items whose first making is kept; `merged` counts those of its own that were merged, and `before` the other
+    merged ones: of these at most a revision's asking is kept, so their whole cost is not known. One that a person took over is not the job's own work, and is passed over."""
     took = [row["took"] for row in rows if row["took"] is not None]
     merged = [item["id"] in known for item in items if item["kind"] == "pull-request" and item["status"] == run.DONE and item["reason"] != run.TAKEN_OVER]
     return {"askings": len(rows), "timed": len(took), "seconds": sum(took) if took else None, "merged": sum(merged), "before": len(merged) - sum(merged)}
@@ -2314,7 +2314,7 @@ def cost_words(cost):
         return "what its merged changes cost is not known"
     asked = f"{cost['askings']} asking{'' if cost['askings'] == 1 else 's'}"
     if not cost["merged"]:
-        words = f"{asked}, and nothing merged from them yet"
+        words = asked + ("" if cost["before"] else ", and nothing merged from them yet")   # a revision's asking can have gone into one of those before
     else:
         words = f"{asked} for {cost['merged']} merged, {cost['askings'] / cost['merged']:.1f} for each"
         if not cost["timed"]:
@@ -2322,7 +2322,7 @@ def cost_words(cost):
         else:
             each = run.lasted(cost["seconds"] / cost["merged"])
             words += f", {each} for each" if cost["timed"] == cost["askings"] else f", at least {each} for each (the time is known of {cost['timed']} of {cost['askings']})"
-    return words + (f"; of {cost['before']} merged before this was kept it is not known" if cost["before"] else "")
+    return words + (f"; of {cost['before']} merged, made before this was kept, it is not known" if cost["before"] else "")
 
 
 def by_engine(home, app=None):
@@ -2341,7 +2341,7 @@ def by_engine(home, app=None):
     rows = {}
     for row in askings:
         rows.setdefault((row["app"], row["job"], row["engine"], row["model"]), []).append(row)
-    known = {row["item"] for row in askings if row["item"]}
+    known = {row["item"] for row in askings if row["built"]}
     coding = {key[:2] for key in rows} | {(item["app"], item["job"]) for item in items if item["kind"] == "pull-request"}
     groups = {key: [] for key in (*turns, *rows)}
     for item in items:

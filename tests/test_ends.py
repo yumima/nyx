@@ -95,6 +95,10 @@ class Ends(Base):
         self.settings("[jobs.plan]", "[limits]\ncoding_tasks_a_day = 1\n[jobs.plan]"); self.asking("another")
         for _ in range(10): self.build()
         self.assertEqual(some(self.ended()), {run.OWNERS: 1, run.LIMIT: 1, run.LOST: 3})
+    def test_a_condition_that_a_try_ends_in_counts_at_each_try(self):
+        self.host(test_flow.HOST.replace('tests = "open"\n', ""))
+        for _ in range(3): run.cycle(self.home, {"plain": test_flow.analyst}, only=("example", "finder"))
+        self.assertEqual(some(self.ended(("example", "finder"))), {run.OWNERS: 3})
     def test_of_two_tasks_that_fail_beside_each_other_both_are_counted(self):
         self.outside("50\nat_once = 2"); self.asking("one"); self.asking("two"); together = threading.Barrier(2, timeout=20)
         def fails(*given): together.wait(); raise engines.Failed("no")
@@ -182,7 +186,7 @@ class Cost(Base):
         self.asking(); self.build(); self.merge(); self.record(lambda st: st.db.execute("drop table askings")); self.assertEqual(self.rows(), [])
         words = service.cost_words(self.cost()); self.assertEqual(words, "what its merged changes cost is not known"); self.assertNotIn("0", words); self.assertIn(words, self.engine_line())
         told = json.loads(json.dumps(api.named(api.answer(self.home, "/report", {})), default=str))["by_engine"]["example · build"][0]["cost"]; self.assertIsNone(told["seconds"]); self.assertEqual(told["before"], 1)
-        self.asking("another"); self.build(self.takes()); self.merge(); self.assertEqual(service.cost_words(self.cost()), "1 asking for 1 merged, 1.0 for each, 10 minutes for each; of 1 merged before this was kept it is not known")
+        self.asking("another"); self.build(self.takes()); self.merge(); self.assertEqual(service.cost_words(self.cost()), "1 asking for 1 merged, 1.0 for each, 10 minutes for each; of 1 merged, made before this was kept, it is not known")
         self.assertIsNone(self.record(lambda st: (st.turn("example", "plan", "plain", "", "nothing"), service.by_engine(self.home)[PLAN])[1])[0]["cost"])   # a job that is given no coding task
     def test_two_engines_are_counted_apart_and_what_a_person_took_over_is_not_merged(self):
         self.asking("one"); self.build(self.takes()); self.merge(); self.asking("two")
@@ -197,6 +201,11 @@ class Revised(test_revisions.Revisions):
         self.begun(); self.flow(self.engine()); id = self.item["id"]
         self.assertEqual([row["item"] for row in self.record(lambda st: st.askings())], [id, id]); self.assertEqual(some(service.ends(self.home)["example", "fix"]), {run.WELL: 2})
         self.record(lambda st: st.set_item(id, run.DONE, "merged")); (one,) = service.by_engine(self.home)["example", "fix"]; self.assertTrue(service.cost_words(one["cost"]).startswith("2 askings for 1 merged, 2.0 for each"))
+    def test_a_revision_of_one_made_before_askings_were_kept_tells_no_whole_cost(self):
+        self.begun(); self.record(lambda st: st.db.execute("drop table askings")); self.flow(self.engine()); id = self.item["id"]
+        self.assertEqual([(row["item"], row["built"]) for row in self.record(lambda st: st.askings())], [(id, 0)])
+        self.record(lambda st: st.set_item(id, run.DONE, "merged")); (one,) = service.by_engine(self.home)["example", "fix"]
+        self.assertEqual([one["cost"][name] for name in ("askings", "merged", "before")], [1, 0, 1]); self.assertEqual(service.cost_words(one["cost"]), "1 asking; of 1 merged, made before this was kept, it is not known")
 
 
 if __name__ == "__main__":

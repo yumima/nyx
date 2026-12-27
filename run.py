@@ -2700,7 +2700,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                            "paths": guard.changed_paths(application.path, application.ref, branch)}
                 pull = state.action_id(app, job_name, "pull-request", content)
                 st.step(pull, "task", lambda: json.loads(json.dumps(one, default=str)))   # under the id `propose` gives the item: what the change was made for, should it be done again
-                st.askings_for(app, job_name, one["id"], pull)
+                st.askings_for(app, job_name, one["id"], pull, built=True)
                 made.append(propose(home, st, application, job_name, {"kind": "pull-request", "content": content, **({"from": one["item"]} if "item" in one else {})}, maker=maker_of(host, chosen)))
                 record(home, app=app, job=job_name, stage="decide", result="proposed", item=pull, end=LOST if made[-1] in (REFUSED, "dropped") else WELL)
                 if isinstance(one.get("item"), str):
