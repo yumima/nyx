@@ -1510,10 +1510,13 @@ def came_to_nothing(st, id):
 def taker(home, st, config, item):
     """How far a plan came with the jobs that read it: (word, the job, the same in a few words). The word is "became" when
     a pull request was made for it, "at work" while a job works on it, "nothing" when a job that makes pull requests took
-    it up and none came of it, "to come" when another such job has yet to, "read" when only a job that makes none did, and "" when none took it up."""
+    it up and none came of it, "to come" when another such job has yet to, "read" when only a job that makes none did, and "" when none took it up.
+    A plan that was set aside after its pull requests, each of them closed, is told as if it had none: it was found again, and nothing came of it this time."""
     app, id, jobs = item["app"], item["id"], config["jobs"]
     pulls = [one for one in st.items(app=app) if one["kind"] == "pull-request" and one["content"].get("for") == id]
-    if pulls:
+    kept = (came_to_nothing(st, id) or ("",))[0]   # newer than every pull request made for it: making one empties the reason
+    aside = kept in jobs and st.set_aside_as(id, kept) is not None and not any(one["status"] in (*OPEN, run.UNKNOWN) for one in pulls)
+    if pulls and not aside:
         last = pulls[-1]
         return "became", last["job"], f"it became {last['ref'] or 'the change on branch ' + str(last['content'].get('branch'))}, item {last['id'][:8]}, which is {last['status']}"
     for job in jobs:
@@ -1522,7 +1525,7 @@ def taker(home, st, config, item):
     seen = [job for job in jobs if st.last_seen(app, job, f"{item['job']}/{id}")]
     if not seen:
         return "", "", ""
-    builds, kept = lambda job: "pull-request" in jobs[job]["makes"], (came_to_nothing(st, id) or ("",))[0]
+    builds = lambda job: "pull-request" in jobs[job]["makes"]
     job = min(seen, key=lambda job: (not builds(job), item["job"] not in jobs[job]["reads"], job != kept, not jobs[job]["enabled"]))   # of several, the one that can build it now, and first the one whose reason is kept
     said = f"{job} took it up, and no pull request came of it"
     if not builds(job):
