@@ -974,8 +974,8 @@ def needed(home, st, item, apps, known):
     """What `need` says, with the record open."""
     app, kind, id, content, application = item["app"], item["kind"], item["id"], item["content"], apps.get(item["app"])
     if item["job"] == nyx.MONITOR and not set_aside(item):
-        if kind != "item":
-            return wants(False, f"A letter to you, not sent yet: {item['reason']}")
+        if kind != "item":   # an alarm: no yes is taken for it, and no person can say whether it went out
+            return wants(False, f"A letter to you, of which it can't be told whether it went out: {item['reason']}" if item["status"] == run.UNKNOWN else f"A letter to you, not sent yet: {item['reason']}")
         what = content.get("what")
         return wants(False, f"{content.get('address')} does not answer. This closes by itself when the address answers again." if what == "down"
                      else f"The certificate of {content.get('address')} ends on {content.get('ends')}. This closes by itself when it is replaced." if what == "certificate"

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The alarm: one letter to the owner when an address is down and one when it is back, each decided on by the guard."""
+"""The alarm: one letter to the owner when an address is down and one when it is back, let out by the guard as it is."""
 import json, pathlib, sys, time, tomllib, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import connectors, guard, monitor, nyx, ready, run, service, state
@@ -18,6 +18,7 @@ max_a_day = 20
 '''
 SECRET = '[secrets]\nmail-key = "the mailbox"\n'
 UNDER = "\n\nNyx sent this by itself, from your computer."
+LAST = "\n\nThis is the last such letter today; the inbox tells the rest."
 decide = guard.decide
 
 
@@ -25,11 +26,7 @@ def settings(url="https://shop.example.com/", alarm='alarm = "alarms"', output=O
     return APP.replace("urls = []", f"urls = {json.dumps([url])}\n{alarm}") + SECRET + output
 
 
-def lets(action, config, now):
-    """The guard, had the owner let alarms out: this one kind for Nyx's monitor, and nothing else besides."""
-    return guard.Decision(True, "an alarm of Nyx's own to the owner") if (action["job"], action["kind"]) == (nyx.MONITOR, "alarms") else decide(action, config, now)
-
-
+lets = decide   # the guard as it is, after one that held a letter back
 def later(action, config, now): return guard.refuse("'alarms': 4 of 4 today", waits="later")
 
 
@@ -56,16 +53,17 @@ class Alarm(Fixture):
         return [{"to": ME, "subject": f"{self.url} is down", "text": f"{self.url} does not answer since {since}.{UNDER}"},
                 {"to": ME, "subject": f"{self.url} answers again", "text": f"{self.url} answers again. It was down since {since}.{UNDER}"}]
 
-    def test_the_guard_as_it_is_refuses_the_letter_and_nothing_is_sent(self):
-        self.round(0, True); self.round(300, True)
-        (outage,) = service.inbox(self.home); self.assertEqual((outage["kind"], outage["content"]["what"]), ("item", "down"))
-        self.round(600, False); self.assertEqual(service.inbox(self.home), []); self.assertEqual(self.handed, [])
-        (letter,) = self.letters(); self.assertEqual((letter["status"], letter["reason"]), (run.REFUSED, "job 'nyx monitor' is not enabled")); self.assertEqual(letter["content"], self.words(0)[0])
-        self.assertEqual(len([line for line in service.log(self.home, limit=None) if line.get("item") == letter["id"]]), 1)   # the refusal is in the ledger, once
-    def test_let_out_an_outage_is_one_letter_down_and_one_back_in_fixed_words(self):
+    def test_under_a_stop_nothing_is_sent_and_what_waited_goes_out_after_it(self):
+        with patch(guard, "decide", later): self.round(0, True)
+        with patch(run, "stopped", lambda *given: "the owner said so"):
+            self.cycle(); self.assertEqual(monitor.watch(self.home, now=self.now + 300, sleep=lambda seconds: None), []); self.assertEqual(self.handed, [])
+            application = run.applications(self.home)["example"]; self.assertEqual(self.record(lambda st: run.carry(self.home, st, application, self.letters()[0])), (run.HELD, "stopped: the owner said so")); self.assertEqual(self.handed, [])
+        self.cycle(); self.assertEqual(self.handed, self.words(0)[:1])
+    def test_an_outage_is_one_letter_down_and_one_back_in_fixed_words(self):
         with patch(guard, "decide", lets):
             self.outage(0); self.assertEqual(self.handed, self.words(0))
-            self.outage(1200); self.assertEqual(self.handed, self.words(0) + self.words(1200))
+            self.outage(1200); more = self.words(1200); more[1]["text"] = more[1]["text"].replace(UNDER, LAST + UNDER); self.assertEqual(self.handed, self.words(0) + more)   # the fourth of the day says that it is the last
+            self.outage(2400); self.assertEqual(len(self.handed), 4)   # and it is
         self.assertNotIn(ME, self.home.ledger.read_text()); self.assertNotIn("503", json.dumps(self.handed))
     def test_a_letter_that_is_held_is_closed_unsent_once_the_address_answers(self):
         with patch(guard, "decide", later):
@@ -91,13 +89,39 @@ class Alarm(Fixture):
         with patch(guard, "decide", lets): self.round(9000, True)
         with patch(guard, "decide", later): self.round(9300, False)
         elsewhere(); look(9600); self.assertEqual((last()["content"], last()["status"]), (self.words(9000)[1], run.REFUSED)); self.assertEqual(len(self.handed), 1)   # nor one that it is back
+    def cycle(self): run.cycle(self.home, {})
+    def test_a_letter_that_waited_goes_to_the_address_that_is_named_when_it_goes(self):
+        for before in ("this is no settings file", None):   # settings that can't be read, and an address with a slip in it
+            with self.subTest(before):
+                self.record(lambda st: st.db.execute("delete from actions")); self.handed.clear()
+                if before is None: self.host('alarm_to = "slip@example.com"')
+                else: (self.home.config / "host.toml").write_text(before)
+                with patch(guard, "decide", decide if before else later): self.round(0 if before else 3000, True)
+                letter = max(self.letters(), key=lambda item: item["made"]); self.assertEqual(letter["status"], run.HELD); self.assertEqual(self.handed, [])
+                self.host(f'alarm_to = "{ME}"'); self.cycle(); self.assertEqual(self.handed, self.words(0 if before else 3000)[:1])
+                self.cycle(); self.assertEqual(len(self.handed), 1); self.round(300 if before else 3300, False); self.assertEqual(len(self.handed), 2)
+    def test_a_letter_that_is_no_longer_so_never_goes_out(self):
+        self.round(0, True)
+        with patch(guard, "decide", later): self.round(300, False); self.round(600, True)   # back, and down again before either was told
+        self.cycle(); by = {item["content"]["subject"] + str(item["status"]) for item in self.letters()}
+        self.assertEqual(by, {f"{self.url} is downdone", f"{self.url} answers againrefused"}); self.assertEqual(self.handed, [self.words(0)[0], self.words(600)[0]])
+        with patch(guard, "decide", later): self.round(900, False)
+        self.record(lambda st: st.say("monitor", repr(time.time() - 4 * monitor.EVERY))); self.cycle(); self.assertEqual(len(self.handed), 2)   # Nyx was away: it looks first
+        self.settle(output=OUTPUT.replace("[outputs.alarms]", "[outputs.other]"), alarm='alarm = "other"'); self.record(lambda st: st.say("monitor", repr(time.time()))); self.cycle()
+        self.assertEqual(max(self.letters(), key=lambda item: item["made"])["reason"], "[monitor] alarm names this output no longer, and this was never sent"); self.assertEqual(len(self.handed), 2)
+    def test_no_answer_is_taken_for_a_letter_of_nyxs_own(self):
+        with patch(connectors, "act", side_effect=OSError), patch(connectors, "find", lambda *given: None): self.round(0, True)
+        (letter,) = self.letters(); self.assertEqual(letter["status"], run.UNKNOWN); self.assertIn("can't be told whether it went out", service.need(self.home, letter, run.applications(self.home))["ask"])
+        for do in (lambda: service.approve(self.home, letter["id"], "", "me"), lambda: service.reject(self.home, letter["id"], "me"), lambda: service.ask_anew(self.home, letter["id"], "me")): self.assertEqual(do()["result"], run.REFUSED)
+        self.assertEqual(self.letters()[0]["status"], run.UNKNOWN)
     def test_a_letter_whose_sending_was_started_is_never_called_unsent_when_its_address_is_taken_out(self):
         with patch(guard, "decide", later): self.round(0, True)
         id = self.letters()[0]["id"]
         with self.assertRaises(ZeroDivisionError): self.record(lambda st: st.once(id, "example", nyx.MONITOR, "alarms", lambda: 1 / 0))   # cut short
-        self.record(lambda st: monitor.withdraw(st, "example", (), "gone")); self.assertEqual(self.letters()[0]["status"], run.UNKNOWN)
-        self.record(lambda st: (st.set_item(id, run.HELD, ""), st.happened(id, {"ref": "mail:1"}), monitor.withdraw(st, "example", (), "gone")))
+        self.record(lambda st: monitor.withdraw(self.home, st, "example", (), "gone")); self.assertEqual(self.letters()[0]["status"], run.UNKNOWN)
+        self.record(lambda st: (st.set_item(id, run.HELD, ""), st.happened(id, {"ref": "mail:1"}), monitor.withdraw(self.home, st, "example", (), "gone")))
         self.assertEqual((self.letters()[0]["status"], self.letters()[0]["ref"]), (run.DONE, "mail:1"))
+        self.assertEqual([line["result"] for line in service.log(self.home, limit=None) if line.get("item") == id and line["stage"] == "act"], [run.UNKNOWN, run.DONE])   # what may have gone out is in the ledger
     def test_a_letter_of_which_it_cant_be_told_counts_as_told_and_nobody_is_asked(self):
         with patch(guard, "decide", lets):
             with patch(connectors, "act", side_effect=OSError), patch(connectors, "find", lambda *given: None): self.round(0, True)
@@ -121,7 +145,7 @@ class Alarm(Fixture):
         unsure = "the address answers again, and it can't be told whether this was sent before"
         for turn, (cut, expected) in enumerate(((patch(connectors, "act", dies), (run.UNKNOWN, unsure, None)), (patch(run, "record", unnoted), (run.DONE, "carried out", "mail:1")))):   # while the mail server is talked to, and just after
             with self.subTest(expected[0]), patch(guard, "decide", lets):
-                before, self.handed[:] = {item["id"] for item in self.letters()}, []
+                self.record(lambda st: st.db.execute("delete from actions")); before, self.handed[:] = {item["id"] for item in self.letters()}, []
                 with cut, self.assertRaises(KeyboardInterrupt): self.round(turn * 1200, True)
                 (letter,) = [item for item in self.letters() if item["id"] not in before]; self.assertEqual(letter["status"], "new")
                 self.round(turn * 1200 + 300, False); self.round(turn * 1200 + 600, False)
@@ -149,8 +173,9 @@ class Alarm(Fixture):
         def lack(words): return next((one for one in operate()["missing"] if words in one["what"]), None)
         self.host('plans = "ask"'); self.assertIn('alarm_to = "<your address>" under [applications.example]', lack("no address for its alarm: an outage is said in the inbox alone")["next"])
         self.host(f'alarm_to = "{ME}"'); self.assertEqual(lack("the alarm through alarms: never tried for real"), {"what": "the alarm through alarms: never tried for real", "next": "nyx connect app example"})
-        self.outage(0); (letter,) = self.letters()
-        self.assertEqual(lack("the alarm through"), {"what": "the alarm through alarms: never tried for real; the last one was refused: job 'nyx monitor' is not enabled", "next": f"nyx show {letter['id'][:8]}"})
+        with patch(guard, "decide", later): self.outage(0)
+        (letter,) = self.letters()
+        self.assertEqual(lack("the alarm through"), {"what": "the alarm through alarms: never tried for real; the last one was refused: the address answers again, and this was never sent", "next": f"nyx show {letter['id'][:8]}"})
         with patch(guard, "decide", lets): self.outage(1200)
         self.assertIsNone(lack("alarm")); self.assertIn("an alarm was sent on 2", operate()["proof"])
 

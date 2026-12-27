@@ -94,7 +94,7 @@ import time
 import tomllib
 import urllib.parse
 
-from limits import ALONE_AFTER, ALONE_A_DAY, ALONE_CONNECTORS, APP_NOTES, EFFECTS_A_DAY, LIMITS, MODES, NEVER, OWNER_NOTES, OWN_LIMITS, REVISIONS, TASKS_AT_ONCE   # what Nyx fixes for every application, kept where no agent may change it
+from limits import ALARMS_A_DAY, ALONE_AFTER, ALONE_A_DAY, ALONE_CONNECTORS, APP_NOTES, EFFECTS_A_DAY, LIMITS, MODES, NEVER, OWNER_NOTES, OWN_LIMITS, REVISIONS, TASKS_AT_ONCE   # what Nyx fixes for every application, kept where no agent may change it
 
 def apps_file():
     """Where this computer lists its applications, one checkout per line: with the owner's settings, wherever those are kept."""
@@ -142,10 +142,10 @@ REQUIRED = {
 }
 OPTIONAL = {
     "": {"repos": list},                                                  # the application's other repositories
+    "monitor": {"alarm": str},                                            # the output through which its owner is told that an address is down, and that it answers again
     "limits": {name: int for name in (*LIMITS, *OWN_LIMITS)},   # lower than Nyx's, never higher; a limit of the application's own is any number from 0
     "authority": {"reviewers": list},
     "build": {"serve": str, "ready_url": str},
-    "monitor": {"alarm": str},   # the output a letter to the owner goes out through when an address is down, and when it answers again
     "data": {"code_may_leave": bool, "business_data_may_leave": bool},   # absent means no: nothing leaves this computer
     "engines": {"model": list, "coding": list},                           # narrows the owner's choice, never widens it
     "code_host": {"connector": str, "secret": str, "summary": bool, "app": int},   # where a proposed pull request is opened; absent, it stays a local branch. summary: one issue there that Nyx keeps current with what it is doing
@@ -359,15 +359,18 @@ def shape(config):
     if MONITOR in config["jobs"]:
         found.append(f"jobs.{MONITOR}: this name is Nyx's own: what its monitor finds stands under it")
     found += [f"monitor.urls: number {place} of the list must be an http or https address, with no sign-in in it" for place, url in enumerate(config["monitor"]["urls"], 1) if not askable_address(url)]   # not repeated here: it can carry a password
-    if "alarm" in config["monitor"]:
-        alarm = config["monitor"]["alarm"]
+    alarm = config["monitor"].get("alarm")
+    if alarm is not None:
         if outputs.get(alarm, {}).get("connector") != "mail":
             found.append("monitor.alarm must name an [outputs.<name>] with connector mail: an alarm is a letter to the owner")
-        elif "disclosure" in outputs[alarm]:
-            found.append(f"outputs.{alarm}.disclosure: this output is kept for alarms, which no person approves, so no line may say that one did")
-        found += [f"jobs.{name}: makes {alarm!r}, which is kept for alarms: give the job an output of its own" for name, job in config["jobs"].items() if alarm in job["makes"]]   # so its count of the day is the alarms' alone
+        else:
+            if "secret" not in outputs[alarm]:
+                found.append(f"outputs.{alarm}.secret: the mail server lets nobody send without a key, so an alarm would never go out")
+            found += [f"outputs.{alarm}.{name}: an alarm is sent by Nyx itself, in its own words and with nobody's yes, so its output has none" for name in ("approvals", "disclosure", "alone") if name in outputs[alarm]]
     for name, job in config["jobs"].items():
         where = f"jobs.{name}: "
+        if alarm is not None and alarm in job["makes"]:
+            found.append(f"{where}makes {alarm!r}, which is kept for alarms: give the job an output of its own")
         for source in job["reads"]:
             if source not in OWN_READINGS and source not in sources and (source not in config["jobs"] or source == name):
                 found.append(f"{where}reads {source!r}, which is neither code, tests, owner, another job nor a [sources.{source}]")
@@ -558,19 +561,19 @@ def host_problems(host):
     # plans = "ask": what a job that reads owner plans, its items, waits for a yes before another job builds it; absent, such an item is kept at once.
     # engines = {<job> = "<engine>"}: that job is done by that engine and by no other. Only the shape is checked here: a wrong name skips its job, and no other.
     # chief = "<engine>": the engine the owner asks as this application's chief, with `nyx chief`. Only the shape is checked here too: `nyx chief` says what it still needs.
-    # alarm_to = "<address>": the owner's own address, where a letter goes when an address in [monitor] urls is down. It stands here because no .nyx may hold one.
+    # alarm_to = "<address>": the owner's own address. Nyx's monitor may write to it by itself, and to no other, when an address is down or back.
     grants = host.get("applications", {})
     if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief", "alarm_to"}
                                          or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief", "alarm_to"))
                                          for grant in grants.values()):
         return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", monthly_cap, suggestions, engines, chief, alarm_to, keeps, reads, and web and api, the addresses of its code host']
     for name, grant in grants.items():
-        if "alarm_to" in grant and not (isinstance(grant["alarm_to"], str) and re.fullmatch(r'[^\s@<>,;"]+@[^\s@<>,;"]+', grant["alarm_to"])):   # not repeated here: it is the owner's own
-            return [f"applications.{name}.alarm_to must be the one mail address an alarm goes to, and nothing beside it"]
         if "engines" in grant and (not isinstance(grant["engines"], dict) or not all(isinstance(engine, str) and engine for engine in grant["engines"].values())):
             return [f"applications.{name}.engines must be a table of job = the engine that does it"]
         if "chief" in grant and not (isinstance(grant["chief"], str) and grant["chief"]):
             return [f"applications.{name}.chief must be the name of an engine"]
+        if "alarm_to" in grant and not (isinstance(grant["alarm_to"], str) and re.fullmatch(r"[^\s@<>,;\"]+@[^\s@<>,;\"]+", grant["alarm_to"])):
+            return [f"applications.{name}.alarm_to must be the one mail address an alarm goes to, and nothing beside it"]   # what stands there is not repeated: it is the owner's own
         if "monthly_cap" in grant and (type(grant["monthly_cap"]) is not int or grant["monthly_cap"] < 0):
             return [f"applications.{name}.monthly_cap must be a whole number, 0 or more: how often this application may ask each engine outside this computer in a month"]
         if "suggestions" in grant and (type(grant["suggestions"]) is not int or grant["suggestions"] < 0):

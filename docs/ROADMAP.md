@@ -63,7 +63,6 @@ Each is one command, which tries the thing for real and changes nothing when the
 - An engine stronger than the local model: `nyx connect engine claude-code` for the installed coding agent, which then takes the jobs that change files, and `nyx connect engine claude-code-strong` for the same program asked as a strong model, which takes the planning job with no key; or `nyx connect engine claude` (or `grok`, `gemini`, `openai`) for a model with its key. Until then the planning job is skipped, and the chief writes each task for the builder.
 - An account at Mastodon or Bluesky and its token, for the first real post; a mailbox and its sign-in, for the first real letter: named in the application's `.nyx/`, then `nyx connect app <application>`.
 - A watcher's address, for the heartbeat: `nyx connect watcher <https address>`.
-- Letting alarms out: a rule in `guard.py`, with its number a day in `limits.py`, that allows Nyx's monitor the one output `[monitor]` `alarm` names, without a yes. No agent may make that change.
 - The first application's `.nyx/` in its own repository, with read-only keys for its sources.
 - A folder of hidden cases, `hidden = "/path"` in `host.toml`, written by the owner and shown to nobody.
 - A GitHub App installed on an application's repository, where its token is to replace this computer's sign-in: `app = <number>` under `[code_host]`.
@@ -81,7 +80,6 @@ The template's cases pass, three runs each, which shows the plumbing and little 
 - A room that lets an engine reach one outside address and no other.
 - The ranks of the inbox above effects (owner-only matters, deadlines), which need sources that don't exist yet.
 - The error tracker, crash reports and the stores' ratings as sources.
-- Telling the owner of an outage outside this computer: built up to the guard, which refuses the letter until the owner lets alarms out. Until then an outage is said in the inbox, the status and the report.
 - Holding posts while an address is down.
 - A new ledger file each month; quiet hours.
 - Short work before long work in the engines' line: it is one line, first come, first served.
