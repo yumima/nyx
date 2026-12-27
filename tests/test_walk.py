@@ -1,0 +1,163 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""A walk through the page as its owner takes it: from every page each view is one step away, no link leads nowhere, and the style lets no page be broken at a usual width."""
+import collections, html, html.parser, http.client, pathlib, re, sys, threading, unittest, unittest.mock, urllib.parse
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+import desktop, run, service, ui
+from test_one_application import ENGINES, Two
+
+LONG = "A title that goes on and on, " * 8 + "to its very end"
+ADDRESS = "https://code.example.com/owner/example/pull/" + "1234567890" * 12
+VIEWS = ("needs", "work", "pipeline", "system", "agents", "changes", "connections")
+PRESSED = ("a", "summary", "button", "select", "input[type=text]", "input[type=datetime-local]", ".judge label")
+
+
+class Page(html.parser.HTMLParser):
+    """What a page holds: its title, its links and frames, and the entries of its header, each (its words, where it leads, is it on)."""
+    def __init__(self, body):
+        super().__init__(); self.title, self.links, self.frames, self.entries, self.headers = "", [], [], [], 0
+        self.within, self.entry = [], None; self.feed(body); self.close()
+    def handle_starttag(self, tag, attrs):
+        given = dict(attrs)
+        if tag in ("header", "title", "svg"): self.within.append(tag); self.headers += tag == "header"
+        if tag == "a": self.links.append((given["href"], given.get("target")))
+        if tag == "iframe": self.frames.append(given["src"])
+        if tag == "a" and "header" in self.within: self.entry = ["", given["href"], "on" in given["class"].split()]
+    def handle_endtag(self, tag):
+        if tag in self.within: self.within.remove(tag)
+        if tag == "a" and self.entry: self.entries.append(tuple(self.entry)); self.entry = None
+    def handle_data(self, data):
+        if self.entry: self.entry[0] += data
+        elif self.within == ["title"]: self.title += data
+
+
+def rules(style):
+    """The rules of a style, each (the widest window it is for or None, one selector, {property: value}), in their order."""
+    found, narrow, at = [], None, 0
+    for match in re.finditer(r"([^{}]*)\{|\}", style):
+        if match[0] == "}":
+            if at == 1 and narrow is not None: narrow = None
+            at -= 1; continue
+        head = match[1].strip(); at += 1
+        if head.startswith("@"):
+            narrow = int(wide[1]) if (wide := re.search(r"max-width: (\d+)px", head)) else "other"; continue
+        held = dict(re.split(r":\s*", one.strip(), maxsplit=1) for one in style[match.end():style.index("}", match.end())].split(";") if one.strip())
+        found += [(narrow, " ".join(one.split()), held) for one in head.split(",")]
+    return found
+
+
+def pixels(size):
+    """A length in pixels, None for one that depends on something else."""
+    found = re.fullmatch(r"(\d*\.?\d+)(px|rem)", size); return float(found[1]) * (16 if found[2] == "rem" else 1) if found else None
+
+
+class Walk(Two):
+    def setUp(self):
+        Two.setUp(self)
+        self.settings(lambda text: text.replace('reads = ["code"]', 'reads = ["code", "owner"]'))
+        self.asked = service.ask(self.home, "another", "notes", LONG, "the-owner")["reason"]
+        st = self.home.state()
+        for app in ("example", "another"):
+            st.add_item(f"pull-{app}", app, "notes", "pull-request", {"title": LONG, "summary": "words"}, ()); st.set_item(f"pull-{app}", "done", "merged", ADDRESS)
+            st.add_item(f"draft-{app}", app, "notes", "item", {"title": LONG}, ()); st.set_item(f"draft-{app}", run.DRAFT, "only shown")
+        st.db.close()
+        self.port = self.serve()
+    def serve(self, window=None):
+        made = ui.server(self.home, 0, *([window] if window else [])); self.addCleanup(made.server_close); self.addCleanup(made.shutdown)   # as `nyx ui` makes it
+        threading.Thread(target=made.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start(); return made.server_address[1]
+    def ask(self, path, form=None, port=None, host=None):
+        port = port or self.port; conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+        conn.request("POST" if form else "GET", path, urllib.parse.urlencode(form) if form else None, {"Host": host or f"127.0.0.1:{port}"})
+        answer = conn.getresponse(); body = answer.read().decode(); conn.close(); return answer.status, body
+    def every_view(self, page, path):
+        """Each view is in the header, whatever application is chosen."""
+        self.assertEqual(page.headers, 1, path)
+        asked = [urllib.parse.urlsplit(where) for _, where, _ in page.entries]; there = [urllib.parse.parse_qs(one.query).get("view", [""])[0] for one in asked if one.path == "/"]
+        for view in ("", *VIEWS): self.assertIn(view, there, path)
+        self.assertEqual(page.entries[0][0], "Chief", path); self.assertEqual(asked[0].path, "/chief", path)
+
+    def test_from_every_page_each_view_is_one_step_away_and_no_link_leads_nowhere(self):
+        waiting, seen, kinds, titles = collections.deque([("/", False)]), set(), collections.Counter(), {}
+        while waiting:
+            path, framed = waiting.popleft(); url = urllib.parse.urlsplit(path); query = urllib.parse.parse_qs(url.query, keep_blank_values=True)
+            kind = (url.path, query.get("view", [""])[0], tuple(sorted(query)), query.get("box", [""])[0].partition("/")[0])
+            if path in seen or kinds[kind] == 2: continue
+            seen.add(path); kinds[kind] += 1
+            status, body = self.ask(path); page = Page(body)
+            self.assertEqual(status, 200, path); self.assertNotIn("No single item is known by this", body, path)
+            if framed:
+                self.assertEqual((page.headers, page.entries), (0, []), path); self.assertTrue(page.links, path); self.assertEqual({target for _, target in page.links}, {"_top"}, path)
+            else:
+                self.every_view(page, path); (on,) = [words for words, _, is_on in page.entries if is_on]; on = re.sub(r"\d+$", "", on).strip()
+                self.assertTrue(page.title.endswith(" · Nyx"), path)
+                if "item" in query: self.assertTrue(page.title.startswith(service.title(service.item(self.home, query["item"][0]))[:20]), (path, page.title)); self.assertIn(on, ("Needs you", "Pipeline"), path)
+                elif query.get("view") == ["add"]: self.assertEqual((page.title, on), ("Add a project · Nyx", "Applications"))
+                else: self.assertEqual(page.title.split(" · ")[0], on, path)
+                titles.setdefault(page.title, path)
+            for where in [where for where, _ in page.links]: self.assertTrue(where.startswith(("/", "https://")), (path, where))
+            waiting.extend([(where, False) for where, _ in page.links if where.startswith("/")] + [(where, True) for where in page.frames])
+        reached = {(one.path, urllib.parse.parse_qs(one.query).get("view", [""])[0]) for one in map(urllib.parse.urlsplit, seen)}
+        self.assertLessEqual({("/", view) for view in ("", "add", *VIEWS)} | {("/chief", "")}, reached)   # the walk went everywhere
+        for part in ("item=", "box=job", "box=out", "commit=", "ask=", "part=talk", "only=another"): self.assertTrue([path for path in seen if part in path], part)
+        self.assertGreater(len(titles), 12)
+    def test_what_is_not_known_or_not_taken_is_said_under_the_same_header(self):
+        plain = Page(self.ask("/")[1]).entries
+        for path, form, status in (("/nothing", None, 404), ("/?only=nobody", None, 404), ("/?view=work&only=nobody", None, 404), ("/chief?only=nobody", None, 404),
+                                   ("/approve", {"token": "of an earlier start"}, 403), ("/chief-ask", {"token": "of an earlier start", "text": "words"}, 403), ("/ask", {"text": "x" * ui.LONGEST_FORM}, 413)):
+            answer, body = self.ask(path, form); page = Page(body); self.assertEqual(answer, status, path); self.every_view(page, path)
+            self.assertEqual([one[:2] for one in page.entries], [one[:2] for one in plain], path)
+            if form: self.assertNotIn('name="token"', body, path)   # another site could have sent it: no key is in the answer
+        self.assertEqual(self.ask("/favicon.ico"), (404, "not found"))
+        for path in ("/", "/nothing", "/approve", "/ask"): self.assertEqual(self.ask(path, {"text": "x" * ui.LONGEST_FORM} if path == "/ask" else None, host="evil.example.com"), (403, "refused"))   # and nothing is told to another name
+    def test_an_items_page_is_under_the_view_that_lists_it(self):
+        on = lambda id: [words for words, _, is_on in Page(self.ask(f"/?item={id}")[1]).entries if is_on]
+        self.assertEqual(on(service.inbox(self.home, "another")[0]["id"]), ["Needs you 2"]); self.assertEqual(on("draft-example"), ["Pipeline"]); self.assertEqual(on("nothing"), ["Pipeline"])
+    def test_whoever_goes_on_from_the_question_whether_to_close_keeps_nyx_open(self):
+        shown = desktop.Shown(self.home); port = self.serve(shown); shown.closed()
+        page = Page(self.ask("/?view=closing", port=port)[1]); self.every_view(page, "closing"); self.assertEqual(page.title, "Close Nyx? · Nyx"); self.assertEqual(shown.answer, "")
+        for _, where, _ in page.entries:
+            shown.closed(); self.assertEqual(self.ask(where, port=port)[0], 200, where); self.assertEqual(shown.answer, "keep", where)
+        shown.closed(); self.ask("/?view=work", port=port); self.assertEqual(shown.answer, "")   # another window's page answers nothing
+        shown.answer = "end"; self.ask("/?view=work&kept=yes", port=port); self.assertEqual(shown.answer, "end")
+
+    def test_a_title_that_is_cut_has_the_whole_in_its_title_attribute(self):
+        for path in ("/?only=another", "/?view=pipeline&only=another", f"/?view=work&ask={self.asked}", "/?item=pull-another", "/?app=another&box=job%2Fnotes"):
+            body = self.ask(path)[1]; self.assertIn(f'<span title="{LONG}">A title', body, path); self.assertRegex(body, r"[^<]…</span>", path)
+        self.assertEqual(ui.cut("<b>", 9), "&lt;b&gt;"); self.assertEqual(ui.cut('a"' * 9, 3), f'<span title="{html.escape(chr(97) + chr(34)) * 9}">a&quot;…</span>'); self.assertEqual(ui.cut("", 9), "")
+        body = self.ask("/?only=another")[1]; self.assertIn(f">{ADDRESS}</a>", body)
+        held = {selector: held for narrow, selector, held in rules(ui.STYLE) if narrow is None and "overflow-wrap" in held}
+        for selector in ("td", "a", "code", "body"): self.assertIn(held[selector]["overflow-wrap"], ("anywhere", "break-word"), selector)
+        for narrow, selector, held in rules(ui.STYLE):   # what never wraps ends in an ellipsis, scrolls, or is a time
+            if held.get("white-space") in ("nowrap", "pre"): self.assertTrue(held.get("text-overflow") == "ellipsis" or "auto" in held.get("overflow-x", "") or selector == "td.at", selector)
+    def test_the_style_has_no_font_below_12_and_nothing_wider_than_360_outside_a_box_that_scrolls(self):
+        seen = 0
+        for _, selector, held in rules(ui.STYLE):
+            for name in ("font-size", "font"):
+                size = re.match(r"\S+?(?=/|\s|$)", held.get(name, ""))
+                if size and size[0] not in ("inherit",): self.assertGreaterEqual(pixels(size[0]) or 0, 12, (selector, held[name])); seen += 1   # only in px or rem: one relative to its surroundings can't be told here
+            for name in ("width", "min-width", "flex-basis"):
+                self.assertLessEqual(pixels(held.get(name, "0px")) or 0, 360, (selector, name))
+            for size in re.findall(r"(?<![\w.])[\d.]+(?:px|rem)", re.sub(r"minmax\(([^,]*),[^)]*\)", r"\1", held.get("grid-template-columns", ""))): self.assertLessEqual(pixels(size), 360, selector)   # of a column that may grow, what it is at least
+        self.assertGreater(seen, 30)
+        flat = [(narrow, selector) for narrow, selector, held in rules(ui.STYLE) if held.get("font-size")]; self.assertIn((None, "small"), flat)   # a browser's own `smaller` goes below 12
+        self.assertNotRegex(ui.STYLE, r"code \{ font-family: monospace")   # that one word alone makes a browser take 13 of 16 of the size
+    def test_a_drawing_keeps_its_size_and_scrolls_in_its_own_box(self):
+        for _, selector, held in rules(ui.STYLE):
+            if re.search(r"svg|\.topo|\.timeline$", selector): self.assertFalse({"width", "max-width", "height"} & set(held), selector)
+        self.assertIn((None, ".scroll", {"overflow-x": "auto"}), rules(ui.STYLE))
+        for view, many in (("system", 1), ("agents", 1), ("pipeline", 1)):
+            body = self.ask(f"/?view={view}")[1]; drawings = re.findall(r'(<div class="scroll">)?<svg ([^>]*role="img"[^>]*)>', body); self.assertEqual(len(drawings), many, view)
+            for box, given in drawings:
+                self.assertTrue(box, view); wide, high = re.search(r'viewBox="\S+ \S+ (\S+) (\S+)"', given).groups(); self.assertIn(f' width="{wide}" height="{high}"', given)
+    def test_whatever_is_pressed_is_high_enough_and_work_puts_its_third_column_under_the_others(self):
+        told = rules(ui.STYLE)
+        for narrow, least in ((None, 28), (720, 40)):
+            high = {selector: pixels(held["min-height"]) for at, selector, held in told if at == narrow and "min-height" in held}
+            for selector in PRESSED: self.assertGreaterEqual(high.get(selector, 0), least, (narrow, selector))
+        for _, selector, held in told:   # and nothing more particular takes it back
+            if re.search(r"(^|[ >])(a|button|summary)([.:\[]|$)", selector): self.assertFalse({"max-height", "height"} & set(held), selector); self.assertGreaterEqual(pixels(held.get("min-height", "28px")), 28, selector)
+        self.assertGreaterEqual(min(ui.HIGH, ui.LOW), 40)   # a card of the picture is pressed too
+        self.assertIn((1099, ".bench aside", {"grid-column": "1 / -1", "border-top": "1px solid var(--line)"}), told)
+
+
+if __name__ == "__main__":
+    unittest.main()

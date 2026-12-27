@@ -60,12 +60,14 @@ def figure(name, role, size=22):
 STYLE = """
 :root { color-scheme: light dark; --tint: #007aff; --band: #f5f5f7; --card: #fff; --pill: #e9e9ee; --wire: #b9b9c0; --line: color-mix(in srgb, currentColor 15%, transparent); --soft: color-mix(in srgb, currentColor 60%, transparent); }
 @media (prefers-color-scheme: dark) { :root { --tint: #0a84ff; --band: #101012; --card: #1c1c1e; --pill: #2c2c2e; --wire: #5a5a60; } }
-* { box-sizing: border-box; }
-body { margin: 0; font: 15px/1.5 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
-header { display: flex; gap: 1rem; align-items: center; padding: .75rem 1.25rem; border-bottom: 1px solid var(--line); }
-header b { font-size: 1.05rem; } header span { color: var(--soft); } header form { margin-left: auto; }
+* { box-sizing: border-box; } html { scrollbar-gutter: stable; }
+body { margin: 0; font: 15px/1.5 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-wrap: break-word; }
+small { font-size: .8rem; } code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; } input, select, textarea { font: inherit; max-width: 100%; }
+a, summary { min-height: 1.75rem; padding: .2rem 0; } a { display: inline-block; max-width: 100%; overflow-wrap: anywhere; } summary { cursor: pointer; } button, select, input[type=text], input[type=datetime-local] { min-height: 1.75rem; }
+header { display: flex; flex: none; flex-wrap: wrap; gap: .35rem; align-items: center; min-height: 4rem; padding: .75rem 1.25rem; border-bottom: 1px solid var(--line); }
+header b { font-size: 1.05rem; margin-right: .5rem; } header span { color: var(--soft); overflow-wrap: anywhere; } header form { margin-left: auto; } header button { padding: .3rem 1rem; }
 .stopped { color: #b3261e; font-weight: 600; }
-main { display: grid; grid-template-columns: minmax(18rem, 26rem) 1fr; min-height: calc(100vh - 3.4rem); }
+main { display: grid; grid-template-columns: minmax(18rem, 26rem) minmax(0, 1fr); min-height: calc(100vh - 3.4rem); } main > * { min-width: 0; }
 nav { border-right: 1px solid var(--line); padding: .5rem; }
 nav a { display: block; padding: .55rem .75rem; border-radius: .5rem; color: inherit; text-decoration: none; }
 nav a:hover, nav a.on { background: var(--line); }
@@ -74,34 +76,34 @@ article { padding: 1.25rem 1.75rem; max-width: 52rem; }
 h2 { margin: 0 0 .25rem; font-size: 1.15rem; }
 pre { padding: .9rem 1rem; border: 1px solid var(--line); border-radius: .5rem; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, monospace; }
 article h3 { margin: 1.5rem 0 .4rem; } dl { margin: 1rem 0; } dt { font-size: .8rem; margin-top: .7rem; } dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.change { overflow-x: auto; white-space: pre; } .add { color: #1a6b3c; } .cut { color: #b3261e; } td { white-space: nowrap; } td:last-child { white-space: normal; }
-table { border-collapse: collapse; width: 100%; font-size: .9rem; } td { padding: .25rem .75rem .25rem 0; vertical-align: top; border-top: 1px solid var(--line); }
+.change { overflow-x: auto; white-space: pre; } .add { color: #1a6b3c; } .cut { color: #b3261e; }
+table { border-collapse: collapse; width: 100%; font-size: .9rem; } td { min-width: 3.5rem; overflow-wrap: anywhere; } td.at { white-space: nowrap; } td { padding: .25rem .75rem .25rem 0; vertical-align: top; border-top: 1px solid var(--line); }
 form { display: inline; } button { font: inherit; padding: .45rem 1rem; border-radius: .5rem; border: 1px solid var(--line); background: none; color: inherit; cursor: pointer; }
 button.small { padding: .1rem .6rem; font-size: .8rem; margin-top: .2rem; } button.yes { background: #1a6b3c; border-color: #1a6b3c; color: #fff; } button.halt { border-color: #b3261e; color: #b3261e; }
 .said { padding: .6rem 1rem; border-radius: .5rem; background: var(--line); margin-bottom: 1rem; }
 .flows { padding: .6rem 1.25rem 1rem; border-bottom: 1px solid var(--line); background: var(--band); overflow-x: auto; }
 .flows > summary { cursor: pointer; list-style: none; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; font-size: .8rem; color: var(--soft); padding: .2rem 0; } .flows > summary::-webkit-details-marker { display: none; }
 .flows > summary::before { content: "▸"; } .flows[open] > summary::before { content: "▾"; } .chip { display: inline-flex; align-items: center; padding: .1rem .6rem; border-radius: 1rem; background: var(--card); border: 1px solid var(--line); color: CanvasText; }
-.flow { margin: .6rem 0 0; } .flow svg { display: block; margin: 0 auto; max-width: 100%; height: auto; } .flow svg.long { min-width: 44rem; } .offs { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .8rem; font-size: .8rem; color: var(--soft); align-items: center; }
+.flow { margin: .6rem 0 0; } .flow svg { margin: 0 auto; } .offs { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .8rem; font-size: .8rem; color: var(--soft); align-items: center; }
 .in p.now { display: flex; align-items: center; } .now .word { flex: 1; overflow: hidden; text-overflow: ellipsis; } .now .dot { flex: none; } .now .when { margin-left: .5rem; }
 .card.shadow { stroke-dasharray: 5 4; filter: none; } a.box.dim { opacity: .6; } .tag.mode { background: none; border: 1px solid var(--line); } header .count { padding: .1rem .6rem; border-radius: 1rem; background: var(--pill); font-size: .8rem; color: inherit; } header .count.due { background: #ff9f0a; color: #fff; }
 .flow.off { max-width: 15rem; } .flow h3 { margin: 0 0 .25rem; font-size: .8rem; font-weight: 600; color: var(--soft); } .flow p { margin: .2rem 0; font-size: .85rem; } .flow svg { display: block; }
 .card { fill: var(--card); stroke: var(--line); stroke-width: 1; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .08)) drop-shadow(0 4px 12px rgb(0 0 0 / .06)); }
 .card.reading, .card.target { fill: var(--pill); filter: none; stroke: none; }
 .edge { fill: none; stroke: var(--wire); stroke-width: 1.5; stroke-linecap: round; } .edge.live { stroke: var(--tint); stroke-width: 2; } .tip { fill: var(--wire); } .tip-live { fill: var(--tint); }
-.in { padding: .55rem .8rem; font-size: .8rem; line-height: 1.3; height: 100%; overflow: hidden; color: CanvasText; } .in b { font-size: .92rem; font-weight: 600; margin-right: .4rem; } .in small, .when { color: var(--soft); }
+.in { padding: .55rem .8rem; font-size: .8rem; line-height: 1.3; height: 100%; overflow: hidden; color: CanvasText; } .in b { font-size: .92rem; font-weight: 600; margin-right: .4rem; } .in small { font-size: .75rem; } .in small, .when { color: var(--soft); } .in p.now { clear: both; }
 a.box { cursor: pointer; } a.box:hover .card, a.box.on .card { stroke: var(--tint); stroke-width: 1.5; } a.box .in { pointer-events: none; } a.box .in form { pointer-events: auto; }
 pre.words { white-space: pre-wrap; font: inherit; font-size: .9rem; padding: .8rem 1rem; border-radius: .6rem; background: var(--pill); max-width: 50rem; }
 .in p { margin: .3rem 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in form { float: right; }
-.in.reading, .in.target { display: flex; flex-direction: column; justify-content: center; padding: 0 1rem; } .in.reading b, .in.target b { font-size: .82rem; } .in.reading small, .in.target small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .72rem; }
-.dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .4rem; background: #8e8e93; } .timeline { display: block; max-width: 100%; height: auto; background: var(--card); border-radius: 12px; border: 1px solid var(--line); } .timeline .tick { stroke: var(--line); } .timeline .lane { stroke: var(--line); stroke-dasharray: 2 4; }
-.timeline text { font-size: 11px; fill: var(--soft); } .timeline .who { font-size: 12px; fill: CanvasText; } .bar.fine { fill: #34c759; } .bar.wrong { fill: #ff3b30; } .bar.busy { fill: var(--tint); }
+.in.reading, .in.target { display: flex; flex-direction: column; justify-content: center; padding: 0 1rem; } .in.reading b, .in.target b { font-size: .82rem; } .in.reading small, .in.target small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .4rem; background: #8e8e93; } .timeline { display: block; background: var(--card); border-radius: 12px; border: 1px solid var(--line); } .timeline .tick { stroke: var(--line); } .timeline .lane { stroke: var(--line); stroke-dasharray: 2 4; }
+.timeline text { font-size: 12px; fill: var(--soft); } .timeline .who { font-size: 12px; fill: CanvasText; } .bar.fine { fill: #34c759; } .bar.wrong { fill: #ff3b30; } .bar.busy { fill: var(--tint); }
 pre.said { max-height: 32rem; overflow: auto; background: var(--card); } a.chip { text-decoration: none; } .tag.by-agent { background: var(--tint); color: #fff; } .tag.by-merge { background: none; border: 1px solid var(--line); }
 .dot.fine { background: #34c759; } .dot.skip { background: #ff9f0a; } .dot.wrong { background: #ff3b30; }
-.tags { display: flex; gap: .3rem; align-items: center; } .tag { padding: .05rem .5rem; border-radius: 1rem; background: var(--pill); font-size: .72rem; } .tag.open { background: #ff9f0a; color: #fff; } .tag.right { background: color-mix(in srgb, #30a46c 18%, transparent); color: #1a6b3c; } .tag.wrong { background: color-mix(in srgb, #e5484d 16%, transparent); color: #b3261e; }
-header a.tab { color: var(--soft); text-decoration: none; padding: .25rem .7rem; border-radius: 1rem; font-size: .9rem; } header a.tab.on { background: var(--pill); color: inherit; font-weight: 600; }
+.tags { display: flex; gap: .3rem; align-items: center; } .tag { padding: .05rem .5rem; border-radius: 1rem; background: var(--pill); font-size: .75rem; } .tag.open { background: #ff9f0a; color: #fff; } .tag.right { background: color-mix(in srgb, #30a46c 18%, transparent); color: #1a6b3c; } .tag.wrong { background: color-mix(in srgb, #e5484d 16%, transparent); color: #b3261e; }
+header a.tab { color: var(--soft); text-decoration: none; padding: .25rem .7rem; border-radius: 1rem; font-size: .9rem; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } header a.tab.on { background: var(--pill); color: inherit; font-weight: 600; }
 .wide { padding: 1.25rem; background: var(--band); min-height: calc(100vh - 3.4rem); } .wide h3 { margin: 1.5rem 0 .5rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
-.topo { display: block; max-width: 100%; height: auto; } .lab { font-size: 11px; fill: var(--soft); } .card.nyx { stroke: var(--tint); stroke-width: 1.5; } .card.chief { stroke: #af52de; stroke-width: 1.5; }
+.topo { display: block; } .lab { font-size: 12px; fill: var(--soft); } .card.nyx { stroke: var(--tint); stroke-width: 1.5; } .card.chief { stroke: #af52de; stroke-width: 1.5; }
 .figures { position: absolute; } .fig { vertical-align: -5px; margin-right: .4rem; fill: currentColor; stroke: currentColor; } .in.sys .fig { float: right; margin: 0 0 0 .4rem; }
 .flat { stroke: none; } .eye { fill: var(--card); stroke: none; } .line { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; } .mark { fill: none; stroke: var(--card); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; } .mark.thin, .line.thin { stroke-width: 1.8; } .mark.mid { stroke-width: 2.2; }
 .c-people { color: #a044d6; } .c-nyx { color: var(--tint); } .c-app { color: #1f9d48; } .c-engine { color: #d97a00; } .c-outside { color: #5f6b7a; }
@@ -110,14 +112,14 @@ header a.tab { color: var(--soft); text-decoration: none; padding: .25rem .7rem;
   .card.r-people { fill: #23142d; stroke: #c77dff; } .card.r-nyx { fill: #0c1f36; } .card.r-app { fill: #0e2616; stroke: #4cd97b; } .card.r-engine { fill: #2b1f0a; stroke: #ffb340; } .card.r-outside { fill: #1b1e23; stroke: #6c7683; } }
 .in.sys { white-space: normal; } .in.sys small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in.sys code { font: 12px ui-monospace, monospace; color: inherit; }
 .agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 1rem; } a.agent { display: block; padding: .9rem 1rem; border-radius: 14px; background: var(--card); border: 1px solid var(--line); color: inherit; text-decoration: none; box-shadow: 0 1px 2px rgb(0 0 0 / .06), 0 4px 12px rgb(0 0 0 / .05); }
-a.agent:hover { border-color: var(--tint); } .agent b { font-size: 1rem; } .agent p { margin: .35rem 0 0; font-size: .85rem; } .agent small { color: var(--soft); } .agent .state { float: right; font-size: .8rem; font-weight: 600; }
+a.agent:hover { border-color: var(--tint); } .agent b { font-size: 1rem; } .agent p { margin: .35rem 0 0; font-size: .85rem; } .agent small { color: var(--soft); } .agent .state { float: right; font-size: .8rem; font-weight: 600; } .agent .tags { flex-wrap: wrap; }
 .agent .when .dot { margin: 0 0 0 .2rem; width: .45rem; height: .45rem; } .dot.busy { background: var(--tint); animation: beat 1.2s ease-in-out infinite; } @keyframes beat { 50% { opacity: .35; } } .wide table { background: var(--card); border-radius: 12px; } .wide td { padding: .35rem .8rem; }
-.judge { display: flex; gap: .4rem; align-items: center; margin-top: .6rem; } .judge input[type=text] { font: inherit; flex: 1; max-width: 26rem; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: .5rem; background: none; color: inherit; } .when { margin-left: auto; font-size: .72rem; }
+.judge { display: flex; gap: .4rem; align-items: center; margin-top: .6rem; } .judge input[type=text] { font: inherit; flex: 1; max-width: 26rem; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: .5rem; background: none; color: inherit; } .judge label { display: inline-flex; align-items: center; min-height: 1.75rem; } .when { margin-left: auto; font-size: .75rem; }
 button.run { padding: .1rem .7rem; font-size: .75rem; font-weight: 600; border: 0; border-radius: 1rem; background: color-mix(in srgb, var(--tint) 14%, transparent); color: var(--tint); }
 :focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; } a.box:focus-visible .card { stroke: var(--tint); stroke-width: 3; }
 pre.copy { user-select: all; } .hand .judge { align-items: flex-end; max-width: 34rem; } .hand .judge .why { flex: 1 1 12rem; flex-direction: column; align-items: stretch; } .hand .judge input[type=text] { width: 100%; max-width: none; box-sizing: border-box; } .hand h4 { margin: .6rem 0 0; } pre.sent { font: inherit; padding: .9rem 1.1rem; border: 2px solid var(--tint); background: var(--card); margin: .4rem 0; } .answers { margin: 1rem 0; } .answers p { margin: 0 0 .5rem; } .later { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .6rem; } .later input { font: inherit; padding: .4rem .6rem; }
 .ask label { display: flex; flex-direction: column; gap: .3rem; } .judge { flex-wrap: wrap; } .judge .why { display: flex; flex: 1; gap: .4rem; align-items: center; } details { margin: .8rem 0; }
-.bench { display: grid; grid-template-columns: 17rem minmax(22rem, 1fr) minmax(24rem, 1.3fr); height: calc(100vh - 3.4rem); } .bench > * { overflow: auto; min-width: 0; } .bench nav a small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bench { display: grid; grid-template-columns: 17rem minmax(0, 1fr) minmax(0, 1.3fr); height: calc(100vh - 3.4rem); } .bench > * { overflow: auto; min-width: 0; } .bench nav a small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bench article { max-width: none; border-right: 1px solid var(--line); } .bench aside { padding: 1rem 1.25rem; background: var(--band); } .bench aside h3 { margin: 0 0 .5rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
 .bench a.new { margin: .25rem 0 .5rem; text-align: center; font-weight: 600; color: var(--tint); background: color-mix(in srgb, var(--tint) 12%, transparent); } .ask { display: flex; flex-direction: column; gap: .6rem; max-width: 46rem; }
 .ask textarea { font: inherit; min-height: 9rem; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: .7rem; background: var(--card); color: inherit; resize: vertical; } .ask select { font: inherit; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--card); color: inherit; }
@@ -145,13 +147,20 @@ body.chief { display: flex; flex-direction: column; height: 100vh; margin: 0; ba
 .ask button.leave { border: 0; background: none; padding: 0; color: var(--tint); font-weight: normal; text-decoration: underline; }
 body.talk { display: block; height: auto; } .talk .top { position: sticky; top: 0; background: var(--card); } .talk .top details { display: inline-block; } .turns { padding: 1rem; } .turns p { overflow-wrap: anywhere; }
 .mine, .theirs { white-space: pre-wrap; overflow-wrap: anywhere; } .mine { width: fit-content; max-width: 85%; margin: .8rem 0 .8rem auto; padding: .6rem .9rem; border-radius: 1rem; background: var(--tint); color: #fff; }
-@media (max-width: 1099px) { header { flex-wrap: wrap; } }
-@media (max-width: 720px) { header { flex-wrap: wrap; gap: .5rem; } header form { margin-left: 0; } .bench, .strip ~ .bench, main { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; } nav { border-right: 0; border-bottom: 1px solid var(--line); }
-  article { padding: 1rem; } .scroll svg { max-width: none; } .agents { grid-template-columns: minmax(0, 1fr); } td, td:last-child { white-space: normal; overflow-wrap: anywhere; } a, code, p { overflow-wrap: anywhere; }
+@media (max-width: 1099px) { main { grid-template-columns: minmax(14rem, 30%) minmax(0, 1fr); } .bench, .strip ~ .bench { grid-template-columns: 17rem minmax(0, 1fr); height: auto; } .bench article { border-right: 0; } .bench aside { grid-column: 1 / -1; border-top: 1px solid var(--line); } }
+@media (max-width: 720px) { header { flex-wrap: wrap; gap: .25rem; } header form { margin-left: 0; } .bench, .strip ~ .bench, main { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; } nav { border-right: 0; border-bottom: 1px solid var(--line); }
+  article { padding: 1rem; } .agents { grid-template-columns: minmax(0, 1fr); } p { overflow-wrap: anywhere; } body.chief { height: auto; min-height: 100vh; } .chief iframe { min-height: 16rem; }
+  table, tbody { display: block; } tr { display: flex; flex-wrap: wrap; border-top: 1px solid var(--line); } td { min-width: 0; max-width: 100%; border-top: 0; } .ties td, .ties td:last-child { width: 100%; } .ties th { padding-right: .75rem; }
+  a, summary, button, select, input[type=text], input[type=datetime-local], .judge label { min-height: 2.5rem; } a, summary { padding: .55rem 0; } header a.tab { padding: .55rem .7rem; } a.yours { top: .4rem; padding: .55rem .8rem; } a.go { padding: .55rem 1rem; }
   .ask select, .ask textarea, .judge input[type=text], input[type=datetime-local] { width: 100%; min-width: 0; max-width: 100%; } .ask, .judge { max-width: 100%; } .judge { flex-wrap: wrap; } }
 """
 
 e = html.escape
+
+
+def cut(text, most):
+    """A title or an address in a line of its own: a longer one ends in an ellipsis and has the whole in its title attribute."""
+    return e(text) if len(text) <= most else f'<span title="{e(text)}">{e(text[:most - 1])}…</span>'
 
 
 def button(action, token, label, css="", spoken="", **fields):
@@ -256,7 +265,7 @@ def two_lines(item):
     """What an item that sends nothing is about: its title and the first of what is said of it."""
     title, more = service.title(item), next((value for name in ("summary", "spec", "text") if isinstance(value := item["content"].get(name), str)), "")
     more = " ".join(more.split())
-    return f"<p><b>{e(title[:120]) or e(item['kind'])}</b></p>" + (f"<p>{e(more[:160])}{'…' if len(more) > 160 else ''}</p>" if more and more != " ".join(title.split()) else "")
+    return f"<p><b>{cut(title, 120) or e(item['kind'])}</b></p>" + (f"<p>{e(more[:160])}{'…' if len(more) > 160 else ''}</p>" if more and more != " ".join(title.split()) else "")
 
 
 def noted(need): return f'<p class="closely">{e(need["note"])}</p>' if need["note"] else ""
@@ -292,7 +301,7 @@ def queue(token, items):
     """What goes on by itself, folded: each with the one line that says why, and a small no where one is taken."""
     def row(item):
         there = "".join(f' <a href="{e(address)}" rel="noreferrer noopener">{e(address)}</a>' for address in item["need"]["there"])
-        return f'<li><a href="/?item={e(item["id"])}">{e(called(item))}</a> <small>{e(item["app"])}</small><br>{e(item["need"]["ask"])}{there}{answers(token, item, item["need"])}</li>'
+        return f'<li><a href="/?item={e(item["id"])}">{cut(service.title(item), 80) or e(item["kind"])}</a> <small>{e(item["app"])}</small><br>{e(item["need"]["ask"])}{there}{answers(token, item, item["need"])}</li>'
     return f'<details class="queue"><summary>Goes on by itself ({len(items)})</summary><ul>{"".join(row(item) for item in items)}</ul></details>' if items else ""
 
 
@@ -333,17 +342,17 @@ def whole(home, token, item):
         head = f'<h2>{e(need["ask"])}{there}</h2>{suggested(one)}{noted(need)}{answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR and not service.set_aside(item) else "")
     else:
         withdraw = button("reject", token, service.WITHDRAW, "", f"Withdraw: {called(item)}", id=item["id"]) if service.can_withdraw(home, item, apps) else ""
-        head = f'<h2>{e(service.title(item)[:120] or item["kind"])}</h2><p>{e(item["reason"])}</p>{undoing(token, item) if service.undoable(home, item, apps) else ""}{asking_anew(token, item) if service.can_ask_anew(home, item, apps) else ""}{withdraw}'
+        head = f'<h2>{cut(service.title(item), 120) or e(item["kind"])}</h2><p>{e(item["reason"])}</p>{undoing(token, item) if service.undoable(home, item, apps) else ""}{asking_anew(token, item) if service.can_ask_anew(home, item, apps) else ""}{withdraw}'
     told = "Judged " + verdict["verdict"] + " by " + verdict["who"] + (": " + verdict["why"] if verdict["why"] else "") + "." if verdict else ""
     asks = judging(token, item, told + " Say again:" if told else "Was this right?") if judged(item, sent is not None or service.effect(home, item)) else f"<p><small>{e(told)}</small></p>" if told else ""
     where = f'<p><a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a></p>' if service.linked(item["ref"]) else ""
     seen = f" · found {item['times']} time(s){', and no longer' if item['over'] else ''}" if "times" in item else ""
-    named = f"<p><b>{e(service.title(item)[:120])}</b></p>" if need and not sent and service.title(item) else ""
+    named = f"<p><b>{cut(service.title(item), 120)}</b></p>" if need and not sent and service.title(item) else ""
     call = service.calling(home, item, apps) if is_open or item["status"] == run.DRAFT else None
     what = posting(hand) if hand else doubted(unsure) if unsure else letter(item, sent) if sent else fields(item["content"]) + calls(call) if call else named + fields({name: value for name, value in item["content"].items() if name not in TECHNICAL and not (name == "title" and isinstance(value, str) and len(value) <= 120)})
     technical = fields({"kind": item["kind"], "job": item["job"], "state": item["status"], "why": item["reason"], "fingerprint": f'{item["fingerprint"][:16]}: a yes is for this content only',
                         **({"reference": item["ref"]} if item["ref"] else {}), **{name: item["content"][name] for name in TECHNICAL if name in item["content"]}})
-    lines = "".join(f"<tr><td>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('stage', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td>"
+    lines = "".join(f"<tr><td class=at>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('stage', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td>"
                     f"<td>{e(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in service.timeline(home, item["id"]))
     as_case = service.case(home, item["id"])[0] if verdict else None
     rounds = "".join(f"<p>{e(line)}</p>" for line in service.rounds_told(item))
@@ -410,7 +419,7 @@ def changed(text):
     return '<pre class="change">' + "".join(f'<span class="{kind(line)}">{e(line)}</span>\n' for line in text.splitlines()) + "</pre>"
 
 
-WIDE, HIGH, PILL, LOW, ACROSS, DOWN, LANE, EDGE = 240, 92, 208, 44, 76, 18, 14, 14   # a job's card, a smaller pill, the room between, a passing line's lane
+WIDE, HIGH, PILL, LOW, ACROSS, DOWN, LANE, EDGE = 240, 108, 208, 44, 76, 18, 14, 14   # a job's card, a smaller pill, the room between, a passing line's lane
 
 
 def drawn(one, token, chosen=""):
@@ -418,7 +427,7 @@ def drawn(one, token, chosen=""):
     with its state. Laid out in columns; a line that passes a column gets a lane of its own there, so no line runs
     under a card. Drawn as SVG with no script; a card holds plain text and one button."""
     if "problem" in one:
-        return f'<span class="chip" title="{e(one["problem"])}"><span class="dot wrong"></span>{e(one["app"])}: {e(one["problem"][:60])}</span>'
+        return f'<span class="chip" title="{e(one["problem"])}"><span class="dot wrong"></span>{e(one["app"])}: {e(one["problem"][:60])}{"…" if len(one["problem"]) > 60 else ""}</span>'
     if not one["nodes"]:
         return f'<span class="chip"><span class="dot"></span>{e(one["app"])}: No job is enabled.</span>'
     nodes = {node["id"]: node for node in one["nodes"]}
@@ -481,23 +490,24 @@ def drawn(one, token, chosen=""):
     def card(node):
         x, y, w, h = place[node["id"]]
         if node["kind"] != "job":
-            inside = f'<b>{e(node["name"])}</b><small>{e(node["note"])}</small>'
+            word = node["note"]
+            inside = f'<b>{e(node["name"])}</b><small title="{e(word)}">{e(word)}</small>'
         else:
             state = {"idle": "fine", "not yet run": "", "skipped": "skip"}.get(node["state"], "wrong")
             word = node["problem"] or (node["last"] if node["state"] in ("idle", "skipped") and node["last"] else node["state"])
             waiting = f'<span class="tag open">{node["open"]} open</span>' if node["open"] else ""
             waiting += "".join(f'<span class="tag {name}">{node[name]} {name}</span>' for name in ("right", "wrong") if node[name])   # its record, by people's word
             inside = (f'{button("run", token, "Run", "run", "Run " + node["name"] + " now", app=one["app"], job=node["name"])}<b>{e(node["name"])}</b><small>{e(node["schedule"]).replace("_", " ")}</small>'
-                      f'<p class="now"><span class="dot {state}"></span><span class="word">{e(word[:60])}</span><span class="when">{e(moment(node["ran"], short=True))}</span></p>'
+                      f'<p class="now"><span class="dot {state}"></span><span class="word" title="{e(word)}">{e(word[:60])}</span><span class="when">{e(moment(node["ran"], short=True))}</span></p>'
                       f'<p class="tags"><span class="tag">{e(node["engine"] or "no engine")}</span><span class="tag mode">{e(node["mode"])}</span>{waiting}</p>')
         where = "/?" + urllib.parse.urlencode({"app": one["app"], "box": node["id"]})   # a click on a box shows it in full, below
         mark = " on" if chosen == one["app"] + "/" + node["id"] else ""
         dim = " shadow" if node.get("mode") == "shadow" else ""   # a job that does nothing on its own looks it
-        return (f'<a class="box{mark}{" dim" if dim else ""}" href="{e(where)}"><title>{e(node["name"])}: details</title>'
+        return (f'<a class="box{mark}{" dim" if dim else ""}" href="{e(where)}"><title>{e(node["name"])}: details{e(" · " + word) if word else ""}</title>'   # what a pointer over the card is told: the whole of what may end in an ellipsis on it
                 f'<rect class="card {node["kind"]}{dim}" x="{x:.0f}" y="{y:.0f}" width="{w}" height="{h}" rx="{14 if node["kind"] == "job" else h / 2:.0f}"/>'
                 f'<foreignObject x="{x:.0f}" y="{y:.0f}" width="{w}" height="{h}"><div class="in {node["kind"]}">{inside}</div></foreignObject></a>')
     tip = lambda name: f'<marker id="{name}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path class="{name}" d="M1,1 L9,5 L1,9 z"/></marker>'
-    return (f'<section class="flow"><h3>{e(one["app"])}</h3><div class="scroll"><svg class="{"long" if width > 760 else ""}" viewBox="0 0 {width} {height:.0f}" width="{width}" height="{height:.0f}" role="img" aria-label="the jobs of {e(one["app"])}">'
+    return (f'<section class="flow"><h3>{e(one["app"])}</h3><div class="scroll"><svg viewBox="0 0 {width} {height:.0f}" width="{width}" height="{height:.0f}" role="img" aria-label="the jobs of {e(one["app"])}">'
             f'<defs>{tip("tip")}{tip("tip-live")}</defs>{"".join(line(chain) for chain in chains)}{"".join(round_(number, a, b) for number, (a, b) in enumerate(back))}{"".join(card(node) for node in one["nodes"])}</svg></div></section>')
 
 
@@ -510,7 +520,7 @@ def system(told):
     place, cards, lines = {}, [], []
     def card(key, x, y, h, kind, title, rows, state="fine", role="nyx", drawn="shield"):
         place[key] = (x, y, W, h)
-        inside = figure(drawn, role) + (f'<b><span class="dot {state}"></span>{e(title)}</b>' if state else f"<b>{e(title)}</b>") + "".join(f"<small>{row}</small>" for row in rows if row)
+        inside = figure(drawn, role) + (f'<b><span class="dot {state}"></span>{e(title)}</b>' if state else f"<b>{e(title)}</b>") + "".join(f'<small title="{re.sub("<[^>]*>", "", row)}">{row}</small>' for row in rows if row)   # a row is escaped already; without its marks it is its own title
         cards.append(f'<rect class="card {kind} r-{role}" x="{x}" y="{y}" width="{W}" height="{h}" rx="14"/><foreignObject x="{x}" y="{y}" width="{W}" height="{h}"><div class="in sys">{inside}</div></foreignObject>')
     def wire(a, b, text="", side="across"):
         ax, ay, aw, ah = place[a]; bx, by, bw, bh = place[b]
@@ -588,7 +598,7 @@ def timeline(found, now, span=86400):
             bars.append(f'<rect class="bar {"fine" if ran["ok"] else "wrong"}" x="{min(x(begun), LEFT + WIDE - 4):.1f}" y="{y + 5}" width="{max(4.0, x(ran["at"]) - x(begun)):.1f}" height="{ROW - 10}" rx="3"><title>{e(words)}</title></rect>')
         if agent["since"]:
             bars.append(f'<rect class="bar busy" x="{min(x(agent["since"]), LEFT + WIDE - 4):.1f}" y="{y + 5}" width="{max(4.0, x(now) - x(agent["since"])):.1f}" height="{ROW - 10}" rx="3"><title>working since {e(moment(agent["since"], short=True))}</title></rect>')
-        rows.append(f'<text class="who" x="{LEFT - 12}" y="{y + ROW / 2 + 4:.0f}" text-anchor="end">{e(agent["job"][:18])}</text><line class="lane" x1="{LEFT}" y1="{y + ROW / 2:.0f}" x2="{LEFT + WIDE}" y2="{y + ROW / 2:.0f}"/>{"".join(bars)}')
+        rows.append(f'<text class="who" x="{LEFT - 12}" y="{y + ROW / 2 + 4:.0f}" text-anchor="end"><title>{e(agent["job"])}</title>{e(agent["job"] if len(agent["job"]) <= 18 else agent["job"][:17] + "…")}</text><line class="lane" x1="{LEFT}" y1="{y + ROW / 2:.0f}" x2="{LEFT + WIDE}" y2="{y + ROW / 2:.0f}"/>{"".join(bars)}')
     return (f'<div class="scroll"><svg class="timeline" viewBox="0 0 {LEFT + WIDE + 20} {height}" width="{LEFT + WIDE + 20}" height="{height}" role="img" aria-label="the runs of the last day">{ticks}{"".join(rows)}</svg></div>')
 
 
@@ -597,8 +607,8 @@ def commits(found, opened):
     def row(one):
         where = "/?" + urllib.parse.urlencode({"view": "changes", "app": one["app"], "commit": one["commit"]})
         who = f'<span class="tag by-{one["kind"]}">{e("agent · " + one["who"] if one["kind"] == "agent" else "merge · " + one["who"] if one["kind"] == "merge" else one["who"])}</span>'
-        return (f'<tr><td>{e(moment(one["at"]))}</td><td>{e(one["app"])}</td><td>{who}{" <small>with " + e(one["with"]) + "</small>" if one["with"] else ""}</td>'
-                f'<td><a href="{e(where)}">{e(one["subject"][:110])}</a></td><td><code>{e(one["commit"][:7])}</code></td></tr>')
+        return (f'<tr><td class=at>{e(moment(one["at"]))}</td><td>{e(one["app"])}</td><td>{who}{" <small>with " + e(one["with"]) + "</small>" if one["with"] else ""}</td>'
+                f'<td><a href="{e(where)}">{cut(one["subject"], 110) or "no subject"}</a></td><td><code>{e(one["commit"][:7])}</code></td></tr>')
     shown = "" if opened is None else (f'<h3>{e(opened["app"])} · {e(opened["commit"][:10])}</h3><pre class="said">{e(opened["text"])}</pre>'
                                        + ("<p class=meta>Cut here: the rest is in git.</p>" if opened["cut"] else ""))
     return (shown + f'<h3>What changed on the main branch, and who changed it</h3><p class="meta">An agent\'s commit is one Nyx made of what a coding engine changed. Every other commit is listed under the name it carries, with whoever it names as working with them.</p>'
@@ -621,7 +631,7 @@ def crew(found, lines, said=None):
                 f'<p><small>reads</small> {e(", ".join(agent["reads"]))} <small>makes</small> {e(", ".join(agent["makes"]))}</p>'
                 f'<p><small>last run</small> {e(moment(agent["ran"]) or "never")}{" · took " + last if last else ""} · {e(agent["last"] or "")}</p><p class="tags">{tags or "<small>no record yet</small>"}<span class="when">{runs}</span></p>'
                 + (f"<p><small>review</small> {e(review)}</p>" if review else "") + "</a>")
-    rows = "".join(f"<tr><td>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('app', '')))}</td><td>{e(str(line.get('job', '')))}</td><td>{e(str(line.get('stage', '')))}</td>"
+    rows = "".join(f"<tr><td class=at>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('app', '')))}</td><td>{e(str(line.get('job', '')))}</td><td>{e(str(line.get('stage', '')))}</td>"
                    f"<td>{e(str(line.get('kind', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td><td>{e(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in lines)
     def told(agent, one):
         where = "/?" + urllib.parse.urlencode({"view": "agents", "app": agent["app"], "out": one["name"]})
@@ -643,14 +653,14 @@ def boxed(box):
     def word(one):
         verdict = one.get("verdict")
         return f'<span class="tag {e(verdict["verdict"])}">{e(verdict["verdict"])}</span> {e(verdict["why"])}<br>' if verdict else ""
-    listed = "".join(f'<a href="/?item={e(one["id"])}">{e(service.title(one)[:90]) or e(one["kind"])}<br><small>{word(one)}{e(one["status"])} · {e(one["kind"])} · {e(moment(one["changed"]))}</small></a>' for one in box["items"])
+    listed = "".join(f'<a href="/?item={e(one["id"])}">{cut(service.title(one), 90) or e(one["kind"])}<br><small>{word(one)}{e(one["status"])} · {e(one["kind"])} · {e(moment(one["changed"]))}</small></a>' for one in box["items"])
     items = f'<h3>What it made, the judged first</h3><nav class="list">{listed}</nav>' if listed else '<h3>Lately</h3><p class="meta">Nothing yet.</p>'
     if box["kind"] != "job":
         ends = "read by" if box["kind"] == "reading" else "made by"
         return (f'<h2>{e(box["name"])}</h2><p class="meta">{e(box["app"])} · {e(box["note"])}</p>'
                 + (f'<dl><dt>{ends}</dt><dd>{e(", ".join(box["jobs"]))}</dd></dl>' if box["jobs"] else "") + (items if box["kind"] != "reading" else ""))
     state = box["problem"] or (box["last"] if box["state"] in ("idle", "skipped") and box["last"] else box["state"])   # the same word as on its card
-    lines = "".join(f"<tr><td>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('stage', '')))}</td><td>{e(str(line.get('kind', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td>"
+    lines = "".join(f"<tr><td class=at>{e(moment(line.get('ts')))}</td><td>{e(str(line.get('stage', '')))}</td><td>{e(str(line.get('kind', '')))}</td><td>{e(str(line.get('result', '') or line.get('by', '')))}</td>"
                     f"<td>{e(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in reversed(box["lines"]))
     idle = "" if not box["causes"] else ("<h3>Why it made nothing</h3><table>" + "".join(f"<tr><td>{count}</td><td>{e(cause)}</td></tr>" for cause, count in box["causes"]) + "</table>"
                                          + "".join(f'<p class="meta">{e(moment(one["at"]))} · {e(one["cause"])}</p><pre class="words">{e(one["said"]) or "the engine said nothing"}</pre>' for one in box["nothing"]))
@@ -660,7 +670,7 @@ def boxed(box):
             f'<dt>on its present instructions</dt><dd>{e(service.said(box["present"]))}</dd></dl>'
             f'{items}<h3>What it last did</h3>{"<table>" + lines + "</table>" if lines else "<p class=meta>Nothing recorded yet.</p>"}'
             f'{idle}<h3>Its instructions, from the main branch</h3><pre class="words">{e(box["instructions"]) or "none"}</pre>'
-            + (("<h3>Its record by what it was told</h3><table>" + "".join(f"<tr><td>{e(moment(one['at']))}</td><td>main at <code>{e(one['main'])}</code>{' · now' if one['present'] else ''}</td><td>{e(service.said(one['record']))}</td>"
+            + (("<h3>Its record by what it was told</h3><table>" + "".join(f"<tr><td class=at>{e(moment(one['at']))}</td><td>main at <code>{e(one['main'])}</code>{' · now' if one['present'] else ''}</td><td>{e(service.said(one['record']))}</td>"
                 f"<td>{one['runs']} runs{', ' + str(one['failed']) + ' failed or was skipped' if one['failed'] else ''}{', ' + str(one['nothing']) + ' made nothing' if one['nothing'] else ''}</td></tr>" for one in box["versions"]) + "</table>"
                 + (f"<p class=\"meta\">What it was told when main was at <code>{e(box['better']['main'])}</code> did better by people's word: {e(service.said(box['better']['record']))}. Going back is a change to the main branch, and the chief's.</p>" if box["better"] else "")) if box["versions"] else "")
             + ("<h3>Lessons, from the reasons people gave with their verdicts</h3><ul>" + "".join(f'<li><span class="tag {e(one["verdict"])}">{e(one["verdict"])}</span> {e(one["text"])} <small>{e(LESSON[one["state"]])} · {e(one["reach"])} · on its cases: {e(one["tested"] or "not tested")}{" · " + e(one["without"]) if one["without"] else ""}</small></li>' for one in box["lessons"]) + "</ul>" if box["lessons"] else ""))
@@ -676,12 +686,15 @@ def bench(home, token, chosen="", said="", app="", others=()):
     asked, agents, askable = [*service.asks(home, app=app or None), *others], service.agents(home, app=app or None), service.askable(home, app=app or None)
     def to(**query):
         return e("/?" + urllib.parse.urlencode(query))
+    def under(*words):
+        """The small line of an entry on the left, which ends in an ellipsis where it has no room."""
+        return f'<small title="{e(" · ".join(words))}">{e(" · ".join(words))}</small>'
     ask = next((one for one in asked if one["id"] == chosen), None)
     def link(one):
-        return (f'<a class="{"on" if ask and one["id"] == ask["id"] else ""}" href="{to(view="work", ask=one["id"])}"><span class="dot {SPOT.get(one["state"], "wrong")}"></span>{e(one["text"].splitlines()[0][:60])}'
-                f'<small>{e(one["state"])} · {e(one["job"])} · {e(one["app"])} · {e(moment(one["at"], True))}</small></a>')
+        return (f'<a class="{"on" if ask and one["id"] == ask["id"] else ""}" href="{to(view="work", ask=one["id"])}"><span class="dot {SPOT.get(one["state"], "wrong")}"></span>{cut(one["text"].splitlines()[0], 60)}'
+                f'{under(one["state"], one["job"], one["app"], moment(one["at"], True))}</a>')
     spot = {"idle": "fine", "not yet run": "", "skipped": "skip", "working": "busy"}
-    crew = "".join(f'<a href="{to(view="agents")}"><span class="dot {spot.get(one["state"], "wrong")}"></span>{e(one["job"])}<small>{e(one["app"])} · {e(one["engine"] or "no engine")} · {e(one["state"])}</small></a>' for one in agents)
+    crew = "".join(f'<a href="{to(view="agents")}"><span class="dot {spot.get(one["state"], "wrong")}"></span>{e(one["job"])}{under(one["app"], one["engine"] or "no engine", one["state"])}</a>' for one in agents)
     left = (f'<nav><a class="new" href="{to(view="work")}">+ New task</a>{"<h3>Asked</h3>" + "".join(link(one) for one in asked) if asked else ""}'
             f'<h3>Agents</h3>{crew or "<p class=meta>No agent is enabled.</p>"}</nav>')
     note = f"<div class=said>{e(said)}</div>" if said else ""
@@ -705,11 +718,11 @@ def bench(home, token, chosen="", said="", app="", others=()):
         words = (f"<p>{e(str(content.get('summary', '')))}</p>" if item["kind"] == "pull-request"   # a change is shown beside it, an effect as it is sent; anything else is its fields, each in full
                  else posting(hand) if hand else doubted(unsure) if unsure else letter(item, sent) if sent else fields(content) + calls(call) if (call := service.calling(home, item, apps)) and need
                  else fields({name: value for name, value in content.items() if name != "title"}))
-        made += (f'<div class="made"><b>{e(service.title(item)[:120] or item["kind"])}</b><p class="meta">{e(item["kind"])} · <b>{e(item["status"])}</b>{where}</p><p>{e(item["reason"])}</p>{"<p><b>" + e(item["waits"]) + "</b></p>" if item.get("waits") else ""}{words}'
+        made += (f'<div class="made"><b>{cut(service.title(item), 120) or e(item["kind"])}</b><p class="meta">{e(item["kind"])} · <b>{e(item["status"])}</b>{where}</p><p>{e(item["reason"])}</p>{"<p><b>" + e(item["waits"]) + "</b></p>" if item.get("waits") else ""}{words}'
                  f'{"<p class=meta>Tests on this change: " + e(str(content["tests"])) + "</p>" if "tests" in content else ""}{way}<p><a href="/?item={e(item["id"])}">everything about it</a></p></div>')
     told = service.output(home, ask["app"], ask["log"]) if ask["log"] else None
     waits = {"waiting": "It waits for its agent: within a minute, or when the work now running is done.", "working": "Its agent is working on it now. This page keeps itself current."}.get(ask["state"], "")
-    middle = (f'<h2>{e(ask["text"].splitlines()[0][:120])}</h2><p class="meta">asked of {e(ask["job"])} of {e(ask["app"])} by {e(ask["who"])} · {e(moment(ask["at"]))} · <b>{e(ask["state"])}</b></p>'
+    middle = (f'<h2>{cut(ask["text"].splitlines()[0], 120)}</h2><p class="meta">asked of {e(ask["job"])} of {e(ask["app"])} by {e(ask["who"])} · {e(moment(ask["at"]))} · <b>{e(ask["state"])}</b></p>'
               f'<pre class="words">{e(ask["text"])}</pre>{"<p class=meta>" + waits + "</p>" if waits else ""}'
               f'{"<h3>What was made of it</h3>" + made if made else "<p class=meta>Nothing was made of it.</p>" if ask["state"] in ("done", "set aside") else ""}'
               f'{"<h3>What its engine said" + (", so far" if told["live"] else "") + "</h3><pre class=said>" + e(told["text"]) + "</pre>" if told else ""}')
@@ -1011,7 +1024,7 @@ def strip(tabs, view, current):
     def one_tab(one):
         stands = need_you(one["waiting"]) if one["waiting"] else one["state"]
         inner = f'<span class="dot {SPOTS[one["state"]]}"></span><span class="name">{e(one["name"])}</span>' + (f'<span class="count">{one["waiting"]}</span>' if one["waiting"] else "")
-        return tab(one["name"] == current, {"only": one["name"], **({"view": view} if view else {})}, inner, f' aria-label="{e(one["name"])}: {e(stands)}"')
+        return tab(one["name"] == current, {"only": one["name"], **({"view": view} if view else {})}, inner, f' title="{e(one["name"])}" aria-label="{e(one["name"])}: {e(stands)}"')
     every = "" if view in PER_APPLICATION else tab(current is None, {"only": "", "view": view} if view else {}, '<span class="name">All</span>')   # the empty only= is what `page` never fills in
     return f'<div class="strip" role="navigation" aria-label="Applications">{every}{"".join(one_tab(one) for one in tabs)}</div>'
 
@@ -1061,10 +1074,10 @@ def project(about, needs, drafts, made=(), start=None, token="", kinds=()):
     def listed(group):
         def row(one):
             link = f'<a href="{e(one["ref"])}" rel="noreferrer noopener">{e(one["ref"])}</a>' if one["ref"].startswith("https://") else e(one["ref"])
-            return f'<tr><td>{e(moment(one["at"]))}</td><td>{e(one["job"])}</td><td><a href="/?item={e(one["id"])}">{e(one["title"][:110]) or e(group["kind"])}</a></td><td>{e(one["end"])}</td><td>{link}</td></tr>'
+            return f'<tr><td class=at>{e(moment(one["at"]))}</td><td>{e(one["job"])}</td><td><a href="/?item={e(one["id"])}">{cut(one["title"], 110) or e(group["kind"])}</a></td><td>{e(one["end"])}</td><td>{link}</td></tr>'
         return f'<h3>{e(group["kind"])}</h3><table>{"".join(row(one) for one in group["shown"])}</table>' + (f'<p class="meta">and {group["more"]} more</p>' if group["more"] else "")
     def rows(items):
-        return "<table>" + "".join(f'<tr><td>{e(one["status"])}</td><td>{e(one["job"])}</td><td>{e(one["kind"])}</td><td><a href="/?item={e(one["id"])}">{e(service.title(one)[:110]) or e(one["kind"])}</a></td></tr>' for one in items) + "</table>"
+        return "<table>" + "".join(f'<tr><td>{e(one["status"])}</td><td>{e(one["job"])}</td><td>{e(one["kind"])}</td><td><a href="/?item={e(one["id"])}">{cut(service.title(one), 110) or e(one["kind"])}</a></td></tr>' for one in items) + "</table>"
     facts = " · ".join(part for part in (e(about["state"]), f'working on {e(about["doing"]["job"])} since {e(moment(about["doing"]["since"], short=True))}' if about["doing"] else "",
                                          "last ran " + e(moment(about["ran"]) or ("never" if about["usable"] else "not known"))) if part)
     return (f'<h2><span class="dot {SPOTS[about["state"]]}"></span>{e(about["name"])}</h2><p class="meta">{facts}</p>'
@@ -1091,11 +1104,21 @@ def keep_chosen(drawn, only):
     return drawn.replace("</form>", f'<input type="hidden" name="only" value="{e(only)}"></form>')
 
 
+VIEWS = {"needs": "Needs you", "work": "Work", "pipeline": "Pipeline", "system": "System", "agents": "Agents", "changes": "Changes", "connections": "Connections"}   # each view, as the header and the page's title call it
+
+
+def begins(named, more=""):
+    """How every page begins: `named` says which page it is, in its title, and `more` is what else its head holds."""
+    return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+            f'<title>{e(" · ".join(filter(None, (*named, "Nyx"))))}</title>{more}<link rel="stylesheet" href="/style.css">')
+
+
 def header_bar(token, now, inbox, app, view, front=False):
     """The header. `now` and `inbox` are what service.status and service.needs tell, or None where that can't be read, which
-    is said. `app` is the application that was chosen, `view` the entry that is on."""
+    is said. `app` is the application that was chosen, `view` the entry that is on. Without a `token` it has no button."""
     def tab(label, on, **query):
-        return f'<a class="tab{" on" if on else ""}" href="{e("/" + ("?" + urllib.parse.urlencode(query) if query else ""))}">{e(label)}</a>'
+        whole = f' title="{e(label)}"' if len(label) > 16 else ""   # an application's name that may end in an ellipsis
+        return f'<a class="tab{" on" if on else ""}" href="{e("/" + ("?" + urllib.parse.urlencode(query) if query else ""))}"{whole}>{e(label)}</a>'
     listed = list(now["applications"]) if now else []
     its = app or (listed[0] if len(listed) == 1 else "")   # with one application there is nothing to choose
     talk = f'<a class="tab{" on" if view == "chief" else ""}" href="{e(chief_at(its) if its else "/chief")}">Chief</a>'
@@ -1103,20 +1126,36 @@ def header_bar(token, now, inbox, app, view, front=False):
     first = (f'<a class="tab{" on" if view == "needs" else ""}" href="/?view=needs" aria-label="Needs you: {due or ("nothing" if now else "not known")}">Needs you'
              + (f' <span class="count due">{due}</span>' if due else "") + "</a>")
     views = (talk + first + tab("Applications", front and not app) + (tab(app, front, only=app) if app else "")   # the chosen one is named, and its own page is one step away; `keep_chosen` adds its name to every link here but the one to all of them
-             + "".join(tab(label, view == name, view=name) for name, label in (("work", "Work"), ("pipeline", "Pipeline"), ("system", "System"), ("agents", "Agents"), ("changes", "Changes"), ("connections", "Connections"))))
+             + "".join(tab(label, view == name, view=name) for name, label in VIEWS.items() if name != "needs"))
     if not now:
         standing = '<span class="stopped">How Nyx stands can&#x27;t be read now</span>'
     else:
         standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else (f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else "<span>stop off</span>")
         standing += f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>' if now["ledger"] else ""
-    return f'<header><b>Nyx</b>{views}{standing}{"" if now and now["stop"] else button("stop", token, "Stop everything", "halt")}</header>'
+    return f'<header><b>Nyx</b>{views}{standing}{"" if not token or now and now["stop"] else button("stop", token, "Stop everything", "halt")}</header>'
+
+
+def bar(home, token, app="", view=""):
+    """The header of a page that shows nothing of the record itself. Where the record or a folder can't be read it is there all the same, so that no words are lost for it."""
+    try:
+        with drawing.of(home) as once:
+            now, inbox = service.status(once), service.needs(once)
+    except Exception:   # whatever is wrong in what is kept of any application, the header is not worth the owner's words
+        now, inbox = None, None
+    drawn = header_bar(token, now, inbox, app, view)
+    return keep_chosen(drawn, app) if app else drawn
+
+
+def lost(home, token, said):
+    """The page that stands for one that can't be shown: why, under the header, so that every view is one step away."""
+    return f'{begins(("Not shown",))}{bar(home, token)}<div class="wide"><p>{e(said)}</p></div></html>'
 
 
 def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, doing, did="", about=""):
     now, inbox = service.status(home), service.needs(home)
     app = only or None   # the one application the views are about, or all of them
     add = view == "add" and not app   # the list of applications with the form that adds one: this computer is looked through only when that is asked for
-    view = view if view in ("needs", "work", "pipeline", "system", "agents", "changes", "connections") else ""
+    view = view if view in VIEWS else ""
     front = view == "" and not chosen and not any(box) and not said   # nothing asked for but, at most, an application: the list of them, or that one's page. What a button of the pipeline answered is said there
     view = view or ("" if front else "item" if chosen and not any(box) else "pipeline")   # an item has a page of its own
     if app:
@@ -1135,9 +1174,13 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
     moving = view == "work" and any(one["id"] == ask and one["state"] in ("waiting", "working") for one in service.asks(home, app=shown))   # an asking still under way keeps its page current; where something is typed, nothing reloads
     here = [one for one in inbox if not app or one["app"] == app]   # with one application chosen, what is its own
     alone = not now["applications"] and not (app or said or ask) and (front or view == "work")   # the first steps are the page
-    top = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nyx</title>'
-           + ('<meta http-equiv="refresh" content="10">' if view in ("system", "agents") and now["applications"] else '<meta http-equiv="refresh" content="5">' if moving or doing.working and (alone or add and front) else "") + '<link rel="stylesheet" href="/style.css">'   # the two pictures of now keep themselves current; nothing is typed on them, but for the first steps where there is no application, whose own page is kept current while work is under way, when they hold no form
-           f'{FIGURES}{header_bar(token, now, inbox, app, view, front)}{"" if now["applications"] else begin(home, token, doing)}{strip(tabs, view, shown) if tabs else ""}')
+    item = service.item(home, chosen, shares=True) if view == "item" else None
+    opened = service.detail(home, *box) if view == "pipeline" and all(box) else None
+    on = view if view != "item" else "needs" if item and any(one["id"] == item["id"] and one["need"]["yours"] for one in inbox) else "pipeline"   # an item is under the view that lists it
+    named = (("First steps",) if alone else ("Add a project",) if add and front else (app or "Applications",) if front
+             else ((service.title(item) or item["kind"])[:120] if item else "Not known", "Item") if view == "item" else (VIEWS[view], opened["name"] if opened else "", shown))
+    top = (begins(named, '<meta http-equiv="refresh" content="10">' if view in ("system", "agents") and now["applications"] else '<meta http-equiv="refresh" content="5">' if moving or doing.working and (alone or add and front) else "") +   # the two pictures of now keep themselves current; nothing is typed on them, but for the first steps where there is no application, whose own page is kept current while work is under way, when they hold no form
+           f'{FIGURES}{header_bar(token, now, inbox, app, on, front)}{"" if now["applications"] else begin(home, token, doing)}{strip(tabs, view, shown) if tabs else ""}')
     if alone:   # only what still waits for an application no longer listed is under them
         return top + (f'<div class="wide">{listing(found)}</div>' if found else "") + "</html>"
     if front:
@@ -1153,7 +1196,6 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
         box_said = outcome(token, service.came(home, did, about, said), did) if said else ""
         return top + f'<div class="wide">{box_said}{needing(home, token, here, app or "")}</div></html>'
     if view == "item":
-        item = service.item(home, chosen, shares=True)
         note = f'<div class="said">{e(said)}</div>' if said else ""
         return top + f'<div class="wide"><article class="whole">{note}{whole(home, token, item) if item else "<p class=meta>No single item is known by this.</p>"}</article></div></html>'
     if view == "work":
@@ -1182,12 +1224,10 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
     drawable, off = [one for one in pictures if one.get("nodes")], [one for one in pictures if not one.get("nodes")]
     spot = {"idle": "fine", "not yet run": "", "skipped": "skip", "working": "busy"}   # folded, the picture is still one dot for each agent
     chips = "".join(f'<span class="chip"><span class="dot {spot.get(node["state"], "wrong")}"></span>{e(node["name"])}</span>' for one in drawable for node in one["nodes"] if node["kind"] == "job")
-    opened = service.detail(home, *box) if all(box) else None
     lit = f"{box[0]}/{box[1]}" if opened else ""   # the box that is shown in full
     item = service.item(home, chosen, shares=True) if chosen else (mine[0] if mine and not opened else None)
     def link(one):
-        text = service.title(one)
-        return (f'<a class="{"on" if item and one["id"] == item["id"] else ""}" href="/?item={e(one["id"])}">{e(text[:70]) or e(one["kind"])}'
+        return (f'<a class="{"on" if item and one["id"] == item["id"] else ""}" href="/?item={e(one["id"])}">{cut(service.title(one), 70) or e(one["kind"])}'
                 f'<br><small>{e(one["status"])} · {e(one["app"])} · {e(one["job"])} · {e(one["kind"])}</small></a>')
     def group(name, items, empty=""):
         return f"<h3>{e(name)}</h3>" + "".join(link(one) for one in items) if items else f"<h3>{e(empty)}</h3>" if empty else ""
@@ -1208,12 +1248,13 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
             f'<article>{f"<div class=said>{e(said)}</div>" if said else ""}{body}</article></main></html>')
 
 
-def closing(token, work):
-    """What the window of `nyx desktop` shows when it was closed while something was at work: it comes back once, to ask."""
+def closing(home, token, work):
+    """What the window of `nyx desktop` shows when it was closed while something was at work: it comes back once, to ask.
+    Whoever goes on to a view from there keeps Nyx open: each link of the header says so."""
     says = (f"<h2>Work is under way</h2><p>{e(work[:1].upper() + work[1:])}. Closing Nyx ends it, and what it has done so far may be lost.</p>" if work
             else "<h2>Close Nyx?</h2><p>Nothing is under way.</p>")
-    return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Close Nyx?</title>'
-            f'<meta http-equiv="refresh" content="5"><link rel="stylesheet" href="/style.css"><section class="closing"><b>Nyx</b>{says}'
+    kept = re.sub(r'href="(/[^"]*)"', lambda found: f'href="{found[1]}{"&amp;" if "?" in found[1] else "?"}kept=yes"', bar(home, token))
+    return (begins(("Close Nyx?",), '<meta http-equiv="refresh" content="5">') + f'{kept}<section class="closing"><b>Nyx</b>{says}'
             f'<div class="choices">{button("keep", token, "Keep Nyx open")}{button("close", token, "End it and close" if work else "Close Nyx", "halt" if work else "")}</div></section></html>')
 
 
@@ -1249,24 +1290,12 @@ addEventListener("pageshow", event => { if (event.persisted) unlock(); });
 SCRIPT_SOURCE = f"'sha256-{base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()}'"   # what the policy of that page allows, and nothing else
 
 
-def chief_bar(home, token, app):
-    """The header of the chief's page. Where the record or a folder can't be read it is there all the same, so that no words are lost for it."""
-    try:
-        with drawing.of(home) as once:
-            now, inbox = service.status(once), service.needs(once)
-    except Exception:   # whatever is wrong in what is kept of any application, the header is not worth the owner's words
-        now, inbox = None, None
-    drawn = header_bar(token, now, inbox, app, "chief")
-    return keep_chosen(drawn, app) if app else drawn
-
-
 def chief_page(home, token, app, item=None, words="", said=""):
     """The conversation with an application's chief as a whole page: what was said in a frame, which alone is asked for anew,
     and under it the form, which stands still, with the script by which Enter sends it. `item` is what chief.open_item told of what is open beside the words, `words`
     what stands in the field, and `said` why nothing was asked. With no application, the ones there are to choose from."""
     import chief   # here, not at the top: only the conversation needs it
-    top = ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Chief</title>'
-           f'<link rel="stylesheet" href="/style.css"><body class="chief">{chief_bar(home, token, app)}')
+    top = f'{begins(("Chief", app))}<body class="chief">{bar(home, token, app, "chief")}'
     if not app:
         links = " ".join(f'<a href="{e(chief_at(name))}" target="_top">{e(name)}</a>' for name in run.applications(home))
         return top + f'{FIGURES}<div class="top">{figure("chief", "people")}<b>Chief</b><p>Each application has a chief of its own. Choose whose: {links}</p></div></body></html>'
@@ -1288,11 +1317,11 @@ def unread(id):
     return {"id": id, "title": "what was open, which can't be read now"}
 
 
-def given_back(why, form):
+def given_back(home, why, form):
     """The answer to words for a chief that no form can hold any more: why nothing was asked, the words to copy, and the way to a new form, with what they are about."""
     about = {"about": form["about"][:200]} if form.get("about") else {}
-    return ('<!doctype html><html lang="en"><meta charset="utf-8"><title>Chief</title><link rel="stylesheet" href="/style.css">'
-            f'<main><p>Nothing was asked: {e(why)}. <a href="{e(chief_at(form.get("only", "")[:200], **about))}">Open it again</a> and send your words from there:</p><pre class="sent copy">{e(form.get("text", ""))}</pre></main></html>')
+    return (f'{begins(("Chief",))}{bar(home, "", view="chief")}'
+            f'<div class="wide"><p>Nothing was asked: {e(why)}. <a href="{e(chief_at(form.get("only", "")[:200], **about))}">Open it again</a> and send your words from there:</p><pre class="sent copy">{e(form.get("text", ""))}</pre></div></html>')
 
 
 def to_mend(why, mend):
@@ -1382,22 +1411,32 @@ def handler(home, token, port, beside, window=None):
             if url.path == "/style.css":
                 return self.send(200, STYLE, "text/css; charset=utf-8")
             query = urllib.parse.parse_qs(url.query)
+            if window and query.get("kept") == ["yes"] and not window.answer:   # a link of the page that asks whether to close
+                window.answer = "keep"
             if url.path == "/chief":
                 return self.chief_shown(*(query.get(name, [""])[0][:200] for name in ("only", "part", "about")))
-            if url.path != "/":
+            if url.path == "/favicon.ico":   # a browser asks for it by itself: nothing is read for that
                 return self.send(404, "not found")
+            if url.path != "/":
+                return self.lost(404, "not found: this page has nothing at that address")
             if window:
                 window.loaded = True
                 if query.get("view") == ["closing"]:
-                    return self.send(200, closing(token, window.work()))
+                    return self.send(200, closing(home, token, window.work()))
             try:
                 whole = page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40], query.get("only", [""])[0][:200], beside, query.get("did", [""])[0][:20], query.get("about", [""])[0][:80])
                 self.send(200, whole.replace("</header>", f'</header><p class="said">{NEWER}</p>', 1) if window and window.changed() else whole)
             except service.Unlisted as error:
                 self.unlisted(error)
 
+        def lost(self, code, said, key=token):
+            """What can't be shown or done is said on a page with the header, never on a bare one that leads nowhere."""
+            self.send(code, lost(home, key, said))
+
         def unlisted(self, error, framed=False):
-            self.send(404, f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><p>{e(str(error))}</p></html>', framed=framed)
+            if not framed:
+                return self.lost(404, str(error))
+            self.send(404, f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><link rel="stylesheet" href="/style.css"><p>{e(str(error))}</p></html>', framed=True)
 
         def chief_shown(self, only, part, about):
             """The conversation with an application's chief: the page, or the part of it that its frame shows. Opening it asks the chief nothing."""
@@ -1421,7 +1460,7 @@ def handler(home, token, port, beside, window=None):
                 length = max(0, int(self.headers.get("Content-Length", 0)))
                 given = self.rfile.read(min(length, 16 * LONGEST_FORM))   # read past the limit, so that the browser hears the answer
                 if length > LONGEST_FORM:   # never cut and then kept
-                    return self.send(413, "too long: nothing was changed")
+                    return self.lost(413, "too long: nothing was changed", "") if self.local() else self.send(403, "refused")
                 form = {name: values[0] for name, values in urllib.parse.parse_qs(given.decode("utf-8")).items()}
             except ValueError:
                 form = {}
@@ -1431,8 +1470,10 @@ def handler(home, token, port, beside, window=None):
                 return self.send(403, "refused")
             if not secrets.compare_digest(form.get("token", ""), token):   # in the frame it is said too, as where Nyx was started anew under an open page
                 if self.path == "/chief-ask":   # the words are given back to copy, never in a form with this start's key: another site could have sent them
-                    return self.send(403, given_back("this page is of an earlier start of Nyx", form))
-                return self.send(403, "refused: this page is of an earlier start of Nyx; open it again" if self.path in IN_FRAME else "refused", framed=self.path in IN_FRAME)
+                    return self.send(403, given_back(home, "this page is of an earlier start of Nyx", form))
+                if self.path in IN_FRAME:
+                    return self.send(403, "refused: this page is of an earlier start of Nyx; open it again", framed=True)
+                return self.lost(403, "refused: the page you pressed it on is of an earlier start of Nyx. Nothing was done; open it again", "")   # with no key: another site could have sent this
             if window and self.path == "/keep":
                 window.answer = "keep"
                 return self.send(303, "", location="/?view=work")
@@ -1465,7 +1506,7 @@ def handler(home, token, port, beside, window=None):
             only, words, item, said, asks = form.get("only", "")[:200], form.get("text", ""), None, "", self.path == "/chief-ask"
             where, leave = chief_at(only) if asks else chief_at(only, part="talk"), asks and form.get("leave") == "yes"
             if self.path not in ("/chief-ask", *IN_FRAME):
-                return self.send(404, "not found")
+                return self.lost(404, "not found: nothing was done")
             with beside.answering(), beside.once(*(form.get(name, "") for name in ("once", "only", "text", "about"))) if asks and not leave and form.get("once") else contextlib.nullcontext(Press()) as press:
                 if press.where:   # the same form pressed twice: it was asked, once
                     return self.send(303, "", location=press.where)
@@ -1492,7 +1533,7 @@ def handler(home, token, port, beside, window=None):
                         chief.clear(home, only)
                         beside.asked.pop(only, None)   # gone from memory too
                 except service.Unlisted as error:
-                    return self.send(404, given_back(str(error), form)) if asks else self.unlisted(error, True)
+                    return self.send(404, given_back(home, str(error), form)) if asks else self.unlisted(error, True)
                 except chief.Refused as error:
                     said = f"refused: {error.why}" + (f". To mend it: {error.mend}" if error.mend else "")
                 except service.ledger.Broken as error:
@@ -1639,7 +1680,7 @@ def handler(home, token, port, beside, window=None):
                 result = service.demote(home, form.get("app", ""), form.get("job", ""), "shadow", "from the admin page", who)
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"app": form.get("app", ""), "box": "job/" + form.get("job", ""), "said": f"{result['result']}: {result['reason']}"}))   # back at the job's box
             else:
-                return self.send(404, "not found")   # resume and restore are not here: they are the terminal's
+                return self.lost(404, "not found: nothing was done")   # resume and restore are not here: they are the terminal's
             self.answered(id, f"{result['result']}: {result['reason']}")
     return Handler
 
