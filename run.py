@@ -1736,7 +1736,7 @@ def tested(home, application, one, folder=None):
         try:
             served, why = (None, barred) if barred and commands else serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application), room=room, left=left) if commands else (None, "")
             if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure
-                counts["didn't finish"], each, commands = len(commands), ["skipped"] * len(commands), []   # the totals count them among those that didn't finish; what is compared goes by `each`
+                counts["skipped"], each, commands = len(commands), ["skipped"] * len(commands), []
                 lines.append(f"\nThe application could not be made ready, so no command ran: {why}")
             reasons = why.splitlines()[:1] + results(home, application, commands, folder, lines, counts, each, room)
         finally:
@@ -2034,6 +2034,7 @@ def unready(before, after):
 
 
 UNSURE = "a command that doesn't pass on the main branch doesn't pass with it either, so whether it breaks anything within that command can't be told"
+UNCONFIRMED = "a command that passes on the main branch didn't pass with it, and the second run, which tells a broken test from one unlucky run, could not be made"
 UNFIT = "the application can't be made ready with it, and can be on the main branch"
 VACUOUS = "with only its new test files added, the main branch's tests still pass, so these may not show the change"
 SHOWN = "with only its new test files added, the main branch's tests fail"
@@ -2415,9 +2416,11 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                         ran_at = git(folder, "rev-parse", "HEAD")
                         at = git(folder, "merge-base", application.ref, "HEAD")
                         after = measure(folder)
-                        if after["not_run"] and unready(main_branch(at, anew=True), after):   # against the main branch at this moment, and twice, so one unlucky run throws no work away
+                        there = main_branch(at, anew=True) if after["not_run"] else None   # the main branch at this moment
+                        if there and unready(there, after):   # looked at twice, so one unlucky run throws no work away
                             after = measure(folder)
-                            if after["not_run"] and unready(main_branch(at, anew=True), after):
+                            there = main_branch(at, anew=True) if after["not_run"] else None
+                            if there and unready(there, after):
                                 unfit = after["not_run"]
                         elsewhere = bool(after["not_run"]) and not unfit
                         if proof and elsewhere:   # it is taken up again later: nothing was measured, so it is not called no proof
@@ -2426,15 +2429,23 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                             ran_at = ""
                         checked = after["totals"]
                         if elsewhere:
-                            none = f"not run on this change: {after['not_run']}. {len(after['each'])} " + ("skipped: could not run" if after["ready"] else "didn't finish")
-                            checked = (f"{checked} Not run: {after['not_run']}" if after["started"] else none) + ". It was the same on the main branch at that moment, so this says nothing about the change."
+                            none = f"not run on this change: {after['not_run']}. {len(after['each'])} " + ("skipped: could not run" if after["ready"] else "didn't finish: none of them was started")
+                            same = "It was the same on the main branch at that moment, so this says nothing about the change." if there["not_run"] == after["not_run"] \
+                                else f"On the main branch at that moment they could not be run either, for another reason: {there['not_run']}. So whether this is the change's own fault can't be told."
+                            checked = (f"{checked} Not run: {after['not_run']}" if after["started"] else none) + f". {same}"
                         shown = after["text"][-TAIL:] if proof else ""   # how it failed, for whoever judges whether it failed for the right reason
                         if proof and len(changed) > 1 and changed == added_paths(folder, application.ref) and after["whole"] and after["failed"]:
                             alone = passing_alone(home, application, folder, changed)   # measured and said, never acted on: such a file may prove nothing, or may be what another needs
                         if not proof and not unfit and (after["failed"] or "didn't finish" in after["each"]):   # a change is not proposed when it breaks what the main branch passes
                             before = main_branch(at)
-                            if broken(before, after) and broken(before, measure(folder)):   # twice, so one unlucky run throws no work away
+                            second = measure(folder) if broken(before, after) else None   # twice, so one unlucky run throws no work away
+                            if second and not broken(before, second) and unready(after, second):   # what ran the first time could not be run now: that is no second look, so it is taken once more
+                                second = measure(folder)
+                            if second and broken(before, second):
                                 broke = f"with it: {after['totals']} On the main branch: {before['totals']}"
+                            elif second and unready(after, second):   # never taken for a second run that passed
+                                unsure = f"{UNCONFIRMED}: {second['not_run']}"
+                                checked = f"{checked} Nyx could not tell: {unsure}."
                             elif still(before, after):   # unknown is unknown: it is handed back once, and then proposed with that said
                                 unsure, checked = "" if elsewhere else UNSURE, f"{checked} Nyx could not tell: {UNSURE}."
                 # A proof is new test files and nothing else, and Nyx saw the tests fail with them that passed without them.

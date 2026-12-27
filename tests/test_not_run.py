@@ -82,6 +82,14 @@ class ThisComputer(Base):
                 self.assertTrue(run.answers(address)); self.planned(); self.build(self.does())
             finally: server.kill(); server.wait()
             self.assertEqual(len(self.asked), 1); self.assertIn(f"not run on this change: the application already runs at {address}", self.line()); self.assertIn(SAME, self.line())
+    def test_where_the_main_branch_cant_be_run_for_another_reason_both_are_said_and_not_that_it_was_the_same(self):
+        address = "http://127.0.0.1:9/nothing-here"
+        self.settings("prepare = []", f'prepare = ["test ! -e stops.txt"]\nserve = "exec sleep 30"\nready_url = "{address}"'); self.planned()
+        with unittest.mock.patch.object(run, "answers", lambda url: True):   # another program holds the port
+            self.build(self.does(lambda folder: (folder / "stops.txt").write_text("x\n")))
+        said = self.line(); self.assertTrue(said.startswith("not run on this change: `test ! -e stops.txt` failed (exit 1)"), said)
+        self.assertIn(f"for another reason: the application already runs at {address}", said); self.assertIn("whether this is the change's own fault can't be told", said)
+        self.assertNotIn(SAME, said); self.assertNotIn("says nothing about the change", said)
     def test_a_trouble_that_is_over_at_the_second_measuring_leaves_the_real_results(self):
         self.needs_no_block(); self.planned()
         with self.measuring(after=lambda count, folder: self.blocked.unlink(missing_ok=True)): self.build(self.does(self.blocks))
@@ -150,6 +158,32 @@ class TheChange(Base):
         self.settings(LISTED, 'on_commit = ["no-such-program-here", "test ! -f broken.txt"]'); (plan,) = self.planned()
         self.build(self.does(lambda folder: (folder / "broken.txt").write_text("x\n")))
         self.assertEqual((len(self.asked), self.pulls()), (2, [])); self.assertIn("it breaks tests that pass without it", self.ask_of(plan)); self.assertIn("breaks tests", self.results())
+    def confirming(self, *blocked):
+        """A change that breaks a test, and this computer in trouble at these measurings of the change, counted from 1."""
+        self.needs_no_block(); self.settings(LISTED, 'on_commit = ["test ! -f broken.txt"]'); (plan,) = self.planned(); self.measured = 0
+        def before(count, folder):
+            self.blocked.unlink(missing_ok=True)
+            if folder.name != "main-base":
+                self.measured += 1
+                if self.measured in blocked: self.blocked.touch()
+        with self.measuring(before=before): self.build(self.does(lambda folder: (folder / "broken.txt").write_text("x\n")))
+        return plan
+    def test_a_second_run_that_could_not_be_made_is_made_again(self):
+        plan = self.confirming(2, 5); self.assertEqual((len(self.asked), self.measured, self.pulls()), (2, 6, []))
+        self.assertIn("it breaks tests that pass without it", self.ask_of(plan)); self.assertIn("breaks tests", self.results())
+    def test_a_second_run_that_can_never_be_made_is_not_taken_for_one_that_passed(self):
+        self.confirming(2, 3, 5, 6); self.assertEqual((len(self.asked), self.measured), (2, 6)); self.assertIn(run.UNCONFIRMED, self.asked[1][0])
+        said = self.line(); self.assertIn("Totals: 0 passed, 1 failed", said); self.assertIn(f"Nyx could not tell: {run.UNCONFIRMED}: `test ! -e {self.blocked}` failed (exit 1).", said)
+        self.assertNotIn("breaks tests", self.results())
+    def test_a_second_run_that_passes_beside_a_command_that_is_always_missing_is_one_unlucky_run(self):
+        self.settings(LISTED, f'on_commit = ["no-such-program-here", "test ! -e {self.blocked}"]'); self.planned(); measured = []
+        def before(count, folder):
+            self.blocked.unlink(missing_ok=True)
+            if folder.name != "main-base":
+                measured.append(folder)
+                if len(measured) == 1: self.blocked.touch()
+        with self.measuring(before=before): self.build(self.does())
+        self.assertEqual((len(self.asked), len(measured)), (1, 2)); self.assertNotIn("could not tell", self.line())
     def test_what_is_compared_goes_by_what_could_be_run(self):
         each = lambda *how: {"each": list(how)}
         self.assertFalse(run.broken(each("passed"), each("skipped"))); self.assertFalse(run.still(each("failed"), each("skipped"))); self.assertTrue(run.broken(each("passed"), each()))
