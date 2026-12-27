@@ -1494,6 +1494,14 @@ def came_to_nothing(st, id):
     return tuple(json.loads(kept)[:2]) if kept else None   # when it was stands behind them
 
 
+def keep_cause(st, id):
+    """The question to the owner is answered, and why nothing came of the plan stays for the next attempt."""
+    kept = st.said_of(f"nothing/{id}")
+    if kept:
+        st.say(f"earlier/{json.loads(kept)[0]}/{id}", kept)   # each job's own: two can read the same plan
+        st.say(f"nothing/{id}", "")
+
+
 def taker(home, st, config, item):
     """How far a plan came with the jobs that read it: (word, the job, the same in a few words). The word is "became" when
     a pull request was made for it, "at work" while a job works on it, "nothing" when a job that makes pull requests took
@@ -1653,7 +1661,7 @@ def again(home, id, who):
                     st.say(f"let-through/{found['id']}", "yes")
                 st.unsaw(found["app"], job, f"{found['job']}/{found['id']}")
                 st.set_item(found["id"], run.DONE, found["reason"], found["ref"])   # as of now: the 90 days its words are kept begin again
-                st.say(f"nothing/{found['id']}", "")
+                keep_cause(st, found["id"])
                 run.record(home, app=found["app"], job=found["job"], stage="again", item=found["id"], kind=found["kind"], by=who, reason=f"{job} is to take it up once more")
             return answer(run.DONE, next_run(home, config, found, job))
         finally:
@@ -1922,13 +1930,50 @@ def judge(home, id, verdict, why, who):
 
 
 def lessons(home, app=None, st=None):
-    """Every lesson with where it stands: proposed (waiting for the owner), told, retired, or expired."""
+    """Every lesson with where it stands: proposed (waiting for the owner), told, retired, or expired; and who would hear it
+    now: `engine`, `local` and `unknown`, as `reach` tells them, and `reach`, the same in words."""
     apps, own = run.applications(home), st or home.state()
-    found = [one | {"state": run.standing(one, run.instructed(apps[one["app"]], one["job"]) if one["app"] in apps and getattr(apps[one["app"]], "config", None) and one["job"] in apps[one["app"]].config["jobs"] else "")}
-             for one in own.lessons(app)]
-    if st is None:
-        own.db.close()
-    return found
+    try:
+        found = [one | {"state": run.standing(one, run.instructed(apps[one["app"]], one["job"]) if one["app"] in apps and getattr(apps[one["app"]], "config", None) and one["job"] in apps[one["app"]].config["jobs"] else "")}
+                 for one in own.lessons(app)]
+        if not found:   # no engine is looked up for nothing
+            return found
+        host = home.host()
+        ready = engines.available(host, home)
+        reached = {(name, job): reach(own, apps.get(name), job, host, ready) for name, job in {(one["app"], one["job"]) for one in found}}
+    finally:
+        if st is None:
+            own.db.close()
+    return [one | reached[one["app"], one["job"]] | {"reach": reach_words(reached[one["app"], one["job"]])} for one in found]
+
+
+def reach(st, application, job, host, ready):
+    """Who would hear a lesson of this job now: {"engine", "local", "unknown", "reviews"}. `engine` is the one that does the job
+    as things stand, or ""; `local` whether it runs on this computer, None when that is not known, and False too where none
+    can be used now and every one the job could have runs outside; `unknown` why there is none, or ""; `reviews` whether
+    another engine may do it when it reads a change, since the one that made the change never does."""
+    config = application.config if application else None
+    why = ("the settings of its application can't be used now" if not config else "its job is no longer there" if job not in config["jobs"]
+           else "its job is switched off" if not config["jobs"][job]["enabled"] else "")
+    if why:
+        return {"engine": "", "local": None, "unknown": why, "reviews": False}
+    by, named = engine_of(ready, job, config, host, st, config["name"]), run.named_engine(host, config["name"], job)
+    could = [named] if named is not None else list((host or {}).get("engines", {}))
+    local = run.near(host, by["engine"]) if by["engine"] else False if could and not any(run.near(host, one) for one in could) else None
+    reads = any(one["enabled"] and one.get("reviewed_by") == job for one in config["jobs"].values())
+    return {"engine": by["engine"], "local": local, "unknown": by["problem"], "reviews": reads and len(could) > 1 and any(run.near(host, one) for one in could)}
+
+
+def reach_words(one):
+    """The same in words, for every interface."""
+    if one["local"] is None:
+        return f"which engine its job uses now is not known: {one['unknown']}; a lesson goes to no engine outside this computer"
+    other = "; where it reads a change, another one may do it: never the one that made the change" if one["reviews"] else ""
+    if one["local"]:
+        return f"its job uses engine {one['engine']} now, on this computer; a lesson goes to no engine outside it{other}"
+    if not one["engine"]:
+        return f"its job has no engine on this computer, and a lesson goes to no other, so it is told to no one; none does the job now: {one['unknown']}"
+    return f"its job uses engine {one['engine']} now, outside this computer: a lesson goes to no such engine, so it is told to no one{other}"
 
 
 @recorded
@@ -1943,15 +1988,20 @@ def lesson(home, id, word, who):
             if len(found) != 1:
                 return answer(run.REFUSED, f"no single lesson begins with {id!r}")
             one = found[0]
-            config = settings(run.applications(home), one["app"])
+            apps = run.applications(home)
+            config = settings(apps, one["app"])
             if not who or who != owner(home) or config is None or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not the owner, named by {one['app']}")
             if word == "tell" and one["verdict"] == "advice" and not one["tested"].startswith("better:"):   # a model's words reach a job only after its cases showed a clear win
                 return answer(run.REFUSED, f"a lesson a model wrote is told only after a clear win on the job's cases, and this one is: {one['tested'] or 'not tested'}")
-            status = "told" if word == "tell" else "retired"
+            status, heard = "told" if word == "tell" else "retired", ""
+            if word == "tell":   # looked up before the word is kept: where that goes wrong, nothing was decided
+                host = home.host()
+                words = reach_words(reach(st, apps[one["app"]], one["job"], host, engines.available(host, home)))
+                heard = f". {words[0].upper()}{words[1:]}"
             st.lesson_decided(one["source"], status, who)
             run.record(home, app=one["app"], job=one["job"], stage="lesson", item=one["source"], result=status, by=who)
-            return answer(status, f"{one['job']} of {one['app']}: {one['verdict']}: {one['text']}. On its cases: {one['tested'] or 'not tested'}")
+            return answer(status, f"{one['job']} of {one['app']}: {one['verdict']}: {one['text']}. On its cases: {one['tested'] or 'not tested'}{heard}")
         finally:
             st.db.close()
 
