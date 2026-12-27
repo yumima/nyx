@@ -1522,7 +1522,7 @@ def approve(home, id, fingerprint, who, later=None):
             if who not in st.approved_by(found["id"], run.agreed(config, found)) or later is not None:   # one person's yes to one content is recorded once, and said again with a time it takes that time; the guard is asked each time
                 if later is not None and found["kind"] not in config.get("outputs", {}):
                     return answer(run.REFUSED, "a yes names a time only for an effect: this item takes effect nowhere outside")
-                run.answered(home, st, config, found, "yes", who)
+                run.answered(home, st, config, found, "yes", who, apps)
                 st.approve(found["id"], run.agreed(config, found), who, later or 0)
                 run.record(home, app=found["app"], job=found["job"], stage="yes", item=found["id"], kind=found["kind"], by=who, content=fingerprint, **({"reason": f"for {datetime.datetime.fromtimestamp(later):%Y-%m-%d %H:%M}"} if later is not None else {}))
             return answer(*run.carry(home, st, apps[found["app"]], found))
@@ -1787,7 +1787,7 @@ def reject(home, id, who, letting=False):
             why = withdrawable(home, st, config, found) if kept else ""
             if why:
                 return answer(run.REFUSED, why)
-            run.answered(home, st, config, found, "no", who)
+            run.answered(home, st, config, found, "no", who, apps)
             if found["kind"] == "pull-request":   # what Nyx opened and the branch it made go with it
                 left = codehost.withdraw(home, apps[found["app"]], found) if found["ref"] or found["status"] == run.UNKNOWN or st.said_of(f"closed/{found['id']}") else ""   # one that may be there is looked for by its branch
                 if left:   # still open there, so it is not over here: the no is given again when the code host answers
@@ -1993,13 +1993,14 @@ def judge(home, id, verdict, why, who):
                 return answer(run.REFUSED, OWN)
             if verdict not in VERDICTS:
                 return answer(run.REFUSED, f"a verdict is one of: {', '.join(VERDICTS)}")
-            config = settings(run.applications(home), found["app"])
+            apps = run.applications(home)
+            config = settings(apps, found["app"])
             if config is None or not who or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
             why = " ".join(why.split())[:300]
             st.judge(found["id"], verdict, who, why)   # the reason is a person's free words: kept with the verdict, out of the ledger
             if why:   # and it waits as a lesson for the job: nothing is told until the owner says so
-                st.lesson_proposed(found["id"], found["app"], found["job"], verdict, why, who, run.instructed(run.applications(home)[found["app"]], found["job"]))
+                st.lesson_proposed(found["id"], found["app"], found["job"], verdict, why, who, run.instructed(apps[found["app"]], found["job"]))
             else:
                 st.lesson_dropped(found["id"])
             run.record(home, app=found["app"], job=found["job"], stage="verdict", item=found["id"], kind=found["kind"], result=verdict, by=who)

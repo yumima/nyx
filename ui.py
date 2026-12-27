@@ -61,6 +61,11 @@ def figure(name, role, size=22):
     return f'<svg class="fig c-{role}" viewBox="0 0 32 32" width="{size}" height="{size}" aria-hidden="true"><use href="#{name}"/></svg>'
 
 
+# Nyx's mark: the drawing of docs/nyx.svg without the word, coloured by the style; and the simple one of site/icon.svg, for a browser's tab.
+SIGN = '<svg class="sign" viewBox="9 9 114 106" width="30" height="28" aria-hidden="true"><g transform="translate(64 64) scale(0.8) translate(-72 -62)"><path d="M95 38 C80 40 73 45 73 52 C73 54 75 56 77 59 L85 69 C86 71 84 72.5 80 73 C79 75 83 76 83 78 C83 79.5 80 80 80 81 C80 82 82.5 83 82 85 C81 87 78 87 78 90 C78 95 84 100 95 101 A43 43 0 1 1 95 38 z" class="m"/><path d="M54 57 L54 44 M62 57 L62 51 L69 46 M46 57 L46 52 L39 46 M42 64 L30 64 M42 73 L35 73 L30 80 M47 80 L47 88 L40 95 M60 80 L60 92" class="o" fill="none" stroke-width="2.8" stroke-linejoin="round"/><circle cx="54" cy="44" r="3.4" class="n"/><circle cx="69" cy="46" r="3.4" class="n"/><circle cx="39" cy="46" r="3.4" class="n"/><circle cx="30" cy="64" r="3.4" class="n"/><circle cx="30" cy="80" r="3.4" class="n"/><circle cx="40" cy="95" r="3.4" class="n"/><circle cx="60" cy="92" r="3.4" class="n"/><rect x="39" y="54" width="30" height="28" rx="5" class="n"/><rect x="47.5" y="61.5" width="13" height="13" rx="2.5" class="l"/><path transform="translate(44 25) rotate(-22) scale(0.95)" d="M-27 6 V-20 L-9 -5 V-20 L9 -5 V-20 L27 -5 V6 Q0 -7 -27 6 z" class="g"/><g transform="translate(114 72) scale(0.8)"><g transform="rotate(45)"><rect x="-5.5" y="-22" width="11" height="44" rx="1.5" class="g"/><rect x="-5.5" y="-17" width="5.5" height="2.2" class="n"/><rect x="-5.5" y="-11" width="3.6" height="2.2" class="n"/><rect x="-5.5" y="-5" width="5.5" height="2.2" class="n"/><rect x="-5.5" y="7" width="3.6" height="2.2" class="n"/><rect x="-5.5" y="13" width="5.5" height="2.2" class="n"/></g><g transform="rotate(-45)"><path d="M-3 -13 H3 V22 Q3 24.5 0 24.5 Q-3 24.5 -3 22 z M-14 -26 H-7 V-24 H7 L15 -21 V-17 L7 -13 H-7 V-11 H-14 z" class="n o" stroke-width="6" stroke-linejoin="round"/><path d="M-3 -13 H3 V22 Q3 24.5 0 24.5 Q-3 24.5 -3 22 z M-14 -26 H-7 V-24 H7 L15 -21 V-17 L7 -13 H-7 V-11 H-14 z" class="g"/></g></g></g></svg>'
+ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="28" fill="#1c1840"/><g transform="translate(64 64) scale(1.02) translate(-61 -60)"><path d="M95 38 C80 40 73 45 73 52 C73 54 75 56 77 59 L85 69 C86 71 84 72.5 80 73 C79 75 83 76 83 78 C83 79.5 80 80 80 81 C80 82 82.5 83 82 85 C81 87 78 87 78 90 C78 95 84 100 95 101 A43 43 0 1 1 95 38 z" fill="#f4f2ff"/><path transform="translate(44 25) rotate(-22) scale(0.95)" d="M-27 6 V-20 L-9 -5 V-20 L9 -5 V-20 L27 -5 V6 Q0 -7 -27 6 z" fill="#ffd479"/></g></svg>'
+
+
 STYLE = """
 :root { color-scheme: light dark; --tint: #007aff; --band: #f5f5f7; --card: #fff; --pill: #e9e9ee; --wire: #b9b9c0; --line: color-mix(in srgb, currentColor 15%, transparent); --soft: color-mix(in srgb, currentColor 60%, transparent); }
 @media (prefers-color-scheme: dark) { :root { --tint: #0a84ff; --band: #101012; --card: #1c1c1e; --pill: #2c2c2e; --wire: #5a5a60; } }
@@ -105,8 +110,10 @@ pre.words { white-space: pre-wrap; font: inherit; font-size: .9rem; padding: .8r
 pre.said { max-height: 32rem; overflow: auto; background: var(--card); } a.chip { text-decoration: none; } .tag.by-agent { background: var(--tint); color: #fff; } .tag.by-merge { background: none; border: 1px solid var(--line); }
 .dot.fine { background: #34c759; } .dot.skip { background: #ff9f0a; } .dot.wrong { background: #ff3b30; }
 .tags { display: flex; gap: .3rem; align-items: center; } .tag { padding: .05rem .5rem; border-radius: 1rem; background: var(--pill); font-size: .75rem; } .tag.open { background: #ff9f0a; color: #fff; } .tag.right { background: color-mix(in srgb, #30a46c 18%, transparent); color: #1a6b3c; } .tag.wrong { background: color-mix(in srgb, #e5484d 16%, transparent); color: #b3261e; }
-header a.tab, .hood a.tab { color: var(--soft); text-decoration: none; padding: .25rem .7rem; border-radius: 1rem; font-size: .9rem; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } header a.tab.on, .hood a.tab.on { background: var(--pill); color: inherit; font-weight: 600; }
-header a.tab.name { color: inherit; font-size: 1.05rem; font-weight: 700; } header a.tab.due { background: #ff9f0a; color: #1c1c1e; font-weight: 600; } .hood { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; padding: .5rem 1.25rem; border-bottom: 1px solid var(--line); } .hood .apps { margin: 0 0 0 auto; }
+header a.tab, .hood a.tab { color: var(--soft); text-decoration: none; padding: .25rem .7rem; border-radius: 1rem; font-size: .9rem; font-weight: 500; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } header a.tab.on, .hood a.tab.on { background: var(--pill); color: inherit; }
+header .sign { order: -1; flex: none; z-index: 1; margin-right: -2.6rem; pointer-events: none; } .sign .m, .sign .l { fill: #2a2560; } .sign .g { fill: #c98500; } .sign .n { fill: Canvas; } .sign .o { stroke: Canvas; }
+@media (prefers-color-scheme: dark) { .sign .m { fill: #f4f2ff; } .sign .g, .sign .l { fill: #ffd479; } }
+header a.tab.name { color: inherit; font-size: 1.05rem; font-weight: 700; padding-left: 2.7rem; } header a.tab.due { background: #ff9f0a; color: #1c1c1e; font-weight: 600; } .hood { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; min-height: 3.25rem; padding: .5rem 1.25rem; border-bottom: 1px solid var(--line); } .hood .apps { margin: 0 0 0 auto; } .hood .apps > summary { padding: .3rem .75rem; }
 .wide { padding: 1.25rem; background: var(--band); min-height: calc(100vh - 4rem); } .wide h3 { margin: 1.5rem 0 .5rem; font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; color: var(--soft); }
 .topo { display: block; } .lab { font-size: 12px; fill: var(--soft); } .card.nyx { stroke: var(--tint); stroke-width: 1.5; } .card.chief { stroke: #af52de; stroke-width: 1.5; }
 .figures { position: absolute; } .fig { vertical-align: -5px; margin-right: .4rem; fill: currentColor; stroke: currentColor; } .in.sys .fig { float: right; margin: 0 0 0 .4rem; }
@@ -159,7 +166,7 @@ a.go { display: inline-block; padding: .45rem 1rem; border-radius: .5rem; backgr
 .strip a:hover { background: var(--pill); color: inherit; } .strip a.on { background: var(--pill); color: inherit; font-weight: 600; }
 .strip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .strip .dot { flex: none; margin: 0; }
 .hood ~ main, .hood ~ .wide { min-height: calc(100vh - 7.25rem); } .hood.many + .flows h3 { display: none; }
-header a.tab:focus, .strip a:focus { background: color-mix(in srgb, var(--tint) 14%, transparent); color: inherit; } header a.tab:active, .strip a:active { background: var(--tint); color: #fff; } .strip a:focus-visible { outline-offset: -3px; }
+header a.tab:focus, .strip a:focus { background: color-mix(in srgb, var(--tint) 14%, transparent); color: inherit; } header a.tab:active, .hood a.tab:active, .strip a:active { background: var(--tint); color: #fff; } .strip a:focus-visible { outline-offset: -3px; }
 .ask button.leave { border: 0; background: none; padding: 0; color: var(--tint); font-weight: normal; text-decoration: underline; }
 body.talk { background: var(--card); } .talk .top { position: sticky; top: 0; padding: .8rem 1rem; border-bottom: 1px solid var(--line); background: var(--card); overflow-wrap: anywhere; } .talk .top p { margin: .3rem 0; } .talk .top details { display: inline-block; } .turns { max-width: 48.5rem; margin: 0 auto; padding: 1rem; } .turns p { overflow-wrap: anywhere; }
 .mine, .theirs { white-space: pre-wrap; overflow-wrap: anywhere; } .mine { width: fit-content; max-width: 85%; margin: .8rem 0 .8rem auto; padding: .6rem .9rem; border-radius: 1rem; background: var(--tint); color: #fff; }
@@ -175,7 +182,20 @@ body.talk { background: var(--card); } .talk .top { position: sticky; top: 0; pa
 @media (max-width: 699px) { body.home { height: auto; min-height: 100vh; } .desk, .desk.three { display: flex; flex-direction: column; } .mid { flex: 1; } .mid iframe { min-height: 16rem; } .mid > .ask { position: sticky; bottom: 0; } .desk aside { border-top: 1px solid var(--line); }
   .side { overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); } .side nav { display: none; } .side > input { display: block; position: absolute; opacity: 0; } .side > label { display: flex; align-items: center; min-height: 2.5rem; padding: 0 1.25rem; font-weight: 600; cursor: pointer; } .side > label::after { content: "▾"; margin-left: auto; color: var(--soft); }
   .side > input:checked ~ nav { display: block; } .side > input:focus-visible + label { outline: 2px solid var(--tint); outline-offset: -2px; } }
+a:active, button:active, summary:active, label:active { opacity: .5; } a.agent:active { border-color: var(--tint); background: var(--pill); } a.box:active .card { stroke: var(--tint); stroke-width: 3; }
+@view-transition { navigation: auto; } ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .12s; }
+@media (prefers-reduced-motion: no-preference) { button:active { transform: scale(.97); } }
+@media (prefers-reduced-motion: reduce) { @view-transition { navigation: none; } .dot.busy { animation: none; } }
 """
+
+
+def marked(path, text):
+    """The address of a file this server gives by itself, with a mark of what it holds: another content has another address, so a browser may keep each for good."""
+    return f"{path}?v={hashlib.sha256(text.encode()).hexdigest()[:16]}"
+
+
+FILES = {"/style.css": (STYLE, "text/css; charset=utf-8"), "/icon.svg": (ICON, "image/svg+xml")}   # the same for every page: its address -> (what it holds, its kind)
+SHEET = f'<meta name="color-scheme" content="light dark"><link rel="stylesheet" href="{marked("/style.css", STYLE)}">'   # the colours are told before the style is there, so that no dark page begins white
 
 e = html.escape
 
@@ -1385,7 +1405,7 @@ AT_HOME = ("needs", "work", "new", "done")   # what an application's home is ask
 def begins(named, more=""):
     """How every page begins: `named` says which page it is, in its title, and `more` is what else its head holds."""
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            f'<title>{e(" ".join(" · ".join(filter(None, (*named, "Nyx"))).split()))}</title>{more}<link rel="stylesheet" href="/style.css">')
+            f'<title>{e(" ".join(" · ".join(filter(None, (*named, "Nyx"))).split()))}</title>{more}<link rel="icon" type="image/svg+xml" href="{marked("/icon.svg", ICON)}">{SHEET}')   # a browser that holds a tab's picture to the page's policy, which lets no picture be loaded, shows none
 
 
 def header_bar(token, now, inbox, app="", under=False):
@@ -1399,7 +1419,7 @@ def header_bar(token, now, inbox, app="", under=False):
     else:
         standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else ""
         standing += f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>' if now["ledger"] else ""
-    return (f'<header><a class="tab name" href="{e("/" + ("?" + urllib.parse.urlencode({"only": app}) if app else ""))}">Nyx</a>{number}<a class="tab{" on" if under else ""}" href="/?view=applications">Under the hood</a>'
+    return (f'<header><a class="tab name" href="{e("/" + ("?" + urllib.parse.urlencode({"only": app}) if app else ""))}">Nyx</a>{number}<a class="tab{" on" if under else ""}" href="/?view=applications">Under the hood</a>{SIGN}'   # the style puts the mark before the name, over what is pressed there
             f'{standing}{"" if not token or now and now["stop"] else button("stop", token, "Stop everything", "halt")}</header>')
 
 
@@ -1750,7 +1770,7 @@ def chief_talk(home, token, app, said="", ended=lambda app: None, typed=None, fi
     anew = "5;url=" + chief_at(app, part="talk") if said or unsure else "2"   # a refusal stands at its button's address, which can't be asked for again, and long enough to be read
     # the newest stands on top and the document itself scrolls, so that a browser that asks for it anew stays where the reader is
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Chief</title>'
-            + (f'<meta http-equiv="refresh" content="{e(anew)}">' if moves else "") + f'<link rel="stylesheet" href="/style.css"><body class="chief talk">{FIGURES}'
+            + (f'<meta http-equiv="refresh" content="{e(anew)}">' if moves else "") + f'{SHEET}<body class="chief talk">{FIGURES}'
             + f'<div class="top">{figure("chief", "people")}<b>Chief</b> of <a href="{e("/?" + urllib.parse.urlencode({"only": app}))}" target="_top">{e(app)}</a> · '
             + (e(stands["engine"]) + " · " if stands["engine"] else "") + f'<span class="dot {spot}"></span>{e(stands["state"])}' + (f' since {e(moment(stands["since"], short=True))}' if stands["since"] else "") + f" {act}"
             + (to_mend(stands["why"], stands["mend"]) if stands["why"] else "") + unread + (f'<p class="said failed" role="alert">{e(said)}{way}</p>' if said else "") + copied + onward
@@ -1768,12 +1788,13 @@ def handler(home, token, port, beside, window=None):
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *args): pass
 
-        def send(self, code, body, kind="text/html; charset=utf-8", location=None, framed=False):
+        def send(self, code, body, kind="text/html; charset=utf-8", location=None, framed=False, lasting=False):
             """`framed` is for the conversation with the chief alone, which may stand in a frame of this page and no other. A page that holds that
-            frame, and one that holds SCRIPT, are told by what `desk` and `conversation` write: what anyone else wrote is escaped, and makes neither."""
+            frame, and one that holds SCRIPT, are told by what `desk` and `conversation` write: what anyone else wrote is escaped, and makes neither.
+            `lasting` is for a file asked for by the mark of its content: a browser keeps that, and nothing else."""
             data = body.encode("utf-8")
             self.send_response(code)
-            for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "no-store"), ("X-Frame-Options", "SAMEORIGIN" if framed else "DENY"),
+            for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "private, max-age=31536000, immutable" if lasting else "no-store"), ("X-Frame-Options", "SAMEORIGIN" if framed else "DENY"),
                                 ("Content-Security-Policy", "default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'" + ("; frame-ancestors 'self'" if framed else "") + ("; frame-src 'self'" if '<iframe name="talk"' in body else "")
                                  + (f"; script-src {SCRIPT_SOURCE}" if f"<script>{SCRIPT}</script>" in body else "")), ("Referrer-Policy", "no-referrer")):
                 self.send_header(name, value)
@@ -1790,8 +1811,8 @@ def handler(home, token, port, beside, window=None):
             url = urllib.parse.urlsplit(self.path)
             if not self.local():
                 return self.send(403, "refused")
-            if url.path == "/style.css":
-                return self.send(200, STYLE, "text/css; charset=utf-8")
+            if url.path in FILES:   # asked for by another mark, as by a page of another version, it is given and not kept
+                return self.send(200, *FILES[url.path], lasting=self.path == marked(url.path, FILES[url.path][0]))
             query = urllib.parse.parse_qs(url.query)
             if url.path == "/chief":
                 return self.chief_shown(*(query.get(name, [""])[0][:200] for name in ("only", "part", "about")))
@@ -1816,7 +1837,7 @@ def handler(home, token, port, beside, window=None):
         def unlisted(self, error, framed=False, words=""):
             if not framed:
                 return self.lost(404, str(error))
-            self.send(404, f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><link rel="stylesheet" href="/style.css"><p>{e(str(error))}</p>' + (f'<pre class="sent copy">{e(words)}</pre>' if words else "") + "</html>", framed=True)
+            self.send(404, f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title>{SHEET}<p>{e(str(error))}</p>' + (f'<pre class="sent copy">{e(words)}</pre>' if words else "") + "</html>", framed=True)
 
         def chief_shown(self, only, part, about):
             """The conversation with an application's chief: that application's home with it open, or the part of it that its frame shows. Opening it asks the chief nothing."""
@@ -1865,7 +1886,7 @@ def handler(home, token, port, beside, window=None):
                     if window.shut:
                         window.shut()
                     with contextlib.suppress(OSError):   # the window may be gone before it hears
-                        self.send(200, '<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title><link rel="stylesheet" href="/style.css"><section class="closing"><b>Nyx</b><p>Nyx is closing. If this window stays, close it.</p></section></html>')
+                        self.send(200, f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title>{SHEET}<section class="closing"><b>Nyx</b><p>Nyx is closing. If this window stays, close it.</p></section></html>')
                 finally:
                     window.heard.set()
                 return None
