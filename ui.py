@@ -111,7 +111,7 @@ header a.tab.name { color: inherit; font-size: 1.05rem; font-weight: 700; } head
 .flat { stroke: none; } .eye { fill: var(--card); stroke: none; } .line { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; } .mark { fill: none; stroke: var(--card); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; } .mark.thin, .line.thin { stroke-width: 1.8; } .mark.mid { stroke-width: 2.2; }
 .c-people { color: #a044d6; } .c-nyx { color: var(--tint); } .c-app { color: #1f9d48; } .c-engine { color: #d97a00; } .c-outside { color: #5f6b7a; }
 .card.r-people { fill: #f7eefc; stroke: #a044d6; stroke-width: 1.5; } .card.r-nyx { fill: #ecf4ff; } .card.r-app { fill: #ebf8ef; stroke: #1f9d48; } .card.r-engine { fill: #fff5e6; stroke: #d97a00; } .card.r-outside { fill: #f1f3f6; stroke: #8a94a3; stroke-width: 1; }
-@media (prefers-color-scheme: dark) { .c-people { color: #c77dff; } .c-app { color: #4cd97b; } .c-engine { color: #ffb340; } .c-outside { color: #a3adba; }
+@media (prefers-color-scheme: dark) { .stopped, .cut, button.halt { color: #ff8078; } button.halt { border-color: #ff8078; } .add, .tag.right { color: #4cd97b; } .tag.wrong { color: #ff8078; } .c-people { color: #c77dff; } .c-app { color: #4cd97b; } .c-engine { color: #ffb340; } .c-outside { color: #a3adba; }
   .card.r-people { fill: #23142d; stroke: #c77dff; } .card.r-nyx { fill: #0c1f36; } .card.r-app { fill: #0e2616; stroke: #4cd97b; } .card.r-engine { fill: #2b1f0a; stroke: #ffb340; } .card.r-outside { fill: #1b1e23; stroke: #6c7683; } }
 .in.sys { white-space: normal; } .in.sys small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in.sys code { font: 12px ui-monospace, monospace; color: inherit; }
 .agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 1rem; } a.agent { display: block; padding: .9rem 1rem; border-radius: 14px; background: var(--card); border: 1px solid var(--line); color: inherit; text-decoration: none; box-shadow: 0 1px 2px rgb(0 0 0 / .06), 0 4px 12px rgb(0 0 0 / .05); }
@@ -125,11 +125,17 @@ pre.copy { user-select: all; } .hand .judge { align-items: flex-end; max-width: 
 body.home { display: flex; flex-direction: column; height: 100vh; } body.home > .said { margin: 0; border-radius: 0; }
 .desk { flex: 1; min-height: 0; display: grid; grid-template-columns: 272px minmax(0, 1fr); } .desk.three { grid-template-columns: 272px minmax(0, 1fr) minmax(0, 1.1fr); } .desk > * { min-width: 0; min-height: 0; }
 .side { overflow-y: auto; border-right: 1px solid var(--line); } .side nav { border: 0; } .side > input, .side > label { display: none; } .side p.app { margin: 0; padding: .55rem .75rem; font-weight: 600; overflow-wrap: anywhere; } .side p.stopped { margin: .25rem .75rem; font-size: .8rem; overflow-wrap: anywhere; }
-.side a.new { margin: .25rem 0; font-weight: 600; color: var(--tint); } a.entry b, a.entry small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } a.entry b { font-weight: normal; } .entry .dot { width: .45rem; height: .45rem; }
-.mid { display: flex; flex-direction: column; } .mid .work { flex: 1; min-height: 0; overflow: auto; } .mid iframe { flex: 1; min-height: 0; width: 100%; border: 0; } .mid iframe.short { flex: none; height: 9rem; } .mid > .said { margin: 0; border-radius: 0; overflow-wrap: anywhere; }
-.fresh { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 1rem; } .fresh h2 { font-size: 1.4rem; } .fresh p { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; } .fresh a.chip { padding: .3rem .9rem; }
-.mid > .ask { max-width: none; padding: .8rem 1rem; border-top: 1px solid var(--line); background: var(--card); } .mid > .ask p { margin: 0; overflow-wrap: anywhere; } .mid > .ask textarea { min-height: 4.5rem; }
-.desk aside { overflow: auto; padding: 1rem 1.25rem; background: var(--band); border-left: 1px solid var(--line); } .desk aside h3 { display: flex; justify-content: space-between; align-items: center; margin: 0 0 .5rem; font-size: .9rem; } ul.steps { list-style: none; margin: 0; padding: 0; } ul.steps li { margin: .15rem 0; overflow-wrap: anywhere; } ul.steps small { color: var(--soft); }
+.side .apps { margin: .25rem 0 .5rem; } .side .apps > summary { display: flex; align-items: center; gap: .5rem; border: 1px solid var(--line); background: var(--card); list-style: none; } .side .apps > summary::-webkit-details-marker { display: none; } .side .apps > summary::after { content: "▾"; margin-left: auto; color: var(--soft); }
+.side a.new { margin: .25rem 0 .5rem; font-weight: 600; text-align: center; color: var(--tint); background: color-mix(in srgb, var(--tint) 12%, transparent); } .side a.new.on { background: color-mix(in srgb, var(--tint) 24%, transparent); } .side a.talk { padding-left: 2rem; font-weight: 600; position: relative; } .side a.talk::before { content: "★"; position: absolute; left: .7rem; }
+.side h3 { margin-top: 1.25rem; } .side a.entry { position: relative; padding: .5rem .75rem .5rem 2rem; } a.entry b, a.entry small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } a.entry b { font-weight: 600; font-size: .92rem; }
+.entry .dot { position: absolute; left: .8rem; top: .95rem; margin: 0; } .entry .dot.working.skip { background: none; border: 1.5px solid var(--soft); } .entry .dot.done.fine, .entry .dot.done.wrong { background: none; animation: none; } .entry .dot.done::before { position: absolute; left: -.1rem; top: -.45rem; font-size: .9rem; font-weight: 700; line-height: 1.4; } .entry .dot.done.fine::before { content: "✓"; color: #1f9d48; } .entry .dot.done.wrong::before { content: "✕"; color: #d13438; }
+.mid { display: flex; flex-direction: column; } .mid .work { flex: 1; min-height: 0; overflow: auto; } .mid iframe { flex: 1; min-height: 0; width: 100%; border: 0; } .mid iframe.short { flex: none; height: 9rem; } .mid iframe.bar { flex: none; height: 4.7rem; } .mid > .said { margin: 0; border-radius: 0; overflow-wrap: anywhere; }
+.fresh { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 1rem; } .fresh h2 { font-size: 1.5rem; } .fresh p { max-width: 40rem; margin: .4rem 0; text-align: center; } .fresh p { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; } .fresh a.chip { padding: .3rem .9rem; }
+.mid > .ask { flex: none; flex-flow: row wrap; align-items: center; gap: .3rem .75rem; width: calc(100% - 2rem); max-width: 46.5rem; margin: .5rem auto 1rem; padding: .7rem .9rem; border: 1px solid var(--tint); border-radius: 1rem; background: var(--card); } .mid > .ask:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--tint) 18%, transparent); }
+.mid > .ask p { margin: 0; font-size: .8rem; color: var(--soft); overflow-wrap: anywhere; } .mid > .ask p.about { flex: 1 1 100%; min-width: 0; display: flex; gap: .5rem; align-items: center; } .mid > .ask p.about > span { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .mid > .ask .leave { flex: none; margin: 0; }
+.mid > .ask textarea { flex: 1 0 100%; min-height: 3.2rem; max-height: 40vh; field-sizing: content; padding: .2rem 0; border: 0; border-radius: 0; background: none; resize: none; outline: none; } .mid > .ask button { align-self: center; margin-left: auto; }
+.work article { max-width: 50rem; margin: 0 auto; } .work h2:first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.desk aside { overflow: auto; padding: 1rem 1.25rem; background: var(--band); border-left: 1px solid var(--line); } .desk aside h3 { display: flex; justify-content: space-between; align-items: center; margin: 0 0 .5rem; font-size: .9rem; } ul.steps { list-style: none; margin: 0 0 1.5rem; padding: 0; } ul.steps li { margin: .15rem 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } ul.steps small { color: var(--soft); }
 .apps { position: relative; margin: .25rem 0; } .apps > summary { padding: .4rem .75rem; border-radius: .5rem; font-weight: 600; overflow-wrap: anywhere; } .apps > .strip { position: absolute; z-index: 2; right: 0; min-width: 100%; } .apps .count { padding: 0 .5rem; border-radius: 1rem; background: #ff9f0a; color: #1c1c1e; font-size: .75rem; font-weight: 600; }
 .ask { display: flex; flex-direction: column; gap: .6rem; max-width: 46rem; }
 .ask textarea { font: inherit; min-height: 9rem; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: .7rem; background: var(--card); color: inherit; resize: vertical; }
@@ -153,7 +159,7 @@ a.go { display: inline-block; padding: .45rem 1rem; border-radius: .5rem; backgr
 .hood ~ main, .hood ~ .wide { min-height: calc(100vh - 7.25rem); } .hood.many + .flows h3 { display: none; }
 header a.tab:focus, .strip a:focus { background: color-mix(in srgb, var(--tint) 14%, transparent); color: inherit; } header a.tab:active, .strip a:active { background: var(--tint); color: #fff; } .strip a:focus-visible { outline-offset: -3px; }
 .ask button.leave { border: 0; background: none; padding: 0; color: var(--tint); font-weight: normal; text-decoration: underline; }
-body.talk { background: var(--card); } .talk .top { position: sticky; top: 0; padding: .8rem 1rem; border-bottom: 1px solid var(--line); background: var(--card); overflow-wrap: anywhere; } .talk .top p { margin: .3rem 0; } .talk .top details { display: inline-block; } .turns { padding: 1rem; } .turns p { overflow-wrap: anywhere; }
+body.talk { background: var(--card); } .talk .top { position: sticky; top: 0; padding: .8rem 1rem; border-bottom: 1px solid var(--line); background: var(--card); overflow-wrap: anywhere; } .talk .top p { margin: .3rem 0; } .talk .top details { display: inline-block; } .turns { max-width: 48.5rem; margin: 0 auto; padding: 1rem; } .turns p { overflow-wrap: anywhere; }
 .mine, .theirs { white-space: pre-wrap; overflow-wrap: anywhere; } .mine { width: fit-content; max-width: 85%; margin: .8rem 0 .8rem auto; padding: .6rem .9rem; border-radius: 1rem; background: var(--tint); color: #fff; }
 @media (max-width: 1099px) { main { grid-template-columns: minmax(14rem, 30%) minmax(0, 1fr); }
   .desk.three { grid-template-columns: 272px minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); } .desk.three .side { grid-row: 1 / -1; } .desk aside { grid-column: 2; border-left: 0; border-top: 1px solid var(--line); } }
@@ -163,7 +169,7 @@ body.talk { background: var(--card); } .talk .top { position: sticky; top: 0; pa
   a, summary, button, select, input[type=text], input[type=datetime-local], .judge label { min-height: 2.5rem; } a, summary { padding: .55rem 0; } header a.tab, .hood a.tab { padding: .55rem .7rem; } a.yours { top: .4rem; padding: .55rem .8rem; } a.go { padding: .55rem 1rem; }
   .ask textarea, .judge input[type=text], input[type=datetime-local] { width: 100%; min-width: 0; max-width: 100%; } .ask, .judge { max-width: 100%; } .judge { flex-wrap: wrap; } }
 @media (max-width: 699px) { body.home { height: auto; min-height: 100vh; } .desk, .desk.three { display: flex; flex-direction: column; } .mid { flex: 1; } .mid iframe { min-height: 16rem; } .mid > .ask { position: sticky; bottom: 0; } .desk aside { border-top: 1px solid var(--line); }
-  .side { overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); } .side nav { display: none; } .side > input { display: block; position: absolute; opacity: 0; } .side > label { display: flex; align-items: center; min-height: 2.5rem; padding: 0 1.25rem; font-weight: 600; cursor: pointer; }
+  .side { overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); } .side nav { display: none; } .side > input { display: block; position: absolute; opacity: 0; } .side > label { display: flex; align-items: center; min-height: 2.5rem; padding: 0 1.25rem; font-weight: 600; cursor: pointer; } .side > label::after { content: "▾"; margin-left: auto; color: var(--soft); }
   .side > input:checked ~ nav { display: block; } .side > input:focus-visible + label { outline: 2px solid var(--tint); outline-offset: -2px; } }
 """
 
@@ -393,7 +399,11 @@ def whole(home, token, item, under=None):
         """What it holds that is no detail: what Nyx measured under a name of its own, and an engine's words said to be its."""
         nyxs = {name: value for name, value in measured(apps, item).items() if name != "paths"}
         left = {name: value for name, value in item["content"].items() if name not in TECHNICAL and name not in nyxs and not (name == "title" and isinstance(value, str) and len(value) <= 120)}
-        return (f"<h3>What Nyx measured</h3>{fields(nyxs)}" if nyxs else "") + (folded("What Nyx found" if item["job"] == service.nyx.MONITOR else "What its engine wrote", str(left), fields(left)) if left else "")
+        why, theirs = str(left.get("why", "")), ""
+        if service.set_aside(item) and why:   # what its engine wrote last, and behind it how often it ended so, which Nyx counted
+            theirs, _, counted = why.rpartition("; so it ended ")
+            theirs, left = theirs or why, {name: value for name, value in left.items() if name != "why"} | ({"why": f"it ended {counted}"} if theirs else {})
+        return (folded("What its engine wrote last", theirs, f"<p>{e(theirs)}</p>") if theirs else "") + (f"<h3>What Nyx measured</h3>{fields(nyxs)}" if nyxs else "") + (folded("What Nyx found" if item["job"] == service.nyx.MONITOR else "What its engine wrote", str(left), fields(left)) if left else "")
     what = posting(hand) if hand else doubted(unsure) if unsure else letter(item, sent) if sent else fields(item["content"]) + calls(call) if call else named + content()
     technical = fields({"kind": item["kind"], "job": item["job"], "state": item["status"], "why": item["reason"], "fingerprint": f'{item["fingerprint"][:16]}: a yes is for this content only',
                         **({"reference": item["ref"]} if item["ref"] else {}), **{name: item["content"][name] for name in TECHNICAL if name in item["content"]}})
@@ -739,6 +749,11 @@ class Piece(typing.NamedTuple):
     ask: dict | None = None
     items: tuple = ()
 
+    @property
+    def key(self):
+        """What names this piece for good, whatever is made of it later: its asking, else the first of its items."""
+        return f'ask/{self.ask["id"]}' if self.ask else f'item/{self.items[0]["id"]}' if self.items else ""
+
     def holds(self, chosen, ask):
         return any(one["id"] == chosen for one in self.items) if chosen else bool(ask) and self.ask is not None and self.ask["id"] == ask
 
@@ -787,7 +802,14 @@ def pieces(home, app, inbox):
             word, job, _ = service.taker(home, st, config, item)
             waits = service.waiting_for(st, item) if "after" in item["content"] else ""
             # "read" is of jobs that build nothing alone: each of these builders has yet to see it
-            return (job, True, "") if word == "at work" else None if word not in ("", "to come", "read") or waits.startswith("never") else (builders[0], False, waits or "next in line")
+            next_one = next((one for one in builders if not st.last_seen(app, one, f"{item['job']}/{item['id']}")), builders[0])
+            return (job, True, "") if word == "at work" else None if word not in ("", "to come", "read") or waits.startswith("never") else (next_one, False, waits or "next in line")
+        def untaken(asking):
+            """Why nobody takes this asking up as the settings are now; "" where somebody does, did, or it can't be told."""
+            if not asking or asking["state"] in ("done", "set aside", "working") or not config:
+                return ""
+            job = config["jobs"].get(asking["job"])
+            return "not taken: its job is not there" if job is None else "not taken: its job is switched off" if not job["enabled"] else "" if "owner" in job["reads"] else "not taken: its job does not read what you ask"
         def since(job): return next((f'working since {moment(one["since"], short=True)}' for one in now if one["job"] == job), "working")
         def stands(asking, mine, last):
             """(its group, its place there, who has it, how it stands, its dot)"""
@@ -797,14 +819,19 @@ def pieces(home, app, inbox):
             if asking and asking["state"] == "working":
                 return "working", (0, asking["at"]), asking["job"], since(asking["job"]), "busy"
             to_come = [(one, *found) for one in mine if (found := coming(one))]
+            never = untaken(asking)
             for one, job, _, _ in (each for each in to_come if each[2]):
                 return "working", (0, one["changed"]), job, since(job), "busy"
-            if asking and asking["state"] not in ("done", "set aside"):   # it waits, or its job is not there
-                return "working", (1, asking["at"]), asking["job"], "next in line" if asking["state"] == "waiting" else asking["state"], "skip"
+            for one in (each for each in mine if each["status"] == run.UNKNOWN and each["kind"] in service.nyx.PROPOSALS):
+                return "working", (1, one["changed"]), one["job"], "not known whether it was opened: Nyx looks again by itself", "skip"
+            if asking and asking["state"] not in ("done", "set aside") and not never:
+                return "working", (1, asking["at"]), asking["job"], "next in line" if config else "its settings can't be read now", "skip"
             for one in (each for each in mine if each["id"] in waiting):
                 return "working", (1, one["changed"]), one["job"], one["need"]["ask"], "skip"
             for one, job, _, how in to_come:
                 return "working", (1, one["changed"]), job, how, "skip"
+            if never:
+                return "done", -asking["at"], asking["job"], never, "wrong"
             if last is None:
                 return "done", -asking["at"], asking["job"], nothing_of(asking), ""
             word = "only shown" if last["status"] == run.DRAFT else service.ENDED.get(last["status"], last["status"]) if last["kind"] == "pull-request" else last["status"]
@@ -837,10 +864,10 @@ def steps(home, one):
         for item in one.items:
             lines, later, at = [each for each in log if each.get("item") == item["id"]], [], None   # `later` is what is told of a revision, `at` when it was made, where that is known
             app, job, made, nyxs, config = item["app"], item["job"], item["made"], measured(apps, item), service.settings(apps, item["app"])
-            own = job in (service.nyx.MONITOR, service.SURVEY)
+            own = job == service.nyx.MONITOR
             ran = next((each for each in st.last_runs(app, job, 50) if each["at"] >= made), None)
             begun = ran["at"] - ran["took"] if ran and ran["took"] is not None and ran["at"] - ran["took"] <= made else None   # the run it was made in, where that is known
-            who = "Nyx itself" if own else job + (f", {makers[item['id']][0]}" if item["id"] in makers else "") + (f" · its run took {took(ran['took'])}" if begun is not None else " · how long is not known")
+            who = "Nyx itself" if own else f"{makers[item['id']][0] if item['id'] in makers else 'an engine that is not known'}, in a survey" if job == service.SURVEY else job + (f", {makers[item['id']][0]}" if item["id"] in makers else "") + (f" · its run took {took(ran['took'])}" if begun is not None else " · how long is not known")
             if nyxs:
                 paths = nyxs.get("paths")
                 files = f'{len(paths)} file{"" if len(paths) == 1 else "s"}: {", ".join(map(str, paths[:3]))}{f" and {len(paths) - 3} more" if len(paths) > 3 else ""}' if isinstance(paths, list) else "which files can't be told"
@@ -862,7 +889,7 @@ def steps(home, one):
                         count = line.get("count")
                         found.append((line["ts"], "not checked" if line.get("result") == "skipped" else "checked", f"by {critic}" + ("" if count is None else ", in part" if line.get("result") == "partly" else "") + ("" if count is None else f": {count or 'nothing'} found")))
             else:
-                found.append((made, {"item": "planned" if one.ask else "found", "issue": "found", "report": "reported", "pull-request": "proposed"}.get(item["kind"], "written"), f"by {who}"))
+                found.append((made, "set aside" if service.set_aside(item) else {"item": "planned" if one.ask else "found", "issue": "found", "report": "reported", "pull-request": "proposed"}.get(item["kind"], "written"), f"by {who}"))
             for line in lines:
                 if at and line.get("ts", 0) >= at - 0.001:   # the ledger rounds its times
                     found, later = found + later, []
@@ -885,12 +912,14 @@ def worked(home, token, one, item):
     head = f'<h2>{cut(one.title, 120)}</h2><p class="meta"><span class="dot {one.dot}"></span>{e(one.who)} · {e(one.how)}</p>'
     if ask:
         head += folded("What you asked", ask["text"], f'<pre class="words">{e(ask["text"])}</pre>') + f'<p class="meta">asked of {e(ask["job"])} of {e(ask["app"])} by {e(ask["who"])} · {e(moment(ask["at"]))}</p>'
-    done = "".join(f'<li><small>{e(moment(at, short=True))}</small> <b>{e(what)}</b> {e(more)}</li>' for at, what, more in steps(home, one))
+    done = "".join(f'<li title="{e(f"{what} {more}")}"><small>{e(moment(at, short=True))}</small> <b>{e(what)}</b> {e(more)}</li>' for at, what, more in steps(home, one))
     waits = {each["id"]: each["waits"] for each in (ask["items"] if ask else ()) if each.get("waits")}
     held = f'<p><b>{e(waits[item["id"]])}</b></p>' if item and item["id"] in waits else ""
     others = "".join(f'<p><a href="/?item={e(each["id"])}">{cut(service.title(each), 120) or e(each["kind"])}</a><br><small>{e(each["job"])} · {e(each["status"])}</small>{"<br><b>" + e(waits[each["id"]]) + "</b>" if each["id"] in waits else ""}</p>'
                      for each in one.items if item is None or each["id"] != item["id"])
     state = {"waiting": "It waits for its agent: within a minute, or when the work now running is done.", "working": "Its agent is working on it now."}.get(ask["state"], "") if ask else ""
+    if ask and one.group != "needs" and one.how.startswith(("not taken: ", "its settings ")):
+        state = one.how[0].upper() + one.how[1:] + "."
     if ask and not ask["items"] and ask["state"] in ("done", "set aside"):
         state = nothing_of(ask).capitalize() + "."
     said = service.output(home, ask["app"], ask["log"]) if ask and ask["log"] else None
@@ -906,7 +935,7 @@ def side(app, found, work, on=""):
     def entry(one):
         small = f"{one.who} · {one.how}"
         return (f'<a class="entry{" on" if one is on else ""}" href="{to(**one.where)}"><b title="{e(one.title)}">{e(one.title[:160])}</b>'
-                f'<small title="{e(small)}"><span class="dot {one.dot}"></span>{e(small)}</small></a>')
+                f'<small title="{e(small)}"><span class="dot {one.group} {one.dot}"></span>{e(small)}</small></a>')
     def group(name):
         mine = [one for one in work or () if one.group == name]
         listed = mine[:LATEST] if name == "done" else mine
@@ -916,29 +945,36 @@ def side(app, found, work, on=""):
     mine = next((one for one in found if one["name"] == app), None)
     wrong = [] if work is None else [UNLISTED] if mine is None else [f'Halted: {mine["stop"]}' if mine["stop"] else "", mine["problem"], ALL_OFF if mine["on"] == 0 else ""]   # said only while it is so: nothing here goes on before that is mended
     return (f'<div class="side"><input type="checkbox" id="work" aria-label="Show the work"><label for="work">Work of {e(app)}</label><nav aria-label="Work">{choice(found, "", app)}{"".join(f"<p class=stopped>{e(line)}</p>" for line in wrong if line)}'
-            f'<a class="new{" on" if on == "new" else ""}" href="{to(view="new")}">+ New</a><a class="{"on" if on == "chief" else ""}" href="{e(chief_at(app))}">Chief</a>{drawn}</nav></div>')
+            f'<a class="new{" on" if on == "new" else ""}" href="{to(view="new")}">+ New</a><a class="talk{" on" if on == "chief" else ""}" href="{e(chief_at(app))}">Chief</a>{drawn}</nav></div>')
 
 
-def field(token, app, item=None, words="", moving=False):
+def field(token, app, item=None, words="", moving=False, piece="", named=False):
     """The field that stands under whatever is chosen: it asks the application's chief. `item` is what chief.open_item told of what is open
-    beside the words, `words` what stands in the field, and `moving` whether the page is of something that is under way."""
+    beside the words, `words` what stands in the field, and `moving` whether the page is of something that is under way. `piece` is the piece of work, as `Piece.key` names it, under which
+    the browser keeps words not yet sent: what `item` is changes as the work goes on. With `named` the field says whose chief is asked, for a page of several applications."""
     import chief   # here, not at the top: it reads modules this one does
-    about = (f'<input type="hidden" name="about" value="{e(item["id"])}"><p>About: {cut(item["title"], 120)} '
-             '<button class="leave" name="leave" value="yes" formnovalidate>leave it out</button></p>') if item else ""   # a button, since a link would lose what is typed
-    return (f'<form class="ask" method="post" action="/chief-ask"{" data-moving=yes" if moving else ""}><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="once" value="{secrets.token_hex(8)}">{about}'
-            f'<textarea name="text" maxlength="{chief.WORDS}" required aria-label="{e("What you ask the chief of " + app)}" placeholder="{e("Ask the chief of " + app)}">\n{e(words)}</textarea><button>Send</button><input type="hidden" name="only" value="{e(app)}"></form>')
+    about = (f'<input type="hidden" name="about" value="{e(item["id"])}"><p class="about"><span title="{e(item["title"])}">About: {e(item["title"])}</span> '
+             '<button class="leave" name="leave" value="yes" formnovalidate>leave it out</button></p>') if item else f'<p class="about"><span>To the chief of {e(app)}</span></p>' if named else ""   # a button, since a link would lose what is typed
+    return (f'<form class="ask" method="post" action="/chief-ask"{" data-moving=yes" if moving else ""}{f' data-piece="{e(piece)}"' if piece else ""}><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="once" value="{secrets.token_hex(8)}">{about}'
+            f'<textarea name="text" maxlength="{chief.WORDS}" required aria-label="{e("What you ask the chief of " + app)}" placeholder="{e("Ask the chief about this, or say what should be different" if item else f"Ask the chief of {app}, or describe the work")}">\n{e(words)}</textarea><button>Send</button><input type="hidden" name="only" value="{e(app)}"></form>')
 
 
-def conversation(home, app, said=""):
-    """What was said with the chief, in a frame, which alone is asked for anew; and when nothing was said yet, how to begin. `said` is why nothing was asked."""
+def conversation(home, app, said="", anew=False):
+    """What was said with the chief, in a frame, which alone is asked for anew; and when nothing was said yet, or `anew`, how to begin. `said` is why nothing was asked."""
     import chief   # here, not at the top: it reads modules this one does
     try:
-        new = not chief.turns(home, app)
-    except chief.Refused:   # the frame says so
-        new = False
+        new, ready = not chief.turns(home, app), not anew or chief.standing(home, app)["state"] in ("ready", "answering")
+    except (chief.Refused, OSError, sqlite3.Error):   # the frame says so
+        new, ready = False, False
     ways = "".join(f'<a class="chip" data-begin href="{e("/?" + urllib.parse.urlencode({"only": app, "view": "new", "begin": at}))}">{e(words)}</a>' for at, words in enumerate(BEGINNINGS, 1))
-    return (f'<iframe name="talk"{" class=short" if new else ""} title="The conversation" src="{e(chief_at(app, part="talk"))}"></iframe>'
-            + (f'<div class="fresh"><h2>What should be done?</h2><p>{ways}</p></div>' if new else "") + (f'<p class="said failed" role="alert">{e(said)}</p>' if said else ""))
+    try:
+        config = service.settings(run.applications(home), app) if new or anew else None
+    except Exception:   # the field is worth more than the command beside it
+        config = None
+    takes = next((job for job, values in config["jobs"].items() if values["enabled"] and "owner" in values["reads"]), None) if config else None
+    to_do = f' To have it done, in a terminal: <code>nyx ask {e(shlex.quote(app))} {e(takes)} "…"</code>' if takes else ""
+    return (f'<iframe name="talk"{" class=short" if new or anew and not ready else " class=bar scrolling=no" if anew else ""} title="The conversation" src="{e(chief_at(app, part="talk"))}"></iframe>'
+            + (f'<div class="fresh"><h2>What should be done?</h2><p class="meta">Say it in your own words. The chief reads the code and answers; it changes nothing.{to_do}</p><p>{ways}</p></div>' if new or anew else "") + (f'<p class="said failed" role="alert">{e(said)}</p>' if said else ""))
 
 
 def desk(named, header, left, middle, asks, right=""):
@@ -1343,7 +1379,7 @@ AT_HOME = ("needs", "work", "new", "done")   # what an application's home is ask
 def begins(named, more=""):
     """How every page begins: `named` says which page it is, in its title, and `more` is what else its head holds."""
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-            f'<title>{e(" · ".join(filter(None, (*named, "Nyx"))))}</title>{more}<link rel="stylesheet" href="/style.css">')
+            f'<title>{e(" ".join(" · ".join(filter(None, (*named, "Nyx"))).split()))}</title>{more}<link rel="stylesheet" href="/style.css">')
 
 
 def header_bar(token, now, inbox, app="", under=False):
@@ -1392,8 +1428,7 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
     """An application's home: its work on the left, what was chosen in the middle with the field under it, and a third column for a change
     where there is one. With nothing chosen it is the conversation with the chief. What was chosen says which application it is; else the one named, and with none the first listed."""
     item, found = service.item(home, chosen, shares=True) if chosen else None, in_order(home, now, inbox)
-    due = next((one["app"] for one in inbox if one["need"]["yours"]), "") if view == "needs" else ""
-    app = (item["app"] if item else service.whose(home, ask) if ask else "") or only or due or next(iter(now["applications"]), "")
+    app = (item["app"] if item else service.whose(home, ask) if ask else "") or only or next(iter(now["applications"]), "")
     if not app:   # the first steps are the page, and only what still waits for an application no longer listed is under them
         came = outcome(token, service.came(home, did, about, said), did) if view == "needs" and said else ""
         gone = '<p class="meta">No single item is known by this.</p>' if chosen else came + (needing(home, token, inbox) if view == "needs" else listing(found))
@@ -1425,8 +1460,8 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
     else:
         middle, named, on = "", ("Chief", app), "new" if view == "new" else "chief"
     words = BEGINNINGS[int(begun) - 1] if begun in ("1", "2", "3") and not middle else ""
-    drawn = desk(named, header_bar(token, now, inbox, app if only else ""), side(app, found, work, on), f'<div class="work"><article>{middle}</article></div>' if middle else conversation(home, app, said),
-                 field(token, app, open_, words, moving), right)
+    drawn = desk(named, header_bar(token, now, inbox, app if only else ""), side(app, found, work, on), f'<div class="work"><article>{middle}</article></div>' if middle else conversation(home, app, said, anew=view == "new"),
+                 field(token, app, open_, words, moving, one.key if one else "", view == "needs" and not only and len(found) > 1), right)
     return keep_chosen(drawn, app) if only else drawn
 
 
@@ -1530,13 +1565,14 @@ def chief_at(app, **more):
 # loaded again then, for what stops the sending stops that too, and once more for words that arrived late.
 SCRIPT = """
 const form = document.querySelector('form[action="/chief-ask"]'), box = form.elements.text, line = document.createElement("p"), about = form.elements.about;
-const mine = "unsent " + form.elements.only.value + (about ? " " + about.value : ""), says = "Enter sends, Shift+Enter begins a new line.";
+const mine = "unsent " + form.elements.only.value + (about ? " " + (form.dataset.piece || about.value) : ""), says = "Enter sends, Shift+Enter begins a new line.";
 const keep = words => { try { words ? sessionStorage.setItem(mine, words) : sessionStorage.removeItem(mine); } catch {} };
 const kept = () => { try { return sessionStorage.getItem(mine) || ""; } catch { return ""; } };
 const unlock = () => { box.readOnly = false; line.textContent = says; keep(box.value); };
 const talk = document.querySelector("iframe"), again = () => { if (talk) talk.src = talk.src; };
 line.className = "meta"; line.setAttribute("role", "status"); box.after(line);
-if (!box.value) box.value = kept();
+const before = kept();   // words that came with the page are added to others that were kept, never put in their place
+if (before) box.value = before.includes(box.value) ? before : before + "\\n" + box.value;
 unlock(); box.focus({preventScroll: true}); box.setSelectionRange(box.value.length, box.value.length);
 box.addEventListener("input", () => keep(box.value));
 const ways = [...document.querySelectorAll("a[data-begin]")], begun = ways.map(way => way.textContent);
@@ -1571,7 +1607,9 @@ def chief_page(home, token, app, item=None, words="", said=""):
             found, work = in_order(once, now, inbox), pieces(once, app, inbox)
     except Exception:   # whatever is wrong in what is kept of any application, what stands beside the field is not worth the owner's words
         now, inbox, found, work = None, None, [], None
-    return keep_chosen(desk(("Chief", app), header_bar(token, now, inbox, app), side(app, found, work, "chief"), conversation(home, app, said), field(token, app, item, words)), app)
+    id = item["id"] if item else ""
+    piece = next((one.key for one in work or () if one.holds("" if id.startswith("owner/") else id, id.removeprefix("owner/"))), "") if id else ""
+    return keep_chosen(desk(("Chief", app), header_bar(token, now, inbox, app), side(app, found, work, "chief"), conversation(home, app, said), field(token, app, item, words, piece=piece)), app)
 
 
 def unkept(error):
