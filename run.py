@@ -1250,6 +1250,13 @@ def maker_of(host, name):
     return name, "" if any(pattern.search(model) for pattern in nyx.SECRETS.values()) else model
 
 
+def entry_of(host, name):
+    """A mark of an engine as the owner set it up: its name, its command, its address and its model. Another program, another
+    service or another model under the same name gives another mark. It is a digest: a command can hold a key."""
+    table = (host or {}).get("engines", {}).get(name, {})
+    return state.digest([name, *(table.get(key) for key in ("command", "url", "model"))])
+
+
 def was_asked(error, sent):
     """Did the engine have its turn before this went wrong? Not where this computer or a cap stopped the work first, unless it was
     asked before: `sent` is how many askings the record holds, and one that this computer stopped was noted as it began."""
@@ -1990,16 +1997,14 @@ def read_over(home, st, application, job_name, engine, brief, one, outcome, engi
 def tried_before(st, app, job_name, one, host, engine):
     """Why nothing came of this task when this job last took it up: (the cause as Nyx measured it, the end of what the
     engine said then), each "" where it is not kept. The words can repeat a lesson or the owner's notes, so they go to an
-    engine on this computer, or back to the very engine and model outside it that said them, and to no other: where
-    Nyx can't see which model that is, it can't tell that it is the same one."""
+    engine on this computer, or back to the very engine outside it that said them, set up as it was then, and to no other."""
     if not isinstance(one.get("item"), str):
         return "", ""
     both = (json.loads(st.said_of(about) or "[]") for about in (f"nothing/{one['item']}", f"earlier/{job_name}/{one['item']}"))   # the first is always the newer
     job, cause, *more = next((each for each in both if each and each[0] == job_name), ("", ""))
     if not job:
         return "", ""
-    by, (name, model) = more[1:], maker_of(host, engine)   # the first of the rest is when it was
-    may = near(host, engine) or bool(model) and by == [name, model, False]
+    may = near(host, engine) or more[1:] == [entry_of(host, engine), False]   # the first of the rest is when it was
     last = next((each for each in st.nothings(app, job_name, -1) if each["input"] == one["id"]), None)   # -1: all that are kept
     return cause, last["said"] if may and last and last["cause"] == cause else ""
 
@@ -2236,7 +2241,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 with st.whole():   # the words and who said them are kept together or not at all: by them `tried_before` tells where the words may go
                     st.made_nothing(app, job_name, one["id"], outcome["cause"], ended_with(str(said or ""), REASON))
                     if isinstance(one.get("item"), str):
-                        st.say(f"nothing/{one['item']}", json.dumps([job_name, outcome["cause"], time.time(), *maker_of(host, chosen), near(host, chosen)]))   # kept with the item, for the owner and the next attempt: a plan that came to nothing is not lost without a word
+                        st.say(f"nothing/{one['item']}", json.dumps([job_name, outcome["cause"], time.time(), entry_of(host, chosen), near(host, chosen)]))   # kept with the item, for the owner and the next attempt: a plan that came to nothing is not lost without a word
                         st.unsay(f"earlier/{job_name}/{one['item']}")
                 made.append("made nothing")
             else:
