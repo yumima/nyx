@@ -112,6 +112,23 @@ class Alarm(Fixture):
             self.round(900, False); self.assertEqual(self.handed, self.words(0)); self.assertEqual(service.inbox(self.home), [])
             with patch(run, "carry", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt): self.round(1200, True)
             self.round(1500, False); self.assertEqual(len(self.handed), 2)   # it answers before anything was sent: neither letter is
+    def test_a_letter_cut_short_in_its_sending_is_settled_once_the_address_answers(self):
+        act, record = connectors.act, run.record
+        def dies(*given): act(*given); raise KeyboardInterrupt
+        def unnoted(home, **entry):
+            if entry["stage"] == "act": raise KeyboardInterrupt
+            record(home, **entry)
+        unsure = "the address answers again, and it can't be told whether this was sent before"
+        for turn, (cut, expected) in enumerate(((patch(connectors, "act", dies), (run.UNKNOWN, unsure, None)), (patch(run, "record", unnoted), (run.DONE, "carried out", "mail:1")))):   # while the mail server is talked to, and just after
+            with self.subTest(expected[0]), patch(guard, "decide", lets):
+                before, self.handed[:] = {item["id"] for item in self.letters()}, []
+                with cut, self.assertRaises(KeyboardInterrupt): self.round(turn * 1200, True)
+                (letter,) = [item for item in self.letters() if item["id"] not in before]; self.assertEqual(letter["status"], "new")
+                self.round(turn * 1200 + 300, False); self.round(turn * 1200 + 600, False)
+                settled = next(item for item in self.letters() if item["id"] == letter["id"]); self.assertEqual((settled["status"], settled["reason"], settled["ref"]), expected)
+                self.assertEqual(self.handed, self.words(turn * 1200))   # it counts as told, and is not sent again
+                self.assertEqual([line["result"] for line in service.log(self.home, limit=None) if line.get("item") == letter["id"] and line["stage"] == "act"], [expected[0]])
+        self.assertEqual([item for item in self.letters() if item["status"] == "new"], [])
     def test_without_either_setting_and_for_an_unknown_address_no_letter_is_made(self):
         with patch(guard, "decide", lets):
             self.host('plans = "ask"'); self.outage(0); self.assertEqual(self.letters(), [])

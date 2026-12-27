@@ -186,17 +186,22 @@ def unsent(st, app, urls):
             if item["job"] == nyx.MONITOR and item["kind"] != "item" and item["content"]["subject"].split(" ")[0] not in urls]
 
 
+def fate(st, id, why):
+    """How a letter ends that is still new or held and is not to go out any more: (status, reason, ref). One whose
+    sending was started is never said to be unsent."""
+    did = st.result(id)
+    if did is not None:   # Nyx ended between sending it and noting that
+        return run.DONE, "carried out", did["ref"]
+    if st.started(id) is not None:
+        return run.UNKNOWN, f"{why}, and it can't be told whether this was sent before", None
+    return run.REFUSED, f"{why}, and this was never sent", None
+
+
 def withdraw(st, app, urls, why):
     """Close each letter of an application whose address is not in `urls`, so that none goes out later about an address
-    Nyx no longer asks. One whose sending was started is never said to be unsent. The caller holds the one lock."""
+    Nyx no longer asks. The caller holds the one lock."""
     for item in unsent(st, app, urls):
-        id, did = item["id"], st.result(item["id"])
-        if did is not None:   # Nyx ended between sending it and noting that
-            st.set_item(id, run.DONE, "carried out", did["ref"])
-        elif st.started(id) is not None:
-            st.set_item(id, run.UNKNOWN, f"{why}, and it can't be told whether this was sent before")
-        else:
-            st.set_item(id, run.REFUSED, f"{why}, and this was never sent")
+        st.set_item(item["id"], *fate(st, item["id"], why))
 
 
 def alarm(home, st, application, outage, over=False):
@@ -212,9 +217,13 @@ def alarm(home, st, application, outage, over=False):
         told = st.item(down)
         if told is None or told["status"] == run.REFUSED:
             return
-        if told["status"] in ("new", run.HELD) and st.started(down) is None and st.result(down) is None:   # one that was started may have gone out, and counts as told
-            st.set_item(down, run.REFUSED, "the address answers again, and this was never sent")
-            return
+        if told["status"] in ("new", run.HELD):   # settled here: once the outage is closed no round comes back to it
+            status, reason, ref = fate(st, down, "the address answers again")
+            if status != run.REFUSED:   # noted before the item is closed, so that the line is not lost if Nyx ends between the two
+                run.record(home, app=app, job=nyx.MONITOR, stage="act", item=down, kind=output, result=status, ref=ref or "", **({} if ref else {"reason": reason}))
+            st.set_item(down, status, reason, ref)
+            if status == run.REFUSED:   # one that was started may have gone out, and counts as told
+                return
     to = (home.host() or {}).get("applications", {}).get(app, {}).get("alarm_to")
     if not to:
         return
