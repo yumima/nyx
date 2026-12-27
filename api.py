@@ -85,7 +85,7 @@ def answer(home, path, query):
     if path == "/report":
         return service.report(home, number(query, "days", 7, 366), app)
     if path.startswith("/items/") and path[len("/items/"):].isalnum():
-        item = service.item(home, path[len("/items/"):])
+        item = service.item(home, path[len("/items/"):], shares=True)
         return item and {"item": item, "timeline": service.timeline(home, item["id"]), "change": service.change(home, item)}
     return None
 

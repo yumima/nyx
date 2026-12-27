@@ -1502,7 +1502,7 @@ def command(home, name, rest, run, service):
             print(line)
         return 0
     if name == "show" and len(rest) == 1:
-        item = service.item(home, rest[0])
+        item = service.item(home, rest[0], shares=True)
         if item is None:
             print(f"nyx: no single item begins with {rest[0]!r}")
             return 4

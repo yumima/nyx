@@ -1134,7 +1134,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
         box_said = outcome(token, service.came(home, did, about, said), did) if said else ""
         return top + f'<div class="wide">{box_said}{needing(home, token, here, app or "")}</div></html>'
     if view == "item":
-        item = service.item(home, chosen)
+        item = service.item(home, chosen, shares=True)
         note = f'<div class="said">{e(said)}</div>' if said else ""
         return top + f'<div class="wide"><article class="whole">{note}{whole(home, token, item) if item else "<p class=meta>No single item is known by this.</p>"}</article></div></html>'
     if view == "work":
@@ -1165,7 +1165,7 @@ def sheet(home, token, chosen, said, box, view, port, out, commit, ask, only, do
     chips = "".join(f'<span class="chip"><span class="dot {spot.get(node["state"], "wrong")}"></span>{e(node["name"])}</span>' for one in drawable for node in one["nodes"] if node["kind"] == "job")
     opened = service.detail(home, *box) if all(box) else None
     lit = f"{box[0]}/{box[1]}" if opened else ""   # the box that is shown in full
-    item = service.item(home, chosen) if chosen else (mine[0] if mine and not opened else None)
+    item = service.item(home, chosen, shares=True) if chosen else (mine[0] if mine and not opened else None)
     def link(one):
         text = service.title(one)
         return (f'<a class="{"on" if item and one["id"] == item["id"] else ""}" href="/?item={e(one["id"])}">{e(text[:70]) or e(one["kind"])}'
