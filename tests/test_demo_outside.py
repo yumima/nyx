@@ -24,6 +24,10 @@ class Outside(unittest.TestCase):
         with unittest.mock.patch.object(seal, "available", return_value=False): text = self.shown("effects")
         for words in ("held: approved for ", "refused: the content is not the one you were shown", "undone: taken back", "yours to post: ", "done: posted by hand by you", f"skipped: {seal.MISSING}", "Skipped, and not shown: 1."): self.assertIn(words, text)
         self.assertNotIn("the line went dead", text)
+    def test_a_slow_computer_carries_nothing_out_before_its_time(self):
+        real = demo.service.approve
+        def slow(*given, **named): demo.time.sleep(1.2); return real(*given, **named)
+        with unittest.mock.patch.object(seal, "available", return_value=False), unittest.mock.patch.object(demo.service, "approve", slow): self.assertIn("held: approved for ", self.shown("effects"))
     def test_the_owner_is_asked_about_one_whose_outcome_is_not_known(self):
         def ended(command, request, folder, **more): raise subprocess.CalledProcessError(1, command, stderr=b"the line went dead\n")   # what the seal says of such a program, also where this computer has none
         with unittest.mock.patch.object(seal, "available", return_value=True), unittest.mock.patch.object(seal, "run", ended): text = self.shown("effects")
