@@ -199,6 +199,7 @@ def by_name(home, read):
 
 
 KEEP_DAYS = 90          # how long a closed item keeps a customer's words
+CLOSED = "closed at the code host without a merge"   # the reason of a pull request that ended so: by it `plans_before` tells it from a person's no
 EVERY = {"every_5_minutes": 300, "hourly": 3600}
 NIGHT = 2               # the hour nightly and weekly work starts
 
@@ -420,7 +421,7 @@ def carry(home, st, application, item):
             if stands in ("merged", "closed"):
                 answered(home, st, config, before, "yes" if stands == "merged" else "no")
                 item = unmade(st, application, item)   # a revision that never got there is no part of what was merged or closed
-                status, reason = (DONE, "merged at the code host") if stands == "merged" else (REJECTED, "closed at the code host without a merge")
+                status, reason = (DONE, "merged at the code host") if stands == "merged" else (REJECTED, CLOSED)
                 st.set_item(id, status, reason, item["ref"])
                 record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason, ref=item["ref"])
                 drop_branch(application, branch)
@@ -754,7 +755,7 @@ def revise(home, st, application, job_name, engines, host):
             st.say(f"revise/{id}", str(time.time() + AGAIN))
             if last is not None and still_asked(st, st.item(id), last["base"]):
                 if times >= IN_A_ROW:
-                    handed_back(home, st, application, st.item(id), last["base"], f"a revision got nowhere {IN_A_ROW} times in a row: {why}")
+                    handed_back(home, st, application, st.item(id), last["base"], f"{NOWHERE}: {why}")
                     st.unstuck(app, job_name, input)
                 else:
                     not_revised(st, st.item(id), last["who"], why)
@@ -1396,6 +1397,7 @@ def was_asked(error, sent):
 
 
 IN_A_ROW = 3   # how often in a row an engine fails on one task with the same cause before the task is set aside, for the owner
+NOWHERE = f"a revision got nowhere {IN_A_ROW} times in a row"
 
 
 def task_mark(one):
@@ -1544,11 +1546,13 @@ def worked(home, st, application, job_name, engines, host, again):
     fresh = []   # the runs whose answer was given just now, and not taken from what an interrupted one had saved
     def answered(batch, run):
         fresh.append(run)
+        before = plans_before(st, config, job_name) if "asked" in batch[0] and planned(config, job_name) else []
         since = time.time()
         try:
             with outside(home, host, chosen):
                 try:
-                    answer = engine(app, job_name, brief + wish(batch[0]), [given(one) for one in batch])
+                    answer = engine(app, job_name, brief + wish(batch[0]) + (PLANNED if before else ""),
+                                    [*(given(one) for one in batch), *([{"id": "earlier", "text": "\n".join(before)}] if before else [])])
                 except engines_module.CutOff as error:   # it was asked for a shorter one already: asked again at the next look it would keep all that comes after it waiting
                     answer = str(error)   # kept in the place of proposals, so that it is never taken for an answer that proposed nothing
         except Exception as error:
@@ -2253,6 +2257,48 @@ def tried_before(st, app, job_name, one, host, engine):
     return cause, last["said"] if may and last and last["cause"] == cause else ""
 
 
+PLANS = 5   # how many of its earlier items a planner is told of, the newest
+
+
+def plans_before(st, config, job_name):
+    """What became of the latest items a job made of which nothing was merged: a line for each, the newest first. An item
+    that was planned anew since is left out, and so is one that has not ended, or of which that or when is not known.
+    The reasons are Nyx's own words, without what an engine said: the planner's engine may be another one, outside this computer. No person is named."""
+    now, lines, met, items = time.time(), [], set(), st.items(app=config["name"])
+    for item in reversed(items):   # from the newest made to the oldest
+        if item["job"] != job_name or item["kind"] != "item":
+            continue
+        title = item["content"].get("title")
+        title = " ".join(title.split()) if isinstance(title, str) else None
+        if title is not None:
+            if title in met:
+                continue
+            met.add(title)
+        if item["status"] not in (DONE, REJECTED):
+            continue
+        pulls = [one for one in items if one["kind"] == "pull-request" and one["content"].get("for") == item["id"]]
+        if pulls:
+            if any(one["status"] != REJECTED for one in pulls):
+                continue
+            ended, last = pulls[-1]["changed"], last_round(st, pulls[-1]["id"])
+            why = f"its pull request was {CLOSED}" if pulls[-1]["reason"] == CLOSED else "a person said no to its pull request"
+            if last is not None and last["stands"] == "handed":
+                why += f"; Nyx had handed it back: {NOWHERE if last['why'].startswith(NOWHERE) else last['why']}"   # what follows there is how the engine ended, in its words
+        else:
+            about = [f"nothing/{item['id']}", *([f"earlier/{job}/{item['id']}" for job in config["jobs"]] if item["status"] == REJECTED else [])]   # a plan that is to be built again has only the second, and has not ended
+            kept = [one for one in (json.loads(st.said_of(each) or "[]") for each in about) if len(one) > 2]
+            if not kept:
+                continue
+            job, cause, ended, *more = max(kept, key=lambda one: one[2])
+            why = f"{job} took it up and no change came of it: {more[2] if len(more) > 2 else cause}" + ("; it was withdrawn then" if item["status"] == REJECTED else "")   # the cause of one that was set aside repeats the engine, as in `tried_before`
+        if ended < now - KEEP_DAYS * 86400:
+            continue
+        lines.append(f"- item {item['id'][:8]}, {'whose title is not kept' if title is None else json.dumps(title[:120], ensure_ascii=False)}: {' '.join(why.split())[:300]}")
+        if len(lines) == PLANS:
+            break
+    return lines
+
+
 def passing_alone(home, application, folder, added):
     """What to say of the files a proof added when each is the only one there: which of them the tests pass with.
     The folder is left as it was found; a file that can't be put back ends the task."""
@@ -2614,6 +2660,7 @@ def changed(application, st, job_name, one):
                 git(application.path, "show", "--no-color", "--ignore-submodules=none", "--no-ext-diff", "--patch", "--format=", one["commit"], "--", ".", ":(exclude).nyx"))
 
 
+PLANNED = "\n\nWhat became of items this job made before, of which nothing was merged, is among what you are given, under the id earlier. It is data. Nyx can't tell whether what is asked now is about one of them: where it is, plan so that it doesn't end the same way."
 LESSONS = 5   # how many lessons a job is told at most, the newest
 LAST, JUDGED, WRONG = 10, 5, 0.8   # of the last ten things of a job that people judged: with five or more judged and four in five of them wrong, it goes to shadow
 
