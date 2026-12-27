@@ -278,20 +278,23 @@ def alarm(home, st, application, outage, word):
 
 def deliver(home, st, everything, found):
     """Take the letters that wait to the guard, each brought up to date first, and only where this round found the address
-    to stand as the letter says. The one lock is taken anew for each, and let go in between for
-    long enough that whoever waits for it gets it. A mail server that is slow is asked once in a round."""
+    to stand as the letter says. The one lock is taken anew for each, and let go in
+    between for long enough that whoever waits for it gets it. A mail server that is slow is asked once in a round."""
+    slow = []   # the servers that kept a letter waiting in this round
     stands = {(name, address): stands for name, address, stands, why in found}
     for name in dict.fromkeys(name for name, address, _, why in found):
         application = everything[name]
         config = application.config
         for id in [item["id"] for item in waiting(st, name)]:
-            began = time.monotonic()
             with state.lock(home.data, patient=True):
                 item, told = st.item(id), about(st, id)
                 if item["status"] not in ("new", run.HELD) or stands.get((name, told["address"])) != ("down" if told["word"] == "down" else "up"):
                     continue
                 to, output = owner_of(home, name), config["monitor"].get("alarm")
-                if to is not None and st.started(id) is None and st.result(id) is None:   # as what it is tried: should it be refused, it is tried again once that is another
+                server = output and config["outputs"][output]["location"]
+                if server and server in slow:
+                    continue
+                if (to is not None or not output) and st.started(id) is None and st.result(id) is None:   # as what it is tried: should it be refused, it is tried again once that is another
                     st.say(f"alarm/{id}", json.dumps(told | as_what(config, to)))
                 if not output:
                     closed(home, st, item, "[monitor] names no output for alarms now")
@@ -301,9 +304,10 @@ def deliver(home, st, everything, found):
                 elif to is not None and (item["kind"], item["content"]["to"]) != (output, to):   # it can only be looked for where it was sent
                     closed(home, st, item, "its address or its output is another now")
                     continue
+                began = time.monotonic()
                 status, reason = run.carry(home, st, application, st.item(id))
-            if status != run.DONE and time.monotonic() - began > SLOW:   # held, or it can't be told: the others, of any application, wait for the next round
-                return
+                if status != run.DONE and time.monotonic() - began > SLOW:   # held, or it can't be told: what else goes through this server waits for the next round
+                    slow.append(server)
             time.sleep(BETWEEN)
 
 

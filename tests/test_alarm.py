@@ -132,6 +132,19 @@ class Alarm(Fixture):
         monitor.watch(self.home, now=self.now, sleep=lambda seconds: None); self.assertEqual(len(self.handed), 1); self.assertNotIn("token", json.dumps(self.handed)); self.assertNotIn("abc", json.dumps(self.handed))
         two = ["https://shop.example.com/", "https://shop.example.com:8443/", "https://a.example.com/h?token=x", "https://a.example.com/h?token=y"]
         self.assertEqual([monitor.called(one, two) for one in two], [*two[:2], "https://a.example.com/h (number 3 in [monitor] urls)", "https://a.example.com/h (number 4 in [monitor] urls)"])
+    def test_a_slow_server_holds_up_no_letter_that_goes_through_another(self):
+        def add(id, name): st.say(f"alarm/{id}", json.dumps({"outage": "x", "address": self.url, "since": "now", "word": "down"})); st.add_item(id, name, nyx.MONITOR, "alarms", {"to": "", "subject": "", "text": ""}, ())
+        one = run.applications(self.home)["example"]; config = lambda name, host: one.config | {"name": name, "outputs": {"alarms": one.config["outputs"]["alarms"] | {"location": f"smtps://{host}"}}}
+        three = {name: type("Application", (), {"config": config(name, host)}) for name, host in (("a", "slow.example.com"), ("b", "slow.example.com"), ("c", "well.example.com"))}; asked = []
+        st = self.home.state(); self.addCleanup(st.db.close)
+        for name in three: add(f"{name}1", name); add(f"{name}2", name)
+        def carry(home, st, application, item): asked.append(item["id"]); return (run.DONE if item["app"] == "c" else run.HELD), ""
+        with patch(run, "carry", carry), patch(monitor, "SLOW", -1): monitor.deliver(self.home, st, three, [(name, self.url, "down", "") for name in three])
+        self.assertEqual(asked, ["a1", "c1", "c2"])
+    def test_an_output_taken_away_while_the_settings_cant_be_read_brings_the_letter_back_too(self):
+        with patch(guard, "decide", later): self.round(0, True)
+        (self.home.config / "host.toml").write_text("this is no settings file"); self.settle(alarm=""); self.round(300, True); self.assertEqual(self.letters()[0]["status"], run.REFUSED)
+        self.host(f'alarm_to = "{ME}"'); self.settle(); self.round(600, True); self.assertEqual(self.handed, self.words(0)[:1])
     def test_an_address_that_was_taken_away_and_put_back_brings_the_letter_back(self):
         with patch(guard, "decide", later): self.round(0, True)
         self.host('plans = "ask"'); self.round(300, True); self.assertEqual(self.letters()[0]["status"], run.REFUSED)
