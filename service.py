@@ -1287,9 +1287,12 @@ def item(home, id):
         found["made_with"] = {"engine": by[0], "model": by[1]} if by else None
     found = shown(found) if found else None
     if found and found["kind"] == "pull-request":
-        found = with_rounds(st, found, home.host(), settings(run.applications(home), found["app"]))
+        apps = run.applications(home)
+        found = with_rounds(st, found, home.host(), settings(apps, found["app"]))
         merge = st.merges().get(found["id"])
         found |= {"merge": merge} if merge else {}
+        shares = run.sharing(st, apps[found["app"]], found) if settings(apps, found["app"]) else []   # worked out at each look, so it says what is so now
+        found |= {"shares": shares, "shares_told": run.sharing_words(shares)} if shares else {}
     st.db.close()
     return found
 

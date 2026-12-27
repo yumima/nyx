@@ -313,7 +313,7 @@ def outcome(token, told, did):
             f'{undoing(token, item) if told["undo"] else ""}{asking_anew(token, item) if told.get("anew") else ""}{judging(token, item) if asked else ""}</div>')
 
 
-TECHNICAL = ("branch", "commit", "paths", "for", "failure", "alone")   # what of a proposal's content is for whoever looks closer
+TECHNICAL = ("branch", "commit", "tested", "base", "paths", "for", "failure", "alone")   # what of a proposal's content is for whoever looks closer
 
 
 def whole(home, token, item):
@@ -345,8 +345,9 @@ def whole(home, token, item):
     rounds = "".join(f"<p>{e(line)}</p>" for line in service.rounds_told(item))
     asked = f"<h3>Changes asked for</h3>{rounds}" if rounds else ""
     merge = f"<p>{e(service.merge_words(item))}</p>" if service.merge_words(item) else ""
+    shares = "".join(f"<p>{e(line)}</p>" for line in item.get("shares_told", ()))
     fold = lambda name, body: f"<details><summary>{e(name)}</summary>{body}</details>" if body else ""
-    return (f'{head}{asks}<p class="meta">{e(item["app"])} · {e(item["job"])} · {e(moment(item["made"]))}{seen}</p>{asked}{merge}{where}{what}'
+    return (f'{head}{asks}<p class="meta">{e(item["app"])} · {e(item["job"])} · {e(moment(item["made"]))}{seen}</p>{asked}{merge}{shares}{where}{what}'
             f'{fold("Technical details", technical)}{fold("The change", changed(change) if change else "")}{fold("How Nyx got here", f"<table>{lines}</table>" if lines else "")}'
             f'{fold("As a case for .nyx/cases/" + item["job"] + ".toml", "<pre>" + e(as_case) + "</pre>" if as_case else "")}')
 
