@@ -17,7 +17,7 @@ class SilentSuccess(unittest.TestCase):
             one.start(); self.addCleanup(one.stop)
 
     def test_a_list_that_did_not_change_is_said_to_be_that(self):
-        self.assertEqual(desktop.in_dock(), "not put in the dock: gsettings did not change its list")
+        self.assertEqual(desktop.in_dock(), ("not put in the dock: gsettings did not change its list", True))
 
 
 if __name__ == "__main__":
