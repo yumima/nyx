@@ -57,12 +57,32 @@ class Late(Failed):
     """An engine's program was still at work when its time was up."""
 
 
+class Away(Failed):
+    """What stopped the engine is no fault of its task, but of its address, its key or this computer."""
+
+
 class NotAsked(Failed):
     """What stopped the work was on this computer, before the engine was asked anything."""
 
 
 class TooLong(NotAsked):
     """What there is to say is longer than the engine takes. No later try cures that."""
+
+
+def caused(error, cause):
+    """The error with what is the same each time it comes for this reason, where its own words can differ."""
+    error.cause = cause
+    return error
+
+
+def cause(error):
+    """What an engine's failure is told by, to say whether the next one is the same."""
+    return getattr(error, "cause", str(error))
+
+
+def the_tasks(error):
+    """Did the engine fail on the task itself, so that the next try would likely end the same? Not where its address, its key, a cap or this computer stood in the way."""
+    return isinstance(error, TooLong) or isinstance(error, Failed) and not isinstance(error, (Away, NotAsked))
 
 
 def turned(once):
@@ -73,12 +93,12 @@ def turned(once):
             return once(system, turns, **more)
         except NotAsked as error:
             if any(turn.get("role") == "assistant" for turn in turns):
-                raise Failed(str(error)) from None
+                raise (Failed if isinstance(error, TooLong) else Away)(str(error)) from None
             raise
     return ask
 
 
-class Busy(Failed):
+class Busy(Away):
     """A model outside this computer was busy: asking once more may do."""
 
 
@@ -243,9 +263,10 @@ def model(setting, key=None):
                 REFUSED.pop((url, setting["model"]), None)
             no_key = error.code in (401, 403) or error.code == 400 and key_refused(said)
             print(f"nyx: the model {setting['model']} answered {error.code}: {' '.join(said.split())[:300]}", file=sys.stderr)   # its words may repeat what it was sent: for the terminal, not the record
-            raise Failed(f"the model answered {error.code}" + (": its key was not taken" if no_key else
-                                                              ": the input may be longer than it has room for; set room in its [engines] table" if error.code in (400, 413, 502) else
-                                                              ": it points to another address, and Nyx asks only the one the owner wrote" if 300 <= error.code < 400 else "")) from None
+            kind = Failed if not no_key and (error.code in (400, 413) or local and error.code == 502) else Away   # what it was sent was too much for it, or it could not be asked at all
+            raise kind(f"the model answered {error.code}" + (": its key was not taken" if no_key else
+                                                            ": the input may be longer than it has room for; set room in its [engines] table" if error.code in (400, 413, 502) else
+                                                            ": it points to another address, and Nyx asks only the one the owner wrote" if 300 <= error.code < 400 else "")) from None
         if speaks == "chat" and not local and without:
             PROVED.add((url, setting["model"]))
         if used:   # what the address itself counted for this answer: its meter, not the model's words
@@ -263,7 +284,7 @@ def model(setting, key=None):
                 raise CutOff(CUT)
             return first["message"]["content"] or ""
         except (KeyError, IndexError, TypeError, AttributeError):
-            raise Failed("the model's answer was not in the form its request has") from None
+            raise Away("the model's answer was not in the form its request has") from None
 
     once.meters = True   # it tells `used` how many tokens the address counted, where the address says
     engine = asking(once if local else patient(once), setting.get("room", ROOM))
@@ -377,7 +398,8 @@ def coding(setting, longest=None):
         rest, line = apart(inputs)
         most = min(setting.get("room", LONGEST_TASK), LONGEST_TASK)   # one word of a command can't be longer than the system allows
         if len(task) > most and len(brief) + len(line) + LEAST_WORK > most:   # what it is told leaves no room for what it is to work on: said, never started on nothing
-            raise TooLong(f"what this job is told, {len(brief):,} characters of instructions and notes, leaves no room for its work in the {most:,} this engine takes")
+            raise caused(TooLong(f"what this job is told, {len(brief):,} characters of instructions and notes, leaves no room for its work in the {most:,} this engine takes"),
+                         "what this job is told leaves no room for its work")
         if len(task) > most:   # it reads the files itself: what is cut it can still find in its folder
             task = (head + json.dumps(rest, ensure_ascii=False, indent=1))[:most - len(line)] + "\n(cut here: the rest was too long to pass on; read the files for it)" + line
         return say(task, folder)
@@ -443,7 +465,7 @@ def coding(setting, longest=None):
             if not noting.is_alive() and noting.ident is None:
                 told.close()
         if lost:   # part of what it said is not in the file: what is there is no answer
-            raise Failed(f"what the coding engine said could not be written: {type(lost[0]).__name__}")
+            raise Away(f"what the coding engine said could not be written: {type(lost[0]).__name__}")
         with open(log, encoding="utf-8", errors="replace") as told:
             told.seek(start)
             out = told.read(LONGEST_SAID)
@@ -458,10 +480,12 @@ def coding(setting, longest=None):
                 told.write(f"\n--- it ended with {done.returncode} ---\n")
             last = lambda words: (words.strip().splitlines() or [""])[-1].strip()
             one, other, room = last(end), last(err), 136   # which of the two names the cause can't be told: both are said, within what one line of the ledger holds
+            kind = Away if OVER.is_set() or done.returncode < 0 or done.returncode in (130, 137, 143) else Failed   # ended from outside, by a signal, says nothing of its task
+            ended_so = f"the coding engine ended with {done.returncode}"   # its last words can differ each time, and this is the same
             if one and other:
                 one = one[:max(room // 2, room - len(other))]
-                raise Failed(f"the coding engine ended with {done.returncode}: {one}; and on its error output: {other[:room - len(one)]}")
-            raise Failed(f"the coding engine ended with {done.returncode}" + (f": {(one or other)[:room]}" if one or other else ""))
+                raise caused(kind(f"{ended_so}: {one}; and on its error output: {other[:room - len(one)]}"), ended_so)
+            raise caused(kind(ended_so + (f": {(one or other)[:room]}" if one or other else "")), ended_so)
         return out
     engine.say = say
     return engine

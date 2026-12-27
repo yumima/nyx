@@ -326,7 +326,7 @@ def whole(home, token, item):
     if need:
         there = "".join(f' <a href="{e(address)}" rel="noreferrer noopener">{e(address)}</a>' for address in need["there"])
         one = suggest.of(home, item, apps, need)
-        head = f'<h2>{e(need["ask"])}{there}</h2>{suggested(one)}{noted(need)}{answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR else "")
+        head = f'<h2>{e(need["ask"])}{there}</h2>{suggested(one)}{noted(need)}{answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR and not service.set_aside(item) else "")
     else:
         withdraw = button("reject", token, service.WITHDRAW, "", f"Withdraw: {called(item)}", id=item["id"]) if service.can_withdraw(home, item, apps) else ""
         head = f'<h2>{e(service.title(item)[:120] or item["kind"])}</h2><p>{e(item["reason"])}</p>{undoing(token, item) if service.undoable(home, item, apps) else ""}{asking_anew(token, item) if service.can_ask_anew(home, item, apps) else ""}{withdraw}'
@@ -661,7 +661,7 @@ def boxed(box):
             + ("<h3>Lessons, from the reasons people gave with their verdicts</h3><ul>" + "".join(f'<li><span class="tag {e(one["verdict"])}">{e(one["verdict"])}</span> {e(one["text"])} <small>{e(LESSON[one["state"]])} · on its cases: {e(one["tested"] or "not tested")}{" · " + e(one["without"]) if one["without"] else ""}</small></li>' for one in box["lessons"]) + "</ul>" if box["lessons"] else ""))
 
 
-SPOT = {"done": "fine", "working": "busy", "waiting": "skip"}   # an asking's state as a dot
+SPOT = {"done": "fine", "working": "busy", "waiting": "skip", "set aside": "wrong"}   # an asking's state as a dot
 
 
 def bench(home, token, chosen="", said="", app="", others=()):
@@ -706,7 +706,7 @@ def bench(home, token, chosen="", said="", app="", others=()):
     waits = {"waiting": "It waits for its agent: within a minute, or when the work now running is done.", "working": "Its agent is working on it now. This page keeps itself current."}.get(ask["state"], "")
     middle = (f'<h2>{e(ask["text"].splitlines()[0][:120])}</h2><p class="meta">asked of {e(ask["job"])} of {e(ask["app"])} by {e(ask["who"])} · {e(moment(ask["at"]))} · <b>{e(ask["state"])}</b></p>'
               f'<pre class="words">{e(ask["text"])}</pre>{"<p class=meta>" + waits + "</p>" if waits else ""}'
-              f'{"<h3>What was made of it</h3>" + made if made else "<p class=meta>Nothing was made of it.</p>" if ask["state"] == "done" else ""}'
+              f'{"<h3>What was made of it</h3>" + made if made else "<p class=meta>Nothing was made of it.</p>" if ask["state"] in ("done", "set aside") else ""}'
               f'{"<h3>What its engine said" + (", so far" if told["live"] else "") + "</h3><pre class=said>" + e(told["text"]) + "</pre>" if told else ""}')
     right = changed(change) if change else '<p class="meta">No change to show.</p>'
     return f'<div class="bench">{left}<article>{note}{middle}</article><aside><h3>The change</h3>{right}</aside></div>'
