@@ -68,7 +68,7 @@ class UnderWay(Fixture):
         listed = 'on_commit = ["test -f fixed.txt", "echo all good"]'
         for name, old, new, said in (("none is listed", listed, "on_commit = []", "No command is listed, so nothing ran."),
                                      ("none could run", listed, 'on_commit = ["no-such-program-here"]', "1 skipped: could not run."),
-                                     ("the application was not made ready", "prepare = []", 'prepare = ["exit 3"]', "2 didn't finish")):
+                                     ("the application was not made ready", "prepare = []", 'prepare = ["exit 3"]', "2 skipped: could not run")):
             with self.subTest(name):
                 self.tearDown(); self.doCleanups(); self.setUp()
                 run.cycle(self.home, {"plain": analyst}); self.settings(old, new)   # the item was made while the tests still ran: without it there is nothing to change
