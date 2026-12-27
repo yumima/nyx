@@ -749,14 +749,16 @@ def shown_first(items, inbox):
     return min(items, key=lambda one: (yours.index(one["id"]) if one["id"] in yours else len(yours), one["kind"] != "pull-request", -one["made"]), default=None)
 
 
-def pieces(home, app, inbox, ask=""):
-    """The work of one application, each piece once, in the order of GROUPS, all of it from Nyx's own record. `inbox` is what service.needs
-    tells, and `ask` an asking that is to be among them however old it is."""
-    apps, asks, now, st = run.applications(home), service.asks(home, app=app), [one for one in service.doing(home) if one["app"] == app], home.state()
+def nothing_of(ask):
+    """What is said of an asking that is over and for which the record names nothing. Which run made what is kept for a time only, so of an older one it can't be known."""
+    return "what was made of it is not known any more" if ask["at"] < time.time() - run.KEEP_DAYS * 86400 else "nothing was made of it"
+
+
+def pieces(home, app, inbox):
+    """The work of one application, each piece once, in the order of GROUPS, all of it from Nyx's own record: every asking, however old,
+    since what was made of it can still wait. `inbox` is what service.needs tells."""
+    apps, asks, now, st = run.applications(home), service.asks(home, most=None, app=app), [one for one in service.doing(home) if one["app"] == app], home.state()
     config, known = service.settings(apps, app), {one["id"] for one in asks}
-    if ask and ask not in known:
-        asks = [*asks, *(one for one in service.asks(home, most=None, app=app) if one["id"] == ask)]
-        known.add(ask)
     waiting = {one["id"]: one for one in inbox if one["app"] == app}
     order = {id: at for at, id in enumerate(waiting)}
     asked = {item["id"]: one["id"] for one in asks for item in one["items"]}
@@ -784,7 +786,8 @@ def pieces(home, app, inbox, ask=""):
                 return None
             word, job, _ = service.taker(home, st, config, item)
             waits = service.waiting_for(st, item) if "after" in item["content"] else ""
-            return (job, True, "") if word == "at work" else None if word not in ("", "to come") or waits.startswith("never") else (builders[0], False, waits or "next in line")
+            # "read" is of jobs that build nothing alone: each of these builders has yet to see it
+            return (job, True, "") if word == "at work" else None if word not in ("", "to come", "read") or waits.startswith("never") else (builders[0], False, waits or "next in line")
         def since(job): return next((f'working since {moment(one["since"], short=True)}' for one in now if one["job"] == job), "working")
         def stands(asking, mine, last):
             """(its group, its place there, who has it, how it stands, its dot)"""
@@ -803,7 +806,7 @@ def pieces(home, app, inbox, ask=""):
             for one, job, _, how in to_come:
                 return "working", (1, one["changed"]), job, how, "skip"
             if last is None:
-                return "done", -asking["at"], asking["job"], "nothing was made of it", ""
+                return "done", -asking["at"], asking["job"], nothing_of(asking), ""
             word = "only shown" if last["status"] == run.DRAFT else service.ENDED.get(last["status"], last["status"]) if last["kind"] == "pull-request" else last["status"]
             return "done", -last["changed"], last["job"], f'{word} · {moment(last["changed"], short=True)}', {run.DONE: "fine", run.REFUSED: "wrong", run.UNKNOWN: "wrong"}.get(last["status"], "")
         found = []
@@ -830,8 +833,9 @@ def steps(home, one):
     apps, st, log = run.applications(home), home.state(), service.log(home, limit=None)
     found = [(one.ask["at"], "asked", f'by {one.ask["who"]}')] if one.ask else []
     try:
-        makers = st.makers()
+        makers, revised = st.makers(), st.revised()
         for item in one.items:
+            lines, later, at = [each for each in log if each.get("item") == item["id"]], [], None   # `later` is what is told of a revision, `at` when it was made, where that is known
             app, job, made, nyxs, config = item["app"], item["job"], item["made"], measured(apps, item), service.settings(apps, item["app"])
             own = job in (service.nyx.MONITOR, service.SURVEY)
             ran = next((each for each in st.last_runs(app, job, 50) if each["at"] >= made), None)
@@ -840,9 +844,17 @@ def steps(home, one):
             if nyxs:
                 paths = nyxs.get("paths")
                 files = f'{len(paths)} file{"" if len(paths) == 1 else "s"}: {", ".join(map(str, paths[:3]))}{f" and {len(paths) - 3} more" if len(paths) > 3 else ""}' if isinstance(paths, list) else "which files can't be told"
-                found.append((made, "changed", f"{files} · by {who}"))
-                if "tests" in nyxs:
-                    found.append((made, "tested", f'{nyxs["tests"]} · by Nyx'))
+                if item["id"] in revised:   # what stands in the item is the revised change, not the one first proposed
+                    rounds = st.rounds(item["id"])
+                    if not any(each["stands"] == "made" for each in rounds):   # one that is not at the code host yet has no time of its own
+                        at = max([*(each["at"] for each in rounds if each["stands"] == "pushed"), *(each["ts"] for each in lines if each.get("stage") == "act" and each.get("result") == "revised")], default=None)
+                    of = "the revised change" + ("" if at else ", when is not known")
+                    found.append((made, "proposed", f"by {who}"))
+                    later = [(at, "changed", f"{files} · {of} · by {job}")] + ([(at, "tested", f'{nyxs["tests"]} · {of} · by Nyx')] if "tests" in nyxs else [])
+                else:
+                    found.append((made, "changed", f"{files} · by {who}"))
+                    if "tests" in nyxs:
+                        found.append((made, "tested", f'{nyxs["tests"]} · by Nyx'))
                 critic = (config["jobs"][job].get("reviewed_by") or "") if begun is not None else ""
                 after = max([begun or 0, *(each["made"] for each in st.items(app=app) if each["job"] == job and each["made"] < made)]) if critic else 0   # a run can make several changes, each with a review of its own
                 for line in log:
@@ -851,7 +863,9 @@ def steps(home, one):
                         found.append((line["ts"], "not checked" if line.get("result") == "skipped" else "checked", f"by {critic}" + ("" if count is None else ", in part" if line.get("result") == "partly" else "") + ("" if count is None else f": {count or 'nothing'} found")))
             else:
                 found.append((made, {"item": "planned" if one.ask else "found", "issue": "found", "report": "reported", "pull-request": "proposed"}.get(item["kind"], "written"), f"by {who}"))
-            for line in (each for each in log if each.get("item") == item["id"]):
+            for line in lines:
+                if at and line.get("ts", 0) >= at - 0.001:   # the ledger rounds its times
+                    found, later = found + later, []
                 stage, result, by = line.get("stage"), str(line.get("result", "")), str(line.get("by", ""))
                 if stage == "guard":
                     found.append((line.get("ts"), "checked", f"by Nyx's guard: {result}"))
@@ -859,6 +873,7 @@ def steps(home, one):
                     found.append((line.get("ts"), ANSWERED[stage], f"by {by}" + (f": {result}" if result else "")))
                 elif stage == "act" and result and result not in (run.HELD, run.WAITING):
                     found.append((line.get("ts"), "merged" if result == run.DONE and item["kind"] == "pull-request" else result, f"by {by}" if by else ""))
+            found += later
     finally:
         st.db.close()
     return [each for at, each in enumerate(found) if not at or each[1:] != found[at - 1][1:]]   # the same again and again is said once
@@ -877,7 +892,7 @@ def worked(home, token, one, item):
                      for each in one.items if item is None or each["id"] != item["id"])
     state = {"waiting": "It waits for its agent: within a minute, or when the work now running is done.", "working": "Its agent is working on it now."}.get(ask["state"], "") if ask else ""
     if ask and not ask["items"] and ask["state"] in ("done", "set aside"):
-        state = "Nothing was made of it."
+        state = nothing_of(ask).capitalize() + "."
     said = service.output(home, ask["app"], ask["log"]) if ask and ask["log"] else None
     return (head + (f'<h3>What was done</h3><ul class="steps">{done}</ul>' if done else "") + (f'<p class="meta">{state}</p>' if state else "") + held
             + (whole(home, token, item, one.title) if item else "") + (f"<h3>What else belongs to it</h3>{others}" if others else "")
@@ -1383,7 +1398,7 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
         gone = '<p class="meta">No single item is known by this.</p>' if chosen else came + (needing(home, token, inbox) if view == "needs" else listing(found))
         gone = f'<div class="wide">{gone}</div>' if gone else ""
         return first_steps(home, token, now, inbox, doing, ("First steps",), gone, current=not chosen and view != "needs")
-    work, note, right, on, moving = pieces(home, app, inbox, ask), f'<div class="said">{e(said)}</div>' if said else "", "", "", False
+    work, note, right, on, moving = pieces(home, app, inbox), f'<div class="said">{e(said)}</div>' if said else "", "", "", False
     one = next((one for one in work if one.holds(item["id"] if item else "", ask)), None) if item or ask else None
     open_ = None
     if one:
@@ -1397,7 +1412,7 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
             middle += f'<p><a href="{e("/?" + urllib.parse.urlencode(here))}">Show the change</a></p>'
         elif change:
             right = f'<aside aria-label="The change"><h3>The change <a href="{e("/?" + urllib.parse.urlencode(here | {"change": "no"}))}">Close</a></h3>{changed(change)}</aside>'
-        open_ = {"id": item["id"], "title": service.title(item)[:200] or item["kind"]} if item else None
+        open_ = {"id": item["id"], "title": service.title(item)[:200] or item["kind"]} if item else {"id": f'owner/{one.ask["id"]}', "title": one.title[:200]}   # an asking of which nothing was made, as chief.open_item knows it
         named = ((service.title(item) or item["kind"])[:120] if chosen else one.title[:120], app)
     elif chosen:
         middle, named = note + (whole(home, token, item) if item else '<p class="meta">No single item is known by this.</p>'), ("Not known", app)

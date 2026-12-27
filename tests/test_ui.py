@@ -60,7 +60,7 @@ class Page(Fixture):
         for id, content in (("i1", {"title": "one"}), ("i2", {"title": "two", "after": "one"})): st.add_item(id, "example", "plan", "item", content, ()); st.set_item(id, "done", "")
         items = [service.shown(st.item(id)) | {"waits": waits} for id, waits in (("i1", ""), ("i2", "waits for 'one': <its> pull request is not merged yet"))]; st.db.close()
         asked = [{"id": "a1", "app": "example", "job": "plan", "text": "plan it", "who": "the-owner", "at": 0, "state": "done", "log": "", "items": items}]
-        with unittest.mock.patch.object(service, "asks", lambda home, app=None: asked):
+        with unittest.mock.patch.object(service, "asks", lambda home, most=30, app=None: asked):
             for how in ({"chosen": "i1"}, {"chosen": "i2"}):   # it is the one that is shown in full, or stands among the others
                 body = ui.page(self.home, "token", **how); self.assertEqual(body.count("waits for"), 1); self.assertIn("<b>waits for &#x27;one&#x27;: &lt;its&gt; pull request is not merged yet</b>", body)
 

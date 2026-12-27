@@ -132,6 +132,37 @@ class Home(Kept):
         body = self.shown("example", chosen="another-post-0"); self.assertIn("Work of another", body); self.assertNotIn('href="/?only=example&amp;item', body); self.assertEqual(body.count('name="only" value="example"'), 0); self.assertIn('name="only" value="another"', body)
     def test_an_old_asking_opened_by_its_address_is_shown_however_many_are_newer(self):
         self.add("example", 31); self.assertIn('<pre class="words">asked 0</pre>', self.shown(ask="example0"))
+    def test_an_old_asking_and_its_plans_are_one_entry_however_many_are_newer(self):
+        self.keep("second", "item", {"title": "plan 0 too", "spec": "do it"}, run.WAITING, "plan"); self.record(lambda st: st.note(run.state.action_id("example", "plan", "run", ["owner/example0"]), "made/second", 1))
+        self.close("example-pull-0"); self.add("example", 31); needs = self.entries(self.shown())["Needs you"]
+        self.assertEqual([where for where, title, _ in needs if title == "asked 0"], ["/?only=example&ask=example0"]); self.assertFalse({"plan 0", "plan 0 too"} & {title for _, title, _ in needs})
+        self.assertIn("What you asked", self.shown(chosen="second"))
+        self.record(lambda st: (st.ask("alone", "example", "plan", "nothing came", "the-owner"), st.saw("example", "plan", ["owner/alone"]), st.db.execute("update asks set at = 1000 where id = 'alone'")))
+        body = self.shown(view="done").split('role="main"')[1]; self.assertIn("nothing came", body); self.assertIn("what was made of it is not known any more", body)   # its run's record is kept for a time only
+        self.record(lambda st: st.db.execute("update asks set at = ? where id = 'alone'", (run.time.time(),))); self.assertIn("Nothing was made of it.", self.shown(ask="alone"))
+    def test_the_field_under_an_asking_of_which_nothing_was_made_asks_about_that_asking(self):
+        asked = service.ask(self.home, "example", "plan", "one more thing", "the-owner")["reason"]; about = lambda: self.assertIn(f'name="about" value="owner/{asked}"><p>About: one more thing', self.shown(ask=asked))
+        about()   # it waits
+        with run.noted(self.home, "example", "plan"): about()
+        self.record(lambda st: st.saw("example", "plan", [f"owner/{asked}"])); about()   # and it ended with nothing
+        self.assertEqual(chief.open_item(self.home, "example", f"owner/{asked}")["asked"], "one more thing")
+    def test_a_plan_that_only_a_job_that_builds_nothing_has_seen_is_next_in_line(self):
+        path = self.app / ".nyx/app.toml"; path.write_text(path.read_text() + CRITIC.partition("\n")[2].replace('"fix"', '"plan"').replace("strong = true\n", "")); (self.app / ".nyx/jobs/critic.md").write_text("read it\n"); (self.app / ".nyx/cases/critic.toml").write_text(""); self.merge(self.app)
+        self.assertEqual(run.applications(self.home)["example"].problems, []); self.keep("kept", "item", {"title": "a plan with its yes"}, run.DONE, "plan"); self.record(lambda st: st.saw("example", "critic", ["plan/kept"]))
+        self.assertIn(("/?only=example&item=kept", "a plan with its yes", "fix · next in line"), self.entries(self.shown())["Working"])
+        self.record(lambda st: st.saw("example", "fix", ["plan/kept"])); self.assertIn("a plan with its yes", [title for _, title, _ in self.entries(self.shown())["Done"]])   # the builder saw it, and nothing came of it
+    def test_what_a_revision_changed_and_how_its_tests_ended_stand_at_the_revision(self):
+        first = {"title": "mend it", "tests": "Totals: 1 passed, 1 failed", "paths": ["one.py"], "branch": "nyx/fix-0", "commit": "0" * 40}; base = "0" * 40
+        self.keep("pull", "pull-request", first, run.HELD, "fix"); self.record(lambda st: (st.run_ended("example", "fix", True, 600.0), st.db.execute("update items set made = made - 60 where id = 'pull'")))
+        self.assertIn("tested Totals: 1 passed, 1 failed · by Nyx", self.steps(self.shown(chosen="pull")))
+        self.record(lambda st: (st.round_asked("pull", base, "chief", "chief:\nMend it."), st.round_made("pull", base, first | {"tests": "Totals: 2 passed, 0 failed", "paths": ["one.py", "two.py"], "commit": "1" * 40})))
+        run.record(self.home, app="example", job="fix", stage="act", item="pull", kind="pull-request", result="changes asked", by="chief")
+        def told():
+            done = self.steps(self.shown(chosen="pull")); places = [done.index(words) for words in ("proposed by fix · its run took 10 min", "changes asked", "changed 2 files: one.py, two.py · the revised change", "tested Totals: 2 passed, 0 failed · the revised change")]
+            self.assertEqual(places, sorted(places), done); self.assertEqual((done.count("tested"), done.count("changed "), done.count("its run took")), (1, 1, 1)); return done
+        self.assertIn("the revised change, when is not known", told())   # it is not at the code host yet
+        self.record(lambda st: st.round_pushed("pull", base)); self.assertNotIn("not known", told())   # Nyx died before the ledger had its line
+        run.record(self.home, app="example", job="fix", stage="act", item="pull", kind="pull-request", result="revised", count=1); done = told(); self.assertNotIn("not known", done); self.assertRegex(done, r"the revised change · by Nyx\S* revised\s*$")
     def test_the_style_puts_the_change_under_the_work_and_makes_a_menu_of_the_left_column(self):
         wide, rest = ui.STYLE.split("@media (max-width: 1099px)"); middle, narrow = rest.split("@media (max-width: 699px)")
         self.assertIn(".desk { flex: 1; min-height: 0; display: grid; grid-template-columns: 272px minmax(0, 1fr); }", wide); self.assertIn(".desk aside { grid-column: 2;", middle); self.assertIn(".side nav { display: none; }", narrow); self.assertIn(".side > input:checked ~ nav { display: block; }", narrow)

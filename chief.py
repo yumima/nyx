@@ -225,8 +225,13 @@ def standing(home, app):
 
 
 def open_item(home, app, id):
-    """What the owner has open beside their words, in the few fields a chief is told of it; None for no item of this application."""
+    """What the owner has open beside their words, in the few fields a chief is told of it; None for no item of this application.
+    An asking is open as owner/<its id>, the name its job reads it by, and is told whole: while nothing was made of it there is no more."""
     import service   # here, not at the top: it reads what this module does
+    if id.startswith("owner/"):
+        asked = next((one for one in service.asks(home, most=None, app=app) if id == f"owner/{one['id']}"), None)
+        return None if asked is None else {"id": id, "title": asked["text"].strip().splitlines()[0][:200], "branch": "", "address": "", "asked": asked["text"], "of": asked["job"],
+                                           "at": time.strftime("%Y-%m-%d %H:%M", time.localtime(asked["at"])), "stands": asked["state"]}
     found = service.item(home, id)
     if found is None or found["app"] != app:
         return None
@@ -256,7 +261,10 @@ def told(app, before, turn, stale=False):
 
 
 def marks_of(st, app, about):
-    """What the item that was open was made from; None, unknown, where it is not in the record, which the guard takes for the worst."""
+    """What the item that was open was made from; None, unknown, where it is not in the record, which the guard takes for the worst.
+    An asking in the record is made from nothing: it is the owner's own words, as what they ask the chief is."""
+    if about and str(about.get("id")).startswith("owner/"):
+        return [] if any(about["id"] == f"owner/{one['id']}" for one in st.asks(app=app)) else None
     found = st.item(about.get("id")) if about else None
     return [] if not about else list(found["marks"]) if found and found["app"] == app else None
 

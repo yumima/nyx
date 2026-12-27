@@ -687,20 +687,24 @@ def asks(home, most=30, app=None, but=()):
         chosen(home, app)
     st, now, apps, found = home.state(), doing(home), run.applications(home), []
     try:
-        everything = st.items()
-        for one in [one for one in st.asks(app=app) if one["app"] not in but][:most]:
+        told, everything, unseen = [one for one in st.asks(app=app) if one["app"] not in but][:most], {}, {}
+        for item in st.items(app=app):
+            everything.setdefault((item["app"], item["job"]), []).append(item)
+        for asked in {(one["app"], one["job"]) for one in told}:   # once for each job, however much was asked of it
+            unseen[asked] = set(st.unseen(*asked, [f"owner/{one['id']}" for one in told if (one["app"], one["job"]) == asked]))
+        for one in told:
             input = f"owner/{one['id']}"
-            taken = not st.unseen(one["app"], one["job"], [input])
+            taken = input not in unseen[one["app"], one["job"]]
             short = hashlib.sha256(input.encode()).hexdigest()[:10]   # the name of its task's branch, folder and log
             branch = f"nyx/{one['job']}-{short}"
             made = set(st.made_by(state.action_id(one["app"], one["job"], "run", [input])))
-            items = [item for item in everything if item["app"] == one["app"] and item["job"] == one["job"] and (item["id"] in made or item["content"].get("branch") == branch)]
+            items = [item for item in everything.get((one["app"], one["job"]), ()) if item["id"] in made or item["content"].get("branch") == branch]
             run_now = at_work(now, one["app"], one["job"])
             working = not taken and run_now is not None and (one["at"] <= run_now["since"] or input in json.loads(st.said_of(f"asked/{one['app']}/{one['job']}") or "[]"))   # one asked later is this run's only where it noted that it read it
             listed = one["app"] in apps and bool(apps[one["app"]].config) and one["job"] in apps[one["app"]].config["jobs"]
             aside = (st.stuck(one["app"], one["job"], input) or {}).get("aside")
             found.append(one | {"state": "set aside" if aside else "done" if taken else "working" if working else "waiting" if listed else "not taken: its job is not there", "items": [shown(item) | {"waits": waiting_for(st, item)} for item in items],
-                                "log": f"{one['job']}-{short}" if output(home, one["app"], f"{one['job']}-{short}", apps=apps, now=now) else ""})
+                                "log": f"{one['job']}-{short}" if output(home, one["app"], f"{one['job']}-{short}", most=1, apps=apps, now=now) else ""})   # whether there is one: its words are not read here
     finally:
         st.db.close()
     return found
