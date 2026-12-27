@@ -1311,7 +1311,9 @@ def got_nowhere(home, st, application, job_name, one, error, host, chosen):
 def looked_over(home, st, application, job_name, host, chosen, inputs, whole):
     """See which of the tasks an engine got nowhere with stand as they did. One whose engine, instructions or own text
     changed is counted anew and, where it was set aside, taken up again. One the job is no longer given is over, where
-    `whole` says that everything it reads was read."""
+    `whole` says that everything it reads was read. A plan that a person's asking would be refused for too stays set aside:
+    one whose finding is over, and one whose words are no longer kept."""
+    import service   # here, not at the top: it reads this module
     app, given_now = application.config["name"], {one["id"]: one for one in inputs}
     taker = taker_mark(home, st, application, job_name, host, chosen)
     for row in st.stuck_of(app, job_name):
@@ -1326,6 +1328,8 @@ def looked_over(home, st, application, job_name, host, chosen, inputs, whole):
                     st.unstuck(app, job_name, input)
             continue
         if (row["engine"], row["told"], row["task"]) == (*taker, task_mark(given_now[input])):
+            continue
+        if item and item["job"] != nyx.MONITOR and (service.over(st, item) or item["content"].get("forgotten") is True):   # there is nothing to build, or nothing to build it from
             continue
         with st.whole():
             if row["aside"]:
