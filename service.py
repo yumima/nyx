@@ -955,7 +955,10 @@ def rests_on(st, config, item):
         return []
     commit, kept, unknown = content.get("commit", ""), None, "not known"
     last = run.last_round(st, item["id"])
-    if last and last["stands"] == "handed" and last["base"] != commit:   # its branch at the code host holds a commit of someone else: nothing Nyx knows is of that one, and that is the one that would be merged
+    before = st.noted(item["id"], f"review/{last['base']}") if last and last["stands"] == "handed" and last["base"] != commit else None
+    if before is not None:   # its branch was taken back to a commit Nyx made before this one: what is known of that one counts
+        commit, content = last["base"], json.loads(last["was"]) if last["was"] else {}
+    elif last and last["stands"] == "handed" and last["base"] != commit:   # its branch at the code host holds a commit of someone else: nothing Nyx knows is of that one, and that is the one that would be merged
         return [part("Finish line", "a newer commit, not looked at by Nyx", [f"its branch holds a commit Nyx did not make, {last['base'][:12]}: it was not reviewed, and nothing is known of the finish line with it"], True),
                 part("Tests of this commit", "its tests are not known", ["not known: Nyx ran none on that commit"], True), part("Taking it back", "", [WAY_BACK])]
     with contextlib.suppress(sqlite3.Error, ValueError):
@@ -973,7 +976,7 @@ def rests_on(st, config, item):
         finish = (part("Finish line", "its finish line can't be read", ["it can't be read as a list of sentences"], True) if kept["garbled"] else part("Finish line", "no finish line", ["its task has none"]) if not done
                   else part("Finish line", f"{hold} of {len(done)} sentences hold" if answers else "finish line not looked at", lines, hold < len(done)))
         beyond, missing = kept["beyond"], kept["missing"]
-        plan = (part("Against its plan", "its files were not compared" if kept["unlike"] == run.NOT_PATHS else "", [kept["unlike"]], kept["unlike"] == run.NOT_PATHS) if beyond is None else part("Against its plan", "kept to its plan", ["it kept to the files its plan names"]) if not beyond and not missing
+        plan = (part("Against its plan", "its files were not compared" if kept.get("unlike") == run.NOT_PATHS else "", [kept.get("unlike") or unknown], kept.get("unlike") == run.NOT_PATHS) if beyond is None else part("Against its plan", "kept to its plan", ["it kept to the files its plan names"]) if not beyond and not missing
                 else part("Against its plan", " and ".join(filter(None, (f"{len(beyond)} file{'' if len(beyond) == 1 else 's'} beyond its plan" if beyond else "", f"{len(missing)} planned and not changed" if missing else ""))),
                           [*([f"changed beyond it: {run.listed(beyond, str)}"] if beyond else []), *([f"named in it and not changed: {run.listed(missing, str)}"] if missing else [])], True))
         count = sum(one.get("more", 1) for one in findings or ())
@@ -986,6 +989,8 @@ def rests_on(st, config, item):
     short = ("its tests fail, as a proof's must" if proof else "tests failed on this commit") if ended == "failed" else "tests passed on this commit" if ended else "how its tests ended is not clear"
     tests = (part("Tests of this commit", short, [tests], ended != ("failed" if proof else "passed")) if ran and ran == commit else part("Tests of this commit", "its tests are not known", [f"not known: they were run on {str(ran)[:12]}, not on this commit"], True) if ran
              else part("Tests of this commit", "tests not run", ["they were not run on this commit" + (f": {tests}" if tests else "")], True))
+    if before is not None:
+        finish["lines"].insert(0, f"its branch was taken back to {commit[:12]}, the commit before its revision: all of this is of that one")
     return [finish, tests, plan, still, part("Taking it back", "", [WAY_BACK])]
 
 
@@ -2228,9 +2233,21 @@ def tests_ended(said):
     return "" if counts is None else "failed" if int(counts[2]) else "passed" if int(counts[1]) else ""
 
 
+def judged_content(st, found, known):
+    """What a pull request held when its verdict was given, which a revision after that is not: (its content, ""), or (what it holds now, why it can't be told)."""
+    when = known["verdicts"][found["id"]][3]
+    later = [one for one in st.rounds(found["id"]) if one["at"] > when] if found["id"] in known["revised"] else []
+    if not later:
+        return found["content"], ""
+    if later[0]["was"] and later[0]["stands"] != "handed":   # what the first revision after the verdict took the place of
+        return json.loads(later[0]["was"]), ""
+    return found["content"], "it was judged before its last revision or its handing back, and which change was meant is not kept"
+
+
 def change_case(st, found, job, known):
     """The lines of a case from a judged pull request: (comments, the case itself, ""), or (None, None, why not)."""
-    content, base = found["content"], found["content"].get("base")
+    content, untold = judged_content(st, found, known)
+    base, refused = content.get("base"), found["status"] == run.REFUSED or found["status"] == run.DONE and found["reason"] == run.TAKEN_OVER   # what a person took over stays refused, as `run.outcome` counts it
     if not job:
         return None, None, "its application, as it is now, has no such job to grade"
     words, why = task_of(st, found, known)
@@ -2243,18 +2260,22 @@ def change_case(st, found, job, known):
     if base not in known["there"]:
         return None, None, f"the repository no longer has the commit its change was made on, {base[:10]}"
     said, lines = ["# its input is the task as its engine was given it, a finish line after it where the task has one"], ["[[case]]", f"input = {spelled(words)}", f"at = {spelled(base)}"]
-    if found["id"] in known["revised"]:
+    if untold:
+        said.append(f"# {untold}")
+    elif found["id"] in known["revised"] and content is not found["content"]:
+        said.append("# the change was revised after this verdict: what stands here is the one that was judged")
+    elif found["id"] in known["revised"]:
         said.append("# the change was revised after its reviewer asked for more: what was asked for is not in the input")
     paths = [one for one in content.get("paths") or [] if isinstance(one, str)] if isinstance(content.get("paths"), list) else []
     # A path is a pattern here: what a pattern reads as more than itself is put in brackets. A letter TOML can't hold is spelled ?, which is any one letter.
     paths = "[" + ", ".join(spelled("".join(f"[{letter}]" if letter in "*?[" else letter for letter in one)) for one in paths) + "]" if paths else ""
     proof = bool(job.get("proof"))
-    if known["verdicts"][found["id"]][0] == "right" and found["status"] != run.REFUSED:
+    if known["verdicts"][found["id"]][0] == "right" and not refused and not untold:
         lines += ["makes = 1", f"changes = {paths}" if paths else "# changes is left out: the paths it changed are not kept"]
         lines.append(f"passes = {'false' if proof else 'true'}" if tests_ended(content.get("tests")) == ("failed" if proof else "passed")
                      else f"# passes is left out: the record doesn't say that the application's tests {'failed' if proof else 'passed'} with it, but: {plain_line(content.get('tests') or 'nothing')[:200]}")
         return said, lines, ""
-    if found["status"] == run.REFUSED:
+    if refused:
         said.append(f"# the guard refused it: {plain_line(found['reason'])[:200]}. A case counts a change the guard would refuse as none")
     return said, [*lines, "# What is right here is yours to fill in, one or more of these. As long as none is, any answer passes this case.",
                   "# makes = 1   # a change is to be made; 0: none is",
@@ -2325,14 +2346,14 @@ def as_case(st, application, found, known):
 def cases_of(home, application, job, files):
     """How a job stands with its cases: {"has": how many these files hold, None when they can't be read; "needed": how
     many before a change to it can be judged; "more": how many further ones `case` would make of what people judged, None
-    where there is no application of this computer to look for}. Items judged of one input make one case, and one whose
+    where that can't be told, and "unknown" why}. Items judged of one input make one case, and one whose
     input is among its cases already is not counted. Hidden cases are not looked at."""
     try:
         listed = tomllib.loads(files.get(f"cases/{job}.toml", b"").decode("utf-8")).get("case", [])
         listed = [one for one in listed if isinstance(one, dict)] if isinstance(listed, list) else None
     except (tomllib.TOMLDecodeError, UnicodeDecodeError):
         listed = None
-    more = None
+    more, unknown = None, "this is no application of this computer"
     if application is not None:
         st, app = home.state(), application.config["name"]
         try:
@@ -2342,14 +2363,16 @@ def cases_of(home, application, job, files):
             made = [tomllib.loads(text)["case"][0] for one in items if (text := as_case(st, application, one, known)[0])]
         finally:
             st.db.close()
-        more = len({(one["input"], one.get("at")) for one in made if one["input"] not in there})
-    return {"has": None if listed is None else len(listed), "needed": cases.WIN, "more": more}
+        more, unknown = len({(one["input"], one.get("at")) for one in made if one["input"] not in there}), ""
+        if known["there"] is None and any(one["kind"] == "pull-request" for one in items):
+            more, unknown = None, "git gave no answer"
+    return {"has": None if listed is None else len(listed), "needed": cases.WIN, "more": more, "unknown": unknown}
 
 
 def cases_words(count):
     """The same in words, for every interface."""
     has = "its cases can't be read" if count["has"] is None else f"{count['has'] or 'no'} case{'' if count['has'] == 1 else 's'}"
-    more = "how many more could be made of judged items is not known: this is no application of this computer" if count["more"] is None else f"{count['more']} more can be made of judged items" + (", each with nyx case <id>" if count["more"] else "")
+    more = "how many more could be made of judged items is not known: " + count["unknown"] if count["more"] is None else f"{count['more']} more can be made of judged items" + (", each with nyx case <id>" if count["more"] else "")
     return f"{has}; a change to it can be judged from {count['needed']} on; {more}"
 
 

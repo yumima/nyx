@@ -71,6 +71,14 @@ class RestsOn(test_finish_line.FinishLine):
         self.record(lambda st: st.round_handed(self.pull["id"], commit, "a revision came to nothing")); self.assertEqual(self.rests()["Finish line"][0], f"holds: {DONE[0]}")   # handed back as it was
         self.record(lambda st: st.round_handed(self.pull["id"], "b" * 40, "its branch holds a commit Nyx did not make")); item = service.item(self.home, self.pull["id"], shares=True); told = json.dumps(item["rests"])
         self.assertNotIn("holds: ", told); self.assertNotIn("nothing left", told); self.assertNotIn("passed", told); self.assertIn("bbbbbbbbbbbb", told); self.assertEqual([one["look"] for one in item["rests"]], [True, True, False])
+    def test_a_branch_taken_back_to_an_earlier_commit_of_nyx_shows_what_is_known_of_that_one(self):
+        self.made(answered("holds", "holds", "does not hold")); id, content = self.pull["id"], self.pull["content"]; commit = content["commit"]
+        self.record(lambda st: (st.round_asked(id, commit, "me", "more"), st.round_made(id, commit, {**content, "commit": "c" * 40, "tested": "c" * 40, "tests": "newer"}), st.round_pushed(id, commit))); self.assertNotIn(f"holds: {DONE[0]}", self.rests()["Finish line"])
+        self.record(lambda st: st.round_handed(id, commit, "its branch was taken back")); found = self.rests(); self.assertIn(f"taken back to {commit[:12]}", found["Finish line"][0]); self.assertIn(f"holds: {DONE[0]}", found["Finish line"])
+        self.assertEqual(found["Tests of this commit"], [content["tests"]]); self.assertNotIn("Nyx did not make", json.dumps(found))
+    def test_a_note_that_lacks_a_field_breaks_no_page(self):
+        self.made(answered("holds", "holds", "holds")); key = f"review/{self.pull['content']['commit']}"
+        self.record(lambda st: st.note(self.pull["id"], key, {name: value for name, value in st.noted(self.pull["id"], key).items() if name != "unlike"})); self.assertEqual(self.rests()["Against its plan"], ["not known"])
     def test_what_asks_for_a_closer_look_stands_out(self):
         self.made(answered("holds", "does not hold", "holds")); item = service.item(self.home, self.pull["id"], shares=True); box = ui.based(item)
         self.assertIn("<b>2 of 3 sentences hold</b>", box); self.assertNotIn("<b>tests passed", box); self.assertIn("Finish line, look closely:", service.rest_lines(item)); self.assertIn("Tests of this commit:", service.rest_lines(item))

@@ -106,9 +106,25 @@ class Judged(test_flow.Fixture):
         item = self.built(); self.judge(item); self.record(lambda st: st.set_item(item["id"], run.REFUSED, "it touches a guarded path")); text, case = self.case(item)
         self.assertNotIn("makes", case); self.assertIn("the guard refused it: it touches a guarded path", text); self.assertIn(FILL, text)
 
+    def test_one_a_person_took_over_from_the_guard_stays_refused(self):
+        item = self.built(); self.judge(item); self.record(lambda st: st.set_item(item["id"], run.DONE, run.TAKEN_OVER)); text, case = self.case(item)
+        self.assertNotIn("makes", case); self.assertIn("the guard refused it", text); self.assertIn(FILL, text)
+
+    def test_a_verdict_is_of_the_change_it_was_given_to(self):
+        item = self.built(); commit = item["content"]["commit"]; self.judge(item); newer = {**item["content"], "commit": "c" * 40, "paths": ["price.txt", "more.md"]}; time.sleep(0.01)
+        self.record(lambda st: (st.round_asked(item["id"], commit, "me", "more"), st.round_made(item["id"], commit, newer))); text, case = self.case(item)
+        self.assertEqual(case["changes"], ["price.txt"]); self.assertIn("the one that was judged", text)
+        time.sleep(0.01); self.judge(item); text, case = self.case(item); self.assertEqual(case["changes"], ["price.txt", "more.md"]); self.assertIn("what was asked for is not in the input", text)   # judged anew, as it is now
+        time.sleep(0.01); self.record(lambda st: st.round_handed(item["id"], commit, "taken back")); text, case = self.case(item); self.assertNotIn("changes", case); self.assertIn("which change was meant is not kept", text); self.assertIn(FILL, text)
+
+    def test_where_git_gives_no_answer_the_count_is_not_known(self):
+        item = self.built(); self.judge(item); self.assertEqual(self.count()["more"], 1)
+        with unittest.mock.patch.object(service.subprocess, "run", side_effect=OSError): count = self.count()
+        self.assertIs(count["more"], None); self.assertIn("is not known: git gave no answer", service.cases_words(count))
+
     def test_a_revised_change_says_what_its_input_lacks(self):
         item = self.built(); self.judge(item); self.assertNotIn("revised", self.case(item)[0])
-        self.record(lambda st: (st.round_asked(item["id"], item["content"]["commit"], "me", "more"), st.round_made(item["id"], item["content"]["commit"], item["content"]))); self.assertIn("# the change was revised", self.case(item)[0])
+        self.record(lambda st: (st.round_asked(item["id"], item["content"]["commit"], "me", "more"), st.round_made(item["id"], item["content"]["commit"], item["content"]))); time.sleep(0.01); self.judge(item); self.assertIn("# the change was revised", self.case(item)[0])
 
     def test_words_of_strangers_stay_data_and_nothing_a_terminal_acts_on(self):
         words = 'Say "12" \\ and\n[[case]]\nmakes = 9\n\x1b[31mred\x7f \x9b2J \u202eback\u2028 \U000e0041 ü'
@@ -150,10 +166,10 @@ class Judged(test_flow.Fixture):
         self.says(item, base="a" * 40); self.assertIn("No case can be made of it: the repository no longer has the commit", page())
 
     def test_the_count_takes_only_what_would_make_a_further_case(self):
-        self.assertEqual(self.count(), {"has": 0, "needed": cases.WIN, "more": 0}); item = self.built(); self.assertEqual(self.count()["more"], 0)   # not judged
+        self.assertEqual(self.count(), {"has": 0, "needed": cases.WIN, "more": 0, "unknown": ""}); item = self.built(); self.assertEqual(self.count()["more"], 0)   # not judged
         self.judge(item); self.assertEqual(self.count()["more"], 1)
         self.says(item, base="a" * 40); self.assertEqual(self.count()["more"], 0); self.says(item)
-        (self.app / ".nyx/cases/build.toml").write_text(self.case(item)[0]); self.commit("a case"); self.assertEqual(self.count(), {"has": 1, "needed": cases.WIN, "more": 0})
+        (self.app / ".nyx/cases/build.toml").write_text(self.case(item)[0]); self.commit("a case"); self.assertEqual(self.count(), {"has": 1, "needed": cases.WIN, "more": 0, "unknown": ""})
         for one in self.planned({"title": "a price"}, {"title": "a size"}): self.judge(one)
         self.assertEqual(self.count("plan")["more"], 1)   # two plans of one asking are one input
         for broken in (b"[[case", b"\xff", b"case = 1"):
@@ -162,7 +178,7 @@ class Judged(test_flow.Fixture):
     def test_the_words_say_unknown_as_unknown(self):
         self.assertEqual(service.cases_words({"has": 0, "needed": 6, "more": 0}), "no cases; a change to it can be judged from 6 on; 0 more can be made of judged items")
         self.assertEqual(service.cases_words({"has": 1, "needed": 6, "more": 3}), "1 case; a change to it can be judged from 6 on; 3 more can be made of judged items, each with nyx case <id>")
-        self.assertIn("can't be read", service.cases_words({"has": None, "needed": 6, "more": None})); self.assertIn("is not known", service.cases_words({"has": 2, "needed": 6, "more": None}))
+        self.assertIn("can't be read", service.cases_words({"has": None, "needed": 6, "more": None, "unknown": "git gave no answer"})); self.assertIn("is not known", service.cases_words({"has": 2, "needed": 6, "more": None, "unknown": "git gave no answer"}))
 
     def test_nyx_cases_and_the_jobs_page_say_it_for_each_job(self):
         self.judge(self.built()); words = service.cases_words({"has": 0, "needed": cases.WIN, "more": 1})
