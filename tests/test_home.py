@@ -51,12 +51,15 @@ class Home(Kept):
         chief.folder(self.home); chief.write(self.home, "example", [turn]); body = self.shown(); self.assertNotIn("What should be done?", body); self.assertIn('<iframe name="talk"', body)
         self.assertIn("What should be done?", self.shown("another"))   # each application's is its own
         body = self.shown(view="new"); self.assertIn("What should be done?", body); self.assertIn('<iframe name="talk" class=', body)   # a new asking is a beginning, whatever was said before; how the chief stands is over it
-    def test_there_is_a_third_column_only_for_a_change_and_it_can_be_closed(self):
+    def test_there_is_a_third_column_only_for_a_change_and_it_folds_and_opens_by_one_button(self):
         for how in ({}, {"view": "needs"}, {"view": "done"}, {"chosen": "example-plan-0"}, {"chosen": "example-post-0"}, {"chosen": "nothing"}):
             body = self.shown(**how); self.assertNotIn("<aside", body, how); self.assertNotIn("desk three", body, how); self.assertNotIn("No change to show", body, how)
         body = self.shown(chosen="example-pull-0"); self.assertEqual(body.count("<aside"), 1); self.assertIn('<div class="desk three">', body); self.assertIn("change-0.txt", body.split("<aside")[1])
-        (close,) = re.findall(r'<h3>The change <a href="([^"]*)">Close</a></h3>', body); self.assertEqual(html.unescape(close), "/?only=example&item=example-pull-0&change=no")
-        body = self.shown(chosen="example-pull-0", change="no"); self.assertNotIn("<aside", body); self.assertNotIn("desk three", body); self.assertIn('<a href="/?only=example&amp;item=example-pull-0">Show the change</a>', body)
+        button = lambda body: re.findall(r'<a class="fold" href="([^"]*)" aria-label="The change" aria-expanded="(\w+)" title="([^"]*)">', body)
+        self.assertEqual(button(body), [("/?only=example&amp;item=example-pull-0&amp;change=no", "true", "Fold away")]); self.assertNotIn("class=shut", body)   # also without the script
+        body = self.shown(chosen="example-pull-0", change="no"); self.assertEqual(button(body), [("/?only=example&amp;item=example-pull-0", "false", "Show")]); self.assertIn('<aside aria-label="The change" class=shut>', body); self.assertIn("change-0.txt", body.split("<aside")[1])   # it is there, to open at once
+        for words in ('classList.toggle("shut"', '"aria-expanded"', 'store("change")', "event.ctrlKey"): self.assertIn(words, ui.SCRIPT)
+        self.assertIn("aside.shut pre", ui.STYLE)
         self.assertIn("change-0.txt", self.shown(ask="example0").split("<aside")[1])   # an asking is about the change that was made of it, while that is the owner's to answer
         self.close("example-plan-0", "example-pull-0"); self.assertIn("change-0.txt", self.shown(ask="example0").split("<aside")[1])   # and with nothing to answer too
         self.record(lambda st: st.edit_item("example-pull-0", st.item("example-pull-0")["content"] | {"branch": "nyx/gone"})); self.assertNotIn("<aside", self.shown(chosen="example-pull-0"))
