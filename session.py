@@ -319,6 +319,7 @@ class Session:
             for one in found:
                 say(f"  {one['source'][:8]}  {one['state']:<9} {one['app']} · {one['job']:<10} {one['text'].splitlines()[0][:70]}")
                 say(f"            {one['reach']}")
+                say(f"            {one['needed']}")
             say("  A lesson is told or taken away with: nyx lesson <id> tell|retire" if found else "  No lesson yet: one is the reason given with a verdict.")
         elif name == "show" and len(rest) == 1:
             chosen = self.numbered(rest[0], ids)

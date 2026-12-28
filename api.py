@@ -28,7 +28,10 @@ only this account can read: what it answers holds what the page shows, customers
     in /inbox, an effect that may have been sent has "unsure": the question, where to look, why it is not known, its exact words, and the commands that answer it on the Nyx computer
     in /items/<id>, an open pull request has "shares" where others not yet closed change the same files: of each its "id", "ref", "status" and "paths", those both change, null where that can't be told; and "shares_told", the same in words
     /lessons takes app=<name> too, and is empty for a name no lesson is kept of; /log takes refused=yes and then holds the refusals alone
-    in /lessons, each lesson has "engine", the one its job uses now, or empty; "local", whether that one runs on this computer, null when not known; "unknown", why none can be told or used now; "reviews", whether another one may do it when it reads a change; and "reach", the same in words
+    in /lessons, each lesson has "engine", the one its job uses now, or empty; "local", whether that one runs on this computer, null when not known; "unknown", why none can be told or used now; "reviews", whether another one may do it when it reads a change; and "reach", the same in words;
+    "learned_engine" and "learned_model", those whose work it was learned from, empty where not known; "tried", what came of its last comparison, with "tried_engine", "tried_model" and "tried_at", empty and 0 where there was none;
+    "untried", whether it was neither learned from nor tried with the engine and model its job uses now, null when that can't be told; and "needed", the same in words
+    in /agents, "lessons_untried" holds the first 8 letters of the ids of the lessons a job is told that are untried
 """
 import http.server
 import json
