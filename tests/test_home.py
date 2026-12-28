@@ -83,13 +83,21 @@ class Home(Kept):
         for n in range(12): self.keep(f"old{n:02}", "report", {"title": f"report {n:02}"}, run.DONE)
         with run.noted(self.home, "example", "notes"):
             found = self.entries(self.shown()); self.assertEqual(list(found), ["Needs you", "Working", "Done"])
-            (first, *line) = found["Working"]; self.assertEqual(first[:2], ("/?only=example&app=example&box=job%2Fnotes", "note what changed")); self.assertRegex(first[2], r"^notes · working since ")   # at work before what is next in line
+            (first, *line) = found["Working"]; self.assertEqual(first[:2], ("/?only=example&view=work&job=notes", "note what changed")); self.assertRegex(first[2], r"^notes · working since ")   # at work before what is next in line
             self.assertEqual({(where, title) for where, title, _ in line}, {(f"/?only=example&ask={asked}", "one more thing"), ("/?only=example&item=later", "for later"), ("/?only=example&item=to-build", "a plan with its yes")})
             self.assertIn("plan · next in line", [small for _, _, small in line]); self.assertIn("fix · next in line", [small for _, _, small in line])
         self.assertEqual([title for _, title, _ in found["Done"]], [f"report {n:02}" for n in range(11, 11 - ui.LATEST, -1)])
         more = re.search(r'<a class="" href="/\?only=example&amp;view=done">The other (\d+)</a>', self.shown()); every = re.findall(r"report \d\d", self.shown(view="done").split('role="main"')[1]); self.assertEqual(len(set(every)), 12); self.assertGreaterEqual(int(more[1]), 2)
         for item in service.inbox(self.home, "example"): service.reject(self.home, item["id"], "the-owner")
         self.assertNotIn("Needs you", self.entries(self.shown()))
+    def test_a_job_at_work_on_no_piece_yet_opens_beside_the_chief_and_then_what_it_made(self):
+        with run.noted(self.home, "example", "notes"):
+            body = self.shown(view="work", job="notes"); self.assertIn('<a class="entry on" href="/?only=example&amp;view=work&amp;job=notes">', body); self.assertIn("It is at work now.", body); self.assertIn("data-moving=yes", body)
+            self.assertIn('action="/chief-ask"', body); self.assertNotIn('name="about"', body); self.assertNotIn('class="hood', body); self.assertIn("box=job%2Fnotes", body)   # the rest of it is one link away
+            path = self.home.data / "work/example"; path.mkdir(parents=True, exist_ok=True); (path / "notes-0123456789.log").write_text("reading <one.py>\n"); self.assertIn("reading &lt;one.py&gt;", self.shown(view="work", job="notes"))
+        self.assertIn("is not at work now", self.shown(view="work", job="<b>nobody</b>")); self.assertNotIn("<b>nobody", self.shown(view="work", job="<b>nobody</b>"))
+        self.keep("fresh", "report", {"title": "what it found"}, run.DONE); body = self.shown(view="work", job="notes")
+        self.assertIn('<a class="entry on" href="/?only=example&amp;item=fresh">', body); self.assertIn("what it found", body.split('role="main"')[1]); self.assertNotIn("data-moving=yes", body)
     def test_a_job_at_work_on_an_asking_is_that_asking_and_not_an_entry_of_its_own(self):
         asked = service.ask(self.home, "example", "plan", "one more thing", "the-owner")["reason"]
         with run.noted(self.home, "example", "plan"):
