@@ -138,7 +138,7 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .side { display: flex; flex-direction: column; background: var(--band); border-right: 1px solid var(--line); } .side header { gap: .5rem; min-height: 3.5rem; padding: .5rem .75rem 0; border: 0; } .side nav { flex: 1; min-height: 0; overflow-y: auto; border: 0; } .foot { display: flex; flex: none; justify-content: space-between; align-items: center; gap: .5rem; padding: .5rem .5rem .5rem .75rem; border-top: 1px solid var(--line); } .side > input, .side > label { display: none; } .side p.app { margin: 0; padding: .55rem .75rem; font-weight: 600; overflow-wrap: anywhere; } .side p.stopped { margin: .25rem .75rem; font-size: var(--t-s); overflow-wrap: anywhere; }
 .side .apps { margin: .25rem 0 .5rem; } .side .apps > summary { border: 1px solid var(--line); background: var(--card); } .apps > summary { display: flex; align-items: center; gap: .5rem; list-style: none; } .apps > summary::-webkit-details-marker { display: none; } .apps > summary::after { content: "▾"; margin-left: auto; color: var(--soft); }
 .side a.new { margin: .25rem 0 .5rem; font-weight: 600; text-align: center; color: var(--tint); border: 1px solid var(--line); } .side a.new.on { background: var(--pill); } .side a.talk { padding-left: 2rem; font-weight: 600; position: relative; } .side a.talk::before { content: "★"; position: absolute; left: .7rem; }
-.side h3 { margin-top: 1.25rem; } .side a.entry { position: relative; padding: .5rem .75rem .5rem 2rem; } a.entry small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } a.entry b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 400; font-size: var(--t-m); line-height: 1.35; } a.entry:has(.needs) b { font-weight: 600; }
+.side h3 { margin-top: 1.25rem; } .finished { margin: 1.25rem 0 0; } .finished > summary { display: flex; align-items: center; gap: .5rem; padding: .5rem .75rem; border-radius: var(--r-s); cursor: pointer; list-style: none; color: var(--soft); } .finished > summary::-webkit-details-marker { display: none; } .finished > summary:hover { background: var(--pill); } .finished > summary h3 { margin: 0; padding: 0; } .finished > summary::after { content: "▾"; margin-left: auto; } .finished[open] > summary::after { content: "▴"; } .side a.entry { position: relative; padding: .5rem .75rem .5rem 2rem; } a.entry small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } a.entry b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 400; font-size: var(--t-m); line-height: 1.35; } a.entry:has(.needs) b { font-weight: 600; }
 .entry .dot { position: absolute; left: .8rem; top: .95rem; margin: 0; } .entry .dot.working.skip { background: none; border: 1.5px solid var(--soft); } .entry .dot.done.fine, .entry .dot.done.wrong { background: none; animation: none; } .entry .dot.done::before { position: absolute; left: -.1rem; top: -.45rem; font-size: var(--t-m); font-weight: 700; line-height: 1.4; } .entry .dot.done.fine::before { content: "✓"; color: var(--ok); } .entry .dot.done.wrong::before { content: "✕"; color: var(--bad); }
 .mid { display: flex; flex-direction: column; } .mid .work { flex: 1; min-height: 0; overflow: auto; } .mid iframe { flex: 1; min-height: 0; width: 100%; border: 0; } .mid iframe.short { flex: none; height: 9rem; } .mid iframe.bar { flex: none; height: 4.7rem; } .mid > .said { margin: 0; border-radius: 0; overflow-wrap: anywhere; }
 .fresh { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 1rem; } .fresh h2 { font-size: var(--t-xl); } .fresh p { max-width: 40rem; margin: .4rem 0; text-align: center; } .fresh p { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; } .fresh a.chip { padding: .3rem .9rem; }
@@ -850,7 +850,7 @@ def boxed(box):
             + ("<h3>Lessons, from the reasons people gave with their verdicts</h3><ul>" + "".join(f'<li><span class="tag {e(one["verdict"])}">{e(one["verdict"])}</span> {e(one["text"])} <small>{e(LESSON[one["state"]])} · {e(one["reach"])} · {e(one["needed"])} · on its cases: {e(one["tested"] or "not tested")}{" · " + e(one["without"]) if one["without"] else ""}</small></li>' for one in box["lessons"]) + "</ul>" if box["lessons"] else ""))
 
 
-LATEST = 6   # finished pieces of work that the left column lists; the rest is behind a link
+LATEST = 6   # finished pieces of work that the left column lists once they are unfolded; the rest is behind a link
 GROUPS = {"needs": "Needs you", "working": "Working", "done": "Done"}   # the groups of an application's work, in their order
 BEGINNINGS = ("What needs me today?", "Fix something that is broken", "Plan a new feature")   # words that one press puts into the field
 
@@ -1080,7 +1080,10 @@ def side(token, now, inbox, chosen, app, found, work, on=""):
         mine = [one for one in work or () if one.group == name]
         listed = mine[:LATEST] if name == "done" else mine
         more = f'<a class="{"on" if on == "done" else ""}" href="{to(view="done")}">The other {len(mine) - len(listed)}</a>' if len(mine) > len(listed) else ""
-        return f"<h3>{GROUPS[name]}</h3>{''.join(map(entry, listed))}{more}" if mine else ""
+        rows = "".join(map(entry, listed)) + more
+        if name == "done" and mine:   # folded away until it is asked for, but where what is open is among it
+            return f'<details class="finished"{" open" if on == "done" or on in mine else ""}><summary><h3>{GROUPS[name]}</h3><small>{len(mine)}</small></summary>{rows}</details>'
+        return f"<h3>{GROUPS[name]}</h3>{rows}" if mine else ""
     drawn = "".join(map(group, GROUPS)) if work is not None else '<p class="stopped">Its work can&#x27;t be read now.</p>'
     mine = next((one for one in found if one["name"] == app), None)
     wrong = [] if work is None else [UNLISTED] if mine is None else [f'Halted: {mine["stop"]}' if mine["stop"] else "", mine["problem"], ALL_OFF if mine["on"] == 0 else ""]   # said only while it is so: nothing here goes on before that is mended
@@ -1757,8 +1760,11 @@ if (talk) talk.addEventListener("load", () => {
 });
 const side = document.querySelector(".side nav"), at = "side " + form.elements.only.value;
 if (side) {
+  const done = side.querySelector(".finished"), way = "done " + form.elements.only.value;
+  if (done && store(way) === "open") done.open = true;   // as this window left it; where what is open is among it, it is open whatever was left
+  if (done) done.querySelector("summary").addEventListener("click", () => store(way, done.open ? "shut" : "open"));   // before it turns
   side.scrollTop = +store(at) || 0;
-  const on = side.querySelector(":scope > .on"); if (on) on.scrollIntoView({block: "nearest"});
+  const on = side.querySelector(":scope > .on, .finished > .on"); if (on) on.scrollIntoView({block: "nearest"});
   addEventListener("pagehide", () => store(at, String(side.scrollTop)));
 }
 const change = document.querySelector("aside"), folds = change && change.querySelector(".fold");

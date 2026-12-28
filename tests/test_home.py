@@ -98,6 +98,14 @@ class Home(Kept):
         self.assertIn("is not at work now", self.shown(view="work", job="<b>nobody</b>")); self.assertNotIn("<b>nobody", self.shown(view="work", job="<b>nobody</b>"))
         self.keep("fresh", "report", {"title": "what it found"}, run.DONE); body = self.shown(view="work", job="notes")
         self.assertIn('<a class="entry on" href="/?only=example&amp;item=fresh">', body); self.assertIn("what it found", body.split('role="main"')[1]); self.assertNotIn("data-moving=yes", body)
+    def test_what_is_done_is_folded_away_with_its_number_until_it_is_asked_for(self):
+        for n in range(8): self.keep(f"old{n}", "report", {"title": f"report {n}"}, run.DONE)
+        fold = lambda **how: re.search(r'<details class="finished"( open)?><summary><h3>Done</h3><small>(\d+)</small></summary>(.*?)</details>', self.side(self.shown(**how)), re.S)
+        shut = fold(); self.assertIsNone(shut[1]); self.assertGreaterEqual(int(shut[2]), 8); self.assertIn("report 7", shut[3]); self.assertIn("The other ", shut[3])   # as many as there are, not as many as are listed
+        for how in ({"chosen": "old7"}, {"chosen": "old0"}, {"view": "done"}): self.assertEqual(fold(**how)[1], " open", how)   # what is open is never hidden
+        for how in ({"view": "needs"}, {"ask": "example0"}, {"view": "new"}): self.assertIsNone(fold(**how)[1], how)
+        self.assertNotIn("Needs you", shut[0])   # and what needs the owner never is folded
+        self.assertIn('store(way) === "open"', ui.SCRIPT); self.assertIn('done.querySelector("summary")', ui.SCRIPT)
     def test_a_job_at_work_on_an_asking_is_that_asking_and_not_an_entry_of_its_own(self):
         asked = service.ask(self.home, "example", "plan", "one more thing", "the-owner")["reason"]
         with run.noted(self.home, "example", "plan"):
@@ -145,7 +153,7 @@ class Home(Kept):
         body = self.side(self.shown()); self.assertIn("<summary>example <span class=\"count\"", body); self.assertIn('href="/?only=another"', body)
         (self.home.config / "apps").write_text(f"{self.app}\n")
         for item in service.inbox(self.home, "another"): service.reject(self.home, item["id"], "the-owner")
-        body = self.side(self.shown()); self.assertIn('<p class="app">example</p>', body); self.assertNotIn("<details", body)
+        body = self.side(self.shown()); self.assertIn('<p class="app">example</p>', body); self.assertNotIn('<details class="apps', body)
     def test_an_item_of_another_application_than_the_one_named_opens_that_ones_home(self):
         body = self.shown("example", chosen="another-post-0"); self.assertIn("Work of another", body); self.assertNotIn('href="/?only=example&amp;item', body); self.assertEqual(body.count('name="only" value="example"'), 0); self.assertIn('name="only" value="another"', body)
     def test_an_old_asking_opened_by_its_address_is_shown_however_many_are_newer(self):
