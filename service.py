@@ -1919,6 +1919,19 @@ def again(home, id, who):
             st.db.close()
 
 
+def left_behind(home, st, found, who):
+    """Let go of one item of an application that is no longer listed. The caller holds the record's lock."""
+    outside = doubtful(found) or found["kind"] not in nyx.PROPOSALS and st.started(found["id"]) is not None   # it may be there: what it stands for is not over, so it is never made and sent as a new one
+    if outside:
+        st.say(f"doubted/{found['id']}", str(found["changed"]))
+    else:
+        st.let_go(found["id"])   # what it stands for, found again should the application be listed again, is a new item
+        if row := st.set_aside_as(found["id"]):
+            st.unstuck(row["app"], row["job"], row["input"])
+    run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.LET_GO)
+    st.set_item(found["id"], run.LET_GO, f"let go by {who}: {found['app']} was not listed on this computer" + ("; it can't be told whether it is outside, and Nyx never sends it again" if outside else ""))
+
+
 @recorded
 def reject(home, id, who, letting=False):
     """A person's no to one item. A plan that has its yes takes one too, until a job takes it up, and once nothing came of it. What an application no
@@ -1938,15 +1951,7 @@ def reject(home, id, who, letting=False):
             if (found["status"] in OPEN or unsure) and unlisted(apps, found["app"]):
                 if not who or who != owner(home):
                     return answer(run.REFUSED, f"{who!r} is not the owner of this computer, who alone may let go of what {found['app']} left behind")
-                outside = unsure or found["kind"] not in nyx.PROPOSALS and st.started(found["id"]) is not None   # it may be there: what it stands for is not over, so it is never made and sent as a new one
-                if outside:
-                    st.say(f"doubted/{found['id']}", str(found["changed"]))
-                else:
-                    st.let_go(found["id"])   # what it stands for, found again should the application be listed again, is a new item
-                    if row := st.set_aside_as(found["id"]):
-                        st.unstuck(row["app"], row["job"], row["input"])
-                run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.LET_GO)
-                st.set_item(found["id"], run.LET_GO, f"let go by {who}: {found['app']} was not listed on this computer" + ("; it can't be told whether it is outside, and Nyx never sends it again" if outside else ""))
+                left_behind(home, st, found, who)
                 return answer(run.LET_GO, LETS_GO)
             if letting:
                 return answer(run.REFUSED, f"{found['app']} is listed again, or may be: look at the item again, for a no to it now closes what is open")

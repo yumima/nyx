@@ -178,6 +178,7 @@ def marked(home, what):
 
 
 BEFORE = "before-update.tar.gz"   # in Nyx's data folder: the settings and the record as they were before the newest update, one copy, which the next one replaces
+REPLACED = "before-recover."   # a folder of that name and the time: what was there when that copy was brought back
 
 
 LEFT = {   # what an earlier version kept in Nyx's two folders, and this one has no use for
@@ -218,24 +219,27 @@ def settled(home):
             for name in names:
                 drop(pathlib.Path.home() / top / "nyx" / name)
     lines = [f"removed, as this version has no use for it: {path}" for path in gone]
-    try:
-        return lines + unlisted(home, pathlib.Path(__file__).resolve().parent)
-    except (OSError, ValueError):   # a list that can't be read or written now: whoever needs it says so
-        return lines
+    for step in (unlisted, let_go):   # each by itself: the second is tried again at the next start where it could not be done
+        try:
+            lines += step(home, pathlib.Path(__file__).resolve().parent)
+        except (OSError, ValueError, RuntimeError, sqlite3.Error, state.Busy):   # a list or a record that can't be read or written now: whoever needs it says so
+            continue
+    return lines
 
 
 def migrated(home):
     """Bring what the owner has here to this version: the record gains what this version keeps, with every row it had, and
     Nyx's folders lose what only an earlier one used. Returns (lines to say, ok); what can't be read is said, and left as it is."""
-    working, path = at_work(home), home.data / "state.db"
-    lines = ["Nyx is at work, so what only an earlier version used is removed when it is next started"] if working else settled(home)
+    path, lines = home.data / "state.db", []
+    if path.exists():
+        try:
+            backup(home, home.data / BEFORE, patient=True)   # before anything is changed
+        except (OSError, sqlite3.Error, ledger.Broken, state.Busy) as error:
+            return [f"no copy of your record could be made, so it was left as it is: {error}"], False
+        lines.append(f"a copy of your settings and record as they were: {home.data / BEFORE}; to go back to it, with Nyx closed: nyx recover {shlex.quote(str(home.data / BEFORE))}")
+    lines += ["Nyx is at work, so what only an earlier version used is removed when it is next started"] if at_work(home) else settled(home)
     if not path.exists():
         return lines, True
-    try:
-        backup(home, home.data / BEFORE)
-        lines.append(f"a copy of your settings and record as they were: {home.data / BEFORE}; to go back to it: nyx recover {shlex.quote(str(home.data / BEFORE))}")
-    except (OSError, sqlite3.Error, ledger.Broken, state.Busy) as error:
-        return [*lines, f"no copy of your record could be made, so it was left as it is: {error}"], False
     def held():
         with contextlib.closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
             return {name: db.execute(f'select count(*) from "{name}"').fetchone()[0] for (name,) in db.execute("select name from sqlite_master where type = 'table'").fetchall()}
@@ -265,22 +269,44 @@ def brought(home, script):
     return done.stdout.splitlines() or (["your record was not moved to this version; it is moved when Nyx is next started"] if done.returncode else []), done.returncode == 0
 
 
+def is_no_application(here):
+    """Does the program's own folder hold a Nyx without settings of an application? Someone's own Nyx, whose main branch may hold settings of theirs, does not."""
+    code, held, _ = asked("git", "--no-optional-locks", "-C", here, "ls-tree", "--name-only", "HEAD", ".nyx")
+    return code == 0 and not held.strip() and (bool(OWN_REPOSITORY.fullmatch(asked("git", "-C", here, "config", "--get", "remote.origin.url")[1].strip())) or nyx.on_main(here) == {})
+
+
 def unlisted(home, here):
     """Take the program's own folder off the list of applications where it holds no settings: whoever has Nyx has a
     program, and not an application of its maintainer's. One whose settings are kept apart stays."""
     apps = home.config / "apps"
-    if here not in [one.resolve() for one in nyx.app_paths(apps)] or nyx.settings_folder(here, apps) != here:
-        return []
-    code, held, _ = asked("git", "--no-optional-locks", "-C", here, "ls-tree", "--name-only", "HEAD", ".nyx")
-    if code != 0 or held.strip():
-        return []
-    if not OWN_REPOSITORY.fullmatch(asked("git", "-C", here, "config", "--get", "remote.origin.url")[1].strip()) and nyx.on_main(here) != {}:   # someone's own Nyx, whose main branch may hold settings of theirs
+    if here not in [one.resolve() for one in nyx.app_paths(apps)] or nyx.settings_folder(here, apps) != here or not is_no_application(here):
         return []
     lines = apps.read_text(encoding="utf-8").splitlines()
     whole = apps.with_name("apps.new")   # beside it, then given its name: a list cut short would lose applications
     whole.write_text("".join(f"{line}\n" for line in lines if line.startswith("#") or not line.strip() or pathlib.Path(line.strip()).expanduser().resolve() != here), encoding="utf-8")
     whole.replace(apps)
     return [f"{here} is Nyx itself and has no settings of an application, so it is not listed as one any more"]
+
+
+ITSELF = "nyx"   # what Nyx is called where it was an application of its own
+
+
+def let_go(home, here):
+    """Close what Nyx left open as an application, so that it is not shown as one that is gone. Its record stays, and nothing outside is touched."""
+    import run, service
+    if not (home.data / "state.db").exists():
+        return []
+    with state.lock(home.data):
+        st = home.state()
+        try:
+            left = [item for item in st.items(*service.OPEN, run.UNKNOWN, app=ITSELF) if item["status"] != run.UNKNOWN or service.doubtful(item)]
+            if not left or not service.unlisted(run.applications(home), ITSELF) or not is_no_application(here):
+                return []
+            for item in left:
+                service.left_behind(home, st, item, "nyx")
+        finally:
+            st.db.close()
+    return [f"{len(left)} item(s) that waited for Nyx as an application are let go; they stay in the record"]
 
 
 def runs(home, what, own=False):
@@ -460,7 +486,7 @@ def add_named(home, words):
     return config, None, wrong
 
 
-def backup(home, copy):
+def backup(home, copy, patient=False):
     """Copy the record (state, ledger, this computer's settings and its stops) into one file. Keys are not copied: they are bound to this computer.
     A copy already there is replaced only by a whole new one.
     Returns the ledger's head, to keep somewhere else: bringing the copy back checks against it."""
@@ -468,7 +494,7 @@ def backup(home, copy):
     made, beside = tempfile.mkstemp(prefix=f".{copy.name}.", dir=copy.parent)   # never readable by another account, even while it is written
     try:
         with os.fdopen(made, "wb") as opened:
-            head = packed(home, opened)
+            head = packed(home, opened, patient)
             opened.flush()
             os.fsync(opened.fileno())
         os.replace(beside, copy)
@@ -478,10 +504,10 @@ def backup(home, copy):
     return head
 
 
-def packed(home, opened):
+def packed(home, opened, patient=False):
     """Write the record into an open file, as a copy holds it, and return the head of the ledger in it. One whose ledger
     doesn't hold could never be brought back, so none is made."""
-    with state.lock(home.data), tempfile.TemporaryDirectory() as folder, tarfile.open(fileobj=opened, mode="w:gz") as tar:
+    with state.lock(home.data, patient=patient), tempfile.TemporaryDirectory() as folder, tarfile.open(fileobj=opened, mode="w:gz") as tar:
         chain = pathlib.Path(folder) / "ledger.jsonl"   # read once: a stop adds its line whoever holds the record
         chain.write_bytes(ledger.whole(home.ledger))
         wrong = ledger.verify(chain)
@@ -507,8 +533,13 @@ STOPS = re.compile(r"config/(?:STOP|stopped/[A-Za-z0-9_~%-]+)")   # the stop of 
 
 
 def recover(home, copy, head=None):
-    """Bring a copy back onto a computer that has no record yet. Returns the problems; nothing is written when there are any."""
-    if home.ledger.exists() or (home.data / "state.db").exists():
+    """Bring a copy back onto a computer that has no record yet. The one an update kept is brought back over the record that
+    is there, which is set aside first, once nothing of Nyx works on it. Returns the problems; nothing is written when there are any."""
+    there = home.ledger.exists() or (home.data / "state.db").exists()
+    over = there and pathlib.Path(copy).expanduser().resolve() == (home.data / BEFORE).resolve()
+    if over and at_work(home):
+        return ["Nyx is at work on the record that is there: close it first"]
+    if there and not over:
         return [f"{home.data} already holds a record; a copy is brought back only onto an empty one"]
     try:
         whole = gzip.decompress(pathlib.Path(copy).expanduser().read_bytes())   # read, and checked, to its end
@@ -529,11 +560,28 @@ def recover(home, copy, head=None):
         wrong = ledger.verify(chain, [head] if head else ())
     if wrong:
         return [f"the copy's ledger doesn't hold: {wrong[0]}"]
-    for name, data in sorted(held.items(), key=lambda one: not STOPS.fullmatch(one[0])):   # the stops first: what was halted is never there without its stop
-        path = (home.data if name.startswith("data/") else home.config) / name.split("/", 1)[1]
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-        path.chmod(0o600)
+    aside, ready = home.data / f"{REPLACED}{time.time_ns()}", []
+    try:
+        if over:
+            aside.mkdir(mode=0o700)
+        for name, data in sorted(held.items(), key=lambda one: not STOPS.fullmatch(one[0])):   # the stops first: what was halted is never there without its stop
+            path = (home.data if name.startswith("data/") else home.config) / name.split("/", 1)[1]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            whole = aside / f"new.{len(ready)}" if over else path
+            whole.write_bytes(data)
+            whole.chmod(0o600)
+            ready.append((whole, path))
+        if over:   # all of it is written: what is there is set aside as it lies, damaged or not, and only then the other takes its place
+            with state.lock(home.data, patient=True):
+                for path in (*home.data.glob("state.db*"), home.ledger):
+                    if path.exists():
+                        path.rename(aside / path.name)
+                for whole, path in ready:
+                    if path.exists():
+                        shutil.copy2(path, aside / path.name)
+                    whole.replace(path)
+    except (OSError, state.Busy) as error:
+        return [f"it was not brought back whole: {error}" + (f". What was there lies in {aside}, and the copy is as it was: the same command tries again" if over else "")]
     return []
 
 
@@ -833,7 +881,7 @@ OWN_REPOSITORY = re.compile(r"(?:https://github\.com/|ssh://git@github\.com/|git
 
 MADE = {   # every name Nyx writes in its two folders: where there is another, the folder is not Nyx's alone
     "config": re.compile(r"apps(?:\.new)?|host\.toml|\.host\..+|notes\.md(?:\.new)?|STOP|stopped|keys|nyx\.service(?:\.old)?|" + re.escape(AGENT) + r"\.plist|\.DS_Store"),
-    "data": re.compile(r"state\.db(?:-journal|-wal|-shm)?|ledger\.jsonl(?:\.cut)?|lock|line|(?:loop|open)\.[0-9a-f]+|restart|api\.token|now|working|chief|suggestions|windows|desktop|work|logs|files|checkouts|now\.json|\.?before-update\.tar\.gz.*|(?:trial|answer)\..+|[a-z]+\.log|\.DS_Store"),
+    "data": re.compile(r"state\.db(?:-journal|-wal|-shm)?|ledger\.jsonl(?:\.cut)?|lock|line|(?:loop|open)\.[0-9a-f]+|restart|api\.token|now|working|chief|suggestions|windows|desktop|work|logs|files|checkouts|now\.json|\.?before-update\.tar\.gz.*|before-recover\..+|(?:trial|answer)\..+|[a-z]+\.log|\.DS_Store"),
 }
 
 

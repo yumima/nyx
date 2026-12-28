@@ -220,7 +220,10 @@ def settings_folder(app, apps=None):
     for line in lines:
         path, apart, kept = line.strip().partition(KEPT)
         if apart and not line.startswith("#") and pathlib.Path(path).expanduser().resolve() == pathlib.Path(app).resolve():
-            return pathlib.Path(kept.strip()).expanduser()
+            import seal
+            folder = pathlib.Path(kept.strip()).expanduser()
+            seal.apart(folder)   # whoever reads settings may start an engine next
+            return folder
     return pathlib.Path(app)
 
 
