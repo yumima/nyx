@@ -155,7 +155,7 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .picks { display: flex; flex-wrap: wrap; gap: .4rem; max-height: 14rem; overflow-y: auto; } .ask .picks button { background: var(--card); color: inherit; border-color: var(--line); font-weight: normal; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
 .need p { margin: .1rem 0; font-size: var(--t-s); } .need code, .begin code { overflow-wrap: anywhere; } .scroll { overflow-x: auto; }
 .wanted, .came { max-width: 46rem; margin: 0 0 1rem; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); overflow-wrap: anywhere; } .wanted p, .came p { margin: .3rem 0; } .closely { padding: .5rem .75rem; border-radius: var(--r-s); background: color-mix(in srgb, var(--gold) 22%, var(--card)); overflow-wrap: anywhere; }
-.suggested { max-width: 46rem; margin: .6rem 0; padding: .8rem 0 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .suggested p { margin: .2rem 0; }
+.suggested { max-width: 46rem; margin: .6rem 0; padding: .8rem 0 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .suggested p { margin: .2rem 0; } .rests { margin: .5rem 0; } .rests h4 { margin: .6rem 0 .1rem; font-size: var(--t-s); color: var(--soft); } .rests ul { margin: 0; padding-left: 1.1rem; }
 .way:has(details.whole[open]) { flex: 1 0 100%; } .way details.whole textarea { min-height: 6rem; } .ways { display: flex; flex-wrap: wrap; gap: .9rem 1.4rem; align-items: flex-start; margin: .9rem 0; } .way { max-width: 100%; } .way > small { display: block; max-width: 15rem; margin-top: .3rem; color: var(--soft); } .way code { display: block; margin-top: .2rem; overflow-wrap: anywhere; } .way details { margin: 0; } .way summary { padding: .45rem 0; cursor: pointer; } .way .later { margin: 0; }
 a.go { display: inline-block; padding: .45rem 1rem; border-radius: var(--r-s); background: var(--tint); color: var(--on); text-decoration: none; }
 .came.good { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, var(--card)); } .came.soon { border-color: var(--brass); background: color-mix(in srgb, var(--gold) 16%, var(--card)); } .came.bad { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, var(--card)); }
@@ -351,6 +351,15 @@ def two_lines(item, over=""):
 def noted(need): return f'<p class="closely">{e(need["note"])}</p>' if need["note"] else ""
 
 
+def based(item):
+    """What an answer to it rests on, as service.rests_on tells it: in one line, and whole where it is opened. It is open by itself where something in it asks for a closer look."""
+    found = item.get("rests") or ()
+    if not found:
+        return ""
+    lines = "".join(f'<h4>{e(one["what"])}</h4><ul>{"".join(f"<li>{e(line)}</li>" for line in one["lines"])}</ul>' for one in found)
+    return f'<details class="rests"><summary>{e(" · ".join(one["short"] for one in found if one["short"]))}</summary>{lines}</details>'
+
+
 def calls(call):
     """The tool an effect calls, and what the settings give it beside the item's own fields: a yes is to these too."""
     return (f'<p class="meta">{e("The tool " + call["tool"] + " at " + call["at"] + " is given each of these fields" + (", and what the settings fix:" if call["fixed"] else "."))}</p>'
@@ -376,8 +385,9 @@ def card(home, token, item, apps):
         named = service.title(item)
         rest = two_lines(item, named) + (f"<details><summary>All of it</summary>{fields(item['content'])}</details>" if yes or len(named) > 120 else "")
     head = f'<h2 title="{e(named)}">{cut(named, 120)}</h2><p>{e(need["ask"])}</p>' if named else f'<h2>{e(need["ask"])}</h2>'
-    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p>{head}{careful(one)}{noted(need)}{about}{suggested(one)}{answers(token, item, need, one)}{rest}'
-            f'<p><a href="/?item={e(item["id"])}" aria-label="{e("Details: " + called(item))}">Details</a></p></section>')
+    change = f' · <a href="{e(service.linked(item["ref"]) or "/?item=" + item["id"])}" rel="noreferrer noopener">The change</a>' if item["kind"] == "pull-request" else ""
+    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p>{head}{careful(one)}{noted(need)}{about}{based(item)}{suggested(one)}{answers(token, item, need, one)}{rest}'
+            f'<p><a href="/?item={e(item["id"])}" aria-label="{e("Details: " + called(item))}">Details</a>{change}</p></section>')
 
 
 def queue(token, items):
@@ -441,7 +451,7 @@ def whole(home, token, item, under=None, told_already=()):
     if need:
         there = "".join(f' <a href="{e(address)}" rel="noreferrer noopener">{e(address)}</a>' for address in need["there"])
         one = suggest.of(home, item, apps, need)
-        head = f'<h2>{e(need["ask"])}{there}</h2>{careful(one)}{noted(need)}{suggested(one)}{answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR and not service.set_aside(item) else "")
+        head = f'<h2>{e(need["ask"])}{there}</h2>{careful(one)}{noted(need)}{based(item)}{suggested(one)}{answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR and not service.set_aside(item) else "")
     else:
         withdraw = button("reject", token, service.WITHDRAW, "", f"Withdraw: {called(item)}", id=item["id"]) if service.can_withdraw(home, item, apps) else ""
         size = "h2" if under is None else "h3"

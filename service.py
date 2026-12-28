@@ -906,19 +906,82 @@ def told_once(known, key, ask):
 
 
 def needs(home, app=None, apps=None):
-    """The inbox with what `need` says of each under "need", and under "suggestion" what a strong engine suggested for it, as
+    """The inbox with what `need` says of each under "need", under "rests" what its answer rests on, as `rests_on` tells it, and under "suggestion" what a strong engine suggested for it, as
     suggest.of tells it: what is the owner's first, each part in the inbox's own order. No engine is asked. With `app`, of that application alone."""
     import suggest   # here, not at the top: it reads this module
     apps = run.applications(home) if apps is None else apps
     items, known, st = inbox(home, app, apps), nyx.once(home, "known", dict), home.state()
     try:
-        items = [item | {"need": answerable(home, st, item, apps, known)} for item in items]
+        items = [item | {"need": answerable(home, st, item, apps, known), "rests": rests_on(st, settings(apps, item["app"]), item)} for item in items]
         return sorted((item | {"suggestion": suggest.of(home, item, apps, item["need"], known)} for item in items), key=lambda item: not item["need"]["yours"])
     finally:
         st.db.close()
 
 
 def plain_line(text): return "".join(letter for letter in " ".join(str(text).split()) if letter.isprintable())   # one line, and nothing a terminal would act on
+
+
+REST_LONG, REST_MOST, STILL_LISTED = 300, 8, 3   # characters of one such line, the most sentences of a planner's own list, and how many findings are told in full
+WAY_BACK = "Nyx does not take a merged change back: a person reverts its merge, or asks a job for a change that does. What was done with it meanwhile, such as a release, stays."
+
+
+def rests_on(st, config, item):
+    """What the decision about an open pull request or a waiting plan rests on, from Nyx's own record alone: [{"what", "short", "look",
+    "lines"}], a heading, the same in a few words, whether it is a reason to look closer, and its plain lines. What is not on the record is
+    said as not known, and the words of whoever made the change stand in none of it. [] for anything else, and where the settings can't be used."""
+    content = item["content"] if isinstance(item["content"], dict) else {}
+    if config is None or item["status"] not in OPEN or "forgotten" in content or item["job"] not in config["jobs"]:
+        return []
+    def part(what, short, lines, look=False): return {"what": what, "short": short, "look": look, "lines": [plain_line(one)[:REST_LONG] for one in lines]}
+    def own(name, none):
+        """A list the planner wrote into its item, in its own words."""
+        given = content.get(name, "")
+        given = [given] if isinstance(given, str) and given.strip() else given
+        if not given:
+            return [none]
+        return given[:REST_MOST] if isinstance(given, list) and all(isinstance(one, str) for one in given) else ["they can't be read"]
+    if item["kind"] == "item" and run.planned(config, item["job"]):
+        done = content["done"] if run.plain_done(content.get("done")) else []
+        files = content["files"] if run.plain_files(content.get("files")) else []
+        choices, risks = own("choices", "it names none"), own("risks", "it names none")
+        return [part("Finish line", f"{len(done)} sentence{'' if len(done) == 1 else 's'} to meet" if done else "no finish line", done or ["it has none"], not done),
+                part("Files it touches", f"{len(files)} file{'' if len(files) == 1 else 's'}" if files else "names no files", [run.listed(files, str)] if files else ["it names none"]),
+                part("Choices it made, in the planner's words", "" if "choices" not in content else "names its choices", choices), part("Risks, in the planner's words", "" if "risks" not in content else "names its risks", risks)]
+    if item["kind"] != "pull-request" or "pull-request" not in config["jobs"][item["job"]]["makes"]:
+        return []
+    commit, kept, unknown = content.get("commit", ""), None, "not known"
+    with contextlib.suppress(sqlite3.Error, ValueError):
+        kept = st.noted(item["id"], f"review/{commit}")
+    if kept is None:
+        finish = part("Finish line", "its review is not known", ["what its reviewer answered for this commit is not known"], True)
+        plan, still = part("Against its plan", "", [unknown]), part("Still listed by its reviewer", "", [unknown])
+    else:
+        done, answers, findings, why = kept["done"], kept["answers"], kept["findings"], kept["why"]
+        said = [run.Answer(*one) for one in answers] if answers else [run.Answer("not looked at")] * len(done)
+        lines = [f"{one.said}: {sentence}" + (f" ({one.why})" if one.why else "") for one, sentence in zip(said, done)]
+        if answers and kept["by"]:
+            lines.append(f"answered by {kept['by']}" + (f"; {why}" if why else ""))
+        hold = sum(one.said == run.HOLDS for one in said)
+        finish = (part("Finish line", "its finish line can't be read", ["it can't be read as a list of sentences"], True) if kept["garbled"] else part("Finish line", "no finish line", ["its task has none"]) if not done
+                  else part("Finish line", f"{hold} of {len(done)} sentences hold" if answers else "finish line not looked at", lines, hold < len(done)))
+        beyond, missing = kept["beyond"], kept["missing"]
+        plan = (part("Against its plan", "", ["its task names no files"]) if beyond is None else part("Against its plan", "kept to its plan", ["it kept to the files its plan names"]) if not beyond and not missing
+                else part("Against its plan", " and ".join(filter(None, (f"{len(beyond)} file{'' if len(beyond) == 1 else 's'} beyond its plan" if beyond else "", f"{len(missing)} planned and not changed" if missing else ""))),
+                          [*([f"changed beyond it: {run.listed(beyond, str)}"] if beyond else []), *([f"named in it and not changed: {run.listed(missing, str)}"] if missing else [])], True))
+        count = sum(one.get("more", 1) for one in findings or ())
+        full = [one for one in findings or () if "more" not in one][:STILL_LISTED]
+        still = (part("Still listed by its reviewer", "not reviewed", [f"not reviewed: {why}"], True) if findings is None else part("Still listed by its reviewer", "nothing left by its reviewer", ["nothing"]) if not count
+                 else part("Still listed by its reviewer", f"{count} finding{'' if count == 1 else 's'} left", [*(f"{one['file']}{', line ' + str(one['line']) if one['line'] else ''}: {one['wrong']}" for one in full), *([f"and {count - len(full)} more"] if count > len(full) else [])], True))
+    ran, tests = content.get("tested", ""), str(content.get("tests", ""))
+    tests = (part("Tests of this commit", "tests run on this commit", [tests]) if ran and ran == commit else part("Tests of this commit", "its tests are not known", [f"not known: they were run on {str(ran)[:12]}, not on this commit"], True) if ran
+             else part("Tests of this commit", "tests not run", ["they were not run on this commit" + (f": {tests}" if tests else "")], True))
+    return [finish, tests, plan, still, part("Taking it back", "", [WAY_BACK])]
+
+
+def rest_lines(item):
+    """The same for a terminal: each heading with its lines, and the address of the change where it has one."""
+    found = item.get("rests") or ()
+    return [line for one in found for line in (f"{one['what']}:", *(f"  {each}" for each in one["lines"]))] + ([f"the change: {plain_line(item['ref'])}"] if found and item["kind"] == "pull-request" and linked(item["ref"]) else [])
 
 
 def on_their_own(count): return f"{count} goes on by itself" if count == 1 else f"{count} go on by themselves"
@@ -1412,7 +1475,8 @@ def item(home, id, shares=False):
     if found and found["job"] != nyx.MONITOR:   # what Nyx itself found, no engine made
         by = st.makers().get(found["id"])
         found["made_with"] = {"engine": by[0], "model": by[1]} if by else None
-    found = shown(found) if found else None
+    rests = rests_on(st, settings(run.applications(home), found["app"]), found) if found and shares else []
+    found = shown(found) | {"rests": rests} if found and shares else shown(found) if found else None
     if found and found["kind"] == "pull-request":
         apps = run.applications(home)
         found = with_rounds(st, found, home.host(), settings(apps, found["app"]))

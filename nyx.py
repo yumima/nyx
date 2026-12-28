@@ -1054,6 +1054,8 @@ def show(home, item):
     if "made_with" in item:
         by = item["made_with"]
         print("  made with " + (by["engine"] + (f" ({by['model']})" if by["model"] else "") if by else "an engine that is not known"))
+    for line in service.rest_lines(item):
+        print(f"  {line}")
     print("  content")
     for line in json.dumps(item["content"], indent=2, ensure_ascii=False, sort_keys=True).splitlines():
         print(f"  │ {line}")

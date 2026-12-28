@@ -16,6 +16,7 @@ only this account can read: what it answers holds what the page shows, customers
     /status holds, for each job, its engine and whether it was named or follows from the order
     /inbox holds everything that is open, what is the owner's to answer first. Each item has "need": whether it is theirs, the question, the answers offered with what each does, and where it is answered;
     and "suggestion": the answer a strong engine suggests, why, what would make it wrong, the line that gives it and Nyx's own sentences beside it, or why there is none; null for what goes on by itself
+    in /inbox and /items/<id>, "rests" tells what the answer to an open pull request or a waiting plan rests on: a list of {"what": a heading, "short": the same in a few words or "", "look": whether it is a reason to look closer, "lines": plain lines}, told from Nyx's own record; [] for anything else
     in /inbox, an item whose content has "what" = "task" is a task that was set aside, since its engine got nowhere with it three times in a row: "job" is the job it was asked of, and "why" how it ended
     in /asks, "state" is waiting, working, done, "set aside" for such a task, or that its job is not there
     in /agents, /status and /report, "review" tells of a job's merged changes: how many there are ("merged"), how many could be compared ("compared"), how many of those went in as proposed ("as_proposed"),

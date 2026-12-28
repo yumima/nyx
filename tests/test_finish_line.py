@@ -11,8 +11,9 @@ DONE = ["The price is 12.", "When the answer is lost, it says \"unknown\".", "A 
 LINES = f"1. {DONE[0]}\n2. {DONE[1]}\n3. {DONE[2]}"
 
 
-def answered(*answers, findings=()):
-    return [{"kind": "report", "content": {"findings": list(findings), "done": list(answers)}}]
+def answered(*answers, findings=(), why=()):
+    """A review whose nth answer is about the nth sentence, with the nth of the reasons where there is one."""
+    return [{"kind": "report", "content": {"findings": list(findings), "done": [{"number": number, "answer": one, **({"why": why[number - 1]} if len(why) >= number and why[number - 1] is not None else {})} for number, one in enumerate(answers, 1)]}}]
 
 
 class FinishLine(test_flow.Fixture):
@@ -90,14 +91,33 @@ class FinishLine(test_flow.Fixture):
         self.assertTrue(summary.startswith(f"critic reviewed this before it was opened, and 1 sentence(s) of the task's finish line do not hold after {nyx.REVISIONS} revision(s).\n\n- the finish line is not met: {DONE[1]}\n\nThe task's finish line:\n- holds: "), summary)
         self.assertIn(f"- does not hold: {DONE[1]}\n", summary); self.assertNotIn("0 finding(s)", summary)
 
-    def test_an_answer_that_does_not_fit_says_nothing_of_any_sentence_and_its_findings_still_count(self):
-        for answers in (["holds"], ["holds", "holds", "yes"], ["holds", "holds", ["holds"]], ["holds"] * 4):
-            with self.subTest(answers=answers): self.assertEqual(run.done_answers(answered(*answers), DONE), ["can't tell"] * 3)
-        self.assertEqual(run.done_answers([{"kind": "report", "content": {"findings": []}}], DONE), ["can't tell"] * 3)
+    def test_an_answer_that_does_not_fit_takes_nothing_from_the_others_and_is_never_holds(self):
+        one, three = {"number": 1, "answer": "holds"}, {"number": 3, "answer": "does not hold"}
+        for wrong in ([], [{"number": 2, "answer": "yes"}], [{"number": 2, "answer": ["holds"]}], [{"number": 2}], ["holds"], [{"number": "2", "answer": "holds"}], [{"number": 2.0, "answer": "holds"}], [{"number": 4, "answer": "holds"}], [{"number": 0, "answer": "holds"}],
+                      [{"number": 2, "answer": "holds"}] * 2, [{"number": 2, "answer": "holds"}, {"number": 2, "answer": "can't tell"}], [None]):
+            with self.subTest(wrong=wrong): self.assertEqual([each.said for each in run.done_answers([{"kind": "report", "content": {"findings": [], "done": [three, *wrong, one]}}], DONE)], ["holds", "can't tell", "does not hold"])
+        self.assertEqual([each.said for each in run.done_answers([{"kind": "report", "content": {"findings": [], "done": [{"number": True, "answer": "holds"}]}}], DONE)], ["can't tell"] * 3)   # True is no number
+        for given in ({}, {"done": None}, {"done": "holds"}, {"done": ["holds", "holds", "holds"]}): self.assertEqual(run.done_answers([{"kind": "report", "content": {"findings": [], **given}}], DONE), [("can't tell", "")] * 3, given)
         self.reviewed(); summary = self.build({"title": "a change", "done": DONE}, answers=[answered("holds", findings=[FINDING]), answered("holds", "holds", "Holds")])["content"]["summary"]
         self.assertEqual(len(self.coded), 2); self.assertIn(FINDING["wrong"], self.coded[1][1][1]["text"])
-        for sentence in DONE: self.assertIn(f"- can't tell: {sentence}\n", summary)
-        self.assertNotIn("- holds", summary)
+        for line in (f"- holds: {DONE[0]}\n", f"- holds: {DONE[1]}\n", f"- can't tell: {DONE[2]}\n"): self.assertIn(line, summary)
+
+    def test_a_reason_is_one_short_plain_line_and_an_answer_without_one_counts(self):
+        read = lambda why: run.done_answers([{"kind": "report", "content": {"findings": [], "done": [{"number": 1, "answer": "holds", "why": why}]}}], DONE[:1])[0]
+        for why, kept in (("a\nb\x1b[31m  c", "a b c"), ("x" * 500, "x" * 200), (None, ""), (["seen"], ""), ("  ", "")):
+            with self.subTest(why=why): self.assertEqual(read(why), ("holds", kept))
+
+    def test_the_reasons_go_back_to_the_builder_and_stand_last_and_the_ledger_has_none(self):
+        self.reviewed(); pull = self.build({"title": "a change", "done": DONE}, answers=[answered("holds", "does not hold", "holds", why=[None, "it says nothing at all"]), answered("holds", "holds", "can't tell", findings=[FINDING], why=["line 3 has it", None, "no test stops it"])])
+        summary = pull["content"]["summary"]; self.assertEqual(self.coded[1][1][1]["text"], f"- the finish line is not met: {DONE[1]} The reviewer's reason: it says nothing at all")
+        self.assertTrue(summary.endswith("\n\nWhat critic said of the finish line:\n- sentence 1, holds: line 3 has it\n- sentence 3, can't tell: no test stops it"), summary)
+        self.assertLess(summary.index(SAID), summary.index("line 3 has it")); self.assertLess(summary.index(f"What critic found"), summary.index("What critic said of the finish line"))
+        for line in service.log(self.home, limit=None): self.assertNotIn("nothing at all", json.dumps(line)); self.assertNotIn("line 3 has it", json.dumps(line))
+
+    def test_a_reason_that_is_left_out_at_a_code_host_takes_no_answer_and_no_sentence_with_it(self):
+        self.reviewed(); pull = self.build({"title": "a change", "done": DONE}, answers=[answered("holds", "holds", "holds", why=["it writes to help" + "@" + "shop.org"])])
+        there = codehost.told_outside(self.home, run.applications(self.home)["example"], pull["content"]); self.assertNotIn("shop.org", there); self.assertIn(SAID, there)
+        for sentence in DONE: self.assertIn(f"- holds: {sentence}", there)
 
     def test_without_a_review_each_sentence_is_listed_as_not_reviewed(self):
         lines = "The task's finish line:\n" + "".join(f"- not reviewed: {sentence}\n" for sentence in DONE)

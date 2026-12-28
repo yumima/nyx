@@ -102,6 +102,9 @@ def card(home, item, say):
         say(f"  {line}")
     for line in item.get("shares_told", ()):
         say(f"  {line}")
+    rests = service.rest_lines(item)   # an engine's words among them stay as they are
+    for line in [*rests, *([f"the whole record: nyx show {item['id'][:8]}"] if rests else [])]:
+        say(f"  {line}")
     for line in json.dumps(item["content"], indent=2, ensure_ascii=False, sort_keys=True).splitlines():
         say(f"  │ {line}")
     for line in service.as_sent(home, item):
