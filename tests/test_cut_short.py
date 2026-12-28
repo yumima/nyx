@@ -43,7 +43,7 @@ class Kept(unittest.TestCase):
     def test_a_value_that_cant_be_kept_leaves_the_earlier_one(self):
         with tempfile.TemporaryDirectory() as folder:
             home = types.SimpleNamespace(config=pathlib.Path(folder) / "config", data=pathlib.Path(folder) / "data")
-            def creds(do, name, source, to, value=None):
+            def creds(do, name, source, to, value=None, fully=False):
                 if value == b"no": raise keys.Unavailable("busy")
                 return pathlib.Path(source).read_bytes() if do == "decrypt" else pathlib.Path(to).write_bytes(value)
             with unittest.mock.patch.object(keys, "creds", creds):
