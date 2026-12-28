@@ -57,6 +57,8 @@
   nyx install               make nyx a command of this account, in ~/.local/bin; the first time, run it as: python3 nyx.py install
   nyx init <account>        write this computer's settings
   nyx add <folder | owner/name | https address>   list one more application: from a folder on this computer, or from its repository, which Nyx clones into a folder of its own
+  nyx add <folder | owner/name> --settings <folder>   the same, with its .nyx kept in another folder: a git repository of your own that need never be pushed, so that a public
+                            repository shows nothing of it. An application that is listed already is given it, and its own .nyx is not read any more
   nyx connect               everything outside Nyx this computer names or could name, what each still needs, and the one command that finishes it
   nyx connect engine <name> [model] [--cap n]   connect an engine: claude, grok, gemini, openai (a model, with its key), claude-code, grok-build (the installed
                             coding agent, with its own sign-in), claude-code-strong, grok-build-strong (the same program asked as a model, for the jobs
@@ -205,7 +207,24 @@ def app_paths(apps=None):
     """The applications this computer manages."""
     apps = apps or apps_file()
     lines = apps.read_text(encoding="utf-8").splitlines() if apps.is_file() else []
-    return [pathlib.Path(line.strip()).expanduser() for line in lines if line.strip() and not line.startswith("#")]
+    return [pathlib.Path(line.strip().partition(KEPT)[0]).expanduser() for line in lines if line.strip() and not line.startswith("#")]
+
+
+KEPT = " settings="   # in the list of applications, between an application's folder and the one its .nyx is kept in, where that is another
+
+
+def settings_folder(app, apps=None):
+    """The folder whose main branch holds the .nyx of this application: its own, or the one the owner's list names beside it."""
+    apps = apps or apps_file()
+    lines = apps.read_text(encoding="utf-8").splitlines() if apps.is_file() else []
+    for line in lines:
+        path, apart, kept = line.strip().partition(KEPT)
+        if apart and not line.startswith("#") and pathlib.Path(path).expanduser().resolve() == pathlib.Path(app).resolve():
+            import seal
+            folder = pathlib.Path(kept.strip()).expanduser()
+            seal.apart(folder)   # whoever reads settings may start an engine next
+            return folder
+    return pathlib.Path(app)
 
 
 def askable_address(url):
@@ -507,7 +526,7 @@ def way_on(home, folder):
     """The next step for a folder whose main branch holds no .nyx at all, as lines to print; none for any other folder."""
     import run, service, shlex
     app = pathlib.Path(folder).expanduser().resolve()
-    if not (app / ".git").exists() or (app / ".nyx").exists() or on_main(app) != {}:
+    if not (app / ".git").exists() or (app / ".nyx").exists() or on_main(app) != {} or settings_folder(app, home.config / "apps") != app:
         return []
     named = shlex.quote(str(folder))
     try:
@@ -521,17 +540,18 @@ def way_on(home, folder):
             f"  or, with a model that runs on this computer listed in {home.config / 'host.toml'}: nyx survey {named}, then nyx draft {named}"]
 
 
-def problems(app, need_checkout=True):
-    """What is wrong with the .nyx folder in one application's checkout; empty when it can be used."""
+def problems(app, need_checkout=True, kept=None):
+    """What is wrong with the .nyx folder of one application's checkout; empty when it can be used. `kept` is the folder that holds it, where that is another."""
+    kept = kept or app
     try:
-        files = read_folder(app)
+        files = read_folder(kept)
     except OSError as error:
         return [f"its .nyx can't be read: {error.strerror or type(error).__name__}"]
     config, found = load(files)
     if need_checkout and "app.toml" not in files:   # the folder is read as it lies on disk
-        if not (app / ".git").exists():
-            return [f"{app} is not a git checkout"]
-        held = on_main(app)
+        if not (kept / ".git").exists():
+            return [f"{kept} is not a git checkout"]
+        held = on_main(kept)
         if held is None:
             return [f"{NO_SETTINGS} in this folder, and its main branch can't be read"]
         if "app.toml" not in held:
@@ -650,9 +670,9 @@ def checked(args, home):
     apps = [pathlib.Path(args[0]).expanduser().resolve()] if args else app_paths()
     if not apps:
         return {"applications": [], "host": host_wrong(home, []), "next": [f"No applications listed in {apps_file()}. Copy examples/template/.nyx into your repository to start."]}
-    host = home.host()
-    found = [{"name": app.name, "path": str(app), "usable": not wrong, "problems": wrong, "refused": [] if wrong else run.refused_names(load(read_folder(app))[0], host)}
-             for app, wrong in ((app, problems(app)) for app in apps)]
+    host, listed = home.host(), home.config / "apps"
+    found = [{"name": app.name, "path": str(app), "usable": not wrong, "problems": wrong, "refused": [] if wrong else run.refused_names(load(read_folder(settings_folder(app, listed)))[0], host)}
+             for app, wrong in ((app, problems(app, kept=settings_folder(app, listed))) for app in apps)]
     return {"applications": found, "host": host_wrong(home, [*apps, *app_paths(home.config / "apps")]), "next": way_on(home, args[0]) if args else []}
 
 
@@ -686,7 +706,8 @@ def host_wrong(home, apps):
         return wrong
     if not apps:   # with none listed, none can be told to be named by mistake
         return []
-    configs = [None if problems(app) else load(read_folder(app))[0] for app in apps]
+    kept = {app: settings_folder(app, home.config / "apps") for app in apps}
+    configs = [None if problems(app, kept=kept[app]) else load(read_folder(kept[app]))[0] for app in apps]
     if None in configs:   # one whose name can't be told may be the one that is meant
         return []
     names = sorted({config["name"] for config in configs})
@@ -763,7 +784,7 @@ def compare(home, args):
     if len(args) not in (3, 4) or (len(args) == 4) != (args[2] == "--lesson"):
         return usage("compare")
     app, job = pathlib.Path(args[0]).expanduser().resolve(), args[1]
-    files = read_folder(app)
+    files = read_folder(settings_folder(app, home.config / "apps"))
     config, wrong = load(files)
     if config is None or job not in config["jobs"]:
         print(f"{app.name}: NOT USABLE: {wrong[0]}" if config is None else f"nyx: {config['name']} has no job {job!r}")
@@ -837,7 +858,7 @@ def lesson_cases(home, args):
     if len(args) != 3 or args[1] != "--lesson":
         return usage("cases")
     app, id = pathlib.Path(args[0]).expanduser().resolve(), args[2]
-    files = read_folder(app)
+    files = read_folder(settings_folder(app, home.config / "apps"))
     config, wrong = load(files)
     if config is None:
         print(f"{app.name}: NOT USABLE: {wrong[0]}")
@@ -930,7 +951,7 @@ def grade(home, args):
     if not runs:
         return usage("cases")
     app = pathlib.Path(args[0]).expanduser().resolve()
-    files = read_folder(app)
+    files = read_folder(settings_folder(app, home.config / "apps"))
     config, wrong = load(files)
     if config is None:
         print(f"{app.name}: NOT USABLE: {wrong[0]}")
@@ -1043,24 +1064,25 @@ def operate(home, name, rest):
                 print(line)
             print("Next: nyx desktop, or the Nyx icon, opens it; then nyx connect, which lists the engines to connect, and nyx add <folder | owner/name>.")
         return 1 if wrong else 0
-    if name == "add" and len(rest) == 1:
+    if name == "add" and (len(rest) == 1 or len(rest) == 3 and rest[1] == "--settings"):
+        kept = pathlib.Path(rest[2]).expanduser().resolve() if len(rest) == 3 else None
         there = pathlib.Path(rest[0]).expanduser()
         if there.is_dir():
-            config, wrong = ops.add(home, rest[0])
+            config, wrong = ops.add(home, rest[0], kept)
         elif there.exists() or there.is_symlink() or rest[0].startswith(("/", "~", "./", "../")):   # written as a path: said as what it is, not as a repository written wrong
             config, wrong = None, [f"{rest[0][:200]} is not a folder on this computer"]
         elif ops.repository(rest[0])[0] is None:
             config, wrong = None, [f"there is no folder {rest[0][:80]!r} here, and it is not a repository: write owner/name or https://host/owner/name"]
         else:   # said in full: two words with a stroke between them are a repository at the code host, also when a folder was meant
-            config, wrong = ops.add_repository(home, rest[0])
+            config, wrong = ops.add_repository(home, rest[0], kept)
             print(f"  cloned from {ops.repository(rest[0])[0]} into {home.data / 'checkouts' / ops.repository(rest[0])[1]}" if config else f"  read as the repository {ops.repository(rest[0])[0]}; a folder of that name is not here")
         for line in wrong:
             print(f"  - {line}")
         if config is None:
             print("NOT USABLE; nothing was added")
-            for line in way_on(home, rest[0]) if there.is_dir() else []:
+            for line in way_on(home, rest[0]) if there.is_dir() and not kept else []:
                 print(line)
-            if not there.is_dir() and wrong[0].startswith(NO_SETTINGS):   # its clone is gone again
+            if not there.is_dir() and not kept and wrong[0].startswith(NO_SETTINGS):   # its clone is gone again
                 print(f"Next: git clone {ops.repository(rest[0])[0]} into a folder of your own, then nyx add that folder, which names the steps from there")
             return 1
         missing = [key for key in config.get("secrets", {}) if key not in keys.held(home, config["name"])]
@@ -1074,6 +1096,10 @@ def operate(home, name, rest):
         wrong = ops.recover(home, rest[0], rest[1] if len(rest) == 2 else None)
         print(f"refused: {wrong[0]}" if wrong else "brought back; enter each key again with nyx key set" + ("" if len(rest) == 2 else "\nno ledger head was given, so only the copy's own chain was checked"))
         return 4 if wrong else 0
+    if name == "update" and rest == ["--migrate"]:   # how an update asks the version it moved to
+        said, ok = ops.migrated(home)
+        print("\n".join(said))
+        return 0 if ok else 1
     if name == "update" and rest in ([], ["--moved"]):   # --moved is how site/install.sh asks for what is left once it moved this copy
         here = pathlib.Path(__file__).resolve().parent
         with contextlib.closing(Doing()) as shown:

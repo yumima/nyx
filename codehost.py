@@ -451,8 +451,8 @@ def built_on(content):
 
 def placeless(home, application, text):
     """A text without where things are on this computer, which is no one else's business: the application's folder by its
-    name alone, Nyx's own two as <nyx>, the home folder as ~. Each as it is written, and as it is where it is reached through a link."""
-    named = {application.path: pathlib.Path(application.path).name, home.data: "<nyx>", home.config: "<nyx>", pathlib.Path.home(): "~"}
+    name alone, the one its settings are kept in as <settings>, Nyx's own two as <nyx>, the home folder as ~. Each as it is written, and as it is where it is reached through a link."""
+    named = {application.path: pathlib.Path(application.path).name, home.data: "<nyx>", home.config: "<nyx>", pathlib.Path.home(): "~", **({application.kept: "<settings>"} if application.kept else {})}
     places = {str(place): name for path, name in named.items() for place in (pathlib.Path(path), pathlib.Path(path).resolve()) if len(place.parts) > 1}
     for place in sorted(places, key=len, reverse=True):   # the innermost first: one can lie in another
         short = place.count("/") == 1   # such as /app: it can be a part of any path, so only where it stands by itself; any other wherever it stands

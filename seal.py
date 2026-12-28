@@ -336,11 +336,19 @@ def through(listener, port):
 
 
 KEPT_OUT = []   # folders no room holds, whoever starts it and whatever it is let read: the hidden cases
+APART = []      # and those that hold the settings of an application apart from it, each once this program read of it
 
 
 def keep_out(paths):
     """Name the folders that are there in no room of this program, each also where a link to it leads."""
     KEPT_OUT[:] = sorted({str(place) for path in paths for place in (os.path.abspath(pathlib.Path(path).expanduser()), pathlib.Path(path).expanduser().resolve())})
+
+
+def apart(path):
+    """Name one more folder that holds an application's settings: like the hidden cases, it is there in no room."""
+    for place in (os.path.abspath(path), str(pathlib.Path(path).resolve())):
+        if place not in APART:
+            APART.append(place)
 
 
 @contextlib.contextmanager
@@ -388,7 +396,7 @@ def room(command, folder, reads=(), ports=(), network=False, hidden=(), writes=(
             for path in (pathlib.Path(os.path.abspath(pathlib.Path(path).expanduser())) for path in writes):
                 if path.is_dir():
                     words += ["--bind", str(path), str(path)]
-            for gone in KEPT_OUT:   # after what it may read and change, so that naming a folder above them brings none of them back
+            for gone in (*KEPT_OUT, *APART):   # after what it may read and change, so that naming a folder above them brings none of them back
                 if os.path.isdir(gone) and not os.path.islink(gone):
                     words += ["--tmpfs", gone]
             words += ["--ro-bind", str(scratch), "/tmp/.nyx", "--bind", str(folder), str(folder)]
@@ -427,7 +435,7 @@ def room_mac(command, folder, reads, ports, network, hidden, writes):
             rules += f"(allow file-read* {under(path)} (subpath {literal(path)}))\n"
         for path in changed:
             rules += f"(allow file-read* file-write* {under(path)})\n"
-        gone = [path for path in KEPT_OUT if os.path.isdir(path)]
+        gone = [path for path in (*KEPT_OUT, *APART) if os.path.isdir(path)]
         if gone:   # after what it may read and change, so that naming a folder above them brings none of them back
             rules += f"(deny file-read* file-write* {refused(*gone)})\n"
         rules += f"(allow file-read* file-write* {under(folder, scratch)})\n(allow file-read-metadata {above(folder, scratch, *named, *changed)})\n"

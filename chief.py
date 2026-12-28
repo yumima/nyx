@@ -441,7 +441,7 @@ def begin(home, app, words, about=None):
         raise Refused(f"stopped: {why}", mend)
     known = run.applications(home).get(app)
     try:
-        stale = known is not None and not run.main_ref(known.path, True)[1]   # with what was merged a moment ago; where its remote doesn't answer, as last fetched, and that is said
+        stale = known is not None and not all([run.main_ref(place, True)[1] for place in (known.path, known.kept) if place])   # with what was merged a moment ago; where its remote doesn't answer, as last fetched, and that is said
     except (OSError, ValueError, subprocess.SubprocessError):
         stale = True
     application = usable(home, app)

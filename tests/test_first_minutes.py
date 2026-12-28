@@ -35,7 +35,7 @@ class FirstMinutes(unittest.TestCase):
         said = self.command("add", str(self.bare))[1]; self.assertIn("its draft is on the branch nyx/draft-nyx", said); self.assertNotIn("nyx survey", said)
     def test_a_repository_with_no_plug_in_and_a_main_branch_that_cant_be_read_say_so(self):
         import ops
-        with unittest.mock.patch.object(ops, "add_repository", lambda home, text: (None, nyx.problems(self.bare))):
+        with unittest.mock.patch.object(ops, "add_repository", lambda home, text, kept: (None, nyx.problems(self.bare))):
             code, said = self.command("add", "owner/name")
         self.assertEqual(code, 1); self.assertIn("Next: git clone https://github.com/owner/name into a folder of your own, then nyx add", said)
         empty = self.bare.parent / "empty"; subprocess.run(["git", "init", "-q", "-b", "trunk", str(empty)], check=True)

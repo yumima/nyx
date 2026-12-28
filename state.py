@@ -15,6 +15,7 @@ import contextlib
 import fcntl
 import hashlib
 import json
+import os
 import pathlib
 import sqlite3
 import threading
@@ -214,9 +215,22 @@ def marked(folder, what, program):
     what this returns: "loop" for the loop and for each cycle, "open" for what an owner has open in a terminal. The mark
     is a lock that any number share, so one that died leaves none."""
     folder.mkdir(parents=True, exist_ok=True)
-    mark = open(mark_of(folder, what, program), "a+")   # to read and to write: a folder on another computer wants both
-    fcntl.flock(mark, fcntl.LOCK_SH)
-    return mark
+    path = mark_of(folder, what, program)
+    while True:
+        mark = open(path, "a+")   # to read and to write: a folder on another computer wants both
+        fcntl.flock(mark, fcntl.LOCK_SH)
+        with contextlib.suppress(FileNotFoundError):
+            if path.stat().st_ino == os.fstat(mark.fileno()).st_ino:
+                return mark
+        mark.close()   # `unmarked` took it away in between
+
+
+def unmarked(folder):
+    """Take away the marks that nobody holds: each copy of Nyx that ever worked on this record left the file of its own."""
+    for path in (*folder.glob("loop.*"), *folder.glob("open.*")):
+        with contextlib.suppress(OSError), open(path, "r+") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            path.unlink()
 
 
 def marks(folder, what, program=None):

@@ -1919,6 +1919,19 @@ def again(home, id, who):
             st.db.close()
 
 
+def left_behind(home, st, found, who):
+    """Let go of one item of an application that is no longer listed. The caller holds the record's lock."""
+    outside = doubtful(found) or found["kind"] not in nyx.PROPOSALS and st.started(found["id"]) is not None   # it may be there: what it stands for is not over, so it is never made and sent as a new one
+    if outside:
+        st.say(f"doubted/{found['id']}", str(found["changed"]))
+    else:
+        st.let_go(found["id"])   # what it stands for, found again should the application be listed again, is a new item
+        if row := st.set_aside_as(found["id"]):
+            st.unstuck(row["app"], row["job"], row["input"])
+    run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.LET_GO)
+    st.set_item(found["id"], run.LET_GO, f"let go by {who}: {found['app']} was not listed on this computer" + ("; it can't be told whether it is outside, and Nyx never sends it again" if outside else ""))
+
+
 @recorded
 def reject(home, id, who, letting=False):
     """A person's no to one item. A plan that has its yes takes one too, until a job takes it up, and once nothing came of it. What an application no
@@ -1938,15 +1951,7 @@ def reject(home, id, who, letting=False):
             if (found["status"] in OPEN or unsure) and unlisted(apps, found["app"]):
                 if not who or who != owner(home):
                     return answer(run.REFUSED, f"{who!r} is not the owner of this computer, who alone may let go of what {found['app']} left behind")
-                outside = unsure or found["kind"] not in nyx.PROPOSALS and st.started(found["id"]) is not None   # it may be there: what it stands for is not over, so it is never made and sent as a new one
-                if outside:
-                    st.say(f"doubted/{found['id']}", str(found["changed"]))
-                else:
-                    st.let_go(found["id"])   # what it stands for, found again should the application be listed again, is a new item
-                    if row := st.set_aside_as(found["id"]):
-                        st.unstuck(row["app"], row["job"], row["input"])
-                run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.LET_GO)
-                st.set_item(found["id"], run.LET_GO, f"let go by {who}: {found['app']} was not listed on this computer" + ("; it can't be told whether it is outside, and Nyx never sends it again" if outside else ""))
+                left_behind(home, st, found, who)
                 return answer(run.LET_GO, LETS_GO)
             if letting:
                 return answer(run.REFUSED, f"{found['app']} is listed again, or may be: look at the item again, for a no to it now closes what is open")
@@ -3303,7 +3308,7 @@ def closed_to(name, application):
     if application.config is not None:
         return ""
     try:
-        there = run.git(application.path, "ls-tree", application.ref, "--", ".nyx")
+        there = run.git(application.settled[0], "ls-tree", application.settled[1], "--", ".nyx")
     except (OSError, subprocess.SubprocessError):
         there = "unknown"
     return f"{name} has a .nyx that is not usable, so what it allows can't be told, and no model outside this computer reads it: nyx check says what is wrong" if there else ""
@@ -3734,13 +3739,13 @@ def draft_branch(path, ref, files, branch=DRAFT_BRANCH, message="nyx: a draft of
 def recorded_branch(home, application, files, entry, branch=DRAFT_BRANCH, **how):
     """draft_branch, and its line in the record: (the commit, "") or (None, why not). Nothing Nyx made stays without
     its line: when that can't be written the branch is taken back, if it is still this commit."""
-    commit, why = draft_branch(application.path, application.ref, files, branch, **how)
+    commit, why = draft_branch(*application.settled, files, branch, **how)
     if commit is None:
         return None, why
     try:
         ledger.append(home.ledger, {**entry, "result": "done", "ref": commit})   # this very line, or none: not one that says it was not recorded
     except BaseException as error:   # Ctrl-C too
-        subprocess.run(["git", "-C", str(application.path), "-c", f"core.hooksPath={os.devnull}", "update-ref", "-d", f"refs/heads/{branch}", commit], capture_output=True, timeout=60)
+        subprocess.run(["git", "-C", str(application.settled[0]), "-c", f"core.hooksPath={os.devnull}", "update-ref", "-d", f"refs/heads/{branch}", commit], capture_output=True, timeout=60)
         if not isinstance(error, (OSError, ValueError)):
             raise
         return None, f"the record could not be written, and the branch is not kept: {type(error).__name__}"

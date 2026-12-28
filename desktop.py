@@ -88,7 +88,8 @@ def web_view(url, folder, shown):
     except (ImportError, ValueError):
         return False
     GLib.set_prgname("nyx")   # the name the desktop knows the window by: the one its entry gives
-    window, view = Gtk.Window(title="Nyx"), WebKit2.WebView()
+    own = WebKit2.WebsiteDataManager(base_data_directory=str(folder / "data"), base_cache_directory=str(folder / "cache"))   # by itself it would keep them under the window's name, which is where the installer puts the program
+    window, view = Gtk.Window(title="Nyx"), WebKit2.WebView(web_context=WebKit2.WebContext(website_data_manager=own))
     window.set_default_size(1500, 950)
     window.add(view)
     window.connect("destroy", Gtk.main_quit)
@@ -363,12 +364,14 @@ def run(home, port=8717, loop=True, show=show):
     from here, it stops what it started, as it does when ended from a terminal. Closed while something is at work, the
     window comes back once, to ask. Where a window is open on this home already, that one is shown and nothing else is
     started, but for the loop where it had none."""
-    import ui
+    import ops, ui
     from run import born
     note, folder, shown = home.data / "windows" / str(os.getpid()), home.data / "desktop", Shown(home)   # the note says that a window is open and where its page is, for `pages`
     with starting(home):
         address, found = next(((one, said) for one in pages(home) if one and (said := again(one, loop))), (None, None))
         if address is None:
+            for line in ops.settled(home):
+                print(line, file=sys.stderr)
             try:
                 made = ui.server(home, port, window=shown)
             except OSError:   # the port is taken, by anything else: this one serves its own

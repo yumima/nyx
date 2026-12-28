@@ -104,7 +104,14 @@ class App:
     config: dict | None   # None when its settings are not usable
     problems: list
     files: dict           # its .nyx: {relative path: bytes}
+    kept: pathlib.Path | None = None   # the folder that holds its .nyx, where that is not its own
+    kept_ref: str | None = None        # and that folder's main branch
     began: str = ""       # the main branch's commit when its turn in the cycle came, which its checkout may stand at still after a later fetch
+
+    @property
+    def settled(self):
+        """Where its .nyx stands: (the folder, its main branch)."""
+        return (self.kept, self.kept_ref) if self.kept else (self.path, self.ref)
 
     def where(self, home): return connectors.Where(home, self.config["name"], self.files)
 
@@ -192,30 +199,30 @@ def applications(home, fetch=False, only=None):
     if not fetch:
         import drawing   # here, not at the top: it reads this module
         return by_name(home, drawing.plain)
-    def read(path):
-        ref, fetched = main_ref(path, not only)
-        files = nyx.read_main(path, ref)
-        config, wrong = nyx.load(files)
-        if only and (config["name"] if config else path.name) == only:   # which one it is was read first, as last fetched
-            ref, fetched = main_ref(path, True)
-            files = nyx.read_main(path, ref)
-            config, wrong = nyx.load(files)
-        return ref, files, config, wrong
+    def read(path, kept):
+        def now(fetch):
+            ref = main_ref(path, fetch)[0]
+            files = nyx.read_main(kept, main_ref(kept, fetch)[0] if kept != path else ref)
+            return ref, files, *nyx.load(files)
+        ref, files, config, wrong = now(not only)
+        return now(True) if only and (config["name"] if config else path.name) == only else (ref, files, config, wrong)   # which one it is was read first, as last fetched
     return by_name(home, read)
 
 
 def by_name(home, read):
     """Each application by its name, as `read` gives (its main branch, its files, its settings, what is wrong with them) for
-    its path. Two applications with one name would be judged by each other's settings, so neither is usable."""
+    its path and the folder that holds its .nyx. Two applications with one name would be judged by each other's settings, so neither is usable."""
     found, names = {}, {}
     for path in nyx.app_paths(home.config / "apps"):
+        kept, kept_ref = nyx.settings_folder(path, home.config / "apps"), None
         try:
-            ref, files, config, wrong = read(path)
+            ref, files, config, wrong = read(path, kept)
+            kept_ref = main_ref(kept, False)[0] if kept != path else None
         except (OSError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:   # ValueError: a file name there that is not UTF-8, or an answer of git's that is not what was asked for
             ref, files, config, wrong = None, {}, None, [f"its .nyx can't be read from its main branch: {type(error).__name__}"]
         name = config["name"] if config else path.name
         names.setdefault(name, []).append(path)
-        found[name if len(names[name]) == 1 else f"{name} ({path})"] = App(path, ref, config, wrong, files)
+        found[name if len(names[name]) == 1 else f"{name} ({path})"] = App(path, ref, config, wrong, files, *((kept, kept_ref) if kept != path else ()))
     for name, paths in names.items():
         if len(paths) > 1:
             for key in [key for key, value in found.items() if value.path in paths]:
@@ -3146,7 +3153,7 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
         began, mark = time.time(), None
         try:
             mark = marked(home, st, application, job_name)
-            st.version_seen(name, job_name, mark, git(application.path, "rev-parse", "--short", application.ref))
+            st.version_seen(name, job_name, mark, git(application.settled[0], "rev-parse", "--short", application.settled[1]))
             with noted(home, name, job_name):
                 did = work(home, st, application, job_name, engines, host, again=bool(only))
             happened.append((name, job_name, did))

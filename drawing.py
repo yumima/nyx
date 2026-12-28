@@ -56,7 +56,7 @@ class Drawing(run.Home):
             return st
         return nyx.once(self, "state", opened)
 
-    def applications(self): return dict(nyx.once(self, "applications", lambda: run.by_name(self, lambda path: read(self, path))))
+    def applications(self): return dict(nyx.once(self, "applications", lambda: run.by_name(self, lambda path, kept: read(self, path, kept))))
 
     def merged(self, application, commit):
         """What run.merged says of the commit of an open pull request; None where that is to be asked by itself."""
@@ -151,11 +151,14 @@ def files_at(get, path, commit):
     return folder(get, there) if there and there[1] == "tree" else {}
 
 
-def plain(path):
-    """One application for `run.by_name`, for whoever decides or acts: all of it read now by one program, and nothing taken from what is kept for a page, nor kept for one."""
+def plain(path, kept=None):
+    """One application for `run.by_name`, for whoever decides or acts: all of it read now by one program, and nothing taken from what is kept for a page, nor kept for one. `kept` is the folder that holds its .nyx."""
     with objects(path) as get:
         ref, main = main_of(get)
-        files = files_at(get, path, main)
+        files = files_at(get, path, main) if kept in (None, path) else None
+    if files is None:
+        with objects(kept) as get:
+            files = files_at(get, kept, main_of(get)[1])
     return ref, files, *nyx.load(files)
 
 
@@ -187,14 +190,18 @@ def proposed(home):
     return list(branches), list(commits)
 
 
-def read(home, path):
+def read(home, path, kept=None):
     """One application for `run.by_name`: (its main branch, its files, its settings, what is wrong with them). What the open
     pull requests name is looked up by the same program."""
     branches, commits = nyx.once(home, "proposed", lambda: proposed(home))
     with objects(path) as get:
         ref, main = main_of(get)
-        config, wrong, files = settings_at(get, path, main)
+        settings = settings_at(get, path, main) if kept in (None, path) else None
         home.kept["commits", str(path)] = {ref: main} | {name: found[0] if (found := get(f"{name}^{{commit}}")) else None for name in (*branches, *commits)}
+    if settings is None:
+        with objects(kept) as get:
+            settings = settings_at(get, kept, main_of(get)[1])
+    config, wrong, files = settings
     return ref, files, config, wrong
 
 
