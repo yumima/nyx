@@ -76,8 +76,10 @@
   nyx uninstall [--purge] [--yes]   remove what makes Nyx run; with --purge its keys, record and settings too. It lists each path, then asks; --yes doesn't ask
   nyx --version             the newest tag of this checkout, or `untagged`
 
-  nyx                       with nothing after it, in a terminal: the session
+  nyx                       with nothing after it, in a terminal: the page in its window, as nyx desktop opens it; on a computer with no screen, the session
+  nyx session               the session, in this terminal: type what you want done, or / for its commands
   nyx session <application>   the session with that application chosen: its status, inbox, log, askings and agents alone
+  nyx help [all]            the commands that set Nyx up and look after it; with all, this list
   nyx ui [port]             the admin page, served to this computer only
   nyx api [port]            the queries as JSON over HTTP, read-only, to this computer only and to whoever names its token
   nyx desktop               the page in a window of its own with the loop behind it; --install puts its icon among your applications, on the desktop and in the dock
@@ -981,10 +983,32 @@ def grade(home, args):
 NOTHING_ON = "nothing ran: no job is switched on. enabled = true for a job in an application's .nyx/app.toml, merged into its main branch, switches it on"
 
 
+SHORT = """nyx: agents that build a software application and operate the business around it.
+
+  nyx                       open Nyx in its window, where the work is done
+  nyx init <account>        write this computer's settings
+  nyx add <folder | owner/name | https address>   list an application
+  nyx connect               what is connected, what each still needs, and the command that finishes it
+  nyx key set|drop <app> <name>   keep or drop a key; it is typed in, never passed as an argument
+  nyx check                 are the settings of every application usable?
+  nyx status                how everything stands
+  nyx stop | nyx resume     halt everything on this computer; let it run again
+  nyx backup <file> | nyx recover <file>   copy the record away; bring it back
+  nyx update                move to the newest version
+  nyx uninstall [--purge]   remove Nyx; with --purge its keys, record and settings too
+  nyx --version
+
+The work itself is done in the window: click, or type / in its field for the commands there.
+nyx help all lists every command, for scripts and for a computer with no screen."""
+
+
 def usage(name, rest=()):
     """What is said to a command that can't be taken as it was typed: how that one is written, and the whole help only when it is asked for."""
-    if name in ("", "help", "--help", "-h"):
+    if name == "help" and list(rest) == ["all"]:
         print(__doc__)
+        return 0
+    if name in ("", "help", "--help", "-h"):
+        print(SHORT)
         return 0 if name else 2
     listed = re.findall(r"^  nyx .*(?:\n {6,}.*)*", __doc__, re.M)
     forms = [one for one in listed if re.search(rf"\bnyx {re.escape(name)}(?![\w-])", one.partition("   ")[0])]   # the command itself, not where another's words name it
@@ -995,7 +1019,7 @@ def usage(name, rest=()):
         import difflib
         known = sorted({word for one in listed for word in re.findall(r"\bnyx (\w+)", one.partition("   ")[0])})
         near = difflib.get_close_matches(name, known, 1)
-        print(f"nyx has no command {name[:40]!r}{f'; did you mean nyx {near[0]}?' if near else '.'} nyx help lists every one")
+        print(f"nyx has no command {name[:40]!r}{f'; did you mean nyx {near[0]}?' if near else '.'} nyx help all lists every one")
     return 2
 
 
@@ -1279,7 +1303,11 @@ def main(args):
         return as_json(home, name, [one for one in rest if one != "--json"])
     try:
         if not args and sys.stdin.isatty():
-            import ops, session
+            import desktop, ops
+            if desktop.screen():
+                print("Nyx opens in its window. To work in this terminal instead: nyx session", flush=True)
+                return command(home, "desktop", [], run, service)
+            import session
             mark = ops.marked(home, "open")   # held until this program ends
             return session.run(home)
         if name in ("ui", "api", "session", "connect", "cases", "survey", "study", "suggest", "chief"):   # what works for a while without a cycle
@@ -1582,9 +1610,9 @@ def command(home, name, rest, run, service):
         return 0
     if name == "chief" and rest and not rest[0].startswith("-") and (len(rest) == 1 or rest[1:] in (["--again"], ["--clear"]) or not rest[1].startswith("--")):
         return chief_asked(home, rest[0], rest[1:], service)
-    if name == "session" and len(rest) == 1:   # the session with one application chosen
+    if name == "session" and len(rest) <= 1:   # the session in a terminal, with a name of that one application
         import session
-        return session.run(home, app=rest[0])
+        return session.run(home, app=rest[0]) if rest else session.run(home)
     if name == "ask" and len(rest) >= 3:   # kept, and its job run now, as `nyx run <app> <job>` would
         import engines
         result = service.ask(home, rest[0], rest[1], " ".join(rest[2:]), service.owner(home))

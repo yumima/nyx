@@ -107,31 +107,19 @@ nyx add ~/code/my-app                          # list it on this computer; one w
 nyx survey ~/code/my-app                       # what it is, how it is built and tested, kept as a report by a model on this computer; it changes nothing
 nyx draft ~/code/my-app                        # Nyx's template as its .nyx, every job off, on the branch nyx/draft-nyx; fill it in, push it and merge it, then pull the main branch into the folder
 cp -r examples/template/.nyx ~/code/my-app/    # the other way, in place of survey and draft: copy the template, edit app.toml, commit it to the main branch
-nyx check ~/code/my-app                        # validate one application's plug-in
 nyx add ~/code/my-app                          # again, once its .nyx is merged: now it is listed
 nyx connect app my-app                         # its keys are asked for and kept; each source, output and its code host is asked once, with nothing sent
 nyx connect account                            # choose from the accounts that can be connected, by number, and be taken through it step by step
 nyx connect account my-app https://bsky.social/@name.example.com   # an account at Bluesky or Mastodon, or a Facebook Page as https://graph.facebook.com/<page id>: its key is asked for and tried, its settings go on a branch only you push and merge
 nyx connect account my-app https://x.com/name  # an account at X: you sign in in your browser, through an app of your own there, and Nyx renews the sign-in; X charges for each use
-nyx check                                      # validate every path listed in ~/.config/nyx/apps
-nyx run --once                                 # one cycle: every enabled job of every application
-nyx inbox                                      # what needs you and what each answer does; then show, approve, reject, again <id>, or instead <id> "<words>" to have a plan made another way
-nyx suggest <id>                               # which answer an engine you called strong would give to one of them, and why; you decide
-nyx suggest --past my-app                      # how often that engine would have been right on what is answered already
-nyx status                                     # stop, ledger, applications; also stop, resume, log, report
-nyx ready my-app                               # whether it can be built, marketed and operated, and what is missing, each with its next step; the application's page and /ready in the session say the same
-nyx ui                                         # the admin page, on this computer only
-nyx desktop                                    # open Nyx: the same page in a window of its own, its agents at work while it is open
-nyx ask <app> <job> <words>                    # ask a job that reads owner for work, in your own words
-nyx chief my-app "<words>"                     # ask the chief you named for it in host.toml; it reads the main branch and answers, and changes nothing
+nyx status                                     # how everything stands; nyx stop halts everything, nyx resume lets it run again
 nyx remember "<words>"                         # a note for every application, told to engines on this computer; nyx forget <number> removes one
-nyx start my-app                               # its survey in a few lines, the jobs you can ask under their labels, and the command that asks one
-nyx                                            # the session: type what you want done, or / for its commands; nyx help lists every plain command
-nyx session my-app                             # the session of one application alone
+nyx                                            # open Nyx in its window; type / in its field for the commands there
+nyx session                                    # the same work in a terminal, for a computer with no screen; nyx session my-app is of that one application
 nyx cases examples/template                    # grade every job on its cases, with an engine named in host.toml
-nyx api                                        # the queries as JSON for a program on this computer; it changes nothing
 nyx update                                     # move to the newest version, once its own tests pass here
 nyx uninstall                                  # remove what makes Nyx run; --purge removes its keys, record and settings too. It lists every path, then asks
+nyx help                                       # these; nyx help all lists every command, for scripts
 ```
 
 With an engine called `strong = true` in `host.toml`, each item that needs you leads with one suggestion: which answer that engine would give, why, and what would make it wrong. It answers nothing: you decide. While Nyx is open it asks by itself, five times a day for one application at most, each asking of an engine outside this computer counted in its monthly cap; `suggestions = 0` under `[applications.<name>]` in `host.toml` switches it off.

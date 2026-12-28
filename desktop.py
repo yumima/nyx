@@ -105,6 +105,11 @@ def web_view(url, folder, shown):
     return True
 
 
+def screen():
+    """Is there a screen here to open a window on? Not where this terminal is of another computer."""
+    return not os.environ.get("SSH_CONNECTION") and (MAC or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")))
+
+
 def found_browsers(applications=("/Applications", "~/Applications")):
     """Each browser here that has an application mode: by its command, and on macOS by its application."""
     for name in BROWSERS:

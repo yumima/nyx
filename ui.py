@@ -51,6 +51,7 @@ import run
 import service
 import state
 import suggest
+import typed as typed_in
 
 # One small figure for each kind of actor, the same as in the README's pictures; a page uses one by its name.
 FIGURES = '<svg class="figures" width="0" height="0" aria-hidden="true"><defs><symbol id="person" viewBox="0 0 32 32"><circle class="flat" cx="16" cy="10.5" r="6.5"/><path class="flat" d="M3.5,30 C3.5,22 9.5,19 16,19 C22.500,19 28.5,22 28.5,30 z"/></symbol><symbol id="robot" viewBox="0 0 32 32"><path class="line" d="M16,7 V3.5"/><circle class="flat" cx="16" cy="3" r="2.2"/><rect class="flat" x="1.5" y="13.5" width="4" height="7" rx="2"/><rect class="flat" x="26.5" y="13.5" width="4" height="7" rx="2"/><rect class="flat" x="5" y="7" width="22" height="20" rx="7"/><circle class="eye" cx="11.8" cy="15.5" r="2.8"/><circle class="eye" cx="20.2" cy="15.5" r="2.8"/><path class="mark thin" d="M12,21.5 q4,2.6 8,0"/></symbol><symbol id="chief" viewBox="0 0 32 32"><path class="flat" d="M8,7 L10.5,1.5 L16,5 L21.5,1.5 L24,7 z"/><rect class="flat" x="1.500" y="14.5" width="4" height="7" rx="2"/><rect class="flat" x="26.5" y="14.5" width="4" height="7" rx="2"/><rect class="flat" x="5" y="8" width="22" height="20" rx="7"/><circle class="eye" cx="11.8" cy="16.5" r="2.8"/><circle class="eye" cx="20.2" cy="16.5" r="2.8"/><path class="mark thin" d="M12,22.5 q4,2.6 8,0"/></symbol><symbol id="shield" viewBox="0 0 32 32"><path class="flat" d="M16,2.5 L27.5,7 V15 C27.5,22.5 22.5,27.5 16,30 C9.5,27.5 4.500,22.5 4.500,15 V7 z"/><path class="mark" d="M10.5,16 l4,4 l7.5,-8.5"/></symbol><symbol id="core" viewBox="0 0 32 32"><path class="line" d="M11,3 V8 M16,3 V8 M21,3 V8 M11,24 V29 M16,24 V29 M21,24 V29 M3,11 H8 M3,16 H8 M3,21 H8 M24,11 H29 M24,16 H29 M24,21 H29"/><rect class="flat" x="7" y="7" width="18" height="18" rx="4"/><rect class="eye" x="12" y="12" width="8" height="8" rx="2"/></symbol><symbol id="window" viewBox="0 0 32 32"><rect class="flat" x="2.5" y="5" width="27" height="22" rx="5"/><rect class="eye" x="5.500" y="12" width="21" height="12" rx="2.5"/><circle class="eye" cx="7.5" cy="8.6" r="1.3"/><circle class="eye" cx="11.5" cy="8.6" r="1.3"/></symbol><symbol id="prompt" viewBox="0 0 32 32"><rect class="flat" x="2.5" y="5" width="27" height="22" rx="5"/><path class="mark mid" d="M9,12.5 l5,3.5 l-5,3.5 M17,20 h6"/></symbol><symbol id="branch" viewBox="0 0 32 32"><path class="line" d="M9,10 V22 M23,13 C23,19 9,16 9,22"/><circle class="flat" cx="9" cy="7" r="3.8"/><circle class="flat" cx="9" cy="25" r="3.8"/><circle class="flat" cx="23" cy="10" r="3.8"/></symbol><symbol id="globe" viewBox="0 0 32 32"><circle class="line" cx="16" cy="16" r="12.5"/><ellipse class="line" cx="16" cy="16" rx="5.5" ry="12.5"/><path class="line thin" d="M4,16 H28 M6,9.5 H26 M6,22.5 H26"/></symbol></defs></svg>'
@@ -170,6 +171,8 @@ a.go { display: inline-block; padding: .45rem 1rem; border-radius: var(--r-s); b
 .strip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .strip .dot { flex: none; margin: 0; }
 header:has(.hood.many) + .flows h3 { display: none; }
 header a.tab:focus, .foot a.tab:focus, .strip a:focus { background: color-mix(in srgb, var(--tint) 14%, transparent); color: inherit; } .strip a:focus-visible { outline-offset: -3px; }
+.typed { order: -1; flex: 1 1 100%; max-height: 40vh; overflow: auto; } .mid > .ask .typed button { display: flex; gap: .5rem; width: 100%; margin: 0; padding: .35rem .5rem; border: 0; background: none; color: inherit; font-weight: normal; text-align: left; } .mid > .ask .typed button:hover, .mid > .ask .typed button:focus { background: var(--pill); } .typed span { margin-left: auto; color: var(--soft); } .typed[hidden], .mid > .ask .typed button[hidden] { display: none; }
+.told { padding: 1rem 1.5rem; } .told pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ask button.leave { border: 0; background: none; padding: 0; color: var(--tint); font-weight: normal; text-decoration: underline; }
 body.talk { background: var(--paper); } .talk .top { position: sticky; top: 0; padding: .8rem max(1rem, calc((100% - 46.5rem) / 2)); border-bottom: 1px solid var(--line); background: var(--paper); overflow-wrap: anywhere; } .talk .top p { margin: .3rem 0; } .talk .top details { float: right; margin: 0; color: var(--soft); } .turns { max-width: 48.5rem; margin: 0 auto; padding: 1rem; } .turns p { overflow-wrap: anywhere; }
 .mine, .theirs { white-space: pre-wrap; overflow-wrap: anywhere; } .theirs { max-width: 40rem; } .mine { width: fit-content; max-width: 85%; margin: .8rem 0 .8rem auto; padding: .6rem .9rem; border-radius: 1rem; background: var(--pill); }
@@ -1087,14 +1090,18 @@ def field(token, app, item=None, words="", moving=False, piece="", named=False, 
     about = (f'<input type="hidden" name="about" value="{e(item["id"])}"><p class="about"><span title="{e(item["title"])}">About: {e(item["title"])}</span> '
              '<button class="leave" name="leave" value="yes" formnovalidate>leave it out</button></p>') if item else f'<p class="about"><span>To the chief of {e(app)}</span></p>' if named else ""   # a button, since a link would lose what is typed
     kept = f' data-piece="{e(piece)}"' if piece else ""
-    stands = f'<p class="about cannot">{e(cannot)} What you send before that is given back to you here.</p>' if cannot else ""
+    stands = f'<p class="about cannot">{e(cannot)} What you send before that is given back to you here; commands, which begin with /, work.</p>' if cannot else ""
     return (f'<form class="ask" method="post" action="/chief-ask"{" data-moving=yes" if moving else ""}{kept}><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="once" value="{secrets.token_hex(8)}">{about}{stands}'
-            f'<textarea name="text" maxlength="{chief.WORDS}" required aria-label="{e("What you ask the chief of " + app)}" placeholder="{e("Ask the chief about this, or say what should be different" if item else f"Ask the chief of {app}, or describe the work")}">\n{e(words)}</textarea><button>Send</button><input type="hidden" name="only" value="{e(app)}"></form>')
+            f'<textarea name="text" maxlength="{chief.WORDS}" required aria-label="{e("What you ask the chief of " + app)}" placeholder="{e("Ask the chief about this, or say what should be different" if item else f"Ask the chief of {app}, or describe the work")}">\n{e(words)}</textarea>{TYPED}<button>Send</button><input type="hidden" name="only" value="{e(app)}"></form>')
+
+
+TYPED = '<div class="typed" hidden>' + "".join(f'<button type="button" value="/{name}{" " if follows else ""}"><b>/{name}</b> {e(follows)}<span>{e(does)}</span></button>' for name, follows, does in typed_in.COMMANDS) + "</div>"   # the list the script shows while a command is typed
 
 
 def conversation(home, app, said="", anew=False):
-    """What was said with the chief, in a frame, which alone is asked for anew; and when nothing was said yet, or `anew`, how to begin. `said` is why nothing was asked."""
+    """What was said with the chief, in a frame, which alone is asked for anew; and when nothing was said yet, or `anew`, how to begin. `said` is why nothing was asked, or what a command that was carried out answered."""
     import chief   # here, not at the top: it reads modules this one does
+    told = ('" role="status">' if said.startswith(("started: ", "stopped: ")) else ' failed" role="alert">') + e(said)
     try:
         new = not chief.turns(home, app)
         ready = not (new or anew) or chief.standing(home, app)["state"] in ("ready", "answering")
@@ -1108,7 +1115,7 @@ def conversation(home, app, said="", anew=False):
     takes = next((job for job, values in config["jobs"].items() if values["enabled"] and "owner" in values["reads"]), None) if config else None
     to_do = f' Without a chief, in a terminal: <code>nyx ask {e(shlex.quote(app))} {e(takes)} "…"</code>' if takes else ""
     return (f'<iframe name="talk"{" class=short" if new or anew and not ready else " class=bar scrolling=no" if anew else ""} title="The conversation" src="{e(chief_at(app, part="head" if anew else "talk"))}"></iframe>'
-            + (f'<div class="fresh"><h2>What should be done?</h2><p class="meta">Say it in your own words. The chief answers, or proposes who does it: you press once, and the work begins.{to_do}</p><p>{ways}</p></div>' if new or anew else "") + (f'<p class="said failed" role="alert">{e(said)}</p>' if said else ""))
+            + (f'<div class="fresh"><h2>What should be done?</h2><p class="meta">Say it in your own words. The chief answers, or proposes who does it: you press once, and the work begins.{to_do}</p><p>{ways}</p></div>' if new or anew else "") + (f'<p class="said{told}</p>' if said else ""))
 
 
 def desk(named, left, middle, asks, right=""):
@@ -1710,7 +1717,7 @@ def chief_at(app, **more):
 # loaded again then, for what stops the sending stops that too, and once more for words that arrived late.
 SCRIPT = """
 const form = document.querySelector('form[action="/chief-ask"]'), box = form.elements.text, line = document.createElement("p"), about = form.elements.about;
-const mine = "unsent " + form.elements.only.value + (about ? " " + (form.dataset.piece || about.value) : ""), says = "Enter sends, Shift+Enter begins a new line.";
+const mine = "unsent " + form.elements.only.value + (about ? " " + (form.dataset.piece || about.value) : ""), says = "Enter sends, Shift+Enter begins a new line, / lists commands.";
 const keep = words => { try { words ? sessionStorage.setItem(mine, words) : sessionStorage.removeItem(mine); } catch {} };
 const kept = () => { try { return sessionStorage.getItem(mine) || ""; } catch { return ""; } };
 const unlock = () => { box.readOnly = false; line.textContent = says; keep(box.value); };
@@ -1752,7 +1759,13 @@ line.className = "meta"; line.setAttribute("role", "status"); box.after(line);
 const before = kept(), anew = (performance.getEntriesByType("navigation")[0] || {}).type === "navigate";
 if (before) box.value = !anew || before.includes(box.value) ? before : before + "\\n" + box.value;
 unlock(); box.focus({preventScroll: true}); box.setSelectionRange(box.value.length, box.value.length);
-box.addEventListener("input", () => keep(box.value));
+const list = form.querySelector(".typed"), typed = [...list.children];
+const offer = () => { const begun = /^\\/[a-z]*$/i.test(box.value) && !box.readOnly;   // while its name is typed, and not after
+  for (const one of typed) one.hidden = !one.value.startsWith(box.value.toLowerCase());
+  list.hidden = !begun || typed.every(one => one.hidden); };
+for (const one of typed) one.addEventListener("click", () => { box.value = one.value; keep(box.value); box.focus(); offer(); if (!one.value.endsWith(" ")) form.requestSubmit(); });
+offer();
+box.addEventListener("input", () => { keep(box.value); offer(); });
 const ways = [...document.querySelectorAll("a[data-begin]")], begun = ways.map(way => way.textContent);
 for (const way of ways) way.addEventListener("click", event => {
   event.preventDefault();
@@ -1764,21 +1777,23 @@ const used = () => box.value || box.readOnly || document.querySelector(".mid det
 const look = () => { used() ? setTimeout(look, 5000) : location.reload(); };
 if (form.dataset.moving) setTimeout(look, 10000);
 box.addEventListener("keydown", event => {
+  const first = list.hidden ? null : typed.find(one => !one.hidden);
+  if (event.key === "Tab" && !event.shiftKey && first && box.value !== first.value) { event.preventDefault(); box.value = first.value; keep(box.value); offer(); return; }
   if (event.key === "Escape" && box.readOnly) { stop(); unlock(); again(); setTimeout(again, 5000); }
   if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
   if (!event.repeat && !box.readOnly && box.value.trim()) form.requestSubmit();
 });
-form.addEventListener("submit", () => { box.readOnly = true; line.textContent = "Sending. Escape opens the field again."; keep(""); });
+form.addEventListener("submit", () => { box.readOnly = true; list.hidden = true; line.textContent = "Sending. Escape opens the field again."; keep(""); });
 addEventListener("pageshow", event => { if (event.persisted) unlock(); });
 """
 SCRIPT_SOURCE = f"'sha256-{base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()}'"   # what the policy of that page allows, and nothing else
 
 
-def chief_page(home, token, app, item=None, words="", said=""):
+def chief_page(home, token, app, item=None, words="", said="", told=None):
     """An application's home with the conversation with its chief open: what was said in a frame, which alone is asked for anew,
     and under it the form, which stands still, with the script by which Enter sends it. `item` is what chief.open_item told of what is open beside the words, `words`
-    what stands in the field, and `said` why nothing was asked. Where the record can't be read all of this is there all the same, so that no words are lost for it."""
+    what stands in the field, and `said` why nothing was asked. With `told`, a command's name and the lines it answers with stand in the conversation's place. Where the record can't be read all of this is there all the same, so that no words are lost for it."""
     try:
         with drawing.of(home) as once:
             now, inbox = service.status(once), service.needs(once)
@@ -1787,7 +1802,12 @@ def chief_page(home, token, app, item=None, words="", said=""):
         now, inbox, found, work = None, None, [], None
     id = item["id"] if item else ""
     piece = next((one.key for one in work or () if one.holds("" if id.startswith("owner/") else id, id.removeprefix("owner/"))), "") if id else ""
-    return keep_chosen(desk(("Chief", app), side(token, now, inbox, app, app, found, work, "chief"), conversation(home, app, said), field(token, app, item, words, piece=piece)), app)
+    return keep_chosen(desk(("Chief", app), side(token, now, inbox, app, app, found, work, "chief"), answered_to(app, *told) if told else conversation(home, app, said), field(token, app, item, words, piece=piece)), app)
+
+
+def answered_to(app, name, lines):
+    """What a command typed in the field answers with."""
+    return f'<section class="work told"><h2>/{e(name)}</h2><pre>{e(chr(10).join(lines))}</pre><p><a href="{e(chief_at(app))}">Back to the chief</a></p></section>'
 
 
 def unkept(error):
@@ -1955,7 +1975,7 @@ def handler(home, token, port, beside, window=None):
                 return self.send(200, *FILES[url.path], lasting=self.path == marked(url.path, FILES[url.path][0]))
             query = urllib.parse.parse_qs(url.query)
             if url.path == "/chief":
-                return self.chief_shown(*(query.get(name, [""])[0][:200] for name in ("only", "part", "about")))
+                return self.chief_shown(*(query.get(name, [""])[0][:200] for name in ("only", "part", "about", "show")))
             if url.path == "/favicon.ico":   # a browser asks for it by itself: nothing is read for that
                 return self.send(404, "not found")
             if url.path != "/":
@@ -1983,7 +2003,7 @@ def handler(home, token, port, beside, window=None):
                 return self.lost(404, str(error))
             self.send(404, f'<!doctype html><html lang="en"><meta charset="utf-8"><title>Nyx</title>{SHEET}<p>{e(str(error))}</p>' + (f'<pre class="sent copy">{e(words)}</pre>' if words else "") + "</html>", framed=True)
 
-        def chief_shown(self, only, part, about):
+        def chief_shown(self, only, part, about, show=""):
             """The conversation with an application's chief: that application's home with it open, or the part of it that its frame shows. Opening it asks the chief nothing."""
             import chief   # here, not at the top: only the conversation needs it
             if not only:   # the home itself: of the first application listed, or how to begin
@@ -1995,6 +2015,16 @@ def handler(home, token, port, beside, window=None):
             if part in ("talk", "head"):
                 return self.send(200, chief_talk(home, token, only, ended=beside.ended, part=part), framed=True)
             item, said = None, ""
+            if show in typed_in.SHOWN:   # what a command of the field answers with, in the conversation's place
+                try:
+                    told = typed_in.shown(home, only, show)
+                except service.ledger.Broken as error:
+                    told = [f"refused: {error}"]
+                except state.Busy:
+                    told = ["held: the record is in use on this computer; try again in a moment"]
+                except (OSError, sqlite3.Error) as error:
+                    told = [unkept(error)]
+                return self.send(200, chief_page(home, token, only, told=(show, told)))
             try:
                 item = chief.open_item(home, only, about) if about else None
             except (OSError, sqlite3.Error) as error:
@@ -2063,6 +2093,9 @@ def handler(home, token, port, beside, window=None):
                         pass
                     elif asks:
                         item = unread(form["about"][:200]) if form.get("about") else None   # kept as it came, should it not be readable now
+                        if found := typed_in.read(words):   # a command, of which the chief hears nothing: before the record is read, since a stop holds whether it can be or not
+                            press.where = self.by_command(only, *found)
+                            return self.send(303, "", location=press.where)
                         item = chief.open_item(home, only, item["id"]) if item else None
                         asking = chief.begin(home, only, words, item)
                         if not beside.ask(only, asking):
@@ -2098,6 +2131,49 @@ def handler(home, token, port, beside, window=None):
                 if not said and not leave:
                     return self.send(303, "", location=where + ("#started" if self.path == "/chief-start" else ""))   # by which the page around the frame knows to show the new piece of work
                 self.send(200, chief_page(home, token, only, item, words, said) if asks else chief_talk(home, token, only, said, beside.ended, typed, first), framed=not asks)
+
+        def by_command(self, app, name, rest):
+            """Carry out a command typed in the field: where its answer is shown. One that can't be is refused, and its words stay in the field."""
+            import chief   # here, not at the top: only the conversation needs it
+            if why := typed_in.wrong(name, rest):
+                raise chief.Refused(why)
+            if name in typed_in.SHOWN:
+                return chief_at(app, show=name)
+            if name in ("new", "needs"):
+                return "/?" + urllib.parse.urlencode({"only": app, "view": name})
+            if name == "stop":
+                result = service.stop(home, service.owner(home))
+                if result["result"] != "stopped":
+                    raise chief.Refused(result["reason"])
+                return "/?" + urllib.parse.urlencode({"only": app, "view": "work", "said": f"{result['result']}: {result['reason']}"})
+            if name == "run":
+                if why := self.run_now(app, rest):
+                    raise chief.Refused(why)
+                return "/?" + urllib.parse.urlencode({"only": app, "view": "work", "said": f"started: {rest} of {app}; reload this page to see what it made"})
+            job, words = rest.split(None, 1) if name == "ask" else (typed_in.planner(home, app), rest)
+            if job is None:
+                raise chief.Refused("no job here takes what you ask and makes a plan: one does once it lists owner in what it reads")
+            result = service.ask(home, app, job, words.strip(), service.owner(home))
+            if result["result"] != "asked":
+                raise chief.Refused(result["reason"])
+            with contextlib.suppress(RuntimeError):   # no thread can be started: the asking is kept, and the loop takes it up
+                self.take_up(app, job)
+            return "/?" + urllib.parse.urlencode({"only": app, "view": "work", "ask": result["reason"]})
+
+        def run_now(self, app, job):
+            """Start one job, the same as `nyx run <app> <job>`, and leave it to finish on its own: why it was not started, or ""."""
+            if not any((one["app"], one["job"]) == (app, job) for one in service.jobs(home)):
+                return "no such enabled job"
+            with state.lock(home.data), state.working(home.data, app):   # Busy here means a cycle is working on this application, and the page says so
+                pass
+            service.ledger.ready(home.ledger)   # said now, where it is seen: nothing is started that could not be recorded
+            def later():
+                try:
+                    run.cycle(home, engines.available(home.host(), home), only=(app, job))
+                except Exception as error:   # said where the owner looks, not lost with the thread
+                    run.record(home, app=app, job=job, stage="decide", result="skipped", reason=f"asked for from the page: {type(error).__name__}", end=run.end_of(error))
+            beside.go(later)
+            return ""
 
         def start_proposed(self, app, id, words):
             """Ask the job a chief proposed for the task as the owner sent it, as `nyx ask` does: (why nothing was asked, or "", the asking that had come of it already, or "")."""
@@ -2176,21 +2252,10 @@ def handler(home, token, port, beside, window=None):
             elif self.path == "/stop":
                 result = service.stop(home, who)
             elif self.path == "/run":   # the same as `nyx run <app> <job>`, started here and left to finish on its own
-                only = (form.get("app", ""), form.get("job", ""))
-                if not any((one["app"], one["job"]) == only for one in service.jobs(home)):
-                    result = {"result": "refused", "reason": "no such enabled job"}
-                else:
-                    self.only = self.only or only[0]   # back to the tab of the application whose job was run
-                    with state.lock(home.data), state.working(home.data, only[0]):   # Busy here means a cycle is working on this application, and the page says so
-                        pass
-                    service.ledger.ready(home.ledger)   # said now, where it is seen: nothing is started that could not be recorded
-                    def later():
-                        try:
-                            run.cycle(home, engines.available(home.host(), home), only=only)
-                        except Exception as error:   # said where the owner looks, not lost with the thread
-                            run.record(home, app=only[0], job=only[1], stage="decide", result="skipped", reason=f"asked for from the page: {type(error).__name__}", end=run.end_of(error))
-                    beside.go(later)
-                    result = {"result": "started", "reason": f"{only[1]} of {only[0]}; reload this page to see what it made"}
+                app, job = form.get("app", ""), form.get("job", "")
+                self.only = self.only or app if any((one["app"], one["job"]) == (app, job) for one in service.jobs(home)) else self.only   # back to the tab of the application whose job was run
+                why = self.run_now(app, job)
+                result = {"result": "refused", "reason": why} if why else {"result": "started", "reason": f"{job} of {app}; reload this page to see what it made"}
             elif self.path == "/ask":   # the same as `nyx ask <app> <job> <words>`, for whoever sends it: no form of the page does. Kept, and its job started here and left to finish on its own
                 app, _, job = form.get("to", "").partition("/")
                 result = service.ask(home, app, job, form.get("text", ""), who)

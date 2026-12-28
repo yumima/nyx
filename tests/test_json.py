@@ -84,7 +84,7 @@ class Json(test_one_application.Two):
                 code, told = self.json(*typed)
                 self.assertEqual((code, list(told)), (2, ["refused"])); self.assertIn("inbox", told["refused"])
         self.assertEqual(self.home.ledger.read_bytes(), before); self.assertFalse(self.home.stop_file.exists())
-        self.assertEqual(self.command("help")[1].count("--json"), 1)
+        self.assertEqual(self.command("help", "all")[1].count("--json"), 1)
 
 
 if __name__ == "__main__":

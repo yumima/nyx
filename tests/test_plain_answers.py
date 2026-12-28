@@ -18,9 +18,21 @@ class PlainAnswers(Fixture):
         for typed, there, not_there in ((("connect", "acount", "x"), "nyx connect app <application>", "nyx inbox"), (("connect", "account", "x"), "nyx connect account <application> <address>", "nyx connect app"),
                                         (("approve",), "nyx approve <id>", "nyx reject"), (("cases",), "nyx cases <checkout>", "nyx draft"), (("compare", "x"), "nyx compare <checkout> <job> <file>", "nyx study"), (("uninstall", "--prge"), "nyx uninstall [--purge]", "nyx update")):
             code, said = self.command(*typed); self.assertEqual(code, 2, typed); self.assertIn(there, said); self.assertNotIn(not_there, said)
-        self.assertEqual(self.command("upate"), (2, "nyx has no command 'upate'; did you mean nyx update? nyx help lists every one\n"))
-        for asked in ("help", "--help", "-h"): self.assertEqual(self.command(asked), (0, nyx.__doc__ + "\n"))
-        self.assertEqual(self.command(), (2, nyx.__doc__ + "\n"))
+        self.assertEqual(self.command("upate"), (2, "nyx has no command 'upate'; did you mean nyx update? nyx help all lists every one\n"))
+        for asked in ("help", "--help", "-h"): self.assertEqual(self.command(asked), (0, nyx.SHORT + "\n"))
+        self.assertEqual(self.command("help", "all"), (0, nyx.__doc__ + "\n")); self.assertEqual(self.command(), (2, nyx.SHORT + "\n"))
+    def test_the_short_help_names_few_commands_and_each_is_in_the_whole_list(self):
+        named = lambda text: {word for line in text.splitlines() if line.startswith("  nyx ") for word in __import__("re").findall(r"\bnyx ([a-z]+)", line.partition("   ")[0])}
+        self.assertLessEqual(len(named(nyx.SHORT)), 13); self.assertEqual(named(nyx.SHORT) - named(nyx.__doc__), set())
+    def test_nyx_alone_opens_the_window_where_there_is_a_screen_and_the_session_where_there_is_none(self):
+        import desktop, session
+        there = unittest.mock.Mock(isatty=lambda: True)
+        for screen, opens, not_ in ((True, (desktop, "run"), (session, "run")), (False, (session, "run"), (desktop, "run"))):
+            with unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}), unittest.mock.patch.object(sys, "stdin", there), unittest.mock.patch.object(desktop, "screen", return_value=screen), \
+                 unittest.mock.patch("ops.at_login", return_value=[]), unittest.mock.patch.object(*opens, return_value=0) as opened, unittest.mock.patch.object(*not_) as other, contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(nyx.main([]), 0); opened.assert_called_once(); other.assert_not_called()
+        for given, here in (({"DISPLAY": ":0"}, True), ({"WAYLAND_DISPLAY": "wayland-0"}, True), ({}, False), ({"DISPLAY": "localhost:10.0", "SSH_CONNECTION": "a b"}, False)):
+            with unittest.mock.patch.dict(os.environ, given, clear=True), unittest.mock.patch.object(desktop, "MAC", False): self.assertEqual(desktop.screen(), here, given)
     def test_every_command_there_is_is_known_to_the_help(self):
         import re
         text = pathlib.Path(nyx.__file__).read_text(encoding="utf-8"); text = text[text.index("def operate("):]   # where the commands are told apart
