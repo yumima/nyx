@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """`nyx update` that is asked to end while it tests a version, by a closed terminal or a signal, ends what the tests started and takes its working copy away."""
-import contextlib, os, pathlib, signal, subprocess, sys, tempfile, threading, time, unittest, unittest.mock
+import contextlib, io, os, pathlib, signal, subprocess, sys, tempfile, threading, time, unittest, unittest.mock
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-import ops, run
+import nyx, ops, run
 
 LONG = '''import os, pathlib, subprocess, sys, time
 child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
@@ -17,7 +17,7 @@ UPDATE = '''import pathlib, signal, sys
 signal.signal(signal.SIGHUP, signal.SIG_DFL)   # these tests may themselves run under nohup
 root, copy, config, data = sys.argv[1:]
 sys.path.insert(0, root)
-import ops, run
+import nyx, ops, run
 ops.update(copy, run.Home(pathlib.Path(config), pathlib.Path(data)))
 '''
 
@@ -63,6 +63,19 @@ class UpdateEnded(unittest.TestCase):
         self.version("v0.0.2", tests)
         self.git("checkout", "-q", "--detach", "v0.0.1")
 
+    def test_what_an_update_is_doing_is_shown_all_the_while(self):
+        self.newer("import os, time\nassert os.environ['NYX_TESTS_SHOWN']\nprint('noise')\nfor n in (1, 2): print(n, 'of 2 files', flush=True); time.sleep(1.2)\n"); shown, said = [], []
+        self.assertTrue(ops.update(self.copy, run.Home(self.root / "config", self.root / "data"), said.append, shown.append)[1])
+        self.assertEqual((shown[0], shown[-1]), ("Looking for a newer version", "Its tests passed: moving to v0.0.2")); self.assertIn("Ctrl-C stops them, and nothing is changed", said[0])
+        self.assertIn("Testing v0.0.2: 0 s", shown); self.assertTrue(any(line.startswith("Testing v0.0.2: 1 of 2 files, ") for line in shown), shown); self.assertTrue(any(line.startswith("Testing v0.0.2: 2 of 2 files, ") for line in shown), shown)
+        self.assertEqual((ops.lasted(9), ops.lasted(65), ops.lasted(600)), ("9 s", "1 min 05 s", "10 min 00 s"))
+    def test_one_line_is_written_over_in_a_terminal_and_a_file_gets_few(self):
+        out, now = io.StringIO(), [0]; out.isatty = lambda: True; shown = nyx.Doing(out)
+        shown("Testing: 1"); shown("Testing: 2" + "x" * 5000); shown.say("done"); shown.close()
+        self.assertTrue(out.getvalue().startswith("\r\033[KTesting: 1\r\033[KTesting: 2")); self.assertTrue(out.getvalue().endswith("\r\033[Kdone\n")); self.assertLess(len(out.getvalue()), 1000); self.assertEqual(out.getvalue().count("\n"), 1)
+        out = io.StringIO(); shown = nyx.Doing(out, lambda: now[0]); shown("Looking")
+        for second in range(61): now[0] = second; shown(f"Testing: {second} s")
+        shown.close(); self.assertEqual(out.getvalue(), "Looking\nTesting: 0 s\nTesting: 30 s\nTesting: 60 s\n")
     def test_a_closed_terminal_and_an_ask_to_end_leave_nothing_behind(self):
         self.newer(LONG)
         note = self.root / "child"
@@ -88,9 +101,9 @@ class UpdateEnded(unittest.TestCase):
         mine = lambda *told: None
         self.addCleanup(signal.signal, signal.SIGTERM, signal.signal(signal.SIGTERM, mine))
         noted, answers, real = [], [], ops.tested
-        def tested(tree):
+        def tested(tree, **more):
             noted.append(signal.getsignal(signal.SIGTERM))
-            return real(tree)
+            return real(tree, **more)
         def update():
             answers.append(ops.update(self.copy, run.Home(self.root / "config", self.root / "data"), say=lambda line: None))
         with unittest.mock.patch.object(ops, "tested", tested):

@@ -21,7 +21,11 @@ def ran(path, own):
 
 def main():
     began, files = time.monotonic(), sorted(HERE.glob("test*.py"), key=lambda path: -path.stat().st_size)   # the longest first, so none is left for the end
-    with concurrent.futures.ThreadPoolExecutor(min(BESIDE, os.cpu_count() or 1)) as beside: ended = list(beside.map(one, files))
+    with concurrent.futures.ThreadPoolExecutor(min(BESIDE, os.cpu_count() or 1)) as beside:
+        ended = []
+        for told in concurrent.futures.as_completed([beside.submit(one, path) for path in files]):
+            ended.append(told.result())
+            if os.environ.get("NYX_TESTS_SHOWN"): print(f"{len(ended)} of {len(files)} files", flush=True)   # for `nyx update`, which shows it; whoever else reads these tests is told only how they ended
     count = lambda pattern, said: sum(map(int, re.findall(pattern, said, re.M)[-1:]))
     wrong = [(name, said) for name, code, said in ended if code != 0 and not (code == 5 and count(r"skipped=(\d+)", said))]   # 5: Python's word for "no test ran"; where all were skipped, that is said
     for name, said in sorted(wrong): print(f"{said}\n{name} FAILED\n", file=sys.stderr)
