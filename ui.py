@@ -122,7 +122,7 @@ header a.tab.name { color: inherit; font-size: var(--t-l); font-weight: 700; pad
 .flat { stroke: none; } .eye { fill: var(--card); stroke: none; } .line { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; } .mark { fill: none; stroke: var(--card); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; } .mark.thin, .line.thin { stroke-width: 1.8; } .mark.mid { stroke-width: 2.2; }
 .c-people { color: var(--people); } .c-nyx { color: var(--tint); } .c-app { color: var(--app); } .c-engine { color: var(--engine); } .c-outside { color: var(--outside); }
 .card.r-people { fill: color-mix(in srgb, var(--people) 8%, var(--card)); stroke: var(--people); } .card.r-nyx { fill: color-mix(in srgb, var(--tint) 8%, var(--card)); stroke: var(--tint); } .card.r-app { fill: color-mix(in srgb, var(--app) 8%, var(--card)); stroke: var(--app); } .card.r-engine { fill: color-mix(in srgb, var(--engine) 8%, var(--card)); stroke: var(--engine); } .card.r-outside { fill: color-mix(in srgb, var(--outside) 6%, var(--card)); stroke: var(--outside); }
-.agents.listed { display: none; } .listed .in { height: auto; padding: 0; } .listed div.agent { padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .in.sys { white-space: normal; } .in.sys small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in.sys code { font: 12px ui-monospace, monospace; color: inherit; }
+.agents.listed { display: none; } .listed .in { height: auto; padding: 0; } .listed div.agent { padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .listed div.agent > a { display: block; color: inherit; text-decoration: none; } .listed form { float: right; } .in.sys { white-space: normal; } .in.sys small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in.sys code { font: 12px ui-monospace, monospace; color: inherit; }
 .agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 1rem; } a.agent { display: block; padding: .9rem 1rem; border-radius: var(--r-m); background: var(--card); border: 1px solid var(--line); color: inherit; text-decoration: none; box-shadow: 0 1px 2px rgb(0 0 0 / .06), 0 4px 12px rgb(0 0 0 / .05); }
 a.agent:hover { border-color: var(--tint); } .agent b { font-size: var(--t-m); } .agent p { margin: .35rem 0 0; font-size: var(--t-s); } .agent small { color: var(--soft); } .agent .state { float: right; font-size: var(--t-s); font-weight: 600; }
 .agent .when .dot { margin: 0 0 0 .2rem; width: .45rem; height: .45rem; } .dot.busy { background: var(--tint); animation: beat 1.2s ease-in-out infinite; } @keyframes beat { 50% { opacity: .35; } } .wide table { background: var(--card); border-radius: var(--r-m); } .wide td { padding: .35rem .8rem; vertical-align: baseline; } .wide td a { color: inherit; text-decoration: none; } .wide td a:hover, .wide td a:focus-visible, .rows a:hover, .rows a:focus-visible { text-decoration: underline; } .rows a { color: inherit; text-decoration: none; font-weight: 500; } .rows small { color: var(--soft); }
@@ -155,7 +155,7 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .picks { display: flex; flex-wrap: wrap; gap: .4rem; max-height: 14rem; overflow-y: auto; } .ask .picks button { background: var(--card); color: inherit; border-color: var(--line); font-weight: normal; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
 .need p { margin: .1rem 0; font-size: var(--t-s); } .need code, .begin code { overflow-wrap: anywhere; } .scroll { overflow-x: auto; }
 .wanted, .came { max-width: 46rem; margin: 0 0 1rem; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); overflow-wrap: anywhere; } .wanted p, .came p { margin: .3rem 0; } .closely { padding: .5rem .75rem; border-radius: var(--r-s); background: color-mix(in srgb, var(--gold) 22%, var(--card)); overflow-wrap: anywhere; }
-.suggested { max-width: 46rem; margin: .6rem 0; padding: .8rem 0 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .suggested p { margin: .2rem 0; }
+.suggested { max-width: 46rem; margin: .6rem 0; padding: .8rem 0 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .suggested p { margin: .2rem 0; } .rests { margin: .5rem 0; } .rests h4 { margin: .6rem 0 .1rem; font-size: var(--t-s); color: var(--soft); } .rests ul { margin: 0; padding-left: 1.1rem; }
 .way:has(details.whole[open]) { flex: 1 0 100%; } .way details.whole textarea { min-height: 6rem; } .ways { display: flex; flex-wrap: wrap; gap: .9rem 1.4rem; align-items: flex-start; margin: .9rem 0; } .way { max-width: 100%; } .way > small { display: block; max-width: 15rem; margin-top: .3rem; color: var(--soft); } .way code { display: block; margin-top: .2rem; overflow-wrap: anywhere; } .way details { margin: 0; } .way summary { padding: .45rem 0; cursor: pointer; } .way .later { margin: 0; }
 a.go { display: inline-block; padding: .45rem 1rem; border-radius: var(--r-s); background: var(--tint); color: var(--on); text-decoration: none; }
 .came.good { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, var(--card)); } .came.soon { border-color: var(--brass); background: color-mix(in srgb, var(--gold) 16%, var(--card)); } .came.bad { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, var(--card)); }
@@ -228,6 +228,7 @@ def called(item):
 
 
 STANDS = {"working": "busy", "idle": "fine", "not yet run": "", "skipped": "skip", "resting": "skip"}   # how a job stands, as a dot; any other word is of what broke
+LATELY = ("idle", "skipped", "broke off")   # the states that are of the last run, so that what the ledger says of it tells more
 CAME = {"worked": ("fine", "did its work"), "skipped": ("skip", "was skipped"), "failed": ("wrong", "broke off"), "": ("skip", "was skipped or broke off: which is not known")}   # how a run came out, as a dot and in words
 
 
@@ -256,7 +257,7 @@ def suggested(one):
     if one is None:
         return ""
     if one["came"] == suggest.SUGGESTED:
-        why, label = suggest.says(one["why"]), "merge it" if one["label"] == service.THERE else one["label"]
+        why, label = suggest.says(one["why"]), one["label"] if one["label"] != service.THERE else "open it again" if one["then"] == service.REOPENED else "merge it"
         said = (f'<p><b>{e("Suggested: " + label)}</b> <small>by {e(one["engine"])}</small></p><p>Its reason: {cut(why, 160)}</p>'
                 f'<details><summary>Why, and when this would be wrong</summary>{f"<p>{e(why)}</p>" if len(why) > 160 else ""}<p>Wrong if, it says: {e(suggest.says(one["wrong_if"]))}</p><p>{e("Then: " + one["then"])}</p><p class="meta">{e(one["measured"])}</p></details>')
     else:
@@ -350,6 +351,15 @@ def two_lines(item, over=""):
 def noted(need): return f'<p class="closely">{e(need["note"])}</p>' if need["note"] else ""
 
 
+def based(item):
+    """What an answer to it rests on, as service.rests_on tells it: in one line, and whole where it is opened. It is open by itself where something in it asks for a closer look."""
+    found = item.get("rests") or ()
+    if not found:
+        return ""
+    lines = "".join(f'<h4>{e(one["what"])}</h4><ul>{"".join(f"<li>{e(line)}</li>" for line in one["lines"])}</ul>' for one in found)
+    return f'<details class="rests"><summary>{e(" · ".join(one["short"] for one in found if one["short"]))}</summary>{lines}</details>'
+
+
 def calls(call):
     """The tool an effect calls, and what the settings give it beside the item's own fields: a yes is to these too."""
     return (f'<p class="meta">{e("The tool " + call["tool"] + " at " + call["at"] + " is given each of these fields" + (", and what the settings fix:" if call["fixed"] else "."))}</p>'
@@ -373,10 +383,11 @@ def card(home, token, item, apps):
     else:
         yes = any(option["label"] in (service.APPROVE, service.NOW, service.AGAIN) for option in need["options"])
         named = service.title(item)
-        rest = two_lines(item, named) + (f"<details><summary>All of it</summary>{fields(item['content'])}</details>" if yes else "")
-    head = f'<h2 title="{e(named)}">{e(named)}</h2><p>{e(need["ask"])}</p>' if named else f'<h2>{e(need["ask"])}</h2>'
-    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p>{head}{careful(one)}{noted(need)}{about}{suggested(one)}{answers(token, item, need, one)}{rest}'
-            f'<p><a href="/?item={e(item["id"])}" aria-label="{e("Details: " + called(item))}">Details</a></p></section>')
+        rest = two_lines(item, named) + (f"<details><summary>All of it</summary>{fields(item['content'])}</details>" if yes or len(named) > 120 else "")
+    head = f'<h2 title="{e(named)}">{cut(named, 120)}</h2><p>{e(need["ask"])}</p>' if named else f'<h2>{e(need["ask"])}</h2>'
+    change = f' · <a href="{e(service.linked(item["ref"]) or "/?item=" + item["id"])}" rel="noreferrer noopener">The change</a>' if item["kind"] == "pull-request" else ""
+    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p>{head}{careful(one)}{noted(need)}{about}{based(item)}{suggested(one)}{answers(token, item, need, one)}{rest}'
+            f'<p><a href="/?item={e(item["id"])}" aria-label="{e("Details: " + called(item))}">Details</a>{change}</p></section>')
 
 
 def queue(token, items):
@@ -440,7 +451,7 @@ def whole(home, token, item, under=None, told_already=()):
     if need:
         there = "".join(f' <a href="{e(address)}" rel="noreferrer noopener">{e(address)}</a>' for address in need["there"])
         one = suggest.of(home, item, apps, need)
-        head = f'<h2>{e(need["ask"])}{there}</h2>{careful(one)}{noted(need)}{suggested(one)}{answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR and not service.set_aside(item) else "")
+        head = f'<h2>{e(need["ask"])}{there}</h2>{careful(one)}{noted(need)}{based(item)}{suggested(one)}{answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR and not service.set_aside(item) else "")
     else:
         withdraw = button("reject", token, service.WITHDRAW, "", f"Withdraw: {called(item)}", id=item["id"]) if service.can_withdraw(home, item, apps) else ""
         size = "h2" if under is None else "h3"
@@ -620,7 +631,7 @@ def drawn(one, token, chosen=""):
         (x, y, w, h), (left, top, _, deep) = place[a], place[b]
         out, low, into, end = min(x + w + 12 + 4 * number, width - 4), under + LANE * number, max(left - 16 - 4 * number, 4), top + deep / 2
         return f'<path class="edge live" marker-end="url(#tip-live)" d="M{x + w:.0f},{y + h / 2:.0f} H{out:.0f} V{low:.0f} H{into:.0f} V{end:.0f} H{left - 4:.0f}"/>'
-    listed = []   # the jobs under each other, for a window too narrow for the picture
+    listed, around = [], {"reading": [], "": []}   # the jobs under each other, and what is read and made, for a window too narrow for the picture
     def card(node):
         x, y, w, h = place[node["id"]]
         if node["kind"] != "job":
@@ -628,7 +639,7 @@ def drawn(one, token, chosen=""):
             inside = f'<b>{e(node["name"])}</b><small title="{e(word)}">{e(word)}</small>'
         else:
             state = STANDS.get(node["state"], "wrong")
-            word = f"rests until {run.begins_again()}" if node["state"] == "resting" else node["problem"] or why_not(node["last"] if node["state"] in ("idle", "skipped") and node["last"] else node["state"])
+            word = f"rests until {run.begins_again()}" if node["state"] == "resting" else node["problem"] or node["state"] in LATELY and service.lately(node) or node["state"]
             waiting = f'<span class="tag open">{node["open"]} open</span>' if node["open"] else ""
             waiting += "".join(f'<span class="tag {name}">{node[name]} {name}</span>' for name in ("right", "wrong") if node[name])   # its record, by people's word
             press = button("run", token, "Run", "run", "Run " + node["name"] + " now", app=one["app"], job=node["name"])
@@ -638,15 +649,18 @@ def drawn(one, token, chosen=""):
         where = "/?" + urllib.parse.urlencode({"app": one["app"], "box": node["id"]})   # a click on a box shows it in full, below
         mark = " on" if chosen == one["app"] + "/" + node["id"] else ""
         if node["kind"] == "job":
-            listed.append(f'<a class="agent" href="{e(where)}"><div class="in job">{inside}</div></a>')
+            listed.append(f'<div class="agent">{press}<a href="{e(where)}"><div class="in job">{inside}</div></a></div>')
             inside = press + inside
+        else:
+            around["reading" if node["kind"] == "reading" else ""].append(f'<a class="chip" href="{e(where)}">{e(node["name"])}</a>')
         dim = " shadow" if node.get("mode") == "shadow" else ""   # a job that does nothing on its own looks it
         return (f'<a class="box{mark}{" dim" if dim else ""}" href="{e(where)}"><title>{e(node["name"])}: details{e(" · " + word) if word else ""}</title>'   # what a pointer over the card is told: the whole of what may end in an ellipsis on it
                 f'<rect class="card {node["kind"]}{dim}" x="{x:.0f}" y="{y:.0f}" width="{w}" height="{h}" rx="{14 if node["kind"] == "job" else h / 2:.0f}"/>'
                 f'<foreignObject x="{x:.0f}" y="{y:.0f}" width="{w}" height="{h}"><div class="in {node["kind"]}">{inside}</div></foreignObject></a>')
     tip = lambda name: f'<marker id="{name}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path class="{name}" d="M1,1 L9,5 L1,9 z"/></marker>'
     drawn = "".join(card(node) for node in one["nodes"])
-    return (f'<section class="flow"><h3>{e(one["app"])}</h3><div class="agents listed">{"".join(listed)}</div><div class="scroll drawn"><svg viewBox="0 0 {width} {height:.0f}" width="{width}" height="{height:.0f}" role="img" aria-label="the jobs of {e(one["app"])}">'
+    round_it = "".join(f'<p class="offs">{name} {"".join(links)}</p>' for name, links in (("Reads", around["reading"]), ("Makes", around[""])) if links)
+    return (f'<section class="flow"><h3>{e(one["app"])}</h3><div class="agents listed">{"".join(listed)}{round_it}</div><div class="scroll drawn"><svg viewBox="0 0 {width} {height:.0f}" width="{width}" height="{height:.0f}" role="img" aria-label="the jobs of {e(one["app"])}">'
             f'<defs>{tip("tip")}{tip("tip-live")}</defs>{"".join(line(chain) for chain in chains)}{"".join(round_(number, a, b) for number, (a, b) in enumerate(back))}{drawn}</svg></div></section>')
 
 
@@ -770,8 +784,9 @@ def crew(found, lines, said=None):
         return (f'<a class="agent" href="{e(where)}"><span class="state"><span class="dot {dot}"></span>{e(word)}</span>{figure("robot", "nyx")}<b>{e(agent["job"])}</b> <small>{e(agent["app"])}</small>'
                 f'<p>{e(agent["purpose"])}</p><p><small>engine</small> {e(agent["engine"] or service.SPENT.search(agent["problem"])[1] if agent["state"] == "resting" else service.by_words(agent))} · <small>{e(agent["mode"])} · {e(agent["schedule"]).replace("_", " ")}</small></p>'
                 f'<p><small>reads</small> {e(", ".join(agent["reads"]))} <small>makes</small> {e(", ".join(agent["makes"]))}</p>'
-                f'<p><small>last run</small> {e(moment(agent["ran"]) or "never")}{" · took " + last if last else ""}{"" if service.resting(agent["last"]) else e(" · " + (agent["last"] or ""))}</p><p class="tags">{tags or "<small>no record yet</small>"}<span class="when">{runs}</span></p>'
-                + (f"<p><small>ended</small> {e(ended)} in the last {service.WEEK_OF_ENDS} days</p>" if ended else "") + (f"<p><small>review</small> {e(review)}</p>" if review else "") + "</a>")
+                f'<p><small>last run</small> {e(moment(agent["ran"]) or "never")}{" · took " + last if last else ""}{"" if agent["state"] == "resting" and service.resting(agent["last"]) else e(" · " + service.lately(agent))}</p><p class="tags">{tags or "<small>no record yet</small>"}<span class="when">{runs}</span></p>'
+                + (f"<p><small>ended</small> {e(ended)} in the last {service.WEEK_OF_ENDS} days</p>" if ended else "") + (f"<p><small>lessons</small> not tried with the engine or model it has now: lesson {e(', '.join(agent['lessons_untried']))}</p>" if agent["lessons_untried"] else "")
+                + (f"<p><small>review</small> {e(review)}</p>" if review else "") + "</a>")
     rows = "".join(f"<tr><td class=at>{e(moment(line.get('ts')))}</td><td>{loose(str(line.get('app', '')))}</td><td>{loose(str(line.get('job', '')))}</td><td>{loose(str(line.get('stage', '')))}</td>"
                    f"<td>{loose(str(line.get('kind', '')))}</td><td>{loose(str(line.get('result', '') or line.get('by', '')))}</td><td>{loose(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in lines)
     def told(agent, one):
@@ -804,7 +819,7 @@ def boxed(box):
         ends = "read by" if box["kind"] == "reading" else "made by"
         return (f'<h2>{e(box["name"])}</h2><p class="meta">{e(box["app"])} · {e(box["note"])}</p>'
                 + (f'<dl><dt>{ends}</dt><dd>{e(", ".join(box["jobs"]))}</dd></dl>' if box["jobs"] else "") + (items if box["kind"] != "reading" else ""))
-    state = why_not(box["problem"]) or why_not(box["last"] if box["state"] in ("idle", "skipped") and box["last"] else box["state"])   # as its card says it, in full
+    state = why_not(box["problem"]) or box["state"] in LATELY and service.lately(box) or box["state"]   # as its card says it, in full
     lines = "".join(f"<tr><td class=at>{e(moment(line.get('ts')))}</td><td>{loose(str(line.get('stage', '')))}</td><td>{loose(str(line.get('kind', '')))}</td><td>{loose(str(line.get('result', '') or line.get('by', '')))}</td>"
                     f"<td>{loose(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in reversed(box["lines"]))
     ended = service.ends_shown(box["ends"])
@@ -819,7 +834,7 @@ def boxed(box):
             + (("<h3>Its record by what it was told</h3><table>" + "".join(f"<tr><td class=at>{e(moment(one['at']))}</td><td>main at <code>{e(one['main'])}</code>{' · now' if one['present'] else ''}</td><td>{e(service.said(one['record']))}</td>"
                 f"<td>{one['runs']} runs{', ' + str(one['failed']) + ' skipped or broke off' if one['failed'] else ''}{', ' + str(one['nothing']) + ' made nothing' if one['nothing'] else ''}</td></tr>" for one in box["versions"]) + "</table>"
                 + (f"<p class=\"meta\">What it was told when main was at <code>{e(box['better']['main'])}</code> did better by people's word: {e(service.said(box['better']['record']))}. Going back is a change to the main branch, and the chief's.</p>" if box["better"] else "")) if box["versions"] else "")
-            + ("<h3>Lessons, from the reasons people gave with their verdicts</h3><ul>" + "".join(f'<li><span class="tag {e(one["verdict"])}">{e(one["verdict"])}</span> {e(one["text"])} <small>{e(LESSON[one["state"]])} · {e(one["reach"])} · on its cases: {e(one["tested"] or "not tested")}{" · " + e(one["without"]) if one["without"] else ""}</small></li>' for one in box["lessons"]) + "</ul>" if box["lessons"] else ""))
+            + ("<h3>Lessons, from the reasons people gave with their verdicts</h3><ul>" + "".join(f'<li><span class="tag {e(one["verdict"])}">{e(one["verdict"])}</span> {e(one["text"])} <small>{e(LESSON[one["state"]])} · {e(one["reach"])} · {e(one["needed"])} · on its cases: {e(one["tested"] or "not tested")}{" · " + e(one["without"]) if one["without"] else ""}</small></li>' for one in box["lessons"]) + "</ul>" if box["lessons"] else ""))
 
 
 LATEST = 6   # finished pieces of work that the left column lists; the rest is behind a link
@@ -1629,7 +1644,7 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
     drawable, off = [one for one in pictures if one.get("nodes")], [one for one in pictures if not one.get("nodes")]
     chips = "".join(f'<span class="chip"><span class="dot {STANDS.get(node["state"], "wrong")}"></span>{e(node["name"])}</span>' for one in drawable for node in one["nodes"] if node["kind"] == "job")
     lit = f"{box[0]}/{box[1]}" if opened else ""   # the box that is shown in full
-    item = mine[0] if mine and not opened else None
+    item = service.item(home, mine[0]["id"], shares=True) if mine and not opened else None   # whole, with its verdict, as at its own address
     unlisted = "" if app else "".join(f'<a href="{e("/?" + urllib.parse.urlencode({"ask": one["id"]}))}">{cut(one["text"].splitlines()[0], 70)}<br><small>{e(one["state"])} · {e(one["app"])} · {e(one["job"])} · asked</small></a>' for one in service.asks(home, but=listed))
     def link(one):
         return (f'<a class="{"on" if item and one["id"] == item["id"] else ""}" href="/?item={e(one["id"])}">{cut(service.title(one), 70) or e(one["kind"])}'

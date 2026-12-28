@@ -285,11 +285,12 @@ def jobs(home, apps=None, lines=None, app=None):
         for job, values in (one.config["jobs"] if one.config else {}).items():
             if values["enabled"]:
                 at, ok = st.last_ran(name, job)
+                ended = next((one["came"] for one in st.last_runs(name, job, 1) if one["at"] >= (at or 0)), "")   # only of the run `at` is of: one that found nothing new is not in the list
                 line = last.get((name, job), {})
                 said = (f"{line.get('result', '')}: {line['reason']}" if line.get("reason") else "nothing new" if line.get("count") == 0
                         else f"read {line['count']} new" if line.get("stage") == "sense" and "count" in line
                         else f"made {line['count']}" if "count" in line else line.get("result", ""))
-                found.append({"app": name, "job": job, "mode": st.demoted(name).get(job, values["mode"]), "schedule": values["schedule"], "ran": at, "ok": ok, "last": said})
+                found.append({"app": name, "job": job, "mode": st.demoted(name).get(job, values["mode"]), "schedule": values["schedule"], "ran": at, "ok": ok, "came": ended, "last": said})
     st.db.close()
     return found
 
@@ -305,10 +306,19 @@ def resting(why):
     return f"{found[1]} has used its {found[3]} run{'' if found[3] == '1' else 's'} for this month{' and this application' if found[4] else ''}. It starts again on {run.begins_again()}, or now if you raise its monthly_cap."
 
 
+def lately(about):
+    """What the ledger says of a job's last run, in the words every view has for it. A limit that stopped it is told as what was: by now its month can be over, or the limit raised."""
+    said = about["last"] or ""
+    found = SPENT.search(said)
+    if found and found[3] != "0":
+        return f"skipped: {found[1]} had used its {found[3]} run{'' if found[3] == '1' else 's'} for that month{' and this application' if found[4] else ''}"
+    return "broke off" + said.removeprefix("skipped") if about.get("came") == "failed" and said.startswith("skipped") else said
+
+
 def standing(about, problem, running=False):
-    """One word for how a job stands, the same on every view: working, resting, no engine, skipped, failed, idle or not yet run.
-    A run that was skipped is said to be skipped, never failed, and a job whose engine has used its month is resting: nothing broke."""
-    return ("working" if running else "resting" if resting(problem) else "no engine" if problem else "not yet run" if not about["ran"] else "idle" if about["ok"]   # its last run is what counts, not an older line
+    """One word for how a job stands, the same on every view: working, resting, no engine, skipped, broke off, failed, idle or not yet run.
+    A run that was skipped is said to be skipped, never failed, and a job whose engine has used its month is resting: nothing broke. How its last run came out is what that run left, where it is known."""
+    return ("working" if running else "resting" if resting(problem) else "no engine" if problem else "not yet run" if not about["ran"] else {"skipped": "skipped", "failed": "broke off"}[about["came"]] if about.get("came") in ("skipped", "failed") else "idle" if about["ok"]   # its last run is what counts, not an older line
             else "skipped" if about["last"].startswith("skipped") else "failed")
 
 
@@ -331,7 +341,7 @@ def graph(home, apps=None, listed=None, app=None):
         for job, values in enabled.items():
             by, about = engine_of(ready, job, config, host, st, name), listed[(name, job)]
             nodes.append({"id": f"job/{job}", "kind": "job", "name": job, "column": depth(job), "mode": about["mode"], "schedule": about["schedule"], "ran": about["ran"],
-                          "ok": about["ok"], "last": about["last"], **by,
+                          "ok": about["ok"], "came": about["came"], "last": about["last"], **by,
                           "state": standing(about, by["problem"]),
                           "open": sum(1 for item in open_items if item["app"] == name and item["job"] == job),
                           "right": record.get((name, job), {}).get("right", 0), "wrong": record.get((name, job), {}).get("wrong", 0)})
@@ -477,17 +487,21 @@ def at_work(now, app, job):
 
 def agents(home, lines=None, app=None):
     """Every enabled job as the agent it is: what it is for, who does its work, what it is doing now, how its last runs
-    went, what became of what it made, as `ends` how its work of the last days ended and, as `review`, how much review changed of what was merged. The applications and the ledger are read once, so all of it is of one moment. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
+    went, what became of what it made, as `ends` how its work of the last days ended and, as `review`, how much review changed of what was merged. `lessons_untried` names the lessons it is told that were not tried with the engine or model it has now. The applications and the ledger are read once, so all of it is of one moment. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
     apps, lines = chosen(home, app), log(home, limit=None) if lines is None else lines
     listed, now, record, reviewed, ended, found = jobs(home, apps, lines), doing(home), records(home), reviews(home, app), ends(home, WEEK_OF_ENDS, app, lines), []
     pictures = {one["app"]: {node["name"]: node for node in one.get("nodes", []) if node["kind"] == "job"} for one in graph(home, apps, listed)}
-    st = home.state()
+    st, untried = home.state(), {}
+    for taught in lessons(home, app, st):
+        if taught["state"] == "told" and taught["untried"]:
+            untried.setdefault((taught["app"], taught["job"]), []).append(taught["source"][:8])
     for one in listed:
         node, values = pictures[one["app"]][one["job"]], apps[one["app"]].config["jobs"][one["job"]]
         running = at_work(now, one["app"], one["job"])
         found.append(one | {"purpose": values["purpose"], "reads": values["reads"], "makes": values["makes"], "engine": node["engine"], "named": node["named"], "problem": node["problem"],
                             "state": standing(one, node["problem"], bool(running)), "since": running["since"] if running else None, "runs": st.last_runs(one["app"], one["job"], 50), "outputs": outputs(home, one["app"], one["job"], bool(running)), "record": record.get((one["app"], one["job"]), {}),
-                            "ends": ended.get((one["app"], one["job"])) or no_end(), "review": reviewed.get((one["app"], one["job"])) or review_share([], {})})
+                            "ends": ended.get((one["app"], one["job"])) or no_end(), "review": reviewed.get((one["app"], one["job"])) or review_share([], {}),
+                            "lessons_untried": untried.get((one["app"], one["job"]), [])})
     st.db.close()
     return found
 
@@ -839,6 +853,7 @@ def doubt_lines(unsure):
 
 # What can be answered to an open item. An interface knows each answer by these words, and gives it its own form.
 APPROVE, NOW, LATER, REWORD, REJECT, THERE = "Approve", "Approve now", "Approve for a time", "Change the words", "Reject", "Open it there"
+REOPENED = "reopen it there, and Nyx goes on with it at its next look"   # what going there is for, where the pull request was closed
 AGAIN, WITHDRAW = "Build it again", "Withdraw this plan"   # the answers to a plan that a job took up and of which no change came
 INSTEAD = "Do it this way instead"   # the answer to a waiting plan that is neither yes nor no: a person's own words, with which its job is asked again
 ANSWERS = (APPROVE, NOW, LATER, REWORD, REJECT, AGAIN, WITHDRAW, INSTEAD)   # what only a person the application names may say
@@ -895,19 +910,82 @@ def told_once(known, key, ask):
 
 
 def needs(home, app=None, apps=None):
-    """The inbox with what `need` says of each under "need", and under "suggestion" what a strong engine suggested for it, as
+    """The inbox with what `need` says of each under "need", under "rests" what its answer rests on, as `rests_on` tells it, and under "suggestion" what a strong engine suggested for it, as
     suggest.of tells it: what is the owner's first, each part in the inbox's own order. No engine is asked. With `app`, of that application alone."""
     import suggest   # here, not at the top: it reads this module
     apps = run.applications(home) if apps is None else apps
     items, known, st = inbox(home, app, apps), nyx.once(home, "known", dict), home.state()
     try:
-        items = [item | {"need": answerable(home, st, item, apps, known)} for item in items]
+        items = [item | {"need": answerable(home, st, item, apps, known), "rests": rests_on(st, settings(apps, item["app"]), item)} for item in items]
         return sorted((item | {"suggestion": suggest.of(home, item, apps, item["need"], known)} for item in items), key=lambda item: not item["need"]["yours"])
     finally:
         st.db.close()
 
 
 def plain_line(text): return "".join(letter for letter in " ".join(str(text).split()) if letter.isprintable())   # one line, and nothing a terminal would act on
+
+
+REST_LONG, REST_MOST, STILL_LISTED = 300, 8, 3   # characters of one such line, the most sentences of a planner's own list, and how many findings are told in full
+WAY_BACK = "Nyx does not take a merged change back: a person reverts its merge, or asks a job for a change that does. What was done with it meanwhile, such as a release, stays."
+
+
+def rests_on(st, config, item):
+    """What the decision about an open pull request or a waiting plan rests on, from Nyx's own record alone: [{"what", "short", "look",
+    "lines"}], a heading, the same in a few words, whether it is a reason to look closer, and its plain lines. What is not on the record is
+    said as not known, and the words of whoever made the change stand in none of it. [] for anything else, and where the settings can't be used."""
+    content = item["content"] if isinstance(item["content"], dict) else {}
+    if config is None or item["status"] not in OPEN or "forgotten" in content or item["job"] not in config["jobs"]:
+        return []
+    def part(what, short, lines, look=False): return {"what": what, "short": short, "look": look, "lines": [plain_line(one)[:REST_LONG] for one in lines]}
+    def own(name, none):
+        """A list the planner wrote into its item, in its own words."""
+        given = content.get(name, "")
+        given = [given] if isinstance(given, str) and given.strip() else given
+        if not given:
+            return [none]
+        return given[:REST_MOST] if isinstance(given, list) and all(isinstance(one, str) for one in given) else ["they can't be read"]
+    if item["kind"] == "item" and run.planned(config, item["job"]):
+        done = content["done"] if run.plain_done(content.get("done")) else []
+        files = content["files"] if run.plain_files(content.get("files")) else []
+        choices, risks = own("choices", "it names none"), own("risks", "it names none")
+        return [part("Finish line", f"{len(done)} sentence{'' if len(done) == 1 else 's'} to meet" if done else "no finish line", done or ["it has none"], not done),
+                part("Files it touches", f"{len(files)} file{'' if len(files) == 1 else 's'}" if files else "names no files", [run.listed(files, str)] if files else ["it names none"]),
+                part("Choices it made, in the planner's words", "" if "choices" not in content else "names its choices", choices), part("Risks, in the planner's words", "" if "risks" not in content else "names its risks", risks)]
+    if item["kind"] != "pull-request" or "pull-request" not in config["jobs"][item["job"]]["makes"]:
+        return []
+    commit, kept, unknown = content.get("commit", ""), None, "not known"
+    with contextlib.suppress(sqlite3.Error, ValueError):
+        kept = st.noted(item["id"], f"review/{commit}")
+    if kept is None:
+        finish = part("Finish line", "its review is not known", ["what its reviewer answered for this commit is not known"], True)
+        plan, still = part("Against its plan", "", [unknown]), part("Still listed by its reviewer", "", [unknown])
+    else:
+        done, answers, findings, why = kept["done"], kept["answers"], kept["findings"], kept["why"]
+        said = [run.Answer(*one) for one in answers] if answers else [run.Answer("not looked at")] * len(done)
+        lines = [f"{one.said}: {sentence}" + (f" ({one.why})" if one.why else "") for one, sentence in zip(said, done)]
+        if answers and kept["by"]:
+            lines.append(f"answered by {kept['by']}" + (f"; {why}" if why else ""))
+        hold = sum(one.said == run.HOLDS for one in said)
+        finish = (part("Finish line", "its finish line can't be read", ["it can't be read as a list of sentences"], True) if kept["garbled"] else part("Finish line", "no finish line", ["its task has none"]) if not done
+                  else part("Finish line", f"{hold} of {len(done)} sentences hold" if answers else "finish line not looked at", lines, hold < len(done)))
+        beyond, missing = kept["beyond"], kept["missing"]
+        plan = (part("Against its plan", "", ["its task names no files"]) if beyond is None else part("Against its plan", "kept to its plan", ["it kept to the files its plan names"]) if not beyond and not missing
+                else part("Against its plan", " and ".join(filter(None, (f"{len(beyond)} file{'' if len(beyond) == 1 else 's'} beyond its plan" if beyond else "", f"{len(missing)} planned and not changed" if missing else ""))),
+                          [*([f"changed beyond it: {run.listed(beyond, str)}"] if beyond else []), *([f"named in it and not changed: {run.listed(missing, str)}"] if missing else [])], True))
+        count = sum(one.get("more", 1) for one in findings or ())
+        full = [one for one in findings or () if "more" not in one][:STILL_LISTED]
+        still = (part("Still listed by its reviewer", "not reviewed", [f"not reviewed: {why}"], True) if findings is None else part("Still listed by its reviewer", "nothing left by its reviewer", ["nothing"]) if not count
+                 else part("Still listed by its reviewer", f"{count} finding{'' if count == 1 else 's'} left", [*(f"{one['file']}{', line ' + str(one['line']) if one['line'] else ''}: {one['wrong']}" for one in full), *([f"and {count - len(full)} more"] if count > len(full) else [])], True))
+    ran, tests = content.get("tested", ""), str(content.get("tests", ""))
+    tests = (part("Tests of this commit", "tests run on this commit", [tests]) if ran and ran == commit else part("Tests of this commit", "its tests are not known", [f"not known: they were run on {str(ran)[:12]}, not on this commit"], True) if ran
+             else part("Tests of this commit", "tests not run", ["they were not run on this commit" + (f": {tests}" if tests else "")], True))
+    return [finish, tests, plan, still, part("Taking it back", "", [WAY_BACK])]
+
+
+def rest_lines(item):
+    """The same for a terminal: each heading with its lines, and the address of the change where it has one."""
+    found = item.get("rests") or ()
+    return [line for one in found for line in (f"{one['what']}:", *(f"  {each}" for each in one["lines"]))] + ([f"the change: {plain_line(item['ref'])}"] if found and item["kind"] == "pull-request" and linked(item["ref"]) else [])
 
 
 def on_their_own(count): return f"{count} goes on by itself" if count == 1 else f"{count} go on by themselves"
@@ -1075,7 +1153,7 @@ def needed(home, st, item, apps, known):
     closed = st.said_of(f"closed/{id}") if kind == "pull-request" else None
     if closed:   # a person opened its branch and closed it: Nyx does not open it again, and what becomes of it is theirs to say
         return wants(True, f"This was closed at {host_of(closed)} without a merge, and Nyx does not open it again.",
-                     [(THERE, "reopen it there, and Nyx goes on with it at its next look"), (REJECT, "it is over, and its branch is removed from the checkout")], linked(closed))
+                     [(THERE, REOPENED), (REJECT, "it is over, and its branch is removed from the checkout")], linked(closed))
     after, resume = ruling(home, st, application, item, running=True), "nyx resume" + ("" if run.stopped(home) else f" {shlex.quote(app)}")
     if after.waits != "later" and not after.allowed:   # it was held before anything else was asked of it: no yes was given yet, or none will help
         then = "Nyx asks for your yes" if after.waits == "yes" else f"it stays a draft and nothing happens with it: {after.reason}" if after.waits == "draft" else f"it is turned down: {after.reason}"
@@ -1401,7 +1479,8 @@ def item(home, id, shares=False):
     if found and found["job"] != nyx.MONITOR:   # what Nyx itself found, no engine made
         by = st.makers().get(found["id"])
         found["made_with"] = {"engine": by[0], "model": by[1]} if by else None
-    found = shown(found) if found else None
+    rests = rests_on(st, settings(run.applications(home), found["app"]), found) if found and shares else []
+    found = shown(found) | {"rests": rests} if found and shares else shown(found) if found else None
     if found and found["kind"] == "pull-request":
         apps = run.applications(home)
         found = with_rounds(st, found, home.host(), settings(apps, found["app"]))
@@ -2288,7 +2367,7 @@ def judge(home, id, verdict, why, who):
             why = " ".join(why.split())[:300]
             st.judge(found["id"], verdict, who, why)   # the reason is a person's free words: kept with the verdict, out of the ledger
             if why:   # and it waits as a lesson for the job: nothing is told until the owner says so
-                st.lesson_proposed(found["id"], found["app"], found["job"], verdict, why, who, run.instructed(apps[found["app"]], found["job"]))
+                st.lesson_proposed(found["id"], found["app"], found["job"], verdict, why, who, run.instructed(apps[found["app"]], found["job"]), *st.makers().get(found["id"], ("", "")))
             else:
                 st.lesson_dropped(found["id"])
             run.record(home, app=found["app"], job=found["job"], stage="verdict", item=found["id"], kind=found["kind"], result=verdict, by=who)
@@ -2300,10 +2379,11 @@ def judge(home, id, verdict, why, who):
 
 def lessons(home, app=None, st=None):
     """Every lesson with where it stands: proposed (waiting for the owner), told, retired, or expired; and who would hear it
-    now: `engine`, `local` and `unknown`, as `reach` tells them, and `reach`, the same in words."""
+    now: `engine`, `local` and `unknown`, as `reach` tells them, and `reach`, the same in words. `learned_engine` and `learned_model` are those whose work it was learned from, "" where
+    not known, and `untried` and `needed` say, as `still_needed` does, whether it was tried with what its job uses now."""
     apps, own = run.applications(home), st or home.state()
     try:
-        found = [one | {"state": run.standing(one, run.instructed(apps[one["app"]], one["job"]) if one["app"] in apps and getattr(apps[one["app"]], "config", None) and one["job"] in apps[one["app"]].config["jobs"] else "")}
+        found = [{{"engine": "learned_engine", "model": "learned_model"}.get(field, field): value for field, value in one.items()} | {"state": run.standing(one, run.instructed(apps[one["app"]], one["job"]) if one["app"] in apps and getattr(apps[one["app"]], "config", None) and one["job"] in apps[one["app"]].config["jobs"] else "")}
                  for one in own.lessons(app)]
         if not found:   # no engine is looked up for nothing
             return found
@@ -2313,7 +2393,33 @@ def lessons(home, app=None, st=None):
     finally:
         if st is None:
             own.db.close()
-    return [one | reached[one["app"], one["job"]] | {"reach": reach_words(reached[one["app"], one["job"]])} for one in found]
+    found = [one | reached[one["app"], one["job"]] | {"reach": reach_words(reached[one["app"], one["job"]])} for one in found]
+    return [one | still_needed(one, host) for one in found]
+
+
+def still_needed(one, host):
+    """Was a lesson, with its `reach`, learned from or tried with the engine and model its job uses now? {"untried": True where
+    it was not, False where it was, None where that can't be told; "needed": the same in words, with what came of trying it}."""
+    named = lambda engine, model: f"{engine} ({model})" if model else engine
+    day = lambda at: time.strftime("%Y-%m-%d", time.localtime(at))
+    learned, tried = (one["learned_engine"], one["learned_model"]), (one["tried_engine"], one["tried_model"]) if one["tried"] else ("", "")
+    now = run.maker_of(host, one["engine"]) if one["engine"] else ("", "")
+    alike = [pair for pair in (learned, tried) if pair[0] and pair[0] == now[0]]
+    if not now[0]:
+        untried, words = None, "which engine does the job now is not known, so whether it was tried with that one is not known"
+    elif now[1] and now in alike:
+        untried, words = False, f"learned from {named(*now)} on {day(one['at'])}, which its job uses now" if now == learned else f"tried with {named(*now)} on {day(one['tried_at'])}, which its job uses now"
+    elif not now[1] and alike:
+        untried, words = None, f"which model {now[0]} asks can't be seen, so a newer one would not show"
+    elif any(not model for _, model in alike):
+        untried, words = None, f"which model {now[0]} asked before can't be seen, so whether {now[1]} is a newer one is not known"
+    elif not learned[0] and not tried[0]:
+        untried, words = None, "which engine it was learned from is not known, and it was never tried"
+    else:
+        untried = True
+        words = ((f"learned from {named(*learned)} on {day(one['at'])}" if learned[0] else "which engine it was learned from is not known")
+                 + f"; its job uses {named(*now)} now, and it was not tried with this one: nyx cases <checkout> --lesson {one['source'][:8]} tries it")
+    return {"untried": untried, "needed": words + (f". Tried with {named(*tried)} on {day(one['tried_at'])}: {one['tried']}" if one["tried"] else "")}
 
 
 def reach(st, application, job, host, ready):
@@ -2465,8 +2571,10 @@ def studied(home, name, job, asked, unasked):
                 source = "nyx-" + state.digest([name, job, text])[:10]
                 result = cases.compare(config, application.files, job, engine, None, (taught(now), taught([("advice", text), *now])))
                 st.lesson_dropped(source)   # the same words, proposed before and no longer standing: they wait anew, for the instructions the job has now
-                st.lesson_proposed(source, name, job, "advice", text, f"nyx, with {chosen}, from {len(wrong)} judged wrong", written)
+                st.lesson_proposed(source, name, job, "advice", text, f"nyx, with {chosen}, from {len(wrong)} judged wrong", written, *st.makers().get(wrong[0][1], ("", "")))
                 st.lesson_tested(source, f"{result['result']}: {result['reason']}")
+                if result["result"] != "skipped":
+                    st.lesson_tried(source, f"{result['result']}: {result['reason']}", *run.maker_of(host, chosen))
                 run.record(home, app=name, job=job, stage="study", item=source, result=result["result"], engine=chosen)
                 said.append(f"proposed {source}: {text}\n  on its cases: {result['result']}: {result['reason']}"
                             + (f"\n  the owner may have the job told it: nyx lesson {source} tell" if result["result"] == "better" else "\n  it is not told without a clear win"))
@@ -2476,6 +2584,8 @@ def studied(home, name, job, asked, unasked):
             result = cases.compare(config, application.files, job, engine, None, (taught(now), taught(without)))
             words = {"better": "the job does better without it", "not better": "the job does no better without it"}.get(result["result"], "skipped") + f": {result['reason']}"
             st.lesson_without(one["source"], words)
+            if result["result"] != "skipped":
+                st.lesson_tried(one["source"], words, *run.maker_of(host, chosen))
             run.record(home, app=name, job=job, stage="study", item=one["source"], result=words.split(":")[0], engine=chosen)
             said.append(f"told {one['source'][:8]}: {words}" + (f"\n  the owner may take it away: nyx lesson {one['source'][:8]} retire" if result["result"] == "better" else ""))
         return said

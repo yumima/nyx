@@ -2,7 +2,7 @@
 """The page says how things are, the same in every view: what rests is not broken, what is skipped is not failed, a tick is for work that went out, and what is decided stands in the order it is decided in."""
 import datetime, pathlib, re, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import chief, nyx, run, service, ui
+import chief, nyx, run, service, suggest, ui
 import test_page_chief, test_suggest_shown
 
 GONE = "engine 'far': 2 of 2 spent this month"
@@ -45,6 +45,47 @@ class Shown(test_suggest_shown.Shown):
         run.cycle(self.home, {}); self.assertEqual({one["came"] for one in self.record(lambda st: st.last_runs("example", "notes"))}, {"skipped"})
         def broken(*any): raise TimeoutError
         (self.app / "more.txt").write_text("x"); self.commit("more"); run.cycle(self.home, {"plain": broken}); self.assertEqual(self.record(lambda st: st.last_runs("example", "notes"))[-1]["came"], "failed")
+    def test_how_the_last_run_came_out_is_how_the_job_stands(self):
+        about = {"ran": 1.0, "ok": False, "last": "skipped: TimeoutError"}
+        self.assertEqual([service.standing(about | {"came": came}, "") for came in ("failed", "skipped", "worked", "")], ["broke off", "skipped", "skipped", "skipped"]); self.assertEqual(service.standing(about | {"ok": True, "came": "skipped"}, ""), "skipped")
+        def broken(*any): raise TimeoutError
+        run.cycle(self.home, {"plain": broken}); (job,) = [one for one in service.agents(self.home) if one["job"] == "notes"]; self.assertEqual((job["state"], job["came"]), ("broke off", "failed"))
+        for view in ("pipeline", "agents"): self.assertIn("broke off: TimeoutError", self.ask("GET", f"/?view={view}")[1]); self.assertNotIn("skipped: TimeoutError", self.ask("GET", f"/?view={view}")[1])
+        self.record(lambda st: st.ran("example", "notes", job["ran"] + 1e6, ok=True)); self.assertEqual({one["job"]: one["state"] for one in service.agents(self.home)}["notes"], "idle")   # it looked again and found nothing new: that run stands in no list
+    def test_a_limit_or_a_stop_that_ends_a_run_on_its_way_is_no_fault(self):
+        for end, came in ((run.LIMIT, "skipped"), (run.HALTED, "skipped"), (run.LOST, "failed"), (run.UNREADY, "failed")):
+            with unittest.mock.patch.object(run, "work", side_effect=run.because(end, "engine 'far': asked 2 of 2 times this month")): run.cycle(self.home, {}, only=("example", "notes"))
+            self.assertEqual(self.record(lambda st: st.last_runs("example", "notes"))[-1]["came"], came, end)
+    def test_a_limit_of_a_month_that_is_over_is_told_as_what_was(self):
+        about = {"came": "skipped", "last": "skipped: " + GONE}; self.assertEqual(service.lately(about), "skipped: far had used its 2 runs for that month")
+        self.assertEqual(service.lately({"came": "skipped", "last": "skipped: engine 'far': 0 of 0 spent this month"}), "skipped: engine 'far': 0 of 0 spent this month")
+        with unittest.mock.patch.object(run, "work", return_value="skipped: " + GONE), unittest.mock.patch.object(service, "log", return_value=[{"app": "example", "job": "notes", "stage": "decide", "result": "skipped", "reason": GONE, "ts": 1.0}]):
+            run.cycle(self.home, {}, only=("example", "notes"))
+            for path in ("/?view=pipeline", "/?view=agents", "/?app=example&box=job%2Fnotes"): body = self.ask("GET", path)[1]; self.assertIn("far had used its 2 runs for that month", body, path); self.assertNotIn("It starts again on", body, path)
+    def test_the_month_that_is_used_up_is_the_reason_where_another_engine_could_never_do_the_job(self):
+        far = '\n[engines.far]\nkind = "model"\nruns = "outside"\nstrong = true\nmonthly_cap = %d\nurl = "https://far.example/v1"\nmodel = "m"\n'
+        path = self.app / ".nyx/app.toml"; path.write_text(path.read_text().replace("[jobs.notes]\n", "[jobs.notes]\nstrong = true\n").replace("code_may_leave = false", "code_may_leave = true")); self.commit("strong")
+        config = run.applications(self.home)["example"].config; ready = {"far": lambda *any: [], "plain": lambda *any: []}; self.assertTrue(config["jobs"]["notes"]["strong"])
+        config["visibility"] = "public"
+        for cap, asked, told in ((2, 2, GONE), (0, 0, "has not called engine 'plain' strong")):
+            self.host(far % cap, strong=False); host = self.home.host(); host["engines"] = {name: host["engines"][name] for name in ("far", "plain")}
+            st = unittest.mock.Mock(asked_since=lambda *any: asked); engine, why = run.choose(ready, "notes", config, host, st, "example"); self.assertIsNone(engine); self.assertIn(told, why)
+    def test_an_answer_that_opens_a_closed_change_again_is_not_called_a_merge(self):
+        one = {"came": suggest.SUGGESTED, "label": service.THERE, "does": "", "why": "It is right.", "wrong_if": "no", "engine": "wise", "measured": "", "cut": "", "careful": []}
+        for then, told in ((service.REOPENED, "Suggested: open it again"), ("once merged, Nyx sees it by itself", "Suggested: merge it")): self.assertIn(told, ui.suggested(one | {"then": then}))
+        self.keep("p9", "pull-request", {"title": "a change", "branch": "b"}, run.HELD, job="notes"); self.record(lambda st: st.say("closed/p9", "https://code.example/o/r/pull/1"))
+        (item,) = [each for each in service.needs(self.home) if each["id"] == "p9"]; self.assertIn(service.REOPENED, [option["does"] for option in item["need"]["options"]])
+    def test_a_long_text_is_no_heading_and_is_whole_where_it_is_opened(self):
+        words = "It goes on. " * 200; self.keep("long", "item", {"text": words}, run.WAITING, job="notes"); body = self.ask("GET", "/?view=needs")[1]
+        (card,) = [one for one in re.findall(r'<section class="wanted">.*?</section>', body, re.S) if "It goes on." in one]; heading = re.search(r"<h2[^>]*>(.*?)</h2>", card, re.S)[1]
+        self.assertLess(len(re.sub("<[^>]*>", "", heading)), 125); self.assertIn("All of it", card); self.assertIn(words.strip(), " ".join(card.split("All of it")[1].split()))
+    def test_where_the_picture_is_too_wide_a_job_can_still_be_run_and_what_is_read_and_made_is_listed(self):
+        listed = re.search(r'<div class="agents listed">(.*?)<div class="scroll drawn">', self.ask("GET", "/?view=pipeline")[1], re.S)[1]
+        self.assertIn('aria-label="Run notes now"', listed); self.assertNotIn("<form", "".join(re.findall(r"<a .*?</a>", listed, re.S)))   # beside the link, never inside it
+        self.assertIn(">code</a>", re.search(r">Reads .*?</p>", listed)[0]); self.assertIn("box=", re.search(r">Makes .*?</p>", listed)[0])
+    def test_what_the_pipeline_opens_by_itself_is_shown_with_its_verdict(self):
+        self.keep("one", "item", {"title": "a plan"}, run.WAITING, job="notes"); self.assertIn("Was this right?", self.ask("GET", "/?view=pipeline")[1])
+        service.judge(self.home, "one", "wrong", "not this", "the-owner"); body = self.ask("GET", "/?view=pipeline")[1]; self.assertNotIn("Was this right?", body); self.assertIn("Judged wrong by the-owner: not this.", body)
     def test_a_job_that_rests_says_until_when_in_every_view_and_once_over_the_agents(self):
         self.host('\n[engines.far]\nkind = "model"\nruns = "outside"\nmonthly_cap = 2\nurl = "https://far.example/v1"\nmodel = "m"\n')
         with unittest.mock.patch.object(run, "choose", side_effect=lambda *any, **more: (None, GONE)):
