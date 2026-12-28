@@ -487,17 +487,21 @@ def at_work(now, app, job):
 
 def agents(home, lines=None, app=None):
     """Every enabled job as the agent it is: what it is for, who does its work, what it is doing now, how its last runs
-    went, what became of what it made, as `ends` how its work of the last days ended and, as `review`, how much review changed of what was merged. The applications and the ledger are read once, so all of it is of one moment. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
+    went, what became of what it made, as `ends` how its work of the last days ended and, as `review`, how much review changed of what was merged. `lessons_untried` names the lessons it is told that were not tried with the engine or model it has now. The applications and the ledger are read once, so all of it is of one moment. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
     apps, lines = chosen(home, app), log(home, limit=None) if lines is None else lines
     listed, now, record, reviewed, ended, found = jobs(home, apps, lines), doing(home), records(home), reviews(home, app), ends(home, WEEK_OF_ENDS, app, lines), []
     pictures = {one["app"]: {node["name"]: node for node in one.get("nodes", []) if node["kind"] == "job"} for one in graph(home, apps, listed)}
-    st = home.state()
+    st, untried = home.state(), {}
+    for taught in lessons(home, app, st):
+        if taught["state"] == "told" and taught["untried"]:
+            untried.setdefault((taught["app"], taught["job"]), []).append(taught["source"][:8])
     for one in listed:
         node, values = pictures[one["app"]][one["job"]], apps[one["app"]].config["jobs"][one["job"]]
         running = at_work(now, one["app"], one["job"])
         found.append(one | {"purpose": values["purpose"], "reads": values["reads"], "makes": values["makes"], "engine": node["engine"], "named": node["named"], "problem": node["problem"],
                             "state": standing(one, node["problem"], bool(running)), "since": running["since"] if running else None, "runs": st.last_runs(one["app"], one["job"], 50), "outputs": outputs(home, one["app"], one["job"], bool(running)), "record": record.get((one["app"], one["job"]), {}),
-                            "ends": ended.get((one["app"], one["job"])) or no_end(), "review": reviewed.get((one["app"], one["job"])) or review_share([], {})})
+                            "ends": ended.get((one["app"], one["job"])) or no_end(), "review": reviewed.get((one["app"], one["job"])) or review_share([], {}),
+                            "lessons_untried": untried.get((one["app"], one["job"]), [])})
     st.db.close()
     return found
 
@@ -2206,7 +2210,7 @@ def judge(home, id, verdict, why, who):
             why = " ".join(why.split())[:300]
             st.judge(found["id"], verdict, who, why)   # the reason is a person's free words: kept with the verdict, out of the ledger
             if why:   # and it waits as a lesson for the job: nothing is told until the owner says so
-                st.lesson_proposed(found["id"], found["app"], found["job"], verdict, why, who, run.instructed(apps[found["app"]], found["job"]))
+                st.lesson_proposed(found["id"], found["app"], found["job"], verdict, why, who, run.instructed(apps[found["app"]], found["job"]), *st.makers().get(found["id"], ("", "")))
             else:
                 st.lesson_dropped(found["id"])
             run.record(home, app=found["app"], job=found["job"], stage="verdict", item=found["id"], kind=found["kind"], result=verdict, by=who)
@@ -2218,10 +2222,11 @@ def judge(home, id, verdict, why, who):
 
 def lessons(home, app=None, st=None):
     """Every lesson with where it stands: proposed (waiting for the owner), told, retired, or expired; and who would hear it
-    now: `engine`, `local` and `unknown`, as `reach` tells them, and `reach`, the same in words."""
+    now: `engine`, `local` and `unknown`, as `reach` tells them, and `reach`, the same in words. `learned_engine` and `learned_model` are those whose work it was learned from, "" where
+    not known, and `untried` and `needed` say, as `still_needed` does, whether it was tried with what its job uses now."""
     apps, own = run.applications(home), st or home.state()
     try:
-        found = [one | {"state": run.standing(one, run.instructed(apps[one["app"]], one["job"]) if one["app"] in apps and getattr(apps[one["app"]], "config", None) and one["job"] in apps[one["app"]].config["jobs"] else "")}
+        found = [{{"engine": "learned_engine", "model": "learned_model"}.get(field, field): value for field, value in one.items()} | {"state": run.standing(one, run.instructed(apps[one["app"]], one["job"]) if one["app"] in apps and getattr(apps[one["app"]], "config", None) and one["job"] in apps[one["app"]].config["jobs"] else "")}
                  for one in own.lessons(app)]
         if not found:   # no engine is looked up for nothing
             return found
@@ -2231,7 +2236,33 @@ def lessons(home, app=None, st=None):
     finally:
         if st is None:
             own.db.close()
-    return [one | reached[one["app"], one["job"]] | {"reach": reach_words(reached[one["app"], one["job"]])} for one in found]
+    found = [one | reached[one["app"], one["job"]] | {"reach": reach_words(reached[one["app"], one["job"]])} for one in found]
+    return [one | still_needed(one, host) for one in found]
+
+
+def still_needed(one, host):
+    """Was a lesson, with its `reach`, learned from or tried with the engine and model its job uses now? {"untried": True where
+    it was not, False where it was, None where that can't be told; "needed": the same in words, with what came of trying it}."""
+    named = lambda engine, model: f"{engine} ({model})" if model else engine
+    day = lambda at: time.strftime("%Y-%m-%d", time.localtime(at))
+    learned, tried = (one["learned_engine"], one["learned_model"]), (one["tried_engine"], one["tried_model"]) if one["tried"] else ("", "")
+    now = run.maker_of(host, one["engine"]) if one["engine"] else ("", "")
+    alike = [pair for pair in (learned, tried) if pair[0] and pair[0] == now[0]]
+    if not now[0]:
+        untried, words = None, "which engine does the job now is not known, so whether it was tried with that one is not known"
+    elif now[1] and now in alike:
+        untried, words = False, f"learned from {named(*now)} on {day(one['at'])}, which its job uses now" if now == learned else f"tried with {named(*now)} on {day(one['tried_at'])}, which its job uses now"
+    elif not now[1] and alike:
+        untried, words = None, f"which model {now[0]} asks can't be seen, so a newer one would not show"
+    elif any(not model for _, model in alike):
+        untried, words = None, f"which model {now[0]} asked before can't be seen, so whether {now[1]} is a newer one is not known"
+    elif not learned[0] and not tried[0]:
+        untried, words = None, "which engine it was learned from is not known, and it was never tried"
+    else:
+        untried = True
+        words = ((f"learned from {named(*learned)} on {day(one['at'])}" if learned[0] else "which engine it was learned from is not known")
+                 + f"; its job uses {named(*now)} now, and it was not tried with this one: nyx cases <checkout> --lesson {one['source'][:8]} tries it")
+    return {"untried": untried, "needed": words + (f". Tried with {named(*tried)} on {day(one['tried_at'])}: {one['tried']}" if one["tried"] else "")}
 
 
 def reach(st, application, job, host, ready):
@@ -2383,8 +2414,10 @@ def studied(home, name, job, asked, unasked):
                 source = "nyx-" + state.digest([name, job, text])[:10]
                 result = cases.compare(config, application.files, job, engine, None, (taught(now), taught([("advice", text), *now])))
                 st.lesson_dropped(source)   # the same words, proposed before and no longer standing: they wait anew, for the instructions the job has now
-                st.lesson_proposed(source, name, job, "advice", text, f"nyx, with {chosen}, from {len(wrong)} judged wrong", written)
+                st.lesson_proposed(source, name, job, "advice", text, f"nyx, with {chosen}, from {len(wrong)} judged wrong", written, *st.makers().get(wrong[0][1], ("", "")))
                 st.lesson_tested(source, f"{result['result']}: {result['reason']}")
+                if result["result"] != "skipped":
+                    st.lesson_tried(source, f"{result['result']}: {result['reason']}", *run.maker_of(host, chosen))
                 run.record(home, app=name, job=job, stage="study", item=source, result=result["result"], engine=chosen)
                 said.append(f"proposed {source}: {text}\n  on its cases: {result['result']}: {result['reason']}"
                             + (f"\n  the owner may have the job told it: nyx lesson {source} tell" if result["result"] == "better" else "\n  it is not told without a clear win"))
@@ -2394,6 +2427,8 @@ def studied(home, name, job, asked, unasked):
             result = cases.compare(config, application.files, job, engine, None, (taught(now), taught(without)))
             words = {"better": "the job does better without it", "not better": "the job does no better without it"}.get(result["result"], "skipped") + f": {result['reason']}"
             st.lesson_without(one["source"], words)
+            if result["result"] != "skipped":
+                st.lesson_tried(one["source"], words, *run.maker_of(host, chosen))
             run.record(home, app=name, job=job, stage="study", item=one["source"], result=words.split(":")[0], engine=chosen)
             said.append(f"told {one['source'][:8]}: {words}" + (f"\n  the owner may take it away: nyx lesson {one['source'][:8]} retire" if result["result"] == "better" else ""))
         return said
