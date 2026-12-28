@@ -25,6 +25,7 @@ import nyx
 RANK = list(nyx.MODES)   # from least to most freedom
 SCHEMA = """
 create table if not exists steps (run text, name text, result text not null, at real not null, primary key (run, name));
+create index if not exists steps_by_name on steps (name);   -- which run made an item is looked up for each one a page counts
 create table if not exists actions (id text primary key, app text not null, job text not null, kind text not null,
     status text not null check (status in ('intended', 'done')), result text, at real not null);
 create table if not exists approvals (id text, content text, who text, at real not null, later real not null default 0, primary key (id, content, who));   -- later: the time a yes says the effect is carried out at, not before; 0 for at once

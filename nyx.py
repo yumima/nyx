@@ -4,7 +4,7 @@
 
   nyx check [checkout]      is an application's .nyx usable? With no path: every application in ~/.config/nyx/apps
   nyx demo [part | --list]  walk through what Nyx does, on made-up applications in a folder that is deleted; needs no model, account or network. With a name, that part alone; --list names the parts
-  nyx cases <checkout> [--runs n]   grade every job on its cases, with the engine a cycle would use; a job that makes pull requests on the change it makes
+  nyx cases <checkout> [--runs n]   grade every job on its cases, with the engine a cycle would use; a job that makes pull requests on the change it makes; and how many cases each has, needs and could get from judged items
   nyx cases <checkout> --hidden     the same on the hidden cases, kept in the folder host.toml names as hidden: only counts are said; nyx compare takes --hidden too
   nyx compare <checkout> <job> <file>   the job as it is against the job with the instructions in <file>, on its cases
   nyx compare <checkout> <job> --lesson <id>   the same, against the job told one lesson more
@@ -43,7 +43,7 @@
   nyx lesson <id> tell|retire   let a job be told one lesson from now on, or take it away again
   nyx remember ["<words>"]  keep one note for every application on this computer, in Nyx's own config folder; with no words, list the notes, each with its number
   nyx forget <number>       remove one of those notes
-  nyx case <id>             a judged item as a case for its job's .nyx/cases file: the input it was made from and what was right
+  nyx case <id>             a judged item, a pull request too, as a case for its job's .nyx/cases file: what it was made from and what was right; printed, never written
   nyx edit <id> <field> <text>   change one field of a waiting item; it then waits for a yes to the new content
   nyx undo <id>             take back one effect that was carried out, where its connector can
   nyx stop [application] | nyx resume [application]   halt everything on this computer, or one application alone; let it run again
@@ -819,7 +819,7 @@ def compare(home, args):
 
 def grade(home, args):
     """nyx cases <checkout> [--runs n]: every job's cases, through the engine a cycle would choose."""
-    import cases, engines, run, state
+    import cases, engines, run, service, state
     hidden, args = "--hidden" in args, [word for word in args if word != "--hidden"]
     runs = int(args[2]) if len(args) == 3 and args[1] == "--runs" and args[2].isdigit() and int(args[2]) > 0 else 1 if len(args) == 1 else 0
     if not runs:
@@ -868,6 +868,10 @@ def grade(home, args):
         if unkept:   # after the job's own result, which comes first
             print(unkept)
     st.db.close()
+    if not hidden:   # last, by itself: how far each job is from being measured
+        application = next((one for one in run.applications(home).values() if one.path == app and one.config["name"] == config["name"]), None)
+        for job in config["jobs"]:
+            print(f"cases of {job}: {service.cases_words(service.cases_of(home, application, job, files))}")
     return 1 if "failed" in results else 0 if "passed" in results else 3   # 3: nothing ran, which is not a pass
 
 
