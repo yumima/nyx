@@ -60,7 +60,7 @@ class First(Fixture):
         bar = lambda: self.shown().split("</header>")[0]
         self.assertNotIn("tab due", bar()); self.assertNotIn("view=needs", bar())
         item = self.waiting()
-        self.assertIn('Nyx</a><a class="tab due" href="/?only=&amp;view=needs" aria-label="1 needs you">1</a>', bar())
+        self.assertIn('Nyx</a><a class="tab due" href="/?only=&amp;view=needs">1 needs you</a>', bar())
         st = self.home.state(); st.approve(item["id"], run.agreed(run.applications(self.home)["example"].config, item), "the-owner"); st.set_item(item["id"], run.HELD, "held for a test"); st.db.close()
         self.assertNotIn("tab due", bar()); self.assertIn("1 goes on by itself", self.shown("applications")); self.assertIn("<h3>Working</h3>", self.shown())   # it has its yes: it is said, and not counted as the owner's
 
@@ -94,7 +94,7 @@ class First(Fixture):
     def test_on_a_narrow_screen_the_bar_wraps_and_a_picture_scrolls_in_its_own_box(self):
         narrow = ui.STYLE.split("@media (max-width: 720px)")[1]
         self.assertRegex(narrow, r"header \{[^}]*flex-wrap: wrap"); self.assertRegex(ui.STYLE, r"\.scroll \{[^}]*overflow-x: auto")
-        (picture,) = service.graph(self.home); self.assertIn('<div class="scroll"><svg', ui.drawn(picture, "t"))
+        (picture,) = service.graph(self.home); self.assertIn('<div class="scroll drawn"><svg', ui.drawn(picture, "t"))
 
 
 if __name__ == "__main__":

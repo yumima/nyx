@@ -587,11 +587,29 @@ def taken_away(git, tree):
         git("worktree", "remove", "--force", "--force", tree)   # never `prune`: another copy of the owner's may only be on a disk that is not here now
 
 
-def tested(tree, longest=1800):
-    """Run a version's own tests in its folder: (the exit code, what they said of what failed). When they are ended, for their time or by the person, every program they started ends too."""
-    with subprocess.Popen([sys.executable, "tests"], cwd=tree, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True) as running:
+def tested(tree, longest=1800, shown=None):
+    """Run a version's own tests in its folder: (the exit code, what they said of what failed). `shown` is told each second how
+    long they run and, once they say it, how many of their files are done. When they are ended, for their time or by the person, every program they started ends too."""
+    done, began = ["", ""], time.monotonic()
+    def follow(pipe):
+        with pipe:
+            for line in pipe:
+                if found := re.fullmatch(rb"(\d+) of (\d+) files\s*", line):
+                    done[:] = [one.decode() for one in found.groups()]
+    with subprocess.Popen([sys.executable, "tests"], cwd=tree, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, env={**os.environ, "NYX_TESTS_SHOWN": "1"}) as running:
+        pipe, running.stdout = running.stdout, None   # read beside: what follows waits for the rest
+        threading.Thread(target=follow, args=(pipe,), daemon=True).start()
         try:
-            told = running.communicate(timeout=longest)[1]
+            while True:
+                spent = time.monotonic() - began
+                if shown:
+                    shown(*done, int(spent))
+                try:
+                    told = running.communicate(timeout=min(1, max(longest - spent, 0)))[1]
+                    break
+                except subprocess.TimeoutExpired:
+                    if time.monotonic() - began >= longest:
+                        raise
         except BaseException:
             with contextlib.suppress(OSError):
                 os.killpg(running.pid, signal.SIGKILL)
@@ -612,9 +630,13 @@ def refused_settings(home, script):
     return ["this version refuses something in your settings, and what depends on it stays off until it is changed; nyx check says when it is right:", *(f"  {one}" for one in wrong)] if wrong else []
 
 
-def update(repo, home, say=print):
+def lasted(seconds):
+    return f"{seconds // 60} min {seconds % 60:02} s" if seconds >= 60 else f"{seconds} s"
+
+
+def update(repo, home, say=print, shown=lambda line: None):
     """Move this copy of Nyx to its newest tagged version, only if that version's own tests pass, and let the loop run it.
-    Returns (what happened, ok)."""
+    `say` is told what stays to be read, and `shown` what it is doing just now, each line in the place of the last. Returns (what happened, ok)."""
     import desktop, fcntl, service   # now: after the switch their files are the new version's
     def git(*args): return asked("git", "-C", repo, *args, wait=300)
     code, said, wrong = git("status", "--porcelain")
@@ -626,6 +648,7 @@ def update(repo, home, say=print):
     remotes = git("remote")[1].split()
     if not remotes:
         return "this copy was cloned from nowhere (git remote names nothing), so a newer version can't be asked for; nothing was updated", False
+    shown("Looking for a newer version")
     code, _, wrong = git("fetch", "--quiet", "--no-tags", "origin" if "origin" in remotes else remotes[0], "refs/tags/v*:refs/tags/v*")   # versions alone: another tag that moved is no reason to stay behind
     if code != 0:
         return f"the newest version can't be asked for: {wrong}; nothing was updated", False
@@ -640,13 +663,15 @@ def update(repo, home, say=print):
         script = pathlib.Path(repo).resolve() / "nyx.py"
         lines, ok = restarted(home, script, windows=False) if (home.data / "restart").exists() or outlived(home, script) else ([], True)   # one an earlier update could not make, or did not know of
         return "\n".join([f"already at {newest}" if same else f"this copy is newer than {newest}, the newest version; nothing was updated", *lines]), ok
-    say(f"{newest} is newer than {runs or 'this copy, which holds no version'}: running its own tests, a few minutes")
+    say(f"{newest} is newer than {runs or 'this copy, which holds no version'}: running its own tests, a few minutes. Ctrl-C stops them, and nothing is changed")
+    def testing(done, of, seconds):
+        shown(f"Testing {newest}: " + (f"{done} of {of} files, " if of else "") + lasted(seconds))
     with desktop.ended_by_signal(once(), signal.SIGINT), tempfile.TemporaryDirectory() as folder:   # until the folder is gone: a closed terminal may say so twice
         tree = pathlib.Path(folder) / "tree"
         try:
             if git("worktree", "add", "--detach", tree, newest)[0] != 0:
                 return f"{newest} can't be checked out; nothing was updated", False
-            code, told = tested(tree)
+            code, told = tested(tree, shown=testing)
             passed, failed = code == 0, re.findall(r"^(?:FAIL|ERROR): (\S+)", told, re.M)
             why = f": {failed[0]}{f' and {len(failed) - 1} more' if len(failed) > 1 else ''}" if failed else ""
         except subprocess.TimeoutExpired:
@@ -655,6 +680,7 @@ def update(repo, home, say=print):
             taken_away(git, tree)
     if not passed:
         return f"{newest} fails its own tests{why}; nothing was updated", False
+    shown(f"Its tests passed: moving to {newest}")
     if git("checkout", "--quiet", "--detach", newest)[0] != 0:
         return f"{newest} passed, and switching to it failed", False
     script = pathlib.Path(repo).resolve() / "nyx.py"

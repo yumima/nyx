@@ -585,7 +585,7 @@ class Upkeep(Fixture):
         far = self.root / "far"; subprocess.run(["git", "init", "-q", "--bare", str(far)], check=True, capture_output=True); git("remote", "add", "upstream", str(far))
         self.assertEqual(update(), ("already at v0.1.9", True))
         version("v0.1.10", "self.fail()"); git("tag", "v9"); git("tag", "v9.0.0-rc1"); git("checkout", "-q", "--detach", "v0.1.9")   # numbers, not letters; a tag of another form is no version
-        self.assertEqual(update(), ("v0.1.10 fails its own tests: test_x; nothing was updated", False)); self.assertEqual(said, ["v0.1.10 is newer than v0.1.9: running its own tests, a few minutes"])
+        self.assertEqual(update(), ("v0.1.10 fails its own tests: test_x; nothing was updated", False)); self.assertEqual(said, ["v0.1.10 is newer than v0.1.9: running its own tests, a few minutes. Ctrl-C stops them, and nothing is changed"])
         self.assertIn("self): pass", (repo / "tests/test_x.py").read_text())
         git("checkout", "-q", "main"); (repo / "nyx.py").write_text("import json\nprint(json.dumps({'host': [], 'applications': [], 'next': []}))\n"); version("v0.2.0", "pass"); git("checkout", "-q", "--detach", "v0.1.9")
         self.assertEqual(update(), ("now at v0.2.0", True))

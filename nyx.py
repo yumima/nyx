@@ -89,6 +89,7 @@ import json
 import pathlib
 import posixpath
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -944,7 +945,8 @@ def operate(home, name, rest):
         return 4 if wrong else 0
     if name == "update" and rest in ([], ["--moved"]):   # --moved is how site/install.sh asks for what is left once it moved this copy
         here = pathlib.Path(__file__).resolve().parent
-        said, ok = ops.moved(here, home) if rest else ops.update(here, home, lambda line: print(line, flush=True))
+        with contextlib.closing(Doing()) as shown:
+            said, ok = ops.moved(here, home) if rest else ops.update(here, home, shown.say, shown)
         if said:
             print(said)
         for line in ops.at_login(here / "nyx.py"):
@@ -1126,6 +1128,35 @@ def as_json(home, name, rest):
         found, code = {"refused": str(error)}, CODES["refused"]
     print(json.dumps(api.named(found), default=str), flush=True)
     return code
+
+
+class Doing:
+    """What a long command is doing just now: one line, written over in a terminal, and elsewhere a line for each thing it
+    does and then one each half minute. `say` is for what stays to be read."""
+    def __init__(self, out=None, clock=time.monotonic):
+        self.out, self.clock, self.thing, self.at, self.open = out or sys.stdout, clock, None, 0, False
+
+    def __call__(self, line):
+        if self.out.isatty():
+            self.out.write("\r\033[K" + line[:shutil.get_terminal_size().columns - 1])
+            self.open = True
+        else:
+            thing = line.partition(":")[0]
+            if thing == self.thing and self.clock() - self.at < 30:
+                return
+            self.thing, self.at = thing, self.clock()
+            self.out.write(line + "\n")
+        self.out.flush()
+
+    def say(self, line):
+        self.close()
+        print(line, file=self.out, flush=True)
+
+    def close(self):
+        if self.open:
+            self.out.write("\r\033[K")
+            self.out.flush()
+            self.open = False
 
 
 def main(args):

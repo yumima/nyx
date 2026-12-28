@@ -172,7 +172,7 @@ class Grown(unittest.TestCase):
             old.execute("insert into runs values ('a', 'j', 1, 1)"); old.execute("insert into lessons values ('s', 'a', 'j', 'wrong', 'why', 'w', 1, 'm', 'told', 'w')")
             old.commit(); old.close()
             s = state.State(path)
-            self.assertEqual(s.last_runs("a", "j"), [{"at": 1.0, "ok": True, "took": None}])                 # what wasn't known then is not known now
+            self.assertEqual(s.last_runs("a", "j"), [{"at": 1.0, "ok": True, "came": "worked", "took": None}])                 # what wasn't known then is not known now
             self.assertEqual([(one["text"], one["status"], one["tested"]) for one in s.lessons()], [("why", "told", "")])
             s.run_ended("a", "j", True, 2.5); self.assertEqual(len(s.last_runs("a", "j")), 2)
             s.db.close(); state.State(path).db.close()                                                        # and opening it again changes nothing

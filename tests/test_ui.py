@@ -123,16 +123,16 @@ class Page(Fixture):
         def broken(*a): raise TimeoutError
         run.cycle(self.home, {"plain": broken})
         for where in ("/", "/?view=pipeline", "/?app=example&box=job%2Fnotes", "/?view=agents"):
-            self.assertNotIn("failed", self.ask("GET", where)[1].replace("failed or was skipped", ""), where)
+            self.assertNotIn("failed", self.ask("GET", where)[1], where)
         skipped = {"ran": 1.0, "ok": False, "last": "skipped: TimeoutError"}
         self.assertEqual(service.standing(skipped, ""), "skipped"); self.assertEqual(service.standing(skipped | {"last": "done"}, ""), "failed")
-        box = service.detail(self.home, "example", "job/notes") | {"problem": "", "state": "skipped", "last": "skipped: TimeoutError"}
-        self.assertIn("<dt>now</dt><dd>skipped: TimeoutError</dd>", ui.boxed(box))                              # opened, a card says what it said closed
+        box = service.detail(self.home, "example", "job/notes") | {"problem": "", "state": "skipped", "came": "skipped", "last": "skipped: the tests did not run"}
+        self.assertIn("<dt>now</dt><dd>skipped: the tests did not run</dd>", ui.boxed(box)); self.assertIn("<dt>now</dt><dd>broke off: TimeoutError</dd>", ui.boxed(box | {"state": "broke off", "came": "failed", "last": "skipped: TimeoutError"}))                              # opened, a card says what it said closed
         self.assertEqual(service.standing({"ran": 1.0, "ok": True, "last": "skipped: an older line"}, ""), "idle")   # its last run is what counts
         self.assertNotIn("<svg style", self.ask("GET", "/?view=pipeline")[1]); self.assertNotIn(' style="', self.ask("GET", "/?view=pipeline")[1])   # the page's own policy would drop an inline style
         path = self.app / ".nyx/app.toml"; path.write_text(path.read_text() + "\nnonsense = 1\n"); self.commit("settings that can't be used")
         body = self.ask("GET", "/?view=pipeline")[1]
-        self.assertIn('aria-label="1 needs you">1</a>', body); self.assertNotIn("no longer listed", body); self.assertNotIn("How to begin", body); self.assertIn("Not running", body)
+        self.assertIn('>1 needs you</a>', body); self.assertNotIn("no longer listed", body); self.assertNotIn("How to begin", body); self.assertIn("Not running", body)
     def test_what_a_coding_engine_said_and_what_changed_on_main_can_be_read_and_nothing_else_can(self):
         logs = self.home.data / "logs/example"; logs.mkdir(parents=True)
         (logs / "notes-0123456789.log").write_text("I read the file and <changed> it")

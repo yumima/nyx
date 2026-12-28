@@ -47,7 +47,7 @@ class Renewal(Fixture):
             self.sealed.append((command, request, env, host, dict(self.store)))
             return b'{"done": true, "ref": "there"}'
         for module, name, stand_in in ((renewal, "SERVICES", {"mastodon": SERVICE}), (renewal, "connection", connection), (keys, "write", write),
-                                       (keys, "fetch", lambda home, app, name: self.store.get((app, name))), (seal, "available", lambda: True), (seal, "run", sealed)):
+                                       (keys, "fetch", lambda home, app, name, fully=False: self.store.get((app, name))), (seal, "available", lambda: True), (seal, "run", sealed)):
             patch = unittest.mock.patch.object(module, name, stand_in); patch.start(); self.addCleanup(patch.stop)
         self.keep()
     def record(self, **more):
@@ -222,7 +222,7 @@ class Kept(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             home = types.SimpleNamespace(config=pathlib.Path(folder)); path = keys.place(home, "example", "k")
             path.parent.mkdir(parents=True); path.write_text("what it held")
-            def creds(*args, value=None):
+            def creds(*args, value=None, fully=False):
                 pathlib.Path(args[-1]).write_text("half"); raise keys.Unavailable("busy")
             with unittest.mock.patch.object(keys, "MAC", False), unittest.mock.patch.object(keys, "creds", creds), self.assertRaises(keys.Unavailable): keys.put(home, "example", "k", "new")
             self.assertEqual(path.read_text(), "what it held"); self.assertEqual([one.name for one in path.parent.iterdir()], ["k.cred"])

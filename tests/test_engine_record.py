@@ -84,8 +84,8 @@ class Record(Fixture):
         old = sqlite3.connect(path); old.execute("drop table runs")
         old.execute("create table runs (app text not null, job text not null, at real not null, ok integer not null, took real, mark text, idle integer)")
         old.execute("insert into runs values ('example', 'post', 1, 1, 2.5, 'm', 1)"); old.commit(); old.close()
-        st = self.home.state(); self.assertEqual(st.last_runs("example", "post"), [{"at": 1.0, "ok": True, "took": 2.5}]); self.assertEqual(st.turns(), {})
-        st.db.execute("insert into runs values ('example', 'post', 2, 1, 2.5, 'm', 0)"); st.db.close()   # a window of an earlier Nyx, still open, goes on writing its runs
+        st = self.home.state(); self.assertEqual(st.last_runs("example", "post"), [{"at": 1.0, "ok": True, "came": "worked", "took": 2.5}]); self.assertEqual(st.turns(), {})
+        st.db.execute("insert into runs (app, job, at, ok, took, mark, idle) values ('example', 'post', 2, 1, 2.5, 'm', 0)"); st.db.close()   # a window of an earlier Nyx, still open, goes on writing its runs
         self.assertEqual(service.by_engine(self.home), {})
         self.cycle("plain"); self.assertEqual(self.engines()["plain"]["asked"], 1)
     def test_a_programs_model_is_the_one_its_command_names_and_nothing_else_of_it_is_kept(self):

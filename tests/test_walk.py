@@ -70,7 +70,7 @@ class Walk(Two):
         answer = conn.getresponse(); body = answer.read().decode(); conn.close(); return answer.status, body
     def every_way(self, page, path):
         """The header is the same whatever is shown: Nyx, the number of what needs the owner, and what is under the hood."""
-        self.assertEqual((page.headers, [words for words, _, _ in page.entries]), (1, ["Nyx", "2", "Under the hood"]), path)
+        self.assertEqual((page.headers, [words for words, _, _ in page.entries]), (1, ["Nyx", "2 need you", "Under the hood"]), path)
         asked = [dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(where).query)) for _, where, _ in page.entries]; self.assertEqual([one.get("view") for one in asked], [None, "needs", "applications"], path); self.assertNotIn("only", asked[1], path)
 
     def test_from_every_page_home_and_the_hood_are_one_step_away_and_no_link_leads_nowhere(self):
@@ -158,10 +158,10 @@ class Walk(Two):
         st = self.home.state(); st.add_item("down", "another", "notes", "pull-request", {"title": words}, ()); st.set_item("down", "done", "merged"); st.db.close()
         self.assertIn(f"<h2>{words}</h2>", self.ask("/?item=down")[1]); self.assertIn(piece, self.ask("/?view=applications&only=another")[1])   # a cell is held open by a run that can't break
     def test_the_style_has_no_font_below_12_and_nothing_wider_than_360_outside_a_box_that_scrolls(self):
-        seen = 0
+        seen, sizes = 0, {name: size for name, size in re.findall(r"--(t-\w+): ([\d.]+rem);", ui.STYLE)}; self.assertEqual(sorted(map(pixels, sizes.values())), [13, 15, 18, 22])   # four sizes, and no more of the page's own
         for _, selector, held in rules(ui.STYLE):
             for name in ("font-size", "font"):
-                size = re.match(r"\S+?(?=/|\s|$)", held.get(name, ""))
+                size = re.match(r"\S+?(?=/|\s|$)", re.sub(r"var\(--(t-\w+)\)", lambda one: sizes[one[1]], held.get(name, "")))
                 if size and size[0] not in ("inherit",): self.assertGreaterEqual(pixels(size[0]) or 0, 12, (selector, held[name])); seen += 1   # only in px or rem: one relative to its surroundings can't be told here
             for name in ("width", "min-width", "flex-basis"):
                 self.assertLessEqual(pixels(held.get(name, "0px")) or 0, 360, (selector, name))
@@ -176,7 +176,7 @@ class Walk(Two):
         for _, selector, held in rules(ui.STYLE):   # a border drawn inside its size would make a drawing smaller
             if selector == ".timeline" and "border" in held: self.assertEqual(held.get("box-sizing"), "content-box")
         for view, many in (("system", 1), ("agents", 1), ("pipeline", 1)):
-            body = self.ask(f"/?view={view}")[1]; drawings = re.findall(r'(<div class="scroll">)?<svg ([^>]*role="img"[^>]*)>', body); self.assertEqual(len(drawings), many, view)
+            body = self.ask(f"/?view={view}")[1]; drawings = re.findall(r'(<div class="scroll(?: drawn)?">)?<svg ([^>]*role="img"[^>]*)>', body); self.assertEqual(len(drawings), many, view)
             for box, given in drawings:
                 self.assertTrue(box, view); wide, high = re.search(r'viewBox="\S+ \S+ (\S+) (\S+)"', given).groups(); self.assertIn(f' width="{wide}" height="{high}"', given)
     def test_whatever_is_pressed_is_high_enough_and_the_home_puts_its_third_column_under_the_work(self):
