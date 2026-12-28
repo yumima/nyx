@@ -230,25 +230,32 @@ class PageChief(Fixture):
         self.assertFalse(any((self.home.data / "chief").glob("*")))
         status, body, _, _ = self.ask("GET", "/chief"); self.assertEqual(status, 200); self.assertIn('src="/chief?only=example&amp;part=talk"', body); self.assertIn('name="only" value="example"', body)
     def entries(self, path):
-        """The header's entries in their order, each (its words, where it leads, is it on)."""
-        header = re.search(r"<header>(.*?)</header>", self.ask("GET", path)[1], re.S)[1]
+        """The ways on that every page has, in their order, each (its words, where it leads, is it on): in the header, and at the foot of a home's left column."""
+        body = self.ask("GET", path)[1]; self.assertEqual(body.count("<header>"), 1, path); header = re.sub(r"<details.*?</details>", "", "".join(re.search(r'<header>(.*?)</header>(?:.*(<div class="foot">.*?</div>))?', body, re.S).groups("")), flags=re.S)
         return [(words, html.unescape(where), " on" in kind) for kind, where, words in re.findall(r'<a class="tab([^"]*)" href="([^"]*)"[^>]*>(.*?)</a>', header)]
-    def test_the_header_is_the_same_and_short_on_every_page_and_chief_stands_in_the_home(self):
+    def test_every_page_has_the_same_few_ways_on_in_one_row_and_a_home_has_none_over_it(self):
         self.waiting(); due = ("1 needs you", "/?only=&view=needs", False)
-        for path in ("/", "/chief", "/?view=work", "/?view=needs", "/?view=done", "/nothing"): self.assertEqual(self.entries(path), [("Nyx", "/", False), due, ("Under the hood", "/?view=applications", False)], path)
-        for path in (HERE, "/?only=example", "/?only=example&view=work"): self.assertEqual(self.entries(path), [("Nyx", "/?only=example", False), due, ("Under the hood", "/?only=example&view=applications", False)], path)   # it keeps the choice
-        for view in ui.HOOD: self.assertEqual(self.entries(f"/?view={view}"), [("Nyx", "/", False), due, ("Under the hood", "/?view=applications", True)], view)
-        header = self.ask("GET", HERE)[1].split("</header>")[0]; self.assertIn('action="/stop"', header); self.assertIn('<input type="hidden" name="only" value="example"></form>', header)
+        for path in ("/", "/chief", "/?view=work", "/?view=needs", "/?view=done", "/nothing"): self.assertEqual(self.entries(path), [("Nyx", "/", False), due, ("Details", "/?view=details", False)], path)
+        for path in (HERE, "/?only=example", "/?only=example&view=work"): self.assertEqual(self.entries(path), [("Nyx", "/?only=example", False), due, ("Details", "/?only=example&view=details", False)], path)   # it keeps the choice
+        for view in ui.HOOD: self.assertEqual(self.entries(f"/?view={view}"), [("Nyx", "/", False), due, *((label, f"/?view={name}", name == view) for name, label in ui.HOOD.items())], view)   # the tabs stand in the same row
+        body = self.ask("GET", HERE)[1]; self.assertIn(f'<body class="home">{ui.FIGURES}<div class="desk"><div class="side"><header>', body); foot = body.split('<div class="foot">')[1].split("</div>")[0]; self.assertIn('action="/stop"', foot); self.assertIn('<input type="hidden" name="only" value="example"></form>', foot)
+        for path in ("/?view=system", "/nothing"): self.assertIn('action="/stop"', self.ask("GET", path)[1].split("</header>")[0], path)
         for path, on in ((HERE, "Chief"), ("/", "Chief"), ("/?view=new", "+ New")):
             body = self.ask("GET", path)[1]; self.assertIn(f'href="{HERE}">Chief</a>', body); self.assertEqual(re.findall(r'<a class="[^"]*\bon" href="[^"]*">([^<]*)</a>', body.split("</header>")[1]), [on], path)
         (self.home.config / "apps").write_text("")
         for path in ("/", "/chief"): self.assertIn("How to begin", self.ask("GET", path)[1])
+    def test_the_details_open_at_the_tab_that_was_open_last(self):
+        def leads(path):
+            status, _, where, _ = self.ask("GET", path); self.assertEqual(status, 303, path); return where
+        self.assertEqual(leads("/?view=details"), "/?view=pipeline")   # none was
+        for view in ui.HOOD: self.ask("GET", f"/?view={view}"); self.ask("GET", "/"); self.ask("GET", "/?view=needs"); self.assertEqual(leads("/?view=details"), f"/?view={view}"); self.assertEqual(leads("/?only=example&view=details"), f"/?only=example&view={view}")
+        self.assertEqual(self.ask("GET", leads("/?view=details&only=%3Cb%3E%0d%0aX:y"))[0], 404)   # a name nothing is known by is refused as ever
     def test_a_header_that_cannot_be_read_loses_no_words(self):
         self.long()   # so that what is sent now is not taken
         for error in (sqlite3.OperationalError("database is locked"), OSError(errno.EIO, "Input/output error"), state.Busy(), KeyError("title"), TypeError("not a record")):
             with unittest.mock.patch.object(service, "needs", side_effect=error): status, body, _, _ = self.send("Half a thought")
             self.assertEqual((status, self.field(body)), (200, "Half a thought")); header = body.split("</header>")[0]
-            self.assertIn('aria-label="What needs you is not known">?</a>', header); self.assertIn("can&#x27;t be read now", header); self.assertIn('action="/stop"', header); self.assertIn("Its work can&#x27;t be read now", body)
+            self.assertIn('aria-label="What needs you is not known">?</a>', header); self.assertIn("can&#x27;t be read now", header); self.assertIn('action="/stop"', body.split('<div class="foot">')[1]); self.assertIn("Its work can&#x27;t be read now", body)
     def scripts(self, answer):
         """The scripts a page holds, each of which its policy names by its hash, and nothing else."""
         held = re.findall(r"<script[^>]*>(.*?)</script>", answer[1], re.S); self.assertNotIn("unsafe", answer[3]); self.assertNotRegex(answer[1], r"<[^>]*\son\w+=")

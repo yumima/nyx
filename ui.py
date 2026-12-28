@@ -3,9 +3,9 @@
 
 One page, served only to this computer, over the same service the commands use, opening on an application's home: on the
 left the application, its chief and its work in three groups, in the middle what was chosen with the field that asks the chief
-under it, and beside that a change where there is one. Everything else is under the hood, in one row of tabs: the applications,
+under it, and beside that a change where there is one. Everything else is in the details, in one row of tabs: the applications,
 the pipeline, the agents, the changes, the system and the connections, which are as Nyx last recorded
-them and take nothing. The header is the same on every page. It can approve, reject, undo, judge, stop and demote, have a plan built again of which no change came, and change the words of an effect that waits,
+them and take nothing. The same few ways on stand on every page: over a home's left column and at its foot, and on the others in one row. It can approve, reject, undo, judge, stop and demote, have a plan built again of which no change came, and change the words of an effect that waits,
 which then waits for a yes to the new ones. Of an item that is a person's to post by hand it takes the two answers:
 posted, with the address of the post where there is one, and not posted, with why; and of an effect that may have been
 sent the same two, that it went out, and that it did not, with why; one that did not can then be asked for again, and waits for a new yes. It can't resume or restore: those
@@ -77,7 +77,7 @@ small { font-size: var(--t-s); } code { font-family: ui-monospace, monospace; ov
 ::selection { background: var(--tint); color: var(--on); } ::placeholder { color: var(--soft); opacity: 1; } a { color: var(--tint); text-decoration-thickness: 1px; text-underline-offset: .2em; } td, .when, .timeline text, .entry small { font-variant-numeric: tabular-nums; }
 a, summary { min-height: 1.75rem; padding: .2rem 0; } a { display: inline-block; max-width: 100%; overflow-wrap: anywhere; } summary { cursor: pointer; } button, select, input[type=text], input[type=datetime-local] { min-height: 1.75rem; }
 header { display: flex; flex: none; flex-wrap: wrap; gap: .35rem; align-items: center; min-height: 4rem; padding: .75rem 1.25rem; border-bottom: 1px solid var(--line); }
-header span { color: var(--soft); overflow-wrap: anywhere; } header form { margin-left: auto; } header button { padding: .3rem 1rem; }
+header span { color: var(--soft); overflow-wrap: anywhere; } header form { margin-left: auto; } header button { padding: .3rem 1rem; } .foot button { padding: .25rem .75rem; font-size: var(--t-m); }
 .stopped { color: var(--bad); font-weight: 600; }
 main { display: grid; grid-template-columns: minmax(18rem, 26rem) minmax(0, 1fr); min-height: calc(100vh - 4rem); } main > * { min-width: 0; }
 nav { border-right: 1px solid var(--line); padding: .5rem; }
@@ -113,10 +113,10 @@ pre.words { white-space: pre-wrap; font: inherit; font-size: var(--t-m); padding
 pre.said { max-height: 32rem; overflow: auto; background: var(--card); } a.chip { text-decoration: none; } .tag.by-agent { background: var(--tint); color: var(--on); } .tag.by-merge { background: none; border: 1px solid var(--line); }
 .dot.fine { background: var(--ok); } .dot.skip { background: none; border: 2px solid var(--soft); } .dot.needs { background: var(--gold); border: 1px solid var(--brass); } .dot.wrong { background: var(--bad); }
 .tags { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; } .tag { padding: .05rem .5rem; border-radius: 1rem; background: var(--pill); font-size: var(--t-s); } .tag.open { background: var(--gold); color: var(--on-gold); } .tag.right { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); } .tag.wrong { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); }
-header a.tab, .hood a.tab { color: var(--soft); text-decoration: none; padding: .25rem .7rem; border-radius: 1rem; font-size: var(--t-m); font-weight: 500; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } header a.tab.on, .hood a.tab.on { background: var(--pill); color: inherit; }
+header a.tab, .hood a.tab, .foot a.tab { color: var(--soft); text-decoration: none; padding: .25rem .7rem; border-radius: 1rem; font-size: var(--t-m); font-weight: 500; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .hood a.tab.on { background: var(--pill); color: inherit; }
 header .sign { order: -1; flex: none; z-index: 1; margin-right: -2.6rem; pointer-events: none; } .sign .m, .sign .l { fill: #2a2560; } .sign .g { fill: #c98500; } .sign .n { fill: Canvas; } .sign .o { stroke: Canvas; }
 @media (prefers-color-scheme: dark) { .sign .m { fill: #f4f2ff; } .sign .g, .sign .l { fill: #ffd479; } }
-header a.tab.name { color: inherit; font-size: var(--t-l); font-weight: 700; padding-left: 2.7rem; } header a.tab.due { background: var(--gold); color: var(--on-gold); font-weight: 600; } .hood { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; min-height: 3.25rem; padding: .5rem 1.25rem; border-bottom: 1px solid var(--line); } .hood .apps { margin: 0 0 0 auto; } .hood .apps > summary { padding: .3rem .75rem; }
+header a.tab.name { color: inherit; font-size: var(--t-l); font-weight: 700; padding-left: 2.7rem; } header a.tab.due { background: var(--gold); color: var(--on-gold); font-weight: 600; } .hood { display: flex; flex: 1; flex-wrap: wrap; gap: .3rem; align-items: center; margin-left: .75rem; } .hood .apps { margin: 0 .5rem 0 auto; } .hood .apps > summary { padding: .3rem .75rem; }
 .wide { padding: 1.25rem; background: var(--band); min-height: calc(100vh - 4rem); } .wide h3 { margin: 1.5rem 0 .5rem; font-size: var(--t-s); font-weight: 600; color: var(--soft); }
 .topo { display: block; } .lab { font-size: 12px; fill: var(--soft); } .card.nyx { stroke: var(--tint); stroke-width: 1.5; } .card.chief { stroke: var(--wire); stroke-width: 1.5; }
 .figures { position: absolute; } .fig { vertical-align: -5px; margin-right: .4rem; fill: currentColor; stroke: currentColor; } .in.sys .fig { float: right; margin: 0 0 0 .4rem; }
@@ -134,7 +134,7 @@ pre.copy { user-select: all; } .hand .judge { align-items: flex-end; max-width: 
 .ask label { display: flex; flex-direction: column; gap: .3rem; } .judge { flex-wrap: wrap; } .judge .why { display: flex; flex: 1; gap: .4rem; align-items: center; } details { margin: .8rem 0; }
 body.home { display: flex; flex-direction: column; height: 100vh; } body.home > .said { margin: 0; border-radius: 0; }
 .desk { flex: 1; min-height: 0; display: grid; grid-template-columns: 272px minmax(0, 1fr); } .desk.three { grid-template-columns: 272px minmax(0, 1fr) minmax(0, 1.1fr); } .desk > * { min-width: 0; min-height: 0; }
-.side { overflow-y: auto; background: var(--band); border-right: 1px solid var(--line); } .side nav { border: 0; } .side > input, .side > label { display: none; } .side p.app { margin: 0; padding: .55rem .75rem; font-weight: 600; overflow-wrap: anywhere; } .side p.stopped { margin: .25rem .75rem; font-size: var(--t-s); overflow-wrap: anywhere; }
+.side { display: flex; flex-direction: column; background: var(--band); border-right: 1px solid var(--line); } .side header { gap: .5rem; min-height: 3.5rem; padding: .5rem .75rem 0; border: 0; } .side nav { flex: 1; min-height: 0; overflow-y: auto; border: 0; } .foot { display: flex; flex: none; justify-content: space-between; align-items: center; gap: .5rem; padding: .5rem .5rem .5rem .75rem; border-top: 1px solid var(--line); } .side > input, .side > label { display: none; } .side p.app { margin: 0; padding: .55rem .75rem; font-weight: 600; overflow-wrap: anywhere; } .side p.stopped { margin: .25rem .75rem; font-size: var(--t-s); overflow-wrap: anywhere; }
 .side .apps { margin: .25rem 0 .5rem; } .side .apps > summary { border: 1px solid var(--line); background: var(--card); } .apps > summary { display: flex; align-items: center; gap: .5rem; list-style: none; } .apps > summary::-webkit-details-marker { display: none; } .apps > summary::after { content: "▾"; margin-left: auto; color: var(--soft); }
 .side a.new { margin: .25rem 0 .5rem; font-weight: 600; text-align: center; color: var(--tint); border: 1px solid var(--line); } .side a.new.on { background: var(--pill); } .side a.talk { padding-left: 2rem; font-weight: 600; position: relative; } .side a.talk::before { content: "★"; position: absolute; left: .7rem; }
 .side h3 { margin-top: 1.25rem; } .side a.entry { position: relative; padding: .5rem .75rem .5rem 2rem; } a.entry small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } a.entry b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 400; font-size: var(--t-m); line-height: 1.35; } a.entry:has(.needs) b { font-weight: 600; }
@@ -168,23 +168,23 @@ a.go { display: inline-block; padding: .45rem 1rem; border-radius: var(--r-s); b
 .strip a { display: flex; align-items: center; gap: .45rem; max-width: 18rem; padding: .4rem .75rem; border-radius: var(--r-s); color: var(--soft); text-decoration: none; font-size: var(--t-m); }
 .strip a.on { background: var(--pill); color: inherit; font-weight: 600; }
 .strip .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .strip .dot { flex: none; margin: 0; }
-.hood ~ main, .hood ~ .wide { min-height: calc(100vh - 7.25rem); } .hood.many + .flows h3 { display: none; }
-header a.tab:focus, .strip a:focus { background: color-mix(in srgb, var(--tint) 14%, transparent); color: inherit; } .strip a:focus-visible { outline-offset: -3px; }
+header:has(.hood.many) + .flows h3 { display: none; }
+header a.tab:focus, .foot a.tab:focus, .strip a:focus { background: color-mix(in srgb, var(--tint) 14%, transparent); color: inherit; } .strip a:focus-visible { outline-offset: -3px; }
 .ask button.leave { border: 0; background: none; padding: 0; color: var(--tint); font-weight: normal; text-decoration: underline; }
 body.talk { background: var(--paper); } .talk .top { position: sticky; top: 0; padding: .8rem max(1rem, calc((100% - 46.5rem) / 2)); border-bottom: 1px solid var(--line); background: var(--paper); overflow-wrap: anywhere; } .talk .top p { margin: .3rem 0; } .talk .top details { float: right; margin: 0; color: var(--soft); } .turns { max-width: 48.5rem; margin: 0 auto; padding: 1rem; } .turns p { overflow-wrap: anywhere; }
 .mine, .theirs { white-space: pre-wrap; overflow-wrap: anywhere; } .theirs { max-width: 40rem; } .mine { width: fit-content; max-width: 85%; margin: .8rem 0 .8rem auto; padding: .6rem .9rem; border-radius: 1rem; background: var(--pill); }
 .proposal { margin: .8rem 0; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); overflow-wrap: anywhere; } .proposal p { margin: .3rem 0; } .proposal .task { white-space: pre-wrap; }
 .proposal textarea { display: block; box-sizing: border-box; width: 100%; margin: .4rem 0; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); color: var(--ink); resize: vertical; field-sizing: content; } .proposal .choices { display: flex; flex-wrap: wrap; gap: .5rem; }
-@media (max-width: 1099px) { main { grid-template-columns: minmax(14rem, 30%) minmax(0, 1fr); }
+@media (max-width: 1099px) { header form { margin-left: auto; } header .hood { order: 1; flex: 0 0 100%; margin: 0; } main { grid-template-columns: minmax(14rem, 30%) minmax(0, 1fr); }
   .desk.three { grid-template-columns: 272px minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); } .desk.three .side { grid-row: 1 / -1; } .desk aside { grid-column: 2; border-left: 0; border-top: 1px solid var(--line); }
   .desk.three:has(> aside.shut) { grid-template-columns: 272px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; } .desk aside.shut { padding: .75rem 1.25rem; } .desk aside.shut h3 { margin: 0; } aside.shut h3 span { display: inline; } }
-@media (max-width: 720px) { header { flex-wrap: wrap; gap: .25rem; padding: .5rem .75rem; } header button { padding: .3rem .6rem; } header form { margin-left: auto; } main, .hood ~ main { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; } nav { border-right: 0; border-bottom: 1px solid var(--line); }
+@media (max-width: 720px) { header { flex-wrap: wrap; gap: .25rem; padding: .5rem .75rem; } header button { padding: .3rem .6rem; } header form { margin-left: auto; } main { grid-template-columns: minmax(0, 1fr); height: auto; min-height: 0; } nav { border-right: 0; border-bottom: 1px solid var(--line); }
   .drawn { display: none; } .agents.listed { display: grid; } article { padding: 1rem; } .agents { grid-template-columns: minmax(0, 1fr); } p { overflow-wrap: anywhere; }
   table, tbody { display: block; } tr { display: flex; flex-wrap: wrap; border-top: 1px solid var(--line); } td { min-width: 0; max-width: 100%; border-top: 0; } .ties td, .ties td:last-child { width: 100%; } .ties th { padding-right: .75rem; }
-  a, summary, button, select, input[type=text], input[type=datetime-local], .judge label { min-height: 2.5rem; } a, summary { padding: .55rem 0; } header a.tab, .hood a.tab { padding: .55rem .6rem; } a.yours { top: .4rem; padding: .55rem .8rem; } a.go { padding: .55rem 1rem; }
+  a, summary, button, select, input[type=text], input[type=datetime-local], .judge label { min-height: 2.5rem; } a, summary { padding: .55rem 0; } header a.tab, .hood a.tab, .foot a.tab { padding: .55rem .6rem; } a.yours { top: .4rem; padding: .55rem .8rem; } a.go { padding: .55rem 1rem; }
   .ask textarea, .judge input[type=text], input[type=datetime-local] { width: 100%; min-width: 0; max-width: 100%; } .ask, .judge { max-width: 100%; } .judge .why { flex: 1 1 100%; flex-direction: column; align-items: stretch; } .ties tr:has(th) { display: none; } }
 @media (max-width: 699px) { body.home { height: auto; min-height: 100vh; } .desk, .desk.three { display: flex; flex-direction: column; } .mid { flex: 1; } .mid iframe { min-height: 16rem; } .mid > .ask { position: sticky; bottom: 0; width: 100%; max-width: none; margin: 0; border-width: 1px 0 0; border-radius: 0; } .mid > .ask textarea { min-height: 1.6rem; font-size: 1rem; } .desk aside { border-top: 1px solid var(--line); }
-  .side { overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); } .side nav { display: none; } .side > input { display: block; position: absolute; opacity: 0; } .side > label { display: flex; align-items: center; min-height: 2.5rem; padding: 0 1.25rem; font-weight: 600; cursor: pointer; } .side > label::after { content: "▾"; margin-left: auto; color: var(--soft); }
+  .side { flex-flow: row wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); } .side header { flex: 1 0 auto; padding: .5rem .75rem; } .foot { flex: 0 0 auto; margin-left: auto; padding: .5rem .75rem .5rem 0; border: 0; } .side nav, .side > label { flex: 0 0 100%; box-sizing: border-box; order: 1; } .side nav { display: none; } .side > input { display: block; position: absolute; opacity: 0; } .side > label { display: flex; align-items: center; min-height: 2.5rem; padding: 0 1.25rem; font-weight: 600; cursor: pointer; } .side > label::after { content: "▾"; margin-left: auto; color: var(--soft); }
   .side > input:checked ~ nav { display: block; } .side > input:focus-visible + label { outline: 2px solid var(--tint); outline-offset: -2px; } }
 button:active, summary:active { opacity: .5; } a:not(nav a):not(.strip a):not(.tab):not(.chip):not(:has(button:active)):active { opacity: .5; }
 a, button, summary { transition: opacity 0s .4s, box-shadow 0s .4s, transform .16s cubic-bezier(.23, 1, .32, 1); } a:active, button:active, summary:active { transition-delay: 0s; } nav a:active, .strip a:active, a.tab:active, a.chip:active { box-shadow: inset 0 0 0 99rem rgb(128 128 128 / .3); }
@@ -1049,8 +1049,8 @@ def worked(home, token, one, item):
             + (f'<details><summary>What its engine said{", so far" if said["live"] else ""}</summary><pre class="said">{e(said["text"])}</pre></details>' if said else ""))
 
 
-def side(app, found, work, on=""):
-    """The left column of an application's home: which application, a new asking, its chief, and its work in groups. `found` is every
+def side(token, now, inbox, chosen, app, found, work, on=""):
+    """The left column of an application's home: `brand`, which application, a new asking, its chief, its work in groups, and at its foot the way to the details and the button that stops everything. `chosen` is the application every link names, or "", `found` every
     application as service.projects tells of it, `work` what `pieces` tells, or None where it can't be read, and `on` the entry that is open: "new", "chief", "done" or a piece."""
     def to(**more): return e("/?" + urllib.parse.urlencode({"only": app, **more}))
     def entry(one):
@@ -1065,8 +1065,8 @@ def side(app, found, work, on=""):
     drawn = "".join(map(group, GROUPS)) if work is not None else '<p class="stopped">Its work can&#x27;t be read now.</p>'
     mine = next((one for one in found if one["name"] == app), None)
     wrong = [] if work is None else [UNLISTED] if mine is None else [f'Halted: {mine["stop"]}' if mine["stop"] else "", mine["problem"], ALL_OFF if mine["on"] == 0 else ""]   # said only while it is so: nothing here goes on before that is mended
-    return (f'<div class="side"><input type="checkbox" id="work" aria-label="Show the work"><label for="work">Work of {e(app)}</label><nav aria-label="Work">{choice(found, "", app)}{"".join(f"<p class=stopped>{e(line)}</p>" for line in wrong if line)}'
-            f'<a class="new{" on" if on == "new" else ""}" href="{to(view="new")}">+ New</a><a class="talk{" on" if on == "chief" else ""}" href="{e(chief_at(app))}">Chief</a>{drawn}</nav></div>')
+    return (f'<div class="side"><header>{brand(now, inbox, chosen)}</header><input type="checkbox" id="work" aria-label="Show the work"><label for="work">Work of {e(app)}</label><nav aria-label="Work">{choice(found, "", app)}{"".join(f"<p class=stopped>{e(line)}</p>" for line in wrong if line)}'
+            f'<a class="new{" on" if on == "new" else ""}" href="{to(view="new")}">+ New</a><a class="talk{" on" if on == "chief" else ""}" href="{e(chief_at(app))}">Chief</a>{drawn}</nav><div class="foot">{DETAILS}{halting(token, now)}</div></div>')
 
 
 def cannot(home, app):
@@ -1111,9 +1111,9 @@ def conversation(home, app, said="", anew=False):
             + (f'<div class="fresh"><h2>What should be done?</h2><p class="meta">Say it in your own words. The chief answers, or proposes who does it: you press once, and the work begins.{to_do}</p><p>{ways}</p></div>' if new or anew else "") + (f'<p class="said failed" role="alert">{e(said)}</p>' if said else ""))
 
 
-def desk(named, header, left, middle, asks, right=""):
-    """An application's home as a whole page: the header, the left column, what was chosen with the field under it, and the change where there is one."""
-    return (f'{begins(named)}<body class="home">{FIGURES}{header}<div class="desk{" three" if right else ""}">{left}<div class="mid" role="main">{middle}{asks}</div>{right}</div>'
+def desk(named, left, middle, asks, right=""):
+    """An application's home as a whole page, with no row over it: the left column, what was chosen with the field under it, and the change where there is one."""
+    return (f'{begins(named)}<body class="home">{FIGURES}<div class="desk{" three" if right else ""}">{left}<div class="mid" role="main">{middle}{asks}</div>{right}</div>'
             f"<script>{SCRIPT}</script></body></html>")
 
 
@@ -1145,6 +1145,7 @@ class Beside:
         self.starting = threading.Lock()
         self.pressed = 0   # how many buttons are being answered right now: a yes is carried out within its answer
         self.turn, self.now, self.started = threading.Lock(), Doing(), []   # `now` is replaced whole, never changed in place: it is read without the lock
+        self.tab = "pipeline"   # the tab of the details that was open last
         self.asked = {}   # for each application, the last asking of its chief: its turn holds the answer before anything of it is written down
         self.sent = collections.OrderedDict()   # the last forms sent to a chief, each with its Press
 
@@ -1403,7 +1404,7 @@ UNLISTED = "no application is listed by this name now"
 def need_you(count): return f"{count} need{'s' if count == 1 else ''} you"
 
 
-PER_APPLICATION = ("pipeline", "agents", "changes")   # the tabs under the hood that show one application at a time, with no choice of all of them
+PER_APPLICATION = ("pipeline", "agents", "changes")   # the tabs of the details that show one application at a time, with no choice of all of them
 
 
 def choice(tabs, view, current):
@@ -1416,7 +1417,7 @@ def choice(tabs, view, current):
 
 
 def strip(tabs, view, current):
-    """The applications to choose from, `tabs` as service.projects tells of each, in the order given. `current` is the one that is open, or None for all of them; `view` is what each opens under the hood, "" for an application's home."""
+    """The applications to choose from, `tabs` as service.projects tells of each, in the order given. `current` is the one that is open, or None for all of them; `view` is what each opens in the details, "" for an application's home."""
     def tab(on, query, inner, label=""):
         return f'<a{" class=on aria-current=page" if on else ""} href="{e("/" + ("?" + urllib.parse.urlencode(query) if query else ""))}"{label}>{inner}</a>'
     def one_tab(one):
@@ -1453,7 +1454,7 @@ def readiness(kinds):
 
 
 def project(about, needs, drafts, made=(), start=None, kinds=()):
-    """One application under the hood: how it stands, what needs the owner there (`needs`, drawn already), what it only showed and what its agents made, by kind.
+    """One application in the details: how it stands, what needs the owner there (`needs`, drawn already), what it only showed and what its agents made, by kind.
     With `start`, what service.start says of it, between the drafts and what was made: its newest survey in a few lines,
     the jobs that can be asked under their labels, and the command that asks one. With `kinds`, whether it is ready, as `readiness`
     draws it, directly after the drafts."""
@@ -1484,7 +1485,7 @@ def project(about, needs, drafts, made=(), start=None, kinds=()):
 
 
 def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask="", only="", beside=None, did="", about="", change="", begin=""):
-    """The whole page: what stands under the hood, or an application's home. `did` and `about` name the last answer given and the item it was given to, and `said` is what came of it. With `only`, an application's name, every view shows that application alone, and every link and
+    """The whole page: its details, or an application's home. `did` and `about` name the last answer given and the item it was given to, and `said` is what came of it. With `only`, an application's name, every view shows that application alone, and every link and
     form of the page carries the name on, so it stays chosen until the owner chooses another; the menu of the applications names its own. `beside` is the
     work the first steps started, `change` whether the column of the change was closed, and `begin` the number of the words the field begins with."""
     doing = beside.now if beside else Doing()   # read before anything else: what a step that is said to be over made is there when the page looks
@@ -1506,7 +1507,7 @@ def keep_chosen(drawn, only):
     return kept.join(drawn.replace(kept, "</form>").split("</form>"))   # a form that names it already names it once
 
 
-HOOD = {"applications": "Applications", "pipeline": "Pipeline", "agents": "Agents", "changes": "Changes", "system": "System", "connections": "Connections"}   # the tabs under the hood, as the page's title calls them too
+HOOD = {"applications": "Applications", "pipeline": "Pipeline", "agents": "Agents", "changes": "Changes", "system": "System", "connections": "Connections"}   # the tabs of the details, as the page's title calls them too
 AT_HOME = ("needs", "work", "new", "done")   # what an application's home is asked for by name; "work" is the home itself
 
 
@@ -1516,10 +1517,9 @@ def begins(named, more=""):
             f'<title>{e(" ".join(" · ".join(filter(None, (*named, "Nyx"))).split()))}</title>{more}<link rel="icon" type="image/svg+xml" href="{marked("/icon.svg", ICON)}">{SHEET}')
 
 
-def header_bar(token, now, inbox, app="", under=False):
-    """The header, the same on every page: Nyx, which leads home, with the number of what needs the owner beside it, what is under the
-    hood, and the button that stops everything. `now` and `inbox` are what service.status and service.needs tell, or None where that can't be
-    read, which is said. `app` is the application that was chosen. Without a `token` it has no button."""
+def brand(now, inbox, app=""):
+    """What every page begins with: Nyx, which leads home, the number of what needs the owner beside it, and what is wrong with Nyx itself. `now` and `inbox` are what
+    service.status and service.needs tell, or None where that can't be read, which is said. `app` is the application that was chosen."""
     due = sum(one["need"]["yours"] for one in inbox) if now else None   # of every application, whichever is chosen, and so is the page it leads to
     unknown = ' aria-label="What needs you is not known"' if due is None else ""
     number = "" if due == 0 else f'<a class="tab due" href="/?only=&amp;view=needs"{unknown}>{"?" if due is None else need_you(due)}</a>'
@@ -1528,8 +1528,20 @@ def header_bar(token, now, inbox, app="", under=False):
     else:
         standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else ""
         standing += f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>' if now["ledger"] else ""
-    return (f'<header><a class="tab name" href="{e("/" + ("?" + urllib.parse.urlencode({"only": app}) if app else ""))}">Nyx</a>{number}<a class="tab{" on" if under else ""}" href="/?view=applications">Under the hood</a>{SIGN}'   # the style puts the mark before the name, over what is pressed there
-            f'{standing}{"" if not token or now and now["stop"] else button("stop", token, "Stop everything", "halt")}</header>')
+    return f'<a class="tab name" href="{e("/" + ("?" + urllib.parse.urlencode({"only": app}) if app else ""))}">Nyx</a>{number}{SIGN}{standing}'   # the style puts the mark before the name, over what is pressed there
+
+
+def halting(token, now):
+    """The button that stops everything, on every page while there is something to stop. Without a `token` there is none."""
+    return "" if not token or now and now["stop"] else button("stop", token, "Stop everything", "halt")
+
+
+DETAILS = '<a class="tab" href="/?view=details">Details</a>'   # it opens the tab that was open last
+
+
+def header_bar(token, now, inbox, app="", tabs=""):
+    """The one row at the top of every page but an application's home, where the left column holds the same: `brand`, then `tabs` or the way to them, and the button that stops everything."""
+    return f'<header>{brand(now, inbox, app)}{tabs or DETAILS}{halting(token, now)}</header>'
 
 
 def bar(home, token):
@@ -1593,13 +1605,13 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
     else:
         middle, named, on = "", ("Chief", app), "new" if view == "new" else "chief"
     words = BEGINNINGS[int(begun) - 1] if begun in ("1", "2", "3") and not middle else ""
-    drawn = desk(named, header_bar(token, now, inbox, app if only else ""), side(app, found, work, on), f'<div class="work"><article>{middle}</article></div>' if middle else conversation(home, app, said, anew=view == "new"),
+    drawn = desk(named, side(token, now, inbox, app if only else "", app, found, work, on), f'<div class="work"><article>{middle}</article></div>' if middle else conversation(home, app, said, anew=view == "new"),
                  field(token, app, open_, words, moving, one.key if one else "", view == "needs" and not only and len(found) > 1, cannot(home, app) if middle or view == "new" else ""), right)   # the conversation says it itself
     return keep_chosen(drawn, app) if only else drawn
 
 
 def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only, doing):
-    """What is under the hood: one row of tabs, with the application they are about at its end, and what the open tab shows."""
+    """The details: one row of tabs, with the application they are about at its end, and what the open tab shows."""
     app = only or None   # the one application the tabs are about, or all of them
     add = view == "add" and not app   # the list of applications with the form that adds one: this computer is looked through only when that is asked for
     view = "applications" if view == "add" else view
@@ -1615,8 +1627,9 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
     opened = service.detail(home, *box) if view == "pipeline" and all(box) else None
     named = ("Add a project",) if add else (HOOD[view], opened["name"] if opened else "", shown)
     row = "".join(f'<a class="tab{" on" if name == view else ""}" href="/?view={name}">{label}</a>' for name, label in HOOD.items())
+    row = f'<section class="hood{" many" if tabs else ""}" aria-label="Details">{row}{choice(tabs, view, shown) if tabs else ""}</section>'
     top = (begins(named, '<meta http-equiv="refresh" content="60">' if view in ("system", "agents") and listed else '<meta http-equiv="refresh" content="5">' if doing.working and add else "") +   # the two pictures of now keep themselves current, seldom enough to be read, for a drawing that was moved sideways begins at its left again; nothing is typed on them, but for the first steps where there is no application, and the page that adds one is kept current while work is under way, when it holds no form
-           f'{FIGURES}{header_bar(token, now, inbox, app, True)}{"" if listed else begin(home, token, doing)}<section class="hood{" many" if tabs else ""}" aria-label="Under the hood">{row}{choice(tabs, view, shown) if tabs else ""}</section>')
+           f'{FIGURES}{header_bar(token, now, inbox, app, row)}{"" if listed else begin(home, token, doing)}')
     if front:
         if not app:
             return top + (adding(home, token, doing) if add else "") + f'<div class="wide">{"" if add else ADD}{listing(found)}</div></html>'
@@ -1717,10 +1730,10 @@ if (talk) talk.addEventListener("load", () => {
     card.addEventListener("toggle", () => card.open ? opened.add(id) : opened.delete(id));
   }
 });
-const side = document.querySelector(".side"), at = "side " + form.elements.only.value;
+const side = document.querySelector(".side nav"), at = "side " + form.elements.only.value;
 if (side) {
   side.scrollTop = +store(at) || 0;
-  const on = side.querySelector("nav > .on"); if (on) on.scrollIntoView({block: "nearest"});
+  const on = side.querySelector(":scope > .on"); if (on) on.scrollIntoView({block: "nearest"});
   addEventListener("pagehide", () => store(at, String(side.scrollTop)));
 }
 const change = document.querySelector("aside"), folds = change && change.querySelector(".fold");
@@ -1774,7 +1787,7 @@ def chief_page(home, token, app, item=None, words="", said=""):
         now, inbox, found, work = None, None, [], None
     id = item["id"] if item else ""
     piece = next((one.key for one in work or () if one.holds("" if id.startswith("owner/") else id, id.removeprefix("owner/"))), "") if id else ""
-    return keep_chosen(desk(("Chief", app), header_bar(token, now, inbox, app), side(app, found, work, "chief"), conversation(home, app, said), field(token, app, item, words, piece=piece)), app)
+    return keep_chosen(desk(("Chief", app), side(token, now, inbox, app, app, found, work, "chief"), conversation(home, app, said), field(token, app, item, words, piece=piece)), app)
 
 
 def unkept(error):
@@ -1947,6 +1960,10 @@ def handler(home, token, port, beside, window=None):
                 return self.send(404, "not found")
             if url.path != "/":
                 return self.lost(404, "not found: this page has nothing at that address")
+            if query.get("view") == ["details"]:   # the tab that was open last, kept while this server runs
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({**({"only": query["only"][0][:200]} if "only" in query else {}), "view": beside.tab}))
+            if query.get("view", [""])[0] in HOOD:
+                beside.tab = query["view"][0]
             if window:
                 window.loaded = True
                 if query.get("view") == ["closing"]:
