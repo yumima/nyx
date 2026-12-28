@@ -102,11 +102,11 @@ button.small { padding: .1rem .6rem; font-size: var(--t-s); margin-top: .2rem; }
 .card { fill: var(--card); stroke: var(--line); stroke-width: 1; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .08)) drop-shadow(0 4px 12px rgb(0 0 0 / .06)); }
 .card.reading, .card.target { fill: var(--pill); filter: none; stroke: none; }
 .edge { fill: none; stroke: var(--wire); stroke-width: 1.5; stroke-linecap: round; } .edge.live { stroke: var(--tint); stroke-width: 2; } .tip { fill: var(--wire); } .tip-live { fill: var(--tint); }
-.in { padding: .55rem .8rem; font-size: var(--t-s); line-height: 1.4; height: 100%; overflow: hidden; color: var(--ink); } .in b { font-size: var(--t-m); font-weight: 600; margin-right: .4rem; } .in small { font-size: var(--t-s); } .in small, .when { color: var(--soft); } .in p.now { clear: both; }
+.in { padding: .55rem .7rem; font-size: var(--t-s); line-height: 1.4; height: 100%; overflow: hidden; color: var(--ink); } .in b { font-size: var(--t-m); font-weight: 600; margin-right: .4rem; } .in small { font-size: var(--t-s); } .in small, .when { color: var(--soft); } .in p.now { clear: both; }
 a.box { cursor: pointer; } a.box:hover .card, a.box.on .card { stroke: var(--tint); stroke-width: 1.5; } a.box .in { pointer-events: none; } a.box .in form { pointer-events: auto; }
 pre.words { white-space: pre-wrap; font: inherit; font-size: var(--t-m); padding: .8rem 1rem; border-radius: var(--r-s); background: var(--pill); max-width: 50rem; }
 .in p { margin: .3rem 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in form { float: right; }
-.in.reading, .in.target { display: flex; flex-direction: column; justify-content: center; padding: 0 1rem; } .in.reading b, .in.target b { font-size: var(--t-s); } .in.reading small, .in.target small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.in.reading, .in.target { display: flex; flex-direction: column; justify-content: center; padding: 0 .7rem; } .in.reading b, .in.target b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in .tags { gap: .2rem; } .in .tag { padding: .05rem .4rem; } .in.reading b, .in.target b { font-size: var(--t-s); } .in.reading small, .in.target small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .4rem; background: var(--soft); } .timeline { display: block; box-sizing: content-box; background: var(--card); border-radius: var(--r-m); border: 1px solid var(--line); } .timeline .tick { stroke: var(--line); } .timeline .lane { stroke: var(--line); stroke-dasharray: 2 4; }
 .timeline text { font-size: 12px; fill: var(--soft); } .timeline .who { font-size: 12px; fill: var(--ink); } .bar.fine { fill: var(--ok); } .bar.wrong { fill: var(--bad); } .bar.skip { fill: var(--wire); } .bar.busy { fill: var(--tint); }
 pre.said { max-height: 32rem; overflow: auto; background: var(--card); } a.chip { text-decoration: none; } .tag.by-agent { background: var(--tint); color: var(--on); } .tag.by-merge { background: none; border: 1px solid var(--line); }
@@ -461,10 +461,8 @@ def whole(home, token, item, under=None, told_already=()):
         if service.set_aside(item) and why:   # what its engine wrote last, and behind it how often it ended so, which Nyx counted
             theirs, _, counted = why.rpartition("; so it ended ")
             theirs, left = theirs or why, {name: value for name, value in left.items() if name != "why"} | ({"why": f"it ended {counted}"} if theirs else {})
-        if again and set(left) == {"text"} and isinstance(left["text"], str) and left["text"].lstrip().startswith(service.title(item)):   # its title is its first words: only what follows them is new
-            after = left["text"].lstrip()[len(service.title(item)):].strip()
-            if len(left["text"]) <= LONG:
-                return f"<h3>What its engine wrote</h3><dl><dd>{e(after)}</dd></dl>" if after else ""
+        if again and set(left) == {"text"} and plain(str(left["text"])) == plain(service.title(item)) and len(service.title(item)) <= 120:   # the title over it says all of it, uncut
+            return ""
         return (folded("What its engine wrote last", theirs, f"<p>{e(theirs)}</p>") if theirs else "") + (f"<h3>What Nyx measured</h3>{fields(nyxs)}" if nyxs else "") + (folded("What Nyx found" if item["job"] == service.nyx.MONITOR else "What its engine wrote", str(left), fields(left)) if left else "")
     what = posting(hand) if hand else doubted(unsure) if unsure else letter(item, sent) if sent else fields(item["content"]) + calls(call) if call else named + content()
     technical = fields({"kind": item["kind"], "job": item["job"], "state": item["status"], "why": item["reason"], "fingerprint": f'{item["fingerprint"][:16]}: a yes is for this content only',
@@ -546,7 +544,8 @@ def changed(text):
 
 
 WIDE, HIGH, PILL, LOW, ACROSS, DOWN, LANE, EDGE, WINDOW = 240, 108, 208, 44, 76, 18, 14, 14, 1215   # a job's card, a smaller pill, the room between, a passing line's lane, and what a window of 1280 has room for
-CLOSE = (216, 150, 56)   # a card, a pill and the room between where the picture would else be wider than that
+TAGS = 25   # a row of tags on a card
+CLOSE = (212, 160, 56)   # a card, a pill and the room between where the picture would else be wider than that
 
 
 def drawn(one, token, chosen=""):
@@ -581,7 +580,11 @@ def drawn(one, token, chosen=""):
             columns[here] = settle(columns[here], columns[there], before)
         for here, there in zip(reversed(across[:-1]), reversed(across[1:])):
             columns[here] = settle(columns[here], columns[there], after)
-    tall = lambda slot: LANE if slot.startswith("lane/") else HIGH if nodes[slot]["kind"] == "job" else LOW
+    def tall(slot):
+        if slot.startswith("lane/") or nodes[slot]["kind"] != "job":
+            return LANE if slot.startswith("lane/") else LOW
+        one = nodes[slot]   # a row more where its engine and mode, or its three counts, don't fit beside each other: no count is ever hidden by the card's edge
+        return HIGH + TAGS * ((len(one["engine"] or "") + len(one["mode"]) > 24) + all(one[name] for name in ("open", "right", "wrong")))
     height = max(sum(tall(slot) + DOWN for slot in column) for column in columns.values()) + DOWN + 2 * EDGE
     jobs_in = {column: any(slot.startswith("lane/") or nodes[slot]["kind"] == "job" for slot in slots) for column, slots in columns.items()}   # any other column holds pills alone
     for job, pill, apart in ((WIDE, PILL, ACROSS), (WIDE, PILL, CLOSE[2]), CLOSE):   # closer, then narrower, where that makes the picture fit

@@ -51,6 +51,10 @@ class Shown(test_suggest_shown.Shown):
             agents, pipeline, system = (self.ask("GET", f"/?view={view}")[1] for view in ("agents", "pipeline", "system"))
         self.assertEqual(agents.count("far has used its 2 runs for this month."), 1); self.assertIn(" wait", agents); self.assertNotIn("no engine", agents + pipeline); self.assertNotIn("spent this month", agents + pipeline)
         self.assertIn(f"rests until {run.begins_again()}", pipeline); self.assertIn('<span class="tag">far</span>', pipeline); self.assertRegex(re.search(r">far</b>.*?</div>", system)[0], "does: .*example · notes")   # it is its engine all the same
+    def test_no_count_of_a_card_is_cut_off_by_its_edge(self):
+        node = {"id": "job/notes", "name": "notes", "kind": "job", "state": "idle", "problem": "", "last": "", "open": 0, "right": 9, "wrong": 0, "engine": "plain", "mode": "draft", "schedule": "nightly", "ran": 1.0, "column": 0}
+        high = lambda **more: int(re.search(r'<rect class="card job"[^>]* height="(\d+)"', ui.drawn({"app": "example", "nodes": [node | more], "edges": []}, "t"))[1])
+        self.assertEqual((high(), high(open=1, wrong=4), high(engine="an-engine-with-a-long-name")), (ui.HIGH, ui.HIGH + ui.TAGS, ui.HIGH + ui.TAGS))
     def test_a_report_has_no_tick_and_what_was_merged_has(self):
         self.keep("said", "report", {"text": "2 tests failed"}, run.DONE, job="notes"); self.keep("in", "pull-request", {"title": "a change"}, run.DONE, job="notes")
         dots = {one.title: one.dot for one in ui.pieces(self.home, "example", service.needs(self.home))}; self.assertEqual((dots["2 tests failed"], dots["a change"]), ("", "fine"))

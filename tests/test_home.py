@@ -110,7 +110,7 @@ class Home(Kept):
         self.record(lambda st: st.edit_item("pull", content | {"paths": None})); self.assertIn("changed which files can't be told", self.steps(self.shown(chosen="pull")))
     def test_a_long_text_of_an_asking_or_of_an_engine_is_folded_and_a_short_one_is_not(self):
         asked = service.ask(self.home, "example", "plan", "Do this\n" + "and that " * 200, "the-owner")["reason"]; body = self.shown(ask=asked); self.assertIn("<details><summary>What you asked</summary>", body); self.assertIn("<h3>What you asked</h3>", self.shown(ask="example0"))
-        self.keep("long", "report", {"title": "long", "text": "so it went " * 200}, run.DONE); self.keep("short", "report", {"title": "short", "text": "so it went\nand on"}, run.DONE)
+        self.keep("long", "report", {"title": "long", "text": "so it went " * 200}, run.DONE); self.keep("short", "report", {"title": "short", "text": "so it went. " * 12}, run.DONE)
         self.assertIn("<details><summary>What its engine wrote</summary>", self.shown(chosen="long")); self.assertIn("<h3>What its engine wrote</h3>", self.shown(chosen="short"))
         self.keep("bare", "report", {"text": "so it was"}, run.DONE); self.assertNotIn("What its engine wrote", self.shown(chosen="bare"))   # its title says all of it
         self.close("example-plan-0"); (self.home.data / "logs/example").mkdir(parents=True, exist_ok=True); body = self.shown(ask="example0"); self.assertIn("<details><summary>What its engine said</summary>", body); self.assertIn("what it said", body)
