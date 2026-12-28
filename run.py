@@ -1257,6 +1257,11 @@ def month():
     return datetime.datetime.combine(datetime.date.today().replace(day=1), datetime.time()).timestamp()
 
 
+def begins_again():
+    """The first day of the next month, in words: when every limit of a month begins anew."""
+    return f"{(datetime.date.today().replace(day=1) + datetime.timedelta(days=32)):%B} 1"
+
+
 def own_cap(host, app):
     """The cap the owner gave this application alone on each engine outside this computer, or None where it has none."""
     return (host or {}).get("applications", {}).get(app, {}).get("monthly_cap")
@@ -3095,10 +3100,10 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
             if not only and not did.startswith(("nothing new", "skipped", "held: ")):   # "held" alone is a pull request it proposed; with a reason, the job itself was
                 moved_on(home, st, application)
             if not did.startswith("nothing new"):   # also where it says besides which source it could not read
-                st.run_ended(name, job_name, not did.startswith("skipped"), time.time() - began, mark, "made nothing" in did)
+                st.run_ended(name, job_name, not did.startswith("skipped"), time.time() - began, mark, "made nothing" in did, came="skipped")
         except Exception as error:   # an engine that fails, a source that can't be read: this job only
             reason = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
-            st.run_ended(name, job_name, False, time.time() - began, mark)
+            st.run_ended(name, job_name, False, time.time() - began, mark, came="failed")
             st.ran(name, job_name, now, ok=False)   # it waits for its next time; it is not tried again each minute
             record(home, app=name, job=job_name, stage="decide", result="skipped", reason=reason, end="" if getattr(error, "counted", False) else end_of(error))   # "": this very error was counted where the asking it ended was
             happened.append((name, job_name, f"skipped: {reason}"))

@@ -1043,17 +1043,18 @@ def engine_rows(home, st, host):
     """Each engine host.toml lists, then each one Nyx knows that is not listed there, and how it stands."""
     ready, listed, rows = engines.available(host, home), host.get("engines", {}), []
     for name, setting in [*listed.items(), *((name, setting) for name, setting in KNOWN.items() if name not in listed)]:
-        program = setting["kind"] == "coding" or bool(setting.get("command"))   # with its own sign-in
+        program, rests = setting["kind"] == "coding" or bool(setting.get("command")), False   # with its own sign-in; and whether it has used its month
         if name in listed:
             lacks = lacking(home, name, setting, ready)
             cap, spent = setting.get("monthly_cap", 0), st.asked_since(name, run.month())
             if not lacks and setting["runs"] != "local" and spent >= cap:   # as the guard refuses it
-                ok, said = False, f"it was asked {spent} of {cap} times this month, and is not asked again before the next" if cap else "it has no monthly_cap in host.toml, and without one it is never asked"
+                rests = bool(cap)
+                ok, said = False, f"it has used its {cap} run{'' if cap == 1 else 's'} for this month. It starts again on {run.begins_again()}" if cap else "it has no monthly_cap in host.toml, and without one it is never asked"
             else:
                 ok, said = (False, f"not connected: {lacks}") if lacks else (True, "ready")
         else:
             ok, said = None, "not listed" + ("; its program is installed" if program and shutil.which(setting["command"][0]) else "")
-        rows.append({"name": name, "listed": name in listed, "ok": ok, "said": said, "command": f"nyx connect engine {name}",
+        rows.append({"name": name, "listed": name in listed, "ok": ok, "said": said, "rests": rests, "command": f"nyx connect engine {name}",
                      "does": ("a model: it answers, plans and writes" if setting["kind"] == "model" else "a coding agent: it changes files") + (", on this computer" if setting["runs"] == "local" else ", outside this computer")
                              + ("; strong: for the jobs that plan, design or decide" if setting.get("strong") else ""),
                      "needs": HOW[name] if name in KNOWN and ("key" in KNOWN[name]) == ("key" in setting) else f"an API key, kept under the name {setting['key']}" if "key" in setting

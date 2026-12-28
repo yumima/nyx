@@ -97,7 +97,7 @@ class Connections(Fixture):
     def test_an_engine_the_guard_would_refuse_is_not_said_to_be_ready(self):
         self.kept[("engines", "grok")] = "the-value"; far = {**connect.KNOWN["grok"], "model": "m", "monthly_cap": 1}
         self.host.write_text(self.first + connect.table("far", far)); self.assertEqual(self.engine("far")["said"], "ready")
-        self.note("start", "example", "asked far"); self.assertFalse(self.engine("far")["ok"]); self.assertIn("1 of 1 times this month", self.engine("far")["said"])
+        self.note("start", "example", "asked far"); self.assertFalse(self.engine("far")["ok"]); self.assertRegex(self.engine("far")["said"], r"^it has used its 1 run for this month\. It starts again on [A-Z][a-z]+ 1$"); self.assertTrue(self.engine("far")["rests"]); self.assertNotIn("nyx connect engine far", ui.page(self.home, "token", view="connections"))
         del far["monthly_cap"]; self.host.write_text(self.first + connect.table("far", far)); self.assertIn("no monthly_cap", self.engine("far")["said"])
     def test_what_was_found_with_an_earlier_key_says_nothing_of_a_newer_one(self):
         self.assertEqual((keys.kept_at(self.home, "example", "social_key"), keys.kept_at(self.home, "no plain word", "x")), (0, 0))

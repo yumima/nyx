@@ -38,7 +38,7 @@ class Tabs(Two):
             tabs = lambda chosen: [(f"/?only={name}&amp;view={view}", name, name == chosen) for name in ("example", "another")]
             body = self.seen(f"/?view={view}"); header = body.split("</header>")[0]
             self.assertEqual(self.strip(body), tabs("example"), view); self.assertIn("example", self.below(body), view); self.assertNotIn("another", self.below(body), view)
-            self.assertIn('aria-label="2 need you">2</a>', header, view); self.assertNotRegex(header, r"only=\w", view)   # nothing was chosen: the header names none
+            self.assertIn('>2 need you</a>', header, view); self.assertNotRegex(header, r"only=\w", view)   # nothing was chosen: the header names none
             self.assertIn('aria-label="another: 1 needs you"><span class="dot skip"></span><span class="name">another</span><span class="count">1</span></a>', body, view)
             body = self.seen(f"/?view={view}&only=another")
             self.assertEqual(self.strip(body), tabs("another"), view); self.assertIn("another", self.below(body), view); self.assertNotIn("example", self.below(body), view)

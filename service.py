@@ -206,7 +206,7 @@ def engine_of(ready, job, config, host, st, name):
 
 def by_words(about):
     """The same in a few words, for every interface."""
-    return f"no engine: {about['problem']}" if about["problem"] else f"{about['engine']}, {'named' if about['named'] else 'by the order'}"
+    return resting(about["problem"]) or f"no engine: {about['problem']}" if about["problem"] else f"{about['engine']}, {'named' if about['named'] else 'by the order'}"
 
 
 def status(home, app=None):
@@ -294,10 +294,21 @@ def jobs(home, apps=None, lines=None, app=None):
     return found
 
 
+SPENT = re.compile(r"engine '([^']+)':? (?:asked )?(\d+) of (\d+) (?:spent|times) this month(, its own monthly_cap)?")   # as guard.allowed, run.over and run.counted write it
+
+
+def resting(why):
+    """Of a reason that a limit of this month is used up, the one sentence every view says it in, with when it ends; "" for any other reason, and for a limit of 0, which no month lifts."""
+    found = SPENT.search(why or "")
+    if not found or found[3] == "0":
+        return ""
+    return f"{found[1]} has used its {found[3]} run{'' if found[3] == '1' else 's'} for this month{' and this application' if found[4] else ''}. It starts again on {run.begins_again()}, or now if you raise its monthly_cap."
+
+
 def standing(about, problem, running=False):
-    """One word for how a job stands, the same on every view: working, no engine, skipped, failed, idle or not yet run.
-    A run that was skipped is said to be skipped, never failed."""
-    return ("working" if running else "no engine" if problem else "not yet run" if not about["ran"] else "idle" if about["ok"]   # its last run is what counts, not an older line
+    """One word for how a job stands, the same on every view: working, resting, no engine, skipped, failed, idle or not yet run.
+    A run that was skipped is said to be skipped, never failed, and a job whose engine has used its month is resting: nothing broke."""
+    return ("working" if running else "resting" if resting(problem) else "no engine" if problem else "not yet run" if not about["ran"] else "idle" if about["ok"]   # its last run is what counts, not an older line
             else "skipped" if about["last"].startswith("skipped") else "failed")
 
 
@@ -562,6 +573,8 @@ def topology(home, port=None, app=None):
         for job, values in (application.config["jobs"] if application.config else {}).items():
             if values["enabled"]:
                 engine, picked = run.choose(ready, job, application.config, host, st, name)   # with the record: an engine outside this computer is chosen only within its month's cap
+                if not engine and resting(picked):   # its engine has used its month, and is its engine all the same
+                    engine, picked = True, SPENT.search(picked)[1]
                 if engine:
                     uses.setdefault(picked, []).append(f"{name} · {job}")
     st.db.close()

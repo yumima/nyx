@@ -44,7 +44,7 @@ class PageByHand(Fixture):
         self.assertIn("<h3>Waits for your yes</h3>", body)
         self.assertNotIn("<h3>Yours to post</h3>", body)
         self.yes(item); body = self.ask("GET", "/?view=pipeline")[1]; bar = body.partition("</header>")[0]
-        self.assertIn('aria-label="1 needs you">1</a>', bar); self.assertNotIn("yours to post", bar); self.assertIn("<h3>Nothing waits for your yes</h3>", body); self.assertNotIn("<h3>Waits for your yes</h3>", body)
+        self.assertIn('>1 needs you</a>', bar); self.assertNotIn("yours to post", bar); self.assertIn("<h3>Nothing waits for your yes</h3>", body); self.assertNotIn("<h3>Waits for your yes</h3>", body)
         self.assertIn("<h3>Yours to post</h3>", body.partition("<nav>")[2].partition("</nav>")[0])
     def test_no_answer_is_taken_without_the_pages_token(self):
         id = self.handed()

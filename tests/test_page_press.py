@@ -80,17 +80,21 @@ class Felt(Fixture):
     def test_whatever_is_pressed_shows_it_at_once(self):
         told = rules(ui.STYLE); held = {}
         for narrow, selector, one in told: held.setdefault((narrow, selector), {}).update(one)
-        for selector in ("button:active", "summary:active", "a:not(:has(button:active)):active", ".side > label:active"): self.assertEqual(held[None, selector]["opacity"], ".5", selector)   # nothing a page presses is of another kind; a box is not pressed by its button, nor a label by the words in it
-        for selector in ("header a.tab:active", ".hood a.tab:active", ".strip a:active", "a.agent:active"): self.assertIn("background", held[None, selector], selector)
+        for selector in ("button:active", "summary:active", ".side > label:active"): self.assertEqual(held[None, selector]["opacity"], ".5", selector)   # nothing a page presses is of another kind; a box is not pressed by its button, nor a label by the words in it
+        self.assertIn("a:not(nav a):not(.strip a):not(.tab):not(.chip):not(:has(button:active)):active { opacity: .5; }", ui.STYLE)
+        for selector in ("a.tab:active", ".strip a:active", "nav a:active", "a.chip:active"): self.assertIn("inset", held[None, selector]["box-shadow"], selector)
+        self.assertIn("background", held[None, "a.agent:active"])
+        for selector in ("a", "button", "summary"):   # and it lasts until the next page is there: at once when pressed, held for a moment when let go
+            self.assertIn("opacity 0s .4s, box-shadow 0s .4s", held[None, selector]["transition"], selector); self.assertEqual(held[None, selector + ":active"]["transition-delay"], "0s", selector)
         self.assertIn("stroke", held[None, "a.box:not(:has(button:active)):active .card"])
-        for _, selector, one in told: self.assertFalse("opacity" in one and ":active" not in selector and re.search(r"(^|[ >])(a|button|summary|label)([.:\[]|$)", selector) and selector != "a.box.dim", selector)   # none takes it back; a dim box shows it by its edge
+        for _, selector, one in told: self.assertFalse("opacity" in one and ":active" not in selector and re.search(r"(^|[ >])(a|button|summary|label)([.:\[]|$)", selector) and selector not in ("a.box.dim", ".mid > .ask:has(textarea:read-only) button:not(.leave)"), selector)   # none takes it back; a dim box shows it by its edge
     def test_nothing_lies_over_a_page_that_has_just_come_and_less_motion_is_kept_to(self):
         self.assertNotIn("view-transition", ui.STYLE)   # while a browser fades one page into the next, what is pressed is lost
         plain, less = ui.STYLE.split("@media (prefers-reduced-motion: reduce) {"); self.assertIn(".dot.busy { animation: none; }", less)
         self.assertEqual(re.findall(r"(?<!-)transform: [^;]*;", ui.STYLE), ["transform: scale(.97);"]); self.assertIn("@media (prefers-reduced-motion: no-preference) { button:active { transform: scale(.97); } }", plain)
     def test_the_header_and_the_tabs_keep_their_size_from_view_to_view(self):
         for narrow, selector, held in rules(ui.STYLE):
-            if re.search(r"a\.tab(\.on|:\w+)", selector): self.assertFalse(set(held) - {"background", "color"}, selector)   # the open one differs in colour alone: a bolder one would push the others aside
+            if re.search(r"a\.tab(\.on|:\w+)", selector): self.assertFalse(set(held) - {"background", "color", "box-shadow", "transition-delay"}, selector)   # the open one differs in colour alone: a bolder one would push the others aside
         self.assertIn("min-height: 3.25rem", re.search(r"\n[^\n]*\.hood \{([^}]*)\}", ui.STYLE)[1])   # as high with the menu of the applications as without
         seen = {re.sub(r' on"', '"', re.search(r"<header>.*?</header>", self.got(f"/?view={view}")[1], re.S)[0]) for view in test_page_reads_once.VIEWS}; self.assertEqual(len(seen), 1)
     def test_the_style_sheet_is_kept_under_the_mark_of_its_content_and_no_page_is(self):

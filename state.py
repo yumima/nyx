@@ -37,7 +37,7 @@ create table if not exists same (app text, job text, key text, item text not nul
     primary key (app, job, key, item));
 create table if not exists started (app text not null, what text not null, at real not null);
 create table if not exists verdicts (id text primary key, verdict text not null check (verdict in ('right', 'wrong')), who text not null, why text not null, at real not null);
-create table if not exists runs (app text not null, job text not null, at real not null, ok integer not null, took real, mark text, idle integer);
+create table if not exists runs (app text not null, job text not null, at real not null, ok integer not null, took real, mark text, idle integer, came text);
 create table if not exists turns (app text not null, job text not null, at real not null, engine text not null, model text not null, came text not null);   -- what each asking of an engine came to: made, nothing or failed
 create table if not exists makers (id text primary key, engine text not null, model text not null);   -- which engine and model made an item, as Nyx chose it
 create table if not exists merges (id text primary key, proposed integer, went integer, added integer, why text not null, at real not null);   -- how much review changed of a merged pull request, in lines: proposed, how many of them went in, and added at review; null where it can't be told, and why
@@ -718,10 +718,10 @@ class State:
     def starts_since(self, app, what, since):
         return self.db.execute("select count(*) from started where app = ? and what = ? and at >= ?", (app, what, since)).fetchone()[0]
 
-    def run_ended(self, app, job, ok, took=None, mark=None, nothing=None):
+    def run_ended(self, app, job, ok, took=None, mark=None, nothing=None, came=None):
         """Note how one run of a job ended and how long it took, when it had something to do; with the mark of what the
-        job was told, and whether it made nothing, where those are known. The last fifty of each job are kept."""
-        self.db.execute("insert into runs (app, job, at, ok, took, mark, idle) values (?, ?, ?, ?, ?, ?, ?)", (app, job, time.time(), int(ok), took, mark, None if nothing is None else int(nothing)))
+        job was told, and whether it made nothing, where those are known. `came` says of one that did not do its work which it was: skipped or failed. The last fifty of each job are kept."""
+        self.db.execute("insert into runs (app, job, at, ok, took, mark, idle, came) values (?, ?, ?, ?, ?, ?, ?, ?)", (app, job, time.time(), int(ok), took, mark, None if nothing is None else int(nothing), "worked" if ok else came))
         self.db.execute("delete from runs where app = ? and job = ? and rowid not in (select rowid from runs where app = ? and job = ? order by rowid desc limit 50)", (app, job, app, job))
 
     def turn(self, app, job, engine, model, came):
@@ -795,8 +795,8 @@ class State:
         self.db.execute("delete from stuck where app = ? and job = ? and input = ?", (app, job, input))
 
     def last_runs(self, app, job, most=12):
-        """A job's last runs, oldest first: when each ended, whether it did its work, and the seconds it took (None when that isn't known)."""
-        return [{"at": at, "ok": bool(ok), "took": took} for at, ok, took in self.db.execute("select at, ok, took from runs where app = ? and job = ? order by rowid desc limit ?", (app, job, most))][::-1]
+        """A job's last runs, oldest first: when each ended, whether it did its work, how it came out (worked, skipped or failed, "" for one that did not work where which isn't known), and the seconds it took (None when that isn't known)."""
+        return [{"at": at, "ok": bool(ok), "came": "worked" if ok else came or "", "took": took} for at, ok, took, came in self.db.execute("select at, ok, took, came from runs where app = ? and job = ? order by rowid desc limit ?", (app, job, most))][::-1]
 
     def version_seen(self, app, job, mark, main):
         """Note the first time a job was told this: the commit the main branch was at, and when."""

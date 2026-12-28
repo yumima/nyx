@@ -181,7 +181,7 @@ class Shown(Kept):
     def test_only_what_is_the_owners_is_counted_as_needing_them(self):
         self.three(); (one,) = service.projects(self.home); self.assertEqual((one["state"], one["waiting"], one["queued"]), ("needs you", 1, 2))
         body = self.ask("GET", "/?view=applications")[1]
-        for text in ("1 needs you</a>", "2 go on by themselves", 'href="/?only=example&amp;view=needs"', 'aria-label="1 needs you">1</a>'): self.assertIn(text, body)
+        for text in ("1 needs you</a>", "2 go on by themselves", 'href="/?only=example&amp;view=needs"', '>1 needs you</a>'): self.assertIn(text, body)
         service.reject(self.home, "e1", "the-owner"); (one,) = service.projects(self.home); self.assertEqual((one["state"], one["waiting"], one["queued"]), ("idle", 0, 2)); self.assertNotIn("tab due", self.ask("GET", "/")[1])
     def test_the_report_counts_the_same_and_names_the_rest(self):
         self.three()

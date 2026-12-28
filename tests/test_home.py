@@ -82,7 +82,7 @@ class Home(Kept):
             (first, *line) = found["Working"]; self.assertEqual(first[:2], ("/?only=example&app=example&box=job%2Fnotes", "note what changed")); self.assertRegex(first[2], r"^notes · working since ")   # at work before what is next in line
             self.assertEqual({(where, title) for where, title, _ in line}, {(f"/?only=example&ask={asked}", "one more thing"), ("/?only=example&item=later", "for later"), ("/?only=example&item=to-build", "a plan with its yes")})
             self.assertIn("plan · next in line", [small for _, _, small in line]); self.assertIn("fix · next in line", [small for _, _, small in line])
-        self.assertEqual([title for _, title, _ in found["Done"]], [f"report {n:02}" for n in range(11, 1, -1)])
+        self.assertEqual([title for _, title, _ in found["Done"]], [f"report {n:02}" for n in range(11, 11 - ui.LATEST, -1)])
         more = re.search(r'<a class="" href="/\?only=example&amp;view=done">The other (\d+)</a>', self.shown()); every = re.findall(r"report \d\d", self.shown(view="done").split('role="main"')[1]); self.assertEqual(len(set(every)), 12); self.assertGreaterEqual(int(more[1]), 2)
         for item in service.inbox(self.home, "example"): service.reject(self.home, item["id"], "the-owner")
         self.assertNotIn("Needs you", self.entries(self.shown()))
@@ -94,7 +94,7 @@ class Home(Kept):
         self.assertNotIn("data-moving=yes", self.shown(ask="example0"))
     def test_an_entry_is_cut_by_the_style_and_whole_in_its_title(self):
         long = "a title that goes on " * 20; self.keep("long", "report", {"title": long}, run.DONE); self.assertIn(long, [title for _, title, _ in self.entries(self.shown())["Done"]])
-        for part in ("a.entry b", "a.entry small"): self.assertRegex(ui.STYLE, re.escape(part) + r"[^{}]*\{ display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}")
+        self.assertRegex(ui.STYLE, r"a\.entry small \{ display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; \}"); self.assertRegex(ui.STYLE, r"a\.entry b \{[^}]*-webkit-line-clamp: 2; overflow: hidden;")   # a title takes two lines at most
     def test_what_was_done_is_told_from_the_record_and_never_from_what_an_engine_wrote(self):
         path = self.app / ".nyx/app.toml"; path.write_text(path.read_text() + CRITIC); (self.app / ".nyx/jobs/critic.md").write_text("read it\n"); (self.app / ".nyx/cases/critic.toml").write_text(""); self.merge(self.app)
         self.assertEqual(run.applications(self.home)["example"].problems, []); run.record(self.home, app="example", job="critic", stage="review", result="done", count=2)
@@ -110,8 +110,9 @@ class Home(Kept):
         self.record(lambda st: st.edit_item("pull", content | {"paths": None})); self.assertIn("changed which files can't be told", self.steps(self.shown(chosen="pull")))
     def test_a_long_text_of_an_asking_or_of_an_engine_is_folded_and_a_short_one_is_not(self):
         asked = service.ask(self.home, "example", "plan", "Do this\n" + "and that " * 200, "the-owner")["reason"]; body = self.shown(ask=asked); self.assertIn("<details><summary>What you asked</summary>", body); self.assertIn("<h3>What you asked</h3>", self.shown(ask="example0"))
-        self.keep("long", "report", {"title": "long", "text": "so it went " * 200}, run.DONE); self.keep("short", "report", {"title": "short", "text": "so it went"}, run.DONE)
+        self.keep("long", "report", {"title": "long", "text": "so it went " * 200}, run.DONE); self.keep("short", "report", {"title": "short", "text": "so it went\nand on"}, run.DONE)
         self.assertIn("<details><summary>What its engine wrote</summary>", self.shown(chosen="long")); self.assertIn("<h3>What its engine wrote</h3>", self.shown(chosen="short"))
+        self.keep("bare", "report", {"text": "so it was"}, run.DONE); self.assertNotIn("What its engine wrote", self.shown(chosen="bare"))   # its title says all of it
         self.close("example-plan-0"); (self.home.data / "logs/example").mkdir(parents=True, exist_ok=True); body = self.shown(ask="example0"); self.assertIn("<details><summary>What its engine said</summary>", body); self.assertIn("what it said", body)
     def test_the_question_of_a_piece_of_work_stands_after_what_was_done_with_its_buttons(self):
         self.close("example-pull-0"); body = self.shown(ask="example0"); places = [body.index(words) for words in ("<h2>asked 0</h2>", "What you asked", "What was done", "Build this task?</h2>", 'action="/approve"', 'action="/reject"', "Technical details", 'action="/chief-ask"')]; self.assertEqual(places, sorted(places))
@@ -123,7 +124,7 @@ class Home(Kept):
     def test_the_number_beside_nyx_is_on_every_page_and_of_every_application(self):
         header = lambda **how: re.search(r"<header>(.*?)</header>", ui.page(self.home, "t", **how), re.S)[1]; due = sum(one["need"]["yours"] for one in service.needs(self.home)); self.assertGreater(due, 2)
         for how in (*self.views().values(), {"view": "add"}, {"view": "done"}, {"view": "new"}, {"chosen": "nothing"}):
-            self.assertRegex(header(**how), rf'^<a class="tab name" href="/[^"]*">Nyx</a><a class="tab due" href="/\?only=&amp;view=needs" aria-label="{due} need you">{due}</a>', how)
+            self.assertRegex(header(**how), rf'^<a class="tab name" href="/[^"]*">Nyx</a><a class="tab due" href="/\?only=&amp;view=needs">{due} need you</a>', how)
         body = ui.page(self.home, "t", view="needs"); self.assertIn("example-post-0", body); self.assertIn("another-post-0", body)   # it leads to as many as it counts
         for item in service.inbox(self.home): service.reject(self.home, item["id"], "the-owner")
         for how in self.views().values(): self.assertNotIn("tab due", header(**how), how)

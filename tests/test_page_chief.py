@@ -234,7 +234,7 @@ class PageChief(Fixture):
         header = re.search(r"<header>(.*?)</header>", self.ask("GET", path)[1], re.S)[1]
         return [(words, html.unescape(where), " on" in kind) for kind, where, words in re.findall(r'<a class="tab([^"]*)" href="([^"]*)"[^>]*>(.*?)</a>', header)]
     def test_the_header_is_the_same_and_short_on_every_page_and_chief_stands_in_the_home(self):
-        self.waiting(); due = ("1", "/?only=&view=needs", False)
+        self.waiting(); due = ("1 needs you", "/?only=&view=needs", False)
         for path in ("/", "/chief", "/?view=work", "/?view=needs", "/?view=done", "/nothing"): self.assertEqual(self.entries(path), [("Nyx", "/", False), due, ("Under the hood", "/?view=applications", False)], path)
         for path in (HERE, "/?only=example", "/?only=example&view=work"): self.assertEqual(self.entries(path), [("Nyx", "/?only=example", False), due, ("Under the hood", "/?only=example&view=applications", False)], path)   # it keeps the choice
         for view in ui.HOOD: self.assertEqual(self.entries(f"/?view={view}"), [("Nyx", "/", False), due, ("Under the hood", "/?view=applications", True)], view)
