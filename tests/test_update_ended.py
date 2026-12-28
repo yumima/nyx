@@ -15,6 +15,7 @@ time.sleep(60)
 '''
 UPDATE = '''import pathlib, signal, sys
 signal.signal(signal.SIGHUP, signal.SIG_DFL)   # these tests may themselves run under nohup
+signal.signal(signal.SIGINT, signal.default_int_handler)   # or in the background of a script, where Ctrl-C is ignored
 root, copy, config, data = sys.argv[1:]
 sys.path.insert(0, root)
 import nyx, ops, run
