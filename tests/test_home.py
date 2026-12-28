@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """An application's home: its work on the left, what was chosen in the middle with the field always under it, a change beside it only where there is one."""
-import html, pathlib, re, sys, unittest, unittest.mock
+import html, os, pathlib, re, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import chief, nyx, run, service, ui
 from test_page_reads_once import Kept
@@ -83,13 +83,33 @@ class Home(Kept):
         for n in range(12): self.keep(f"old{n:02}", "report", {"title": f"report {n:02}"}, run.DONE)
         with run.noted(self.home, "example", "notes"):
             found = self.entries(self.shown()); self.assertEqual(list(found), ["Needs you", "Working", "Done"])
-            (first, *line) = found["Working"]; self.assertEqual(first[:2], ("/?only=example&app=example&box=job%2Fnotes", "note what changed")); self.assertRegex(first[2], r"^notes · working since ")   # at work before what is next in line
+            (first, *line) = found["Working"]; self.assertEqual(first[:2], ("/?only=example&view=work&job=notes", "note what changed")); self.assertRegex(first[2], r"^notes · working since ")   # at work before what is next in line
             self.assertEqual({(where, title) for where, title, _ in line}, {(f"/?only=example&ask={asked}", "one more thing"), ("/?only=example&item=later", "for later"), ("/?only=example&item=to-build", "a plan with its yes")})
             self.assertIn("plan · next in line", [small for _, _, small in line]); self.assertIn("fix · next in line", [small for _, _, small in line])
         self.assertEqual([title for _, title, _ in found["Done"]], [f"report {n:02}" for n in range(11, 11 - ui.LATEST, -1)])
         more = re.search(r'<a class="" href="/\?only=example&amp;view=done">The other (\d+)</a>', self.shown()); every = re.findall(r"report \d\d", self.shown(view="done").split('role="main"')[1]); self.assertEqual(len(set(every)), 12); self.assertGreaterEqual(int(more[1]), 2)
         for item in service.inbox(self.home, "example"): service.reject(self.home, item["id"], "the-owner")
         self.assertNotIn("Needs you", self.entries(self.shown()))
+    def test_a_job_at_work_on_no_piece_yet_opens_beside_the_chief(self):
+        folder = self.home.data / "work/example"; folder.mkdir(parents=True, exist_ok=True); (folder / "notes-aaaaaaaaaa.log").write_text("of a run that died\n"); os.utime(folder / "notes-aaaaaaaaaa.log", (1, 1)); see = lambda job="notes": self.shown(view="work", job=job)
+        with run.noted(self.home, "example", "notes"):
+            body = see(); self.assertIn('<a class="entry on" href="/?only=example&amp;view=work&amp;job=notes">', body); self.assertIn("It is at work now.", body); self.assertIn("data-moving=yes", body)
+            self.assertIn('action="/chief-ask"', body); self.assertNotIn('name="about"', body); self.assertNotIn('class="hood', body); self.assertIn("box=job%2Fnotes", body); self.assertNotIn("of a run that died", body)
+            (folder / "notes-0123456789.log").write_text("reading <one.py>\n"); self.assertIn('<pre class="said live">reading &lt;one.py&gt;', see()); self.assertIn("live.scrollTop = live.scrollHeight", ui.SCRIPT)
+        self.keep("fresh", "report", {"title": "what it found"}, run.DONE); self.record(lambda st: st.db.execute("update items set made = made + 9 where id = 'fresh'"))
+        body = see().split('role="main"')[1]; self.assertIn("notes is not at work now", body); self.assertRegex(body, r'The newest thing it made: <a href="/\?only=example&amp;item=fresh">what it found</a>'); self.assertNotIn("data-moving=yes", body)
+        body = see("<b>nobody</b>"); self.assertIn("It has made nothing yet.", body); self.assertNotIn("<b>nobody", body)
+    def test_the_run_of_a_job_that_takes_up_an_asking_is_shown_as_that_asking(self):
+        asked = service.ask(self.home, "example", "plan", "one more thing", "the-owner")["reason"]
+        with run.noted(self.home, "example", "plan"): self.assertIn(f'<a class="entry on" href="/?only=example&amp;ask={asked}">', self.shown(view="work", job="plan"))
+    def test_what_is_done_is_folded_away_with_its_number_until_it_is_asked_for(self):
+        for n in range(8): self.keep(f"old{n}", "report", {"title": f"report {n}"}, run.DONE)
+        fold = lambda **how: re.search(r'<details class="finished"( open)?><summary><h3>Done</h3><small>(\d+)</small></summary>(.*?)</details>', self.side(self.shown(**how)), re.S)
+        shut = fold(); self.assertIsNone(shut[1]); self.assertGreaterEqual(int(shut[2]), 8); self.assertIn("report 7", shut[3]); self.assertIn("The other ", shut[3])   # as many as there are, not as many as are listed
+        for how in ({"chosen": "old7"}, {"chosen": "old0"}, {"view": "done"}): self.assertEqual(fold(**how)[1], " open", how)   # what is open is never hidden
+        for how in ({"view": "needs"}, {"ask": "example0"}, {"view": "new"}): self.assertIsNone(fold(**how)[1], how)
+        self.assertNotIn("Needs you", shut[0])   # and what needs the owner never is folded
+        self.assertIn('store(way) === "open"', ui.SCRIPT); self.assertIn('done.querySelector("summary")', ui.SCRIPT)
     def test_a_job_at_work_on_an_asking_is_that_asking_and_not_an_entry_of_its_own(self):
         asked = service.ask(self.home, "example", "plan", "one more thing", "the-owner")["reason"]
         with run.noted(self.home, "example", "plan"):
@@ -137,7 +157,7 @@ class Home(Kept):
         body = self.side(self.shown()); self.assertIn("<summary>example <span class=\"count\"", body); self.assertIn('href="/?only=another"', body)
         (self.home.config / "apps").write_text(f"{self.app}\n")
         for item in service.inbox(self.home, "another"): service.reject(self.home, item["id"], "the-owner")
-        body = self.side(self.shown()); self.assertIn('<p class="app">example</p>', body); self.assertNotIn("<details", body)
+        body = self.side(self.shown()); self.assertIn('<p class="app">example</p>', body); self.assertNotIn('<details class="apps', body)
     def test_an_item_of_another_application_than_the_one_named_opens_that_ones_home(self):
         body = self.shown("example", chosen="another-post-0"); self.assertIn("Work of another", body); self.assertNotIn('href="/?only=example&amp;item', body); self.assertEqual(body.count('name="only" value="example"'), 0); self.assertIn('name="only" value="another"', body)
     def test_an_old_asking_opened_by_its_address_is_shown_however_many_are_newer(self):

@@ -138,7 +138,7 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .side { display: flex; flex-direction: column; background: var(--band); border-right: 1px solid var(--line); } .side header { gap: .5rem; min-height: 3.5rem; padding: .5rem .75rem 0; border: 0; } .side nav { flex: 1; min-height: 0; overflow-y: auto; border: 0; } .foot { display: flex; flex: none; justify-content: space-between; align-items: center; gap: .5rem; padding: .5rem .5rem .5rem .75rem; border-top: 1px solid var(--line); } .side > input, .side > label { display: none; } .side p.app { margin: 0; padding: .55rem .75rem; font-weight: 600; overflow-wrap: anywhere; } .side p.stopped { margin: .25rem .75rem; font-size: var(--t-s); overflow-wrap: anywhere; }
 .side .apps { margin: .25rem 0 .5rem; } .side .apps > summary { border: 1px solid var(--line); background: var(--card); } .apps > summary { display: flex; align-items: center; gap: .5rem; list-style: none; } .apps > summary::-webkit-details-marker { display: none; } .apps > summary::after { content: "▾"; margin-left: auto; color: var(--soft); }
 .side a.new { margin: .25rem 0 .5rem; font-weight: 600; text-align: center; color: var(--tint); border: 1px solid var(--line); } .side a.new.on { background: var(--pill); } .side a.talk { padding-left: 2rem; font-weight: 600; position: relative; } .side a.talk::before { content: "★"; position: absolute; left: .7rem; }
-.side h3 { margin-top: 1.25rem; } .side a.entry { position: relative; padding: .5rem .75rem .5rem 2rem; } a.entry small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } a.entry b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 400; font-size: var(--t-m); line-height: 1.35; } a.entry:has(.needs) b { font-weight: 600; }
+.side h3 { margin-top: 1.25rem; } .finished { margin: 1.25rem 0 0; } .finished > summary { display: flex; align-items: center; gap: .5rem; padding: .5rem .75rem; border-radius: var(--r-s); cursor: pointer; list-style: none; color: var(--soft); } .finished > summary::-webkit-details-marker { display: none; } .finished > summary:hover { background: var(--pill); } .finished > summary h3 { margin: 0; padding: 0; } .finished > summary::after { content: "▾"; margin-left: auto; } .finished[open] > summary::after { content: "▴"; } .side a.entry { position: relative; padding: .5rem .75rem .5rem 2rem; } a.entry small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } a.entry b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-weight: 400; font-size: var(--t-m); line-height: 1.35; } a.entry:has(.needs) b { font-weight: 600; }
 .entry .dot { position: absolute; left: .8rem; top: .95rem; margin: 0; } .entry .dot.working.skip { background: none; border: 1.5px solid var(--soft); } .entry .dot.done.fine, .entry .dot.done.wrong { background: none; animation: none; } .entry .dot.done::before { position: absolute; left: -.1rem; top: -.45rem; font-size: var(--t-m); font-weight: 700; line-height: 1.4; } .entry .dot.done.fine::before { content: "✓"; color: var(--ok); } .entry .dot.done.wrong::before { content: "✕"; color: var(--bad); }
 .mid { display: flex; flex-direction: column; } .mid .work { flex: 1; min-height: 0; overflow: auto; } .mid iframe { flex: 1; min-height: 0; width: 100%; border: 0; } .mid iframe.short { flex: none; height: 9rem; } .mid iframe.bar { flex: none; height: 4.7rem; } .mid > .said { margin: 0; border-radius: 0; overflow-wrap: anywhere; }
 .fresh { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 1rem; } .fresh h2 { font-size: var(--t-xl); } .fresh p { max-width: 40rem; margin: .4rem 0; text-align: center; } .fresh p { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; } .fresh a.chip { padding: .3rem .9rem; }
@@ -850,7 +850,7 @@ def boxed(box):
             + ("<h3>Lessons, from the reasons people gave with their verdicts</h3><ul>" + "".join(f'<li><span class="tag {e(one["verdict"])}">{e(one["verdict"])}</span> {e(one["text"])} <small>{e(LESSON[one["state"]])} · {e(one["reach"])} · {e(one["needed"])} · on its cases: {e(one["tested"] or "not tested")}{" · " + e(one["without"]) if one["without"] else ""}</small></li>' for one in box["lessons"]) + "</ul>" if box["lessons"] else ""))
 
 
-LATEST = 6   # finished pieces of work that the left column lists; the rest is behind a link
+LATEST = 6   # finished pieces of work that the left column lists once they are unfolded; the rest is behind a link
 GROUPS = {"needs": "Needs you", "working": "Working", "done": "Done"}   # the groups of an application's work, in their order
 BEGINNINGS = ("What needs me today?", "Fix something that is broken", "Plan a new feature")   # words that one press puts into the field
 
@@ -966,7 +966,7 @@ def pieces(home, app, inbox):
     for one in now:   # a job at work on what is no piece yet, such as the newest commit
         if one["job"] not in told:
             purpose = config["jobs"].get(one["job"], {}).get("purpose") if config else None
-            found.append(Piece(purpose or one["job"], "working", (0, one["since"]), one["job"], since(one["job"]), "busy", {"app": app, "box": f'job/{one["job"]}'}))
+            found.append(Piece(purpose or one["job"], "working", (0, one["since"]), one["job"], since(one["job"]), "busy", {"view": "work", "job": one["job"]}))
     return sorted(found, key=lambda one: (list(GROUPS).index(one.group), one.place))
 
 
@@ -1052,6 +1052,23 @@ def worked(home, token, one, item):
             + (f'<details><summary>What its engine said{", so far" if said["live"] else ""}</summary><pre class="said">{e(said["text"])}</pre></details>' if said else ""))
 
 
+def not_at_work(job, work):
+    """A job that was at work when its entry was pressed and is not any more: the newest thing it made, which may be of an earlier run."""
+    mine = [(item, one) for one in work for item in one.items if item["job"] == job]
+    item, one = max(mine, key=lambda pair: pair[0]["made"], default=(None, None))
+    last = f'<p>The newest thing it made: <a href="/?item={e(item["id"])}">{cut(service.title(item), 120) or e(item["kind"])}</a><br><small>{e(one.how)}</small></p>' if item else "<p>It has made nothing yet.</p>"
+    return f"<h2>{e(job)} is not at work now</h2>{last}"
+
+
+def at_work_now(home, app, one):
+    """A job at work on what is no piece of work yet: since when, and what its engine has said so far."""
+    told = service.outputs(home, app, one.who, running=True, most=1)
+    said = service.output(home, app, told[0]["name"]) if told and told[0]["live"] and told[0]["at"] >= one.place[1] else None   # one left by a run that died is not this run's
+    return (f'<h2>{cut(one.title, 120)}</h2><p class="meta"><span class="dot {one.dot}"></span>{e(one.who)} · {e(one.how)}</p><p>It is at work now.</p>'
+            + (f'<h3>What its engine said, so far</h3><pre class="said live">{e(said["text"])}</pre>' if said else "")   # the script keeps it at its end, and still while it is read further up
+            + f'<p><a href="{e("/?" + urllib.parse.urlencode({"app": app, "box": "job/" + one.who}))}">Its record and instructions</a></p>')
+
+
 def side(token, now, inbox, chosen, app, found, work, on=""):
     """The left column of an application's home: `brand`, which application, a new asking, its chief, its work in groups, and at its foot the way to the details and the button that stops everything. `chosen` is the application every link names, or "", `found` every
     application as service.projects tells of it, `work` what `pieces` tells, or None where it can't be read, and `on` the entry that is open: "new", "chief", "done" or a piece."""
@@ -1064,7 +1081,10 @@ def side(token, now, inbox, chosen, app, found, work, on=""):
         mine = [one for one in work or () if one.group == name]
         listed = mine[:LATEST] if name == "done" else mine
         more = f'<a class="{"on" if on == "done" else ""}" href="{to(view="done")}">The other {len(mine) - len(listed)}</a>' if len(mine) > len(listed) else ""
-        return f"<h3>{GROUPS[name]}</h3>{''.join(map(entry, listed))}{more}" if mine else ""
+        rows = "".join(map(entry, listed)) + more
+        if name == "done" and mine:   # folded away until it is asked for, but where what is open is among it
+            return f'<details class="finished"{" open" if on == "done" or on in mine else ""}><summary><h3>{GROUPS[name]}</h3><small>{len(mine)}</small></summary>{rows}</details>'
+        return f"<h3>{GROUPS[name]}</h3>{rows}" if mine else ""
     drawn = "".join(map(group, GROUPS)) if work is not None else '<p class="stopped">Its work can&#x27;t be read now.</p>'
     mine = next((one for one in found if one["name"] == app), None)
     wrong = [] if work is None else [UNLISTED] if mine is None else [f'Halted: {mine["stop"]}' if mine["stop"] else "", mine["problem"], ALL_OFF if mine["on"] == 0 else ""]   # said only while it is so: nothing here goes on before that is mended
@@ -1491,7 +1511,7 @@ def project(about, needs, drafts, made=(), start=None, kinds=()):
             + (f'<h2>What its agents made</h2>{"".join(listed(group) for group in made)}' if made else ""))
 
 
-def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask="", only="", beside=None, did="", about="", change="", begin=""):
+def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask="", only="", beside=None, did="", about="", change="", begin="", job=""):
     """The whole page: its details, or an application's home. `did` and `about` name the last answer given and the item it was given to, and `said` is what came of it. With `only`, an application's name, every view shows that application alone, and every link and
     form of the page carries the name on, so it stays chosen until the owner chooses another; the menu of the applications names its own. `beside` is the
     work the first steps started, `change` whether the column of the change was closed, and `begin` the number of the words the field begins with."""
@@ -1504,7 +1524,7 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out=
         if view in HOOD or view == "add":
             drawn = under_hood(once, token, now, inbox, said, box, view, port, out, commit, only, doing)
             return keep_chosen(drawn, only) if only else drawn
-        return at_home(once, token, now, inbox, chosen, said, view, ask, only, doing, did, about, change, begin)
+        return at_home(once, token, now, inbox, chosen, said, view, ask, only, doing, did, about, change, begin, job)
 
 
 def keep_chosen(drawn, only):
@@ -1578,9 +1598,9 @@ def first_steps(home, token, now, inbox, doing, named, shown, current=False):
             + f'{FIGURES}{header_bar(token, now, inbox)}{begin(home, token, doing)}{shown}</html>')
 
 
-def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, about, shut, begun):
+def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, about, shut, begun, job=""):
     """An application's home: its work on the left, what was chosen in the middle with the field under it, and a third column for a change
-    where there is one. With nothing chosen it is the conversation with the chief. What was chosen says which application it is; else the one named, and with none the first listed."""
+    where there is one. `job` is one that was at work when its entry was pressed. With nothing chosen it is the conversation with the chief. What was chosen says which application it is; else the one named, and with none the first listed."""
     item, found = service.item(home, chosen, shares=True) if chosen else None, in_order(home, now, inbox)
     app = (item["app"] if item else service.whose(home, ask) if ask else "") or only or next(iter(now["applications"]), "")
     if not app:   # the first steps are the page, and only what still waits for an application no longer listed is under them
@@ -1589,21 +1609,23 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
         gone = f'<div class="wide">{gone}</div>' if gone else ""
         return first_steps(home, token, now, inbox, doing, ("First steps",), gone, current=not chosen and view != "needs")
     work, note, right, on, moving = pieces(home, app, inbox), f'<div class="said">{e(said)}</div>' if said else "", "", "", False
-    one = next((one for one in work if one.holds(item["id"] if item else "", ask)), None) if item or ask else None
+    one = next((one for one in work if one.holds(item["id"] if item else "", ask)), None) if item or ask else next((one for one in work if one.group == "working" and one.place[0] == 0 and one.who == job), None) if job and not chosen else None
     open_ = None
     if one:
         if item is None:
             id = (shown_first(one.items, inbox) or {}).get("id")
             item = service.item(home, id, shares=True) if id else None
         on, moving = one, one.group == "working" and (one.place[0] == 0 or bool(one.ask) and one.ask["state"] == "waiting")
-        change, here = service.change(home, item) if item else None, {"only": app, **({"item": chosen} if chosen else {"ask": ask})}
-        middle = note + worked(home, token, one, item)
+        change, here = service.change(home, item) if item else None, {"only": app, **({"item": chosen} if chosen else {"ask": ask} if ask else {"view": "work", "job": job})}
+        middle = note + (worked(home, token, one, item) if item or one.ask else at_work_now(home, app, one))
         if change:
             right = beside(change, shut == "no", "/?" + urllib.parse.urlencode(here), "/?" + urllib.parse.urlencode(here | {"change": "no"}))
-        open_ = {"id": item["id"], "title": service.title(item)[:200] or item["kind"]} if item else {"id": f'owner/{one.ask["id"]}', "title": one.title[:200]}   # an asking of which nothing was made, as chief.open_item knows it
+        open_ = {"id": item["id"], "title": service.title(item)[:200] or item["kind"]} if item else {"id": f'owner/{one.ask["id"]}', "title": one.title[:200]} if one.ask else None   # an asking of which nothing was made, as chief.open_item knows it
         named = ((service.title(item) or item["kind"])[:120] if chosen else one.title[:120], app)
     elif chosen:
         middle, named = note + (whole(home, token, item) if item else '<p class="meta">No single item is known by this.</p>'), ("Not known", app)
+    elif job:
+        middle, named = note + not_at_work(job, work), (job, app)
     elif view == "needs":   # what came of the last answer stands on top, then what needs the owner next: of every application, where none is chosen
         middle, named = (outcome(token, service.came(home, did, about, said), did) if said else "") + needing(home, token, [one for one in inbox if not only or one["app"] == only], only), ("Needs you", only)
     elif view == "done":
@@ -1739,8 +1761,11 @@ if (talk) talk.addEventListener("load", () => {
 });
 const side = document.querySelector(".side nav"), at = "side " + form.elements.only.value;
 if (side) {
+  const done = side.querySelector(".finished"), way = "done " + form.elements.only.value;
+  if (done && store(way) === "open") done.open = true;   // as this window left it; where what is open is among it, it is open whatever was left
+  if (done) done.querySelector("summary").addEventListener("click", () => store(way, done.open ? "shut" : "open"));   // before it turns
   side.scrollTop = +store(at) || 0;
-  const on = side.querySelector(":scope > .on"); if (on) on.scrollIntoView({block: "nearest"});
+  const on = side.querySelector(":scope > .on, .finished > .on"); if (on) on.scrollIntoView({block: "nearest"});
   addEventListener("pagehide", () => store(at, String(side.scrollTop)));
 }
 const change = document.querySelector("aside"), folds = change && change.querySelector(".fold");
@@ -1773,7 +1798,8 @@ for (const way of ways) way.addEventListener("click", event => {
   box.value = !box.value.trim() || begun.includes(box.value) ? way.textContent : box.value.trimEnd() + "\\n" + way.textContent;
   keep(box.value); box.focus();
 });
-const used = () => box.value || box.readOnly || document.querySelector(".mid details[open]") || [...document.querySelectorAll("input, textarea")].some(one => one.value !== one.defaultValue || one.checked !== one.defaultChecked);
+const live = document.querySelector("pre.live"); if (live) live.scrollTop = live.scrollHeight;
+const used = () => live && live.scrollTop + live.clientHeight < live.scrollHeight - 4 || box.value || box.readOnly || document.querySelector(".mid details[open]") || [...document.querySelectorAll("input, textarea")].some(one => one.value !== one.defaultValue || one.checked !== one.defaultChecked);
 const look = () => { used() ? setTimeout(look, 5000) : location.reload(); };
 if (form.dataset.moving) setTimeout(look, 10000);
 box.addEventListener("keydown", event => {
@@ -1989,7 +2015,7 @@ def handler(home, token, port, beside, window=None):
                 if query.get("view") == ["closing"]:
                     return self.send(200, closing(token, window.work()))
             try:
-                whole = page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40], query.get("only", [""])[0][:200], beside, query.get("did", [""])[0][:20], query.get("about", [""])[0][:80], query.get("change", [""])[0][:10], query.get("begin", [""])[0][:10])
+                whole = page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40], query.get("only", [""])[0][:200], beside, query.get("did", [""])[0][:20], query.get("about", [""])[0][:80], query.get("change", [""])[0][:10], query.get("begin", [""])[0][:10], query.get("job", [""])[0][:200])
                 self.send(200, whole.replace("</header>", f'</header><p class="said">{NEWER}</p>', 1) if window and window.changed() else whole)
             except service.Unlisted as error:
                 self.unlisted(error)
