@@ -32,6 +32,7 @@ th{font-size:14px;color:var(--dim);font-weight:600}
 .cmd{display:flex;align-items:stretch;margin:12px 0;background:var(--code);border:1.5px solid var(--frame);border-radius:8px;overflow:hidden}
 .cmd:focus-within{border-color:var(--accent)}
 .cmd>code{flex:1;min-width:0;padding:12px 14px;background:none;border-radius:0;font-size:14px;line-height:1.5;white-space:nowrap;overflow-x:auto;overflow-wrap:normal;outline:0;scrollbar-width:thin}
+.cmd.whole>code{white-space:normal;overflow-wrap:anywhere}
 .cmd>code::before{content:attr(data-prompt) " ";color:var(--dim);user-select:none;-webkit-user-select:none}
 .cmd-copy{flex:none;display:flex;align-items:center;justify-content:center;gap:6px;min-width:44px;padding:0 13px;border:0;border-left:1.5px solid var(--frame);background:none;color:var(--ink);font:600 13px/1 system-ui,-apple-system,"Segoe UI",sans-serif;cursor:pointer}
 .cmd-copy:hover,.cmd-copy:focus-visible{background:var(--bg);outline:0}
