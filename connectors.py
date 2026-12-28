@@ -111,7 +111,7 @@ def not_ready(where, table):
     lack = keys.lacking(where.home, where.app, table["secret"]) if "secret" in table else ""
     if lack == "not kept":
         return f"the key {table['secret']!r} is not on this computer: nyx key set {where.app} {table['secret']}"
-    return lack and keys.told(table["secret"], lack)
+    return lack and keys.told(where.app, table["secret"], lack)
 
 
 def unusable(where, table):
@@ -171,12 +171,12 @@ def once(where, table, request):
     key, renews = None, table["connector"] in renewal.SERVICES   # its key is looked at under the key's own lock, in `access`: while another program renews it, it looks spent
     reason = "a person carries this out by hand: Nyx sends nothing there" if table["connector"] == nyx.BY_HAND else (unusable if renews else not_ready)(where, table)
     if reason:
-        raise (Unsigned if "secret" in table and reason == keys.told(table["secret"]) else NotReady)(reason)
+        raise (Unsigned if "secret" in table and reason in [keys.told(where.app, table["secret"], lack) for lack in ("unread", "unopened")] else NotReady)(reason)
     if "secret" in table and not renews:
         key = keys.get(where.home, where.app, table["secret"])
         if key is None:   # it was given a moment ago
             lack = keys.withheld(where.home, where.app, table["secret"])
-            raise Unsigned(f"the key {table['secret']!r} is not on this computer any more" if lack == "not kept" else keys.told(table["secret"], lack))
+            raise Unsigned(f"the key {table['secret']!r} is not on this computer any more" if lack == "not kept" else keys.told(where.app, table["secret"], lack))
     if renews:
         try:
             key = renewal.access(where.home, where.app, table)

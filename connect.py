@@ -190,11 +190,12 @@ def reads_of(setting):
 
 
 def owners_key(home, name):
-    """The value of an engine's key, None when this computer holds none; Refused when it holds one that can't be read now: it is not asked for again."""
-    try:
-        return engines.owners_key(home, name)
-    except engines.NotAsked as error:
-        raise Refused(str(error)) from None
+    """The value of an engine's key, None when this computer holds none it can open: it is then asked for, and kept in its place.
+    Refused when it holds one that can't be read now: that one is not asked for again, nor written over."""
+    value, lack = keys.get(home, engines.OWNERS, name), keys.withheld(home, engines.OWNERS, name)
+    if value is None and lack in ("unread", "renewed"):
+        raise Refused(keys.told(engines.OWNERS, name, lack))
+    return value
 
 
 def engine(home, name, model=None, cap=None, say=print, ask=None, secret=None, tried=tried, models_at=models_at):
@@ -221,7 +222,8 @@ def engine(home, name, model=None, cap=None, say=print, ask=None, secret=None, t
         if listed is not None and ("url" not in setting or "model" not in setting):   # a table the owner began: what it lacks is theirs to write
             raise Refused(f"its table in {path} names no {'address (url)' if 'url' not in setting else 'model'}: write it there, then try again")
         if "key" in setting:
-            value = owners_key(home, setting["key"]) if listed is not None else None
+            earlier = owners_key(home, setting["key"])   # one the owner may have kept by hand before; looked at before anything is asked, tried or counted
+            value = earlier if listed is not None else None
             if value is None:
                 if secret is None:
                     raise Refused(f"its key is asked for in a terminal: nyx connect engine {name}")
@@ -266,7 +268,6 @@ def engine(home, name, model=None, cap=None, say=print, ask=None, secret=None, t
         raise Refused(f"{name} did not do it: {wrong}")
     done = []
     if not kept:
-        earlier = owners_key(home, setting["key"])   # one the owner kept by hand before; one that can't be read now could not be put back, so it is not written over
         try:
             keys.put(home, engines.OWNERS, setting["key"], value)
         except keys.Unavailable as error:

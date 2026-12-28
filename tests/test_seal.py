@@ -323,9 +323,9 @@ class Keys(unittest.TestCase):
             if word is None: return subprocess.CompletedProcess(words, 0, b"the value", b"")
             raise subprocess.CalledProcessError(1, words, b"", word)
         away = b"Failed to call Decrypt() varlink call."
-        with unittest.mock.patch.object(keys.shutil, "which", lambda name: "/usr/bin/" + name), unittest.mock.patch.object(keys.subprocess, "run", run_), unittest.mock.patch.object(keys.time, "sleep") as slept:
+        with unittest.mock.patch.object(keys.shutil, "which", lambda name: "/usr/bin/" + name), unittest.mock.patch.object(keys.subprocess, "run", run_), unittest.mock.patch.object(keys.time, "sleep") as slept, unittest.mock.patch.object(keys, "TIRED", [0.0]):
             said[:] = [away, away, away, None]; self.assertEqual(keys.creds("decrypt", "x"), b"the value"); self.assertEqual(slept.call_count, 3); calls.clear()
-            said[:] = [away]; self.assertRaises(keys.Unavailable, keys.creds, "decrypt", "x"); self.assertEqual(len(calls), 5); calls.clear()   # it ends
+            said[:] = [away]; self.assertRaises(keys.Unavailable, keys.creds, "decrypt", "x"); self.assertEqual(len(calls), 7); calls.clear()   # it ends
             said[:] = [b"Bad credential format."]; self.assertRaises(keys.Unavailable, keys.creds, "decrypt", "x"); self.assertEqual(len(calls), 2)   # a value that can't be read is not waited for
     def test_a_name_cant_leave_the_keys_folder(self):
         for app, name in (("../x", "a"), ("example", "../../a"), ("example", "a/b"), ("", "a")):

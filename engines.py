@@ -581,7 +581,7 @@ def owners_key(home, name):
     """The value of an engine's key, None when this computer holds none. Raises NotAsked when it holds one that can't be read now."""
     value = keys.get(home, OWNERS, name)
     if value is None and name in keys.held(home, OWNERS):
-        raise NotAsked(keys.told(name))
+        raise NotAsked(keys.told(OWNERS, name, keys.withheld(home, OWNERS, name)))
     return value
 
 

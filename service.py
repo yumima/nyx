@@ -915,6 +915,17 @@ def wants(yours, ask, options=(), place="", there=(), note=""):
     return {"yours": yours, "ask": ask, "options": [{"label": label, "does": does} for label, does in options], "place": place, "there": list(there), "note": note}
 
 
+def shut(app, table, why, no):
+    """What an item needs that only a key this computer holds stands in the way of; None when `why` says something else. One
+    that can't be read for a moment asks nothing of the owner, and one that can't be opened is to be kept anew."""
+    if why == keys.told(app, table.get("secret"), "unread"):
+        return wants(False, f"Nothing to do yet: {why}.", [no])
+    if why == keys.told(app, table.get("secret"), "unopened"):
+        return wants(True, f"This can't go on: the key {table['secret']} is kept, and this computer can't open it.",
+                     [(COMMAND, f"nyx key set {app} {table['secret']}" + (" < <the key's file>" if "app" in table else "")), no])
+    return None
+
+
 def closely(home, st, application, item):
     """What the owner is to look at closely before this change is merged, by the guard's own rule: that it touches tests,
     dependencies, the build or what the application marked, or that this can't be told. "" when it touches none."""
@@ -1032,7 +1043,7 @@ def needed(home, st, item, apps, known):
         taker, over = host_of(output["location"]), (REJECT, "Nyx no longer asks what became of it; it may be there already")
         why = told_once(known, (app, kind), lambda: connectors.not_ready(application.where(home), output))
         if why:
-            return wants(True, f"{taker} took this, and what became of it can't be asked: {why}.", [over])
+            return shut(app, output, why, over) or wants(True, f"{taker} took this, and what became of it can't be asked: {why}.", [over])
         return wants(False, f"Nothing to do. {taker} took this, and Nyx asks by itself what became of it" + (", once you let it run again." if stop is not None else "."), [over])
     place = linked(item["ref"])
     if st.said_of(f"no/{id}") is not None:
@@ -1068,7 +1079,7 @@ def needed(home, st, item, apps, known):
         if why and "secret" in output and output["connector"] not in renewal.SERVICES and output["secret"] not in keys.held(home, app):   # a sign-in Nyx renews is never typed in as a key: why names its command
             return wants(True, f"The key {output['secret']} is missing, so this can't be sent.", [(COMMAND, f"nyx key set {app} {output['secret']}"), no])
         if why:
-            return wants(True, f"This can't be sent yet: {why}.", [no])
+            return shut(app, output, why, no) or wants(True, f"This can't be sent yet: {why}.", [no])
         if st.said_of(f"later/{id}") is None:   # it has its yes, nothing is in its way now, and the network never turned it down
             return wants(False, f"Nothing to do. It is {by_itself} at Nyx's next look.", [no])
     counts = {"pull-request": lambda: {"open_pull_requests": len(run.ahead(st, item)), "coding_tasks_a_day": max(st.starts_since(app, "coding", day) - 1, 0)},
@@ -1085,7 +1096,7 @@ def needed(home, st, item, apps, known):
         if missing == "key":
             table = config["code_host"]
             if table["secret"] in keys.held(home, app):   # it is kept, and not to be set again: the words say what stands in the way
-                return wants(True, f"This can't be opened at the code host yet: {lacks}.", [no])
+                return shut(app, table, lacks, no) or wants(True, f"This can't be opened at the code host yet: {lacks}.", [no])
             return wants(True, f"The key {table['secret']} is missing, so this can't be opened at the code host.", [(COMMAND, f"nyx key set {app} {table['secret']}" + (" < <the key's file>" if "app" in table else "")), no])
         if missing == "remote":
             return wants(True, "The checkout has no remote, so this can't be opened there.", [(COMMAND, f"git -C {shlex.quote(str(application.path))} remote add origin <address>"), no])

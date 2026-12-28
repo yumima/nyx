@@ -21,7 +21,8 @@ import time
 
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 AGAIN = 0.5   # seconds before the key store is asked once more
-BUSY = (1, 2, 4, 8)   # and while it turns askers away: a random share of each, half of it at least, so that they don't all come back at once
+BUSY = (0.5, 1, 1, 1.5, 1.5, 2)   # and while it turns askers away: a random share of each, half of it at least, so that they don't all come back at once. Together less than state.WAIT: a key is read under the one lock too
+REST = 20   # seconds in which this program's next readings wait only the first two of these, once one was turned away to the end: many keys read in a row are not all waited for in full
 TURNED_AWAY = b"varlink call"   # systemd's key store takes only so many askers at once, and its program says this of a call that didn't get through; of a value it can't read it says something else
 MAC = sys.platform == "darwin"
 NEEDS = "security" if MAC else "systemd-creds"   # the program that is this computer's key store
@@ -29,13 +30,15 @@ KEYCHAIN = None   # on macOS, the keychain file that holds the values; None is t
 SERVICE = "nyx"
 RENEWED = "nyx-renewed:"   # how a value begins that holds a sign-in Nyx renews: see renewal.py
 MARK = re.compile(r"[0-9a-f]{32}")
-SIGN_INS = set()   # (settings' folder, application, key) of each key that held a sign-in Nyx renews when `get` last read it; never a value
+WHY = {}   # (settings' folder, application, key) -> why `get` gave no value of a key that is kept, when it last read it: see `withheld`; never a value
+TIRED = [0.0]   # until when this program's readings wait less
 PIECE, PIECES = 1000, 64   # characters of one piece of a value in the keychain, and how many pieces a value may have
 
 
 class Unavailable(Exception):
     """This computer can't keep a key safely, so it was not kept."""
     code = None   # the exit code of the key store's program, where it ended with one
+    passing = False   # it was turned away, or got no answer in time: that says nothing about the key
 
 
 def place(home, app, name):
@@ -49,7 +52,7 @@ def asked(words, value=None):
     counts as one that can't be read, and a few times more while it turned this asker away and so said nothing about the key."""
     if shutil.which(words[0]) is None:
         raise Unavailable(f"{words[0]} is not installed")
-    again, busy = [AGAIN], [*BUSY]
+    again, busy = [AGAIN], [*BUSY] if value is not None or time.monotonic() >= TIRED[0] else [*BUSY[:2]]   # one that is kept is always waited for
     while True:
         try:
             return subprocess.run(words, input=value, capture_output=True, check=True, timeout=30).stdout
@@ -58,8 +61,10 @@ def asked(words, value=None):
             if busy if away else again:
                 time.sleep(busy.pop(0) * random.uniform(0.5, 1) if away else again.pop(0))
                 continue
+            if away:
+                TIRED[0] = time.monotonic() + REST
             failed = Unavailable(f"{words[0]} failed: {type(error).__name__}")   # never its output: it may hold the value
-            failed.code = getattr(error, "returncode", None)
+            failed.code, failed.passing = getattr(error, "returncode", None), away or isinstance(error, subprocess.TimeoutExpired)
             raise failed from None
 
 
@@ -184,13 +189,14 @@ def fetch(home, app, name):
 def get(home, app, name, renewed=False):
     """The value, or None when this computer doesn't hold it or can't read it. A sign-in Nyx renews is given only to who
     asks with `renewed`: the code host, an engine or another connector is never handed a refresh token."""
+    one = str(home.config), app, name
     try:
         value = fetch(home, app, name)
-    except (Unavailable, ValueError):
+    except (Unavailable, ValueError) as error:
+        WHY[one] = "unread" if getattr(error, "passing", False) else "unopened"
         return None
-    renews = value is not None and value.startswith(RENEWED)
-    (SIGN_INS.add if renews else SIGN_INS.discard)((str(home.config), app, name))
-    return None if renews and not renewed else value
+    WHY[one] = "renewed" if value is not None and value.startswith(RENEWED) else "unopened"   # the second is said only where a file is there and holds no value
+    return None if WHY[one] == "renewed" and not renewed else value
 
 
 def lacking(home, app, name):
@@ -199,15 +205,18 @@ def lacking(home, app, name):
 
 
 def withheld(home, app, name):
-    """Why `get` gave no value a moment ago, with nothing read again: "not kept" when this computer holds none, "unread" when it
-    holds one that could not be read, and "renewed" when that is a sign-in Nyx renews, which `get` hands to nobody who asks like this."""
-    return "renewed" if (str(home.config), app, name) in SIGN_INS else "unread" if name in held(home, app) else "not kept"
+    """Why `get` gave no value a moment ago, with nothing read again: "not kept" when this computer holds none; "unread" when the key
+    store turned Nyx away, so that nothing is known of the key it holds; "unopened" when it answered and could not open it; and
+    "renewed" when it is a sign-in Nyx renews, which `get` hands to nobody who asks like this."""
+    why = WHY.get((str(home.config), app, name), "unread")
+    return why if why == "renewed" or name in held(home, app) else "not kept"
 
 
-def told(name, lack="unread"):
-    """What is said of a key this computer holds and could not hand over, by what `lacking` says of it."""
+def told(app, name, lack):
+    """What is said of a key this computer holds and could not hand over, by what `lacking` says of it. Only one that can't be opened is to be kept anew."""
     return (f"the key {name!r} is a sign-in Nyx renews for another connector, and is handed to that one alone" if lack == "renewed"
-            else f"the key {name!r} is kept, and this computer could not read it now; it is read again by itself. If this stays so, keep it anew with `nyx key set`")
+            else f"the key {name!r} is kept, and this computer can't open it: keep it anew with nyx key set {app} {name}" if lack == "unopened"
+            else f"the key {name!r} is kept, and this computer could not read it now; it is read again by itself")
 
 
 def drop(home, app, name, sure=False):
