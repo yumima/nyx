@@ -9,7 +9,7 @@ from test_flow import coder
 VALUE = "s3cret-value-123"
 AWAY = b"Failed to call Decrypt() varlink call. " + VALUE.encode()   # a store that says too much: none of it may be repeated
 OTHER = b"Bad credential format. " + VALUE.encode()
-WORDS = "the key 'host' is kept, and this computer could not read it now; it is read again by itself"
+WORDS = "the key 'host' is kept, and this computer could not read it now; it is read again by itself. If this stays so, keep it anew with `nyx key set`"
 CONFIG = {"name": "example", "repo": "owner/example", "code_host": {"connector": "github", "secret": "host"}}
 TABLE = {"connector": "mastodon", "location": "https://social.example.com/@name", "secret": "host"}
 HOST = {"applications": {"example": {"proposals": "open"}}}
@@ -46,7 +46,7 @@ class Unread(unittest.TestCase):
     def test_a_store_that_always_turns_away_is_told_as_a_key_that_is_kept(self):
         self.keep(); self.store(AWAY); self.assertEqual(keys.lacking(self.home, "example", "host"), "unread"); self.assertEqual(len(self.asked), 5)
         self.store(AWAY); self.three(); self.assertEqual(len(self.asked), 15)   # each of the three reads it once
-        self.assertEqual(self.three(), [("key", WORDS), WORDS, WORDS]); self.assertNotIn("nyx key set", str(self.three())); self.assertNotIn(VALUE, str(self.three()))
+        self.assertEqual(self.three(), [("key", WORDS), WORDS, WORDS]); self.assertNotIn("nyx key set example", str(self.three())); self.assertNotIn(VALUE, str(self.three()))
     def test_no_key_is_told_as_before(self):
         self.assertEqual(keys.lacking(self.home, "example", "host"), "not kept"); self.assertEqual(self.asked, [])
         self.assertEqual(self.three(), [("key", "the key 'host' is not kept on this computer: nyx key set example host"), "the key 'host' is not kept on this computer", "the key 'host' is not on this computer: nyx key set example host"])
@@ -97,7 +97,7 @@ class Shown(Fixture):
         self.assertIn("nyx key set example host_token", str(item["need"]))
         path = keys.place(self.home, "example", "host_token"); path.parent.mkdir(parents=True); path.write_text("kept")
         (item,) = service.needs(self.home)
-        self.assertIn("the key 'host_token' is kept, and this computer could not read it now", item["need"]["ask"]); self.assertNotIn("key set", str(item["need"]))
+        self.assertIn("the key 'host_token' is kept, and this computer could not read it now", item["need"]["ask"]); self.assertNotIn("key set example", str(item["need"]))
 
 
 if __name__ == "__main__":

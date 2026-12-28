@@ -205,9 +205,9 @@ def withheld(home, app, name):
 
 
 def told(name, lack="unread"):
-    """What is said of a key this computer holds and could not hand over, by what `lacking` says of it. Keeping it again mends neither."""
+    """What is said of a key this computer holds and could not hand over, by what `lacking` says of it."""
     return (f"the key {name!r} is a sign-in Nyx renews for another connector, and is handed to that one alone" if lack == "renewed"
-            else f"the key {name!r} is kept, and this computer could not read it now; it is read again by itself")
+            else f"the key {name!r} is kept, and this computer could not read it now; it is read again by itself. If this stays so, keep it anew with `nyx key set`")
 
 
 def drop(home, app, name, sure=False):
