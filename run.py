@@ -1377,7 +1377,7 @@ def refused_names(config, host):
 
 
 def choose(engines, job_name, config, host, st=None, app=None):
-    """The first engine of the right kind the owner listed that is here and that the guard allows for this job; or the reason there is none.
+    """The first engine of the right kind the owner listed that is here and that the guard allows for this job; or the reason there is none: a limit that is used up, where one would do the job but for that, before what else stood in another's way.
     Where the owner names an engine for this job, that one alone is looked at: when it can't do it, no other is tried.
     A job marked strong takes only an engine the owner called strong; every other job takes such an engine last.
     A job that makes pull requests takes a coding engine, or where none is there a model, which changes files by Nyx's own hand; every other job needs a model. With the state given, an engine
@@ -1396,6 +1396,7 @@ def choose(engines, job_name, config, host, st=None, app=None):
         listed = [(named, host["engines"][named])]
         reason = f"engine {named!r}, named for this job in host.toml, can't be started on this computer"
     spared = not config["jobs"][job_name].get("strong", False)   # work that is spelled out goes to a strong engine only where no other can take it
+    limit, fresh = "", types.SimpleNamespace(asked_since=lambda *any: 0)
     order = lambda one: (spared and one[1].get("strong", False) is True, coding and one[1]["kind"] != "coding")   # then a program made for coding before a model, each in the owner's order
     for name, setting in sorted(listed, key=order):
         if name in (engines or {}) and (setting["kind"] == "coding" if coding and not hasattr(engines[name], "ask") else setting["kind"] == "model" or coding):
@@ -1403,12 +1404,15 @@ def choose(engines, job_name, config, host, st=None, app=None):
             decision = guard.engine(name, job_name, config, host, {"marks": [], "spent_this_month": {name: st.asked_since(name, month())} if st and outside else {}})
             if decision.allowed and outside and over(st, app, name, own):   # the guard refused an outside engine without a record, so one is here
                 reason = over(st, app, name, own)
+                limit = limit or ("" if over(fresh, app, name, own) else reason)   # a limit of 0 is used up from the start
                 continue
             if decision.allowed:
                 engine = counted(st, app, name, engines[name], setting.get("monthly_cap", 0), own) if outside else engines[name]
                 return (coder.hand(engine) if coding and setting["kind"] == "model" else engine), name   # a model changes files by Nyx's own hand
             reason = decision.reason
-    return None, reason
+            if st and outside and guard.engine(name, job_name, config, host, {"marks": [], "spent_this_month": {name: 0}}).allowed:
+                limit = limit or reason
+    return None, limit or reason
 
 
 def unchosen(engines, job_name, config, host, app):
@@ -3103,7 +3107,7 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
                 st.run_ended(name, job_name, not did.startswith("skipped"), time.time() - began, mark, "made nothing" in did, came="skipped")
         except Exception as error:   # an engine that fails, a source that can't be read: this job only
             reason = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
-            st.run_ended(name, job_name, False, time.time() - began, mark, came="failed")
+            st.run_ended(name, job_name, False, time.time() - began, mark, came="skipped" if end_of(error) in (LIMIT, HALTED) else "failed")   # a limit it reached on its way, or a stop, is no fault
             st.ran(name, job_name, now, ok=False)   # it waits for its next time; it is not tried again each minute
             record(home, app=name, job=job_name, stage="decide", result="skipped", reason=reason, end="" if getattr(error, "counted", False) else end_of(error))   # "": this very error was counted where the asking it ended was
             happened.append((name, job_name, f"skipped: {reason}"))

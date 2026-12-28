@@ -285,11 +285,12 @@ def jobs(home, apps=None, lines=None, app=None):
         for job, values in (one.config["jobs"] if one.config else {}).items():
             if values["enabled"]:
                 at, ok = st.last_ran(name, job)
+                ended = next((one["came"] for one in st.last_runs(name, job, 1) if one["at"] >= (at or 0)), "")   # only of the run `at` is of: one that found nothing new is not in the list
                 line = last.get((name, job), {})
                 said = (f"{line.get('result', '')}: {line['reason']}" if line.get("reason") else "nothing new" if line.get("count") == 0
                         else f"read {line['count']} new" if line.get("stage") == "sense" and "count" in line
                         else f"made {line['count']}" if "count" in line else line.get("result", ""))
-                found.append({"app": name, "job": job, "mode": st.demoted(name).get(job, values["mode"]), "schedule": values["schedule"], "ran": at, "ok": ok, "last": said})
+                found.append({"app": name, "job": job, "mode": st.demoted(name).get(job, values["mode"]), "schedule": values["schedule"], "ran": at, "ok": ok, "came": ended, "last": said})
     st.db.close()
     return found
 
@@ -305,10 +306,19 @@ def resting(why):
     return f"{found[1]} has used its {found[3]} run{'' if found[3] == '1' else 's'} for this month{' and this application' if found[4] else ''}. It starts again on {run.begins_again()}, or now if you raise its monthly_cap."
 
 
+def lately(about):
+    """What the ledger says of a job's last run, in the words every view has for it. A limit that stopped it is told as what was: by now its month can be over, or the limit raised."""
+    said = about["last"] or ""
+    found = SPENT.search(said)
+    if found and found[3] != "0":
+        return f"skipped: {found[1]} had used its {found[3]} run{'' if found[3] == '1' else 's'} for that month{' and this application' if found[4] else ''}"
+    return "broke off" + said.removeprefix("skipped") if about.get("came") == "failed" and said.startswith("skipped") else said
+
+
 def standing(about, problem, running=False):
-    """One word for how a job stands, the same on every view: working, resting, no engine, skipped, failed, idle or not yet run.
-    A run that was skipped is said to be skipped, never failed, and a job whose engine has used its month is resting: nothing broke."""
-    return ("working" if running else "resting" if resting(problem) else "no engine" if problem else "not yet run" if not about["ran"] else "idle" if about["ok"]   # its last run is what counts, not an older line
+    """One word for how a job stands, the same on every view: working, resting, no engine, skipped, broke off, failed, idle or not yet run.
+    A run that was skipped is said to be skipped, never failed, and a job whose engine has used its month is resting: nothing broke. How its last run came out is what that run left, where it is known."""
+    return ("working" if running else "resting" if resting(problem) else "no engine" if problem else "not yet run" if not about["ran"] else {"skipped": "skipped", "failed": "broke off"}[about["came"]] if about.get("came") in ("skipped", "failed") else "idle" if about["ok"]   # its last run is what counts, not an older line
             else "skipped" if about["last"].startswith("skipped") else "failed")
 
 
@@ -331,7 +341,7 @@ def graph(home, apps=None, listed=None, app=None):
         for job, values in enabled.items():
             by, about = engine_of(ready, job, config, host, st, name), listed[(name, job)]
             nodes.append({"id": f"job/{job}", "kind": "job", "name": job, "column": depth(job), "mode": about["mode"], "schedule": about["schedule"], "ran": about["ran"],
-                          "ok": about["ok"], "last": about["last"], **by,
+                          "ok": about["ok"], "came": about["came"], "last": about["last"], **by,
                           "state": standing(about, by["problem"]),
                           "open": sum(1 for item in open_items if item["app"] == name and item["job"] == job),
                           "right": record.get((name, job), {}).get("right", 0), "wrong": record.get((name, job), {}).get("wrong", 0)})
@@ -839,6 +849,7 @@ def doubt_lines(unsure):
 
 # What can be answered to an open item. An interface knows each answer by these words, and gives it its own form.
 APPROVE, NOW, LATER, REWORD, REJECT, THERE = "Approve", "Approve now", "Approve for a time", "Change the words", "Reject", "Open it there"
+REOPENED = "reopen it there, and Nyx goes on with it at its next look"   # what going there is for, where the pull request was closed
 AGAIN, WITHDRAW = "Build it again", "Withdraw this plan"   # the answers to a plan that a job took up and of which no change came
 INSTEAD = "Do it this way instead"   # the answer to a waiting plan that is neither yes nor no: a person's own words, with which its job is asked again
 ANSWERS = (APPROVE, NOW, LATER, REWORD, REJECT, AGAIN, WITHDRAW, INSTEAD)   # what only a person the application names may say
@@ -1075,7 +1086,7 @@ def needed(home, st, item, apps, known):
     closed = st.said_of(f"closed/{id}") if kind == "pull-request" else None
     if closed:   # a person opened its branch and closed it: Nyx does not open it again, and what becomes of it is theirs to say
         return wants(True, f"This was closed at {host_of(closed)} without a merge, and Nyx does not open it again.",
-                     [(THERE, "reopen it there, and Nyx goes on with it at its next look"), (REJECT, "it is over, and its branch is removed from the checkout")], linked(closed))
+                     [(THERE, REOPENED), (REJECT, "it is over, and its branch is removed from the checkout")], linked(closed))
     after, resume = ruling(home, st, application, item, running=True), "nyx resume" + ("" if run.stopped(home) else f" {shlex.quote(app)}")
     if after.waits != "later" and not after.allowed:   # it was held before anything else was asked of it: no yes was given yet, or none will help
         then = "Nyx asks for your yes" if after.waits == "yes" else f"it stays a draft and nothing happens with it: {after.reason}" if after.waits == "draft" else f"it is turned down: {after.reason}"
