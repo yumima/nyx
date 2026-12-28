@@ -47,7 +47,7 @@ class Renewal(Fixture):
             self.sealed.append((command, request, env, host, dict(self.store)))
             return b'{"done": true, "ref": "there"}'
         for module, name, stand_in in ((renewal, "SERVICES", {"mastodon": SERVICE}), (renewal, "connection", connection), (keys, "write", write),
-                                       (keys, "fetch", lambda home, app, name: self.store.get((app, name))), (seal, "available", lambda: True), (seal, "run", sealed)):
+                                       (keys, "fetch", lambda home, app, name, fully=False: self.store.get((app, name))), (seal, "available", lambda: True), (seal, "run", sealed)):
             patch = unittest.mock.patch.object(module, name, stand_in); patch.start(); self.addCleanup(patch.stop)
         self.keep()
     def record(self, **more):

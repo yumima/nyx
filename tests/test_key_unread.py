@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A key that is kept and can't be read now is said to be just that, and never not to be kept."""
-import pathlib, re, subprocess, sys, tempfile, types, unittest, unittest.mock
+import pathlib, re, subprocess, sys, tempfile, threading, types, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import codehost, connect, connectors, engines, keys, run, seal, service, state
 import test_codehost
@@ -26,7 +26,7 @@ class Unread(unittest.TestCase):
             self.asked.append(words); word = self.said[min(len(self.asked), len(self.said)) - 1]
             if isinstance(word, bytes): raise subprocess.CalledProcessError(1, words, VALUE.encode(), word)
             return subprocess.CompletedProcess(words, 0, (word or VALUE).encode(), b"")
-        for where, name, stand_in in ((keys, "MAC", False), (keys.shutil, "which", lambda name: "/usr/bin/" + name), (keys.subprocess, "run", store), (keys.time, "sleep", self.slept.append), (seal, "available", lambda: True), (keys, "TIRED", [0.0]), (keys, "WHY", {})):
+        for where, name, stand_in in ((keys, "MAC", False), (keys.shutil, "which", lambda name: "/usr/bin/" + name), (keys.subprocess, "run", store), (keys.time, "sleep", self.slept.append), (seal, "available", lambda: True), (keys, "TIRED", [0.0]), (keys, "LAST", threading.local())):
             patch = unittest.mock.patch.object(where, name, stand_in); patch.start(); self.addCleanup(patch.stop)
         self.application = types.SimpleNamespace(config=CONFIG, path=root); self.where = connectors.Where(self.home, "example", {})
     def keep(self, app="example", name="host"):
@@ -58,6 +58,28 @@ class Unread(unittest.TestCase):
     def test_a_key_that_cant_be_opened_is_to_be_kept_anew(self):
         self.keep(); self.store(OTHER); self.assertEqual(self.three(), [("key", SHUT), SHUT, SHUT])
         with unittest.mock.patch.object(keys.subprocess, "run", side_effect=subprocess.TimeoutExpired("systemd-creds", 30)): self.assertEqual(keys.lacking(self.home, "example", "host"), "unread")   # no answer says nothing of the key
+    def test_what_another_thread_read_meanwhile_changes_neither_the_value_nor_the_reason(self):
+        self.keep(); fetch, turn = keys.fetch, []
+        def elsewhere(*said):   # another thread reads the same key to its end
+            self.store(*said); other = threading.Thread(target=keys.get, args=(self.home, "example", "host")); other.start(); other.join()
+        def between(home, app, name, **more):
+            try: return fetch(home, app, name, **more)
+            finally:
+                if threading.current_thread() is threading.main_thread(): elsewhere(*turn)
+        with unittest.mock.patch.object(keys, "fetch", between):
+            self.store(keys.RENEWED + VALUE); turn[:] = [AWAY]; self.assertIsNone(keys.get(self.home, "example", "host")); self.assertEqual(keys.withheld(self.home, "example", "host"), "renewed")   # a sign-in is never handed out
+            self.store(AWAY); turn[:] = [None]; self.assertEqual(keys.lacking(self.home, "example", "host"), "unread")   # a good key is not told as one that can't be opened
+        self.store(AWAY); self.assertIsNone(keys.get(self.home, "example", "host")); elsewhere(None); self.assertEqual(keys.withheld(self.home, "example", "host"), "unread")
+    def test_a_renewed_sign_in_is_waited_for_in_full_whatever_was_turned_away_before(self):
+        self.keep(); self.store(*[AWAY] * 6, "old"); keys.TIRED[0] = keys.time.monotonic() + keys.REST
+        with unittest.mock.patch.object(keys, "write") as write: self.assertTrue(keys.replace(self.home, "example", "host", "old", "new"))
+        self.assertEqual(len(self.slept), 6); write.assert_called_once()
+    def test_only_a_known_answer_says_that_a_key_cant_be_opened(self):
+        self.keep()
+        with unittest.mock.patch.object(keys.shutil, "which", lambda name: None): self.assertEqual(keys.lacking(self.home, "example", "host"), "unread")   # no key store to ask
+        keys.place(self.home, "example", "host").write_text("a" * 32 + " 1")
+        for code, word in ((51, "unread"), (36, "unread"), (44, "unopened")):   # a keychain that is locked or may not ask, and one that holds none
+            with unittest.mock.patch.object(keys, "MAC", True), unittest.mock.patch.object(keys.subprocess, "run", side_effect=subprocess.CalledProcessError(code, "security", b"", b"no")): self.assertEqual(keys.lacking(self.home, "example", "host"), word)
     def test_no_key_is_told_as_before(self):
         self.assertEqual(keys.lacking(self.home, "example", "host"), "not kept"); self.assertEqual(self.asked, [])
         self.assertEqual(self.three(), [("key", "the key 'host' is not kept on this computer: nyx key set example host"), "the key 'host' is not kept on this computer", "the key 'host' is not on this computer: nyx key set example host"])
@@ -106,6 +128,11 @@ class Unread(unittest.TestCase):
         self.assertIn("read again by itself", str(raised.exception)); self.assertEqual(did, [])
         self.store(OTHER)
         with unittest.mock.patch.object(keys, "put") as put: go()
+        def kept_meanwhile(*_): self.store("the owner's newer one"); return ""
+        with unittest.mock.patch.object(keys, "put") as again, unittest.mock.patch.object(connect, "renewed", side_effect=connect.Refused("no room")), self.assertRaises(connect.Refused):
+            self.store(OTHER); (self.home.config / "host.toml").write_text('owner = "the-owner"\n')
+            connect.engine(self.home, name, model="m", cap=5, say=lambda _: None, secret=lambda question: "new", tried=kept_meanwhile)
+        self.assertEqual([call.args[3] for call in again.call_args_list], ["new", "the owner's newer one"])   # put back, not dropped
         self.assertEqual([one for one in did if one in ("asked", "tried")], ["asked", "tried"]); self.assertEqual(put.call_args.args[2:], (setting["key"], "new"))
 
 

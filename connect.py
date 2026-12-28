@@ -268,6 +268,7 @@ def engine(home, name, model=None, cap=None, say=print, ask=None, secret=None, t
         raise Refused(f"{name} did not do it: {wrong}")
     done = []
     if not kept:
+        earlier = owners_key(home, setting["key"])   # and again now: the owner may have kept another meanwhile, and it is put back should the list not be written
         try:
             keys.put(home, engines.OWNERS, setting["key"], value)
         except keys.Unavailable as error:

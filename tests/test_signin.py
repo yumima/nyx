@@ -136,7 +136,7 @@ class Account(Service, Fixture):
     def setUp(self):
         Fixture.setUp(self); self.serve()
         self.belongs, self.meanwhile = "name", None   # whose the record is; and what happens while it is tried
-        for module, name, stand_in in ((renewal, "SERVICES", {"mastodon": SERVICE}), (keys, "fetch", lambda home, app, name: self.kept.get((app, name)))):
+        for module, name, stand_in in ((renewal, "SERVICES", {"mastodon": SERVICE}), (keys, "fetch", lambda home, app, name, fully=False: self.kept.get((app, name)))):
             patch = unittest.mock.patch.object(module, name, stand_in); patch.start(); self.addCleanup(patch.stop)
     def call(self, where, table, request):
         self.asked.append((table["secret"], table["location"]))
