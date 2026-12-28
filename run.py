@@ -22,6 +22,7 @@ import os
 import pathlib
 import re
 import shutil
+import sqlite3
 import signal
 import ssl
 import subprocess
@@ -34,6 +35,7 @@ import threading
 import time
 import traceback
 import tomllib
+import types
 import unicodedata
 
 import cases
@@ -52,6 +54,8 @@ LET_GO = "let go"   # what an application no longer listed left behind, closed b
 REPLACED = "replaced"   # a plan in whose place another one stands, made after a person asked for it another way: it is never built, and it says nothing about the job
 YOURS, NOT_POSTED = "yours to post", "not posted"   # an effect a person carries out by hand: handed over after its yes, and closed by that person's answer alone
 WENT_OUT, NOT_SENT, STILL_THERE, GONE = "was sent", "was not sent", "is still there", "is gone"   # a person's word on an effect of which it couldn't be told, kept as word/<its id>
+# How a job's run or a task ended, set from what happened and never from an engine's words. `not ready` is this computer or a network.
+ENDS = WELL, EMPTY, OWNERS, LIMIT, LOST, UNREADY, HALTED = ("done", "nothing to do", "needs the owner", "out of its limit", "got nowhere", "not ready", "stopped")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -124,6 +128,25 @@ def record(home, **entry):
             ledger.append(home.ledger, entry | {"reason": f"its reason is not told: {error}"[:ledger.LONGEST]})
     except ValueError as error:
         ledger.append(home.ledger, {key: entry.get(key) for key in ("app", "job", "stage", "item") if key in entry} | {"result": "not recorded", "reason": str(error)[:80]})
+
+
+def because(end, why):
+    """What stands in a job's way, where it is known which of ENDS that is."""
+    error = connectors.NotReady(why)
+    error.end = end
+    return error
+
+
+def end_of(error):
+    """Which of ENDS an exception is: what whoever raised it knew, else what its kind tells."""
+    known = getattr(error, "end", None)
+    if known in ENDS:   # an error of Python's own can have an `end` too, which is a number
+        return known
+    if engines_module.OVER.is_set():
+        return HALTED
+    if engines_module.the_tasks(error):
+        return LOST
+    return UNREADY if isinstance(error, (connectors.NotReady, codehost.NotReady, engines_failed, state.Busy, OSError, subprocess.SubprocessError, http.client.HTTPException)) else LOST
 
 
 def git(path, *args):
@@ -661,14 +684,14 @@ def unmade(st, application, item):
     return st.item(item["id"])
 
 
-def handed_back(home, st, application, item, base, why):
-    """Leave a pull request to the authority for good, with the reason: Nyx revises it no more. Returns the item's new state and the reason."""
+def handed_back(home, st, application, item, base, why, end=OWNERS):
+    """Leave a pull request to the authority for good, with the reason: Nyx revises it no more. `end` is how the revision that led to it ended. Returns the item's new state and the reason."""
     unmade(st, application, item)
     reason = f"open for the authority at {item['ref']}: {why}, so Nyx hands it back; what becomes of it is theirs"
     with st.whole():
         st.round_handed(item["id"], base, why)
         st.set_item(item["id"], HELD, reason)
-    record(home, app=item["app"], job=item["job"], stage="act", item=item["id"], kind=item["kind"], result="handed back", reason=why, ref=item["ref"])
+    record(home, app=item["app"], job=item["job"], stage="act", item=item["id"], kind=item["kind"], result="handed back", reason=why, ref=item["ref"], end=end)
     return HELD, reason
 
 
@@ -681,7 +704,7 @@ def landed(home, st, application, item, base):
         st.round_pushed(id, base)
         st.set_item(id, HELD, reason)
     told_there(home, st, application, item)
-    record(home, app=item["app"], job=item["job"], stage="act", item=id, kind=item["kind"], result="revised", count=count, ref=item["ref"])
+    record(home, app=item["app"], job=item["job"], stage="act", item=id, kind=item["kind"], result="revised", count=count, ref=item["ref"], end=WELL)
     return HELD, reason
 
 
@@ -702,7 +725,7 @@ def further(home, st, application, item):
     if st.news(f"guard/{id}", f"{decision.allowed}/{status}/{decision.reason}/{state.digest(content)}"):
         record(home, app=app, job=job, stage="guard", item=id, kind=kind, result="allowed" if decision.allowed else status, reason=decision.reason)
     if status == REFUSED:
-        return handed_back(home, st, application, item, last["base"], f"the guard refused the revision: {decision.reason}")
+        return handed_back(home, st, application, item, last["base"], f"the guard refused the revision: {decision.reason}", LOST)
     reason = decision.reason if status == WAITING else f"a revision is ready, and waits: {decision.reason}"
     if not decision.allowed:
         st.unsay(f"hindered/{id}")   # what stood in the way before is over: the next begins anew
@@ -751,14 +774,14 @@ def revise(home, st, application, job_name, engines, host):
             revised(home, st, application, job_name, engines, host, id)
         except Exception as error:
             why = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
-            record(home, app=app, job=job_name, stage="decide", item=id, kind="pull-request", result="skipped", reason=why)
+            record(home, app=app, job=job_name, stage="decide", item=id, kind="pull-request", result="skipped", reason=why, end=end_of(error))
             chosen = getattr(error, "chosen", None)   # the engine that failed: by now another may be the one to ask, or none
             times = st.got_nowhere(app, job_name, input, *taker_mark(home, st, application, job_name, host, chosen), state.digest(last["asked"]), engines_module.cause(error)) \
                 if last is not None and chosen is not None and engines_module.the_tasks(error) and stopped(home, app) is None else 0
             st.say(f"revise/{id}", str(time.time() + AGAIN))
             if last is not None and still_asked(st, st.item(id), last["base"]):
                 if times >= IN_A_ROW:
-                    handed_back(home, st, application, st.item(id), last["base"], f"{NOWHERE}: {why}")
+                    handed_back(home, st, application, st.item(id), last["base"], f"{NOWHERE}: {why}", "")   # its three tries were counted as they ended
                     st.unstuck(app, job_name, input)
                 else:
                     not_revised(st, st.item(id), last["who"], why)
@@ -780,7 +803,8 @@ def revised(home, st, application, job_name, engines, host, id):
         return
     base, who, commit, branch = last["base"], last["who"], item["content"].get("commit"), item["content"].get("branch")
     started, (engine, chosen) = st.starts_since(app, "coding", day), choose(engines, job_name, config, host, st, app)
-    why = barred(home, st, application, job_name) or (f"coding tasks a day: {started} of {most}" if most is not None and started >= most else chosen if engine is None else "")
+    off, spent = barred(home, st, application, job_name), most is not None and started >= most
+    why = off or (f"coding tasks a day: {started} of {most}" if spent else chosen if engine is None else "")
     task = st.noted(id, "task")
     if not why and task is None:
         handed_back(home, st, application, item, base, "what its task was is no longer kept")
@@ -797,7 +821,8 @@ def revised(home, st, application, job_name, engines, host, id):
     if why:
         not_revised(st, item, who, why)
         if st.news(f"revise-why/{id}", why):
-            record(home, app=app, job=job_name, stage="decide", item=id, kind="pull-request", result="skipped", reason=f"not revised yet: {why}")
+            end = HALTED if stopped(home, app) is not None else OWNERS if off else LIMIT if spent else unchosen(engines, job_name, config, host, app) if engine is None else OWNERS
+            record(home, app=app, job=job_name, stage="decide", item=id, kind="pull-request", result="skipped", reason=f"not revised yet: {why}", end=end)
         return
     st.say(f"revise-why/{id}", "")
     brief = cases.brief(config, job_name, files[f"jobs/{job_name}.md"].decode("utf-8", "replace"))
@@ -817,13 +842,14 @@ def revised(home, st, application, job_name, engines, host, id):
         if found["head"] != base or not found["asked"] or more_asked(st, id, found["asked"]):
             carry(home, st, application, st.item(id))
             return
-        handed_back(home, st, application, item, base, f"a revision came to nothing: {outcome['cause']}")
+        handed_back(home, st, application, item, base, f"a revision came to nothing: {outcome['cause']}", outcome["end"])
         return
     content = {**item["content"], "commit": outcome["commit"], "tested": outcome["tested"], "base": outcome["base"], "tests": outcome["checked"], "summary": outcome["first"] + finish_words(outcome) + (ended_with(str(outcome["said"])) or "The engine said nothing about its change."),
                "paths": guard.changed_paths(application.path, application.ref, outcome["commit"])}
     if config["jobs"][job_name].get("proof"):
         content = {name: value for name, value in content.items() if name != "alone"} | {"failure": outcome["shown"], **({"alone": outcome["alone"]} if outcome["alone"] else {})}
     st.round_made(id, base, content)
+    st.askings_for(app, job_name, task["id"], id)
     carry(home, st, application, st.item(id))
 
 
@@ -1254,9 +1280,9 @@ def counted(st, app, name, engine, cap, own=None):
         def asked(*args, **more):
             with state.keeping(st) as record:   # asked in the middle of long work, when the one lock is let go
                 if record.asked_since(name, month()) >= cap:
-                    raise connectors.NotReady(f"engine {name!r}: asked {cap} of {cap} times this month")
+                    raise because(LIMIT, f"engine {name!r}: asked {cap} of {cap} times this month")
                 if over(record, app, name, own):
-                    raise connectors.NotReady(over(record, app, name, own))
+                    raise because(LIMIT, over(record, app, name, own))
                 record.start(app, f"asked {name}")
             return call(*args, **more, **({"used": used} if getattr(call, "meters", False) else {}))
         asked.looks = getattr(call, "looks", False)
@@ -1380,6 +1406,12 @@ def choose(engines, job_name, config, host, st=None, app=None):
     return None, reason
 
 
+def unchosen(engines, job_name, config, host, app):
+    """Which of ENDS it is that `choose` found no engine: a limit that is used up, where one would do the job had nothing been asked yet; else what only the owner can set up."""
+    fresh = types.SimpleNamespace(asked_since=lambda *any: 0)
+    return OWNERS if choose(engines, job_name, config, host, fresh, app)[0] is None else LIMIT
+
+
 def work(home, st, application, job_name, engines, host, again=False):
     """One job, once: sense, decide, and take each proposal to the guard. Returns what happened, in a few words."""
     try:
@@ -1403,7 +1435,9 @@ def without_words(error):
     """The same failure as the ledger may tell it: the last words of an engine can repeat what it was asked, and a person's words stand in no line there."""
     if not isinstance(error, engines_failed) or isinstance(error, (engines_module.NotAsked, engines_module.Late)):   # told in Nyx's own words
         return error
-    return engines_failed("the engine failed; how is told with the plan it was asked about")
+    told = engines_failed("the engine failed; how is told with the plan it was asked about")
+    told.end = end_of(error)
+    return told
 
 
 def heading(one):
@@ -1520,7 +1554,7 @@ def worked(home, st, application, job_name, engines, host, again):
     engine, chosen = choose(engines, job_name, config, host, st, app)
     if engine is None:
         if st.news(f"engine/{app}/{job_name}", chosen):
-            record(home, app=app, job=job_name, stage="decide", result="skipped", reason=chosen)
+            record(home, app=app, job=job_name, stage="decide", result="skipped", reason=chosen, end=unchosen(engines, job_name, config, host, app))
         for row in st.insteads(app, job_name):
             st.instead_stands(row["item"], "asked", chosen)
         return f"skipped: {chosen}"
@@ -1549,7 +1583,7 @@ def worked(home, st, application, job_name, engines, host, again):
     for one in [one for one in new if isinstance(one.get("item"), str)]:   # an item that comes after another is left alone until that one's change is merged
         word, first, why = held_back(st, app, st.item(one["item"]))
         if word == "skipped":   # said once, and never tried
-            record(home, app=app, job=job_name, stage="decide", item=one["item"], kind="item", result="skipped", reason=f"it comes after item {first['id'][:8]}, and {why}")
+            record(home, app=app, job=job_name, stage="decide", item=one["item"], kind="item", result="skipped", reason=f"it comes after item {first['id'][:8]}, and {why}", end=EMPTY)
             st.saw(app, job_name, [one["id"]])
         if word:
             new.remove(one)
@@ -1571,7 +1605,7 @@ def worked(home, st, application, job_name, engines, host, again):
         if barred:   # the tests alone are left out: what else the job was given is done, and it is told what it can't know
             new = [one for one in new if "tests" not in one]
             if not new:
-                raise connectors.NotReady(barred)
+                raise because(OWNERS, barred)
             record(home, app=app, job=job_name, stage="sense", result="skipped", reason=barred)
             unread.append(f"the tests did not run: {barred}")
     commits = [one["id"] for one in new if "commit" in one]   # a commit is seen once every file of it was handed on, not before
@@ -1610,7 +1644,7 @@ def worked(home, st, application, job_name, engines, host, again):
         st.note(run, "maker", maker)   # just before the answer is saved: after a crash a saved answer goes with the engine that gave it, whichever is chosen next
         return answer
     own = git(application.path, "rev-parse", "HEAD") in (application.began, git(application.path, "rev-parse", application.ref)) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
-    heard = cut = 0
+    heard = cut = refused = 0   # refused: how many proposals could not be taken as they were written
     late, unheard, broken, slow = lambda one: f"late/{app}/{job_name}/{one['id']}", None, None, 0
     askings = [next(batches([one], room))[0] for one in new if "asked" in one]; before = [one for one in askings if st.said_of(late(one))]
     for batch in [*([one] for one in askings if one not in before),
@@ -1649,7 +1683,7 @@ def worked(home, st, application, job_name, engines, host, again):
                 error = without_words(error)
             if again and "instead" not in batch[0] and not isinstance(error, (engines_module.Late, engines_module.TooLong)):   # all else is done, and is kept as done before the run ends as failed
                 if unheard or broken:   # the run ends with the first, so this one is said here
-                    record(home, app=app, job=job_name, stage="decide", result="skipped", reason=f"{heading(batch[0])}: {error}")
+                    record(home, app=app, job=job_name, stage="decide", result="skipped", reason=f"{heading(batch[0])}: {error}", end=end_of(error))
                 unheard = unheard or error
                 break
             if not isinstance(error, (engines_module.Late, engines_module.TooLong)) and "instead" not in batch[0]:   # one plan that is wanted another way keeps nothing else from being done
@@ -1658,7 +1692,8 @@ def worked(home, st, application, job_name, engines, host, again):
                 broken, slow = error, slow + isinstance(error, engines_module.Late)
                 continue
             st.say(late(batch[0]), "yes")   # the fault of this asking alone: those behind it are not kept waiting, and it is tried again
-            record(home, app=app, job=job_name, stage="decide", result="skipped", reason=f"{heading(batch[0])}: {error}")
+            record(home, app=app, job=job_name, stage="decide", result="skipped", reason=f"{heading(batch[0])}: {error}", end=end_of(error))
+            error.counted = True   # the run can end with this very error, which is one end and not two
             unheard, slow = unheard or error, slow + isinstance(error, engines_module.Late)
             continue
         by = st.noted(step, "maker")
@@ -1668,11 +1703,11 @@ def worked(home, st, application, job_name, engines, host, again):
         if proposals == engines_module.CUT:
             cut += len(batch)
             if st.news(f"cut/{step}", proposals):   # said once, however often this run is taken up again
-                record(home, app=app, job=job_name, stage="decide", result="skipped", count=len(batch), reason=f"{proposals}, twice: nothing was made from what it was given")
+                record(home, app=app, job=job_name, stage="decide", result="skipped", count=len(batch), reason=f"{proposals}, twice: nothing was made from what it was given", end=LOST)
         if not own and isinstance(proposals, list) and any("tests" in one for one in batch):   # what fails only in a checkout that isn't main's own commit is no one else's news
             kept = [one for one in proposals if not (isinstance(one, dict) and one.get("kind") in nyx.PROPOSALS)]
             if len(kept) < len(proposals):
-                record(home, app=app, job=job_name, stage="decide", result="skipped", count=len(proposals) - len(kept), reason="the tests ran in a checkout that is not the main branch's own commit: nothing goes to the code host from it")
+                record(home, app=app, job=job_name, stage="decide", result="skipped", count=len(proposals) - len(kept), reason="the tests ran in a checkout that is not the main branch's own commit: nothing goes to the code host from it", end="")   # said beside how the run ends, and no end of its own
             proposals = kept
         if "instead" in batch[0]:   # one plan for one plan, in its place, or none
             if not overtaken():
@@ -1682,8 +1717,10 @@ def worked(home, st, application, job_name, engines, host, again):
             fit = [one for one in proposals if not unfit(config, job_name, one)]   # first, so that an item that comes after a refused one is refused with it
             reasons = [why for one in proposals if (why := unfit(config, job_name, one))]
             misnamed = len(reasons)
+            refused += len(reasons)
             whole = whole and not misnamed   # what a refused item is about was still found: it isn't gone
             proposals, unordered = ordered(fit)
+            refused += unordered
             for reason in reasons + [UNORDERED] * unordered:
                 record(home, app=app, job=job_name, stage="decide", kind="item", result=REFUSED, reason=reason)
         made += [propose(home, st, application, job_name, one, step, by) for one in proposals] if isinstance(proposals, list) else []
@@ -1709,8 +1746,8 @@ def worked(home, st, application, job_name, engines, host, again):
     left = f"skipped: {engines_module.CUT}, twice, for {cut} input{'s' if cut > 1 else ''}" if cut else ""
     if cut and not heard:   # nothing was answered at all, and that is not a run that found nothing
         return left
-    count = len(made) - made.count(NOTHING_CAME)
-    record(home, app=app, job=job_name, stage="decide", result="done", count=count, **({"reason": f"made {count}; {left}"} if left else {}))
+    count = len(made) - made.count(NOTHING_CAME) - made.count(NOT_TAKEN)
+    record(home, app=app, job=job_name, stage="decide", result="done", count=count, end=WELL if any(one not in (REFUSED, "dropped", NOTHING_CAME, NOT_TAKEN) for one in made) else LOST if refused or any(one != NOTHING_CAME for one in made) else EMPTY, **({"reason": f"made {count}; {left}"} if left else {}))
     return "; ".join([", ".join(made) or "made nothing", *([left] if left else [])])
 
 
@@ -2238,17 +2275,17 @@ def asked_to_review(home, st, application, job_name, one, outcome, engines, host
     def asked():
         stop = stopped(home, app)
         if stop is not None:
-            return None, None, f"stopped: {stop}"
+            return None, None, f"stopped: {stop}", HALTED
         if not config["jobs"][by]["enabled"]:
-            return None, None, f"{by} is switched off"
+            return None, None, f"{by} is switched off", OWNERS
         bare = {name: {key: value for key, value in job.items() if key != "reviewed_by"} for name, job in config["jobs"].items()}
         bare[by]["reads"] = [*bare[by]["reads"], "code"]   # it is shown the change, so the guard judges it as a job that reads the code
         judged, others = {**config, "jobs": bare}, {name: each for name, each in engines.items() if name != chosen}
         engine, name = choose(others, by, judged, host, st, app)
         if named_engine(host, app, by) == chosen or engine is None and choose(engines, by, judged, host, st, app)[1] == chosen:
-            return None, None, f"engine {chosen!r} made the change, and no other strong engine can review it"
+            return None, None, f"engine {chosen!r} made the change, and no other strong engine can review it", unchosen(others, by, judged, host, app)   # another one may be there, and only out of its month
         if engine is None:
-            return None, None, name
+            return None, None, name, unchosen(others, by, judged, host, app)
         began, part = time.time(), ""
         try:
             commit, room = outcome["commit"], getattr(engine, "room", engines_module.ROOM)
@@ -2285,13 +2322,13 @@ def asked_to_review(home, st, application, job_name, one, outcome, engines, host
         except Exception as error:
             if was_asked(error, st.asked_since(name, began, app)):
                 st.turn(app, by, *maker_of(host, name), "failed")
-            return None, None, why_not(error)
+            return None, None, why_not(error), end_of(error)
         st.turn(app, by, *maker_of(host, name), "failed" if found is None else "made")
-        return (None, None, "its answer was not in the form asked for") if found is None else (found, done_answers(said, finish), part)
+        return (None, None, "its answer was not in the form asked for", LOST) if found is None else (found, done_answers(said, finish), part, WELL)
 
-    findings, answers, why = asked()
+    findings, answers, why, end = asked()
     count = len(findings or ()) + (answers or []).count(FAILS)
-    record(home, app=app, job=by, stage="review", **({"result": "skipped", "reason": why[:200]} if findings is None else {"result": "partly", "reason": why, "count": count} if why else {"result": "done", "count": count}))   # how many, and never their words
+    record(home, app=app, job=by, stage="review", end=end, **({"result": "skipped", "reason": why[:200]} if findings is None else {"result": "partly", "reason": why, "count": count} if why else {"result": "done", "count": count}))   # how many, and never their words
     return findings, answers, why
 
 
@@ -2455,14 +2492,14 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
     proof = config["jobs"][job_name].get("proof")
     barred = live(host, config)
     if proof and barred:
-        raise connectors.NotReady(barred)
+        raise because(OWNERS, barred)
     tests = None if barred else allowed(host, app)   # asked before any task starts: tests that are to run sealed where nothing can be sealed stop the job here, not after an engine's work
     if proof and not tests:   # a proof is a test Nyx itself saw fail
-        raise connectors.NotReady(f"a proof needs the application's tests run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml")
+        raise because(OWNERS, f"a proof needs the application's tests run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml")
     if proof and new:   # against tests that don't pass, a failing one proves nothing: looked at first, in a copy of its own, before any task is started
         before = on_main(home, application, application.ref, contextlib.nullcontext())
         if not before["whole"] or before["failed"]:
-            raise connectors.NotReady(f"the main branch's own tests don't all pass, so nothing can be proved against them: {before['not_run'] or before['totals']}")
+            raise because(UNREADY if before["not_run"] else OWNERS, f"the main branch's own tests don't all pass, so nothing can be proved against them: {before['not_run'] or before['totals']}")
     width = min(max((host or {}).get("engines", {}).get(chosen, {}).get("at_once", 1), 1), nyx.TASKS_AT_ONCE)   # how many tasks the engine is given at the same time: more than one only where the owner says so
     checkout, testing, known = threading.Lock(), threading.Lock(), {}   # known: the main branch's own tests, run once for each of its commits that something is measured against
 
@@ -2470,6 +2507,20 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         """Record-keeping from within a task, which may be one beside others."""
         with state.keeping(st) as record:
             return do(record)
+
+    def noting(do):
+        """The same for what no rule reads: where the record can't be had, it stays as not known, and no work is lost for it."""
+        with contextlib.suppress(state.Busy, sqlite3.Error):
+            keep(do)
+
+    def begun(one):
+        """A coding engine is given a task: counted when it starts, since a run that fails or changes nothing was still a run. Returns the id its asking is kept under."""
+        name, model = maker_of(host, chosen)
+        def note(st):
+            with st.whole():   # both, or neither
+                st.start(app, "coding")
+                return st.asking_began(app, job_name, name or "", model, one["id"])
+        return keep(note)
 
     def measure(folder):
         with testing:   # tests run one at a time, whatever else goes on beside them: they may start the application, and two of it would share its ports
@@ -2534,14 +2585,25 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         try:
             again, seen, since = "", [], time.time()
             for attempt in range(TRIES):
-                keep(lambda st: st.start(app, "coding"))   # counted when it starts: a run that fails or changes nothing was still a run
+                this, asking, took = time.time(), begun(one), None
                 try:
                     try:
                         with outside(home, host, chosen):
-                            said = engine(app, job_name, brief + wish(one) + tried + ("" if revising is None else REVISE) + again + (FINISH if finish else ""), [*earlier, given(one), *review, *seen, *finish_line(finish)], folder)
+                            clock = time.monotonic()   # taken here: the wait in the line for an engine of this computer is not its work
+                            try:
+                                said = engine(app, job_name, brief + wish(one) + tried + ("" if revising is None else REVISE) + again + (FINISH if finish else ""), [*earlier, given(one), *review, *seen, *finish_line(finish)], folder)
+                            finally:
+                                took = time.monotonic() - clock
                     except Exception as error:   # beside other tasks an engine is a program, which each try asks once
-                        error.asked = was_asked(error, max(attempt * 2, 0 if width > 1 else keep(lambda st: st.asked_since(chosen, since, app))))
+                        sent = lambda after: 0 if width > 1 else keep(lambda st: st.asked_since(chosen, after, app))
+                        error.asked = was_asked(error, max(attempt * 2, sent(since)))
+                        if not was_asked(error, sent(this)):   # of this try alone: the one before it can have had its turn where this one didn't
+                            took = None   # its id is free again, and may be another task's the next moment
+                            noting(lambda st: st.asking_dropped(asking))
                         raise
+                    finally:   # with the one lock held again, so that no wait for it stands between the engine and its answer
+                        if took is not None:
+                            noting(lambda st: st.asking_ended(asking, took))
                 except engines_failed as error:   # how an engine ended is its own word. A proof is measured by Nyx, so what it left is measured all the same; any other change is taken only from an engine that finished
                     git(folder, "add", "--all")
                     if not proof or isinstance(error, engines_module.NotAsked) and not isinstance(error, engines_module.TooLong) or not (
@@ -2623,6 +2685,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 again = (f"\n\nYou did this task once already, and your change is still in this folder. It was not taken: {why}.\n"
                          + ("The end of what the tests said with it is among what you are given, under the id `tests`.\n" if seen else "") + "Put it right in this folder, by the same rules.")
             refusal = lacking or ("it breaks tests that pass without it" if broke else f"{UNFIT}: {unfit}" if unfit else "")
+            end = EMPTY if not changed else LOST   # how it ended where nothing comes of it, read before what was refused is taken away
             cause = "it changed no file" if not changed else f"its change was not taken: {refusal}" if refusal else ""
             if lacking:
                 record(home, app=app, job=job_name, stage="decide", result="no proof", reason=lacking)
@@ -2649,7 +2712,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         said_kept(home, app, folder)
         with checkout:
             git(application.path, "worktree", "remove", "--force", str(folder))
-        return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone, "cause": cause, "commit": commit, "tested": ran_at, "base": built, "ran": after["text"][-TAIL:] if after else "", "done": finish, "garbled": "done" in wanted and not finish,
+        return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone, "cause": cause, "end": end, "commit": commit, "tested": ran_at, "base": built, "ran": after["text"][-TAIL:] if after else "", "done": finish, "garbled": "done" in wanted and not finish,
                 "first": f"Changed beyond the files its task names: {listed(beyond)}.\n\n" if beyond else "The files its task names can't be read as a list of paths, so what it changed was not compared with them.\n\n" if "files" in plan and files is None else ""}
 
     def beside(one):
@@ -2672,6 +2735,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         started = st.starts_since(app, "coding", day)
         if most is not None and started >= most:
             made.append(f"held: coding tasks a day: {most} of {most}")
+            if st.news(f"limit/{app}/{job_name}", f"{datetime.date.today()}"):   # said once a day, however often the job looks
+                record(home, app=app, job=job_name, stage="decide", result="held", reason=f"coding tasks a day: {most} of {most}", end=LIMIT)
             break
         wave = left[:width if most is None else min(width, most - started)]
         left = left[len(wave):]
@@ -2701,7 +2766,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             branch, changed, said, checked, shown, alone = (outcome[name] for name in ("branch", "changed", "said", "checked", "shown", "alone"))
             if not changed:
                 git(application.path, "branch", "--quiet", "-D", branch)
-                record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""), reason=outcome["cause"])
+                record(home, app=app, job=job_name, stage="decide", result="made nothing", item=one.get("item", ""), reason=outcome["cause"], end=outcome["end"])
                 with st.whole():   # the words and who said them are kept together or not at all: by them `tried_before` tells where the words may go
                     st.made_nothing(app, job_name, one["id"], outcome["cause"], ended_with(str(said or ""), REASON))
                     if isinstance(one.get("item"), str):
@@ -2715,18 +2780,21 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                            "commit": git(application.path, "rev-parse", branch), "tested": outcome["tested"], "base": outcome["base"], **({"for": one["item"]} if "item" in one else {}),
                            **({"proof": "Nyx saw the tests pass without these files and fail with them. Whether they fail for the right reason is the reviewer's to judge.", "failure": shown, **({"alone": alone} if alone else {})} if proof else {}),
                            "paths": guard.changed_paths(application.path, application.ref, branch)}
-                st.step(state.action_id(app, job_name, "pull-request", content), "task", lambda: json.loads(json.dumps(one, default=str)))   # under the id `propose` gives the item: what the change was made for, should it be done again
+                pull = state.action_id(app, job_name, "pull-request", content)
+                st.step(pull, "task", lambda: json.loads(json.dumps(one, default=str)))   # under the id `propose` gives the item: what the change was made for, should it be done again
+                st.askings_for(app, job_name, one["id"], pull, built=True)
                 made.append(propose(home, st, application, job_name, {"kind": "pull-request", "content": content, **({"from": one["item"]} if "item" in one else {})}, maker=maker_of(host, chosen)))
+                record(home, app=app, job=job_name, stage="decide", result="proposed", item=pull, end=LOST if made[-1] in (REFUSED, "dropped") else WELL)
                 if isinstance(one.get("item"), str):
                     if st.said_of(f"nothing/{one['item']}"):
                         st.say(f"nothing/{one['item']}", "")
                     st.unsay(f"earlier/{job_name}/{one['item']}")
             st.saw(app, job_name, [one["id"]])
             st.unstuck(app, job_name, one["id"])
-        if later is not None and (failed is not None or made):   # else the cycle says it for the job
-            for one, outcome in zip(wave, outcomes):
-                if isinstance(outcome, Later):
-                    record(home, app=app, job=job_name, stage="decide", result="skipped", item=one.get("item", ""), reason=str(outcome)[:400])
+        raising = failed if failed is not None else None if made else later   # what is raised below, and the cycle says for the job
+        for one, outcome in zip(wave, outcomes):
+            if isinstance(outcome, BaseException) and outcome is not raising:
+                record(home, app=app, job=job_name, stage="decide", result="skipped", item=one.get("item", ""), reason=why_not(outcome)[:400], end=end_of(outcome))
         if failed is not None:
             raise failed
         if later is not None:   # the next task would be measured on the same computer
@@ -2941,7 +3009,10 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
                 stop = stopped(home, name)
                 standing = wrong[0] if config is None else f"stopped: {stop}" if stop else "host.toml can't be used as it is: nyx check says why" if unusable else ""   # what is wrong with it is not recorded: it can repeat what the file holds
                 if st.news(f"load/{name}", standing, unsaid=""):
-                    record(home, app=name, stage="load", result="skipped" if standing else "running", reason=standing)
+                    if standing:
+                        record(home, app=name, stage="load", result="skipped", reason=standing, end=HALTED if config is not None and stop else OWNERS)   # as the reason says it
+                    else:
+                        record(home, app=name, stage="load", result="running", reason=standing)
                 if standing:   # nothing is read, no engine is started and no job has had its turn, while a stop is on or the settings are not usable
                     happened.append((name, "", "skipped: stopped" if config is not None and stop else f"skipped: {standing}"))
                     continue
@@ -3029,7 +3100,7 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
             reason = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
             st.run_ended(name, job_name, False, time.time() - began, mark)
             st.ran(name, job_name, now, ok=False)   # it waits for its next time; it is not tried again each minute
-            record(home, app=name, job=job_name, stage="decide", result="skipped", reason=reason)
+            record(home, app=name, job=job_name, stage="decide", result="skipped", reason=reason, end="" if getattr(error, "counted", False) else end_of(error))   # "": this very error was counted where the asking it ended was
             happened.append((name, job_name, f"skipped: {reason}"))
     if not only:
         measured(home, st, application, now)
@@ -3228,7 +3299,7 @@ def propose(home, st, application, job_name, proposal, source="", maker=None):
     return carry(home, st, application, st.item(id))[0]
 
 
-NOTHING_CAME = "nothing came of it"
+NOTHING_CAME, NOT_TAKEN = "nothing came of it", "what came of it could not be taken"
 
 
 def replaced(home, st, application, job_name, old, proposals, by):
@@ -3242,7 +3313,7 @@ def replaced(home, st, application, job_name, old, proposals, by):
         with st.whole():
             st.instead_stands(old["id"], "nothing", why)
             record(home, app=app, job=job_name, stage="instead", item=old["id"], kind="item", result="nothing", reason=why)
-        return NOTHING_CAME
+        return NOTHING_CAME if why in ("no plan came back", "the same plan came back") else NOT_TAKEN
 
     if proposals == engines_module.CUT:
         return nothing(f"{proposals}, twice")
