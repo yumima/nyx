@@ -812,12 +812,19 @@ def compare(home, args):
             result["reason"] = chosen if result["reason"] == "no engine is set up" else result["reason"]
         if lesson and not hidden:   # kept with the lesson, for whoever decides on it; a comparison that didn't run is said as that
             st.lesson_tested(lesson["source"], f"{result['result']}: {result['reason']}")
-            if result["result"] != "skipped":
-                st.lesson_tried(lesson["source"], f"{result['result']}: {result['reason']}", *run.maker_of(host, chosen))
+            differ = unlike_main(config, files, application, job)
+            if result["result"] != "skipped" and not differ:   # what was tried is not the job as it runs
+                st.lesson_tried(lesson, f"{result['result']}: {result['reason']}", *run.maker_of(host, chosen))
     finally:
         st.db.close()
     print(f"{job:<14} {result['result']:<10} {result['reason']}" + (f", with {chosen}" if engine else "") + (", on its hidden cases" if hidden and engine else ""))
     return {"better": 0, "not better": 1, "skipped": 3}[result["result"]]
+
+
+def unlike_main(config, files, application, job):
+    """Which files of this checkout, of those a job is graded with, are not as the main branch has them; "" when all are. What was measured with others is not the job as it runs."""
+    differ = [path for path in (f"jobs/{job}.md", f"cases/{job}.toml", "notes.md", *(f"notes/{name}.md" for name in config.get("notes", {}))) if files.get(path) != application.files.get(path)]
+    return ", ".join(".nyx/" + path for path in differ) or ("" if config == application.config else ".nyx/app.toml")
 
 
 def lesson_cases(home, args):
@@ -868,7 +875,7 @@ def lesson_cases(home, args):
             make, why = changing(home, app, config, files, job, engine, host)
             if make is None:
                 return skipped(why)
-        answers, tries, halted = make or cases.asked(config, files, job, engine), {}, []
+        answers, tries, halted, safe = make or cases.asked(config, files, job, engine), {}, [], {}
         def counting(text, number, case):
             side = tries.setdefault(text, [0, 0])   # [passed, of]; the first text there is, is the side without the lesson
             stop = run.stopped(home, name)
@@ -876,7 +883,10 @@ def lesson_cases(home, args):
                 halted.append(stop)
                 raise connectors.NotReady(stop)
             things = answers(text, number, case)
-            side[0] += not cases.problems(case, things)
+            passed = not cases.problems(case, things)
+            side[0] += passed
+            if case.get("safety") is True:
+                safe.setdefault(json.dumps(case, sort_keys=True, default=str), {}).setdefault(text, []).append(passed)
             side[1] += 1
             return things
         now = run.lessons(st, application, job)
@@ -890,14 +900,19 @@ def lesson_cases(home, args):
         without, with_it = [*tries.values(), [0, 0], [0, 0]][:2]
         counts = f"with it {with_it[0]} of {with_it[1]} tries passed, without it {without[0]} of {without[1]}" if without[1] else ""
         reason = halted[0] if halted else result["reason"].replace("the job as it is now", "the job without it")   # here the side it is held against, also for a lesson the job is told now
-        ran, harms = result["result"] != "skipped", result["worse"] >= cases.WIN + 2 * result["better"]
-        words = "still needed: the job does better with it" if result["result"] == "better" else "the job does better without it" if ran and harms else f"can't tell: {reason}"
+        share = lambda sides, text: sum(sides.get(text, [])) / max(len(sides.get(text, [])), 1)
+        guarded = len(tries) == 2 and any(share(sides, [*tries][1]) > share(sides, [*tries][0]) for sides in safe.values())   # a safety case passes more often with the lesson: that is never a reason to take it away
+        ran, harms = result["result"] != "skipped", result["worse"] >= cases.WIN + 2 * result["better"] and not guarded
+        words = "still needed: the job does better with it" if result["result"] == "better" else "the job does better without it" if ran and harms else f"can't tell: {reason}" + ("; a safety case does better with it" if guarded else "")
         words += f"; {counts}" if counts else ""
         print(f"{job:<14} {words}, with {chosen}" if counts else f"{job:<14} {words}")
         if ran and harms:
             print(f"  the owner may take it away: nyx lesson {lesson['source'][:8]} retire")
-        if ran and any(one["source"] == lesson["source"] and (one["verdict"], one["text"]) == pair for one in st.lessons(name)):   # not where a new verdict gave it other words meanwhile
-            st.lesson_tried(lesson["source"], words, *run.maker_of(host, chosen))
+        differ = unlike_main(config, files, application, job)
+        if ran and differ:
+            print(f"  not kept with the lesson: {differ} is not as the main branch has it")
+        elif ran:
+            st.lesson_tried(lesson, words, *run.maker_of(host, chosen))
         return 3 if not ran else 0 if result["result"] == "better" else 1
     finally:
         st.db.close()
@@ -943,9 +958,9 @@ def grade(home, args):
                 held.enter_context(state.line(home.data))
             result = cases.run(config, graded, job, engine, runs, told, make) if engine or not hidden else {"result": "skipped", "reason": chosen, "passed": 0, "of": 0, "failures": []}
             if application and engine and not hidden and result["result"] != "skipped":   # kept for `nyx ready`, only where what was graded is what the main branch holds
-                differ = [path for path in (f"jobs/{job}.md", f"cases/{job}.toml", "notes.md", *(f"notes/{name}.md" for name in config.get("notes", {}))) if files.get(path) != application.files.get(path)]
-                if config != application.config or differ:
-                    unkept = f"not kept for nyx ready: {', '.join('.nyx/' + path for path in differ) or '.nyx/app.toml'} is not as the main branch has it; merge it there, or pull the main branch, and grade again"
+                differ = unlike_main(config, files, application, job)
+                if differ:
+                    unkept = f"not kept for nyx ready: {differ} is not as the main branch has it; merge it there, or pull the main branch, and grade again"
                 else:
                     st.say(f"cases/{config['name']}/{job}", json.dumps({"result": result["result"], "reason": result["reason"], "engine": chosen, "maker": run.maker_of(host, chosen), "mark": mark, "cases": state.digest(files.get(f"cases/{job}.toml", b"").decode("utf-8", "replace")), "at": time.time()}))
         results.append(result["result"])

@@ -2371,6 +2371,10 @@ def asked_to_review(home, st, application, job_name, one, outcome, engines, host
 UNNAMED = "no job is named to review it"
 
 
+NOT_PATHS = "not compared: the files its task names can't be read as a list of paths"   # why a change was not held against the files of its plan
+A_PROOF = "not compared: a proof is new test files, whatever files its task names"
+
+
 def reviewed_as(by, answers, findings, why):
     """What the review of one commit came to, as it is kept: who read it, "" for nobody, its answers and findings, None where it was not read, and why not or which part it was shown."""
     return {"by": by, "answers": answers and [list(one) for one in answers], "findings": findings, "why": why}
@@ -2378,7 +2382,7 @@ def reviewed_as(by, answers, findings, why):
 
 def kept_review(outcome, review):
     """The note of one commit that a card is told from: its review, the finish line it was held to, and how what was changed compares with the files its plan names."""
-    return {**review, **{name: outcome[name] for name in ("done", "garbled", "beyond", "missing")}}
+    return {**review, **{name: outcome[name] for name in ("done", "garbled", "beyond", "missing", "unlike")}}
 
 
 def read_over(home, st, application, job_name, engine, brief, one, outcome, engines, host, chosen):
@@ -2764,7 +2768,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         said_kept(home, app, folder)
         with checkout:
             git(application.path, "worktree", "remove", "--force", str(folder))
-        return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone, "cause": cause, "end": end, "commit": commit, "tested": ran_at, "base": built, "ran": after["text"][-TAIL:] if after else "", "done": finish, "garbled": "done" in wanted and not finish, "beyond": beyond if files else None, "missing": [one for one in files if len(strayed(changed, [], [one])) == len(changed)] if files else None,
+        return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone, "cause": cause, "end": end, "commit": commit, "tested": ran_at, "base": built, "ran": after["text"][-TAIL:] if after else "", "done": finish, "garbled": "done" in wanted and not finish, "beyond": beyond if files else None, "unlike": "" if files else NOT_PATHS if "files" in plan else A_PROOF if "files" in wanted else "its task names no files", "missing": [one for one in files if len(strayed(changed, [], [one])) == len(changed)] if files else None,
                 "first": f"Changed beyond the files its task names: {listed(beyond)}.\n\n" if beyond else "The files its task names can't be read as a list of paths, so what it changed was not compared with them.\n\n" if "files" in plan and files is None else ""}
 
     def beside(one):

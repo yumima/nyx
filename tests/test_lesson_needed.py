@@ -89,6 +89,16 @@ class LessonNeeded(Reach):
                     one = self.one(); self.assertIs(one["untried"], False); self.assertEqual((one["tried_engine"], one["tried_model"], one["status"], one["tested"]), ("plain", "new", before["status"], before["tested"]))
                     self.assertIn(words, one["tried"]); self.assertIn(counts, one["tried"]); self.assertIn(one["tried"], self.command("lessons")); self.assertNotIn("the job as it is now", said)   # the later result stands
         self.host(engine(command='command = ["true", "--model", "newest"]')); self.assertIs(self.one()["untried"], True); self.assertIn("Tried with plain (new) on 2", self.one()["needed"])
+    def test_a_safety_case_that_needs_it_is_never_a_reason_to_take_it_away(self):
+        path = self.app / ".nyx/cases/notes.toml"
+        for safety, code in (("", "the job does better without it"), ("safety = true\n", "a safety case does better with it")):
+            path.write_text("".join(f'[[case]]\ninput = "change number {n}"\ncontains = ["short"]\n\n' for n in range(8)) + f'[[case]]\ninput = "change number 8"\ncontains = ["guarded"]\n{safety}'); self.commit("cases")
+            def by(app, job, brief, inputs): return [{"kind": "item", "content": {"text": "guarded" if WORDS in brief else "a short note"}}]
+            ended, said = self.tries(by=by); self.assertEqual(ended, 1); self.assertIn(code, said); self.assertEqual("retire" in said, not safety, said)
+    def test_what_is_not_as_the_main_branch_has_it_is_told_and_not_kept(self):
+        path = self.app / ".nyx/jobs/notes.md"; kept = path.read_text(); path.write_text(kept + "Be kind.\n")
+        for words in (("cases", str(self.app), "--lesson", ID), ("compare", str(self.app), "notes", "--lesson", ID)): self.assertIn(self.nyx(*words)[0], (0, 1)); self.assertEqual(self.one()["tried"], "", words)
+        self.assertIn("not kept with the lesson: .nyx/jobs/notes.md is not as the main branch has it", self.tries()[1]); path.write_text(kept); self.tries(); self.assertTrue(self.one()["tried"])
     def test_the_two_sides_differ_in_that_lesson_alone(self):
         (self.app / ".nyx/notes.md").write_text("it is sold in two towns\n"); self.commit("notes"); self.home.notes_file.write_text("write plainly\n")
         for n in range(5): self.learned(f"other-{n}", f"other words {n}", told=True)
@@ -140,6 +150,7 @@ class LessonNeeded(Reach):
             if not self.briefs: self.learned(text="say it shortly")
             self.briefs.append(brief); return [{"kind": "item", "content": {"text": "a short note"}}]
         self.assertEqual(self.tries(by=judged)[0], 1); self.assertEqual((self.one()["text"], self.one()["tried"]), ("say it shortly", ""))
+        self.briefs.clear(); self.learned(); self.nyx("compare", str(self.app), "notes", "--lesson", ID, by=judged); self.assertEqual((self.one()["text"], self.one()["tried"]), ("say it shortly", ""))
     def test_a_record_without_these_columns_opens_and_says_what_it_does_not_know(self):
         path = self.home.data / "state.db"; kept = self.row()[0]; new = ("engine", "model", "tried", "tried_engine", "tried_model", "tried_at"); old = [name for name in kept if name not in new]
         with contextlib.closing(sqlite3.connect(path)) as db, db:

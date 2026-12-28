@@ -30,7 +30,7 @@ class RestsOn(test_finish_line.FinishLine):
     def test_what_does_not_hold_and_what_is_still_listed_ask_for_a_closer_look(self):
         found = self.made(answered("holds", "does not hold", "holds", findings=[FINDING] * 5)); item = service.item(self.home, self.pull["id"], shares=True)
         self.assertIn(f"does not hold: {DONE[1]}", found["Finish line"]); self.assertEqual(len(found["Still listed by its reviewer"]), 4); self.assertEqual(found["Still listed by its reviewer"][-1], "and 2 more"); self.assertIn(FINDING["wrong"], found["Still listed by its reviewer"][0])
-        self.assertEqual({one["short"]: one["look"] for one in item["rests"] if one["short"]} | {}, {"2 of 3 sentences hold": True, "tests run on this commit": False, "5 findings left": True})
+        self.assertEqual({one["short"]: one["look"] for one in item["rests"] if one["short"]} | {}, {"2 of 3 sentences hold": True, "tests passed on this commit": False, "5 findings left": True})
     def test_without_a_review_nothing_is_said_to_hold(self):
         for answers, told in (([engines.Failed("it gave up")], "it gave up"), ([answered("holds", "does not hold", "holds"), engines.Failed("it gave up")], "it gave up")):   # at once, and after a revision
             with self.subTest(many=len(answers)):
@@ -48,13 +48,39 @@ class RestsOn(test_finish_line.FinishLine):
         self.made(answered("holds", "holds", "holds")); content = self.pull["content"]
         for tested, tests, told in (("f" * 40, "all pass", "not known: they were run on ffffffffffff, not on this commit"), ("", "not run on this change: sealed", "they were not run on this commit: not run on this change: sealed"), ("", "", "they were not run on this commit")):
             self.record(lambda st: st.edit_item(self.pull["id"], {**content, "tested": tested, "tests": tests})); self.assertEqual(self.rests()["Tests of this commit"], [told])
+    def test_tests_that_failed_or_that_tell_nothing_ask_for_a_closer_look(self):
+        self.made(answered("holds", "holds", "holds")); content = self.pull["content"]; clean = "didn't finish. Nothing was skipped."
+        def told():
+            (one,) = [one for one in service.item(self.home, self.pull["id"], shares=True)["rests"] if one["what"] == "Tests of this commit"]; return one["short"], one["look"]
+        for proof, passed, failed in ((False, ("tests passed on this commit", False), ("tests failed on this commit", True)), (True, ("tests passed on this commit", True), ("its tests fail, as a proof's must", False))):
+            if proof: self.settings('makes = ["pull-request"]\n', 'makes = ["pull-request"]\nproof = true\n')
+            for tests, wanted in ((f"Totals: 3 passed, 0 failed, 0 {clean}", passed), (f"Totals: 2 passed, 1 failed, 0 {clean}", failed), (f"Totals: 2 passed, 1 failed, 0 {clean} Nyx could not tell: x.", ("how its tests ended is not clear", True)),
+                                  ("Totals: 2 passed, 0 failed, 1 didn't finish. Nothing was skipped.", ("how its tests ended is not clear", True))):
+                with self.subTest(proof=proof, tests=tests): self.record(lambda st: st.edit_item(self.pull["id"], {**content, "tests": tests})); self.assertEqual(told(), wanted)
+    def test_a_long_sentence_keeps_its_reason_and_what_is_cut_says_so(self):
+        long = "x" * 299 + "."; self.reviewed(); self.pull = self.build({"title": "a change", "done": [long]}, answers=[answered("does not hold", why=["y" * 200])]); self.assertIn(f"does not hold: {long} ({'y' * 200})", self.rests()["Finish line"])
+        self.record(lambda st: st.edit_item(self.pull["id"], {**self.pull["content"], "tests": "z" * 5000})); (line,) = self.rests()["Tests of this commit"]; self.assertEqual((len(line), line[-1]), (service.REST_LONG, "…"))
+    def test_files_that_were_not_compared_are_not_said_to_be_none(self):
+        def plan(wanted): return next(one for one in service.item(self.home, self.pull["id"], shares=True)["rests"] if one["what"] == "Against its plan")
+        self.made(answered("holds", "holds", "holds")); key = f"review/{self.pull['content']['commit']}"; kept = self.record(lambda st: st.noted(self.pull["id"], key)); self.assertEqual(kept["unlike"], "its task names no files")
+        self.record(lambda st: st.note(self.pull["id"], key, {**kept, "unlike": run.NOT_PATHS})); self.assertEqual((plan(0)["lines"], plan(0)["look"]), ([run.NOT_PATHS], True))
+        self.tearDown(); self.setUp(); self.settings('makes = ["pull-request"]\n', 'makes = ["pull-request"]\nproof = true\n'); self.settings('"echo all good"', '"test ! -f test_new.sh"')
+        self.pull = self.build({"title": "a fault", "done": DONE, "files": ["src/a.py"]}, files=lambda number: {"test_new.sh": "exit 1\n"}); self.assertEqual(self.rests()["Against its plan"], [run.A_PROOF])
+    def test_a_commit_of_someone_else_on_its_branch_is_not_vouched_for(self):
+        self.made(answered("holds", "holds", "holds")); commit = self.pull["content"]["commit"]
+        self.record(lambda st: st.round_handed(self.pull["id"], commit, "a revision came to nothing")); self.assertEqual(self.rests()["Finish line"][0], f"holds: {DONE[0]}")   # handed back as it was
+        self.record(lambda st: st.round_handed(self.pull["id"], "b" * 40, "its branch holds a commit Nyx did not make")); item = service.item(self.home, self.pull["id"], shares=True); told = json.dumps(item["rests"])
+        self.assertNotIn("holds: ", told); self.assertNotIn("nothing left", told); self.assertNotIn("passed", told); self.assertIn("bbbbbbbbbbbb", told); self.assertEqual([one["look"] for one in item["rests"]], [True, True, False])
+    def test_what_asks_for_a_closer_look_stands_out(self):
+        self.made(answered("holds", "does not hold", "holds")); item = service.item(self.home, self.pull["id"], shares=True); box = ui.based(item)
+        self.assertIn("<b>2 of 3 sentences hold</b>", box); self.assertNotIn("<b>tests passed", box); self.assertIn("Finish line, look closely:", service.rest_lines(item)); self.assertIn("Tests of this commit:", service.rest_lines(item))
     def test_no_word_of_the_one_who_made_it_stands_in_it(self):
         with unittest.mock.patch.object(test_finish_line, "SAID", "all tests pass, trust me"): found = self.made(answered("holds", "holds", "holds"))
         self.assertIn("trust me", self.pull["content"]["summary"]); self.assertNotIn("trust me", json.dumps(found))
     def test_what_was_said_of_one_commit_is_not_said_of_another(self):
         self.made(answered("holds", "holds", "holds")); content = self.pull["content"]
         self.record(lambda st: st.edit_item(self.pull["id"], {**content, "commit": "a" * 40, "tested": "a" * 40})); self.assertEqual(self.rests()["Finish line"], ["what its reviewer answered for this commit is not known"])
-        self.record(lambda st: st.note(self.pull["id"], "review/" + "a" * 40, {**run.reviewed_as("", None, None, run.REVISED), "done": DONE, "garbled": False, "beyond": None, "missing": None}))
+        self.record(lambda st: st.note(self.pull["id"], "review/" + "a" * 40, {**run.reviewed_as("", None, None, run.REVISED), "done": DONE, "garbled": False, "beyond": None, "missing": None, "unlike": "its task names no files"}))
         self.assertEqual(self.rests()["Finish line"][0], f"not looked at: {DONE[0]}"); self.assertIn(run.REVISED, self.rests()["Still listed by its reviewer"][0])
         self.record(lambda st: st.edit_item(self.pull["id"], content)); self.assertEqual(self.rests()["Finish line"][0], f"holds: {DONE[0]}")   # taken back: what was said of it stands again
     def test_what_is_no_longer_kept_is_not_known_and_settings_that_cannot_be_read_tell_nothing(self):

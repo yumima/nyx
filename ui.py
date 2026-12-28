@@ -155,7 +155,7 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .picks { display: flex; flex-wrap: wrap; gap: .4rem; max-height: 14rem; overflow-y: auto; } .ask .picks button { background: var(--card); color: inherit; border-color: var(--line); font-weight: normal; text-align: left; max-width: 100%; overflow-wrap: anywhere; }
 .need p { margin: .1rem 0; font-size: var(--t-s); } .need code, .begin code { overflow-wrap: anywhere; } .scroll { overflow-x: auto; }
 .wanted, .came { max-width: 46rem; margin: 0 0 1rem; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); overflow-wrap: anywhere; } .wanted p, .came p { margin: .3rem 0; } .closely { padding: .5rem .75rem; border-radius: var(--r-s); background: color-mix(in srgb, var(--gold) 22%, var(--card)); overflow-wrap: anywhere; }
-.suggested { max-width: 46rem; margin: .6rem 0; padding: .8rem 0 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .suggested p { margin: .2rem 0; } .rests { margin: .5rem 0; } .rests h4 { margin: .6rem 0 .1rem; font-size: var(--t-s); color: var(--soft); } .rests ul { margin: 0; padding-left: 1.1rem; }
+.suggested { max-width: 46rem; margin: .6rem 0; padding: .8rem 0 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .suggested p { margin: .2rem 0; } .rests { margin: .5rem 0; } .rests summary b { background: color-mix(in srgb, var(--gold) 22%, var(--card)); border-radius: .3rem; padding: 0 .3rem; } .rests h4 { margin: .6rem 0 .1rem; font-size: var(--t-s); color: var(--soft); } .rests ul { margin: 0; padding-left: 1.1rem; }
 .way:has(details.whole[open]) { flex: 1 0 100%; } .way details.whole textarea { min-height: 6rem; } .ways { display: flex; flex-wrap: wrap; gap: .9rem 1.4rem; align-items: flex-start; margin: .9rem 0; } .way { max-width: 100%; } .way > small { display: block; max-width: 15rem; margin-top: .3rem; color: var(--soft); } .way code { display: block; margin-top: .2rem; overflow-wrap: anywhere; } .way details { margin: 0; } .way summary { padding: .45rem 0; cursor: pointer; } .way .later { margin: 0; }
 a.go { display: inline-block; padding: .45rem 1rem; border-radius: var(--r-s); background: var(--tint); color: var(--on); text-decoration: none; }
 .came.good { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, var(--card)); } .came.soon { border-color: var(--brass); background: color-mix(in srgb, var(--gold) 16%, var(--card)); } .came.bad { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, var(--card)); }
@@ -352,12 +352,13 @@ def noted(need): return f'<p class="closely">{e(need["note"])}</p>' if need["not
 
 
 def based(item):
-    """What an answer to it rests on, as service.rests_on tells it: in one line, and whole where it is opened. It is open by itself where something in it asks for a closer look."""
+    """What an answer to it rests on, as service.rests_on tells it: in one line, where what asks for a closer look stands out, and whole where it is opened."""
     found = item.get("rests") or ()
     if not found:
         return ""
     lines = "".join(f'<h4>{e(one["what"])}</h4><ul>{"".join(f"<li>{e(line)}</li>" for line in one["lines"])}</ul>' for one in found)
-    return f'<details class="rests"><summary>{e(" · ".join(one["short"] for one in found if one["short"]))}</summary>{lines}</details>'
+    short = " · ".join(f'<b>{e(one["short"])}</b>' if one["look"] else e(one["short"]) for one in found if one["short"])
+    return f'<details class="rests"><summary>{short}</summary>{lines}</details>'
 
 
 def calls(call):

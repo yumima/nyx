@@ -925,7 +925,7 @@ def needs(home, app=None, apps=None):
 def plain_line(text): return "".join(letter for letter in " ".join(str(text).split()) if letter.isprintable())   # one line, and nothing a terminal would act on
 
 
-REST_LONG, REST_MOST, STILL_LISTED = 300, 8, 3   # characters of one such line, the most sentences of a planner's own list, and how many findings are told in full
+REST_LONG, REST_MOST, STILL_LISTED = 1200, 8, 3   # characters of one such line, which hold a sentence with its reason, or a finding, the most sentences of a planner's own list, and how many findings are told in full
 WAY_BACK = "Nyx does not take a merged change back: a person reverts its merge, or asks a job for a change that does. What was done with it meanwhile, such as a release, stays."
 
 
@@ -936,7 +936,7 @@ def rests_on(st, config, item):
     content = item["content"] if isinstance(item["content"], dict) else {}
     if config is None or item["status"] not in OPEN or "forgotten" in content or item["job"] not in config["jobs"]:
         return []
-    def part(what, short, lines, look=False): return {"what": what, "short": short, "look": look, "lines": [plain_line(one)[:REST_LONG] for one in lines]}
+    def part(what, short, lines, look=False): return {"what": what, "short": short, "look": look, "lines": [said if len(said := plain_line(one)) <= REST_LONG else said[:REST_LONG - 1] + "…" for one in lines]}
     def own(name, none):
         """A list the planner wrote into its item, in its own words."""
         given = content.get(name, "")
@@ -954,6 +954,10 @@ def rests_on(st, config, item):
     if item["kind"] != "pull-request" or "pull-request" not in config["jobs"][item["job"]]["makes"]:
         return []
     commit, kept, unknown = content.get("commit", ""), None, "not known"
+    last = run.last_round(st, item["id"])
+    if last and last["stands"] == "handed" and last["base"] != commit:   # its branch at the code host holds a commit of someone else: nothing Nyx knows is of that one, and that is the one that would be merged
+        return [part("Finish line", "a newer commit, not looked at by Nyx", [f"its branch holds a commit Nyx did not make, {last['base'][:12]}: it was not reviewed, and nothing is known of the finish line with it"], True),
+                part("Tests of this commit", "its tests are not known", ["not known: Nyx ran none on that commit"], True), part("Taking it back", "", [WAY_BACK])]
     with contextlib.suppress(sqlite3.Error, ValueError):
         kept = st.noted(item["id"], f"review/{commit}")
     if kept is None:
@@ -969,7 +973,7 @@ def rests_on(st, config, item):
         finish = (part("Finish line", "its finish line can't be read", ["it can't be read as a list of sentences"], True) if kept["garbled"] else part("Finish line", "no finish line", ["its task has none"]) if not done
                   else part("Finish line", f"{hold} of {len(done)} sentences hold" if answers else "finish line not looked at", lines, hold < len(done)))
         beyond, missing = kept["beyond"], kept["missing"]
-        plan = (part("Against its plan", "", ["its task names no files"]) if beyond is None else part("Against its plan", "kept to its plan", ["it kept to the files its plan names"]) if not beyond and not missing
+        plan = (part("Against its plan", "its files were not compared" if kept["unlike"] == run.NOT_PATHS else "", [kept["unlike"]], kept["unlike"] == run.NOT_PATHS) if beyond is None else part("Against its plan", "kept to its plan", ["it kept to the files its plan names"]) if not beyond and not missing
                 else part("Against its plan", " and ".join(filter(None, (f"{len(beyond)} file{'' if len(beyond) == 1 else 's'} beyond its plan" if beyond else "", f"{len(missing)} planned and not changed" if missing else ""))),
                           [*([f"changed beyond it: {run.listed(beyond, str)}"] if beyond else []), *([f"named in it and not changed: {run.listed(missing, str)}"] if missing else [])], True))
         count = sum(one.get("more", 1) for one in findings or ())
@@ -977,7 +981,10 @@ def rests_on(st, config, item):
         still = (part("Still listed by its reviewer", "not reviewed", [f"not reviewed: {why}"], True) if findings is None else part("Still listed by its reviewer", "nothing left by its reviewer", ["nothing"]) if not count
                  else part("Still listed by its reviewer", f"{count} finding{'' if count == 1 else 's'} left", [*(f"{one['file']}{', line ' + str(one['line']) if one['line'] else ''}: {one['wrong']}" for one in full), *([f"and {count - len(full)} more"] if count > len(full) else [])], True))
     ran, tests = content.get("tested", ""), str(content.get("tests", ""))
-    tests = (part("Tests of this commit", "tests run on this commit", [tests]) if ran and ran == commit else part("Tests of this commit", "its tests are not known", [f"not known: they were run on {str(ran)[:12]}, not on this commit"], True) if ran
+    proof = bool(config["jobs"][item["job"]].get("proof"))
+    ended = "" if "could not tell" in tests else tests_ended(tests)
+    short = ("its tests fail, as a proof's must" if proof else "tests failed on this commit") if ended == "failed" else "tests passed on this commit" if ended else "how its tests ended is not clear"
+    tests = (part("Tests of this commit", short, [tests], ended != ("failed" if proof else "passed")) if ran and ran == commit else part("Tests of this commit", "its tests are not known", [f"not known: they were run on {str(ran)[:12]}, not on this commit"], True) if ran
              else part("Tests of this commit", "tests not run", ["they were not run on this commit" + (f": {tests}" if tests else "")], True))
     return [finish, tests, plan, still, part("Taking it back", "", [WAY_BACK])]
 
@@ -985,7 +992,7 @@ def rests_on(st, config, item):
 def rest_lines(item):
     """The same for a terminal: each heading with its lines, and the address of the change where it has one."""
     found = item.get("rests") or ()
-    return [line for one in found for line in (f"{one['what']}:", *(f"  {each}" for each in one["lines"]))] + ([f"the change: {plain_line(item['ref'])}"] if found and item["kind"] == "pull-request" and linked(item["ref"]) else [])
+    return [line for one in found for line in (f"{one['what']}{', look closely' if one['look'] else ''}:", *(f"  {each}" for each in one["lines"]))] + ([f"the change: {plain_line(item['ref'])}"] if found and item["kind"] == "pull-request" and linked(item["ref"]) else [])
 
 
 def on_their_own(count): return f"{count} goes on by itself" if count == 1 else f"{count} go on by themselves"
@@ -2574,7 +2581,7 @@ def studied(home, name, job, asked, unasked):
                 st.lesson_proposed(source, name, job, "advice", text, f"nyx, with {chosen}, from {len(wrong)} judged wrong", written, *st.makers().get(wrong[0][1], ("", "")))
                 st.lesson_tested(source, f"{result['result']}: {result['reason']}")
                 if result["result"] != "skipped":
-                    st.lesson_tried(source, f"{result['result']}: {result['reason']}", *run.maker_of(host, chosen))
+                    st.lesson_tried({"source": source, "verdict": "advice", "text": text}, f"{result['result']}: {result['reason']}", *run.maker_of(host, chosen))
                 run.record(home, app=name, job=job, stage="study", item=source, result=result["result"], engine=chosen)
                 said.append(f"proposed {source}: {text}\n  on its cases: {result['result']}: {result['reason']}"
                             + (f"\n  the owner may have the job told it: nyx lesson {source} tell" if result["result"] == "better" else "\n  it is not told without a clear win"))
@@ -2585,7 +2592,7 @@ def studied(home, name, job, asked, unasked):
             words = {"better": "the job does better without it", "not better": "the job does no better without it"}.get(result["result"], "skipped") + f": {result['reason']}"
             st.lesson_without(one["source"], words)
             if result["result"] != "skipped":
-                st.lesson_tried(one["source"], words, *run.maker_of(host, chosen))
+                st.lesson_tried(one, words, *run.maker_of(host, chosen))
             run.record(home, app=name, job=job, stage="study", item=one["source"], result=words.split(":")[0], engine=chosen)
             said.append(f"told {one['source'][:8]}: {words}" + (f"\n  the owner may take it away: nyx lesson {one['source'][:8]} retire" if result["result"] == "better" else ""))
         return said

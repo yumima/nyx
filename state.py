@@ -959,9 +959,9 @@ class State:
         """What came of holding the job without this lesson, which it is told, against the job with it; in words."""
         self.db.execute("update lessons set without = ? where source = ?", (result, source))
 
-    def lesson_tried(self, source, words, engine, model):
-        """What came of the last comparison of a job with and without this lesson, in words, with the engine and model it was made with, and when. Where the lesson stands is left as it is."""
-        self.db.execute("update lessons set tried = ?, tried_engine = ?, tried_model = ?, tried_at = ? where source = ?", (words, engine, model, time.time(), source))
+    def lesson_tried(self, lesson, words, engine, model):
+        """What came of the last comparison of a job with and without this lesson, as it was read before that began, in words, with the engine and model it was made with, and when. Where the lesson stands is left as it is. A verdict that gave it other words meanwhile keeps them untried."""
+        self.db.execute("update lessons set tried = ?, tried_engine = ?, tried_model = ?, tried_at = ? where source = ? and verdict = ? and text = ?", (words, engine, model, time.time(), lesson["source"], lesson["verdict"], lesson["text"]))
 
     def lesson_decided(self, source, status, who):
         self.db.execute("update lessons set status = ?, decided = ? where source = ?", (status, who, source))
