@@ -4,7 +4,7 @@ import json, os, pathlib, signal, subprocess, sys, threading, time, unittest, un
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import engines, run, seal
 import test_flow, test_path
-from test_found_end_leaves_what_ignores_the_ask import runs
+from test_ends_whole import runs
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for case in (test_path.Path, test_flow.Flow) for name, value in vars(case).items() if not name.startswith("test_")})
 NYX = pathlib.Path(__file__).resolve().parents[1] / "nyx.py"

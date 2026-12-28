@@ -1,6 +1,7 @@
 name: tests
 
-# Nyx's own tests on each system it is released for.
+# On each system Nyx is released for: the tests whose outcome depends on the system. Every test runs where a change is made,
+# before it is pushed, and here when this is started by hand.
 on:
   push:
     branches: [main]
@@ -28,5 +29,5 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: uname -sm && python3 -V && git --version
-      - run: python3 -m unittest discover tests 2>&1 | tail -n 400   # with bash named, a failing suite fails the step though its output is cut
+      - run: python3 tests ${{ github.event_name != 'workflow_dispatch' && '--system' || '' }} 2>&1 | tail -n 400   # with bash named, a failing suite fails the step though its output is cut
         shell: bash

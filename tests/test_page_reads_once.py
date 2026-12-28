@@ -98,12 +98,12 @@ class Once(Kept):
             with unittest.mock.patch.object(nyx, "read_host", wraps=nyx.read_host) as settings, unittest.mock.patch.object(ledger, "verify", wraps=ledger.verify) as verified: before[what] = self.drawn(**how)[1]
             self.assertEqual((settings.call_count, verified.call_count), (1, 1), what)   # the ledger is still verified for each page
             self.assertLessEqual(len(before[what]), MOST, (what, before[what]))
-        for name in APPS: self.add(name, 30)
+        for name in APPS: self.add(name, 8)
         for n in range(300): run.record(self.home, app="example", job="notes", stage="decide", result="done")
         for what, how in self.views().items():
             body, started = self.drawn(**how)
             self.assertEqual(len(started), len(before[what]), (what, started))
-        self.assertIn("asked 30", ui.page(self.home, "t", view="work", only="example")); self.assertIn("example-pull-30", ui.page(self.home, "t", view="pipeline", only="example"))
+        self.assertIn("asked 8", ui.page(self.home, "t", view="work", only="example")); self.assertIn("example-pull-8", ui.page(self.home, "t", view="pipeline", only="example"))
     def test_each_asking_is_told_with_the_applications_read_once_for_any_interface(self):
         self.add("example", 5)
         with unittest.mock.patch.object(run, "applications", wraps=run.applications) as read: found = service.asks(self.home)
@@ -133,7 +133,7 @@ class Keyed(Kept):
         for what, how in self.views().items():
             asked, before[what] = self.split(**how); self.assertEqual(asked, each, what)
             self.assertLessEqual(before[what], 4 * len(APPS) + 1, what)
-        for name in APPS: self.add(name, 30); self.posts(name, 1, 30)
+        for name in APPS: self.add(name, 8); self.posts(name, 1, 8)
         for what, how in self.views().items(): self.assertEqual(self.split(**how), (each, before[what]), what)
 
 

@@ -3285,18 +3285,6 @@ def readers(st, name, host, ready):
     return [{"name": one, "where": goes(setting)} for one, setting in host.get("engines", {}).items() if not outside_refused(st, name, host, ready, one)]
 
 
-def outside_readers(home):
-    """The same for the window, before a project is named. It starts no engine. One whose month is full is not in it: it could not be asked."""
-    host = home.host()
-    if host is None:
-        return []
-    st = home.state()
-    try:
-        return readers(st, "", host, engines.available(host, home))
-    finally:
-        st.db.close()
-
-
 def own_rules(name, outside):
     """What is said where a yes was given for an application whose own settings decide."""
     return f"  {name} has usable settings, and its own rules decide which engine reads it: the yes to {outside!r} changed nothing"
