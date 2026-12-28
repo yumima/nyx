@@ -1343,7 +1343,8 @@ def project_step(home, token, doing):
     if doing.folder:
         return way_step(home, token, doing.folder)
     top = pathlib.Path.home().resolve()
-    near = ops.checkouts_near(listed=service.nyx.app_paths(home.config / "apps"))
+    listed = service.nyx.app_paths(home.config / "apps")
+    near = ops.checkouts_near(listed=[*listed, *(service.nyx.settings_folder(one, home.config / "apps") for one in listed)])
     picks = "".join(f'<button class="pick" name="chosen" value="{e(str(path))}" formnovalidate>{e(f"~/{path.relative_to(top)}" if top in path.parents else str(path))}</button>' for path in near)
     return (f'<form class="ask" method="post" action="/add"><input type="hidden" name="token" value="{e(token)}"><label>A folder on this computer, owner/name, or an https address'
             '<input type="text" name="project" maxlength="300" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="~/code/my-app"></label><button>Add this project</button>'

@@ -172,7 +172,115 @@ def program():
 
 
 def marked(home, what):
+    for line in settled(home):
+        print(line, file=sys.stderr)
     return state.marked(home.data, what, program())
+
+
+BEFORE = "before-update.tar.gz"   # in Nyx's data folder: the settings and the record as they were before the newest update, one copy, which the next one replaces
+
+
+LEFT = {   # what an earlier version kept in Nyx's two folders, and this one has no use for
+    "config": ("nyx.service", "nyx.service.old", f"{AGENT}.plist"), "data": ("now.json",),
+}
+BROWSERS_OWN = {   # what the window's browser wrote under Nyx's name in the account's folders, the first of which is where the installer puts the program
+    ".local/share": ("databases", "deviceidhashsalts", "hsts-storage.sqlite", "itp", "localstorage", "mediakeys", "serviceworkers", "storage"),
+    ".cache": ("CacheStorage", "WebKitCache", "applications", "mediacache"),
+}
+
+
+def at_work(home):
+    """Does another program of Nyx work on this home, a window among them?"""
+    import desktop
+    return runs(home, "loop") or runs(home, "open") or desktop.opened(home)
+
+
+def settled(home):
+    """Leave in Nyx's folders only what this version uses, before it begins to work there. What an earlier version left is
+    known by its name: anything else stays, the record and the settings above all. Nothing is touched while another
+    program of Nyx, which may be of that earlier version, works on this home: the next start does it. Returns lines to say; what can't be done is left, and never keeps Nyx from starting."""
+    if at_work(home):
+        return []
+    gone = []
+    def drop(path):
+        if not path.is_symlink() and path.exists():
+            with contextlib.suppress(OSError):
+                shutil.rmtree(path) if path.is_dir() else path.unlink()
+                gone.append(path)
+    if not os.path.lexists(loop_file()):   # a service that is there may be a link to the file in Nyx's folder
+        for name in LEFT["config"]:
+            drop(home.config / name)
+    for name in LEFT["data"]:
+        drop(home.data / name)
+    state.unmarked(home.data)
+    if home.data.resolve() == pathlib.Path.home().resolve() / ".local/state/nyx" and not MAC:   # the account's own home, and no other that lies elsewhere
+        for top, names in BROWSERS_OWN.items():
+            for name in names:
+                drop(pathlib.Path.home() / top / "nyx" / name)
+    lines = [f"removed, as this version has no use for it: {path}" for path in gone]
+    try:
+        return lines + unlisted(home, pathlib.Path(__file__).resolve().parent)
+    except (OSError, ValueError):   # a list that can't be read or written now: whoever needs it says so
+        return lines
+
+
+def migrated(home):
+    """Bring what the owner has here to this version: the record gains what this version keeps, with every row it had, and
+    Nyx's folders lose what only an earlier one used. Returns (lines to say, ok); what can't be read is said, and left as it is."""
+    working, path = at_work(home), home.data / "state.db"
+    lines = ["Nyx is at work, so what only an earlier version used is removed when it is next started"] if working else settled(home)
+    if not path.exists():
+        return lines, True
+    try:
+        backup(home, home.data / BEFORE)
+        lines.append(f"a copy of your settings and record as they were: {home.data / BEFORE}; to go back to it: nyx recover {shlex.quote(str(home.data / BEFORE))}")
+    except (OSError, sqlite3.Error, ledger.Broken, state.Busy) as error:
+        return [*lines, f"no copy of your record could be made, so it was left as it is: {error}"], False
+    def held():
+        with contextlib.closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
+            return {name: db.execute(f'select count(*) from "{name}"').fetchone()[0] for (name,) in db.execute("select name from sqlite_master where type = 'table'").fetchall()}
+    try:
+        with state.lock(home.data, patient=True):   # nothing is written while it is counted
+            before = held()
+            state.State(path).db.close()   # it gives an older record the tables and columns it lacks
+            after = held()
+            with contextlib.closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
+                sound = db.execute("pragma quick_check").fetchone()[0] == "ok"
+    except (OSError, sqlite3.Error, state.Busy) as error:
+        return [*lines, f"your record was not moved to this version, and stays as it is: {error}. It is moved when Nyx is next started"], False
+    fewer = [name for name, count in before.items() if after.get(name, -1) < count]
+    wrong = ledger.verify(home.ledger) if home.ledger.exists() else []
+    if fewer or not sound or wrong:
+        return [*lines, "your record is not whole: " + (f"rows are missing in {', '.join(fewer)}" if fewer else "its file is damaged" if not sound else wrong[0])], False
+    return [*lines, f"your record is this version's now, with all it held: {after.get('items', 0)} items, {after.get('lessons', 0)} lessons" + ("; the ledger verifies" if home.ledger.exists() else "")], True
+
+
+def brought(home, script):
+    """`migrated`, by the version that is now in place: this program is still the earlier one."""
+    try:
+        done = subprocess.run([sys.executable, str(script), "update", "--migrate"], capture_output=True, text=True, errors="replace", timeout=300, stdin=subprocess.DEVNULL,
+                              cwd=pathlib.Path.home(), env={**os.environ, "NYX_CONFIG": str(home.config.resolve()), "NYX_DATA": str(home.data.resolve())})
+    except (OSError, subprocess.SubprocessError) as error:
+        return [f"your record was not moved to this version: {type(error).__name__}. It is moved when Nyx is next started"], False
+    return done.stdout.splitlines() or (["your record was not moved to this version; it is moved when Nyx is next started"] if done.returncode else []), done.returncode == 0
+
+
+def unlisted(home, here):
+    """Take the program's own folder off the list of applications where it holds no settings: whoever has Nyx has a
+    program, and not an application of its maintainer's. One whose settings are kept apart stays."""
+    apps = home.config / "apps"
+    if here not in [one.resolve() for one in nyx.app_paths(apps)] or nyx.settings_folder(here, apps) != here:
+        return []
+    code, held, _ = asked("git", "--no-optional-locks", "-C", here, "ls-tree", "--name-only", "HEAD", ".nyx")
+    if code != 0 or held.strip():
+        return []
+    if not OWN_REPOSITORY.fullmatch(asked("git", "-C", here, "config", "--get", "remote.origin.url")[1].strip()) and nyx.on_main(here) != {}:   # someone's own Nyx, whose main branch may hold settings of theirs
+        return []
+    lines = apps.read_text(encoding="utf-8").splitlines()
+    whole = apps.with_name("apps.new")   # beside it, then given its name: a list cut short would lose applications
+    whole.write_text("".join(f"{line}\n" for line in lines if line.startswith("#") or not line.strip() or pathlib.Path(line.strip()).expanduser().resolve() != here), encoding="utf-8")
+    whole.replace(apps)
+    return [f"{here} is Nyx itself and has no settings of an application, so it is not listed as one any more"]
 
 
 def runs(home, what, own=False):
@@ -197,23 +305,38 @@ def command(folder=None):
     return where, []
 
 
-def add(home, checkout):
-    """List one more application, if its .nyx is usable. Returns (its settings or None, problems)."""
-    checkout = pathlib.Path(checkout).expanduser().resolve()
-    found = nyx.problems(checkout)
+def add(home, checkout, kept=None):
+    """List one more application, if its .nyx is usable. `kept` is another folder that holds its .nyx, a git repository of the owner's
+    own, for an application whose repository is public; one that is listed already is given it. Returns (its settings or None, problems)."""
+    checkout, apps = pathlib.Path(checkout).expanduser().resolve(), home.config / "apps"
+    def touch(one, other): return one == other or one in other.parents or other in one.parents
+    others = {one.resolve(): nyx.settings_folder(one.resolve(), apps).resolve() for one in nyx.app_paths(apps) if one.resolve() != checkout}
+    for place in (checkout, home.data.resolve(), *others) if kept else ():   # what an agent works on would hold rules, its own or another's
+        if touch(kept, place):
+            return None, [f"{kept} must lie outside {place}, and not around it"]
+    for one, its in others.items():
+        if its != one and touch(its, checkout):
+            return None, [f"{checkout} holds the settings of {one}, or lies in them: {its}"]
+    if kept and nyx.KEPT in f"{checkout}{kept}":
+        return None, [f"the name of a folder that holds {nyx.KEPT!r} can't be listed"]
+    settings = kept or nyx.settings_folder(checkout, apps)
+    found = nyx.problems(checkout, kept=settings)
     if found:
         return None, found
-    if nyx.on_main(checkout) == {}:   # on disk alone, on the branch of a draft perhaps: no job would ever read it there
+    if kept and nyx.on_main(kept) is None:
+        return None, [f"{kept} is not a git repository with a main branch"]
+    if nyx.on_main(settings) == {}:   # on disk alone, on the branch of a draft perhaps: no job would ever read it there
         return None, ["its .nyx is in this folder and not on its main branch, as last fetched: commit or merge it there first"]
-    apps, config = home.config / "apps", nyx.load(nyx.read_folder(checkout))[0]
+    config = nyx.load(nyx.read_folder(settings))[0]
     listed = apps.read_text(encoding="utf-8").splitlines() if apps.is_file() else []
-    if checkout not in [one.resolve() for one in nyx.app_paths(apps)]:   # however its line spells it
-        for other in nyx.app_paths(apps):   # two of one name would each be judged by the other's settings, so neither would work any more
-            held = nyx.load(nyx.on_main(other) or {})[0]
+    here = [line for line in listed if line.strip() and not line.startswith("#") and pathlib.Path(line.strip().partition(nyx.KEPT)[0]).expanduser().resolve() == checkout]   # however its line spells it
+    if not here or kept:
+        for other in (one for one in nyx.app_paths(apps) if one.resolve() != checkout):   # two of one name would each be judged by the other's settings, so neither would work any more
+            held = nyx.load(nyx.on_main(nyx.settings_folder(other, apps)) or {})[0]
             if held and held["name"] == config["name"]:
                 return None, [f"an application named {config['name']} is listed already, at {other}; each needs its own name, so nothing was changed"]
         home.config.mkdir(parents=True, exist_ok=True)
-        apps.write_text("".join(line + "\n" for line in [*listed, str(checkout)]), encoding="utf-8")
+        apps.write_text("".join(line + "\n" for line in [*(line for line in listed if line not in here), f"{checkout}{nyx.KEPT}{kept}" if kept else str(checkout)]), encoding="utf-8")
     return config, []
 
 
@@ -267,14 +390,14 @@ def clone(home, text):
     return where, []
 
 
-def add_repository(home, text):
-    """List one more application straight from its repository: cloned into Nyx's own folder, then added as a folder is.
+def add_repository(home, text, kept=None):
+    """List one more application straight from its repository: cloned into Nyx's own folder, then added as a folder is, with `kept` as there.
     Returns (its settings or None, problems). Nothing is listed, and a clone made for this is removed, when its .nyx is not usable."""
     before = [one.name for one in (home.data / "checkouts").glob("*")]
     where, wrong = clone(home, text)
     if where is None:
         return None, wrong
-    config, wrong = add(home, where)
+    config, wrong = add(home, where, kept)
     if config is None and where.name not in before:   # one that was there may be an application that is listed
         shutil.rmtree(where, ignore_errors=True)
     return config, wrong
@@ -639,6 +762,8 @@ def update(repo, home, say=print, shown=lambda line: None):
     `say` is told what stays to be read, and `shown` what it is doing just now, each line in the place of the last. Returns (what happened, ok)."""
     import desktop, fcntl, service   # now: after the switch their files are the new version's
     def git(*args): return asked("git", "-C", repo, *args, wait=300)
+    for line in settled(home):   # first: the window's browser may have written into this copy
+        say(line)
     code, said, wrong = git("status", "--porcelain")
     if code != 0:
         return f"whether this copy has changes of its own can't be asked for: {wrong}; nothing was updated", False
@@ -684,15 +809,18 @@ def update(repo, home, say=print, shown=lambda line: None):
     if git("checkout", "--quiet", "--detach", newest)[0] != 0:
         return f"{newest} passed, and switching to it failed", False
     script = pathlib.Path(repo).resolve() / "nyx.py"
+    shown("Moving your settings, record and folders to this version")
+    data, whole = brought(home, script)   # before a restart: the new version begins with them as they are to be
     lines, ok = restarted(home, script)
-    return "\n".join([f"now at {newest}", *lines, *refused_settings(home, script)]), ok
+    return "\n".join([f"now at {newest}", *data, *lines, *refused_settings(home, script)]), ok and whole
 
 
 def moved(repo, home):
     """What is left to do once the install command has moved this copy to another version: (lines to say, ok)."""
     script = pathlib.Path(repo).resolve() / "nyx.py"
+    data, whole = migrated(home)   # before a restart, as above
     lines, ok = restarted(home, script)
-    return "\n".join([*lines, *refused_settings(home, script)]), ok
+    return "\n".join([*data, *lines, *refused_settings(home, script)]), ok and whole
 
 
 class Left(Exception):
@@ -704,8 +832,8 @@ OWN_REPOSITORY = re.compile(r"(?:https://github\.com/|ssh://git@github\.com/|git
 
 
 MADE = {   # every name Nyx writes in its two folders: where there is another, the folder is not Nyx's alone
-    "config": re.compile(r"apps|host\.toml|\.host\..+|notes\.md(?:\.new)?|STOP|stopped|keys|nyx\.service(?:\.old)?|" + re.escape(AGENT) + r"\.plist|\.DS_Store"),
-    "data": re.compile(r"state\.db(?:-journal|-wal|-shm)?|ledger\.jsonl(?:\.cut)?|lock|line|(?:loop|open)\.[0-9a-f]+|restart|api\.token|now|working|chief|suggestions|windows|desktop|work|logs|files|checkouts|(?:trial|answer)\..+|[a-z]+\.log|\.DS_Store"),
+    "config": re.compile(r"apps(?:\.new)?|host\.toml|\.host\..+|notes\.md(?:\.new)?|STOP|stopped|keys|nyx\.service(?:\.old)?|" + re.escape(AGENT) + r"\.plist|\.DS_Store"),
+    "data": re.compile(r"state\.db(?:-journal|-wal|-shm)?|ledger\.jsonl(?:\.cut)?|lock|line|(?:loop|open)\.[0-9a-f]+|restart|api\.token|now|working|chief|suggestions|windows|desktop|work|logs|files|checkouts|now\.json|\.?before-update\.tar\.gz.*|(?:trial|answer)\..+|[a-z]+\.log|\.DS_Store"),
 }
 
 

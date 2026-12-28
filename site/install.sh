@@ -71,18 +71,21 @@ fi
 
 dir="${NYX_HOME:-$HOME/.local/share/nyx}" before=""
 if [ -d "$dir/.git" ]; then
-    git -C "$dir" fetch -q --tags origin
     before="$(git -C "$dir" rev-parse HEAD)"
+    say "Nyx is here already, $(git -C "$dir" describe --tags --always). Looking for a newer version..."
+    git -C "$dir" fetch -q --tags origin
 elif [ -e "$dir" ]; then
     fail "$dir is there and is not Nyx's; move it away, or name another folder in NYX_HOME"
 else
     mkdir -p "$(dirname "$dir")"
+    say "Fetching Nyx into $dir..."
     git clone -q https://github.com/yumima/nyx "$dir"
 fi
 
 # The newest tagged version; before the first one, the main branch.
 tag="$(git -C "$dir" tag --sort=-v:refname | head -n 1)"
 if [ -n "$tag" ]; then
+    if [ -n "$before" ] && [ "$before" = "$(git -C "$dir" rev-parse "$tag^{commit}")" ]; then say "$tag is the newest version."; else say "$([ -n "$before" ] && echo Moving to || echo Installing) $tag..."; fi
     git -C "$dir" checkout -q "$tag"
 else
     git -C "$dir" checkout -q main
@@ -92,7 +95,9 @@ fi
 git -C "$dir" config nyx.installer yes   # so that `nyx uninstall` knows the folder for its own, wherever it is
 "$py" "$dir/nyx.py" install
 if [ -n "$before" ] && [ "$before" != "$(git -C "$dir" rev-parse HEAD)" ]; then   # a loop that runs has the earlier version in it until it is started again
+    say "Bringing your settings, record and folders to this version..."
     "$py" "$dir/nyx.py" update --moved || true
+    say "Updated to $(git -C "$dir" describe --tags --always)."
 fi
 # Its icon, once: one that was taken off the desktop or the dock stays off. nyx desktop --install keeps the mark itself:
 # yes, or the places, desktop and dock, where it failed and a later install could still do it. Only those are tried again.

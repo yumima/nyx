@@ -56,6 +56,7 @@ class UpdateEnded(unittest.TestCase):
 
     def version(self, name, tests):
         (self.copy / "tests").mkdir(exist_ok=True)
+        (self.copy / "nyx.py").write_text("")
         (self.copy / "tests/__main__.py").write_text(f"# {name}\n{tests}")
         self.git("add", "-A"); self.git("commit", "-q", "-m", name); self.git("tag", name); self.git("push", "-q", "origin", name)
 
@@ -67,7 +68,7 @@ class UpdateEnded(unittest.TestCase):
     def test_what_an_update_is_doing_is_shown_all_the_while(self):
         self.newer("import os, time\nassert os.environ['NYX_TESTS_SHOWN']\nprint('noise')\nfor n in (1, 2): print(n, 'of 2 files', flush=True); time.sleep(1.2)\n"); shown, said = [], []
         self.assertTrue(ops.update(self.copy, run.Home(self.root / "config", self.root / "data"), said.append, shown.append)[1])
-        self.assertEqual((shown[0], shown[-1]), ("Looking for a newer version", "Its tests passed: moving to v0.0.2")); self.assertIn("Ctrl-C stops them, and nothing is changed", said[0])
+        self.assertEqual((shown[0], shown[-1]), ("Looking for a newer version", "Moving your settings, record and folders to this version")); self.assertIn("Ctrl-C stops them, and nothing is changed", said[0])
         self.assertIn("Testing v0.0.2: 0 s", shown); self.assertTrue(any(line.startswith("Testing v0.0.2: 1 of 2 files, ") for line in shown), shown); self.assertTrue(any(line.startswith("Testing v0.0.2: 2 of 2 files, ") for line in shown), shown)
         self.assertEqual((ops.lasted(9), ops.lasted(65), ops.lasted(600)), ("9 s", "1 min 05 s", "10 min 00 s"))
     def test_one_line_is_written_over_in_a_terminal_and_a_file_gets_few(self):

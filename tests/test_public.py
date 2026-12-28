@@ -32,11 +32,15 @@ def names(apps):
     found = set()
     for app in nyx.app_paths(apps):
         if repository(app) != repository(ROOT):
-            found |= {app.name, *(config["name"] for config in (nyx.load(files)[0] for files in (nyx.read_folder(app), nyx.on_main(app)) if files) if config)}
+            kept = nyx.settings_folder(app, apps)
+            found |= {app.name, *(config["name"] for config in (nyx.load(files)[0] for files in (nyx.read_folder(kept), nyx.on_main(kept)) if files) if config)}
     return sorted(found)
 
 
 class Public(unittest.TestCase):
+    def test_this_repository_holds_no_settings_of_its_own(self):
+        """Whoever clones Nyx gets Nyx, and not the application its maintainer looks after with it."""
+        listed = subprocess.run(["git", "ls-files", "-c", ".nyx"], cwd=ROOT, capture_output=True, text=True, check=True).stdout; self.assertEqual(listed, ""); self.assertIn("/.nyx/", (ROOT / ".gitignore").read_text().split())
     def test_no_file_that_git_would_publish_is_private(self):
         self.assertEqual(self.found(()), {})
     def test_no_file_that_git_would_publish_names_a_private_application(self):

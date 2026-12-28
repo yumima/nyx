@@ -587,8 +587,8 @@ class Upkeep(Fixture):
         version("v0.1.10", "self.fail()"); git("tag", "v9"); git("tag", "v9.0.0-rc1"); git("checkout", "-q", "--detach", "v0.1.9")   # numbers, not letters; a tag of another form is no version
         self.assertEqual(update(), ("v0.1.10 fails its own tests: test_x; nothing was updated", False)); self.assertEqual(said, ["v0.1.10 is newer than v0.1.9: running its own tests, a few minutes. Ctrl-C stops them, and nothing is changed"])
         self.assertIn("self): pass", (repo / "tests/test_x.py").read_text())
-        git("checkout", "-q", "main"); (repo / "nyx.py").write_text("import json\nprint(json.dumps({'host': [], 'applications': [], 'next': []}))\n"); version("v0.2.0", "pass"); git("checkout", "-q", "--detach", "v0.1.9")
-        self.assertEqual(update(), ("now at v0.2.0", True))
+        git("checkout", "-q", "main"); (repo / "nyx.py").write_text("import json, sys\nprint(json.dumps({'host': [], 'applications': [], 'next': []}) if 'check' in sys.argv else 'your record is moved')\n"); version("v0.2.0", "pass"); git("checkout", "-q", "--detach", "v0.1.9")
+        self.assertEqual(update(), ("now at v0.2.0\nyour record is moved", True))   # by the new version itself
         git("commit", "-q", "--allow-empty", "-m", "ahead"); self.assertEqual(update(), ("this copy is newer than v0.2.0, the newest version; nothing was updated", True))
         self.home.data.mkdir(parents=True, exist_ok=True); (self.home.data / "restart").write_text("x")
         with unittest.mock.patch.object(ops, "restarted", lambda home, script, windows=True: (["the service was restarted and runs it"], True)): self.assertTrue(update()[0].endswith("\nthe service was restarted and runs it"))

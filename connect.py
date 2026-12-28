@@ -803,7 +803,7 @@ def account(home, name, address, say=print, secret=None, open=None, ask=None):
     if read and "address" in NETWORKS.get(network, {}):   # the list adds the part that is missing
         raise Refused(f"the source {read} reads {address} already. To post there too: nyx connect account, with no address, and choose {NETWORKS[network]['title']} from the list; it shows what to add")
     network = network or network_of(server, open)
-    waiting = service.account_waiting(found.path, found.ref, found.config.get("outputs", {}))
+    waiting = service.account_waiting(*found.settled, found.config.get("outputs", {}))
     if waiting:   # two made from one main branch would change the same places of app.toml
         raise Refused(f"the branch {waiting} is there already and not merged: merge it first, or remove it with git branch -D {waiting}")
     for kept in ((), keys.held(home, name)):   # first the name it has by its settings alone, whose branch may wait for a merge; then one whose key is no other's
@@ -812,7 +812,7 @@ def account(home, name, address, say=print, secret=None, open=None, ask=None):
             raise Refused(wrong)
         branch, key = service.ACCOUNT_BRANCH + called, f"{called}-key"
         try:
-            wrong = service.branch_there(found.path, branch)
+            wrong = service.branch_there(found.settled[0], branch)
         except (OSError, subprocess.SubprocessError) as error:
             raise Refused(f"git did not answer: {type(error).__name__}") from None
         if wrong:
@@ -827,7 +827,7 @@ def account(home, name, address, say=print, secret=None, open=None, ask=None):
     if not value:
         raise Refused("no key was given")
     halted()   # one put on while the key was typed
-    if key in keys.held(home, name) or service.branch_there(found.path, branch):
+    if key in keys.held(home, name) or service.branch_there(found.settled[0], branch):
         raise Refused(f"another run connected {called} while the key was typed; run this again for one more account")
     done = False
     try:   # the connector reads its key from where keys are kept: it is there for the sign-in, and stays only when everything went well
@@ -852,8 +852,8 @@ def account(home, name, address, say=print, secret=None, open=None, ask=None):
                 keys.drop(home, name, key)
     noted(home, name, [("key_changed", key), ("signed_in", {"connector": network, "location": address, "secret": key}, signed)])
     return [f"connected: it signs in as {signed}{f' ({note})' if note else ''}; its key is kept, encrypted for this computer and this account",
-            f"  its settings are on the branch {branch} of {found.path}, one commit on its main branch; nothing was pushed and no pull request is opened",
-            *service.branch_steps(found.path, branch, service.origin_repo(found.path)),
+            f"  its settings are on the branch {branch} of {found.settled[0]}, one commit on its main branch; nothing was pushed and no pull request is opened",
+            *service.branch_steps(found.settled[0], branch, service.origin_repo(found.settled[0])),
             f"  only your merge into the main branch makes it count: then the jobs {called}-posts and {called}-replies run in shadow, and keep what they write on this computer",
             '  mode = "approve" for a job in app.toml, merged like any change, then lets each post wait for your yes']
 

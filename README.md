@@ -56,7 +56,7 @@ Set per job. Each mode includes the permissions of the one before it.
 
 ![An application's plug-in to Nyx: the .nyx folder on the main branch of its own repository, with app.toml, each job's instructions and cases, notes and connectors. The owner and the chief change it through a merge, Nyx reads it from the main branch only, and no agent changes it.](docs/plugin.svg)
 
-Each application carries a `.nyx/` directory in its own repository. `app.toml` declares:
+Each application has a `.nyx/` directory, in its own repository or in a private one beside it. `app.toml` declares:
 
 - `[authority]`: the people who approve, and the accounts that review and merge;
 - `[sources.<name>]`: what jobs read, each through a connector;
@@ -73,7 +73,7 @@ What operations work on is read the same way: a mailbox, issues, pages and feeds
 
 Marketing through social media is a set of such jobs: plan, write, publish, listen, measure. Nyx has connectors for Mastodon, Bluesky, X and a Facebook Page; at TikTok it reads the figures and puts photos in the owner's inbox as a draft; for RedNote and Reddit it writes the post and the owner posts it by hand; and one tool of a server that speaks MCP can be an output too. Each account is one output with a daily limit, and every post and reply is released by a yes to its exact text, until the job has earned acting alone. Nyx reads `.nyx/` only from the default branch.
 
-A public repository exposes `.nyx/` to everyone: it must not contain secrets or customer text.
+A public repository exposes `.nyx/` to everyone: it must not contain secrets or customer text. To show nothing of it, keep it in a git repository of its own, which need never be pushed: `nyx add ~/code/my-app --settings ~/private/my-app`.
 
 ## Improvement
 

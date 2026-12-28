@@ -162,9 +162,9 @@ class Guard(unittest.TestCase):
         self.assertIn("in shadow", self.refused(effect, cfg(), demoted={"fix": "shadow"}, **earned))
         self.assertNotIn("alone", self.refused(effect, cfg("approve"), demoted={"fix": "alone"}, **earned))       # this computer's record tightens, never loosens
         self.assertTrue(self.decide(effect | {"approved_by": "the-owner"}, cfg(), earned=0).allowed)             # and a yes still carries it out
-    def test_no_agent_of_nyx_changes_its_guard_its_limits_or_what_grades_it(self):
+    def test_no_agent_changes_the_settings_of_its_application_or_what_they_refuse(self):
         root = pathlib.Path(__file__).resolve().parents[1]
-        own = guard.nyx.load(guard.nyx.read_folder(root))[0]
+        own = guard.nyx.load(guard.nyx.read_folder(root / "examples/template"))[0]; own["jobs"]["builder"] = {"enabled": True, "purpose": "build", "reads": ["owner"], "makes": ["pull-request"], "mode": "draft", "schedule": "on_new"}; own["paths"]["refused"] = ["guard.py", "limits.py", "cases.py"]
         for path in ("guard.py", "limits.py", "cases.py", ".nyx/app.toml", ".nyx/cases/builder.toml"):
             decision = guard.decide({"job": "builder", "kind": "pull-request", "id": "a1", "branch": "nyx/builder-1", "paths": ["run.py", path]}, own, CALM | {"effects_today": {}})
             self.assertFalse(decision.allowed, path); self.assertIn(path, decision.reason)

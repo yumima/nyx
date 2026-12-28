@@ -601,14 +601,16 @@ def lines(found):
 
 def as_it_was(application, at):
     """The application as its main branch had it at this time, or None when there was none, it can't be used or it has another name."""
-    return as_of(application, "-1", "--first-parent", f"--before={int(at)}", application.ref)
+    before = ("-1", "--first-parent", f"--before={int(at)}")
+    return as_of(application, *before, application.ref, kept=(*before, application.settled[1]))
 
 
-def as_of(application, *which):
-    """The application as it was at the one commit that git's rev-list finds by these words, or None as for `as_it_was`."""
+def as_of(application, *which, kept=()):
+    """The application as it was at the one commit that git's rev-list finds by these words, or None as for `as_it_was`. `kept` are the words that find the commit of its settings, where another folder holds them."""
     try:
         commit = run.git(application.path, "rev-list", *which)
-        files = nyx.read_main(application.path, commit) if commit else {}
+        settled = run.git(application.kept, "rev-list", *kept) if application.kept and commit else commit
+        files = nyx.read_main(application.settled[0], settled) if settled else {}
         config, wrong = nyx.load(files)
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
@@ -646,7 +648,7 @@ def triable(st, application, item):
     if then is not None and item["kind"] == "pull-request":
         try:
             if run.git(application.path, "merge-base", then.ref, commit) == commit:   # merged with no commit of its own, the change is older than the item and stands in the main branch of that time: it is shown against the commit it was made on
-                then = as_of(application, "-1", f"{commit}~1")
+                then = as_of(application, "-1", f"{commit}~1", kept=("-1", "--first-parent", f"--before={int(item['made'])}", application.settled[1]))
             if then is not None and "paths" in item["content"] and set(guard.changed_paths(application.path, then.ref, commit)) != set(item["content"]["paths"]):
                 return left("its change can't be told from the main branch any more")
         except (OSError, subprocess.SubprocessError):

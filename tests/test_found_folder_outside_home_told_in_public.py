@@ -12,7 +12,7 @@ class FolderOutsideHome(unittest.TestCase):
     def said(self, summary):
         """The text of the comment Nyx writes under the pull request of an application whose checkout is at PLACE."""
         home = types.SimpleNamespace(data=pathlib.Path("/srv/nyx-data"), config=pathlib.Path("/srv/nyx-config"))
-        application = types.SimpleNamespace(path=pathlib.Path(PLACE), config={"name": "shop", "repo": "o/shop"})
+        application = types.SimpleNamespace(path=pathlib.Path(PLACE), kept=None, config={"name": "shop", "repo": "o/shop"})
         item = {"id": "a1", "app": "shop", "job": "coder", "ref": "https://example.com/o/shop/pull/7",
                 "content": {"commit": "c" * 40, "branch": "nyx/coder-1", "summary": summary, "tests": "passed"}}
         sent = []
@@ -32,7 +32,7 @@ class FolderOutsideHome(unittest.TestCase):
         self.assertIn("The total is rounded once now", text)   # the words themselves are told
         self.assertNotIn(PLACE, text); self.assertIn("in shop/total.py.", text)
     def test_a_short_folder_spoils_no_other_path_and_a_home_folder_is_never_told(self):
-        home, application = types.SimpleNamespace(data=pathlib.Path("/data"), config=pathlib.Path("/config")), types.SimpleNamespace(path=pathlib.Path("/app"))
+        home, application = types.SimpleNamespace(data=pathlib.Path("/data"), config=pathlib.Path("/config")), types.SimpleNamespace(path=pathlib.Path("/app"), kept=None)
         told = lambda text: codehost.placeless(home, application, text)
         with unittest.mock.patch.object(pathlib.Path, "home", lambda: pathlib.Path("/people/ann")):
             self.assertEqual(told("src/app/main.py, ./app, https://example.com/app and /app/main.py"), "src/app/main.py, ./app, https://example.com/app and app/main.py")
