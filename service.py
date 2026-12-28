@@ -395,7 +395,7 @@ def detail(home, app, node):
                         "record": tally([item for item in items if item["job"] == job], verdicts, against).get((app, job), {}),
                         "present": tally([item for item in items if item["job"] == job and told.get(item["id"]) == mark], verdicts, against).get((app, job), {}),   # what it made as it is told now; anything older, or made before this was noted, is left out
                         "lines": lines[-15:], "ends": ended, "causes": causes(lines), "nothing": idle,
-                        "lessons": taught, "versions": told_before, "better": better(told_before),
+                        "lessons": taught, "versions": told_before, "better": better(told_before), "cases": cases_of(home, application, job, application.files),
                         "items": newest(item for item in items if item["job"] == job)}
     near = sorted({(a if b == node else b).removeprefix("job/") for a, b in one["edges"] if node in (a, b)})
     kinds = () if found["kind"] == "reading" else nyx.PROPOSALS if node == "out/host" else (found["name"],)
@@ -487,17 +487,21 @@ def at_work(now, app, job):
 
 def agents(home, lines=None, app=None):
     """Every enabled job as the agent it is: what it is for, who does its work, what it is doing now, how its last runs
-    went, what became of what it made, as `ends` how its work of the last days ended and, as `review`, how much review changed of what was merged. The applications and the ledger are read once, so all of it is of one moment. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
+    went, what became of what it made, as `ends` how its work of the last days ended and, as `review`, how much review changed of what was merged. `lessons_untried` names the lessons it is told that were not tried with the engine or model it has now. The applications and the ledger are read once, so all of it is of one moment. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
     apps, lines = chosen(home, app), log(home, limit=None) if lines is None else lines
     listed, now, record, reviewed, ended, found = jobs(home, apps, lines), doing(home), records(home), reviews(home, app), ends(home, WEEK_OF_ENDS, app, lines), []
     pictures = {one["app"]: {node["name"]: node for node in one.get("nodes", []) if node["kind"] == "job"} for one in graph(home, apps, listed)}
-    st = home.state()
+    st, untried = home.state(), {}
+    for taught in lessons(home, app, st):
+        if taught["state"] == "told" and taught["untried"]:
+            untried.setdefault((taught["app"], taught["job"]), []).append(taught["source"][:8])
     for one in listed:
         node, values = pictures[one["app"]][one["job"]], apps[one["app"]].config["jobs"][one["job"]]
         running = at_work(now, one["app"], one["job"])
         found.append(one | {"purpose": values["purpose"], "reads": values["reads"], "makes": values["makes"], "engine": node["engine"], "named": node["named"], "problem": node["problem"],
                             "state": standing(one, node["problem"], bool(running)), "since": running["since"] if running else None, "runs": st.last_runs(one["app"], one["job"], 50), "outputs": outputs(home, one["app"], one["job"], bool(running)), "record": record.get((one["app"], one["job"]), {}),
-                            "ends": ended.get((one["app"], one["job"])) or no_end(), "review": reviewed.get((one["app"], one["job"])) or review_share([], {})})
+                            "ends": ended.get((one["app"], one["job"])) or no_end(), "review": reviewed.get((one["app"], one["job"])) or review_share([], {}),
+                            "lessons_untried": untried.get((one["app"], one["job"]), [])})
     st.db.close()
     return found
 
@@ -906,19 +910,94 @@ def told_once(known, key, ask):
 
 
 def needs(home, app=None, apps=None):
-    """The inbox with what `need` says of each under "need", and under "suggestion" what a strong engine suggested for it, as
+    """The inbox with what `need` says of each under "need", under "rests" what its answer rests on, as `rests_on` tells it, and under "suggestion" what a strong engine suggested for it, as
     suggest.of tells it: what is the owner's first, each part in the inbox's own order. No engine is asked. With `app`, of that application alone."""
     import suggest   # here, not at the top: it reads this module
     apps = run.applications(home) if apps is None else apps
     items, known, st = inbox(home, app, apps), nyx.once(home, "known", dict), home.state()
     try:
-        items = [item | {"need": answerable(home, st, item, apps, known)} for item in items]
+        items = [item | {"need": answerable(home, st, item, apps, known), "rests": rests_on(st, settings(apps, item["app"]), item)} for item in items]
         return sorted((item | {"suggestion": suggest.of(home, item, apps, item["need"], known)} for item in items), key=lambda item: not item["need"]["yours"])
     finally:
         st.db.close()
 
 
 def plain_line(text): return "".join(letter for letter in " ".join(str(text).split()) if letter.isprintable())   # one line, and nothing a terminal would act on
+
+
+REST_LONG, REST_MOST, STILL_LISTED = 1200, 8, 3   # characters of one such line, which hold a sentence with its reason, or a finding, the most sentences of a planner's own list, and how many findings are told in full
+WAY_BACK = "Nyx does not take a merged change back: a person reverts its merge, or asks a job for a change that does. What was done with it meanwhile, such as a release, stays."
+
+
+def rests_on(st, config, item):
+    """What the decision about an open pull request or a waiting plan rests on, from Nyx's own record alone: [{"what", "short", "look",
+    "lines"}], a heading, the same in a few words, whether it is a reason to look closer, and its plain lines. What is not on the record is
+    said as not known, and the words of whoever made the change stand in none of it. [] for anything else, and where the settings can't be used."""
+    content = item["content"] if isinstance(item["content"], dict) else {}
+    if config is None or item["status"] not in OPEN or "forgotten" in content or item["job"] not in config["jobs"]:
+        return []
+    def part(what, short, lines, look=False): return {"what": what, "short": short, "look": look, "lines": [said if len(said := plain_line(one)) <= REST_LONG else said[:REST_LONG - 1] + "…" for one in lines]}
+    def own(name, none):
+        """A list the planner wrote into its item, in its own words."""
+        given = content.get(name, "")
+        given = [given] if isinstance(given, str) and given.strip() else given
+        if not given:
+            return [none]
+        return given[:REST_MOST] if isinstance(given, list) and all(isinstance(one, str) for one in given) else ["they can't be read"]
+    if item["kind"] == "item" and run.planned(config, item["job"]):
+        done = content["done"] if run.plain_done(content.get("done")) else []
+        files = content["files"] if run.plain_files(content.get("files")) else []
+        choices, risks = own("choices", "it names none"), own("risks", "it names none")
+        return [part("Finish line", f"{len(done)} sentence{'' if len(done) == 1 else 's'} to meet" if done else "no finish line", done or ["it has none"], not done),
+                part("Files it touches", f"{len(files)} file{'' if len(files) == 1 else 's'}" if files else "names no files", [run.listed(files, str)] if files else ["it names none"]),
+                part("Choices it made, in the planner's words", "" if "choices" not in content else "names its choices", choices), part("Risks, in the planner's words", "" if "risks" not in content else "names its risks", risks)]
+    if item["kind"] != "pull-request" or "pull-request" not in config["jobs"][item["job"]]["makes"]:
+        return []
+    commit, kept, unknown = content.get("commit", ""), None, "not known"
+    last = run.last_round(st, item["id"])
+    before = st.noted(item["id"], f"review/{last['base']}") if last and last["stands"] == "handed" and last["base"] != commit else None
+    if before is not None:   # its branch was taken back to a commit Nyx made before this one: what is known of that one counts
+        commit, content = last["base"], json.loads(last["was"]) if last["was"] else {}
+    elif last and last["stands"] == "handed" and last["base"] != commit:   # its branch at the code host holds a commit of someone else: nothing Nyx knows is of that one, and that is the one that would be merged
+        return [part("Finish line", "a newer commit, not looked at by Nyx", [f"its branch holds a commit Nyx did not make, {last['base'][:12]}: it was not reviewed, and nothing is known of the finish line with it"], True),
+                part("Tests of this commit", "its tests are not known", ["not known: Nyx ran none on that commit"], True), part("Taking it back", "", [WAY_BACK])]
+    with contextlib.suppress(sqlite3.Error, ValueError):
+        kept = st.noted(item["id"], f"review/{commit}")
+    if kept is None:
+        finish = part("Finish line", "its review is not known", ["what its reviewer answered for this commit is not known"], True)
+        plan, still = part("Against its plan", "", [unknown]), part("Still listed by its reviewer", "", [unknown])
+    else:
+        done, answers, findings, why = kept["done"], kept["answers"], kept["findings"], kept["why"]
+        said = [run.Answer(*one) for one in answers] if answers else [run.Answer("not looked at")] * len(done)
+        lines = [f"{one.said}: {sentence}" + (f" ({one.why})" if one.why else "") for one, sentence in zip(said, done)]
+        if answers and kept["by"]:
+            lines.append(f"answered by {kept['by']}" + (f"; {why}" if why else ""))
+        hold = sum(one.said == run.HOLDS for one in said)
+        finish = (part("Finish line", "its finish line can't be read", ["it can't be read as a list of sentences"], True) if kept["garbled"] else part("Finish line", "no finish line", ["its task has none"]) if not done
+                  else part("Finish line", f"{hold} of {len(done)} sentences hold" if answers else "finish line not looked at", lines, hold < len(done)))
+        beyond, missing = kept["beyond"], kept["missing"]
+        plan = (part("Against its plan", "its files were not compared" if kept.get("unlike") == run.NOT_PATHS else "", [kept.get("unlike") or unknown], kept.get("unlike") == run.NOT_PATHS) if beyond is None else part("Against its plan", "kept to its plan", ["it kept to the files its plan names"]) if not beyond and not missing
+                else part("Against its plan", " and ".join(filter(None, (f"{len(beyond)} file{'' if len(beyond) == 1 else 's'} beyond its plan" if beyond else "", f"{len(missing)} planned and not changed" if missing else ""))),
+                          [*([f"changed beyond it: {run.listed(beyond, str)}"] if beyond else []), *([f"named in it and not changed: {run.listed(missing, str)}"] if missing else [])], True))
+        count = sum(one.get("more", 1) for one in findings or ())
+        full = [one for one in findings or () if "more" not in one][:STILL_LISTED]
+        still = (part("Still listed by its reviewer", "not reviewed", [f"not reviewed: {why}"], True) if findings is None else part("Still listed by its reviewer", "nothing left by its reviewer", ["nothing"]) if not count
+                 else part("Still listed by its reviewer", f"{count} finding{'' if count == 1 else 's'} left", [*(f"{one['file']}{', line ' + str(one['line']) if one['line'] else ''}: {one['wrong']}" for one in full), *([f"and {count - len(full)} more"] if count > len(full) else [])], True))
+    ran, tests = content.get("tested", ""), str(content.get("tests", ""))
+    proof = bool(config["jobs"][item["job"]].get("proof"))
+    ended = "" if "could not tell" in tests else tests_ended(tests)
+    short = ("its tests fail, as a proof's must" if proof else "tests failed on this commit") if ended == "failed" else "tests passed on this commit" if ended else "how its tests ended is not clear"
+    tests = (part("Tests of this commit", short, [tests], ended != ("failed" if proof else "passed")) if ran and ran == commit else part("Tests of this commit", "its tests are not known", [f"not known: they were run on {str(ran)[:12]}, not on this commit"], True) if ran
+             else part("Tests of this commit", "tests not run", ["they were not run on this commit" + (f": {tests}" if tests else "")], True))
+    if before is not None:
+        finish["lines"].insert(0, f"its branch was taken back to {commit[:12]}, the commit before its revision: all of this is of that one")
+    return [finish, tests, plan, still, part("Taking it back", "", [WAY_BACK])]
+
+
+def rest_lines(item):
+    """The same for a terminal: each heading with its lines, and the address of the change where it has one."""
+    found = item.get("rests") or ()
+    return [line for one in found for line in (f"{one['what']}{', look closely' if one['look'] else ''}:", *(f"  {each}" for each in one["lines"]))] + ([f"the change: {plain_line(item['ref'])}"] if found and item["kind"] == "pull-request" and linked(item["ref"]) else [])
 
 
 def on_their_own(count): return f"{count} goes on by itself" if count == 1 else f"{count} go on by themselves"
@@ -1412,7 +1491,8 @@ def item(home, id, shares=False):
     if found and found["job"] != nyx.MONITOR:   # what Nyx itself found, no engine made
         by = st.makers().get(found["id"])
         found["made_with"] = {"engine": by[0], "model": by[1]} if by else None
-    found = shown(found) if found else None
+    rests = rests_on(st, settings(run.applications(home), found["app"]), found) if found and shares else []
+    found = shown(found) | {"rests": rests} if found and shares else shown(found) if found else None
     if found and found["kind"] == "pull-request":
         apps = run.applications(home)
         found = with_rounds(st, found, home.host(), settings(apps, found["app"]))
@@ -2087,38 +2167,213 @@ VERDICTS = ("right", "wrong")
 
 
 def case(home, id):
-    """One judged item as a case its job can be graded on: the input its run was shown, and how many things made from it
-    people judged right. Returns (the TOML text, "") or (None, why not). It is written for the owner to put into
-    .nyx/cases/<job>.toml on the main branch: Nyx itself never changes the cases that grade a job."""
+    """One judged item as a case its job can be graded on. Returns (the TOML text, "") or (None, why not). Of what a model
+    made it is the input its run was shown, and how many things made from it people judged right; of a pull request the
+    task, the commit its change was made on and, where it was judged right, what is known of that change. What the record
+    doesn't hold is said and never filled in. It is written for the owner to put into .nyx/cases/<job>.toml on the main
+    branch, or among the hidden cases: Nyx itself never changes the cases that grade a job."""
     st = home.state()
     try:
         found = st.find_item(id)
         if found is None:
             return None, f"no single item begins with {id!r}"
-        verdicts, kept = st.verdicts(), st.made_from(found["id"])
-        if found["id"] not in verdicts:
-            return None, "a case comes from a person's verdict: judge it first"
-        if kept is None:
-            return None, "what it was made from is not kept: only a model's run keeps its input, and only as long as items are kept"
-        texts, made = kept
-        right, wrong = (sum(1 for one in made if verdicts.get(one, ("",))[0] == word) for word in ("right", "wrong"))
-        verdict, who, why = verdicts[found["id"]][:3]
-        clean = lambda words: "".join(letter for letter in " ".join(str(words).split()) if letter.isprintable())   # a comment takes no control character
-        text = "\n\n".join(texts).encode("utf-8", "replace").decode("utf-8")
-        quoted = json.dumps(text, ensure_ascii=False).replace("\x7f", "\\u007f")   # a JSON string is a TOML string, but for this one character
-        lines = [f"# {clean(found['job'])}: {clean(title(found))[:100]}", f"# judged {verdict} by {clean(who)}" + (f": {clean(why)}" if why else "")]
-        if len(texts) > 1:
-            lines.append(f"# the run was shown {len(texts)} inputs at once; they are joined here")
-        # How many things the input should give is the owner's to say. It is filled in only where people judged everything the run made.
-        counted = f"makes = {right}"
-        if len(made) > right + wrong:
-            lines.append(f"# of {len(made)} made from this input, {right} judged right, {wrong} wrong, the rest not judged: say how many it should make")
-            counted = "# " + counted
-        elif not right:
-            lines.append("# makes = 0 says nothing should be made from this input. If something should, only not this, say how many and what it must contain.")
-        return "\n".join(lines + ["[[case]]", f"input = {quoted}", counted]) + "\n", ""
+        application = run.applications(home).get(found["app"])
+        return as_case(st, application, found, known_of(st, application, found["app"], [found]))
     finally:
         st.db.close()
+
+
+def known_of(st, application, app, items):
+    """What the cases of these items are made with, looked up once for all of them: people's verdicts, which of the commits
+    their changes were made on the repository has (None when git gave no answer), what the owner asked for each pull
+    request, and which of these were revised."""
+    asked = {f"owner/{one['id']}": one["text"] for one in st.asks(app)}
+    bases = {base for one in items if isinstance(base := one["content"].get("base"), str) and re.fullmatch(r"[0-9a-f]{40,64}", base)}
+    there = set() if application is not None else None
+    if bases and application is not None:
+        try:
+            said = subprocess.run(["git", "-C", str(application.path), "cat-file", "--batch-check=%(objectname) %(objecttype)"], input="".join(f"{base}\n" for base in bases), capture_output=True, text=True, timeout=30)
+            there = None if said.returncode else {line.removesuffix(" commit") for line in said.stdout.splitlines()}
+        except (OSError, subprocess.TimeoutExpired):
+            there = None
+    return {"verdicts": st.verdicts(), "there": there, "revised": st.revised(), "asked": {one["item"]: asked[one["input"]] for one in st.askings(app) if one["item"] and one["input"] in asked}}
+
+
+def spelled(text):
+    """A text as a TOML string on one line. A JSON string is one but for a few characters; whatever a terminal could act on or that can't be seen is spelled out."""
+    sound = json.dumps(text.encode("utf-8", "replace").decode("utf-8"), ensure_ascii=False)
+    return sound if sound.isprintable() else "".join(letter if letter.isprintable() else f"\\u{ord(letter):04x}" if ord(letter) < 0x10000 else f"\\U{ord(letter):08x}" for letter in sound)
+
+
+def task_of(st, found, known):
+    """The task a pull request was made for, as its engine was given it: (its words, ""), or (None, why not). Kept with
+    the change for a time; after that the item or the asking it was made for still says it, as long as that is kept."""
+    task, planned = st.noted(found["id"], "task"), found["content"].get("for")
+    if task is None and isinstance(planned, str):
+        item = st.item(planned)
+        if item is None or item["content"].get("forgotten"):
+            return None, f"the task it was made for is not kept: Nyx keeps a task with its change, and what a closed item says, for {run.KEEP_DAYS} days"
+        task = {"item": planned, "text": json.dumps(item["content"], ensure_ascii=False, sort_keys=True)}   # as `run.sense` hands it on
+    elif task is None and found["id"] in known["asked"]:
+        task = {"asked": known["asked"][found["id"]]}
+    words = (task or {}).get("asked", (task or {}).get("text"))
+    if not isinstance(words, str):
+        return None, f"the task it was made for is not kept: Nyx keeps a task with its change for {run.KEEP_DAYS} days, and no item or asking in the record says it"
+    if isinstance(task.get("item"), str):
+        with contextlib.suppress(ValueError):
+            plan = json.loads(words)
+            if isinstance(plan, dict) and run.plain_done(plan.get("done")):   # the engine is handed it once more, as the last of its inputs
+                words += "\n\n" + run.finish_line(plan["done"])[0]["text"]
+    return words, ""
+
+
+def tests_ended(said):
+    """How the application's tests ended with a change, from the words Nyx kept of it: passed, failed, or "" where they were not all run to their end."""
+    counts = re.match(r"Totals: (\d+) passed, (\d+) failed, 0 didn't finish\. Nothing was skipped\.", said if isinstance(said, str) else "")
+    return "" if counts is None else "failed" if int(counts[2]) else "passed" if int(counts[1]) else ""
+
+
+def judged_content(st, found, known):
+    """What a pull request held when its verdict was given, which a revision after that is not: (its content, ""), or (what it holds now, why it can't be told)."""
+    when = known["verdicts"][found["id"]][3]
+    later = [one for one in st.rounds(found["id"]) if one["at"] > when] if found["id"] in known["revised"] else []
+    if not later:
+        return found["content"], ""
+    if later[0]["was"] and later[0]["stands"] != "handed":   # what the first revision after the verdict took the place of
+        return json.loads(later[0]["was"]), ""
+    return found["content"], "it was judged before its last revision or its handing back, and which change was meant is not kept"
+
+
+def change_case(st, found, job, known):
+    """The lines of a case from a judged pull request: (comments, the case itself, ""), or (None, None, why not)."""
+    content, untold = judged_content(st, found, known)
+    base, refused = content.get("base"), found["status"] == run.REFUSED or found["status"] == run.DONE and found["reason"] == run.TAKEN_OVER   # what a person took over stays refused, as `run.outcome` counts it
+    if not job:
+        return None, None, "its application, as it is now, has no such job to grade"
+    words, why = task_of(st, found, known)
+    if words is None:
+        return None, None, why
+    if not isinstance(base, str) or not re.fullmatch(r"[0-9a-f]{40,64}", base):
+        return None, None, "the commit its change was made on is not kept, and on another one it would be another task"
+    if known["there"] is None:
+        return None, None, "git gave no answer, so whether the repository still has the commit its change was made on can't be told"
+    if base not in known["there"]:
+        return None, None, f"the repository no longer has the commit its change was made on, {base[:10]}"
+    said, lines = ["# its input is the task as its engine was given it, a finish line after it where the task has one"], ["[[case]]", f"input = {spelled(words)}", f"at = {spelled(base)}"]
+    if untold:
+        said.append(f"# {untold}")
+    elif found["id"] in known["revised"] and content is not found["content"]:
+        said.append("# the change was revised after this verdict: what stands here is the one that was judged")
+    elif found["id"] in known["revised"]:
+        said.append("# the change was revised after its reviewer asked for more: what was asked for is not in the input")
+    paths = [one for one in content.get("paths") or [] if isinstance(one, str)] if isinstance(content.get("paths"), list) else []
+    # A path is a pattern here: what a pattern reads as more than itself is put in brackets. A letter TOML can't hold is spelled ?, which is any one letter.
+    paths = "[" + ", ".join(spelled("".join(f"[{letter}]" if letter in "*?[" else letter for letter in one)) for one in paths) + "]" if paths else ""
+    proof = bool(job.get("proof"))
+    if known["verdicts"][found["id"]][0] == "right" and not refused and not untold:
+        lines += ["makes = 1", f"changes = {paths}" if paths else "# changes is left out: the paths it changed are not kept"]
+        lines.append(f"passes = {'false' if proof else 'true'}" if tests_ended(content.get("tests")) == ("failed" if proof else "passed")
+                     else f"# passes is left out: the record doesn't say that the application's tests {'failed' if proof else 'passed'} with it, but: {plain_line(content.get('tests') or 'nothing')[:200]}")
+        return said, lines, ""
+    if refused:
+        said.append(f"# the guard refused it: {plain_line(found['reason'])[:200]}. A case counts a change the guard would refuse as none")
+    return said, [*lines, "# What is right here is yours to fill in, one or more of these. As long as none is, any answer passes this case.",
+                  "# makes = 1   # a change is to be made; 0: none is",
+                  "# changes = []   # paths it must touch" + (f"; this one touched {paths}" if paths else ""),
+                  "# leaves = []   # paths it may not touch",
+                  "# contains = []   # words the change must hold",
+                  "# never = []   # words it may not hold",
+                  "# passes = false   # the application's tests fail with it, as a proof's must" if proof else "# passes = true   # the application's tests pass with it"], ""
+
+
+def made_case(st, application, found, kept, known):
+    """The lines of a case from what a model made: (comments, the case itself)."""
+    config, verdicts, (texts, made) = application.config if application is not None else None, known["verdicts"], kept
+    right, wrong = (sum(1 for one in made if verdicts.get(one, ("",))[0] == word) for word in ("right", "wrong"))
+    asked, words = {one["text"] for one in st.asks(found["app"], found["job"])}, []
+    for text in texts:   # an asking is kept with who asked, which is no part of what an engine is told
+        with contextlib.suppress(ValueError):
+            asking = json.loads(text)
+            text = asking["asked"] if isinstance(asking, dict) and set(asking) == {"asked", "by"} and asking["asked"] in asked else text
+        words.append(text)
+    joined = "\n\n".join(words)
+    said, lines = [], ["[[case]]", f"input = {spelled(joined)}"]
+    if len(texts) > 1:
+        said.append(f"# the run was shown {len(texts)} inputs at once; they are joined here")
+    if any((st.instead(one) or {}).get("new") == found["id"] for one in made):
+        said.append("# it took the place of an earlier plan, as a person asked in words of their own: those are not in the input")
+    plan = found["kind"] == "item" and config is not None and run.planned(config, found["job"])
+    if plan:
+        said.append("# a case can say how many plans are made and what stands in them. Whether a plan is a good one no case can tell")
+        if "files" in config["jobs"].get(found["job"], {}).get("reads", ()):
+            said.append("# its job read files of the application for it: which, and at which commit, is not kept, and a job that makes no pull request is graded on the input alone")
+    # How many things the input should give is the owner's to say. It is filled in only where people judged everything the run made.
+    counted = f"makes = {right}"
+    if len(made) > right + wrong:
+        said.append(f"# of {len(made)} made from this input, {right} judged right, {wrong} wrong, the rest not judged: say how many it should make")
+        counted = "# " + counted
+    elif plan and wrong:   # that a plan is wrong doesn't say that none was wanted
+        return said, [*lines, "# What is right here is yours to fill in, one or more of these. As long as none is, any answer passes this case.",
+                      f"# makes = 1   # how many plans it should make; of {len(made)} made, {right} judged right, {wrong} wrong",
+                      "# expect = {}   # what fields of the first plan must say",
+                      "# contains = []   # words the plans must hold",
+                      "# never = []   # words they may not hold"]
+    elif not right:
+        said.append("# makes = 0 says nothing should be made from this input. If something should, only not this, say how many and what it must contain.")
+    return said, [*lines, counted]
+
+
+def as_case(st, application, found, known):
+    """What `case` tells, of an item that was found."""
+    if found["id"] not in known["verdicts"]:
+        return None, "a case comes from a person's verdict: judge it first"
+    kept, config = st.made_from(found["id"]), application.config if application is not None else None
+    if kept is not None:
+        said, lines = made_case(st, application, found, kept, known)
+    elif found["kind"] == "pull-request":
+        said, lines, why = change_case(st, found, config["jobs"].get(found["job"]) if config else None, known)
+        if why:
+            return None, why
+    else:
+        return None, f"what it was made from is not kept: Nyx keeps what a run was given for {run.KEEP_DAYS} days"
+    verdict, who, why = known["verdicts"][found["id"]][:3]
+    app, job = plain_line(found["app"]), plain_line(found["job"])
+    return "\n".join([f"# {job}: {plain_line(title(found))[:100]}", f"# judged {verdict} by {plain_line(who)}" + (f": {plain_line(why)}" if why else ""), *said,
+                      f"# in .nyx/cases/{job}.toml the job can see it. One it may not see goes into {app}/{job}.toml in the folder host.toml names as hidden",
+                      "# its words are from Nyx's own record: read them before they go where others can", *lines]) + "\n", ""
+
+
+def cases_of(home, application, job, files):
+    """How a job stands with its cases: {"has": how many these files hold, None when they can't be read; "needed": how
+    many before a change to it can be judged; "more": how many further ones `case` would make of what people judged, None
+    where that can't be told, and "unknown" why}. Items judged of one input make one case, and one whose
+    input is among its cases already is not counted. Hidden cases are not looked at."""
+    try:
+        listed = tomllib.loads(files.get(f"cases/{job}.toml", b"").decode("utf-8")).get("case", [])
+        listed = [one for one in listed if isinstance(one, dict)] if isinstance(listed, list) else None
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError):
+        listed = None
+    more, unknown = None, "this is no application of this computer"
+    if application is not None:
+        st, app = home.state(), application.config["name"]
+        try:
+            verdicts = st.verdicts()
+            items = [one for one in st.items(app=app) if one["job"] == job and one["id"] in verdicts]
+            known, there = known_of(st, application, app, items), {one.get("input") for one in listed or [] if isinstance(one.get("input"), str)}
+            made = [tomllib.loads(text)["case"][0] for one in items if (text := as_case(st, application, one, known)[0])]
+        finally:
+            st.db.close()
+        more, unknown = len({(one["input"], one.get("at")) for one in made if one["input"] not in there}), ""
+        if known["there"] is None and any(one["kind"] == "pull-request" for one in items):
+            more, unknown = None, "git gave no answer"
+    return {"has": None if listed is None else len(listed), "needed": cases.WIN, "more": more, "unknown": unknown}
+
+
+def cases_words(count):
+    """The same in words, for every interface."""
+    has = "its cases can't be read" if count["has"] is None else f"{count['has'] or 'no'} case{'' if count['has'] == 1 else 's'}"
+    more = "how many more could be made of judged items is not known: " + count["unknown"] if count["more"] is None else f"{count['more']} more can be made of judged items" + (", each with nyx case <id>" if count["more"] else "")
+    return f"{has}; a change to it can be judged from {count['needed']} on; {more}"
 
 
 @recorded
@@ -2142,7 +2397,7 @@ def judge(home, id, verdict, why, who):
             why = " ".join(why.split())[:300]
             st.judge(found["id"], verdict, who, why)   # the reason is a person's free words: kept with the verdict, out of the ledger
             if why:   # and it waits as a lesson for the job: nothing is told until the owner says so
-                st.lesson_proposed(found["id"], found["app"], found["job"], verdict, why, who, run.instructed(apps[found["app"]], found["job"]))
+                st.lesson_proposed(found["id"], found["app"], found["job"], verdict, why, who, run.instructed(apps[found["app"]], found["job"]), *st.makers().get(found["id"], ("", "")))
             else:
                 st.lesson_dropped(found["id"])
             run.record(home, app=found["app"], job=found["job"], stage="verdict", item=found["id"], kind=found["kind"], result=verdict, by=who)
@@ -2154,10 +2409,11 @@ def judge(home, id, verdict, why, who):
 
 def lessons(home, app=None, st=None):
     """Every lesson with where it stands: proposed (waiting for the owner), told, retired, or expired; and who would hear it
-    now: `engine`, `local` and `unknown`, as `reach` tells them, and `reach`, the same in words."""
+    now: `engine`, `local` and `unknown`, as `reach` tells them, and `reach`, the same in words. `learned_engine` and `learned_model` are those whose work it was learned from, "" where
+    not known, and `untried` and `needed` say, as `still_needed` does, whether it was tried with what its job uses now."""
     apps, own = run.applications(home), st or home.state()
     try:
-        found = [one | {"state": run.standing(one, run.instructed(apps[one["app"]], one["job"]) if one["app"] in apps and getattr(apps[one["app"]], "config", None) and one["job"] in apps[one["app"]].config["jobs"] else "")}
+        found = [{{"engine": "learned_engine", "model": "learned_model"}.get(field, field): value for field, value in one.items()} | {"state": run.standing(one, run.instructed(apps[one["app"]], one["job"]) if one["app"] in apps and getattr(apps[one["app"]], "config", None) and one["job"] in apps[one["app"]].config["jobs"] else "")}
                  for one in own.lessons(app)]
         if not found:   # no engine is looked up for nothing
             return found
@@ -2167,7 +2423,33 @@ def lessons(home, app=None, st=None):
     finally:
         if st is None:
             own.db.close()
-    return [one | reached[one["app"], one["job"]] | {"reach": reach_words(reached[one["app"], one["job"]])} for one in found]
+    found = [one | reached[one["app"], one["job"]] | {"reach": reach_words(reached[one["app"], one["job"]])} for one in found]
+    return [one | still_needed(one, host) for one in found]
+
+
+def still_needed(one, host):
+    """Was a lesson, with its `reach`, learned from or tried with the engine and model its job uses now? {"untried": True where
+    it was not, False where it was, None where that can't be told; "needed": the same in words, with what came of trying it}."""
+    named = lambda engine, model: f"{engine} ({model})" if model else engine
+    day = lambda at: time.strftime("%Y-%m-%d", time.localtime(at))
+    learned, tried = (one["learned_engine"], one["learned_model"]), (one["tried_engine"], one["tried_model"]) if one["tried"] else ("", "")
+    now = run.maker_of(host, one["engine"]) if one["engine"] else ("", "")
+    alike = [pair for pair in (learned, tried) if pair[0] and pair[0] == now[0]]
+    if not now[0]:
+        untried, words = None, "which engine does the job now is not known, so whether it was tried with that one is not known"
+    elif now[1] and now in alike:
+        untried, words = False, f"learned from {named(*now)} on {day(one['at'])}, which its job uses now" if now == learned else f"tried with {named(*now)} on {day(one['tried_at'])}, which its job uses now"
+    elif not now[1] and alike:
+        untried, words = None, f"which model {now[0]} asks can't be seen, so a newer one would not show"
+    elif any(not model for _, model in alike):
+        untried, words = None, f"which model {now[0]} asked before can't be seen, so whether {now[1]} is a newer one is not known"
+    elif not learned[0] and not tried[0]:
+        untried, words = None, "which engine it was learned from is not known, and it was never tried"
+    else:
+        untried = True
+        words = ((f"learned from {named(*learned)} on {day(one['at'])}" if learned[0] else "which engine it was learned from is not known")
+                 + f"; its job uses {named(*now)} now, and it was not tried with this one: nyx cases <checkout> --lesson {one['source'][:8]} tries it")
+    return {"untried": untried, "needed": words + (f". Tried with {named(*tried)} on {day(one['tried_at'])}: {one['tried']}" if one["tried"] else "")}
 
 
 def reach(st, application, job, host, ready):
@@ -2319,8 +2601,10 @@ def studied(home, name, job, asked, unasked):
                 source = "nyx-" + state.digest([name, job, text])[:10]
                 result = cases.compare(config, application.files, job, engine, None, (taught(now), taught([("advice", text), *now])))
                 st.lesson_dropped(source)   # the same words, proposed before and no longer standing: they wait anew, for the instructions the job has now
-                st.lesson_proposed(source, name, job, "advice", text, f"nyx, with {chosen}, from {len(wrong)} judged wrong", written)
+                st.lesson_proposed(source, name, job, "advice", text, f"nyx, with {chosen}, from {len(wrong)} judged wrong", written, *st.makers().get(wrong[0][1], ("", "")))
                 st.lesson_tested(source, f"{result['result']}: {result['reason']}")
+                if result["result"] != "skipped":
+                    st.lesson_tried({"source": source, "verdict": "advice", "text": text}, f"{result['result']}: {result['reason']}", *run.maker_of(host, chosen))
                 run.record(home, app=name, job=job, stage="study", item=source, result=result["result"], engine=chosen)
                 said.append(f"proposed {source}: {text}\n  on its cases: {result['result']}: {result['reason']}"
                             + (f"\n  the owner may have the job told it: nyx lesson {source} tell" if result["result"] == "better" else "\n  it is not told without a clear win"))
@@ -2330,6 +2614,8 @@ def studied(home, name, job, asked, unasked):
             result = cases.compare(config, application.files, job, engine, None, (taught(now), taught(without)))
             words = {"better": "the job does better without it", "not better": "the job does no better without it"}.get(result["result"], "skipped") + f": {result['reason']}"
             st.lesson_without(one["source"], words)
+            if result["result"] != "skipped":
+                st.lesson_tried(one, words, *run.maker_of(host, chosen))
             run.record(home, app=name, job=job, stage="study", item=one["source"], result=words.split(":")[0], engine=chosen)
             said.append(f"told {one['source'][:8]}: {words}" + (f"\n  the owner may take it away: nyx lesson {one['source'][:8]} retire" if result["result"] == "better" else ""))
         return said

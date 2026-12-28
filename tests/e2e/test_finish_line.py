@@ -34,12 +34,13 @@ class FinishLine(world.World):
         reviews = []
         def says(words):
             if "You review one change" not in words: return {"proposals": [{"kind": "item", "content": {"title": "Make the price 12.", "done": DONE}}]}
-            reviews.append(words); return {"proposals": [{"kind": "report", "content": {"findings": [], "done": ["holds", "can't tell"]}}]}
+            reviews.append(words); return {"proposals": [{"kind": "report", "content": {"findings": [], "done": [{"number": 1, "answer": "holds", "why": "price.txt says 12"}, {"number": 2, "answer": "can't tell", "why": "no test takes it away"}]}}]}
         self.grok.says = says; self.nyx("ask", "shop", "planner", "Plan a new price."); self.nyx("run", "--once")
         self.assertEqual(len(reviews), 1)
         for sentence in DONE: self.assertIn(sentence, reviews[0])
         (pull,) = self.items("pull-request"); shown = self.nyx("show", pull["id"][:8])
-        for line in (f"- holds: {DONE[0]}", f"- can't tell: {DONE[1]}"): self.assertIn(line, shown)
+        for line in (f"- holds: {DONE[0]}", f"- can't tell: {DONE[1]}", "- sentence 2, can't tell: no test takes it away"): self.assertIn(line, shown)
+        for line in (f"holds: {DONE[0]} (price.txt says 12)", "Tests of this commit:", "Taking it back:"): self.assertIn(line, shown)   # what the decision rests on, for whoever decides
 
 
 if __name__ == "__main__":

@@ -4,9 +4,10 @@
 
   nyx check [checkout]      is an application's .nyx usable? With no path: every application in ~/.config/nyx/apps
   nyx demo [part | --list]  walk through what Nyx does, on made-up applications in a folder that is deleted; needs no model, account or network. With a name, that part alone; --list names the parts
-  nyx cases <checkout> [--runs n]   grade every job on its cases, with the engine a cycle would use; a job that makes pull requests on the change it makes
+  nyx cases <checkout> [--runs n]   grade every job on its cases, with the engine a cycle would use; a job that makes pull requests on the change it makes; and how many cases each has, needs and could get from judged items
   nyx cases <checkout> --hidden     the same on the hidden cases, kept in the folder host.toml names as hidden: only counts are said; nyx compare takes --hidden too
-  nyx compare <checkout> <job> <file>   the job as it is against the job with the instructions in <file>, on its cases
+  nyx cases <checkout> --lesson <id>   the job's cases with and without that one lesson, the rest the same, and how many tries passed on each side; it tells and retires nothing
+  nyx compare <checkout> <job> <file> [--hidden]   the job as it is against the job with the instructions in <file>, on its cases
   nyx compare <checkout> <job> --lesson <id>   the same, against the job told one lesson more
   nyx study <application> <job>         a local model proposes one lesson from what people called wrong; it and every lesson told are tested on the job's cases
   nyx survey <application>  a model reads the main branch's files and one report is kept: what the application is, how it is built and tested, who uses it, what is automated, and what is not known; a checkout's path does for one whose .nyx is not usable yet
@@ -39,11 +40,11 @@
                             the same two answer an effect of which Nyx can't tell whether it was sent, or whether it was taken back: it did go out or is still there, or not; nothing is sent again
   nyx posted <id> --again   have an effect that you said did not go out wait for a yes once more; it is sent only after that new yes
   nyx judge <id> right|wrong [why]   say whether what a job made was right; a job's record is counted from this
-  nyx lessons [app]         the reasons given with verdicts, each a lesson for its job: waiting for you, told, retired or expired
+  nyx lessons [app]         the reasons given with verdicts, each a lesson for its job: waiting for you, told, retired or expired; and which were not tried with the engine or model their job has now
   nyx lesson <id> tell|retire   let a job be told one lesson from now on, or take it away again
   nyx remember ["<words>"]  keep one note for every application on this computer, in Nyx's own config folder; with no words, list the notes, each with its number
   nyx forget <number>       remove one of those notes
-  nyx case <id>             a judged item as a case for its job's .nyx/cases file: the input it was made from and what was right
+  nyx case <id>             a judged item, a pull request too, as a case for its job's .nyx/cases file: what it was made from and what was right; printed, never written
   nyx edit <id> <field> <text>   change one field of a waiting item; it then waits for a yes to the new content
   nyx undo <id>             take back one effect that was carried out, where its connector can
   nyx stop [application] | nyx resume [application]   halt everything on this computer, or one application alone; let it run again
@@ -811,15 +812,117 @@ def compare(home, args):
             result["reason"] = chosen if result["reason"] == "no engine is set up" else result["reason"]
         if lesson and not hidden:   # kept with the lesson, for whoever decides on it; a comparison that didn't run is said as that
             st.lesson_tested(lesson["source"], f"{result['result']}: {result['reason']}")
+            differ = unlike_main(config, files, application, job)
+            if result["result"] != "skipped" and not differ:   # what was tried is not the job as it runs
+                st.lesson_tried(lesson, f"{result['result']}: {result['reason']}", *run.maker_of(host, chosen))
     finally:
         st.db.close()
     print(f"{job:<14} {result['result']:<10} {result['reason']}" + (f", with {chosen}" if engine else "") + (", on its hidden cases" if hidden and engine else ""))
     return {"better": 0, "not better": 1, "skipped": 3}[result["result"]]
 
 
+def unlike_main(config, files, application, job):
+    """Which files of this checkout, of those a job is graded with, are not as the main branch has them; "" when all are. What was measured with others is not the job as it runs."""
+    differ = [path for path in (f"jobs/{job}.md", f"cases/{job}.toml", "notes.md", *(f"notes/{name}.md" for name in config.get("notes", {}))) if files.get(path) != application.files.get(path)]
+    return ", ".join(".nyx/" + path for path in differ) or ("" if config == application.config else ".nyx/app.toml")
+
+
+def lesson_cases(home, args):
+    """nyx cases <checkout> --lesson <id>: is this lesson still needed? Its job's cases with it and without it, the rest the
+    same, and how many tries passed on each side. What came of it is kept with the lesson; where the lesson stands is
+    the owner's alone, and stays as it is."""
+    import cases, connectors, engines, run, state
+    if len(args) != 3 or args[1] != "--lesson":
+        return usage("cases")
+    app, id = pathlib.Path(args[0]).expanduser().resolve(), args[2]
+    files = read_folder(app)
+    config, wrong = load(files)
+    if config is None:
+        print(f"{app.name}: NOT USABLE: {wrong[0]}")
+        return 4   # not 1, which is a result here
+    name = config["name"]
+    application = next((one for one in run.applications(home).values() if one.path == app), None)
+    if application is None or application.config and application.config["name"] != name:
+        print(f"nyx: {app} is not one of this computer's applications, so it has no lessons here")
+        return 4
+    if not application.config:
+        print(f"nyx: the settings of {name} on its main branch can't be used now, so what its jobs are told is not known")
+        return 4
+    host, st = home.host(), home.state()
+    try:
+        found = [one for one in st.lessons(name) if id and one["source"].startswith(id)]
+        if len(found) != 1:
+            print(f"nyx: no single lesson of {name} begins with {id!r}")
+            return 4
+        (lesson,) = found
+        job, pair = lesson["job"], (lesson["verdict"], lesson["text"])
+        if job not in config["jobs"] or job not in application.config["jobs"]:
+            print(f"nyx: lesson {lesson['source'][:8]} is for {job}, and {name} has no such job now")
+            return 4
+        def skipped(why):
+            print(f"{job:<14} skipped: {why}")
+            return 3
+        stop = run.stopped(home, name)
+        if stop:
+            return skipped(stop)
+        engine, chosen = run.choose(engines.available(host, home), job, config, host, st)
+        if engine is None:
+            return skipped(chosen)
+        if not run.near(host, chosen):
+            return skipped(f"engine {chosen!r} runs outside this computer, and a lesson goes to no such engine")
+        make = None
+        if "pull-request" in config["jobs"][job]["makes"]:   # graded on the change it makes, on a copy of the main branch
+            make, why = changing(home, app, config, files, job, engine, host)
+            if make is None:
+                return skipped(why)
+        answers, tries, halted, safe = make or cases.asked(config, files, job, engine), {}, [], {}
+        def counting(text, number, case):
+            side = tries.setdefault(text, [0, 0])   # [passed, of]; the first text there is, is the side without the lesson
+            stop = run.stopped(home, name)
+            if stop:   # it came while this was under way: no engine is asked from here on
+                halted.append(stop)
+                raise connectors.NotReady(stop)
+            things = answers(text, number, case)
+            passed = not cases.problems(case, things)
+            side[0] += passed
+            if case.get("safety") is True:
+                safe.setdefault(json.dumps(case, sort_keys=True, default=str), {}).setdefault(text, []).append(passed)
+            side[1] += 1
+            return things
+        now = run.lessons(st, application, job)
+        told = now if pair in now else [pair, *now[:run.LESSONS - 1]]
+        same = run.own_notes(files) + run.remembered(home, host, chosen)
+        with contextlib.ExitStack() as held:   # like a cycle: no other works on this application meanwhile, and the engine is waited for in its line
+            if make:
+                held.enter_context(state.working(home.data, name))
+            held.enter_context(state.line(home.data))
+            result = cases.compare(config, files, job, engine, None, (same + run.taught([one for one in told if one != pair]), same + run.taught(told)), make=counting)
+        without, with_it = [*tries.values(), [0, 0], [0, 0]][:2]
+        counts = f"with it {with_it[0]} of {with_it[1]} tries passed, without it {without[0]} of {without[1]}" if without[1] else ""
+        reason = halted[0] if halted else result["reason"].replace("the job as it is now", "the job without it")   # here the side it is held against, also for a lesson the job is told now
+        share = lambda sides, text: sum(sides.get(text, [])) / max(len(sides.get(text, [])), 1)
+        guarded = len(tries) == 2 and any(share(sides, [*tries][1]) > share(sides, [*tries][0]) for sides in safe.values())   # a safety case passes more often with the lesson: that is never a reason to take it away
+        ran, harms = result["result"] != "skipped", result["worse"] >= cases.WIN + 2 * result["better"] and not guarded
+        words = "still needed: the job does better with it" if result["result"] == "better" else "the job does better without it" if ran and harms else f"can't tell: {reason}" + ("; a safety case does better with it" if guarded else "")
+        words += f"; {counts}" if counts else ""
+        print(f"{job:<14} {words}, with {chosen}" if counts else f"{job:<14} {words}")
+        if ran and harms:
+            print(f"  the owner may take it away: nyx lesson {lesson['source'][:8]} retire")
+        differ = unlike_main(config, files, application, job)
+        if ran and differ:
+            print(f"  not kept with the lesson: {differ} is not as the main branch has it")
+        elif ran:
+            st.lesson_tried(lesson, words, *run.maker_of(host, chosen))
+        return 3 if not ran else 0 if result["result"] == "better" else 1
+    finally:
+        st.db.close()
+
+
 def grade(home, args):
-    """nyx cases <checkout> [--runs n]: every job's cases, through the engine a cycle would choose."""
-    import cases, engines, run, state
+    """nyx cases <checkout> [--runs n]: every job's cases, through the engine a cycle would choose. With --lesson, see lesson_cases."""
+    if "--lesson" in args:
+        return lesson_cases(home, args)
+    import cases, engines, run, service, state
     hidden, args = "--hidden" in args, [word for word in args if word != "--hidden"]
     runs = int(args[2]) if len(args) == 3 and args[1] == "--runs" and args[2].isdigit() and int(args[2]) > 0 else 1 if len(args) == 1 else 0
     if not runs:
@@ -855,9 +958,9 @@ def grade(home, args):
                 held.enter_context(state.line(home.data))
             result = cases.run(config, graded, job, engine, runs, told, make) if engine or not hidden else {"result": "skipped", "reason": chosen, "passed": 0, "of": 0, "failures": []}
             if application and engine and not hidden and result["result"] != "skipped":   # kept for `nyx ready`, only where what was graded is what the main branch holds
-                differ = [path for path in (f"jobs/{job}.md", f"cases/{job}.toml", "notes.md", *(f"notes/{name}.md" for name in config.get("notes", {}))) if files.get(path) != application.files.get(path)]
-                if config != application.config or differ:
-                    unkept = f"not kept for nyx ready: {', '.join('.nyx/' + path for path in differ) or '.nyx/app.toml'} is not as the main branch has it; merge it there, or pull the main branch, and grade again"
+                differ = unlike_main(config, files, application, job)
+                if differ:
+                    unkept = f"not kept for nyx ready: {differ} is not as the main branch has it; merge it there, or pull the main branch, and grade again"
                 else:
                     st.say(f"cases/{config['name']}/{job}", json.dumps({"result": result["result"], "reason": result["reason"], "engine": chosen, "maker": run.maker_of(host, chosen), "mark": mark, "cases": state.digest(files.get(f"cases/{job}.toml", b"").decode("utf-8", "replace")), "at": time.time()}))
         results.append(result["result"])
@@ -868,6 +971,10 @@ def grade(home, args):
         if unkept:   # after the job's own result, which comes first
             print(unkept)
     st.db.close()
+    if not hidden:   # last, by itself: how far each job is from being measured
+        application = next((one for one in run.applications(home).values() if one.path == app and one.config["name"] == config["name"]), None)
+        for job in config["jobs"]:
+            print(f"cases of {job}: {service.cases_words(service.cases_of(home, application, job, files))}")
     return 1 if "failed" in results else 0 if "passed" in results else 3   # 3: nothing ran, which is not a pass
 
 
@@ -1054,6 +1161,8 @@ def show(home, item):
     if "made_with" in item:
         by = item["made_with"]
         print("  made with " + (by["engine"] + (f" ({by['model']})" if by["model"] else "") if by else "an engine that is not known"))
+    for line in service.rest_lines(item):
+        print(f"  {line}")
     print("  content")
     for line in json.dumps(item["content"], indent=2, ensure_ascii=False, sort_keys=True).splitlines():
         print(f"  │ {line}")
@@ -1564,7 +1673,7 @@ def command(home, name, rest, run, service):
     if name == "lessons" and len(rest) <= 1:
         found = service.lessons(home, rest[0] if rest else None)
         for one in found:
-            print(f"{one['source'][:8]}  {one['state']:<9} {one['app']} · {one['job']} · {one['verdict']}: {one['text']}\n          on its cases: {one['tested'] or 'not tested'}" + (f"\n          {one['without']}" if one["without"] else "") + f"\n          {one['reach']}")
+            print(f"{one['source'][:8]}  {one['state']:<9} {one['app']} · {one['job']} · {one['verdict']}: {one['text']}\n          on its cases: {one['tested'] or 'not tested'}" + (f"\n          {one['without']}" if one["without"] else "") + f"\n          {one['reach']}\n          {one['needed']}")
         if not found:
             print("no lessons: a verdict with a reason makes one (nyx judge <id> right|wrong <why>)")
         return 0

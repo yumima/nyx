@@ -83,6 +83,9 @@ class Shown(test_suggest_shown.Shown):
         listed = re.search(r'<div class="agents listed">(.*?)<div class="scroll drawn">', self.ask("GET", "/?view=pipeline")[1], re.S)[1]
         self.assertIn('aria-label="Run notes now"', listed); self.assertNotIn("<form", "".join(re.findall(r"<a .*?</a>", listed, re.S)))   # beside the link, never inside it
         self.assertIn(">code</a>", re.search(r">Reads .*?</p>", listed)[0]); self.assertIn("box=", re.search(r">Makes .*?</p>", listed)[0])
+    def test_what_the_pipeline_opens_by_itself_is_shown_with_its_verdict(self):
+        self.keep("one", "item", {"title": "a plan"}, run.WAITING, job="notes"); self.assertIn("Was this right?", self.ask("GET", "/?view=pipeline")[1])
+        service.judge(self.home, "one", "wrong", "not this", "the-owner"); body = self.ask("GET", "/?view=pipeline")[1]; self.assertNotIn("Was this right?", body); self.assertIn("Judged wrong by the-owner: not this.", body)
     def test_a_job_that_rests_says_until_when_in_every_view_and_once_over_the_agents(self):
         self.host('\n[engines.far]\nkind = "model"\nruns = "outside"\nmonthly_cap = 2\nurl = "https://far.example/v1"\nmodel = "m"\n')
         with unittest.mock.patch.object(run, "choose", side_effect=lambda *any, **more: (None, GONE)):
