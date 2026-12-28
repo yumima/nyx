@@ -59,6 +59,7 @@ class Home(Kept):
         self.assertEqual(button(body), [("/?only=example&amp;item=example-pull-0&amp;change=no", "true", "Fold away")]); self.assertNotIn("class=shut", body)   # also without the script
         body = self.shown(chosen="example-pull-0", change="no"); self.assertEqual(button(body), [("/?only=example&amp;item=example-pull-0", "false", "Show")]); self.assertIn('<aside aria-label="The change" class=shut>', body); self.assertIn("change-0.txt", body.split("<aside")[1])   # it is there, to open at once
         for words in ('classList.toggle("shut"', '"aria-expanded"', 'store("change")', "event.ctrlKey"): self.assertIn(words, ui.SCRIPT)
+        for words in ('searchParams.delete("change") : next.searchParams.set("change", "no"); folds.href = next', "history.replaceState"): self.assertIn(words, ui.SCRIPT)   # a tab opened of it is as the button says
         self.assertIn("aside.shut pre", ui.STYLE)
         self.assertIn("change-0.txt", self.shown(ask="example0").split("<aside")[1])   # an asking is about the change that was made of it, while that is the owner's to answer
         self.close("example-plan-0", "example-pull-0"); self.assertIn("change-0.txt", self.shown(ask="example0").split("<aside")[1])   # and with nothing to answer too
