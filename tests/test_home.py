@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """An application's home: its work on the left, what was chosen in the middle with the field always under it, a change beside it only where there is one."""
-import html, pathlib, re, sys, unittest, unittest.mock
+import html, os, pathlib, re, sys, time, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import chief, nyx, run, service, ui
 from test_page_reads_once import Kept
@@ -83,7 +83,7 @@ class Home(Kept):
         for n in range(12): self.keep(f"old{n:02}", "report", {"title": f"report {n:02}"}, run.DONE)
         with run.noted(self.home, "example", "notes"):
             found = self.entries(self.shown()); self.assertEqual(list(found), ["Needs you", "Working", "Done"])
-            (first, *line) = found["Working"]; self.assertEqual(first[:2], ("/?only=example&view=work&job=notes", "note what changed")); self.assertRegex(first[2], r"^notes · working since ")   # at work before what is next in line
+            (first, *line) = found["Working"]; self.assertEqual((re.sub(r"\d+$", "", first[0]), first[1]), ("/?only=example&view=work&job=notes&since=", "note what changed")); self.assertRegex(first[2], r"^notes · working since ")   # at work before what is next in line
             self.assertEqual({(where, title) for where, title, _ in line}, {(f"/?only=example&ask={asked}", "one more thing"), ("/?only=example&item=later", "for later"), ("/?only=example&item=to-build", "a plan with its yes")})
             self.assertIn("plan · next in line", [small for _, _, small in line]); self.assertIn("fix · next in line", [small for _, _, small in line])
         self.assertEqual([title for _, title, _ in found["Done"]], [f"report {n:02}" for n in range(11, 11 - ui.LATEST, -1)])
@@ -91,13 +91,24 @@ class Home(Kept):
         for item in service.inbox(self.home, "example"): service.reject(self.home, item["id"], "the-owner")
         self.assertNotIn("Needs you", self.entries(self.shown()))
     def test_a_job_at_work_on_no_piece_yet_opens_beside_the_chief_and_then_what_it_made(self):
+        self.keep("older", "report", {"title": "of another run"}, run.DONE); self.record(lambda st: st.db.execute("update items set made = made - 9000, changed = changed - 9000"))
+        folder = self.home.data / "work/example"; folder.mkdir(parents=True, exist_ok=True); (folder / "notes-aaaaaaaaaa.log").write_text("of a run that died\n"); os.utime(folder / "notes-aaaaaaaaaa.log", (1, 1))
         with run.noted(self.home, "example", "notes"):
-            body = self.shown(view="work", job="notes"); self.assertIn('<a class="entry on" href="/?only=example&amp;view=work&amp;job=notes">', body); self.assertIn("It is at work now.", body); self.assertIn("data-moving=yes", body)
-            self.assertIn('action="/chief-ask"', body); self.assertNotIn('name="about"', body); self.assertNotIn('class="hood', body); self.assertIn("box=job%2Fnotes", body)   # the rest of it is one link away
-            path = self.home.data / "work/example"; path.mkdir(parents=True, exist_ok=True); (path / "notes-0123456789.log").write_text("reading <one.py>\n"); self.assertIn("reading &lt;one.py&gt;", self.shown(view="work", job="notes"))
-        self.assertIn("is not at work now", self.shown(view="work", job="<b>nobody</b>")); self.assertNotIn("<b>nobody", self.shown(view="work", job="<b>nobody</b>"))
-        self.keep("fresh", "report", {"title": "what it found"}, run.DONE); body = self.shown(view="work", job="notes")
-        self.assertIn('<a class="entry on" href="/?only=example&amp;item=fresh">', body); self.assertIn("what it found", body.split('role="main"')[1]); self.assertNotIn("data-moving=yes", body)
+            where = next(where for where, title, _ in self.entries(self.shown())["Working"] if title == "note what changed"); how = dict(urllib.parse.parse_qsl(where[2:])); see = lambda: ui.page(self.home, "t", **how)
+            body = see(); self.assertIn(f'<a class="entry on" href="{html.escape(where)}">', body); self.assertIn("It is at work now.", body); self.assertIn("data-moving=yes", body)
+            self.assertIn('action="/chief-ask"', body); self.assertNotIn('name="about"', body); self.assertNotIn('class="hood', body); self.assertIn("box=job%2Fnotes", body); self.assertNotIn("of a run that died", body)
+            (folder / "notes-0123456789.log").write_text("reading <one.py>\n"); self.assertRegex(see(), r"<details><summary>What its engine said, so far</summary><pre class=\"said\">reading &lt;one.py&gt;")
+        body = see(); self.assertIn("this run made nothing", body); self.assertNotIn("of another run", body.split('role="main"')[1]); self.assertNotIn("data-moving=yes", body)   # what an earlier run made is never shown as this one's
+        self.assertNotIn("<b>nobody", self.shown(view="work", job="<b>nobody</b>", since="<b>1"))
+        self.keep("fresh", "report", {"title": "what it found"}, run.DONE); body = see()
+        self.assertIn('<a class="entry on" href="/?only=example&amp;item=fresh">', body); self.assertIn("what it found", body.split('role="main"')[1])
+    def test_the_run_of_a_job_that_takes_up_an_asking_or_mends_its_change_is_shown_as_that(self):
+        asked = service.ask(self.home, "example", "plan", "one more thing", "the-owner")["reason"]
+        with run.noted(self.home, "example", "plan"): self.assertIn(f'<a class="entry on" href="/?only=example&amp;ask={asked}">', self.shown(view="work", job="plan", since="1"))
+        now = int(time.time()); self.record(lambda st: st.db.execute("update items set made = made - 9000, changed = changed - 9000"))
+        for name, made, changed in (("one", 9000, 0), ("two", 5000, 5000)):
+            self.keep(name, "pull-request", {"title": f"pull {name}"}, run.HELD, "fix"); self.record(lambda st: st.db.execute("update items set made = ?, changed = ? where id = ?", (now - made, now - changed, name)))
+        self.assertIn('<a class="entry on" href="/?only=example&amp;item=one">', self.shown(view="work", job="fix", since=str(now - 60)))   # the one it changed, not its newest
     def test_what_is_done_is_folded_away_with_its_number_until_it_is_asked_for(self):
         for n in range(8): self.keep(f"old{n}", "report", {"title": f"report {n}"}, run.DONE)
         fold = lambda **how: re.search(r'<details class="finished"( open)?><summary><h3>Done</h3><small>(\d+)</small></summary>(.*?)</details>', self.side(self.shown(**how)), re.S)

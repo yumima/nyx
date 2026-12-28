@@ -966,7 +966,7 @@ def pieces(home, app, inbox):
     for one in now:   # a job at work on what is no piece yet, such as the newest commit
         if one["job"] not in told:
             purpose = config["jobs"].get(one["job"], {}).get("purpose") if config else None
-            found.append(Piece(purpose or one["job"], "working", (0, one["since"]), one["job"], since(one["job"]), "busy", {"view": "work", "job": one["job"]}))
+            found.append(Piece(purpose or one["job"], "working", (0, one["since"]), one["job"], since(one["job"]), "busy", {"view": "work", "job": one["job"], "since": int(one["since"])}))
     return sorted(found, key=lambda one: (list(GROUPS).index(one.group), one.place))
 
 
@@ -1052,19 +1052,21 @@ def worked(home, token, one, item):
             + (f'<details><summary>What its engine said{", so far" if said["live"] else ""}</summary><pre class="said">{e(said["text"])}</pre></details>' if said else ""))
 
 
-def at_job(work, job):
-    """The piece this job is at work on now, else the newest one it made something of; None where there is neither."""
-    now = next((one for one in work if one.where.get("job") == job), None)
-    made = lambda one: max((item["made"] for item in one.items if item["job"] == job), default=0)
+def at_job(work, job, since):
+    """The piece this job is at work on now, else what its run that began at `since` made, or changed of a pull request it had open; None where that is nothing."""
+    now = next((one for one in work if one.group == "working" and one.place[0] == 0 and one.who == job), None)
+    def made(one):
+        mine = [item for item in one.items if item["job"] == job]
+        return max((item["made"] for item in mine if item["made"] >= since), default=0) or max((item["changed"] for item in mine if item["kind"] == "pull-request" and item["changed"] >= since), default=0)
     return now or max((one for one in work if made(one)), key=made, default=None)
 
 
 def at_work_now(home, app, one):
     """A job at work on what is no piece of work yet: since when, and what its engine has said so far. What it makes stands here once it is done."""
     told = service.outputs(home, app, one.who, running=True, most=1)
-    said = service.output(home, app, told[0]["name"]) if told and told[0]["live"] else None
+    said = service.output(home, app, told[0]["name"]) if told and told[0]["live"] and told[0]["at"] >= one.place[1] else None   # one left by a run that died is not this run's
     return (f'<h2>{cut(one.title, 120)}</h2><p class="meta"><span class="dot {one.dot}"></span>{e(one.who)} · {e(one.how)}</p><p>It is at work now. What it makes is shown here once it is done.</p>'
-            + (f'<h3>What its engine said, so far</h3><pre class="said">{e(said["text"])}</pre>' if said else "")
+            + (f'<details><summary>What its engine said, so far</summary><pre class="said">{e(said["text"])}</pre></details>' if said else "")   # while it is open to be read the page stands still
             + f'<p><a href="{e("/?" + urllib.parse.urlencode({"app": app, "box": "job/" + one.who}))}">Its record and instructions</a></p>')
 
 
@@ -1510,7 +1512,7 @@ def project(about, needs, drafts, made=(), start=None, kinds=()):
             + (f'<h2>What its agents made</h2>{"".join(listed(group) for group in made)}' if made else ""))
 
 
-def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask="", only="", beside=None, did="", about="", change="", begin="", job=""):
+def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask="", only="", beside=None, did="", about="", change="", begin="", job="", since=""):
     """The whole page: its details, or an application's home. `did` and `about` name the last answer given and the item it was given to, and `said` is what came of it. With `only`, an application's name, every view shows that application alone, and every link and
     form of the page carries the name on, so it stays chosen until the owner chooses another; the menu of the applications names its own. `beside` is the
     work the first steps started, `change` whether the column of the change was closed, and `begin` the number of the words the field begins with."""
@@ -1523,7 +1525,7 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out=
         if view in HOOD or view == "add":
             drawn = under_hood(once, token, now, inbox, said, box, view, port, out, commit, only, doing)
             return keep_chosen(drawn, only) if only else drawn
-        return at_home(once, token, now, inbox, chosen, said, view, ask, only, doing, did, about, change, begin, job)
+        return at_home(once, token, now, inbox, chosen, said, view, ask, only, doing, did, about, change, begin, job, int(since) if re.fullmatch(r"[0-9]{1,12}", since) else 0)
 
 
 def keep_chosen(drawn, only):
@@ -1597,9 +1599,9 @@ def first_steps(home, token, now, inbox, doing, named, shown, current=False):
             + f'{FIGURES}{header_bar(token, now, inbox)}{begin(home, token, doing)}{shown}</html>')
 
 
-def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, about, shut, begun, job=""):
+def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, about, shut, begun, job="", since=""):
     """An application's home: its work on the left, what was chosen in the middle with the field under it, and a third column for a change
-    where there is one. `job` is one at work on what is no piece of work yet; once it is done, what it made is shown. With nothing chosen it is the conversation with the chief. What was chosen says which application it is; else the one named, and with none the first listed."""
+    where there is one. `job` is one at work on what is no piece of work yet, `since` when it began; once it is done, what it made is shown. With nothing chosen it is the conversation with the chief. What was chosen says which application it is; else the one named, and with none the first listed."""
     item, found = service.item(home, chosen, shares=True) if chosen else None, in_order(home, now, inbox)
     app = (item["app"] if item else service.whose(home, ask) if ask else "") or only or next(iter(now["applications"]), "")
     if not app:   # the first steps are the page, and only what still waits for an application no longer listed is under them
@@ -1608,14 +1610,14 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
         gone = f'<div class="wide">{gone}</div>' if gone else ""
         return first_steps(home, token, now, inbox, doing, ("First steps",), gone, current=not chosen and view != "needs")
     work, note, right, on, moving = pieces(home, app, inbox), f'<div class="said">{e(said)}</div>' if said else "", "", "", False
-    one = next((one for one in work if one.holds(item["id"] if item else "", ask)), None) if item or ask else at_job(work, job) if job and not chosen else None
+    one = next((one for one in work if one.holds(item["id"] if item else "", ask)), None) if item or ask else at_job(work, job, since) if job and not chosen else None
     open_ = None
     if one:
         if item is None:
             id = (shown_first(one.items, inbox) or {}).get("id")
             item = service.item(home, id, shares=True) if id else None
         on, moving = one, one.group == "working" and (one.place[0] == 0 or bool(one.ask) and one.ask["state"] == "waiting")
-        change, here = service.change(home, item) if item else None, {"only": app, **({"item": chosen} if chosen else {"ask": ask} if ask else {"view": "work", "job": job})}
+        change, here = service.change(home, item) if item else None, {"only": app, **({"item": chosen} if chosen else {"ask": ask} if ask else {"view": "work", "job": job, "since": since})}
         middle = note + (worked(home, token, one, item) if item or one.ask else at_work_now(home, app, one))
         if change:
             right = beside(change, shut == "no", "/?" + urllib.parse.urlencode(here), "/?" + urllib.parse.urlencode(here | {"change": "no"}))
@@ -1624,7 +1626,7 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
     elif chosen:
         middle, named = note + (whole(home, token, item) if item else '<p class="meta">No single item is known by this.</p>'), ("Not known", app)
     elif job:
-        middle, named = f'{note}<p class="meta">{e(job)} is not at work now, and nothing it made is kept.</p>', (job, app)
+        middle, named = f'{note}<p class="meta">{e(job)} is not at work now, and this run made nothing.</p>', (job, app)
     elif view == "needs":   # what came of the last answer stands on top, then what needs the owner next: of every application, where none is chosen
         middle, named = (outcome(token, service.came(home, did, about, said), did) if said else "") + needing(home, token, [one for one in inbox if not only or one["app"] == only], only), ("Needs you", only)
     elif view == "done":
@@ -2013,7 +2015,7 @@ def handler(home, token, port, beside, window=None):
                 if query.get("view") == ["closing"]:
                     return self.send(200, closing(token, window.work()))
             try:
-                whole = page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40], query.get("only", [""])[0][:200], beside, query.get("did", [""])[0][:20], query.get("about", [""])[0][:80], query.get("change", [""])[0][:10], query.get("begin", [""])[0][:10], query.get("job", [""])[0][:200])
+                whole = page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40], query.get("only", [""])[0][:200], beside, query.get("did", [""])[0][:20], query.get("about", [""])[0][:80], query.get("change", [""])[0][:10], query.get("begin", [""])[0][:10], query.get("job", [""])[0][:200], query.get("since", [""])[0][:20])
                 self.send(200, whole.replace("</header>", f'</header><p class="said">{NEWER}</p>', 1) if window and window.changed() else whole)
             except service.Unlisted as error:
                 self.unlisted(error)
