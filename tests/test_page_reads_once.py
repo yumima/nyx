@@ -266,7 +266,7 @@ class Heard(Kept):
     def test_a_link_that_is_pressed_shows_it_by_style_alone(self):
         links = set()
         for how in self.views().values():   # whatever link a header holds, the one to the chief among them
-            header = re.search(r"<header>.*?</header>", ui.page(self.home, "t", **how), re.S)[0]
+            body = ui.page(self.home, "t", **how); header = re.sub(r"<details.*?</details>", "", re.search(r"<header>.*?</header>", body, re.S)[0], flags=re.S) + "".join(re.findall(r'<div class="foot">.*?</div>', body, re.S))
             for link in re.findall(r"<a\b[^>]*>", header): links.add("header a." + re.search(r'class="([\w-]+)', link)[1])
         self.assertEqual(links, {"header a.tab"})
         for link in (*links, ".strip a"): self.assertRegex(ui.STYLE, re.escape(link + ":focus") + r"[^{}]*\{ background: ")

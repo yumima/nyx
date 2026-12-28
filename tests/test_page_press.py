@@ -95,8 +95,8 @@ class Felt(Fixture):
     def test_the_header_and_the_tabs_keep_their_size_from_view_to_view(self):
         for narrow, selector, held in rules(ui.STYLE):
             if re.search(r"a\.tab(\.on|:\w+)", selector): self.assertFalse(set(held) - {"background", "color", "box-shadow", "transition-delay"}, selector)   # the open one differs in colour alone: a bolder one would push the others aside
-        self.assertIn("min-height: 3.25rem", re.search(r"\n[^\n]*\.hood \{([^}]*)\}", ui.STYLE)[1])   # as high with the menu of the applications as without
-        seen = {re.sub(r' on"', '"', re.search(r"<header>.*?</header>", self.got(f"/?view={view}")[1], re.S)[0]) for view in test_page_reads_once.VIEWS}; self.assertEqual(len(seen), 1)
+        self.assertIn("min-height: 4rem", re.search(r"\nheader \{([^}]*)\}", ui.STYLE)[1])   # as high with the menu of the applications as without
+        seen = {re.sub(r'(?<=class="tab) on(?=")|<details.*?</details>|(?<=class="hood) many(?=")', "", re.search(r"<header>.*?</header>", self.got(f"/?view={view}")[1], re.S)[0], flags=re.S) for view in ui.HOOD}; self.assertEqual(len(seen), 1)
     def test_the_style_sheet_is_kept_under_the_mark_of_its_content_and_no_page_is(self):
         talk = "/chief?only=example&part=talk"; found = set()
         for path in ("/", "/?view=system", "/nothing", talk, "/chief?only=nobody&part=talk"):

@@ -12,7 +12,7 @@ PRESSED = ("a", "summary", "button", "select", "input[type=text]", "input[type=d
 
 
 class Page(html.parser.HTMLParser):
-    """What a page holds: its title, its links and frames, and the entries of its header and of its row of tabs, each (its words, where it leads, is it on)."""
+    """What a page holds: its title, its links and frames, and the ways on that every page has and the row of tabs, each (its words, where it leads, is it on)."""
     def __init__(self, body):
         super().__init__(); self.title, self.links, self.frames, self.entries, self.tabs, self.headers = "", [], [], [], [], 0
         self.within, self.entry = [], None; self.feed(body); self.close()
@@ -23,7 +23,7 @@ class Page(html.parser.HTMLParser):
         if tag == "iframe": self.frames.append(given["src"])
         if tag == "a" and "tab" in kinds: self.entry = ["", given["href"], "on" in kinds]
     def handle_endtag(self, tag):
-        if tag == "a" and self.entry: (self.entries if "header" in self.within else self.tabs).append(tuple(self.entry)); self.entry = None
+        if tag == "a" and self.entry: (self.tabs if "section" in self.within else self.entries).append(tuple(self.entry)); self.entry = None
         if tag in self.within: self.within.remove(tag)
     def handle_data(self, data):
         if self.entry: self.entry[0] += data
@@ -67,11 +67,12 @@ class Walk(Two):
     def ask(self, path, form=None, port=None, host=None):
         port = port or self.port; conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
         conn.request("POST" if form else "GET", path, urllib.parse.urlencode(form) if form else None, {"Host": host or f"127.0.0.1:{port}"})
-        answer = conn.getresponse(); body = answer.read().decode(); conn.close(); return answer.status, body
+        answer = conn.getresponse(); body = answer.read().decode(); conn.close()
+        return (answer.status, body) if form or answer.status != 303 else self.ask(answer.headers["Location"], None, port, host)   # as a browser goes on
     def every_way(self, page, path):
-        """The header is the same whatever is shown: Nyx, the number of what needs the owner, and what is under the hood."""
-        self.assertEqual((page.headers, [words for words, _, _ in page.entries]), (1, ["Nyx", "2 need you", "Under the hood"]), path)
-        asked = [dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(where).query)) for _, where, _ in page.entries]; self.assertEqual([one.get("view") for one in asked], [None, "needs", "applications"], path); self.assertNotIn("only", asked[1], path)
+        """The ways on are the same whatever is shown: Nyx, the number of what needs the owner, and the details, whose tabs stand there once they are open."""
+        self.assertEqual((page.headers, [words for words, _, _ in page.entries]), (1, ["Nyx", "2 need you", *([] if page.tabs else ["Details"])]), path)
+        asked = [dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(where).query)) for _, where, _ in page.entries]; self.assertEqual([one.get("view") for one in asked], [None, "needs", *([] if page.tabs else ["details"])], path); self.assertNotIn("only", asked[1], path)
 
     def test_from_every_page_home_and_the_hood_are_one_step_away_and_no_link_leads_nowhere(self):
         waiting, seen, kinds, titles = collections.deque([("/", False)]), set(), collections.Counter(), {}
@@ -85,7 +86,7 @@ class Walk(Two):
             if framed:
                 self.assertEqual((page.headers, page.entries), (0, []), path); self.assertTrue(page.links, path); self.assertEqual({target for _, target in page.links}, {"_top"}, path)
             else:
-                self.every_way(page, path); self.assertTrue(page.title.endswith(" · Nyx"), path); hooded = page.entries[2][2]
+                self.every_way(page, path); self.assertTrue(page.title.endswith(" · Nyx"), path); hooded = bool(page.tabs)
                 self.assertEqual(body.count('<form class="ask" method="post" action="/chief-ask"'), 0 if hooded else 1, path); self.assertEqual([words for words, _, _ in page.tabs], TABS if hooded else [], path)
                 if hooded:
                     (on,) = [words for words, _, is_on in page.tabs if is_on]; self.assertEqual((page.title.split(" · ")[0], on), ("Add a project", "Applications") if query.get("view") == ["add"] else (on, on), path)
