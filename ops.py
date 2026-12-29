@@ -736,7 +736,7 @@ def window(home):
     return ["a window of Nyx is open and runs the earlier version: close it and open it again"] if desktop.opened(home) else []
 
 
-VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
+VERSION = re.compile(r"v(\d+(?:\.\d+){2,3})")   # three numbers, or four where one version adds a little to another
 
 
 def once():
@@ -826,7 +826,7 @@ def update(repo, home, say=print, shown=lambda line: None):
     if code != 0:
         return f"the newest version can't be asked for: {wrong}; nothing was updated", False
     def newest_of(*which):
-        found = [(tuple(map(int, one.groups())), one[0]) for one in map(VERSION.fullmatch, git("tag", *which)[1].split()) if one]
+        found = [(tuple(map(int, one[1].split("."))), one[0]) for one in map(VERSION.fullmatch, git("tag", *which)[1].split()) if one]
         return max(found)[1] if found else None
     newest, runs = newest_of(), newest_of("--merged", "HEAD")
     if not newest:

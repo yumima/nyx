@@ -599,6 +599,20 @@ class Upkeep(Fixture):
         what, ok = update(); self.assertFalse(ok); self.assertTrue(what.startswith("the newest version can't be asked for: fatal: "), what); self.assertTrue(what.endswith("; nothing was updated"))
         for name in "abcd": (repo / f"{name}.txt").write_text("mine")
         self.assertEqual(update(), ("this copy has changes of its own (a.txt, b.txt, c.txt and 1 more); nothing was updated", False))
+    def test_a_version_of_four_numbers_is_seen_and_comes_after_the_one_it_adds_to(self):
+        repo, far = self.root / "nyx-copy", self.root / "far"; repo.mkdir()
+        def git(*args): subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True)
+        patched = unittest.mock.patch.object(ops, "loop_file", lambda: self.root / "no.service"); patched.start(); self.addCleanup(patched.stop)
+        git("init", "-q", "-b", "main"); subprocess.run(["git", "init", "-q", "--bare", str(far)], check=True, capture_output=True); git("remote", "add", "origin", str(far))
+        def newest(*tags):
+            for tag in tags: git("commit", "-q", "--allow-empty", "-m", tag); git("tag", tag)
+            return ops.update(repo, self.home, lambda line: None)[0]
+        self.assertEqual(newest("v0.1.8"), "already at v0.1.8"); self.assertEqual(newest("v0.1.8.1"), "already at v0.1.8.1")
+        self.assertEqual(newest("v0.1.8.10"), "already at v0.1.8.10"); self.assertEqual(newest("v0.1.9"), "already at v0.1.9")
+        self.assertIn("newer than v0.1.9", newest("v0.2.0.0.1", "v0.2"))   # five numbers, or two, are no version
+        said = []; git("checkout", "-q", "--detach", "v0.1.8"); git("tag", "-d", "v0.1.9")
+        with unittest.mock.patch.object(ops, "tested", lambda *given, **named: (1, "")): what, ok = ops.update(repo, self.home, said.append)
+        self.assertFalse(ok); self.assertIn("v0.1.8.10 is newer than v0.1.8: ", said[0]); self.assertTrue(what.startswith("v0.1.8.10 "), what)
     def test_an_update_says_what_the_new_version_refuses_in_the_settings(self):
         script = pathlib.Path(nyx.__file__).resolve(); said = lambda script=script: ops.refused_settings(self.home, script); host = self.home.config / "host.toml"
         host.write_text('owner = "the-owner"\n'); self.assertEqual(said(), [])
