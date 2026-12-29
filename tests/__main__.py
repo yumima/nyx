@@ -4,6 +4,7 @@ The same tests as `python3 -m unittest discover tests`, in a fifth of the time. 
 import concurrent.futures, os, pathlib, re, subprocess, sys, tempfile, time
 HERE = pathlib.Path(__file__).resolve().parent
 LIVE = ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK")   # the ways to the person's live session, which no test has
+ALONE = f"import sys; sys.path.insert(0, {str(HERE)!r}); import test_0_plain_git, unittest; unittest.main(module=None)"   # what holds for every test is set there, for one file as for all
 LONGEST = 600   # seconds the tests of one file may take
 PLAIN = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent"}   # the person's own git settings, a name or a signature on each commit, are no part of a test: what test_0_plain_git.py says where all run in one program
 BESIDE = 6      # files at once: tests that send signals and wait for clocks need room beside them
@@ -15,7 +16,7 @@ def one(path):
 
 
 def ran(path, own):
-    try: done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(HERE), "-p", path.name], cwd=HERE.parent, env={**{name: value for name, value in os.environ.items() if name not in LIVE}, **PLAIN, **own}, capture_output=True, text=True, errors="replace", timeout=LONGEST)
+    try: done = subprocess.run([sys.executable, "-c", ALONE, "discover", "-s", str(HERE), "-p", path.name], cwd=HERE.parent, env={**{name: value for name, value in os.environ.items() if name not in LIVE}, **PLAIN, **own}, capture_output=True, text=True, errors="replace", timeout=LONGEST)
     except subprocess.TimeoutExpired: return path.name, None, f"ERROR: {path.name}\nit didn't end in {LONGEST} seconds\n"
     return path.name, done.returncode, done.stderr
 

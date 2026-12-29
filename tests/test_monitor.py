@@ -166,7 +166,7 @@ class Monitor(Fixture):
             except StopIteration: over.set(); return []
             if failure: raise failure
             return []
-        monitor.beside(self.home, lines.append, every=0.01, watch=watch); self.assertTrue(over.wait(5))
+        monitor.beside(self.home, lines.append, over, every=0.01, watch=watch).join(5); self.assertTrue(over.is_set())
         self.assertEqual(lines, ["monitor: this round failed: OSError", "monitor: asking again"])
     def test_how_long_it_lasted_is_said_to_the_minute(self):
         self.assertEqual([run.lasted(seconds) for seconds in (0, 959, 3900, 187200)], ["1 minute", "15 minutes", "1 hour 5 minutes", "2 days 4 hours"])

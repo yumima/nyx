@@ -74,7 +74,8 @@ class Seal(unittest.TestCase):
     def test_a_door_that_was_shut_lets_nothing_more_through(self):
         listener = socket.socket(); listener.bind(("127.0.0.1", 0)); listener.listen(); self.addCleanup(listener.close)
         shut = threading.Event(); shut.held = []
-        threading.Thread(target=seal.door, args=(listener, ("127.0.0.1", self.ports[0]), shut), daemon=True).start()
+        door = threading.Thread(target=seal.door, args=(listener, ("127.0.0.1", self.ports[0]), shut), daemon=True); door.start()
+        self.addCleanup(door.join, 5); self.addCleanup(seal.closed, listener)
         def through():
             with socket.create_connection(listener.getsockname(), timeout=5) as one:
                 one.sendall(f"CONNECT 127.0.0.1:{self.ports[0]} HTTP/1.1\r\n\r\n".encode()); return one.recv(200)

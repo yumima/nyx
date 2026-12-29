@@ -82,8 +82,8 @@ else
     git clone -q https://github.com/yumima/nyx "$dir"
 fi
 
-# The newest tagged version; before the first one, the main branch.
-tag="$(git -C "$dir" tag --sort=-v:refname | head -n 1)"
+# The newest tagged version, of three numbers or four, as `nyx update` reads them; before the first one, the main branch.
+tag="$(git -C "$dir" tag --sort=-v:refname | grep -E '^v[0-9]+(\.[0-9]+){2,3}$' | head -n 1)"
 if [ -n "$tag" ]; then
     if [ -n "$before" ] && [ "$before" = "$(git -C "$dir" rev-parse "$tag^{commit}")" ]; then say "$tag is the newest version."; else say "$([ -n "$before" ] && echo Moving to || echo Installing) $tag..."; fi
     git -C "$dir" checkout -q "$tag"

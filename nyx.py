@@ -97,6 +97,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 import urllib.parse
@@ -1557,9 +1558,13 @@ def command(home, name, rest, run, service):
     if name == "run" and not rest:   # keep running: each minute, each application's due jobs, by a program of its own
         import monitor, ops
         say = lambda line: print(line, flush=True)
-        ops.beating(home, say)
-        monitor.beside(home, say)
-        return ops.loop(home, say)
+        over = threading.Event()
+        try:
+            ops.beating(home, say, over)
+            monitor.beside(home, say, over)
+            return ops.loop(home, say)
+        finally:   # what goes beside the loop ends with it
+            over.set()
     if name == "ui" and (not rest or len(rest) == 1 and rest[0].isdigit()):
         import desktop, ui
         made = ui.server(home, int(rest[0]) if rest else 8717)

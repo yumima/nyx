@@ -57,6 +57,11 @@ class IconMark(unittest.TestCase):
         self.icon.unlink(); self.dock.write_text("[]\n"); said = self.install()
         self.assertFalse(self.icon.exists()); self.assertEqual(self.dock.read_text(), "[]\n"); self.assertNotIn(OPEN, said)
 
+    def test_the_newest_version_is_taken_and_a_tag_of_another_form_is_none(self):
+        source = self.top / "source"
+        for tag in ("v0.0.2", "v0.0.2.1", "v9", "v9.0.0-rc1", "v1.2.3.4.5"): self.git(source, "commit", "-q", "--allow-empty", "-m", tag, check=True); self.git(source, "tag", tag, check=True)
+        self.assertIn("Installing v0.0.2.1...", self.install()); self.assertEqual(self.git(self.program, "describe", "--tags"), "v0.0.2.1")
+
     def test_no_place_for_an_icon_is_no_failure(self):
         (self.top / "no-gnome").touch(); self.desk.rmdir(); said = self.install()
         self.assertIn("no desktop folder here: no icon was put on the desktop", said); self.assertIn("no GNOME here: Nyx was put in no dock", said)
