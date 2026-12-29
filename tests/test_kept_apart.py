@@ -35,11 +35,12 @@ class RealDock(unittest.TestCase):
             subprocess.run(["glib-compile-schemas", str(schemas)], check=True, capture_output=True)
             for one in ("own", "other"): (top / one).mkdir()
             env = {**os.environ, "GSETTINGS_SCHEMA_DIR": str(schemas), "HOME": str(top / "own"), "XDG_RUNTIME_DIR": str(top), "PYTHONPATH": str(HERE.parent), "OWN": str(top / "own")}
-            env.pop("DBUS_SESSION_BUS_ADDRESS"); env.pop("XDG_CONFIG_HOME", None)
+            for name in ("DBUS_SESSION_BUS_ADDRESS", "XDG_CONFIG_HOME", "GSETTINGS_BACKEND", "DCONF_PROFILE"): env.pop(name, None)
             add = "import desktop, os, pathlib; desktop.account_home = lambda: pathlib.Path(os.environ['OWN']); print(desktop.in_dock())"
             get, put = "gsettings get org.gnome.shell favorite-apps", f'gsettings set org.gnome.shell favorite-apps "{PINNED}"'
             done = subprocess.run(["dbus-run-session", "--", "sh", "-c", f'{put} && {get} && HOME="{top / home}" "$0" -c "$1" >&2; {get}', sys.executable, add], env=env, capture_output=True, text=True, timeout=60)
-            before, after = done.stdout.splitlines(); self.assertEqual(before, PINNED, done.stderr)
+            before, after = (done.stdout.splitlines() + ["", ""])[:2]
+            if before != PINNED: self.skipTest(f"GNOME's own program can't keep a list here: {done.stderr.strip()[:200]}")   # nothing of Nyx's was asked yet
             return ast.literal_eval(after), done.stderr
 
     def test_what_the_owner_pinned_stays_and_nyx_is_added(self):
