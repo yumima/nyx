@@ -73,12 +73,30 @@ class Journeys(world.World):
         self.agent(); page, ask = self.page(); shown = ask("GET", "/")[1]; token = re.search(r'name="token" value="([^"]+)"', shown)[1]; self.assertIn("Your name", shown)
         self.assertEqual(ask("POST", "/begin-name", token=token, owner="me")[0], 303); self.assertIn("Connect claude-code", ask("GET", "/")[1]); self.assertEqual(ask("POST", "/begin-engine", token=token, engine="claude-code")[0], 303)
         end = time.monotonic() + 40
-        while time.monotonic() < end and "claude-code" not in self.settings().get("engines", {}): time.sleep(0.3)
-        self.assertEqual(self.settings()["owner"], "me"); self.assertIn("claude-code", self.settings()["engines"]); shown = ask("GET", "/?view=add")[1]
-        self.assertIn('action="/add"', shown); self.assertIn("shop", re.search(r'<div class="picks">.*?</div>', shown)[0])   # the repository that lies in the home folder is offered, and one press adds it
+        while time.monotonic() < end and ("claude-code-strong" not in self.settings().get("engines", {}) or "Working:" in ask("GET", "/")[1]): time.sleep(0.3)
+        self.assertEqual(self.settings()["owner"], "me"); self.assertLessEqual({"claude-code", "claude-code-strong"}, set(self.settings()["engines"])); shown = ask("GET", "/?view=add")[1]
+        self.assertIn('action="/add"', shown); self.assertIn("shop", re.search(r'<ul class="rows-of">.*?</ul>', shown)[0])   # the repository that lies in the home folder is offered, and one press adds it
         self.assertEqual(ask("POST", "/add", token=token, chosen=str(self.app))[0], 303); end = time.monotonic() + 40
-        while time.monotonic() < end and "shop is added." not in ask("GET", "/?view=add")[1]: time.sleep(0.3)
+        while time.monotonic() < end and "shop is open." not in ask("GET", "/?view=add")[1]: time.sleep(0.3)
         self.assertEqual((self.config / "apps").read_text(), f"{self.app}\n"); self.assertIn("shop: ok", self.nyx("check"))
+    def test_a_project_is_opened_with_a_goal_planned_and_built_after_one_yes(self):
+        """From a repository that knows nothing of Nyx to a tested change on a branch, at the page and with Nyx's own programs; the project's main branch and files stay as they were."""
+        self.agent(); self.nyx("init", "me"); self.nyx("connect", "engine", "claude-code"); self.nyx("connect", "engine", "claude-code-strong")
+        pub = self.home / "pub"; pub.mkdir(); git = lambda *asked: subprocess.run(["git", "-C", str(pub), *asked], check=True, capture_output=True, text=True, env=self.env).stdout
+        git("init", "-q", "-b", "main"); (pub / "price.txt").write_text("5\n"); (pub / "test.sh").write_text("test -s price.txt\n"); git("add", "-A"); git("commit", "-qm", "first"); before = git("rev-parse", "main")
+        page, ask = self.page(); token = re.search(r'name="token" value="([^"]+)"', ask("GET", "/?view=add")[1])[1]
+        def until(path, words):
+            end = time.monotonic() + 60
+            while words not in (shown := ask("GET", path)[1]): self.assertLess(time.monotonic(), end, f"{words!r} never came"); time.sleep(0.3)
+            return shown
+        ask("POST", "/add", token=token, chosen=str(pub)); self.assertIn("sh test.sh", until("/?view=add", "What do you want to achieve?"))
+        form = {"token": token, "folder": str(pub), "goal": "The price is right.", "tests": "sh test.sh"}
+        ask("POST", "/open", **form); self.assertIn("have not said that it may", ask("GET", "/?view=add")[1]); self.assertFalse((self.config / "projects/pub").exists())
+        self.assertEqual(ask("POST", "/open", **form, leave="yes")[0], 303); asked = re.search(r"ask=([0-9a-f]+)", until("/?only=pub", "Needs you"))[1]
+        shown = until(f"/?only=pub&ask={asked}", "Approve and start"); self.assertEqual(git("branch", "--list", "nyx/*"), "")
+        ask("POST", "/approve-all", token=token, only="pub", about=asked, plans=re.search(r'name="plans" value="([^"]+)"', shown)[1])
+        until(f"/?only=pub&ask={asked}", "Review this change"); branch = git("branch", "--list", "nyx/*", "--format=%(refname:short)").split()[0]
+        self.assertEqual((git("show", f"{branch}:price.txt"), git("rev-parse", "main"), git("status", "--porcelain")), ("12\n", before, "")); self.assertIn("pub: ok", self.nyx("check"))
     def test_the_record_comes_back_from_a_backup_with_what_waited(self):
         self.connected(self.mastodon); self.says("mastodon", text="Hello.", reply_to="7001"); self.nyx("run", "shop", "mastodon-replies"); one = self.only("mastodon"); kept = self.top / "backup"
         self.nyx("backup", str(kept)); self.data.rename(self.top / "lost"); self.nyx("recover", str(kept)); self.assertEqual(self.only("mastodon")["id"], one["id"]); self.assertIn("verified", self.nyx("status")); self.assertEqual(self.mastodon.posts, {})

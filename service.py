@@ -640,7 +640,7 @@ def cost_lines(home):
     """The same, in lines."""
     lines = []
     for one in costs(home):
-        said = f"{one['name']}: asked {one['asked']} of {one['cap']} times this month"
+        said = f"{one['name']}: asked {one['asked']} times this month, with no limit" if one["cap"] == nyx.UNLIMITED else f"{one['name']}: asked {one['asked']} of {one['cap']} times this month"
         if one["asked"]:
             counted = f"{one['tokens_in']:,} tokens in and {one['tokens_out']:,} out" + ("" if one["metered"] >= one["asked"] else f" for {one['metered']} of them")
             said += (f"; {counted}, {one['cost']:.2f} at its price" + ("" if one["metered"] >= one["asked"] else f"; what the other {one['asked'] - one['metered']} cost is not known") if one["cost"] is not None
@@ -1131,7 +1131,7 @@ def needed(home, st, item, apps, known):
     no = (REJECT, "nothing is sent" if output else {"pull-request": "Nyx closes it and removes its branch", "item": "it is not built, and neither is what comes after it"}.get(kind, "nothing is opened" if kind == "issue" else "nothing happens with it"))
     if output:
         done, most = st.started_since(kind, day, app), min(output["max_a_day"], nyx.EFFECTS_A_DAY)
-    by_hand = lambda note="": wants(True, "Review this change and merge it yourself: it is a branch of the checkout, and no code host is named for it. Once it is merged, Nyx sees it by itself.", [(COMMAND, merging(home, application, content.get("branch"))), no], note=note)
+    by_hand = lambda note="": wants(True, "Review this change and merge it yourself: it is a branch in the project's folder. Once it is merged, Nyx sees it by itself.", [(COMMAND, merging(home, application, content.get("branch"))), no], note=note)
     if kind == "pull-request" and run.merged(application, content.get("commit"), home) and not (known.get("before its merge") and (item["ref"] or st.said_of(f"closed/{id}"))):
         if not known.get("before its merge") or "code_host" in config:
             return wants(False, "Its change is in the main branch. Nyx closes this by itself at its next look.")
@@ -3272,7 +3272,7 @@ def outside_refused(st, name, host, ready, outside):
         return f"engine {outside!r} runs on this computer and needs no yes: ask for the survey without naming it"
     if outside not in ready or not hasattr(ready[outside], "ask") or not goes(setting):
         return f"engine {outside!r} is not ready: it can't be started, or where it goes can't be told"
-    cap, spent = setting.get("monthly_cap", 0), st.asked_since(outside, run.month())
+    cap, spent = nyx.cap_of(setting), st.asked_since(outside, run.month())
     if type(spent) is not int:
         return f"what engine {outside!r} has cost this month is unknown"
     if spent >= cap:
@@ -3346,7 +3346,7 @@ def surveyor(st, name, config, host, ready, outside=""):
     when `outside` names it, by the person's yes for this one survey."""
     if config is None and outside:   # the person's yes to this one engine: never another in its place
         why = outside_refused(st, name, host, ready, outside)
-        return (None, why) if why else (run.counted(st, name, outside, ready[outside], host["engines"][outside].get("monthly_cap", 0), run.own_cap(host, name)), outside)
+        return (None, why) if why else (run.counted(st, name, outside, ready[outside], nyx.cap_of(host["engines"][outside]), run.own_cap(host, name)), outside)
     reason = "no model engine is set up: nyx connect lists the engines to connect" if config else "no model that runs on this computer is set up, and without usable settings nothing says that the application's code may leave it"
     for chosen, setting in sorted(host.get("engines", {}).items(), key=lambda one: one[1].get("strong", False) is True):
         if chosen not in ready or setting["kind"] != "model" or not hasattr(ready[chosen], "ask"):
@@ -3363,7 +3363,7 @@ def surveyor(st, name, config, host, ready, outside=""):
             reason = run.over(st, name, chosen, run.own_cap(host, name))
             continue
         if decision.allowed:
-            return ready[chosen] if local else run.counted(st, name, chosen, ready[chosen], setting.get("monthly_cap", 0), run.own_cap(host, name)), chosen
+            return ready[chosen] if local else run.counted(st, name, chosen, ready[chosen], nyx.cap_of(setting), run.own_cap(host, name)), chosen
         reason = decision.reason
     return None, reason
 

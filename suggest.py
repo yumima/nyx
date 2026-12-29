@@ -357,7 +357,7 @@ def asked_once(home, st, app, name, host, engine, turns, by_itself, sending):
             raise
     plain = types.SimpleNamespace(ask=goes_out, room=getattr(engine, "room", engines.ROOM))
     if setting["runs"] != "local":
-        plain = run.counted(st, app, name, plain, setting.get("monthly_cap", 0), run.own_cap(host, app))
+        plain = run.counted(st, app, name, plain, nyx.cap_of(setting), run.own_cap(host, app))
     for left in range(len(engines.PARAMETERS), -1, -1):
         if by_itself:
             with state.keeping(st) as record:   # counted before it is asked, whatever becomes of it
@@ -718,8 +718,10 @@ def past(home, app, kind="", most=10, asked=None, say=print, agree=lambda engine
         outside = [name for name in (may(item, need)[0] for item, _, need in chosen) if name is not None and host["engines"][name]["runs"] != "local"]
         agreed = set()
         for name in dict.fromkeys(outside):
+            cap = host["engines"][name].get("monthly_cap", 0)
+            of = "with no limit" if cap == nyx.UNLIMITED else f"of {cap}"
             say(f"{outside.count(name)} of them would be shown to {name}, which runs outside this computer: each item's words and what it was made from, as for a suggestion. "
-                f"Each takes at least one request of its month, of which {st.asked_since(name, run.month())} of {host['engines'][name].get('monthly_cap', 0)} are used.")
+                f"Each takes at least one request of its month, of which {st.asked_since(name, run.month())} {of} are used.")
             if not agree(name):
                 say("nothing was asked")
                 return 0

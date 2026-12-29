@@ -1419,7 +1419,7 @@ def choose(engines, job_name, config, host, st=None, app=None):
                 limit = limit or ("" if over(fresh, app, name, own) else reason)   # a limit of 0 is used up from the start
                 continue
             if decision.allowed:
-                engine = counted(st, app, name, engines[name], setting.get("monthly_cap", 0), own) if outside else engines[name]
+                engine = counted(st, app, name, engines[name], nyx.cap_of(setting), own) if outside else engines[name]
                 return (coder.hand(engine) if coding and setting["kind"] == "model" else engine), name   # a model changes files by Nyx's own hand
             reason = decision.reason
             if st and outside and guard.engine(name, job_name, config, host, {"marks": [], "spent_this_month": {name: 0}}).allowed:

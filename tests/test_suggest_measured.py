@@ -112,6 +112,9 @@ class Measured(test_needs.Kept):
         self.assertEqual(typed("example", "item")[0], 3)
         for wrong in ((), ("example", "0"), ("example", "51"), ("example", "outbox", "more", "1")): self.assertIsNone(nyx.past_asked(list(wrong)), wrong)
         self.assertEqual((nyx.past_asked(["example"]), nyx.past_asked(["example", "5"]), len(self.asked)), (("example", "", 10), ("example", "", 5), 1))
+    def test_an_engine_with_no_limit_is_asked_and_its_count_says_so(self):
+        self.host("outside", 'monthly_cap = "unlimited"\n'); self.record(lambda st: [st.start("example", "asked wise") for _ in range(300)])
+        self.refused("e1"); went, said = self.past(agree=lambda name: True); self.assertEqual((went, len(self.asked)), (1, 1)); self.assertIn("of which 300 with no limit are used", said)
     def test_an_engine_outside_is_asked_only_when_the_owner_agrees_to_it(self):
         self.host("outside", "monthly_cap = 9\n"); self.refused("e1", "e2"); named = []
         for given in ({}, {"agree": lambda name: named.append(name) or False}):

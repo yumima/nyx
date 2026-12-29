@@ -42,9 +42,13 @@ schedule = "on_new"
 AGENT = '''#!/usr/bin/env python3
 """A stand-in for a coding agent with its own sign-in: it does what the task's words ask, in the folder it was started in."""
 import pathlib, sys
+import json
 if not (pathlib.Path.home() / ".claude/signed-in").is_file(): sys.exit("Not logged in. Please run /login")
 task = sys.argv[sys.argv.index("-p") + 1]
 if "ok.txt" in task: pathlib.Path("ok.txt").write_text("ok\\n")
+elif '"ok": true' in task: sys.exit(print('{"ok": true}'))
+elif "# planner" in task: sys.exit(print(json.dumps({"proposals": [{"kind": "item", "content": {"title": title, "why": "It is wanted.", "spec": "1. In price.txt write 12.", "done": ["the price is 12"], "test": "test_price.sh", "files": ["price.txt", "test_price.sh"], "risks": "none seen"}} for title in ("Make the price 12", "Say the price aloud")]})))
+elif "# critic" in task: sys.exit(print(json.dumps({"proposals": [{"kind": "report", "content": {"findings": []}}]})))
 elif "BREAK IT" in task: pathlib.Path("price.txt").write_text("0\\n")
 else: pathlib.Path("price.txt").write_text("12\\n"); pathlib.Path("test_price.sh").write_text('test "$(cat price.txt)" -ge 10\\n')
 print("done")

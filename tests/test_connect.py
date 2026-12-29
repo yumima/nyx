@@ -57,7 +57,7 @@ class Connect(Fixture):
         with unittest.mock.patch.object(connect.shutil, "which", lambda name: str(pathlib.Path.home() / "bin" / name)):
             (first, given), _ = self.engine("claude-code", secret=None, ask=None)   # no key is asked for: the program signs in itself
         table = self.home.host()["engines"]["claude-code"]
-        self.assertEqual((table["kind"], table["runs"], table["sealed"], table["network"], table["monthly_cap"]), ("coding", "outside", True, "open", 200))
+        self.assertEqual((table["kind"], table["runs"], table["sealed"], table["network"], table["monthly_cap"]), ("coding", "outside", True, "open", "unlimited"))
         self.assertIn("~/bin/claude", table["reads"]); self.assertEqual(self.kept, {})                       # a room shows its program, and nothing else of the home folder but what is named
         self.assertNotIn("strong", table); self.assertEqual(given, "  example: it is given no job: engine 'claude-code' is a coding engine, and this job changes no files")
     def test_an_installed_agent_is_connected_as_a_strong_model_with_no_key(self):
@@ -81,14 +81,14 @@ class Connect(Fixture):
     def test_what_a_month_cost_is_said_where_it_can_be_told_and_never_as_nothing(self):
         import service
         self.host.write_text(self.first + connect.table("far", {**connect.KNOWN["grok"], "model": "m", "price": [2, 10]}) + connect.table("agent", {**connect.KNOWN["claude-code"]}) + connect.table("unpriced", {**connect.KNOWN["gemini"], "model": "m"}))
-        self.assertEqual(service.cost_lines(self.home), ["far: asked 0 of 200 times this month", "agent: asked 0 of 200 times this month", "unpriced: asked 0 of 200 times this month"])   # the local one is not counted
+        self.assertEqual(service.cost_lines(self.home), ["far: asked 0 of 200 times this month", "agent: asked 0 times this month, with no limit", "unpriced: asked 0 of 200 times this month"])   # the local one is not counted
         st = self.home.state()
         for name, count in (("far", 3), ("agent", 2), ("unpriced", 1)):
             for _ in range(count): st.start("example", f"asked {name}")
         st.used("far", 1_000_000, 100_000); st.used("far", 500_000, 0); st.used("unpriced", 10, 1); st.db.close()
         far, agent, unpriced = service.cost_lines(self.home)
         self.assertEqual(far, "far: asked 3 of 200 times this month; 1,500,000 tokens in and 100,000 out for 2 of them, 4.00 at its price; what the other 1 cost is not known")
-        self.assertEqual(agent, "agent: asked 2 of 200 times this month; what that cost is not known: it is a program with its own sign-in, which tells Nyx no count")
+        self.assertEqual(agent, "agent: asked 2 times this month, with no limit; what that cost is not known: it is a program with its own sign-in, which tells Nyx no count")
         self.assertEqual(unpriced, "unpriced: asked 1 of 200 times this month; what that cost is not known: its table names no price (10 tokens in and 1 out)")
         self.assertIn(far, service.report_lines(self.home)); self.assertIn("month      " + far, connect.state_of(self.home))
     def test_a_listed_engine_is_tried_and_nothing_is_written(self):

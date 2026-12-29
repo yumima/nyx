@@ -241,7 +241,7 @@ def standing(home, app):
     st = home.state()
     try:
         why = barred(st, config, host, found["engine"], None)
-        never = why and host["engines"][found["engine"]].get("monthly_cap", 0) and barred(st, config, host, found["engine"], None, spent=0) == why
+        never = why and nyx.cap_of(host["engines"][found["engine"]]) and barred(st, config, host, found["engine"], None, spent=0) == why
     finally:
         st.db.close()
     return found if not why else found | {"state": "not set up" if never and "its own monthly_cap" not in why else "stopped", "why": why}

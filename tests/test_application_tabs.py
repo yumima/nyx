@@ -56,13 +56,14 @@ class Tabs(Two):
         self.assertEqual(self.names(self.seen("/?view=pipeline")), ["example", "another"])
         for path in ("/?view=applications", "/?view=add"): self.assertNotIn('class="strip"', self.seen(path), path)
         self.reject("another"); self.list(self.app)
-        for path in ("/", "/?only=example", *(f"/?view={view}" for view in VIEWS)): self.assertNotIn('class="strip"', self.seen(path), path)
+        for path in (f"/?view={view}" for view in VIEWS if view in ui.HOOD): self.assertNotIn('class="strip"', self.seen(path), path)
+        for path in ("/", "/?only=example"): self.assertEqual(self.names(self.seen(path)), ["example"], path); self.assertIn("Open a project…</a>", self.seen(path))   # at home it is where another one is opened
     def test_with_one_application_the_list_and_adding_a_project_are_reached_after_anything_was_pressed(self):
-        ways = ('<a class="chip" href="/?only=&amp;view=applications">All applications</a>', '<a class="chip" href="/?only=&amp;view=add">Add a project</a>')
+        ways = ('<a class="chip" href="/?only=&amp;view=applications">All applications</a>', '<a class="chip" href="/?only=&amp;view=add">Open a project</a>')
         body = self.seen("/?only=another&view=applications")
         for way in ways: self.assertNotIn(way, body)   # with two the menu has All, which leads to the list and its link
         self.reject("another"); self.reject("example"); self.list(self.app)   # nothing needs the owner, so no number leads out of the choice
-        pressed = re.search(r'<a class="[^"]*" href="([^"]*)">Chief</a>', self.seen("/"))[1]
+        pressed = re.search(r'<a class="[^"]*" href="([^"]*)"><svg.*?</svg>Chat</a>', self.seen("/"))[1]
         details = re.search(r'href="([^"]*)">Details</a>', self.seen(html.unescape(pressed)))[1]; self.assertIn("only=example", details)
         tabs = self.seen(self.ask("GET", html.unescape(details))[2]); body = self.seen(html.unescape(re.search(r'href="([^"]*)">Applications</a>', tabs)[1]))
         for way in ways: self.assertIn(way, body)
@@ -110,7 +111,7 @@ class Tabs(Two):
         self.settings(lambda text: text.replace('reads = ["code"]', 'reads = ["code", "owner"]'))
         id = service.ask(self.home, "another", "notes", "note this one", "the-owner")["reason"]
         body = self.seen(f"/?view=work&ask={id}")
-        self.assertEqual(self.open(body), ["another"]); self.assertIn('<pre class="words">note this one</pre>', body); self.assertIn("data-moving=yes", body); self.assertNotIn('http-equiv="refresh"', body); self.assertNotIn("What should be done?", body)   # by the script, which waits while something is typed
+        self.assertEqual(self.open(body), ["another"]); self.assertIn("<h2>note this one</h2>", body); self.assertIn("data-moving=yes", body); self.assertNotIn('http-equiv="refresh"', body); self.assertNotIn("What should be done?", body)   # by the script, which waits while something is typed
         self.assertEqual(self.open(self.seen("/?view=work&ask=nothing")), ["example"])
     def test_an_asking_of_one_no_longer_listed_that_made_nothing_is_listed_and_opens_however_many_are_newer(self):
         self.settings(lambda text: text.replace('reads = ["code"]', 'reads = ["code", "owner"]'))
@@ -119,7 +120,7 @@ class Tabs(Two):
         st.db.close()
         for number in range(26): run.record(self.home, app="third" if number == 0 else "example", job="notes", stage="decide", result="done")
         self.assertIn("a note of the third", self.seen("/?view=pipeline"))
-        body = self.seen("/?view=work&ask=old0"); self.assertIn('<pre class="words">a note of the third</pre>', body)
+        body = self.seen("/?view=work&ask=old0"); self.assertIn("<h2>a note of the third</h2>", body)
         self.assertEqual(self.ask("GET", "/?view=work&only=third")[0], 200); self.assertEqual(self.ask("GET", "/?view=work&only=fourth")[0], 404)
         self.assertIn("<td>third</td>", self.seen("/?view=agents")); self.assertNotIn("<td>third</td>", self.seen("/?view=agents&only=example"))
     def test_the_chosen_ones_home_is_one_step_from_every_view(self):

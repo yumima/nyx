@@ -46,7 +46,7 @@ class Page(Fixture):
         path.write_text(path.read_text() + '[jobs.plan]\nenabled = true\npurpose = "plan what the owner asks"\nreads = ["owner"]\nmakes = ["item"]\nmode = "draft"\nschedule = "on_new"\n')
         (self.app / ".nyx/jobs/plan.md").write_text("plan it\n"); (self.app / ".nyx/cases/plan.toml").write_text(""); self.commit("a job that is asked")
         body = self.ask("GET", "/?view=work")[1]
-        for text in ("What should be done?", "+ New</a>", 'action="/chief-ask"'): self.assertIn(text, body)
+        for text in ("What do you want to achieve?", "New task</a>", 'action="/chief-ask"'): self.assertIn(text, body)
         for text in ("<select", 'action="/ask"', 'http-equiv="refresh"'): self.assertNotIn(text, body)   # no form chooses an agent, and nothing reloads under what is being typed
         self.assertEqual(self.ask("POST", "/ask", {"to": "example/plan", "text": "x"})[0], 403)   # not without the page's token
         status, _, where, _ = self.ask("POST", "/ask", {"token": self.token(), "to": "example/nothing", "text": "x"}); self.assertIn("refused", where)
@@ -54,7 +54,7 @@ class Page(Fixture):
         self.assertEqual(status, 303); (one,) = service.asks(self.home); self.assertEqual(where, f"/?view=work&ask={one['id']}")
         self.over()   # its job was started from the page; with no engine that can answer, it ends by itself
         body = self.ask("GET", where)[1]
-        self.assertIn("&lt;b&gt;Plan&lt;/b&gt; the move", body); self.assertNotIn("<b>Plan</b>", body); self.assertIn("asked of plan of example by the-owner", body)
+        self.assertIn("&lt;b&gt;Plan&lt;/b&gt; the move", body); self.assertNotIn("<b>Plan</b>", body); self.assertIn("<b>asked</b> by the-owner", body)
     def test_a_piece_of_work_says_what_a_waiting_item_waits_for(self):
         st = self.home.state()
         for id, content in (("i1", {"title": "one"}), ("i2", {"title": "two", "after": "one"})): st.add_item(id, "example", "plan", "item", content, ()); st.set_item(id, "done", "")
@@ -62,7 +62,7 @@ class Page(Fixture):
         asked = [{"id": "a1", "app": "example", "job": "plan", "text": "plan it", "who": "the-owner", "at": 0, "state": "done", "log": "", "items": items}]
         with unittest.mock.patch.object(service, "asks", lambda home, most=30, app=None: asked):
             for how in ({"chosen": "i1"}, {"chosen": "i2"}):   # it is the one that is shown in full, or stands among the others
-                body = ui.page(self.home, "token", **how); self.assertEqual(body.count("waits for"), 1); self.assertIn("<b>waits for &#x27;one&#x27;: &lt;its&gt; pull request is not merged yet</b>", body)
+                body = ui.page(self.home, "token", **how); self.assertEqual(body.count("waits for"), 1); self.assertIn(">waits for &#x27;one&#x27;: &lt;its&gt; pull request is not merged yet</", body)
 
     def test_a_verdict_is_given_on_the_page_and_shown_on_the_jobs_card(self):
         item = self.waiting()

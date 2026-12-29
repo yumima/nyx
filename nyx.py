@@ -56,11 +56,13 @@
 
   nyx install               make nyx a command of this account, in ~/.local/bin; the first time, run it as: python3 nyx.py install
   nyx init <account>        write this computer's settings
+  nyx open <folder> ["<goal>"]   open a project that is there with what you want of it: its tests and what may read its code are asked, its settings are kept in Nyx's own
+                            config folder and nothing is written into the project, and its planner makes the plan now; nothing is built before your yes
   nyx add <folder | owner/name | https address>   list one more application: from a folder on this computer, or from its repository, which Nyx clones into a folder of its own
   nyx add <folder | owner/name> --settings <folder>   the same, with its .nyx kept in another folder: a git repository of your own that need never be pushed, so that a public
                             repository shows nothing of it. An application that is listed already is given it, and its own .nyx is not read any more
   nyx connect               everything outside Nyx this computer names or could name, what each still needs, and the one command that finishes it
-  nyx connect engine <name> [model] [--cap n]   connect an engine: claude, grok, gemini, openai (a model, with its key), claude-code, grok-build (the installed
+  nyx connect engine <name> [model] [--cap <n | unlimited>]   connect an engine: claude, grok, gemini, openai (a model, with its key), claude-code, grok-build (the installed
                             coding agent, with its own sign-in), claude-code-strong, grok-build-strong (the same program asked as a model, for the jobs
                             that plan or decide; no key), or one already listed. It is tried with one small piece of work; only then is its key kept and its table written
   nyx connect job <application> <job> <engine>   have that one job done by that engine and by no other; --order in the engine's place gives it back to the order of host.toml
@@ -91,6 +93,7 @@ Once, from Nyx's folder: python3 nyx.py install. It makes nyx a command of this 
 import contextlib
 import io
 import json
+import math
 import pathlib
 import posixpath
 import re
@@ -568,6 +571,15 @@ def problems(app, need_checkout=True, kept=None):
             for pattern in config["paths"]["to_authority"] if not any(app.glob(pattern))]
 
 
+UNLIMITED = "unlimited"   # the owner's word for an engine that is held to no number of askings
+
+
+def cap_of(setting):
+    """How often an engine outside this computer may be asked in a month: a number, or infinity where the owner wrote "unlimited". With no word of the owner's it is 0, and it is never asked."""
+    cap = setting.get("monthly_cap", 0)
+    return math.inf if cap == UNLIMITED else cap
+
+
 def host_problems(host):
     """What is wrong with the owner's settings on this computer. An engine that isn't listed here can't be used."""
     if not isinstance(host, dict) or set(host) - {"owner", "heartbeat", "hidden", "engines", "applications"} or not isinstance(host.get("engines", {}), dict):
@@ -626,7 +638,7 @@ def host_problems(host):
     # The owner's account. Their yes counts for an application only when its authority.people lists this account.
     found = [] if isinstance(host.get("owner"), str) and host["owner"] else ["owner must name the owner's account"]
     for name, engine in host.get("engines", {}).items():
-        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field not in ("ports", "price")} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"at_once": int, "monthly_cap": int, "url": str, "model": str, "speaks": str, "key": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str, "strong": bool, "looks": list, "only_reads": list})   # ports are numbers, and were looked at above
+        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field not in ("ports", "price") and (field, value) != ("monthly_cap", UNLIMITED)} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"at_once": int, "monthly_cap": int, "url": str, "model": str, "speaks": str, "key": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str, "strong": bool, "looks": list, "only_reads": list})   # ports are numbers, and were looked at above
         # only_reads: the words added to a program's command that let it only read, where it is asked as an application's chief. Without them it is none.
         if isinstance(engine, dict) and "only_reads" in engine and not (engine.get("command") and type(engine["only_reads"]) is list and engine["only_reads"] and all(isinstance(word, str) and word for word in engine["only_reads"])):
             found.append(f"engines.{name}.only_reads must be a list of the words that let its program only read")
@@ -1009,7 +1021,8 @@ SHORT = """nyx: agents that build a software application and operate the busines
 
   nyx                       open Nyx in its window, where the work is done
   nyx init <account>        write this computer's settings
-  nyx add <folder | owner/name | https address>   list an application
+  nyx open <folder> ["<goal>"]   open a project with a goal; its plan comes first, and waits for your yes
+  nyx add <folder | owner/name | https address>   list an application whose .nyx is there already
   nyx connect               what is connected, what each still needs, and the command that finishes it
   nyx key set|drop <app> <name>   keep or drop a key; it is typed in, never passed as an argument
   nyx check                 are the settings of every application usable?
@@ -1091,7 +1104,7 @@ def operate(home, name, rest):
         return 0
     if name == "backup" and len(rest) == 1:
         head = ops.backup(home, rest[0])
-        print(f"copied to {rest[0]}\nnot in it: the keys, and the folder {home.data / 'files'}; copy that folder yourself if you need what is in it\nledger head, to keep somewhere else: {head}")
+        print(f"copied to {rest[0]}\nnot in it: the keys, the folder {home.data / 'files'}, and {home.config / 'projects'}, the settings of the projects opened with a goal; copy those folders yourself if you need what is in them\nledger head, to keep somewhere else: {head}")
         return 0
     if name == "recover" and len(rest) in (1, 2):
         wrong = ops.recover(home, rest[0], rest[1] if len(rest) == 2 else None)
@@ -1116,9 +1129,9 @@ def operate(home, name, rest):
         import connect
         asks = sys.stdin.isatty()
         cap = None
-        if "--cap" in rest[:-1] and rest[rest.index("--cap") + 1].isdigit():
+        if "--cap" in rest[:-1] and ((word := rest[rest.index("--cap") + 1]).isdigit() or word == UNLIMITED):
             at = rest.index("--cap")
-            cap, rest = int(rest[at + 1]), rest[:at] + rest[at + 2:]
+            cap, rest = word if word == UNLIMITED else int(word), rest[:at] + rest[at + 2:]
         try:
             if not rest:
                 print("\n".join(connect.state_of(home)))
@@ -1491,7 +1504,7 @@ def command(home, name, rest, run, service):
         said = service.draft(home, rest[0])
         print("\n".join(said))
         return CODES["refused"] if said[0].startswith("refused") else 0
-    if name in ("run", "ask", "instead", "suggest", "chief"):   # ended from outside, Nyx still stops what it started: an engine or a test is not left running on its own
+    if name in ("run", "ask", "open", "instead", "suggest", "chief"):   # ended from outside, Nyx still stops what it started: an engine or a test is not left running on its own
         import engines, signal
         def ended(number, frame):
             for one in (signal.SIGTERM, signal.SIGHUP):   # asked once is enough: a second ask would break off the stopping. A function and not SIG_IGN, which programs started later would inherit
@@ -1644,6 +1657,25 @@ def command(home, name, rest, run, service):
     if name == "session" and len(rest) <= 1:   # the session in a terminal, with a name of that one application
         import session
         return session.run(home, app=rest[0]) if rest else session.run(home)
+    if name == "open" and len(rest) in (1, 2) and not rest[0].startswith("-"):   # a project that is there, with its owner's goal; then its planner runs now, as `nyx ask` would have it
+        import engines, opening
+        if not sys.stdin.isatty():
+            print("refused: what may read its code is asked in a terminal; nothing was opened")
+            return CODES["refused"]
+        done = opening.questions(home, rest[0], rest[1] if len(rest) == 2 else "", input)
+        for line in done["lines"]:
+            print(f"  {line}" if done["app"] else f"refused: {line}")
+        if not done["app"]:
+            return CODES["refused"]
+        print(f"{done['app']} is open; its settings are in {opening.place(home, done['app'])}\nThe plan is being made, which can take some minutes.", flush=True)
+        for job, _ in done["asks"]:
+            try:
+                for app, one, what in run.cycle(home, engines.available(home.host(), home), only=(done["app"], job)):
+                    print(f"{app:<16} {one:<14} {what}", flush=True)
+            except state.Busy:
+                print(f"kept: a cycle is at work, and {job} is next")
+        print(f"Next: nyx inbox {done['app']}, or nyx desktop, where the plan waits for your yes and the work goes on")
+        return 0
     if name == "ask" and len(rest) >= 3:   # kept, and its job run now, as `nyx run <app> <job>` would
         import engines
         result = service.ask(home, rest[0], rest[1], " ".join(rest[2:]), service.owner(home))
