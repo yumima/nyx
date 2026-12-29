@@ -8,7 +8,7 @@ import drawing, nyx, run, service, state, suggest, ui
 import test_page_reads_once
 from test_walk import rules
 
-MOST = 20   # programs of one answer and the page after it, with two applications that name no keys
+MOST = 21   # programs of one answer and the page after it, with two applications that name no keys
 Fixture = type("Fixture", (test_page_reads_once.Kept,), {name: value for name, value in vars(test_page_reads_once.Now).items() if not name.startswith("test_")})
 
 

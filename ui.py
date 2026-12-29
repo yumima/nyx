@@ -271,7 +271,7 @@ def there(place):
 
 def careful(one):
     """Nyx's own warnings about an item, which are never folded away."""
-    return "".join(f'<p class="closely">Nyx notes: {e(line)}</p>' for line in one["careful"]) if one else ""
+    return "".join(f'<p class="{"meta" if line == suggest.SPEAKS else "closely"}">Nyx notes: {e(line)}</p>' for line in one["careful"]) if one else ""
 
 
 def suggested(one):
@@ -301,6 +301,8 @@ def answers(token, item, need, one=None):
         spoken, css = f"{label}: {called(item)}", "small" if not need["yours"] else "go" if first else ""
         if label in (service.APPROVE, service.NOW):
             form = button("approve", token, label, css, spoken, id=item["id"], fingerprint=item["fingerprint"])
+        elif label == service.MERGE:
+            form = button("merge", token, label, css, spoken, id=item["id"], fingerprint=item["fingerprint"])
         elif label == service.LATER:
             hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("id", item["id"]), ("fingerprint", item["fingerprint"]), ("timed", "yes")))
             form = (f'<details><summary>{e(label)}</summary><form class="later" method="post" action="/approve">{hidden}<input type="datetime-local" name="at" required aria-label="{e("The time to send it at: " + called(item))}">'
@@ -321,7 +323,7 @@ def answers(token, item, need, one=None):
         return f'<div class="way" title="{e(does)}">{form}</div>'
     if not options:
         return ""
-    return f'<div class="ways">{"".join(way(option, at == 0) for at, option in enumerate(options))}</div>' + (f'<p class="then">{e(options[0]["label"])}: {e(options[0]["does"])}</p>' if need["yours"] and options[0]["label"] in (service.APPROVE, service.NOW, service.AGAIN) else "")
+    return f'<div class="ways">{"".join(way(option, at == 0) for at, option in enumerate(options))}</div>' + (f'<p class="then">{e(options[0]["label"])}: {e(options[0]["does"])}</p>' if need["yours"] and options[0]["label"] in (service.APPROVE, service.NOW, service.AGAIN, service.MERGE) else "")
 
 
 def by_hand(token, item, need):
@@ -990,6 +992,8 @@ def pieces(home, app, inbox):
                 return "working", (1, one["changed"]), one["job"], "not known whether it was opened: Nyx looks again by itself", "skip"
             if asking and asking["state"] not in ("done", "set aside") and not never:
                 return "working", (1, asking["at"]), asking["job"], "next in line" if config else "its settings can't be read now", "skip"
+            for one in (each for each in mine if waiting.get(each["id"], {}).get("need", {}).get("chief")):
+                return "working", (0, one["changed"]), "chief", "reviews the change" if one["kind"] == "pull-request" else "reviews the plan", "busy"
             for one in (each for each in mine if each["id"] in waiting):
                 return "working", (1, one["changed"]), one["job"], one["need"]["ask"], "skip"
             for one, job, _, how in to_come:
@@ -1017,7 +1021,7 @@ def pieces(home, app, inbox):
     return sorted(found, key=lambda one: (list(GROUPS).index(one.group), one.place))
 
 
-ANSWERED = {"yes": "approved", "no": "turned down", "instead": "asked for another way", "again": "asked for again", "edit": "reworded", "undo": "taken back", "verdict": "judged", "by-hand": "answered", "said": "answered"}   # what a person did, by the stage the ledger has it under
+ANSWERED = {"yes": "approved", "merge": "said to merge it", "no": "turned down", "instead": "asked for another way", "again": "asked for again", "edit": "reworded", "undo": "taken back", "verdict": "judged", "by-hand": "answered", "said": "answered"}   # what a person did, by the stage the ledger has it under
 
 
 def steps(home, one):
@@ -1143,8 +1147,11 @@ def under_way(home, one):
         st.db.close()
     config = service.settings(run.applications(home), app)
     makes = config["jobs"].get(one.who, {}).get("makes", ()) if config else ()
-    does, then = (("is reading the project and writing the plan", "Nothing to do now. The tasks appear here, and none is built before you approve them.") if "item" in makes and not one.items
-                  else ("is building", "Nothing to do now. Each change appears here for you to review.") if "pull-request" in makes else ("is at work on it", "Nothing to do now. What it makes appears here."))
+    import decide   # here, not at the top: it reads the modules this one does
+    chief = decide.chief_of(home.host(), app)
+    does, then = (("is reading what waits", "Nothing to do now. What it approves goes on by itself, and you are asked only what it can't decide.") if one.who == "chief" and one.how.startswith("reviews")
+                  else ("is reading the project and writing the plan", "Nothing to do now. The chief approves the tasks, and asks you only what it can't decide." if chief else "Nothing to do now. The tasks appear here, and none is built before you approve them.") if "item" in makes and not one.items
+                  else ("is building", "Nothing to do now. The chief reviews each change, and asks you only what it can't decide." if chief else "Nothing to do now. Each change appears here for you to review.") if "pull-request" in makes else ("is at work on it", "Nothing to do now. What it makes appears here."))
     for_ = "" if since is None else " · just begun" if time.time() - since < 60 else f" · {took(max(90, time.time() - since))}"
     return (f'<div class="at-it" role="status"><p><span class="dot busy"></span><b>{e(one.who)}</b> {does}{for_}</p>'
             f'<p class="meta">{then}{f" Last time it took {took(before[-1])}." if before else ""}</p></div>')
@@ -1612,9 +1619,11 @@ def goal_step(home, token, folder, typed=None):
             f'<div class="composer"><textarea name="goal" maxlength="{opening.GOAL}" required autofocus aria-label="What do you want to achieve?" placeholder="Describe the result you want">\n{e(typed.get("goal", ""))}</textarea>'
             f'<div><a class="chip" href="/?view=add&amp;in=~" title="{e(shortened(pathlib.Path(seen["folder"])))}, branch {e(seen["branch"])}. Choose another">{e(seen["name"])}</a><button>Make a plan</button></div></div>'
             + (tick("leave", f"{away} may read this project's code", "outside this computer, through your own sign-in", True) if away else "")
+            + (f'<p class="meta">Its chief, {e(does["chief"])}, approves the plan and merges into {e(seen["branch"])} what passes. It asks you what it can\'t decide.</p>' if does["chief"] else "")
             + f'<details class="options"{" open" if typed else ""}><summary>{e(found)} · Options</summary>'
             f'<label>Test commands <small>one a line, run here for each change</small><textarea class="lines" name="tests" rows="2" spellcheck="false">\n{e(tests)}</textarea></label>'
             + (tick("github", "Open pull requests", f"at {seen['repo']}, where you merge them; a main branch that requires no review is accepted") if seen["repo"] else "")
+            + (tick("mine", "Ask me each time", "you approve every plan and every merge yourself") if does["chief"] else "")
             + tick("market", "Write posts about it", "each waits for your yes, and you post it")
             + f'<label class="posts">Your account <input type="text" name="posts" maxlength="150" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://x.com/name" value="{e(typed.get("posts", ""))}"></label>'
             f'</details></form>{apart}')
@@ -1751,24 +1760,25 @@ def readiness(kinds):
         proof = f': {e(kind["proof"])}' if kind["state"] == ready.WORKS else ""
         lacks = "".join(f'<li>{e(lack["what"])}<br><code>{e(lack["next"])}</code></li>' for lack in kind["missing"])
         return f'<p><b>{e(kind["kind"])}</b> {e(kind["state"])}{proof}</p>' + (f"<ul>{lacks}</ul>" if lacks else "")
-    return f'<h2>Is it ready?</h2>{"".join(drawn(kind) for kind in kinds)}' if kinds else ""
+    lacking = sum(len(kind["missing"]) for kind in kinds)
+    return f'<details><summary>Is it ready?{f" {lacking} to set up" if lacking else ""}</summary>{"".join(drawn(kind) for kind in kinds)}</details>' if kinds else ""
 
 
 def project(about, needs, drafts, made=(), start=None, kinds=()):
     """One application in the details: how it stands, what needs the owner there (`needs`, drawn already), what it only showed and what its agents made, by kind.
-    With `start`, what service.start says of it, between the drafts and what was made: its newest survey in a few lines,
+    With `start`, what service.start says of it, after what was made: its newest survey in a few lines,
     the jobs that can be asked under their labels, and the command that asks one. With `kinds`, whether it is ready, as `readiness`
-    draws it, directly after the drafts."""
+    draws it. Both are for setting it up, so they are folded and come last."""
     def asking():
         named = lambda group: e(group["label"] or "no label")
         survey = (f'<p class="meta">survey of {e(moment(start["survey"]["at"]))}{"".join(f"<br>{e(field)}: {e(text)}" for field, text in start["survey"]["lines"])}</p>' if start["survey"]
                   else f'<p class="meta">No survey of it is kept. In a terminal: nyx survey {e(about["name"])}</p>')
         if start["problem"]:
-            return f'<h2>Ask its agents</h2>{survey}<p class="meta">NOT USABLE: {e(start["problem"])}. Its jobs are not known.</p>'
+            return f'<details><summary>Ask its agents</summary>{survey}<p class="meta">NOT USABLE: {e(start["problem"])}. Its jobs are not known.</p></details>'
         if not start["groups"]:
-            return f'<h2>Ask its agents</h2>{survey}<p class="meta">No job of it takes what you ask: a job does once it lists owner in what it reads.</p>'
-        tables = "".join(f'<h3>{named(group)}</h3><table>' + "".join(f'<tr><td>{loose(one["job"])}</td><td>{loose(one["purpose"])}</td><td>makes {loose(", ".join(one["makes"]))}</td></tr>' for one in group["jobs"]) + "</table>" for group in start["groups"])
-        return f'<h2>Ask its agents</h2>{survey}{tables}<p class="meta">In a terminal: <code>nyx ask {e(shlex.quote(start["app"]))} &lt;job&gt; "&lt;words&gt;"</code></p>'
+            return f'<details><summary>Ask its agents</summary>{survey}<p class="meta">No job of it takes what you ask: a job does once it lists owner in what it reads.</p></details>'
+        tables = "".join((f'<h3>{named(group)}</h3>' if len(start["groups"]) > 1 or group["label"] else "") + '<table>' + "".join(f'<tr><td>{loose(one["job"])}</td><td>{loose(one["purpose"])}</td><td>makes {loose(", ".join(one["makes"]))}</td></tr>' for one in group["jobs"]) + "</table>" for group in start["groups"])
+        return f'<details><summary>Ask its agents</summary>{survey}{tables}<p class="meta">In a terminal: <code>nyx ask {e(shlex.quote(start["app"]))} &lt;job&gt; "&lt;words&gt;"</code></p></details>'
     def listed(group):
         def row(one):
             link = f'<span class="long"><a href="{e(one["ref"])}" rel="noreferrer noopener">{e(one["ref"])}</a></span>' if one["ref"].startswith("https://") else loose(one["ref"])
@@ -1781,8 +1791,8 @@ def project(about, needs, drafts, made=(), start=None, kinds=()):
     return (f'<h2><span class="dot {SPOTS[about["state"]]}"></span>{e(about["name"])}</h2><p class="meta">{facts}</p>'
             + (f'<p class="stopped">Halted: {e(about["stop"])}</p>' if about["stop"] else "") + (f'<p>{e(about["problem"])}</p>' if about["problem"] else "") + (f"<p>{e(ALL_OFF)}</p>" if about["on"] == 0 else "")
             + f'<h3>Needs you</h3>{needs or "<p class=meta>Nothing needs you.</p>"}' + (f'<h3>Drafts: nothing happens with these</h3>{rows(drafts)}' if drafts else "")
-            + readiness(kinds) + (asking() if start is not None else "")
-            + (f'<h2>What its agents made</h2>{"".join(listed(group) for group in made)}' if made else ""))
+            + (f'<h2>What its agents made</h2>{"".join(listed(group) for group in made)}' if made else "")
+            + readiness(kinds) + (asking() if start is not None else ""))
 
 
 def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask="", only="", beside=None, did="", about="", change="", begin="", job="", within=None):
@@ -2565,14 +2575,24 @@ def handler(home, token, port, beside, window=None):
         def take_up(self, app, *jobs):
             """Have the jobs that were asked begin now, one after the other, and finish on their own."""
             def later():
-                for job in jobs:
-                    with contextlib.suppress(Exception):   # a cycle is running, or the job failed: the asking is kept, and the loop takes it up
-                        run.cycle(home, engines.available(home.host(), home), only=(app, job))
+                import decide   # here, not at the top: it reads the modules this one does
+                def cycle(*jobs):
+                    for job in jobs:
+                        with contextlib.suppress(Exception):   # a cycle is running, or the job failed: the asking is kept, and the loop takes it up
+                            run.cycle(home, engines.available(home.host(), home), only=(app, job))
+                cycle(*jobs)
+                with contextlib.suppress(Exception):   # the same: what waits for the chief is taken up by the loop
+                    for _ in range(50):   # it was asked, or said yes: what that let go on is done, until nothing more comes of it
+                        if not decide.chief_of(home.host(), app) or run.stopped(home, app) is not None or not decide.look(home, app):
+                            break
+                        config = service.settings(run.applications(home), app) or {"jobs": {}}
+                        plans = {name for name, job in config["jobs"].items() if "item" in job["makes"]}
+                        cycle(*(name for name, job in config["jobs"].items() if job["enabled"] and "pull-request" in job["makes"] and plans & set(job["reads"])))
             beside.go(later)
 
         def answered(self, id, said, did=""):
             """After a button: an answer to an item leads back to what needs the owner, where what came of it stands on top; anything else to the pipeline."""
-            did = (did or self.path[1:]) if self.path in ("/approve", "/edit", "/reject", "/instead", "/again", "/undo", "/judge", "/posted", "/not-posted", "/posted-again") else ""
+            did = (did or self.path[1:]) if self.path in ("/approve", "/merge", "/edit", "/reject", "/instead", "/again", "/undo", "/judge", "/posted", "/not-posted", "/posted-again") else ""
             self.send(303, "", location="/?" + urllib.parse.urlencode({"view": "needs", "did": did, "about": id, "said": said} if did else {"item": id, "said": said}))
 
         def back(self, where):
@@ -2588,6 +2608,8 @@ def handler(home, token, port, beside, window=None):
                 else:
                     result = (service.approve(home, id, form.get("fingerprint", ""), who, service.at(named) if named else None) if not named or service.at(named) is not None
                               else {"result": "refused", "reason": "that is not a time; nothing was approved"})
+            elif self.path == "/merge":   # the same as `nyx merge <id>`: the owner's own merge of the change they were shown
+                result = service.merge(home, id, form.get("fingerprint", ""), who)
             elif self.path == "/edit":   # the words of an effect and nothing else; it then waits for a yes to the new content
                 item, plain = service.item(home, id), lambda text: text.replace("\r\n", "\n").strip()   # a browser sends each line break as two characters
                 words = plain(form.get("text", ""))
@@ -2691,11 +2713,11 @@ def handler(home, token, port, beside, window=None):
                     beside.tell("project", False, "That project is not the one chosen here: choose it again. Nothing was opened.")
                     return self.back("/?view=add")
                 try:
-                    done = opening.opened(home, folder, plain("goal"), plain("tests").splitlines(), ticked("leave"), ticked("github"), ticked("market"), plain("posts") if ticked("market") else "")
+                    done = opening.opened(home, folder, plain("goal"), plain("tests").splitlines(), ticked("leave"), ticked("github"), ticked("market"), plain("posts") if ticked("market") else "", ticked("mine"))
                 except state.Busy:
                     done = {"app": "", "lines": ["the record is in use on this computer; try again in a moment"]}
                 if not done["app"]:
-                    beside.tell("project", False, "Nothing was opened.", *done["lines"], typed={name: plain(name) for name in ("goal", "tests", "github", "market", "posts", "leave")})
+                    beside.tell("project", False, "Nothing was opened.", *done["lines"], typed={name: plain(name) for name in ("goal", "tests", "github", "market", "posts", "leave", "mine")})
                     return self.back("/?view=add")
                 beside.forget()
                 self.take_up(done["app"], *(one for one, _ in done["asks"]))

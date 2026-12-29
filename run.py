@@ -323,12 +323,14 @@ def tried_as(st, id):
 
 def situation(home, st, config, item):
     """What only this computer knows, for the guard."""
+    import decide   # here, not at the top: it reads this module
     app, day = config["name"], datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
     anew = st.said_of(f"word/{item['id']}") == NOT_SENT   # it was tried before and itself ended the row: nothing earned since lets it go out alone, so the guard asks for a yes
     return {
         "earned": None if item["kind"] not in config.get("outputs", {}) else 0 if anew else earned(st, config, item["job"], st.makers().get(item["id"])),   # of the engine that made this effect, not of the one chosen now
         "alone": (home.host() or {}).get("applications", {}).get(app, {}).get("alone") == "open",
         "plans": (home.host() or {}).get("applications", {}).get(app, {}).get("plans"),
+        "chief": bool(decide.chief_of(home.host(), app)),
         "alarm_to": None if (host := home.host()) is None else host.get("applications", {}).get(app, {}).get("alarm_to", ""),   # None: the settings can't be read now, which is not the same as no address
         "alarms_today": st.alarms_since(day, app),
         "stop": stopped(home, app),
@@ -445,7 +447,8 @@ def carry(home, st, application, item):
     if kind == "pull-request":
         branch = item["content"].get("branch")
         if merged(application, item["content"].get("commit")):   # someone with the right to merged it: read from git, and the proposal is over
-            answered(home, st, config, before, "yes")
+            if st.said_of(f"by chief/{id}") is None:   # what the chief merged is no answer of the owner's
+                answered(home, st, config, before, "yes")
             st.set_item(id, DONE, "its change is in the main branch", None)
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=DONE, reason="its change is in the main branch")
             drop_branch(application, branch)

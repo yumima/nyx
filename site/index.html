@@ -52,7 +52,7 @@
     <a href="architecture.svg"><img class="figure" src="architecture.svg" width="1280" height="872" alt="Nyx architecture. The owner and each application's chief decide. Nyx, on the owner's computer, schedules the agents an application declares, for engineering, marketing and operations, through sense, decide, guard and act. Engines do the work. Proposals go to the code host and effects to outside networks. A merged change returns to the application's main branch."></a>
     <ul>
       <li>Each agent runs one pipeline: sense, decide, guard, act. Sense and decide have no write access. The guard is code and denies by default.</li>
-      <li>Proposals (issues, pull requests) go to the code host, where the chief reviews and merges. Nyx never merges, approves or releases.</li>
+      <li>Proposals (issues, pull requests) go to the code host, where the chief reviews and merges. The chief approves plans and merges tested changes, and asks you only what it can't decide.</li>
       <li>Effects (a post, a reply, a letter) go through a sealed connector, under daily limits. Each is released by the owner's decision on its exact content, given one at a time or for a week ahead with a time on each. A job whose effects were approved unchanged 20 times in a row can be let to act alone, within tighter limits.</li>
       <li>Every step is recorded in a hash-chained ledger. One stop halts everything.</li>
       <li>An application is configured by a <code>.nyx/</code> directory in its own repository, or in a private one beside it, read from the main branch only. No agent can change it.</li>

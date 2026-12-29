@@ -1,0 +1,193 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""A merge, carried out for the owner: one change they were shown goes into the main branch of a project that names no code host.
+
+Nothing here decides anything. Two things lead here, which `tests/test_merging.py` holds: `service.merge`, for a person's press,
+and `service.by_chief`, for the yes of the chief the owner named. The change goes in as one commit under the owner's
+own git identity, made in a copy, so that no file of theirs is touched before all of it held; the project's own checks of a
+commit are run on it; and a push is never forced. What can't be done so is refused with its reason, or left to the owner's terminal.
+"""
+import os
+import pathlib
+import re
+import shlex
+import subprocess
+
+import codehost
+import connectors
+import guard
+import nyx
+import run
+import seal
+
+CHECKS = ("pre-commit", "commit-msg")   # the hooks that are run here, as git runs them
+OTHERS = ("pre-merge-commit", "prepare-commit-msg", "pre-push", "reference-transaction")   # hooks that would have a say in a merge or a push made by hand, and are not run here
+LONGEST_CHECK = 300   # seconds one of them may take
+BARE = ("-c", f"core.hooksPath={os.devnull}")   # git itself starts no hook: what runs is run below, where it can be kept in
+
+
+class Refused(Exception):
+    """Why nothing was merged, in a sentence for the owner."""
+
+
+class Untold(Exception):
+    """It was pushed, and whether it arrived can't be told."""
+
+
+def git(path, *args):
+    try:
+        return codehost.run_git(path, *BARE, *args)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return subprocess.CompletedProcess(args, 124, "", f"git gave no answer ({type(error).__name__})")
+
+
+def told(path, *args):
+    """What git says, or "" where it fails."""
+    found = git(path, *args)
+    return found.stdout.strip() if found.returncode == 0 else ""
+
+
+def why(found):
+    """The line with which git says why it failed, without an address, which can carry a name and a password."""
+    lines = [line.strip() for line in found.stderr.splitlines() if line.strip()]
+    line = next((line for line in lines if re.match(r"(error|fatal|! \[)|.*\[(remote )?rejected\]", line)), lines[-1] if lines else "it gave no reason")
+    return re.sub(r"\S+://\S+", "the remote", line)[:200]
+
+
+def settings(home, application):
+    """The checkout's own git settings that a merge goes by, each by its name in small letters: read in one go, and once for a page that is being drawn."""
+    def read():
+        listed = subprocess.run(["git", "-C", str(application.path), "config", "--null", "--get-regexp", r"^(core\.hookspath|commit\.gpgsign|user\.(name|email))$"], capture_output=True, text=True).stdout
+        return {name: value for name, _, value in (one.partition("\n") for one in listed.split("\0") if one)}   # of one that is set twice the last holds, as git has it
+    return nyx.once(home, ("merge settings", str(application.path)), read)
+
+
+def hooks(home, application):
+    """(the folder of the checkout's hooks, the names of those that are there and may run)."""
+    named, own = settings(home, application).get("core.hookspath"), application.path / ".git"
+    if named:
+        folder = application.path / pathlib.Path(named).expanduser()
+    else:   # a checkout whose `.git` is a file has its history elsewhere, and git says where
+        folder = own / "hooks" if own.is_dir() else pathlib.Path(subprocess.run(["git", "-C", str(application.path), "rev-parse", "--path-format=absolute", "--git-path", "hooks"], capture_output=True, text=True).stdout.strip() or os.devnull)
+    return folder, [name for name in (*CHECKS, *OTHERS) if os.access(folder / name, os.X_OK)]
+
+
+def by_terminal(home, application, item):
+    """Why this change is merged in a terminal and by no button, or "" where the button can do it."""
+    content, path = item["content"], application.path
+    if "code_host" in application.config:
+        return "it is merged at its code host"
+    if not re.fullmatch(r"[0-9a-f]{40,64}", str(content.get("commit") or "")) or not isinstance(content.get("branch"), str) or not guard.BRANCH.fullmatch(content["branch"]):
+        return "which commit was made for it is not known"
+    folder, there = hooks(home, application)
+    if others := [name for name in there if name in OTHERS]:
+        return f"the project has a git hook that Nyx does not run: {others[0]}"
+    if there and (home.host() or {}).get("applications", {}).get(application.config["name"], {}).get("tests") not in ("open", "sealed"):
+        return "the project checks its commits with a program, and host.toml does not let its programs run"
+    if there and folder.is_relative_to(path):   # what is run would be of the change's own making
+        inside = str(folder.relative_to(path))
+        if any(one == inside or one.startswith(inside + "/") for one in guard.changed_paths(path, application.ref, content["commit"])):
+            return "it changes the project's own git hooks"
+    of = settings(home, application)
+    if of.get("commit.gpgsign", "false").lower() not in ("false", "no", "off", "0"):
+        return "your commits are signed, and only you can sign"
+    return "" if of.get("user.name") and of.get("user.email") else "git does not know your name and address here: set user.name and user.email"
+
+
+def message(item, chief=False):
+    """The words of the commit: what the change is called, without the job's name before it."""
+    title = " ".join(str(item["content"].get("title") or "A change").split()).removeprefix(f"{item['job']}: ")[:200]
+    return f"{title}\n\nMade by an agent of Nyx, reviewed and merged by {'the chief, a stronger agent, which its owner lets decide' if chief else 'a person'}.\n"
+
+
+def checked(home, application, folder, words):
+    """Run the project's own checks of a commit on what is about to become one, in a room where its tests run in one."""
+    _, there = hooks(home, application)
+    who = {f"GIT_{one}_{part}": settings(home, application)[f"user.{part.lower()}"] for one in ("AUTHOR", "COMMITTER") for part in ("NAME", "EMAIL")}
+    named = " ".join(f"{name}={shlex.quote(value)}" for name, value in who.items())
+    room = run.roomed(home.host(), application)
+    for name in (one for one in CHECKS if one in there):
+        command = f"{named} git hook run {name}" + (f" -- {shlex.quote(str(words))}" if name == "commit-msg" else "")
+        try:
+            code, output = run.shell(command, folder, LONGEST_CHECK, run.kept(home, application), None if room is None else [*room, str(words)])
+        except (seal.Missing, connectors.NotReady) as error:
+            raise Refused(f"the project's check of a commit, {name}, can't run: {error}") from None
+        if code != 0:
+            raise Refused(f"the project's own check of a commit, {name}, " + ("did not finish" if code is None else f"refused it: {run.last_words(output)}"))
+
+
+def folder_of(application, branch):
+    """The working folder that has this branch checked out, or None."""
+    for one in told(application.path, "worktree", "list", "--porcelain").split("\n\n"):
+        lines = one.splitlines()
+        if f"branch refs/heads/{branch}" in lines and not any(line.startswith("prunable") for line in lines):
+            return lines[0].removeprefix("worktree ")
+    return None
+
+
+def brought(application, main, old, new):
+    """Bring the computer's own main branch to the new commit, with the files of the folder it is checked out in. Returns
+    why it could not be, or "". Git itself refuses where a file that was changed there and not committed is in the way."""
+    folder = folder_of(application, main)
+    found = git(folder, "merge", "--quiet", "--ff-only", new) if folder else git(application.path, "update-ref", f"refs/heads/{main}", new, old)
+    return "" if found.returncode == 0 else why(found)
+
+
+def carried(home, application, item, chief=False):
+    """Put the change into the main branch. Returns what is to be said beyond that, "" for nothing. Raises Refused where nothing was changed, and Untold.
+    With `chief`, by the application's chief: then nothing may have reached the main branch since the tests that touches a file of this change."""
+    barred = by_terminal(home, application, item)
+    if barred:
+        raise Refused(f"{barred}; merge it in a terminal")
+    path, commit, far, main = application.path, item["content"]["commit"], application.ref.startswith("origin/"), codehost.main_branch(application)
+    if codehost.tip(application, item["content"]["branch"]) != commit:
+        raise Refused("its branch is not at the commit you were shown")
+    if far and (found := git(path, "fetch", "--quiet", "origin", f"+refs/heads/{main}:refs/remotes/origin/{main}")).returncode:
+        raise Refused(f"the remote can't be asked for the newest {main}: {why(found)}")
+    base, mine = told(path, "rev-parse", "--verify", "--quiet", f"refs/{'remotes/origin' if far else 'heads'}/{main}"), told(path, "rev-parse", "--verify", "--quiet", f"refs/heads/{main}")
+    if not base:
+        raise Refused(f"the branch {main} can't be read")
+    if far and mine and git(path, "merge-base", "--is-ancestor", mine, base).returncode:
+        raise Refused(f"your own {main} has commits that are not at the remote: push them first")
+    if chief and (tested := item["content"].get("base")) != base:
+        since = guard.changed_paths(path, tested, base) if isinstance(tested, str) and re.fullmatch(r"[0-9a-f]{40,64}", tested) else None
+        ours = guard.changed_paths(path, application.ref, commit)
+        if since is None or ours is None or set(since) & set(ours):
+            raise Refused(f"{main} changed the same files since this was tested, and the two were not tested together")
+    folder, words = home.data / "work" / application.config["name"] / "merge", home.data / "work" / application.config["name"] / "merge-message"
+    run.cleared(path, folder)
+    try:
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        words.write_text(message(item, chief))
+        if (found := git(path, "worktree", "add", "--quiet", "--force", "--detach", str(folder), base)).returncode:
+            raise Refused(f"no copy to merge it in could be made: {why(found)}")
+        if git(folder, "merge", "--quiet", "--squash", commit).returncode:
+            raise Refused(f"it no longer fits what is in {main} now: the two changed the same lines")
+        tree = told(folder, "write-tree")
+        if not tree or tree == told(path, "rev-parse", f"{base}^{{tree}}"):
+            raise Refused("nothing of it is left to merge")
+        checked(home, application, folder, words)
+        if told(folder, "write-tree") != tree or git(folder, "diff", "--quiet").returncode:
+            raise Refused("the project's own check of a commit changed its files, so it is no longer what you were shown")
+        made = git(path, "commit-tree", tree, "-p", base, "-F", str(words))
+        if made.returncode:
+            raise Refused(f"git could not make the commit: {why(made)}")
+        new = made.stdout.strip()
+    finally:
+        run.cleared(path, folder)
+        words.unlink(missing_ok=True)
+    said = [f"What reached {main} since it was built was not tested together with it."] if item["content"].get("base") not in (None, "", base) else []
+    if not far:
+        if left := brought(application, main, base, new):
+            raise Refused(f"git could not bring {main} to it: {left}")
+        return " ".join(said)
+    pushed = git(path, "push", "--quiet", "origin", f"{new}:refs/heads/{main}")   # never forced: where main went on meanwhile, the remote refuses it
+    if pushed.returncode:
+        there = git(path, "ls-remote", "--exit-code", "origin", f"refs/heads/{main}")
+        if there.returncode:
+            raise Untold(f"the push failed, and the remote can't be asked whether {main} has it: {why(pushed)}")
+        if there.stdout.split()[:1] != [new]:
+            raise Refused(f"the remote did not take it: {why(pushed)}")
+    git(path, "update-ref", f"refs/remotes/origin/{main}", new)
+    if mine and (left := brought(application, main, mine, new)):
+        said.append(f"It is at the remote, and your folder is not at it yet: {left}")
+    return " ".join(said)

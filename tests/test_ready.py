@@ -197,7 +197,7 @@ class Shown(Fixture):
 
     def test_the_page_of_one_application_says_what_is_missing_before_it_asks_an_agent(self):
         body = ui.page(self.home, "t", view="applications", only="example")
-        for words in ("<h2>Is it ready?</h2>", "<p><b>market</b> not asked for</p>", "output outbox: never tried for real", "<code>nyx run example post</code>"): self.assertIn(words, body)
+        for words in ("<summary>Is it ready?", "<p><b>market</b> not asked for</p>", "output outbox: never tried for real", "<code>nyx run example post</code>"): self.assertIn(words, body)
         self.assertLess(body.index("<h3>Needs you</h3>"), body.index("Is it ready?")); self.assertLess(body.index("Is it ready?"), body.index("Ask its agents"))
     def test_no_other_view_asks_for_it(self):
         with unittest.mock.patch.object(ready, "found", side_effect=AssertionError("asked for")):

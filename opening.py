@@ -236,7 +236,7 @@ def files_of(seen, owner, goal, tests, strong, leave, github, market, posts):
     return (None, wrong[0]) if config is None else (files, "")
 
 
-def granted(home, name, tests, chief, github):
+def granted(home, name, tests, chief, github, mine=False):
     """Write what the owner's order to begin lets Nyx do for this project into host.toml: run its tests, and open pull requests where they chose that. Its plans wait for a yes."""
     def add(text, host):
         earlier = host.get("applications", {}).get(name)
@@ -244,8 +244,8 @@ def granted(home, name, tests, chief, github):
             raise connect.Refused(f'host.toml has an [applications.{connect.toml_key(name)}] table of an earlier time, under which plans are built without your yes: write plans = "ask" in it, then open the project again')
         if earlier is not None:   # the owner's own words of an earlier time stand
             return None
-        lines = [f"\n[applications.{connect.toml_key(name)}]", 'plans = "ask"   # a plan waits for your yes before it is built',
-                 *(['tests = "open"'] if tests else []), *(['proposals = "open"'] if github else []), *([f"chief = {json.dumps(chief)}"] if chief else [])]
+        lines = [f"\n[applications.{connect.toml_key(name)}]", 'plans = "ask"   # a plan waits for a yes before it is built: the chief\'s where one is named, else yours',
+                 *(['tests = "open"'] if tests else []), *(['proposals = "open"'] if github else []), *([f"chief = {json.dumps(chief)}"] if chief else []), *(['approval = "owner"'] if chief and mine else [])]
         return text.rstrip("\n") + "\n" + "\n".join(lines) + "\n"
     connect.renewed(home, add)
 
@@ -253,7 +253,7 @@ def granted(home, name, tests, chief, github):
 def ungranted(home, name):
     """Take that table away again, where it is still as `granted` writes one."""
     def drop(text, host):
-        found = re.search(rf'(?m)^\n?\[applications\.{re.escape(connect.toml_key(name))}\]\nplans = "ask"   # a plan waits for your yes before it is built\n(?:(?:tests|proposals|chief) = .*\n)*', text)
+        found = re.search(rf'(?m)^\n?\[applications\.{re.escape(connect.toml_key(name))}\]\nplans = "ask"   # a plan waits [^\n]*\n(?:(?:tests|proposals|chief|approval) = .*\n)*', text)
         return text[:found.start()] + text[found.end():] if found else None
     connect.renewed(home, drop)
 
@@ -277,7 +277,7 @@ def unreviewed(home, name):
     return []
 
 
-def opened(home, target, goal, tests=(), leave=False, github=False, market=False, posts=""):
+def opened(home, target, goal, tests=(), leave=False, github=False, market=False, posts="", mine=False):
     """Open a project with its owner's goal, and ask its planner for the plan. Returns {"app", "ask", "asks": [(job, id)], "lines"}: the application's
     name and the first asking's id, or "" for both where it was refused, and then `lines` says why and nothing is left of it."""
     refused = lambda *lines: {"app": "", "ask": "", "asks": [], "lines": list(lines)}
@@ -326,7 +326,7 @@ def opened(home, target, goal, tests=(), leave=False, github=False, market=False
             newapp.git(new, "commit", "--quiet", "--no-gpg-sign", "--no-verify", "-m", FIRST)
             new.rename(kept)
             made = True
-        granted(home, name, tests, does["chief"], github)
+        granted(home, name, tests, does["chief"], github, mine)
         config, problems = ops.add(home, folder, kept)
         if config is None:
             undone()

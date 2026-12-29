@@ -195,6 +195,13 @@ class Opening(test_first_steps.Steps):
         self.assertIn('maxlength="1000"', drawn(20)); self.assertIn(f'maxlength="{100 - len(ui.ANEW)}"', drawn(service.ASKED - 100)); self.assertNotIn("/replan", drawn(service.ASKED))
         self.assertIn("w" * 400, drawn(20))   # a yes is to all of it
 
+    def test_who_says_yes_is_told_before_a_project_is_opened_and_can_be_the_owner(self):
+        does = opening.hands(self.home) | {"chief": "wise"}; host = lambda: (self.home.config / "host.toml").read_text()
+        with unittest.mock.patch.object(opening, "hands", return_value=does): body = ui.project_step(self.home, "t", ui.Doing(folder=str(self.shop)))
+        self.assertIn("Its chief, wise, approves the plan and merges into", body); self.assertIn('name="mine"', body)
+        before = host(); opening.granted(self.home, "one", ["true"], "wise", False, True); self.assertIn('approval = "owner"', host()); opening.ungranted(self.home, "one"); self.assertEqual(host().strip(), before.strip())
+        opening.granted(self.home, "one", ["true"], "wise", False); self.assertNotIn("approval", host())
+
     def test_a_task_that_was_not_taken_stays_a_task(self):
         self.planned(); token = self.token()
         with unittest.mock.patch.object(service, "ask", return_value={"result": "refused", "reason": "not now"}):

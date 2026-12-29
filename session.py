@@ -28,6 +28,7 @@ COMMANDS = (
     ("Decide", "inbox", ("home",), "", "What needs you, and what goes on by itself"),
     ("Decide", "show", (), "<number>", "One waiting item in full"),
     ("Decide", "approve", ("a",), "<number> [<date> <hour>]", "Say yes to one item's exact content, at once or for a time"),
+    ("Decide", "merge", (), "<number>", "Merge one change into the project's main branch, as one commit under your name"),
     ("Decide", "reject", ("r",), "<number>", "Say no; nothing happens"),
     ("Decide", "instead", (), "<number> <words>", "Have a plan made another way, in your words"),
     ("Decide", "posted", (), "<number> [address] | --not <why> | --again", "It was posted, or not"),
@@ -47,7 +48,7 @@ COMMANDS = (
 NAMES = {name: one[1] for one in COMMANDS for name in (one[1], *one[2])}
 SHORT = {"a": "approve", "r": "reject", "u": "undo", "q": "quit", "stop": "stop", "resume": "resume", "status": "status", "log": "log", "report": "report", "help": "help"}   # typed without the /
 OF_ONE = ("inbox", "lessons", "stop", "resume", "status", "ready", "log", "report")   # commands of `nyx` that take an application's name
-PLAIN = (*OF_ONE, "run", "show", "approve", "reject", "instead", "posted", "again", "judge", "undo", "help")   # the commands of `nyx` that the session has too, under the same name
+PLAIN = (*OF_ONE, "run", "show", "approve", "merge", "reject", "instead", "posted", "again", "judge", "undo", "help")   # the commands of `nyx` that the session has too, under the same name
 HINT = "  Type what you want done, or / for the commands. A number shows that item; a <number> approves it; q leaves."
 SPOT = {"working": "●", "waiting": "○", "done": "◆", "set aside": "◌", "idle": "◇"}
 WIDE = 78
@@ -341,6 +342,14 @@ class Session:
                     self.answer(service.approve(home, chosen["id"], chosen["fingerprint"], self.who, later))
                 else:
                     say("  Not approved.")
+        elif name == "merge" and len(rest) == 1 and (ids or rest[0].isdigit()):
+            chosen = self.numbered(rest[0], ids)
+            if chosen:
+                card(self.home, chosen, say)
+                if self.ask("  Merge this exact change? [y/N] ").strip().lower() == "y":
+                    self.answer(service.merge(home, chosen["id"], chosen["fingerprint"], self.who))
+                else:
+                    say("  Not merged.")
         elif name == "reject" and len(rest) == 1 and (ids or rest[0].isdigit()):
             chosen = self.numbered(rest[0], ids)
             if chosen:

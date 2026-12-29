@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""What an application's chief decides by itself, so that its owner is asked only what the chief can't decide. See docs/DESIGN.md, section 5.
+
+    decide.look(home, "shop")                  # the loop's: asks the chief about what waits, and carries out each yes
+
+The owner names a chief in host.toml: chief = "<engine>" under [applications.<name>]. From then on a plan and a change that
+wait for a yes go to it first, unless approval = "owner" stands there too. It is asked as `suggest` asks, once for an
+item as it stands, with the whole of its change. Its yes is carried out; anything else it says goes to the owner with its reason.
+
+What it may never decide is said here and held in code, whatever it answers: `barred` for the item, `guard` for the yes
+itself, and `merging` for what reached the main branch since the change was tested.
+"""
+import json
+import re
+
+import guard
+import nyx
+import run
+import service
+import state
+import suggest
+
+A_DAY = 100   # how often a day a chief is asked by itself for one application; suggestions = <number> in its table can only lower it
+
+
+def chief_of(host, app):
+    """The engine that decides for this application, or "" where its owner does."""
+    grant = (host or {}).get("applications", {}).get(app, {})
+    return "" if grant.get("approval") == "owner" else grant.get("chief", "")
+
+
+def barred(home, st, application, item):
+    """Why only the owner decides about this item, or "". Told from Nyx's own record and from git, never from what an engine said."""
+    kind, content = item["kind"], item["content"]
+    if kind not in ("item", "pull-request"):
+        return "it takes effect outside, in your name"
+    if "U" in item["marks"]:
+        return "it was made from the words of strangers"
+    if kind == "pull-request":
+        paths = run.question(home, st, application, item)[0]["paths"]
+        close = [part["short"] or part["what"] for part in service.rests_on(st, application.config, item) if part["look"]]
+        if close:
+            return "; ".join(close)
+    else:
+        paths = content.get("files") or []
+    if not isinstance(paths, (list, tuple)) or not all(isinstance(path, str) for path in paths):
+        return "which files it touches can't be told"
+    if any(guard.matches(path, suggest.WATCHED) for path in paths):
+        return "it touches what guards the application"
+    words = {word.lower() for path in paths for word in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", path)}
+    return "it touches files about keys" if words & suggest.KEYS else "it touches files about payments" if words & suggest.PAYS else ""
+
+
+def left(st, item):
+    """Why the chief's yes to this very content was not carried out, or ""."""
+    kept = json.loads(st.said_of(f"chief left/{item['id']}") or "null")
+    return kept[1] if kept and kept[0] == state.digest(item["content"]) else ""
+
+
+def yes(need, row):
+    """Is this answer of the chief's a yes to what waits?"""
+    return bool(row) and row["came"] == suggest.SUGGESTED and row["label"] in (service.APPROVE, service.MERGE) and not ({"change", "touches", "task", "item"} & set(filter(None, row["cut"].split(", "))))
+
+
+def first(home, st, item, apps, need, known):
+    """What an item needs, once the chief comes first: `need` as it is where there is no chief or it is not the chief's; else with
+    `yours` off while the chief has yet to decide or its yes is about to be carried out, and with a word of why where it leaves it to the owner."""
+    application = apps.get(item["app"])
+    host = service.told_once(known, "host", home.host)
+    if not need["yours"] or application is None or application.config is None or not chief_of(host, item["app"]):
+        return need
+    labels = {option["label"] for option in need["options"]}
+    if not (item["kind"] == "item" and item["status"] == run.WAITING and service.APPROVE in labels or item["kind"] == "pull-request" and item["status"] == run.HELD and service.MERGE in labels):
+        return need
+    says = lambda why: need | {"note": " ".join(part for part in (need["note"], f"The chief leaves this to you: {service.plain_line(why)}.") if part)}
+    why = barred(home, st, application, item) or left(st, item)
+    if why:
+        return says(why)
+    stands = suggest.mark(st, item, need)
+    row, broke = st.suggestion(item["id"], stands), suggest.failed(st, item["id"], stands)
+    if row and not yes(need, row):
+        return need if row["came"] == suggest.SUGGESTED and not row["cut"] else says(f"it was shown only a part of the {row['cut']}" if row["cut"] else row["missing"] or "it gave no answer")
+    if not row:
+        ready = service.told_once(known, "engines", lambda: suggest.engines.available(host, home))
+        name, lacks = suggest.allowed(home, st, application, item, need, host, ready)
+        if name is None or broke:
+            return says(f"it can't be asked now: {broke[0] if broke else lacks}")
+    return need | {"yours": False, "chief": chief_of(host, item["app"]), "asks": need["ask"],
+                   "ask": "Nothing to do. The chief decides this, and you are asked only if it can't."}
+
+
+def look(home, app, asked=None):
+    """Ask the chief about what waits and carry out each yes; where there is no chief, only ask for advice, as `suggest.look`
+    does. Returns a line for each. The chief is asked with no lock held; each yes takes the lock, and is held against the item as it is then."""
+    said = suggest.look(home, app, asked)
+    if not chief_of(home.host(), app):
+        return said
+    apps, st = run.applications(home), home.state()
+    try:
+        ready = [(item, st.suggestion(item["id"], suggest.mark(st, item, item["need"]))) for item in service.needs(home, app, apps) if item["need"].get("chief")]
+    except service.Unlisted:
+        return said
+    finally:
+        st.db.close()
+    for item, row in ready:
+        if yes(item["need"], row):
+            came = service.by_chief(home, item["id"], item["fingerprint"], row)
+            said.append(f"{item['app']} {item['job']} the chief said yes to {item['id'][:8]}: {came['result']}: {came['reason']}")
+    return said
