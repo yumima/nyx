@@ -21,6 +21,7 @@ import http.client
 import os
 import pathlib
 import plistlib
+import pwd
 import re
 import shlex
 import shutil
@@ -563,11 +564,35 @@ def on_desk(made):
     return f"{'already on' if there else 'on'} the desktop: {icon}" + ("" if did else f" (not marked as trusted, so the desktop may ask before it starts it: {why})"), False
 
 
+def account_home():
+    """The home folder the system names for this account, whatever HOME says; None where it names none."""
+    try:
+        return pathlib.Path(pwd.getpwuid(os.getuid()).pw_dir)
+    except KeyError:
+        return None
+
+
+def elsewhere():
+    """Why the list read here is not the live dock's, or "". It is read from the folders this program's environment names, and
+    written by the live session to its own: where the two differ, the list written back would replace what the owner put there."""
+    own, home = account_home(), pathlib.Path.home()
+    if own is None or home.resolve() != own.resolve():
+        return "the home folder in use is not this account's own"
+    if MAC:
+        return ""
+    did, said, _ = asked("systemctl", "--user", "show-environment")   # what the program that writes the list was started with
+    session = next((line.partition("=")[2] for line in said.splitlines() if line.startswith("XDG_CONFIG_HOME=")), "") if did else ""
+    here, there = ((home / (config or ".config")).resolve() for config in (os.environ.get("XDG_CONFIG_HOME", ""), session))   # one that is not absolute counts from the home folder, where `asked` runs
+    return "" if here == there else "XDG_CONFIG_HOME names another folder here than in the desktop's session"
+
+
 def dock():
     """What the dock holds, GNOME's or macOS's: (the list, ""), (None, "") where there is no GNOME, or (None, why it can't be read)."""
     did, said, why = asked("defaults", "export", "com.apple.dock", "-") if MAC else asked("gsettings", "get", "org.gnome.shell", "favorite-apps")
     if not did:
         return None, "" if not MAC and re.search("FileNotFoundError|No such (schema|key)", why) else why   # any other failure says nothing of what the dock holds
+    if other := elsewhere():
+        return None, other
     try:
         held = plistlib.loads(said.encode())["persistent-apps"] if MAC else ast.literal_eval(said.strip().removeprefix("@as "))
     except (ValueError, TypeError, SyntaxError, KeyError, MemoryError, RecursionError, plistlib.InvalidFileException, xml.parsers.expat.ExpatError):

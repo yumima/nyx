@@ -15,6 +15,7 @@ case "$1" in
 esac
 '''
 TOOLS = {"xdg-user-dir": '#!/bin/sh\necho "$HOME/Desktop"\n', "gio": "#!/bin/sh\n", "bwrap": "#!/bin/sh\n", "systemctl": "#!/bin/sh\nexit 1\n", "gsettings": GSETTINGS}
+ACCOUNT = "import os, pwd, types\npwd.getpwuid = lambda number: types.SimpleNamespace(pw_dir=os.environ['HOME'])\n"   # read by Python at its start: the home here is the account's own, and its dock a stand-in
 
 
 @unittest.skipIf(sys.platform == "darwin", "the stand-ins are those of a Linux desktop")
@@ -27,10 +28,10 @@ class IconMark(unittest.TestCase):
         self.icon, self.entry = self.desk / "nyx.desktop", home / ".local/share/applications/nyx.desktop"
         self.dock.write_text("['files.desktop']\n")
         for name, text in TOOLS.items(): (tools / name).write_text(text); (tools / name).chmod(0o755)
-        (tools / "python3").symlink_to(sys.executable)
+        (tools / "python3").symlink_to(sys.executable); (self.top / "account").mkdir(); (self.top / "account/sitecustomize.py").write_text(ACCOUNT)
         (self.top / "gitconfig").write_text(f'[user]\n\tname = t\n\temail = t@example.com\n[url "file://{source}"]\n\tinsteadOf = https://github.com/yumima/nyx\n')
         self.env = {"PATH": f"{tools}:/usr/bin:/bin", "HOME": str(home), "TOP": str(self.top), "GIT_CONFIG_GLOBAL": str(self.top / "gitconfig"),
-                    "GIT_CONFIG_NOSYSTEM": "1", "GIT_ALLOW_PROTOCOL": "file", "DISPLAY": ":0"}
+                    "GIT_CONFIG_NOSYSTEM": "1", "GIT_ALLOW_PROTOCOL": "file", "DISPLAY": ":0", "PYTHONPATH": str(self.top / "account")}
         for path in ROOT.glob("*.py"): shutil.copy(path, source)
         (source / ".gitignore").write_text("__pycache__/\n")
         for words in (("init", "-q", "-b", "main"), ("add", "."), ("commit", "-q", "-m", "one"), ("tag", "v0.0.1")): self.git(source, *words, check=True)
