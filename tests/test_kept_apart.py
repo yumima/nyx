@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """No test and no trial reaches the live session of whoever runs it, and what Nyx does to a desktop is tried on a real one
 of its own: a stand-in holds only what its writer already believed."""
-import ast, os, pathlib, shutil, subprocess, sys, tempfile, unittest
+import ast, contextlib, importlib.util, io, os, pathlib, shutil, subprocess, sys, tempfile, threading, time, unittest
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 import apart, test_0_plain_git
@@ -9,6 +9,15 @@ import apart, test_0_plain_git
 TOOLS = ("dbus-run-session", "gsettings", "dconf")
 STOCK, PINNED = "['stock.desktop']", "['mine.desktop', 'other.desktop']"
 SCHEMA = f'<schemalist><schema id="org.gnome.shell" path="/org/gnome/shell/"><key name="favorite-apps" type="as"><default>{STOCK}</default></key></schema></schemalist>'
+
+
+class Turns(unittest.TestCase):
+    def test_a_second_run_of_the_end_to_end_tests_waits_for_the_first(self):
+        spec = importlib.util.spec_from_file_location("nyx_e2e_runner", HERE / "e2e/__main__.py"); runner = importlib.util.module_from_spec(spec); spec.loader.exec_module(runner)
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()) as said:
+            place = f"{folder}/turn"; first = runner.alone(place=place); self.assertEqual(said.getvalue(), "")
+            ends = threading.Timer(0.5, os.close, [first]); ends.start(); began = time.monotonic(); second = runner.alone(place=place); self.assertGreater(time.monotonic() - began, 0.3); ends.join()
+            self.assertIn("waiting for another run", said.getvalue()); os.close(runner.alone(0, place)); os.close(second)
 
 
 class Walls(unittest.TestCase):

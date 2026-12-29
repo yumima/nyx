@@ -1228,11 +1228,13 @@ class Beside:
 
     def end(self, wait=12):
         """The page's server is over: end the engines at work here, which would otherwise go on by themselves, and give the work a moment to clean up."""
-        until = time.monotonic() + wait
+        until, last = time.monotonic() + wait, None
         if self.busy():   # a button still being answered may be about to start one
-            engines.over()
+            last = engines.over()
         while self.busy() and time.monotonic() < until:
             time.sleep(0.05)
+        if last and not self.busy() and all(engines.awaited(one, 0) for one in list(engines.STARTED)):   # none is left to be made to end
+            last.cancel()
 
     def tell(self, step, ok, *lines):
         """Say something at a step, unless work is under way."""

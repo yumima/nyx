@@ -35,7 +35,7 @@ class Heartbeat(Fixture):
         def beat(home):
             try: return next(answers)
             except StopIteration: told.set(); return ""
-        ops.beating(self.home, lines.append, every=0.01, beat=beat); self.assertTrue(told.wait(5))
+        ops.beating(self.home, lines.append, told, every=0.01, beat=beat).join(5); self.assertTrue(told.is_set())
         self.assertEqual(lines, ["heartbeat: the watcher was not told: no route", "heartbeat: the watcher is told again"])   # beside the loop, and said when it changes
         for wrong in ('"http://watch.example.com"', "7"):
             host.write_text(f"heartbeat = {wrong}\n" + text); self.assertIn("https address of the owner's watcher", nyx.host_problems(tomllib.loads(host.read_text()))[0]); self.assertIsNone(self.home.host())

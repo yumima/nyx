@@ -115,18 +115,17 @@ def pulse(home, send=None, started=0):
     return beat(home, send, None if cycle is None else since)
 
 
-def beating(home, say, every=60, beat=None, sleep=time.sleep):
-    """Tell the watcher each minute for as long as this program runs, beside the loop and not within it: a job that
+def beating(home, say, over, every=60, beat=None):
+    """Tell the watcher each minute until `over` is set, beside the loop and not within it: a job that
     takes half an hour is not a silent Nyx. What stands in the way is said when it changes, not each minute."""
     beat = beat or functools.partial(pulse, started=int(time.time()))
     def keep():
-        was = ""
-        while True:
+        was, ended = "", False
+        while not ended:
             missed = beat(home)
             if missed != was:
                 say(f"heartbeat: {missed or 'the watcher is told again'}")
-            was = missed
-            sleep(every)   # bound when this file is read: replacing time.sleep to end the loop does not reach this thread
+            was, ended = missed, over.wait(every)
     made = threading.Thread(target=keep, daemon=True)
     made.start()
     return made
