@@ -86,6 +86,10 @@ class InBrowser(Kept):
                 tab.js("sessionStorage.clear()")
     def keep(self, id, title): self.record(lambda st: (st.add_item(id, "example", "notes", "item", {"title": title}, ()), st.set_item(id, run.WAITING, "kept by the test")))
 
+    def test_the_command_that_merges_is_copied_with_a_press(self):
+        tab = self.tab; tab.go(f"{self.at}/?only=example&item=example-pull-0"); self.assertIn("To accept it, merge it", tab.js("document.querySelector('.typed-in b').textContent"))
+        tab.js("Object.defineProperty(navigator, 'clipboard', {value: {writeText: async words => { window.copied = words; }}})"); tab.js("document.querySelector('.copies').click()")
+        tab.until("document.querySelector('.copies').textContent === 'Copied'"); self.assertIn("merge --no-edit", tab.js("window.copied")); self.assertEqual(tab.js("window.copied"), tab.js("document.querySelector('.typed-in code').textContent"))
     def test_words_that_ask_for_the_yes_lead_to_its_button_and_give_none(self):
         self.record(lambda st: (st.set_item("example-pull-0", run.DONE, "closed by the test"), st.add_item("second", "example", "plan", "item", {"title": "plan 0 too"}, ()), st.set_item("second", run.WAITING, "kept by the test"), st.note(run.state.action_id("example", "plan", "run", ["owner/example0"]), "made/second", 1)))
         tab = self.tab; tab.go(f"{self.at}/?only=example&ask=example0"); tab.type("start the plan"); tab.key("Enter", 13)

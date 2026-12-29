@@ -183,7 +183,7 @@ a.go { display: inline-block; padding: .45rem 1rem; border-radius: var(--r-s); b
 header:has(.hood.many) + .flows h3 { display: none; }
 header a.tab:focus, .foot a.tab:focus, .strip a:focus { background: color-mix(in srgb, var(--tint) 14%, transparent); color: inherit; } .strip a:focus-visible { outline-offset: -3px; }
 .typed { order: -1; flex: 1 1 100%; max-height: 40vh; overflow: auto; } .mid > .ask .typed button { display: flex; gap: .5rem; width: 100%; margin: 0; padding: .35rem .5rem; border: 0; background: none; color: inherit; font-weight: normal; text-align: left; } .mid > .ask .typed button { border-radius: var(--r-s); } .mid > .ask .typed button:hover, .mid > .ask .typed button:focus { background: var(--band); } .mid > .ask .typed button.on { background: var(--pill); } .typed span { margin-left: auto; color: var(--soft); } .typed[hidden], .mid > .ask .typed button[hidden] { display: none; }
-.told { padding: 1rem 1.5rem; } .told pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.told { width: 100%; max-width: 47rem; margin: 0 auto; padding: 1.5rem; } .starts::first-letter { text-transform: uppercase; } .copies { margin-top: .4rem; } .told pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ask button.leave { border: 0; background: none; padding: 0; color: var(--tint); font-weight: normal; text-decoration: underline; }
 body.talk { background: var(--paper); } .talk .top { position: sticky; top: 0; padding: .8rem max(1rem, calc((100% - 46.5rem) / 2)); border-bottom: 1px solid var(--line); background: var(--paper); overflow-wrap: anywhere; } .talk .top p { margin: .3rem 0; } .talk .top details { float: right; margin: 0; color: var(--soft); } .turns { max-width: 48.5rem; margin: 0 auto; padding: 1rem; } .turns p { overflow-wrap: anywhere; }
 .mine, .theirs { white-space: pre-wrap; overflow-wrap: anywhere; } .theirs { max-width: 40rem; } .mine { width: fit-content; max-width: 85%; margin: .8rem 0 .8rem auto; padding: .6rem .9rem; border-radius: 1rem; background: var(--pill); }
@@ -276,10 +276,10 @@ def careful(one):
 
 def suggested(one):
     """What suggest.of says of an item: the suggestion with its reason in short and, folded, the rest of it; or why there is none. "" for None. Nyx's own sentences are of `careful`."""
-    if one is None:
+    if one is None or one.get("missing") == suggest.NEXT:   # it comes by itself: nothing to tell yet
         return ""
     if one["came"] == suggest.SUGGESTED:
-        why, label = suggest.says(one["why"]), one["label"] if one["label"] != service.THERE else "open it again" if one["then"] == service.REOPENED else "merge it"
+        why, label = suggest.says(one["why"]), "merge it" if " merge --no-edit " in one["does"] else one["label"] if one["label"] != service.THERE else "open it again" if one["then"] == service.REOPENED else "merge it"
         said = (f'<p><b>{e("Suggested: " + label)}</b> <small>by {e(one["engine"])}</small></p><p>Its reason: {cut(why, 160)}</p>'
                 f'<details><summary>Why, and when this would be wrong</summary>{f"<p>{e(why)}</p>" if len(why) > 160 else ""}<p>Wrong if, it says: {e(suggest.says(one["wrong_if"]))}</p><p>{e("Then: " + one["then"])}</p><p class="meta">{e(one["measured"])}</p></details>')
     else:
@@ -316,7 +316,8 @@ def answers(token, item, need, one=None):
         elif label == service.THERE:
             form = f'<a class="{css}" href="{e(need["place"])}" rel="noreferrer noopener" aria-label="{e(there(need["place"]) + ": " + called(item))}">{e(there(need["place"]))}</a>'
         else:   # a line the owner types or writes: no button does it
-            return f'<div class="way typed-in"><b>{e(label)}</b><code>{e(does)}</code></div>'
+            merges = " merge --no-edit " in does
+            return f'<div class="way typed-in"><b>{e("To accept it, merge it: paste this into a terminal" if merges else label)}</b><code>{e(does)}</code></div>'
         return f'<div class="way" title="{e(does)}">{form}</div>'
     if not options:
         return ""
@@ -500,6 +501,8 @@ def whole(home, token, item, under=None, told_already=()):
             theirs, left = theirs or why, {name: value for name, value in left.items() if name != "why"} | ({"why": f"it ended {counted}"} if theirs else {})
         if again and set(left) == {"text"} and plain(str(left["text"])) == plain(service.title(item)) and len(service.title(item)) <= 120:   # the title over it says all of it, uncut
             return ""
+        if item["kind"] == "item" and "spec" in left and not theirs:   # a planned task: it is what is opened here
+            return f"<h3>The task</h3>{task(item['content'], ())}"
         return (folded("What its engine wrote last", theirs, f"<p>{e(theirs)}</p>") if theirs else "") + (f"<h3>What Nyx measured</h3>{fields(nyxs)}" if nyxs else "") + (folded("What Nyx found" if item["job"] == service.nyx.MONITOR else "What its engine wrote", str(left), fields(left)) if left else "")
     what = posting(hand) if hand else doubted(unsure) if unsure else letter(item, sent) if sent else fields(item["content"]) + calls(call) if call else named + content()
     technical = fields({"kind": item["kind"], "job": item["job"], "state": item["status"], "why": item["reason"], "fingerprint": f'{item["fingerprint"][:16]}: a yes is for this content only',
@@ -578,11 +581,15 @@ def fields(content):
 def changed(text):
     """A change as git shows it, its added and removed lines marked."""
     kind = lambda line: "add" if line.startswith("+") and not line.startswith("+++") else "cut" if line.startswith("-") and not line.startswith("---") else ""
-    drawn, header = [], False
+    drawn, header, name = [], False, ""
     for line in text.splitlines():
-        header = line.startswith("diff --git ") or header and not line.startswith("@@")   # what git says of a file before its lines: its name is what is read
+        header = line.startswith("diff --git ") or header and not line.startswith("@@")   # what git says of a file before its lines
         if line.startswith("diff --git "):
-            drawn.append(f'<span class="of">{e(line)}</span>')
+            same = re.fullmatch(r"diff --git a/(.+) b/\1", line)
+            name = same[1] if same else ""
+            drawn.append(f'<span class="of" title="{e(line)}">{e(name or line)}</span>')
+        elif header and name and (line.startswith("index ") or line in (f"--- a/{name}", f"+++ b/{name}", "--- /dev/null", "+++ /dev/null")):
+            continue   # its name says it; a new or removed file, another mode and another name have lines of their own, which stay
         else:
             drawn.append(f'<span class="{"at" if header or line.startswith("@@") else kind(line)}">{e(line)}</span>')
     return '<pre class="change">' + "".join(drawn) + "</pre>"
@@ -882,6 +889,16 @@ GROUPS = {"needs": "Needs you", "working": "Working", "done": "Done"}   # the gr
 BEGINNINGS = ("What needs me today?", "Fix something that is broken", "Plan a new feature")   # words that one press puts into the field
 
 
+def short(text):
+    """What to call an asking by: its first line, and of a long one its first clause, without the words that lead on from it. The whole stands under "What you asked"."""
+    line = text.strip().splitlines()[0]
+    if len(line) <= 60:
+        return line
+    clause = re.split(r"\s*(?:[:;]|[.!?](?=\s)|\s\(?1[.)])", line, maxsplit=1)[0]
+    clause = re.sub(r"(?:[\s,]+(?:so|that|to|and|or|by|with|for|as|such|which|in|of|the|a|e\.g|i\.e))+$", "", clause)
+    return clause[:1].upper() + clause[1:] if len(clause) >= 15 else line
+
+
 class Piece(typing.NamedTuple):
     """One piece of an application's work: an asking with all that was made of it, or what a job made unasked with what was made of
     that. `place` is where it stands in its group, the lowest first; `who` has it, and `how` it stands; `where` is what its address asks for."""
@@ -894,6 +911,7 @@ class Piece(typing.NamedTuple):
     where: dict
     ask: dict | None = None
     items: tuple = ()
+    building: bool = False   # one of its approved tasks is being built now, also while another of its changes needs the owner
 
     @property
     def key(self):
@@ -982,14 +1000,16 @@ def pieces(home, app, inbox):
                 return "done", -asking["at"], asking["job"], nothing_of(asking), ""
             word = "only shown" if last["status"] == run.DRAFT else service.ENDED.get(last["status"], last["status"]) if last["kind"] == "pull-request" else last["status"]
             return "done", -last["changed"], last["job"], f'{word} · {moment(last["changed"], short=True)}', {run.DONE: "" if last["kind"] in ("report", "item", "issue") else "fine", run.REFUSED: "wrong", run.UNKNOWN: "wrong"}.get(last["status"], "")
-        found = []
+        found, told = [], set()
         for asking, mine in gathered.values():
             mine.sort(key=lambda one: (one["made"], one["id"]))
-            title = asking["text"].strip().splitlines()[0] if asking else service.title(mine[0]) or mine[0]["kind"]
-            found.append(Piece(title, *stands(asking, mine, max(mine, key=lambda one: one["changed"], default=None)), {"ask": asking["id"]} if asking else {"item": shown_first(mine, inbox)["id"]}, asking, tuple(mine)))
+            at_it = {held[0] for one in mine if (held := coming(one)) and held[1]}
+            told |= at_it
+            title = short(asking["text"]) if asking else service.title(mine[0]) or mine[0]["kind"]
+            found.append(Piece(title, *stands(asking, mine, max(mine, key=lambda one: one["changed"], default=None)), {"ask": asking["id"]} if asking else {"item": shown_first(mine, inbox)["id"]}, asking, tuple(mine), bool(at_it)))
     finally:
         st.db.close()
-    told = {one.who for one in found if one.group == "working" and one.place[0] == 0}
+    told |= {one.who for one in found if one.group == "working" and one.place[0] == 0}
     for one in now:   # a job at work on what is no piece yet, such as the newest commit
         if one["job"] not in told:
             purpose = config["jobs"].get(one["job"], {}).get("purpose") if config else None
@@ -1070,7 +1090,7 @@ def worked(home, token, one, item, inbox=(), chosen=False):
     told = steps(home, one)
     done = "".join(f'<li title="{e(f"{what} {more}")}"><small>{e(moment(at, short=True))}</small> <b>{e(what)}</b> {e(more)}</li>' for at, what, more in told)
     waits = {each["id"]: each["waits"] for each in (ask["items"] if ask else ()) if each.get("waits")}
-    held = f'<p><b>{e(waits[item["id"]])}</b></p>' if item and item["id"] in waits else ""
+    held = f'<p class="meta starts">{e(waits[item["id"]])}</p>' if item and item["id"] in waits else ""
     listed, shown = ("", {each["id"] for each in awaited(one, inbox)}) if plan else tasks_of(one, inbox, item, waits)
     yours = {each["id"] for each in inbox if each["need"]["yours"]}
     others = "".join(f'<li class="{"" if each["id"] in yours else "over"}"><a href="/?item={e(each["id"])}"><span class="dot{" needs" if each["id"] in yours else ""}"></span><b>{cut(service.title(each), 120) or e(each["kind"])}</b><small>{e(waits.get(each["id"]) or each["status"])}</small></a></li>'
@@ -1107,7 +1127,7 @@ def brief(one):
 
 def moves(work):
     """Whether something is under way among these pieces of work, so that a page that lists them is kept current, whatever is open on it."""
-    return any(one.group == "working" and (one.place[0] == 0 or bool(one.ask) and one.ask["state"] == "waiting") for one in work or ())
+    return any(one.building or one.group == "working" and (one.place[0] == 0 or bool(one.ask) and one.ask["state"] == "waiting") for one in work or ())
 
 
 def under_way(home, one):
@@ -1155,7 +1175,7 @@ def tasks_of(one, inbox, item, waits):
     if not one.ask or len(plans) < 2:
         return "", set()
     yours, rows, shown = {each["id"] for each in inbox if each["need"]["yours"]}, [], set()
-    building = next((each["id"] for each in plans if each["status"] == run.DONE and not any(change["content"].get("for") == each["id"] for change in one.items)), "") if one.group == "working" and one.place[0] == 0 else ""
+    building = next((each["id"] for each in plans if each["status"] == run.DONE and not waits.get(each["id"]) and not any(change["content"].get("for") == each["id"] for change in one.items)), "") if one.building else ""   # they are taken in their order
     for plan in plans:
         change = max((each for each in one.items if each["kind"] == "pull-request" and each["content"].get("for") == plan["id"]), key=lambda each: each["made"], default=None)
         about = change or plan
@@ -2089,6 +2109,10 @@ addEventListener("keydown", event => {
   if (event.key === "a") yes.click();
   if (event.key === "s" && revise) { event.preventDefault(); revise.open = true; revise.querySelector("textarea").focus(); }
 });
+for (const code of document.querySelectorAll(".typed-in code")) {   // a command the owner carries out: it is copied with a press; a click in it marks all of it, where a window has no clipboard
+  const copy = document.createElement("button"); copy.type = "button"; copy.className = "small copies"; copy.textContent = "Copy"; code.after(copy);
+  copy.addEventListener("click", async () => { try { await navigator.clipboard.writeText(code.textContent); copy.textContent = "Copied"; } catch { getSelection().selectAllChildren(code); copy.textContent = "Marked: press Ctrl+C"; } });
+}
 const live = document.querySelector("pre.live"); if (live) live.scrollTop = live.scrollHeight;
 const folds_ = () => [...document.querySelectorAll(".mid .work details")], named = one => one.querySelector("summary").textContent.replace(/[0-9]+/g, "");
 const scrolled = () => { try { const page = talk.contentDocument.scrollingElement; return page.scrollTop !== came && page.scrollTop + page.clientHeight < page.scrollHeight - 40; } catch { return false; } };   // earlier words of the conversation are being read

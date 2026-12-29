@@ -60,6 +60,21 @@ class Home(Kept):
             self.close(item["id"])
         self.close("example-plan-0", "example-pull-0"); body = self.shown(); self.assertIn("What do you want to achieve?", body); self.assertIn('name="to" value="plan"', body)   # nothing asked is under way
         with unittest.mock.patch.object(ui, "planner", return_value=""): self.assertIn('<iframe name="talk"', self.shown())   # with no job that takes one, the chief is asked
+    def test_an_asking_is_called_by_its_first_clause_and_a_short_one_whole(self):
+        for words, name in (("review, test and improve the search so that : 1) it finds what is meant, 2) it is fast", "Review, test and improve the search"), ("asked 0", "asked 0"), ("one line\nand more", "one line"), ("a: " + "b" * 80, "a: " + "b" * 80), ("make the list shorter. It holds far too many things that nobody has read", "Make the list shorter")): self.assertEqual(ui.short(words), name)
+        words = "review, test and improve the search so that : 1) it finds what is meant, 2) it is fast"; asked = service.ask(self.home, "example", "plan", words, "the-owner")["reason"]
+        body = self.shown(ask=asked); self.assertIn("<h2>Review, test and improve the search</h2>", body); self.assertIn(f'<summary>What you asked</summary><pre class="words">{words}</pre>', body)   # all of it is there
+    def test_a_task_that_is_built_while_another_change_waits_is_of_the_same_work(self):
+        self.keep("next-thing", "item", {"title": "next thing", "spec": "do `it`"}, run.DONE, "plan"); self.record(lambda st: st.note(run.state.action_id("example", "plan", "run", ["owner/example0"]), "made/next-thing", 1)); self.close("example-plan-0")
+        with run.noted(self.home, "example", "fix"), unittest.mock.patch.object(service, "taker", lambda home, st, config, item: ("at work", "fix", "")):
+            body = self.shown(ask="example0"); self.assertNotIn("Working", self.entries(body)); self.assertEqual([title for _, title, _ in self.entries(body)["Needs you"]].count("asked 0"), 1)
+            self.assertRegex(body, r'<span class="dot busy"></span><b>next thing</b><small>building</small>'); self.assertIn("data-moving=yes", body)
+        body = self.shown(ask="example0"); self.assertNotIn("<small>building</small>", body)
+        body = self.shown(chosen="next-thing"); self.assertIn("<h3>The task</h3>", body); self.assertIn("do <code>it</code>", body)
+    def test_a_change_is_headed_by_its_files_and_keeps_what_the_name_does_not_say(self):
+        text = "diff --git a/one.py b/one.py\nindex 1..2 100644\n--- a/one.py\n+++ b/one.py\n@@ -1 +1 @@\n--- a/one.py\n+++ b/one.py\ndiff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\ndiff --git a/a.py b/b.py\nsimilarity index 90%\nrename from a.py\nrename to b.py\ndiff --git a/new.py b/new.py\nnew file mode 100755\nindex 0..1\n--- /dev/null\n+++ b/new.py\n@@ -0,0 +1 @@\n+x"
+        told = re.sub(r"<[^>]*>", "\n", ui.changed(text)).split("\n"); told = [line for line in told if line]
+        self.assertEqual(told, ["one.py", "@@ -1 +1 @@", "--- a/one.py", "+++ b/one.py", "run.sh", "old mode 100644", "new mode 100755", "diff --git a/a.py b/b.py", "similarity index 90%", "rename from a.py", "rename to b.py", "new.py", "new file mode 100755", "@@ -0,0 +1 @@", "+x"])   # a line of the file that looks like a heading stays
     def test_a_plan_of_several_tasks_is_answered_whole_and_shows_all_that_a_yes_is_to(self):
         self.close("example-pull-0"); self.keep("second", "item", {"title": "plan 0 too", "why": "it helps", "spec": "do it", "done": ["it is there"], "odd": {"kept": 1}}, run.WAITING, "plan"); self.record(lambda st: st.note(run.state.action_id("example", "plan", "run", ["owner/example0"]), "made/second", 1))
         body = self.shown(ask="example0"); self.assertEqual(body.count(">Approve and start</button>"), 1); self.assertNotIn("Build this task?", body); self.assertNotIn('name="about" value="example-plan-0"', body)

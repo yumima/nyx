@@ -974,14 +974,14 @@ def rests_on(st, config, item):
             lines.append(f"answered by {kept['by']}" + (f"; {why}" if why else ""))
         hold = sum(one.said == run.HOLDS for one in said)
         finish = (part("Finish line", "its finish line can't be read", ["it can't be read as a list of sentences"], True) if kept["garbled"] else part("Finish line", "no finish line", ["its task has none"]) if not done
-                  else part("Finish line", f"{hold} of {len(done)} sentences hold" if answers else "finish line not looked at", lines, hold < len(done)))
+                  else part("Finish line", f"{hold} of {len(done)} points met" if answers else "finish line not looked at", lines, hold < len(done)))
         beyond, missing = kept["beyond"], kept["missing"]
         plan = (part("Against its plan", "its files were not compared" if kept.get("unlike") == run.NOT_PATHS else "", [kept.get("unlike") or unknown], kept.get("unlike") == run.NOT_PATHS) if beyond is None else part("Against its plan", "kept to its plan", ["it kept to the files its plan names"]) if not beyond and not missing
                 else part("Against its plan", " and ".join(filter(None, (f"{len(beyond)} file{'' if len(beyond) == 1 else 's'} beyond its plan" if beyond else "", f"{len(missing)} planned and not changed" if missing else ""))),
                           [*([f"changed beyond it: {run.listed(beyond, str)}"] if beyond else []), *([f"named in it and not changed: {run.listed(missing, str)}"] if missing else [])], True))
         count = sum(one.get("more", 1) for one in findings or ())
         full = [one for one in findings or () if "more" not in one][:STILL_LISTED]
-        still = (part("Still listed by its reviewer", "not reviewed", [f"not reviewed: {why}"], True) if findings is None else part("Still listed by its reviewer", "nothing left by its reviewer", ["nothing"]) if not count
+        still = (part("Still listed by its reviewer", "not reviewed", [f"not reviewed: {why}"], True) if findings is None else part("Still listed by its reviewer", "its reviewer found nothing", ["nothing"]) if not count
                  else part("Still listed by its reviewer", f"{count} finding{'' if count == 1 else 's'} left", [*(f"{one['file']}{', line ' + str(one['line']) if one['line'] else ''}: {one['wrong']}" for one in full), *([f"and {count - len(full)} more"] if count > len(full) else [])], True))
     ran, tests = content.get("tested", ""), str(content.get("tests", ""))
     proof = bool(config["jobs"][item["job"]].get("proof"))
