@@ -5,6 +5,10 @@ every module before it runs any, so what is set here holds for them all."""
 import os, subprocess, unittest
 
 os.environ.update({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"})
+# Nor do they reach the person's live session, whose settings and services are the person's own whatever HOME a test names.
+LIVE, NO_BUS = ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK"), "unix:path=/nonexistent"
+for name in LIVE: os.environ.pop(name, None)
+os.environ["DBUS_SESSION_BUS_ADDRESS"] = NO_BUS
 
 
 class PlainGit(unittest.TestCase):

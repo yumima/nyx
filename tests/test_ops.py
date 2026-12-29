@@ -615,7 +615,7 @@ class Upkeep(Fixture):
         def answers(*words, wait=60):
             words = list(map(str, words)); asked.append(" ".join(words))
             return (0, "active\n" if "is-active" in words else "origin\n" if words[-1] == "remote" else "v9.9.9\n" if "tag" in words else "", "")
-        with unittest.mock.patch.object(ops, "asked", answers), unittest.mock.patch.object(ops, "SETTLE", 0), unittest.mock.patch.object(ops, "is_the_services", lambda home: True), unittest.mock.patch.object(ops, "MAC", False), unittest.mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root / "xdg")}):
+        with unittest.mock.patch.object(ops, "asked", answers), unittest.mock.patch.object(ops, "SETTLE", 0), unittest.mock.patch("desktop.elsewhere", lambda: ""), unittest.mock.patch.object(ops, "is_the_services", lambda home: True), unittest.mock.patch.object(ops, "MAC", False), unittest.mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root / "xdg")}):
             unit = ops.loop_file(); unit.parent.mkdir(parents=True); unit.write_text(UNIT.format(python="python3", nyx=script))
             said, ok = ops.update(repo, self.home); self.assertTrue(ok); self.assertEqual(said, "already at v9.9.9\nthe service was restarted and runs it")
             asked.clear()
@@ -629,7 +629,7 @@ class Upkeep(Fixture):
         def answers(*words, wait=60):
             asked.append(" ".join(map(str, words)))
             return (0, state, "") if "is-active" in words else (0, "", "")
-        with unittest.mock.patch.object(ops, "asked", answers), unittest.mock.patch.object(ops, "SETTLE", 0), unittest.mock.patch.object(ops, "is_the_services", lambda home: True), unittest.mock.patch.object(ops, "MAC", False), unittest.mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root / "xdg")}):
+        with unittest.mock.patch.object(ops, "asked", answers), unittest.mock.patch.object(ops, "SETTLE", 0), unittest.mock.patch("desktop.elsewhere", lambda: ""), unittest.mock.patch.object(ops, "is_the_services", lambda home: True), unittest.mock.patch.object(ops, "MAC", False), unittest.mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root / "xdg")}):
             self.assertEqual(ops.restarted(self.home, script), ([], True)); self.assertEqual(asked, [])   # no service: nothing is asked
             unit = ops.loop_file(); unit.parent.mkdir(parents=True); unit.write_text("[Service]\nExecStart=python3 /opt/other/nyx.py run\n")
             self.assertEqual(ops.restarted(self.home, script), ([], True)); self.assertEqual(asked, [])   # another Nyx's service is left alone

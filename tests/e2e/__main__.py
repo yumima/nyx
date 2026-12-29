@@ -3,6 +3,7 @@
 unittest tells it; a test that was skipped is counted as skipped, and where all were, nothing is said to have passed."""
 import concurrent.futures, os, pathlib, re, subprocess, sys, time, unittest
 HERE = pathlib.Path(__file__).resolve().parent
+APART = {**{name: value for name, value in os.environ.items() if name not in ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK")}, "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent"}   # no way to the person's live session
 LONGEST = 600   # seconds one test may take
 
 
@@ -13,7 +14,7 @@ def names(suite):
 
 
 def one(name):
-    try: done = subprocess.run([sys.executable, "-m", "unittest", name], cwd=HERE, capture_output=True, text=True, errors="replace", timeout=LONGEST)
+    try: done = subprocess.run([sys.executable, "-m", "unittest", name], cwd=HERE, env=APART, capture_output=True, text=True, errors="replace", timeout=LONGEST)
     except subprocess.TimeoutExpired: return name, None, f"ERROR: {name}\nit didn't end in {LONGEST} seconds\n"
     return name, done.returncode, done.stderr
 
