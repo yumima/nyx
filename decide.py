@@ -23,10 +23,20 @@ import suggest
 A_DAY = 100   # how often a day a chief is asked by itself for one application; suggestions = <number> in its table can only lower it
 
 
+OPENS = {"api", "access", "auth", "private", "public", "signing", "encryption", "license", "ssh", "host"}   # beside it, a key is one that opens something
+
+
 def chief_of(host, app):
     """The engine that decides for this application, or "" where its owner does."""
     grant = (host or {}).get("applications", {}).get(app, {})
     return "" if grant.get("approval") == "owner" else grant.get("chief", "")
+
+
+def about_keys(path):
+    """Is this a file about keys that open something? A key alone is as often one of a keyboard or of a table: it counts where the file is named so, or beside a word that says what it opens."""
+    parts = [[word.lower() for word in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", part)] for part in path.split("/")]
+    words = {word for part in parts for word in part}
+    return bool(words & (suggest.KEYS - {"key", "keys"})) or any(part[:1] in (["key"], ["keys"]) and len(part) <= 2 for part in parts) or bool(words & {"key", "keys"} and words & OPENS)
 
 
 def barred(home, st, application, item):
@@ -48,7 +58,7 @@ def barred(home, st, application, item):
     if any(guard.matches(path, suggest.WATCHED) for path in paths):
         return "it touches what guards the application"
     words = {word.lower() for path in paths for word in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", path)}
-    return "it touches files about keys" if words & suggest.KEYS else "it touches files about payments" if words & suggest.PAYS else ""
+    return "it touches files about keys" if any(about_keys(path) for path in paths) else "it touches files about payments" if words & suggest.PAYS else ""
 
 
 def left(st, item):
