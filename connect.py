@@ -44,16 +44,16 @@ KNOWN = {
     "grok": {"kind": "model", "runs": "outside", "monthly_cap": 200, "url": "https://api.x.ai", "key": "grok", "strong": True},
     "gemini": {"kind": "model", "runs": "outside", "monthly_cap": 200, "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "key": "gemini", "strong": True},
     "openai": {"kind": "model", "runs": "outside", "monthly_cap": 200, "url": "https://api.openai.com", "key": "openai", "strong": True},
-    "claude-code": {"kind": "coding", "runs": "outside", "monthly_cap": 200, "command": ["claude", "-p", "{task}", "--permission-mode", "acceptEdits", STRICT],
+    "claude-code": {"kind": "coding", "runs": "outside", "monthly_cap": nyx.UNLIMITED, "command": ["claude", "-p", "{task}", "--permission-mode", "acceptEdits", STRICT],
                     "sealed": True, "network": "open", "reads": ["~/.local/share/claude"], "writes": ["~/.claude", "~/.claude.json"]},
-    "grok-build": {"kind": "coding", "runs": "outside", "monthly_cap": 200, "command": ["grok", "-p", "{task}", "--permission-mode", "acceptEdits"],
+    "grok-build": {"kind": "coding", "runs": "outside", "monthly_cap": nyx.UNLIMITED, "command": ["grok", "-p", "{task}", "--permission-mode", "acceptEdits"],
                    "sealed": True, "network": "open", "writes": ["~/.grok"]},
     # The same programs asked as a model, with their own sign-in and no key: each answers a question in an empty folder, or for a job that reads the files in a copy of the main branch
     # and changes nothing. Called strong, so the jobs that plan, design or decide have an engine without a key.
-    "claude-code-strong": {"kind": "model", "runs": "outside", "monthly_cap": 200, "strong": True, "command": ["claude", "-p", "{task}", STRICT], "looks": ["--allowedTools", "Bash,Read,Glob,Grep"],   # the words that let it run things, added only where it is started in a copy of the main branch
+    "claude-code-strong": {"kind": "model", "runs": "outside", "monthly_cap": nyx.UNLIMITED, "strong": True, "command": ["claude", "-p", "{task}", STRICT], "looks": ["--allowedTools", "Bash,Read,Glob,Grep"],   # the words that let it run things, added only where it is started in a copy of the main branch
                            "only_reads": ["--tools", "Read,Glob,Grep", STRICT, "--restricted"],   # the words that let it only read, added only where it is asked as an application's chief
                            "sealed": True, "network": "open", "reads": ["~/.local/share/claude"], "writes": ["~/.claude", "~/.claude.json"]},
-    "grok-build-strong": {"kind": "model", "runs": "outside", "monthly_cap": 200, "strong": True, "command": ["grok", "-p", "{task}"],
+    "grok-build-strong": {"kind": "model", "runs": "outside", "monthly_cap": nyx.UNLIMITED, "strong": True, "command": ["grok", "-p", "{task}"],
                           "sealed": True, "network": "open", "writes": ["~/.grok"]},
 }
 # Where each one's key is made, or how its program signs in: said when it is asked for.
@@ -250,7 +250,7 @@ def engine(home, name, model=None, cap=None, say=print, ask=None, secret=None, t
         with state.lock(home.data):
             st = home.state()
             try:
-                cap = setting.get("monthly_cap", 0)
+                cap = nyx.cap_of(setting)
                 if st.asked_since(name, run.month()) >= cap:
                     raise Refused(f"{name} was asked {cap} of {cap} times this month" if cap else f"{name} has no monthly_cap in {path}, and without one it is never asked")
                 st.start("engines", f"asked {name}")
@@ -1046,7 +1046,7 @@ def engine_rows(home, st, host):
         program, rests = setting["kind"] == "coding" or bool(setting.get("command")), False   # with its own sign-in; and whether it has used its month
         if name in listed:
             lacks = lacking(home, name, setting, ready)
-            cap, spent = setting.get("monthly_cap", 0), st.asked_since(name, run.month())
+            cap, spent = nyx.cap_of(setting), st.asked_since(name, run.month())
             if not lacks and setting["runs"] != "local" and spent >= cap:   # as the guard refuses it
                 rests = bool(cap)
                 ok, said = False, f"it has used its {cap} run{'' if cap == 1 else 's'} for this month. It starts again on {run.begins_again()}" if cap else "it has no monthly_cap in host.toml, and without one it is never asked"

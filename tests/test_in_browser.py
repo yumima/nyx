@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""What the script of the page does, in a real browser: the list of commands under the arrows, a page that shows what is new by
+itself, and words that ask for a yes. The browser has no window, a folder of its own and is spoken to through two pipes; where none is installed this is skipped."""
+import json, os, pathlib, select, shutil, signal, subprocess, sys, tempfile, threading, time, unittest, unittest.mock
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+import desktop, run, service, ui
+from test_page_reads_once import Kept
+
+BROWSER = next((found for found in map(shutil.which, desktop.BROWSERS) if found), None)
+WAIT = 20   # seconds for anything to come
+
+
+class Tab:
+    """One page of a browser that has no window."""
+    def __init__(self, folder):
+        ours, self.write = os.pipe(); self.read, theirs = os.pipe(); self.last, self.rest = 0, b""
+        def pipes():   # the browser reads 3 and writes 4
+            one, two = os.dup(ours), os.dup(theirs); os.dup2(one, 3); os.dup2(two, 4)
+        self.program = subprocess.Popen([BROWSER, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--password-store=basic", "--remote-debugging-pipe", f"--user-data-dir={folder}", "about:blank"],
+                                        preexec_fn=pipes, close_fds=False, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os.close(ours); os.close(theirs); self.session = None
+        target = self.say("Target.createTarget", url="about:blank")["targetId"]; self.session = self.say("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
+    def say(self, method, **params):
+        self.last += 1; os.write(self.write, json.dumps({"id": self.last, "method": method, "params": params} | ({"sessionId": self.session} if self.session else {})).encode() + b"\0"); end = time.monotonic() + WAIT
+        while True:
+            while b"\0" not in self.rest:
+                if not select.select([self.read], [], [], max(0, end - time.monotonic()))[0]: raise TimeoutError(method)
+                got = os.read(self.read, 1 << 16)
+                if not got: raise EOFError("the browser ended")
+                self.rest += got
+            one, _, self.rest = self.rest.partition(b"\0"); told = json.loads(one)
+            if told.get("id") == self.last:
+                if "error" in told: raise RuntimeError(told["error"]["message"])
+                return told["result"]
+    def js(self, words):
+        """What an expression comes to; None while a page is just being exchanged for another."""
+        try: return self.say("Runtime.evaluate", expression=words, returnByValue=True)["result"].get("value")
+        except RuntimeError: return None
+    def until(self, words):
+        end = time.monotonic() + WAIT
+        while not (found := self.js(words)):
+            if time.monotonic() > end: raise AssertionError(f"never came: {words}\n{self.js('document.body.innerText')}")
+            time.sleep(0.05)
+        return found
+    def go(self, url): self.say("Page.navigate", url=url); self.until(f"location.href === {json.dumps(url)} && document.readyState === 'complete' && !!document.querySelector('.mid > .ask p[role=status]')")
+    def type(self, words): self.say("Input.insertText", text=words)
+    def key(self, name, code):
+        for kind in ("keyDown", "keyUp"): self.say("Input.dispatchKeyEvent", type=kind, key=name, code=name, windowsVirtualKeyCode=code, **({"text": "\r"} if name == "Enter" and kind == "keyDown" else {}))
+    def close(self):
+        try: os.killpg(self.program.pid, signal.SIGKILL)
+        except ProcessLookupError: pass
+        self.program.wait(); os.close(self.write); os.close(self.read)
+
+
+@unittest.skipUnless(BROWSER, "no browser is installed that can be started without a window")
+class InBrowser(Kept):
+    def setUp(self):
+        Kept.setUp(self); self.server = ui.server(self.home, 0); self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown)
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start(); self.at = f"http://127.0.0.1:{self.server.server_address[1]}"
+        folder = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, folder, True); self.tab = Tab(folder); self.addCleanup(self.tab.close)
+    BOX, ON = "document.querySelector('.mid > .ask textarea').value", "[...document.querySelectorAll('.typed .on')].map(one => one.value).join('|')"
+
+    def test_the_arrows_move_through_the_commands_and_enter_tab_and_escape_do_as_they_say(self):
+        tab = self.tab; tab.go(f"{self.at}/chief?only=example"); names = [f"/{name}{' ' if follows else ''}" for name, follows, _ in ui.typed_in.COMMANDS]
+        self.assertEqual(tab.js(self.ON), ""); tab.type("/"); self.assertEqual(tab.js(self.ON), names[0])
+        tab.key("ArrowDown", 40); tab.key("ArrowDown", 40); self.assertEqual(tab.js(self.ON), names[2])
+        tab.key("ArrowUp", 38); self.assertEqual(tab.js(self.ON), names[1]); self.assertEqual(tab.js("document.querySelector('.mid > .ask textarea').getAttribute('aria-activedescendant')"), "typed-" + names[1][1:].strip())
+        tab.key("ArrowUp", 38); tab.key("ArrowUp", 38); self.assertEqual(tab.js(self.ON), names[-1])   # round, and in sight
+        self.assertTrue(tab.js("(() => { const one = document.querySelector('.typed .on').getBoundingClientRect(), list = document.querySelector('.typed').getBoundingClientRect(); return one.top >= list.top - 1 && one.bottom <= list.bottom + 1; })()"))
+        self.assertEqual(tab.js(self.BOX), "/")   # moving writes nothing
+        tab.key("Escape", 27); self.assertTrue(tab.js("document.querySelector('.typed').hidden")); self.assertEqual(tab.js(self.BOX), "/")
+        tab.type("pl"); self.assertEqual(tab.js(self.ON), "/plan "); tab.key("Enter", 13); self.assertEqual(tab.js(self.BOX), "/plan "); self.assertIn("/chief?only=example", tab.js("location.href"))   # it takes words: it is written, not sent
+        tab.js("(() => { const box = document.querySelector('.mid > .ask textarea'); box.value = ''; box.dispatchEvent(new Event('input')); })()")
+        tab.type("/sta"); tab.key("Tab", 9); self.assertEqual(tab.js(self.BOX), "/status"); tab.key("Enter", 13); tab.until("document.body.innerText.includes('/status') && !document.querySelector('.fresh')")   # it takes none: it is sent
+
+    def test_a_page_shows_what_is_new_by_itself_and_keeps_what_was_written_and_opened(self):
+        asked = service.ask(self.home, "example", "plan", "one more thing", "the-owner")["reason"]; tab = self.tab
+        for path in ("/chief?only=example", f"/?only=example&ask={asked}"):   # the conversation too: its left column tells of the work
+            with self.subTest(path):
+                tab.go(self.at + path); tab.js("window.same = 1"); tab.type("half a thought"); tab.js("document.querySelectorAll('.mid .work details').forEach(one => one.open = true)"); more = f"found after {path}"
+                self.keep("new-" + str(len(path)), more)
+                tab.until("document.querySelector('.mid > .ask').innerText.includes('There is something new here')"); self.assertEqual(tab.js("window.same"), 1)   # never from under words that are just being written
+                now = tab.js("(() => { const real = Date.now; Date.now = () => real() + 60000; return true; })()"); self.assertTrue(now)   # a minute without a key
+                tab.until(f"window.same !== 1 && document.readyState === 'complete' && document.querySelector('.side').innerText.includes({json.dumps(more)})"); tab.until(f"{self.BOX} === 'half a thought'")
+                if "ask=" in path: self.assertTrue(tab.js("(() => { const all = [...document.querySelectorAll('.mid .work details')]; return all.length > 0 && all.every(one => one.open); })()"))
+                tab.js("sessionStorage.clear()")
+    def test_a_page_whose_subject_was_let_go_of_still_shows_what_is_new(self):
+        tab = self.tab; tab.go(f"{self.at}/?only=example&item=example-pull-0"); tab.js("document.querySelector('.mid > .ask button[name=leave]').click()")
+        tab.until("location.pathname + location.search === '/chief?only=example' && document.readyState === 'complete'"); self.keep("late", "found late")
+        tab.until("document.querySelector('.side').innerText.includes('found late')")   # nothing was under way here either: a page looks all the same
+    def keep(self, id, title): self.record(lambda st: (st.add_item(id, "example", "notes", "item", {"title": title}, ()), st.set_item(id, run.WAITING, "kept by the test")))
+
+    def test_the_command_that_merges_is_copied_with_a_press(self):
+        for name in ("name", "email"): self.told(self.app, "config", f"user.{name}", "")   # with nobody's name to make a commit under there is no button
+        tab = self.tab; tab.go(f"{self.at}/?only=example&item=example-pull-0"); self.assertIn("To accept it, merge it", tab.js("document.querySelector('.typed-in b').textContent"))
+        tab.js("Object.defineProperty(navigator, 'clipboard', {value: {writeText: async words => { window.copied = words; }}})"); tab.js("document.querySelector('.copies').click()")
+        tab.until("document.querySelector('.copies').textContent === 'Copied'"); self.assertIn("merge --no-edit", tab.js("window.copied")); self.assertEqual(tab.js("window.copied"), tab.js("document.querySelector('.typed-in code').textContent"))
+    def test_words_that_ask_for_the_yes_lead_to_its_button_and_give_none(self):
+        self.record(lambda st: (st.set_item("example-pull-0", run.DONE, "closed by the test"), st.add_item("second", "example", "plan", "item", {"title": "plan 0 too"}, ()), st.set_item("second", run.WAITING, "kept by the test"), st.note(run.state.action_id("example", "plan", "run", ["owner/example0"]), "made/second", 1)))
+        tab = self.tab; tab.go(f"{self.at}/?only=example&ask=example0"); tab.type("start the plan"); tab.key("Enter", 13)
+        tab.until("document.activeElement.textContent === 'Approve and start'"); self.assertEqual(tab.js(self.BOX), "start the plan"); self.assertIn("ask=example0", tab.js("location.href"))
+        self.assertEqual({service.item(self.home, id)["status"] for id in ("example-plan-0", "second")}, {run.WAITING})
+
+
+for name in [name for name in dir(Kept) if name.startswith("test_")]:
+    setattr(InBrowser, name, None)   # its set-up, without its tests
+
+
+if __name__ == "__main__":
+    unittest.main()

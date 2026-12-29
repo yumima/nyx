@@ -47,7 +47,7 @@ class Start(Two):
     def test_the_page_of_one_application_shows_the_same_groups_with_the_command_that_asks(self):
         self.survey("s-one", "a shop")
         page = ui.page(self.home, "token", view="applications", only="another")
-        for text in ("<h2>Ask its agents</h2>", "<h3>engineering</h3>", "<h3>no label</h3>", '<code>nyx ask another &lt;job&gt; "&lt;words&gt;"</code>', "&lt;b&gt;none&lt;/b&gt;", 'name="only" value="another"'): self.assertIn(text, page)
+        for text in ("<summary>Ask its agents</summary>", "<h3>engineering</h3>", "<h3>no label</h3>", '<code>nyx ask another &lt;job&gt; "&lt;words&gt;"</code>', "&lt;b&gt;none&lt;/b&gt;", 'name="only" value="another"'): self.assertIn(text, page)
         self.assertNotIn("<b>none</b>", page); self.assertNotIn('action="/ask"', page); self.assertNotIn("<select", page)   # the terminal's alone
         theirs = ui.page(self.home, "token", view="applications", only="example"); self.assertIn("No job of it takes what you ask", theirs); self.assertNotIn("nyx ask", theirs)
         about = next(one for one in service.projects(self.home) if one["name"] == "another")

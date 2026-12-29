@@ -38,6 +38,7 @@ class PageByHand(Fixture):
         for where in (f"/?item={id}", "/?view=needs"):
             body = self.ask("GET", where)[1].replace(f"<script>{ui.SCRIPT}</script>", "")   # the page's own
             for text in ("Post this yourself at post.example.com, then say so.", "One click in a box", f'href="{PLACE}"', "<h4>title</h4>", "<h4>text</h4>", '<pre class="sent copy">New</pre>', f'<pre class="sent copy">{html.escape(TEXT)}\n\n{LINE}</pre>', 'action="/posted"', 'action="/not-posted"'): self.assertIn(text, body, where)
+            self.assertLess(body.index('<pre class="sent copy">'), body.index('action="/posted"'), where)   # what is to be posted, then the question whether it was
             for text in ('action="/approve"', 'action="/reject"', "Was this right?", "<script", "<b>out"): self.assertNotIn(text, body, where)
     def test_the_bar_and_the_pipeline_tell_it_apart_from_what_waits_for_a_yes(self):
         self.by_hand(); item = self.made(); body = self.ask("GET", "/?view=pipeline")[1]

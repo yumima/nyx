@@ -56,7 +56,7 @@ class Steps(Fixture):
                 if wrong: raise engines.Failed(wrong)
                 (folder / "ok.txt").write_text("ok")
             return engine
-        with installed(), unittest.mock.patch.object(engines, "coding", coding):
+        with installed(), unittest.mock.patch.object(engines, "coding", coding), unittest.mock.patch.object(engines, "spoken", lambda setting, data: unittest.mock.Mock(once=lambda *asked: '{"ok": true}')):
             self.press("/begin-engine", engine="claude-code"); meanwhile = self.seen(); go.set()
             return meanwhile, self.settled()
 
@@ -67,7 +67,7 @@ class Steps(Fixture):
             self.press("/begin-name", owner=wrong); self.assertFalse(self.host.exists(), wrong); self.assertIn("not an account's name", self.seen())
         self.press("/begin-name", owner="me")
         self.assertEqual(tomllib.loads(self.host.read_text())["owner"], "me")
-        body = self.seen(); self.assertIn("✓ Your name: me", body); self.assertIn('<li class="open"><b>An engine</b>', body); self.assertNotIn('name="owner"', body)
+        body = self.seen(); self.assertIn("✓ Your name", body); self.assertIn('<li class="open" aria-current=step><b>An engine</b>', body); self.assertNotIn('name="owner"', body)
         kept = self.host.read_bytes(); self.press("/begin-name", owner="another"); self.assertEqual(self.host.read_bytes(), kept); self.assertIn("nothing was changed", self.seen())
 
     def test_settings_that_cant_be_read_are_said_and_never_written_over(self):
@@ -84,12 +84,12 @@ class Steps(Fixture):
     def test_an_agent_is_connected_only_when_it_did_its_try(self):
         meanwhile, after = self.trial("it is not signed in")
         self.assertIn("Working:", meanwhile); self.assertIn('http-equiv="refresh" content="5"', meanwhile)
-        self.assertNotIn("<form", re.search(r'<section class="begin">.*?</section>', meanwhile, re.S).group())
+        self.assertNotIn("<form", re.search(r'<section class="begin"[^>]*>.*?</section>', meanwhile, re.S).group())
         self.assertIn("it is not signed in", after); self.assertIn("Nothing was changed", after); self.assertIn('class="said failed"', after); self.assertNotIn('http-equiv="refresh"', after)
         self.assertNotIn("claude-code", self.host.read_text())
         self.trial(); self.assertIn("claude-code", tomllib.loads(self.host.read_text())["engines"])
         with installed(): body = self.seen()
-        self.assertIn("✓ An engine: claude-code", body); self.assertIn('<li class="open"><b>A project</b>', body)
+        self.assertIn("✓ An engine", body); self.assertIn('<li class="open" aria-current=step><b>A project</b>', body)
 
     def test_what_was_written_to_the_settings_during_a_try_stays(self):
         def tried(home, setting, value=None):   # meanwhile a terminal connects another engine, and names a watcher
@@ -105,9 +105,9 @@ class Steps(Fixture):
     def test_a_failure_is_no_longer_said_once_the_step_is_done(self):
         _, after = self.trial("it is not signed in"); self.assertIn("it is not signed in", after)
         with installed():
-            connect.engine(self.home, "claude-code", say=lambda line: None, tried=lambda *asked: "")   # put right in a terminal
+            for name in ("claude-code", "claude-code-strong"): connect.engine(self.home, name, say=lambda line: None, tried=lambda *asked: "")   # put right in a terminal
             body = self.seen()
-            self.assertIn("✓ An engine: claude-code", body); self.assertNotIn("it is not signed in", body); self.assertNotIn('class="said failed"', body)
+            self.assertIn("✓ An engine", body); self.assertNotIn("it is not signed in", body); self.assertNotIn('class="said failed"', body)
         self.server.beside.tell("engine", True, "claude-code did it")
         with installed(False): self.assertNotIn("claude-code did it", self.seen())   # its program is gone: the step is open again
 
@@ -190,21 +190,22 @@ class Steps(Fixture):
 
     def test_a_project_is_added_with_one_press_and_the_form_stays_behind_a_link(self):
         with unittest.mock.patch.object(ui, "connected", return_value=["plain"]): body = self.seen()
-        self.assertIn('name="project"', body); self.assertIn(f'<button class="pick" name="chosen" value="{self.app}" formnovalidate>~/example</button>', body)
-        self.assertLess(body.index("Add this project</button>"), body.index('class="pick"'))   # Enter presses the first button of a form
-        self.assertIn("example is added.", self.added(chosen=str(self.app))); self.assertEqual(self.listed(), f"{self.app}\n")
+        self.assertIn('name="project"', body); self.assertIn(f'<button class="pick" name="chosen" value="{self.app}" formnovalidate><b>example</b><small>~/example</small></button>', body)
+        self.assertLess(body.index(">Open</button>"), body.index('class="pick"'))   # Enter presses the first button of a form
+        self.assertIn("example is open.", self.added(chosen=str(self.app))); self.assertEqual(self.listed(), f"{self.app}\n")
         for view in VIEWS: self.assertNotIn("How to begin", self.seen(view), view)
         with unittest.mock.patch.object(ops, "checkouts_near", side_effect=AssertionError("the home folder was looked through")): self.seen(); body = self.seen("/?view=applications")
         self.assertIn('href="/?view=add"', body); self.assertNotIn('action="/add"', body)
         body = self.seen("/?view=add"); self.assertIn('action="/add"', body); self.assertNotIn('class="pick"', body)   # the only one here is listed
 
     def test_a_project_that_cant_be_added_is_said_with_its_cause_and_nothing_is_listed(self):
-        bare = self.bare(); left_open = (str(bare), "", "a" * 301)   # a press that names no project leaves the step of the one before open
+        bare = self.bare(); self.assertNotIn("said failed", self.added(project=str(bare))); left_open = ("", "a" * 301)   # a press that names no project leaves the step of the one before open
         for listed in ("", f"{self.app}\n"):   # at the first steps, and at the list of applications
             (self.home.config / "apps").write_text(listed)
             for words, cause in (("/no/where", "/no/where is not a folder on this computer"), ("~nobodyx/x", "~nobodyx/x is not a folder on this computer"), ("word", "is not a repository"),
-                                 (str(bare), "there is no .nyx/app.toml on its main branch"), ("", "No project was named"), ("a" * 301, "No project was named")):
+                                 ("", "No project was named"), ("a" * 301, "No project was named")):
                 with self.subTest(listed=listed, words=words):
+                    if words in left_open: self.added(project=str(bare))
                     body = self.added(project=words); self.assertIn(cause, body); self.assertIn('class="said failed"', body)
                     (self.assertIn if words in left_open else self.assertNotIn)("<pre>cp -r", body); self.assertEqual(self.listed(), listed)
         (self.home.config / "apps").write_text(""); self.host.unlink()
@@ -231,7 +232,7 @@ class Steps(Fixture):
     def test_a_key_the_project_names_is_the_terminals_to_ask_for(self):
         settings = self.app / ".nyx/app.toml"; settings.write_text(settings.read_text() + '[secrets]\nposting = "the account\'s key"\n'); self.commit("a key")
         body = self.added(project=str(self.app))
-        self.assertIn("example is added.", body); self.assertIn("1 key(s)", body); self.assertIn("nyx connect app example", body); self.assertNotIn('type="password"', body)
+        self.assertIn("example is open.", body); self.assertIn("1 key(s)", body); self.assertIn("nyx connect app example", body); self.assertNotIn('type="password"', body)
         self.assertEqual(self.listed(), f"{self.app}\n")
 
     # A project with no .nyx: looked at, drafted, merged by its owner, added.
@@ -265,7 +266,7 @@ class Steps(Fixture):
         for words in ("The draft is written.", "The branch nyx/draft-nyx waits for your merge", "push origin nyx/draft-nyx", "It is merged and pulled: add it</button>"): self.assertIn(words, body)
         self.assertEqual((self.git_in(bare,"rev-parse", "main"), self.git_in(bare,"status", "--porcelain")), before); self.assertEqual(self.listed(), "")
         self.git_in(bare,"merge", "-q", "nyx/draft-nyx")
-        self.assertIn("bare is added.", self.added(chosen=str(bare))); self.assertEqual(self.listed(), f"{bare}\n"); self.assertNotIn("How to begin", self.seen())
+        self.assertIn("bare is open.", self.added(chosen=str(bare))); self.assertEqual(self.listed(), f"{bare}\n"); self.assertNotIn("How to begin", self.seen())
 
     def test_a_step_that_is_not_open_starts_nothing(self):
         bare = self.bare()
@@ -307,7 +308,7 @@ class Steps(Fixture):
         bare = self.bare()
         with self.model():
             self.added(project=str(bare)); self.went("/survey", bare); self.went("/draft", bare); self.git_in(bare, "checkout", "-q", "nyx/draft-nyx")
-            body = self.added(chosen=str(bare)); self.assertIn("not on its main branch", body); self.assertIn("waits for your merge", body); self.assertEqual(self.listed(), "")
+            body = self.added(chosen=str(bare)); self.assertIn("What do you want to achieve?", body); self.assertIn("waits for your merge", body); self.assertEqual(self.listed(), "")
     def test_a_template_copied_by_hand_leads_to_the_commit_and_then_to_the_button(self):
         bare = self.bare(); self.assertIn("<pre>cp -r", self.added(project=str(bare)))
         shutil.copytree(self.app / ".nyx", bare / ".nyx"); body = self.seen("/?view=add"); self.assertIn("none on its main branch", body); self.assertNotIn("cp -r", body)
@@ -356,7 +357,7 @@ class Steps(Fixture):
             with unittest.mock.patch.object(service, "survey", side_effect=lambda home, folder, here: (go.wait(5), ["skipped: a stand-in"])[1]):
                 self.post("/survey", bare); body = self.seen("/?view=add")
                 self.assertIn("Working:", body); self.assertIn('http-equiv="refresh" content="5"', body)
-                self.assertNotIn("<form", re.search(r'<section class="begin">.*?</section>', body, re.S).group())
+                self.assertNotIn("<form", re.search(r'<section class="begin"[^>]*>.*?</section>', body, re.S).group())
                 go.set(); self.assertIn("skipped: a stand-in", self.settled("/?view=add"))
             self.went("/survey", bare); raw = self.ask("GET", "/?view=add")[1]
             self.assertIn("&lt;b&gt;bold&lt;/b&gt;", raw); self.assertNotIn("<b>bold", raw); self.assertNotIn('type="password"', raw)

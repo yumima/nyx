@@ -133,7 +133,7 @@ class Engines(world.World):
                 if name in MODELS: self.stand(name).counts = False
                 self.nyx("ask", "shop", "builder", f"Make the price 12, by {name}."); self.proposed(); self.assertEqual(self.did("builder"), name)
                 if name == HERE: self.assertEqual(self.cost(name), ""); continue   # an engine on this computer has no month to count
-                said = self.cost(name); self.assertIn("asked 2 of 200 times", said); self.assertIn("not known", said); self.assertNotIn("token", said)   # its trial and its task: nothing was told, and it is not called 0
+                said = self.cost(name); self.assertIn("asked 2 of 200 times" if name in MODELS else "asked 2 times this month, with no limit", said); self.assertIn("not known", said); self.assertNotIn("token", said)   # its trial and its task: nothing was told, and it is not called 0
                 if name in MODELS:
                     self.stand(name).counts = True; self.nyx("ask", "shop", "builder", f"Make the price 12 again, by {name}."); self.proposed()
                     self.assertIn("120 tokens in and 30 out for 1 of them", self.cost(name))

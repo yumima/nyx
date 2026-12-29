@@ -5,6 +5,7 @@
 page in a window. Closing the window ends all three; while something is at work, the window comes back once and
 asks. Started again while a window is open on the same home, it shows that one and starts nothing else. The window is the system's own web view where Python can reach it
 (GTK with WebKit, on Linux), else a browser of the Chrome family in its application mode, else the default browser.
+A link that leads out of Nyx opens in the default browser, never in that window, which has no way back.
 None of them is needed: without any, the address is printed and the page is served until Ctrl-C.
 
 `nyx desktop --install` lists Nyx among the desktop's applications, for this account only: an entry under
@@ -76,18 +77,39 @@ StartupWMClass=nyx
 """
 
 
-def web_view(url, folder, shown):
-    """Show the address in a window of the system's own web view, until the window is closed. False when this Python can't reach one."""
+def leads(address, url):
+    """Where a link in Nyx's own window goes: "in" for a page of this Nyx, "out" for an address a browser opens, "" for what nobody opens."""
+    try:
+        there, here = urllib.parse.urlsplit(address), urllib.parse.urlsplit(url)
+    except ValueError:
+        return ""
+    if there.scheme == "about" or (there.scheme, there.netloc) == (here.scheme, here.netloc):
+        return "in"
+    return "out" if there.scheme in ("http", "https") and there.netloc or there.scheme == "mailto" else ""
+
+
+def toolkit():
+    """What the window is made with: (Gdk, GLib, Gtk, WebKit2), each in the version that goes with the others. None, said on the terminal, where this Python can't reach them."""
     try:
         import gi
+        gi.require_version("Gdk", "3.0")
         gi.require_version("Gtk", "3.0")
         try:
             gi.require_version("WebKit2", "4.1")
         except ValueError:
             gi.require_version("WebKit2", "4.0")
-        from gi.repository import GLib, Gtk, WebKit2
-    except (ImportError, ValueError):
+        from gi.repository import Gdk, GLib, Gtk, WebKit2
+    except (ImportError, ValueError) as error:
+        print(f"The system's own window can't be used ({error}); a browser's is tried.", file=sys.stderr)
+        return None
+    return Gdk, GLib, Gtk, WebKit2
+
+
+def web_view(url, folder, shown):
+    """Show the address in a window of the system's own web view, until the window is closed. False when this Python can't reach one."""
+    if not (found := toolkit()):
         return False
+    Gdk, GLib, Gtk, WebKit2 = found
     GLib.set_prgname("nyx")   # the name the desktop knows the window by: the one its entry gives
     own = WebKit2.WebsiteDataManager(base_data_directory=str(folder / "data"), base_cache_directory=str(folder / "cache"))   # by itself it would keep them under the window's name, which is where the installer puts the program
     window, view = Gtk.Window(title="Nyx"), WebKit2.WebView(web_context=WebKit2.WebContext(website_data_manager=own))
@@ -95,6 +117,24 @@ def web_view(url, folder, shown):
     window.add(view)
     window.connect("destroy", Gtk.main_quit)
     view.connect("notify::title", lambda *told: window.set_title(view.get_title() or "Nyx"))
+    def follow(_, decision, kind):
+        """The window has no way back and no address to read, so it shows this Nyx and nothing else: what leads out is the default browser's."""
+        if kind == WebKit2.PolicyDecisionType.RESPONSE:
+            return False
+        address = decision.get_navigation_action().get_request().get_uri()
+        way, anew = leads(address, url), kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION
+        if way == "in" and not anew:
+            return False
+        decision.ignore()
+        if way == "in":
+            view.load_uri(address)
+        elif way == "out":
+            try:
+                Gtk.show_uri_on_window(window, address, Gdk.CURRENT_TIME)
+            except GLib.Error:   # the desktop names no program for it
+                threading.Thread(target=webbrowser.open, args=(address,), daemon=True).start()
+        return True
+    view.connect("decide-policy", follow)
     view.load_uri(url)
     window.show_all()
     if shown:   # asked for by the page's threads, done by the window's own
@@ -138,10 +178,13 @@ def show(url, folder, views=(web_view, browser_window), stays=True, shown=None):
     """Open the page in the first kind of window this computer has, and return when it is closed. With none, the default
     browser is asked and the page stays up until Ctrl-C; not where another program serves it, `stays` False."""
     for view in views:
+        if shown:
+            shown.hands_out = view is browser_window   # its profile is Nyx's own, where the owner is signed in to nothing: what leads out is not opened in it
         if view(url, folder, shown):
             return view.__name__
     webbrowser.open(url)
     if shown:
+        shown.hands_out = False
         shown.opened(shut=shown.left.set)
     if stays:
         print(f"{url}  (no window of its own could be opened; Ctrl-C ends it)", flush=True)
@@ -261,6 +304,7 @@ class Shown:
         self.beside = None     # what the page's own buttons started, given by the page
         self.heard = threading.Event()   # cleared only while the answer to the button that closes the window is on its way
         self.heard.set()
+        self.hands_out = False   # is a link that leads out opened by this program, since the window would open it in a browser of its own
         self.looping = False   # is the loop looked after, whether or not it runs right now
         self.closed()
 
@@ -280,6 +324,10 @@ class Shown:
     def opened(self, shut, present=None):
         self.shut, self.present = shut, present
         self.ready.set()
+
+    def out(self, address):
+        """Open an address in the owner's default browser, with the profile they use there."""
+        threading.Thread(target=webbrowser.open, args=(address,), daemon=True).start()   # some wait until that browser is closed
 
     def changed(self):
         """Was Nyx updated since this window was opened? It goes on running what it was started with."""

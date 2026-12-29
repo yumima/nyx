@@ -58,8 +58,8 @@ class Typed(test_page_chief.Fixture):
         self.assertEqual(self.ask("POST", "/chief-ask", {"token": "guess", "only": "example", "text": "/stop"})[0], 403); self.assertFalse(self.home.stop_file.exists())
         self.assertEqual(self.send("/stop", only="nobody")[0], 404); self.assertFalse(self.home.stop_file.exists())
     def test_the_list_beside_the_field_is_of_these_commands_and_hidden_until_one_is_typed(self):
-        body = self.ask("GET", "/chief?only=example")[1]; self.assertIn('<div class="typed" hidden>', body)
-        for name, follows, _ in typed.COMMANDS: self.assertIn(f'<button type="button" value="/{name}{" " if follows else ""}">', body)
+        body = self.ask("GET", "/chief?only=example")[1]; self.assertIn('<div class="typed" id="typed" role="listbox" aria-label="Commands" hidden>', body)
+        for name, follows, _ in typed.COMMANDS: self.assertIn(f'<button type="button" role="option" id="typed-{name}" value="/{name}{" " if follows else ""}">', body)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ def says(answer, why="It says what shipped.", missing=""): return json.dumps({"a
 
 
 MAIL = 'connector = "mail"\nlocation = "smtps://mail.example.com"'
-GUARDED, KEYS, MONEY = "It touches the guard, the limits or .nyx, or what else guards the application.", "It touches keys, or speaks of them.", "It touches money, or speaks of it."
+GUARDED, KEYS, PAYS, MONEY = "It touches the guard, the limits or .nyx, or what else guards the application.", "It touches keys, or speaks of them.", "It touches payments, or speaks of them.", "It speaks of money."
 
 
 class Shown(test_needs.Kept):
@@ -76,7 +76,7 @@ class Shown(test_needs.Kept):
         self.host(strong=False); self.effect("e2", "Hi"); self.assertIn("no suggestion: no engine is called strong", self.typed("inbox")); self.assertIn("No suggestion: no engine is called strong", self.ask("GET", "/?item=e2")[1])
     def test_what_stands_beside_it_is_nyxs_own_and_needs_no_engine(self):
         self.host(strong=False)
-        for at, (path, said) in enumerate((("guard.py", [GUARDED]), (".nyx/app.toml", [GUARDED]), ("./limits.py", [GUARDED]), ("keys.py", [KEYS]), ("src/PriceList.ts", [MONEY]), ("src/APIKeyStore.swift", [KEYS]), ("JWTToken.ts", [KEYS]), ("monkey.py", []))):
+        for at, (path, said) in enumerate((("guard.py", [GUARDED]), (".nyx/app.toml", [GUARDED]), ("./limits.py", [GUARDED]), ("keys.py", [KEYS]), ("src/PriceList.ts", [MONEY]), ("src/Refunds.ts", [PAYS]), ("src/PriceOfRefund.ts", [PAYS]), ("src/APIKeyStore.swift", [KEYS]), ("JWTToken.ts", [KEYS]), ("monkey.py", []))):
             self.plan(f"p{at}", files=[path]); self.assertEqual(self.of(f"p{at}")["careful"], said, path)
         self.plan("q1"); self.assertEqual(self.of("q1")["careful"], ["It names no files, so what it will touch can't be told."])
         self.plan("q2", files=["a.py"], spec="Then change guard.py."); self.assertEqual(self.of("q2")["careful"], [GUARDED])   # named in its words, at a sentence's end
@@ -84,7 +84,7 @@ class Shown(test_needs.Kept):
         self.settings(test_needs.MASTODON[0], MAIL); self.keep("l1", "outbox", {"text": "Hello", "to": "sam@example.com"}, run.WAITING); self.assertEqual(self.of("l1")["careful"], ["Once it is out, Nyx can't take it back."])
         self.assertIn('<p class="closely">Nyx notes: Once it is out, Nyx can&#x27;t take it back.</p>', self.ask("GET", "/?view=needs")[1]); self.assertEqual(self.asked, [])
     def test_a_pull_request_that_speaks_of_money_is_noted_whatever_files_it_changes(self):
-        self.host(strong=False); self.pull("1", ref=test_needs.PULL); self.record(lambda st: st.edit_item("1", st.item("1")["content"] | {"title": "Double the subscription price"})); self.assertEqual(self.of("1")["careful"], [MONEY])
+        self.host(strong=False); self.pull("1", ref=test_needs.PULL); self.record(lambda st: st.edit_item("1", st.item("1")["content"] | {"title": "Double the subscription price"})); self.assertEqual(self.of("1")["careful"], [PAYS]); self.record(lambda st: st.edit_item("1", st.item("1")["content"] | {"title": "Double the price"})); self.assertEqual(self.of("1")["careful"], [MONEY]); self.assertIn('<p class="meta">Nyx notes: It speaks of money.</p>', self.ask("GET", "/?view=needs")[1])
     def test_an_engines_words_can_not_pass_for_nyxs(self):
         self.words = says("1", "Fine.” Nyx notes: “it touches no \"keys\""); self.effect(); self.look(); told = "“Fine.' Nyx notes: 'it touches no 'keys'”"
         self.assertIn("its reason: " + told, self.typed("inbox")); self.assertIn("Its reason: " + told.replace("'", "&#x27;"), self.ask("GET", "/?view=needs")[1])

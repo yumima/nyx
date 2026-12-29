@@ -16,7 +16,7 @@
   nyx draft <checkout>      for an application with no .nyx on its main branch, after a survey: Nyx's template as a .nyx at rest, committed on the branch nyx/draft-nyx of the checkout; nothing is pushed, and only your merge makes it count
   nyx run --once            one cycle: every address in [monitor] urls is asked first, then every enabled job of every application, once
   nyx run --due <app>       one application's due jobs, once: what the loop starts for each application, each minute
-  nyx suggest --due <app>   what the loop starts beside it: a strong engine is asked about what needs you and has no suggestion, a few times a day at most
+  nyx suggest --due <app>   what the loop starts beside it: the application's chief is asked about each plan and change that waits, and its yes is carried out; for the rest, and with no chief, a strong engine is asked for a suggestion
   nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
   nyx ask <app> <job> <words>   ask a job that reads owner for work, in your own words; it is done now and what it makes waits like any proposal
   nyx chief <application>   how the chief you named for it in host.toml stands, what mends it where it can't be asked, and what was said in the last 90 days
@@ -32,6 +32,7 @@
   nyx suggest --past <application> [kind] [number]   the same engine is asked about items people answered already, each shown as it was then, 10 when no number is given and 50 at most, and it is said how often it was right; for an engine outside this computer it goes on only when you type its name
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
   nyx approve <id> --at "<date> <hour>"   the same yes for a time: the effect is carried out then, if the stop and the limits allow it then
+  nyx merge <id>            merge one change that is a branch of the project's folder: it goes into the main branch as one commit under your name, and is pushed where the project has a remote (asks first; in a script: --content <fingerprint>)
   nyx reject <id>           say no; nothing happens. A plan that has its yes too, until a job takes it up, or once no change came of it
   nyx instead <id> "<words>"   have a waiting plan made another way: the job that made it is asked again, now, with your words, and what comes back takes its place and waits for your yes
   nyx again <id>            have a plan built again that a job took up and of which no change came, or a task tried once more that was set aside after three same failures; the job's next run takes it up
@@ -56,11 +57,13 @@
 
   nyx install               make nyx a command of this account, in ~/.local/bin; the first time, run it as: python3 nyx.py install
   nyx init <account>        write this computer's settings
+  nyx open <folder> ["<goal>"]   open a project that is there with what you want of it: its tests and what may read its code are asked, its settings are kept in Nyx's own
+                            config folder and nothing is written into the project, and its planner makes the plan now; nothing is built before your yes
   nyx add <folder | owner/name | https address>   list one more application: from a folder on this computer, or from its repository, which Nyx clones into a folder of its own
   nyx add <folder | owner/name> --settings <folder>   the same, with its .nyx kept in another folder: a git repository of your own that need never be pushed, so that a public
                             repository shows nothing of it. An application that is listed already is given it, and its own .nyx is not read any more
   nyx connect               everything outside Nyx this computer names or could name, what each still needs, and the one command that finishes it
-  nyx connect engine <name> [model] [--cap n]   connect an engine: claude, grok, gemini, openai (a model, with its key), claude-code, grok-build (the installed
+  nyx connect engine <name> [model] [--cap <n | unlimited>]   connect an engine: claude, grok, gemini, openai (a model, with its key), claude-code, grok-build (the installed
                             coding agent, with its own sign-in), claude-code-strong, grok-build-strong (the same program asked as a model, for the jobs
                             that plan or decide; no key), or one already listed. It is tried with one small piece of work; only then is its key kept and its table written
   nyx connect job <application> <job> <engine>   have that one job done by that engine and by no other; --order in the engine's place gives it back to the order of host.toml
@@ -91,6 +94,7 @@ Once, from Nyx's folder: python3 nyx.py install. It makes nyx a command of this 
 import contextlib
 import io
 import json
+import math
 import pathlib
 import posixpath
 import re
@@ -138,6 +142,7 @@ ENGINE_KINDS = ("model", "coding")
 S3_AMAZON = re.compile(r"https://[^/?#@\s]+\.s3\.[a-z0-9-]+\.amazonaws\.com/(?:[^?#]+/)?")   # a folder of a bucket at Amazon, whose address says its region
 S3_OTHER = re.compile(r"https://(?![^/]*\.s3[.-][^/]*amazonaws\.com)[^/?#@\s]+/[^/?#]+/(?:[^?#]+/)?", re.I)   # one at another store: its host, the bucket, the folder. Never Amazon's other spellings with the bucket in front: the folder would be taken for the bucket
 MONITOR = "nyx monitor"   # the name Nyx's own findings stand under, in place of a job's
+CHIEF = "the chief"   # who said yes, in the record, where an application's chief did; no account can have a name with a space
 ADDRESS = re.compile(r"https?://[A-Za-z0-9.\[\]:-]+(?:[/?][!-~]*)?")   # what the monitor asks: a plain address, with no sign-in in it
 
 REQUIRED = {
@@ -568,6 +573,15 @@ def problems(app, need_checkout=True, kept=None):
             for pattern in config["paths"]["to_authority"] if not any(app.glob(pattern))]
 
 
+UNLIMITED = "unlimited"   # the owner's word for an engine that is held to no number of askings
+
+
+def cap_of(setting):
+    """How often an engine outside this computer may be asked in a month: a number, or infinity where the owner wrote "unlimited". With no word of the owner's it is 0, and it is never asked."""
+    cap = setting.get("monthly_cap", 0)
+    return math.inf if cap == UNLIMITED else cap
+
+
 def host_problems(host):
     """What is wrong with the owner's settings on this computer. An engine that isn't listed here can't be used."""
     if not isinstance(host, dict) or set(host) - {"owner", "heartbeat", "hidden", "engines", "applications"} or not isinstance(host.get("engines", {}), dict):
@@ -583,16 +597,17 @@ def host_problems(host):
     # proposals = "open": Nyx pushes its own branches for it and opens their pull requests and issues at its code host.
     # review_rule = "waived": the owner accepts that its main branch has no rule requiring a review; Nyx still pushes only its own branches.
     # monthly_cap = <number>: this application's askings of each engine outside this computer in a month, beside the engine's own cap; absent, it has no cap of its own.
+    # chief = "<engine>": it answers the owner, and decides first about each plan and change that waits for a yes; approval = "owner" leaves every yes to the owner.
     # suggestions = <number>: how many suggestions a day Nyx asks for by itself for this application; 0 switches them off; more than Nyx's own number counts as that number.
     # plans = "ask": what a job that reads owner plans, its items, waits for a yes before another job builds it; absent, such an item is kept at once.
     # engines = {<job> = "<engine>"}: that job is done by that engine and by no other. Only the shape is checked here: a wrong name skips its job, and no other.
     # chief = "<engine>": the engine the owner asks as this application's chief, with `nyx chief`. Only the shape is checked here too: `nyx chief` says what it still needs.
     # alarm_to = "<address>": the owner's own address. Nyx's monitor may write to it by itself, and to no other, when an address is down or back.
     grants = host.get("applications", {})
-    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief", "alarm_to"}
-                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief", "alarm_to"))
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief", "approval", "alarm_to"}
+                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("owner",) if name == "approval" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief", "alarm_to"))
                                          for grant in grants.values()):
-        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", monthly_cap, suggestions, engines, chief, alarm_to, keeps, reads, and web and api, the addresses of its code host']
+        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", approval = "owner", monthly_cap, suggestions, engines, chief, alarm_to, keeps, reads, and web and api, the addresses of its code host']
     for name, grant in grants.items():
         if "engines" in grant and (not isinstance(grant["engines"], dict) or not all(isinstance(engine, str) and engine for engine in grant["engines"].values())):
             return [f"applications.{name}.engines must be a table of job = the engine that does it"]
@@ -626,7 +641,7 @@ def host_problems(host):
     # The owner's account. Their yes counts for an application only when its authority.people lists this account.
     found = [] if isinstance(host.get("owner"), str) and host["owner"] else ["owner must name the owner's account"]
     for name, engine in host.get("engines", {}).items():
-        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field not in ("ports", "price")} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"at_once": int, "monthly_cap": int, "url": str, "model": str, "speaks": str, "key": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str, "strong": bool, "looks": list, "only_reads": list})   # ports are numbers, and were looked at above
+        found += fields_problems(f"engines.{name}.", {field: value for field, value in engine.items() if field not in ("ports", "price") and (field, value) != ("monthly_cap", UNLIMITED)} if isinstance(engine, dict) else engine, {"kind": str, "runs": str}, {"at_once": int, "monthly_cap": int, "url": str, "model": str, "speaks": str, "key": str, "command": list, "room": int, "keeps": list, "sealed": bool, "reads": list, "writes": list, "network": str, "strong": bool, "looks": list, "only_reads": list})   # ports are numbers, and were looked at above
         # only_reads: the words added to a program's command that let it only read, where it is asked as an application's chief. Without them it is none.
         if isinstance(engine, dict) and "only_reads" in engine and not (engine.get("command") and type(engine["only_reads"]) is list and engine["only_reads"] and all(isinstance(word, str) and word for word in engine["only_reads"])):
             found.append(f"engines.{name}.only_reads must be a list of the words that let its program only read")
@@ -1009,7 +1024,8 @@ SHORT = """nyx: agents that build a software application and operate the busines
 
   nyx                       open Nyx in its window, where the work is done
   nyx init <account>        write this computer's settings
-  nyx add <folder | owner/name | https address>   list an application
+  nyx open <folder> ["<goal>"]   open a project with a goal; its plan comes first, and waits for your yes
+  nyx add <folder | owner/name | https address>   list an application whose .nyx is there already
   nyx connect               what is connected, what each still needs, and the command that finishes it
   nyx key set|drop <app> <name>   keep or drop a key; it is typed in, never passed as an argument
   nyx check                 are the settings of every application usable?
@@ -1091,7 +1107,7 @@ def operate(home, name, rest):
         return 0
     if name == "backup" and len(rest) == 1:
         head = ops.backup(home, rest[0])
-        print(f"copied to {rest[0]}\nnot in it: the keys, and the folder {home.data / 'files'}; copy that folder yourself if you need what is in it\nledger head, to keep somewhere else: {head}")
+        print(f"copied to {rest[0]}\nnot in it: the keys, the folder {home.data / 'files'}, and {home.config / 'projects'}, the settings of the projects opened with a goal; copy those folders yourself if you need what is in them\nledger head, to keep somewhere else: {head}")
         return 0
     if name == "recover" and len(rest) in (1, 2):
         wrong = ops.recover(home, rest[0], rest[1] if len(rest) == 2 else None)
@@ -1116,9 +1132,9 @@ def operate(home, name, rest):
         import connect
         asks = sys.stdin.isatty()
         cap = None
-        if "--cap" in rest[:-1] and rest[rest.index("--cap") + 1].isdigit():
+        if "--cap" in rest[:-1] and ((word := rest[rest.index("--cap") + 1]).isdigit() or word == UNLIMITED):
             at = rest.index("--cap")
-            cap, rest = int(rest[at + 1]), rest[:at] + rest[at + 2:]
+            cap, rest = word if word == UNLIMITED else int(word), rest[:at] + rest[at + 2:]
         try:
             if not rest:
                 print("\n".join(connect.state_of(home)))
@@ -1491,7 +1507,7 @@ def command(home, name, rest, run, service):
         said = service.draft(home, rest[0])
         print("\n".join(said))
         return CODES["refused"] if said[0].startswith("refused") else 0
-    if name in ("run", "ask", "instead", "suggest", "chief"):   # ended from outside, Nyx still stops what it started: an engine or a test is not left running on its own
+    if name in ("run", "ask", "open", "instead", "suggest", "chief"):   # ended from outside, Nyx still stops what it started: an engine or a test is not left running on its own
         import engines, signal
         def ended(number, frame):
             for one in (signal.SIGTERM, signal.SIGHUP):   # asked once is enough: a second ask would break off the stopping. A function and not SIG_IGN, which programs started later would inherit
@@ -1644,6 +1660,25 @@ def command(home, name, rest, run, service):
     if name == "session" and len(rest) <= 1:   # the session in a terminal, with a name of that one application
         import session
         return session.run(home, app=rest[0]) if rest else session.run(home)
+    if name == "open" and len(rest) in (1, 2) and not rest[0].startswith("-"):   # a project that is there, with its owner's goal; then its planner runs now, as `nyx ask` would have it
+        import engines, opening
+        if not sys.stdin.isatty():
+            print("refused: what may read its code is asked in a terminal; nothing was opened")
+            return CODES["refused"]
+        done = opening.questions(home, rest[0], rest[1] if len(rest) == 2 else "", input)
+        for line in done["lines"]:
+            print(f"  {line}" if done["app"] else f"refused: {line}")
+        if not done["app"]:
+            return CODES["refused"]
+        print(f"{done['app']} is open; its settings are in {opening.place(home, done['app'])}\nThe plan is being made, which can take some minutes.", flush=True)
+        for job, _ in done["asks"]:
+            try:
+                for app, one, what in run.cycle(home, engines.available(home.host(), home), only=(done["app"], job)):
+                    print(f"{app:<16} {one:<14} {what}", flush=True)
+            except state.Busy:
+                print(f"kept: a cycle is at work, and {job} is next")
+        print(f"Next: nyx inbox {done['app']}, or nyx desktop, where the work goes on and you see what needs you")
+        return 0
     if name == "ask" and len(rest) >= 3:   # kept, and its job run now, as `nyx run <app> <job>` would
         import engines
         result = service.ask(home, rest[0], rest[1], " ".join(rest[2:]), service.owner(home))
@@ -1755,9 +1790,9 @@ def command(home, name, rest, run, service):
             print(f"  {line['stage']:<7} {line.get('result', '')} {line.get('reason', '')}")
         return 0
     if name == "suggest" and len(rest) == 2 and rest[0] == "--due":   # what the loop starts beside an application's due jobs, which don't wait for it
-        import suggest
+        import decide
         try:
-            for line in suggest.look(home, rest[1]):
+            for line in decide.look(home, rest[1]):
                 print(line, flush=True)
         except state.Busy:   # tried again in a minute
             return CODES["held"]
@@ -1793,7 +1828,7 @@ def command(home, name, rest, run, service):
             print(f"nyx: {rest[at + 1]!r} is not a time; write it as \"2031-05-17 09:30\", by this computer's clock")
             return 4
         rest = rest[:at] + rest[at + 2:]
-    if name == "approve" and len(rest) in (1, 3) and rest[1:2] in ([], ["--content"]):
+    if name in ("approve", "merge") and len(rest) in (1, 3) and rest[1:2] in ([], ["--content"]):
         item = service.item(home, rest[0])
         if item is None:
             print(f"nyx: no single item begins with {rest[0]!r}. One id at a time: there is no \"approve all\".")
@@ -1803,14 +1838,14 @@ def command(home, name, rest, run, service):
         elif sys.stdin.isatty():
             show(home, item)
             try:
-                fingerprint = item["fingerprint"] if input("Approve this exact content? [y/N] ").strip().lower() == "y" else None
+                fingerprint = item["fingerprint"] if input(f"{name.capitalize()} this exact {'content' if name == 'approve' else 'change'}? [y/N] ").strip().lower() == "y" else None
             except (KeyboardInterrupt, EOFError):   # left at the question: only a y is a yes
                 print()
                 fingerprint = None
         else:
-            print("nyx: say which content you approve: --content <fingerprint from nyx show>")
+            print("nyx: say which content you mean: --content <fingerprint from nyx show>")
             return 4
-        result = service.approve(home, item["id"], fingerprint, who, later) if fingerprint else {"result": "waiting", "reason": "not approved"}
+        result = {"result": "waiting", "reason": "not approved" if name == "approve" else "not merged"} if not fingerprint else service.merge(home, item["id"], fingerprint, who) if name == "merge" else service.approve(home, item["id"], fingerprint, who, later)
     elif name == "reject" and len(rest) == 1:
         result = service.reject(home, rest[0], who)
     elif name == "instead" and len(rest) >= 2:   # kept, and the job that made the plan asked now, as with `nyx ask`

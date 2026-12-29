@@ -43,7 +43,7 @@ class Made(Two):
         found = service.made(self.home, "another"); about = next(one for one in service.projects(self.home) if one["name"] == "another")
         body = ui.project(about, [], [], found)
         for text in ("<h2>What its agents made</h2>", "<h3>pull requests</h3>", "<h3>items</h3>", "<h3>reports</h3>", "and 2 more", "&lt;b&gt;change 21&lt;/b&gt;", "<td>merged</td>", '<a href="/?item=pr21">',
-                     '<a href="https://example.com/pull/21?a=1&amp;b=&lt;i&gt;" rel="noreferrer noopener">', "&lt;script&gt;alert(1)&lt;/script&gt;", "&lt;i&gt;job&lt;/i&gt;", "&lt;u&gt;not a link&lt;/u&gt;"): self.assertIn(text, body)
+                     '<a href="https://example.com/pull/21?a=1&amp;b=&lt;i&gt;" target="_blank" rel="noreferrer noopener">', "&lt;script&gt;alert(1)&lt;/script&gt;", "&lt;i&gt;job&lt;/i&gt;", "&lt;u&gt;not a link&lt;/u&gt;"): self.assertIn(text, body)
         for text in ("<b>change", "<script", "<i>", "<u>", "<h3>tasks</h3>", "change 0&lt;", "closed"): self.assertNotIn(text, body)   # the two oldest are counted, not listed
         self.assertLess(body.index("<h3>pull requests</h3>"), body.index("<h3>items</h3>")); self.assertLess(body.index("change 21"), body.index("change 20"))
         self.assertNotIn("What its agents made", ui.project(about, [], []))
