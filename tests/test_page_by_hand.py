@@ -41,11 +41,13 @@ class PageByHand(Fixture):
             for text in ('action="/approve"', 'action="/reject"', "Was this right?", "<script", "<b>out"): self.assertNotIn(text, body, where)
     def test_the_bar_and_the_pipeline_tell_it_apart_from_what_waits_for_a_yes(self):
         self.by_hand(); item = self.made(); body = self.ask("GET", "/?view=pipeline")[1]
-        self.assertIn("<h3>Waits for your yes</h3>", body)
-        self.assertNotIn("<h3>Yours to post</h3>", body)
+        def listed(body, ask):
+            left = body.partition("<nav>")[2].partition("</nav>")[0]; self.assertIn("<h3>Needs you</h3>", left); self.assertIn(f"<small>{ask}", left)
+            for old in ("Waits for your yes", "Nothing waits for your yes", "Yours to post", "Not known: say what became of it", "Held"): self.assertNotIn(f"<h3>{old}</h3>", body)
+        listed(body, "Is this right for you to post yourself at post.example.com?")
         self.yes(item); body = self.ask("GET", "/?view=pipeline")[1]; bar = body.partition("</header>")[0]
-        self.assertIn('>1 needs you</a>', bar); self.assertNotIn("yours to post", bar); self.assertIn("<h3>Nothing waits for your yes</h3>", body); self.assertNotIn("<h3>Waits for your yes</h3>", body)
-        self.assertIn("<h3>Yours to post</h3>", body.partition("<nav>")[2].partition("</nav>")[0])
+        self.assertIn('>1 needs you</a>', bar); self.assertNotIn("yours to post", bar)
+        listed(body, "Post this yourself at post.example.com, then say so.")
     def test_no_answer_is_taken_without_the_pages_token(self):
         id = self.handed()
         for path, form in (("/posted", {"address": ""}), ("/not-posted", {"why": "no time"})):
@@ -79,7 +81,7 @@ class PageByHand(Fixture):
         item = self.made(); body = self.ask("GET", f"/?item={item['id']}")[1]
         for text in ('action="/approve"', 'action="/reject"'): self.assertIn(text, body)
         for text in ('action="/posted"', 'action="/not-posted"', "Post this yourself"): self.assertNotIn(text, body)
-        self.assertIn("<h3>Waits for your yes</h3>", self.ask("GET", "/?view=pipeline")[1])
+        self.assertIn("<h3>Needs you</h3>", self.ask("GET", "/?view=pipeline")[1])
 
 
 if __name__ == "__main__":

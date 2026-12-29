@@ -1688,10 +1688,8 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
         return top + f'<div class="wide">{connections(connect.connections(home, app))}</div></html>'
     gone = [one for one in here if not one["listed"]]   # of every one no longer listed, in every tab, unless one application was chosen
     mine = [one for one in here if one["listed"] and shown in (None, one["app"])]   # what the open tab is about; the page never opens on what is of an application no longer listed
-    waiting = [one for one in mine if one["status"] == "waiting"]
-    held = [one for one in mine if one["status"] == "held"]
-    unposted = [one for one in mine if one["status"] == run.YOURS]   # what a person is to post by hand
-    unsure = [one for one in mine if "unsure" in one]   # what may have been sent, or may still be there
+    yours, others = ([one for one in mine if one["need"]["yours"] is whose] for whose in (True, False))   # by what service.need says, as everywhere
+    nothing = "" if any(one["need"]["yours"] for one in mine + gone) else "Nothing needs you"   # not said while one no longer listed left something that does
     drafts, pictures = service.drafts(home, shown), service.graph(home, app=shown)
     gone += strays(lambda: service.drafts(home)) + strays(lambda: service.recent(home, most=None))[:12]
     drawable, off = [one for one in pictures if one.get("nodes")], [one for one in pictures if not one.get("nodes")]
@@ -1701,22 +1699,22 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
     unlisted = "" if app else "".join(f'<a href="{e("/?" + urllib.parse.urlencode({"ask": one["id"]}))}">{cut(one["text"].splitlines()[0], 70)}<br><small>{e(one["state"])} · {e(one["app"])} · {e(one["job"])} · asked</small></a>' for one in service.asks(home, but=listed))
     def link(one):
         return (f'<a class="{"on" if item and one["id"] == item["id"] else ""}" href="/?item={e(one["id"])}">{cut(service.title(one), 70) or e(one["kind"])}'
-                f'<br><small>{e(one["status"])} · {e(one["app"])} · {e(one["job"])} · {e(one["kind"])}</small></a>')
+                f'<br><small>{e(one["need"]["ask"] if "need" in one else one["status"])} · {e(one["app"])} · {e(one["job"])} · {e(one["kind"])}</small></a>')
     def group(name, items, empty=""):
         return f"<h3>{e(name)}</h3>" + "".join(link(one) for one in items) if items else f"<h3>{e(empty)}</h3>" if empty else ""
     engines_shown = "".join(f'<div class="job"><b>{e(one["name"])}</b> <small>{e(one["kind"])} · {e(one["runs"])} · {"ready" if one["ready"] else "<span class=stopped>can not be started</span>"}</small></div>'
                             for one in service.engines_set(home))
     import connect   # here, not at the top: it reads the modules this one does
     unconnected = "".join(unmet(line) for line in connect.state_of(home) if "NOT " in line or "none named" in line or "is not" in line)
-    body = boxed(opened) if opened else '<p class="meta">Nothing waits for you.</p>'
+    body = boxed(opened) if opened else f'<p class="meta">{nothing}.</p>' if nothing else "" if yours else '<p class="meta">What needs you is of an application no longer listed.</p>'
     if opened and opened["kind"] == "job" and opened["mode"] != "shadow":
         body += f'<h3>Its freedom</h3><p>{button("demote", token, "Put " + opened["name"] + " in shadow", app=opened["app"], job=opened["name"])}</p>'
     if item:
-        body = whole(home, token, item)
+        body += whole(home, token, item)   # what goes on by itself is shown under the words that nothing needs the owner
     return (top +
             f'<details class="flows" open><summary>Pipeline{chips}</summary>{"".join(drawn(one, token, lit) for one in drawable)}'
             f'{"<div class=offs>Not running: " + "".join(drawn(one, token) for one in off) + "</div>" if off else ""}</details>'
-            f'<main><nav>{group("Waits for your yes", waiting, "Nothing waits for your yes")}{group("Yours to post", unposted)}{group("Not known: say what became of it", unsure)}{group("Held", held)}{group("Drafts: nothing happens with these", drafts)}{group("Of applications no longer listed", gone)}{"<h3>Asked of applications no longer listed</h3>" + unlisted if unlisted else ""}'
+            f'<main><nav>{group("Needs you", yours, nothing)}{group("Goes on by itself", others)}{group("Drafts: nothing happens with these", drafts)}{group("Of applications no longer listed", gone)}{"<h3>Asked of applications no longer listed</h3>" + unlisted if unlisted else ""}'
             f'{group("Lately", service.recent(home, app=shown))}<h3>Engines</h3>{engines_shown or "<p class=meta>None is set up: nyx connect, in a terminal, lists the ones to connect.</p>"}{"<h3>Not connected</h3>" + unconnected if unconnected else ""}</nav>'
             f'<article>{f"<div class=said>{e(said)}</div>" if said else ""}{body}</article></main></html>')
 

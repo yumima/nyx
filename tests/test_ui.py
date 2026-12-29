@@ -30,7 +30,7 @@ class Page(Fixture):
         self.assertEqual(status, 200); self.assertIn(item["fingerprint"], body); self.assertIn("New in", body); self.assertIn("default-src 'none'", policy); self.assertNotIn("<script", body)
         status, _, where, _ = self.ask("POST", "/approve", {"token": self.token(), "id": item["id"], "fingerprint": item["fingerprint"]})
         self.assertEqual(status, 303); self.assertIn("done", where); self.assertEqual(len(self.sent()), 1)
-        self.assertIn("Nothing waits for you", self.ask("GET", "/?view=pipeline")[1])
+        body = self.ask("GET", "/?view=pipeline")[1]; self.assertIn("<h3>Nothing needs you</h3>", body); self.assertIn('<p class="meta">Nothing needs you.</p>', body)
     def test_at_the_page_a_yes_to_an_effect_can_name_a_time(self):
         item = self.waiting(); form = {"token": self.token(), "id": item["id"], "fingerprint": item["fingerprint"]}
         self.assertIn('type="datetime-local" name="at"', self.ask("GET", "/?view=pipeline")[1])
