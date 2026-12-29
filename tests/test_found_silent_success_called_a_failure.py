@@ -13,7 +13,7 @@ def deaf(words, **_):
 
 class SilentSuccess(unittest.TestCase):
     def setUp(self):
-        for one in (unittest.mock.patch.object(desktop, "MAC", False), unittest.mock.patch.object(desktop.subprocess, "run", deaf)):
+        for one in (unittest.mock.patch.object(desktop, "MAC", False), unittest.mock.patch.object(desktop, "elsewhere", lambda: ""), unittest.mock.patch.object(desktop.subprocess, "run", deaf)):
             one.start(); self.addCleanup(one.stop)
 
     def test_a_list_that_did_not_change_is_said_to_be_that(self):
