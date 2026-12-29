@@ -65,7 +65,12 @@ class Home(Kept):
         body = self.shown(ask="example0"); self.assertEqual(body.count(">Approve and start</button>"), 1); self.assertNotIn("Build this task?", body); self.assertNotIn('name="about" value="example-plan-0"', body)
         for words in ("it helps", "do it", "<li>it is there</li>", "<dt>odd</dt>", "Request changes", 'action="/replan"'): self.assertIn(words, body)
         self.assertIn("Build this task?", self.shown(chosen="second"))   # one can still be answered by itself
-        self.close("second"); body = self.shown(ask="example0"); self.assertIn('<ol class="tasks">', body); self.assertIn("Build this task?", body)
+        self.close("second"); body = self.shown(ask="example0"); self.assertIn('<ol class="tasks">', body); self.assertIn("Build this task?", body)   # the one that still waits
+        asked = service.ask(self.home, "example", "plan", "two things", "the-owner")["reason"]
+        for id in ("first-thing", "second-thing"): self.keep(id, "item", {"title": id}, run.DONE, "plan"); self.record(lambda st: st.note(run.state.action_id("example", "plan", "run", [f"owner/{asked}"]), f"made/{id}", 1))
+        body = self.shown(ask=asked); self.assertIn('<ol class="tasks">', body)   # all approved: how they stand, and nothing that looks like one more question
+        for words in ("Was this right?", 'action="/judge"', 'aria-current=true', "Withdraw"): self.assertNotIn(words, body)
+        body = self.shown(chosen="second-thing"); self.assertIn("<summary>Rate this (optional)</summary>", body); self.assertLess(body.index("Rate this (optional)"), body.index("Was this right?")); self.assertIn("It approves nothing", body)   # one that is opened can be rated, folded and said for what it is
     def test_there_is_a_third_column_only_for_a_change_and_it_folds_and_opens_by_one_button(self):
         for how in ({"view": "new"}, {"view": "needs"}, {"view": "done"}, {"chosen": "example-plan-0"}, {"chosen": "example-post-0"}, {"chosen": "nothing"}):
             body = self.shown(**how); self.assertNotIn("<aside", body, how); self.assertNotIn("desk three", body, how); self.assertNotIn("No change to show", body, how)

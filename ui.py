@@ -352,12 +352,12 @@ def asking_anew(token, item):
 
 
 def judging(token, item, asks="Was this right?"):
-    """The form that says whether what a job made was right."""
-    return (f'<form class="judge" method="post" action="/judge"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="id" value="{e(item["id"])}">'
+    """The form that says whether what a job made was right, folded: it is asked of nobody, approves nothing and holds nothing up."""
+    return (f'<details class="more rating"><summary>Rate this (optional)</summary><p class="meta">Your word is kept to test the agent on later. It approves nothing and holds nothing up.</p><form class="judge" method="post" action="/judge"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="id" value="{e(item["id"])}">'
             f'<small>{e(asks)}</small>'
             '<label><input type="radio" name="verdict" value="right" required> right</label> <label><input type="radio" name="verdict" value="wrong" required> wrong</label>'
             '<label class="why">why, in a line <input type="text" name="why" maxlength="300"></label>'
-            f'<button class="small" aria-label="{e("Keep this verdict: " + called(item))}">Keep this verdict</button></form>')
+            f'<button class="small" aria-label="{e("Keep this verdict: " + called(item))}">Keep this verdict</button></form></details>')
 
 
 def judged(item, effect):
@@ -1874,6 +1874,8 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
         if item is None:
             id = (shown_first(one.items, inbox) or {}).get("id")
             item = service.item(home, id, shares=True) if id else None
+            if item and item["kind"] == "item" and not any(each["id"] == item["id"] and each["need"]["yours"] for each in inbox) and tasks_of(one, inbox, None, {})[0]:   # its tasks are approved: how they stand is what there is to see, and none of them is opened unasked
+                item = None
         on = one
         change, here = service.change(home, item) if item else None, {"only": app, **({"item": chosen} if chosen else {"ask": ask} if ask else {"view": "work", "job": job})}
         middle = note + (worked(home, token, one, item, inbox, bool(chosen)) if item or one.ask else at_work_now(home, app, one))
