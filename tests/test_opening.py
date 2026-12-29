@@ -44,6 +44,9 @@ class Opening(test_first_steps.Steps):
         self.shop = self.project("shop", {"README.md": "# shop\n", "test.sh": "exit 0\n"})
         there = unittest.mock.patch.object(engines, "available", lambda host, home=None, **more: {name: STAND[name] for name in host.get("engines", {}) if name in STAND})
         there.start(); self.addCleanup(there.stop)
+    def tearDown(self):
+        for one in self.server.beside.started: one.join(60)   # what a button began writes in folders that go with the test
+        super().tearDown()
     def project(self, name, files):
         folder = self.root / "code" / name; folder.mkdir(parents=True)
         self.at(folder, "init", "-q", "-b", "main")

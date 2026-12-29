@@ -54,7 +54,10 @@ class Home(Kept):
         body = self.shown(view="new"); self.assertIn("What do you want to achieve?", body); self.assertNotIn('<iframe name="talk"', body)   # a new task is no conversation
     def test_a_new_task_goes_to_the_planner_and_the_home_opens_on_what_needs_the_owner(self):
         self.assertIn('<input type="hidden" name="to" value="plan">', self.shown(view="new")); self.assertNotIn('name="to"', self.chat())
-        self.assertIn('<a class="entry on" href="/?only=example&amp;ask=example0">', self.shown())
+        for item in service.inbox(self.home, "example"):   # one after the other, as they stand on the left, also where no job plans
+            first = self.entries(self.shown())["Needs you"][0][0]; self.assertIn(f'<a class="entry on" href="{html.escape(first)}">', self.shown())
+            with unittest.mock.patch.object(ui, "planner", return_value=""): self.assertIn(f'<a class="entry on" href="{html.escape(first)}">', self.shown())
+            self.close(item["id"])
         self.close("example-plan-0", "example-pull-0"); body = self.shown(); self.assertIn("What do you want to achieve?", body); self.assertIn('name="to" value="plan"', body)   # nothing asked is under way
         with unittest.mock.patch.object(ui, "planner", return_value=""): self.assertIn('<iframe name="talk"', self.shown())   # with no job that takes one, the chief is asked
     def test_a_plan_of_several_tasks_is_answered_whole_and_shows_all_that_a_yes_is_to(self):
@@ -126,8 +129,8 @@ class Home(Kept):
         asked = service.ask(self.home, "example", "plan", "one more thing", "the-owner")["reason"]
         with run.noted(self.home, "example", "plan"):
             ((where, title, small),) = [one for one in self.entries(self.shown())["Working"]]; self.assertEqual((where, title), (f"/?only=example&ask={asked}", "one more thing")); self.assertRegex(small, "^plan · working since ")
-            body = self.shown(ask=asked); self.assertIn("data-moving=yes", body); self.assertIn("Its agent is working on it now.", body)
-        self.assertNotIn("data-moving=yes", self.shown(ask="example0"))
+            body = self.shown(ask=asked); self.assertIn("data-moving=yes", body); self.assertIn("is reading the project and writing the plan · just begun", body)
+            for body in (self.shown(ask="example0"), self.chat(), self.shown(view="new")): self.assertIn("data-moving=yes", body)   # whatever is open, its left column tells of it
     def test_an_entry_is_cut_by_the_style_and_whole_in_its_title(self):
         long = "a title that goes on " * 20; self.keep("long", "report", {"title": long}, run.DONE); self.assertIn(long, [title for _, title, _ in self.entries(self.shown())["Done"]])
         self.assertIn("a.entry small, a.entry b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }", ui.STYLE)
@@ -166,7 +169,7 @@ class Home(Kept):
         for how in self.views().values(): self.assertNotIn("tab due", header(**how), how)
         with unittest.mock.patch.object(service, "needs", side_effect=OSError): self.assertIn('aria-label="What needs you is not known">?</a>', ui.bar(self.home, "t"))   # never 0
     def test_the_menu_of_the_others_says_what_needs_the_owner_there(self):
-        body = self.side(self.shown()); self.assertIn("<summary>example <span class=\"count\"", body); self.assertIn('href="/?only=another"', body)
+        body = self.side(self.shown()); self.assertIn("<summary>example</summary>", body); self.assertRegex(body, r'href="/\?only=another"[^>]*>.*?<span class="count">\d+</span>'); self.assertIn('href="/?only=another"', body)
         (self.home.config / "apps").write_text(f"{self.app}\n")
         for item in service.inbox(self.home, "another"): service.reject(self.home, item["id"], "the-owner")
         body = self.side(self.shown()); self.assertIn("<summary>example</summary>", body); self.assertIn("Open a project…</a>", body)

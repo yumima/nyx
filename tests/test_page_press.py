@@ -90,7 +90,7 @@ class Felt(Fixture):
         for _, selector, one in told: self.assertFalse("opacity" in one and ":active" not in selector and re.search(r"(^|[ >])(a|button|summary|label)([.:\[]|$)", selector) and selector not in ("a.box.dim", ".mid > .ask:has(textarea:read-only) button:not(.leave)"), selector)   # none takes it back; a dim box shows it by its edge
     def test_nothing_lies_over_a_page_that_has_just_come_and_less_motion_is_kept_to(self):
         self.assertNotIn("view-transition", ui.STYLE)   # while a browser fades one page into the next, what is pressed is lost
-        plain, less = ui.STYLE.split("@media (prefers-reduced-motion: reduce) {"); self.assertIn(".dot.busy { animation: none; }", less)
+        plain, less = ui.STYLE.split("@media (prefers-reduced-motion: reduce) {"); self.assertIn(".dot.busy, .way-of li.busy::before { animation: none; }", less)
         self.assertEqual(re.findall(r"(?<!-)transform: (?!rotate)[^;]*;", ui.STYLE), ["transform: scale(.97);"]); self.assertIn("@media (prefers-reduced-motion: no-preference) { button:active { transform: scale(.97); } }", plain)
     def test_the_header_and_the_tabs_keep_their_size_from_view_to_view(self):
         for narrow, selector, held in rules(ui.STYLE):

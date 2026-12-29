@@ -41,8 +41,8 @@ class PageChief(Fixture):
 
     def test_it_alone_may_be_framed_and_the_form_never_reloads(self):
         self.assertEqual(self.headers(TALK), ("SAMEORIGIN", PLAIN + "; frame-ancestors 'self'"))
-        for path in (HERE, "/chief", "/", "/?only=example", "/?view=new"): self.assertEqual(self.headers(path), ("DENY", f"{PLAIN}; frame-src 'self'; script-src {ui.SCRIPT_SOURCE}"), path)   # it holds the frame, and stands in none
-        for path in ("/?view=needs", "/?view=done", "/?item=nothing"): self.assertEqual(self.headers(path), ("DENY", f"{PLAIN}; script-src {ui.SCRIPT_SOURCE}"), path)
+        for path in (HERE, "/chief", "/", "/?only=example", "/?view=new"): self.assertEqual(self.headers(path), ("DENY", f"{PLAIN}; frame-src 'self'; script-src {ui.SCRIPT_SOURCE}; connect-src 'self'"), path)   # it holds the frame, and stands in none
+        for path in ("/?view=needs", "/?view=done", "/?item=nothing"): self.assertEqual(self.headers(path), ("DENY", f"{PLAIN}; script-src {ui.SCRIPT_SOURCE}; connect-src 'self'"), path)
         for path in ("/?view=applications", "/?view=system", "/style.css", "/nothing", "/chief-ask", "/chief?only=nobody"): self.assertEqual(self.headers(path), ("DENY", PLAIN), path)
         body = self.ask("GET", HERE)[1]
         self.assertIn('action="/chief-ask"', body); self.assertIn('src="/chief?only=example&amp;part=talk"', body); self.assertNotIn(REFRESH, body); self.assertEqual(body.count("<script"), 1); self.assertEqual(self.field(body), "")
@@ -270,7 +270,7 @@ class PageChief(Fixture):
         self.assertEqual(self.scripts(self.ask("POST", "/chief-again", {"token": self.key(), "only": "example", "turn": "none"})), [])   # a refusal in the frame
     def test_enter_is_the_scripts_and_the_form_is_sent_without_it(self):
         for words in ("isComposing", "shiftKey", "keyCode === 229", "event.repeat", "readOnly", "trim()", "focus()", "sessionStorage", "event.persisted", "stop()", "setTimeout(again, 5000)", "/ for commands"): self.assertIn(words, ui.SCRIPT)
-        for words in ("data-begin", "preventDefault()", 'setTimeout(look, 5000) : location.reload()', "form.dataset.moving", '(about ? " " + (form.dataset.piece || about.value) : "")', "one.value !== one.defaultValue", "details[open]"): self.assertIn(words, ui.SCRIPT)   # a beginning fills the field, and a page is loaded anew only while nothing is written or open on it
+        for words in ("data-begin", "preventDefault()", 'if (now === was) return setTimeout(look, 5000);', 'location.reload()', "form.dataset.moving", '(about ? " " + (form.dataset.piece || about.value) : "")', "one.value !== one.defaultValue", ".apps[open]"): self.assertIn(words, ui.SCRIPT)   # a beginning fills the field, and a page is loaded anew only when it became another one, and while nothing is chosen on it
         self.assertNotIn("</", ui.SCRIPT); self.assertNotIn("http", ui.SCRIPT)
         bare = re.sub(r"<script>.*?</script>", "", self.ask("GET", HERE)[1], flags=re.S); self.assertNotIn("/ for commands", bare)   # what a browser without scripts shows
         form = re.search(r'<form class="ask" method="post" action="/chief-ask">.*?</form>', bare, re.S)[0]; self.assertIn("<button>Send</button>", form)
