@@ -634,7 +634,11 @@ def starts(path, script):
 
 
 def loop_state():
-    """The service of this account: "on", "starting" (or waiting to be started again), "off", or "unknown" when this system doesn't say."""
+    """The service of this account: "on", "starting" (or waiting to be started again), "off", or "unknown" when this system doesn't say,
+    or when the files here are of another home than the session that would answer."""
+    import desktop
+    if desktop.elsewhere():
+        return "unknown"
     if MAC:
         code, said, wrong = asked("launchctl", "print", f"gui/{os.getuid()}/{AGENT}")
         return ("on" if "state = running" in said else "starting") if code == 0 else "off" if "could not find" in wrong.lower() else "unknown"
@@ -985,6 +989,8 @@ def leaving(home, purge):
         homes.append(usual)
         stays += [f"{one}: the service that is ended works on it" for one in (usual.config, usual.data) if os.path.lexists(one)]
     def end_service():
+        if mine and (why := desktop.elsewhere()):   # the files are this home's, and the service that would be stopped is the live session's
+            raise Left(f"the service is left alone: {why}")
         if not another and (MAC or shutil.which("systemctl")):   # without systemctl no service of it can run
             told = (asked("launchctl", "bootout", f"gui/{os.getuid()}/{AGENT}", wait=180) if MAC and mine
                     else asked("systemctl", "--user", "stop", "nyx.service", wait=180) if mine else (0, "", "it runs"))

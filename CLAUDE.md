@@ -28,4 +28,8 @@ nyx cases examples/template                   # grade every job on its cases; ne
 - **The guard takes nothing from a stage but the proposal.** Who said yes, what an item was made from, counts and changed paths come from Nyx's own record or from git.
 - **Nyx itself needs nothing but this computer.** The only outside services are the ones a job works with (the owner's engines, the application's code host and networks), each behind a connector. Without one, the jobs that need it are skipped and reported as skipped.
 - Python 3.11 or later, standard library only, plain scripts. Add a dependency, a framework or a web page only when a roadmap step can't be done without it.
+- **Another `HOME` keeps nothing apart.** The desktop's settings, the services and the key store belong to the live session, whatever `HOME` says. Try an install, an update or a removal only with `python3 tests/apart.py <command>`, never by setting `HOME`.
+- **Read where you write.** Before something of the owner's is read, changed and written back, make sure both go to the same place, or leave it alone and say why.
+- **What another program does is tried on that program.** A stand-in repeats what its writer believed. Beside it stands one test with the real program, in a session of its own (`tests/test_kept_apart.py`).
+- **"As it should be" needs a before.** To say that something of the owner's is unchanged, compare it with what was kept from before. A line such as "did not change its list" is a finding to follow, not noise.
 - Commit and push only when the owner says so.
