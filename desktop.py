@@ -5,6 +5,7 @@
 page in a window. Closing the window ends all three; while something is at work, the window comes back once and
 asks. Started again while a window is open on the same home, it shows that one and starts nothing else. The window is the system's own web view where Python can reach it
 (GTK with WebKit, on Linux), else a browser of the Chrome family in its application mode, else the default browser.
+A link that leads out of Nyx opens in the default browser, never in that window, which has no way back.
 None of them is needed: without any, the address is printed and the page is served until Ctrl-C.
 
 `nyx desktop --install` lists Nyx among the desktop's applications, for this account only: an entry under
@@ -76,6 +77,17 @@ StartupWMClass=nyx
 """
 
 
+def leads(address, url):
+    """Where a link in Nyx's own window goes: "in" for a page of this Nyx, "out" for an address a browser opens, "" for what nobody opens."""
+    try:
+        there, here = urllib.parse.urlsplit(address), urllib.parse.urlsplit(url)
+    except ValueError:
+        return ""
+    if there.scheme == "about" or (there.scheme, there.netloc) == (here.scheme, here.netloc):
+        return "in"
+    return "out" if there.scheme in ("http", "https") and there.netloc or there.scheme == "mailto" else ""
+
+
 def web_view(url, folder, shown):
     """Show the address in a window of the system's own web view, until the window is closed. False when this Python can't reach one."""
     try:
@@ -85,7 +97,7 @@ def web_view(url, folder, shown):
             gi.require_version("WebKit2", "4.1")
         except ValueError:
             gi.require_version("WebKit2", "4.0")
-        from gi.repository import GLib, Gtk, WebKit2
+        from gi.repository import Gdk, GLib, Gtk, WebKit2
     except (ImportError, ValueError):
         return False
     GLib.set_prgname("nyx")   # the name the desktop knows the window by: the one its entry gives
@@ -95,6 +107,24 @@ def web_view(url, folder, shown):
     window.add(view)
     window.connect("destroy", Gtk.main_quit)
     view.connect("notify::title", lambda *told: window.set_title(view.get_title() or "Nyx"))
+    def follow(_, decision, kind):
+        """The window has no way back and no address to read, so it shows this Nyx and nothing else: what leads out is the default browser's."""
+        if kind == WebKit2.PolicyDecisionType.RESPONSE:
+            return False
+        address = decision.get_navigation_action().get_request().get_uri()
+        way, anew = leads(address, url), kind == WebKit2.PolicyDecisionType.NEW_WINDOW_ACTION
+        if way == "in" and not anew:
+            return False
+        decision.ignore()
+        if way == "in":
+            view.load_uri(address)
+        elif way == "out":
+            try:
+                Gtk.show_uri_on_window(window, address, Gdk.CURRENT_TIME)
+            except GLib.Error:   # the desktop names no program for it
+                threading.Thread(target=webbrowser.open, args=(address,), daemon=True).start()
+        return True
+    view.connect("decide-policy", follow)
     view.load_uri(url)
     window.show_all()
     if shown:   # asked for by the page's threads, done by the window's own

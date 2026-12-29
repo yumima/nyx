@@ -269,6 +269,9 @@ def there(place):
     return f"Open on {service.host_of(place)}"
 
 
+OUT = ' target="_blank" rel="noreferrer noopener"'   # on every link that leads out of Nyx: it opens beside the page, never in its place. Nyx's own window hands it to the default browser
+
+
 def careful(one):
     """Nyx's own warnings about an item, which are never folded away."""
     return "".join(f'<p class="{"meta" if line == suggest.SPEAKS else "closely"}">Nyx notes: {e(line)}</p>' for line in one["careful"]) if one else ""
@@ -316,7 +319,7 @@ def answers(token, item, need, one=None):
         elif label in (service.REJECT, service.LET_GO, service.WITHDRAW):
             form = button("reject", token, label, css, spoken, id=item["id"], **({"letting": "yes"} if label == service.LET_GO else {}))
         elif label == service.THERE:
-            form = f'<a class="{css}" href="{e(need["place"])}" rel="noreferrer noopener" aria-label="{e(there(need["place"]) + ": " + called(item))}">{e(there(need["place"]))}</a>'
+            form = f'<a class="{css}" href="{e(need["place"])}"{OUT} aria-label="{e(there(need["place"]) + ": " + called(item))}">{e(there(need["place"]))}</a>'
         else:   # a line the owner types or writes: no button does it
             merges = " merge --no-edit " in does
             return f'<div class="way typed-in"><b>{e("To accept it, merge it: paste this into a terminal" if merges else label)}</b><code>{e(does)}</code></div>'
@@ -413,7 +416,7 @@ def card(home, token, item, apps):
         named = service.title(item)
         rest = two_lines(item, named) + (f"<details><summary>All of it</summary>{task(item['content']) if item['kind'] == 'item' else fields(item['content'])}</details>" if yes or len(named) > 120 else "")
     head = f'<h2 title="{e(named)}">{cut(named, 120)}</h2><p>{e(need["ask"])}</p>' if named else f'<h2>{e(need["ask"])}</h2>'
-    change = f' · <a href="{e(service.linked(item["ref"]) or "/?item=" + item["id"])}" rel="noreferrer noopener">The change</a>' if item["kind"] == "pull-request" else ""
+    change = f' · <a href="{e(service.linked(item["ref"]) or "/?item=" + item["id"])}"{OUT if service.linked(item["ref"]) else ""}>The change</a>' if item["kind"] == "pull-request" else ""
     return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p>{head}{careful(one)}{noted(need)}{about}{based(item)}{suggested(one)}{answers(token, item, need, one)}{rest}'
             f'<p><a href="/?item={e(item["id"])}" aria-label="{e("Details: " + called(item))}">Details</a>{change}</p></section>')
 
@@ -421,7 +424,7 @@ def card(home, token, item, apps):
 def queue(token, items):
     """What goes on by itself, folded: each with the one line that says why, and a small no where one is taken."""
     def row(item):
-        there = "".join(f' <a href="{e(address)}" rel="noreferrer noopener">{e(address)}</a>' for address in item["need"]["there"])
+        there = "".join(f' <a href="{e(address)}"{OUT}>{e(address)}</a>' for address in item["need"]["there"])
         return f'<li><a href="/?item={e(item["id"])}">{cut(service.title(item), 80) or e(item["kind"])}</a> <small>{e(item["app"])}</small><br>{e(item["need"]["ask"])}{there}{answers(token, item, item["need"])}</li>'
     return f'<details class="queue"><summary>Goes on by itself ({len(items)})</summary><ul>{"".join(row(item) for item in items)}</ul></details>' if items else ""
 
@@ -440,7 +443,7 @@ def needing(home, token, items, app=""):
 def outcome(token, told, did):
     """What came of the last answer, in a box coloured by how it went: what was done and to which item, what happens
     next, where it can be seen, a way back where there is one, and in one line whether it was right."""
-    item, link = told["item"], f' <a href="{e(told["place"])}" rel="noreferrer noopener">See it</a>' if told["place"] else ""
+    item, link = told["item"], f' <a href="{e(told["place"])}"{OUT}>See it</a>' if told["place"] else ""
     asked = item is not None and did in ("approve", "reject") and told["tone"] != "bad" and "verdict" not in item and item["status"] not in service.OPEN and judged(item, False)
     title = f' <a href="/?item={e(item["id"])}">{cut(service.title(item), 80) or e(item["kind"])}</a>' if item else ""
     return (f'<div class="came {told["tone"]}" role="status"><p><b>{e(told["done"])}</b>{title}</p><p>{e(told["next"])}{link}</p>'
@@ -477,7 +480,7 @@ def whole(home, token, item, under=None, told_already=()):
     sent, change, verdict = None if hand else service.sending(home, item, apps), service.change(home, item) if under is None else None, item.get("verdict")
     need = service.need(home, item, apps) if service.asks_something(home, item, apps) else None
     if need:
-        there = "".join(f' <a href="{e(address)}" rel="noreferrer noopener">{e(address)}</a>' for address in need["there"])
+        there = "".join(f' <a href="{e(address)}"{OUT}>{e(address)}</a>' for address in need["there"])
         one = suggest.of(home, item, apps, need)
         asked, _, more = need["ask"].partition(": ") if len(need["ask"]) > 90 else (need["ask"], "", "")   # a long question is its first words, and the rest below them
         head = f'<h2>{e(asked)}{there}</h2>{f"<p>{e(more[:1].upper() + more[1:])}</p>" if more else ""}{careful(one)}{noted(need)}{based(item)}{suggested(one)}{"" if hand else answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR and not service.set_aside(item) else "")
@@ -489,7 +492,7 @@ def whole(home, token, item, under=None, told_already=()):
         head = f'{heading}{said}{undoing(token, item) if service.undoable(home, item, apps) else ""}{asking_anew(token, item) if service.can_ask_anew(home, item, apps) else ""}{withdraw}'
     told = "Judged " + verdict["verdict"] + " by " + verdict["who"] + (": " + verdict["why"] if verdict["why"] else "") + "." if verdict else ""
     asks = judging(token, item, told + " Say again:" if told else "Was this right?") if judged(item, sent is not None or service.effect(home, item)) else f"<p><small>{e(told)}</small></p>" if told else ""
-    where = f'<p><a href="{e(item["ref"])}" rel="noreferrer noopener">{e(item["ref"])}</a></p>' if service.linked(item["ref"]) else ""
+    where = f'<p><a href="{e(item["ref"])}"{OUT}>{e(item["ref"])}</a></p>' if service.linked(item["ref"]) else ""
     seen = (f" · found {item['times']} times" if item["times"] > 1 else "") + (" · no longer found" if item["over"] else "") if "times" in item else ""
     named = f"<p><b>{cut(service.title(item), 120)}</b></p>" if need and not sent and service.title(item) and not again else ""
     call = service.calling(home, item, apps) if is_open or item["status"] == run.DRAFT else None
@@ -543,13 +546,13 @@ def letter(item, sent):
 
 def posting(hand):
     """What a person posts by hand: where, as a plain link, and each field in a box of its own to copy."""
-    return (f'<p>Open <a href="{e(hand["address"])}" rel="noreferrer noopener">{e(hand["address"])}</a> and post it there. One click in a box selects all of it, to copy.</p>'
+    return (f'<p>Open <a href="{e(hand["address"])}"{OUT}>{e(hand["address"])}</a> and post it there. One click in a box selects all of it, to copy.</p>'
             + "".join(f'<h4>{e(name)}</h4><pre class="sent copy">{e(words)}</pre>' for name, words in hand["fields"]))
 
 
 def doubted(unsure):
     """What may have been sent, or may still be there: its address where one is known, and each field in full."""
-    place = f'<p>It would be at <a href="{e(unsure["place"])}" rel="noreferrer noopener">{e(unsure["place"])}</a></p>' if unsure["place"] else ""
+    place = f'<p>It would be at <a href="{e(unsure["place"])}"{OUT}>{e(unsure["place"])}</a></p>' if unsure["place"] else ""
     return place + "<h3>Its exact words</h3>" + "".join(f'<h4>{e(name)}</h4><pre class="sent">{e(words)}</pre>' for name, words in unsure["fields"])
 
 
@@ -1295,7 +1298,7 @@ def cannot(home, app):
 
 def field(token, app, item=None, words="", moving=False, piece="", named=False, cannot="", to=""):
     """The field that stands under whatever is chosen: it asks the application's chief. `item` is what chief.open_item told of what is open
-    beside the words, `words` what stands in the field, and `moving` whether the page is of something that is under way. `piece` is the piece of work, as `Piece.key` names it, under which
+    beside the words, `words` what stands in the field, and `moving` whether the page is of something that is under way, which it then looks at more often. `piece` is the piece of work, as `Piece.key` names it, under which
     the browser keeps words not yet sent: what `item` is changes as the work goes on. With `named` the field says whose chief is asked, for a page of several applications. `cannot` is why its chief can't answer now: words that are sent all the same are given back.
     With `to`, a job's name, the words are no question to the chief but a task for that job, which begins at once."""
     import chief   # here, not at the top: it reads modules this one does
@@ -1781,7 +1784,7 @@ def project(about, needs, drafts, made=(), start=None, kinds=()):
         return f'<details><summary>Ask its agents</summary>{survey}{tables}<p class="meta">In a terminal: <code>nyx ask {e(shlex.quote(start["app"]))} &lt;job&gt; "&lt;words&gt;"</code></p></details>'
     def listed(group):
         def row(one):
-            link = f'<span class="long"><a href="{e(one["ref"])}" rel="noreferrer noopener">{e(one["ref"])}</a></span>' if one["ref"].startswith("https://") else loose(one["ref"])
+            link = f'<span class="long"><a href="{e(one["ref"])}"{OUT}>{e(one["ref"])}</a></span>' if one["ref"].startswith("https://") else loose(one["ref"])
             return f'<tr><td class=at>{e(moment(one["at"]))}</td><td>{loose(one["job"])}</td><td><a href="/?item={e(one["id"])}">{cut(one["title"], 110, loose) or e(group["kind"])}</a></td><td>{loose(one["end"])}</td><td>{link}</td></tr>'
         return f'<h3>{e(group["kind"])}</h3><table>{"".join(row(one) for one in group["shown"])}</table>' + (f'<p class="meta">and {group["more"]} more</p>' if group["more"] else "")
     def rows(items):
@@ -2131,14 +2134,16 @@ const used = () => live && live.scrollTop + live.clientHeight < live.scrollHeigh
 const work = document.querySelector(".mid .work");
 try { const back = JSON.parse(store("back") || "null"); store("back", "null");   // loaded anew by itself: what was open and where it was read stay
   if (back && back.at === location.href) { for (const one of folds_()) if (back.open.includes(named(one))) one.open = true; if (work) work.scrollTop = back.top; } } catch {}
+const pace = form.dataset.moving ? 5000 : 10000;   // work can begin by itself: a page of nothing under way looks too, less often
 const look = async () => {
   let now = was;
   try { const answer = await fetch(location.href, {cache: "no-store"}); if (answer.ok) now = parts(new DOMParser().parseFromString(await answer.text(), "text/html")); } catch {}   // Nyx is closed, or busy: looked at again
-  if (now === was) return setTimeout(look, 5000);
-  if (used()) { if (!box.readOnly) line.textContent = "There is something new here. It is shown once you are done, or load the page again."; return setTimeout(look, 5000); }
+  if (now === was) return setTimeout(look, pace);
+  if (used()) { if (!box.readOnly) line.textContent = "There is something new here. It is shown once you are done, or load the page again."; return setTimeout(look, pace); }
   store("back", JSON.stringify({at: location.href, open: folds_().filter(one => one.open).map(named), top: work ? work.scrollTop : 0})); location.reload();
 };
-if (form.dataset.moving) setTimeout(look, 5000);
+if (form.dataset.stands && location.pathname === "/chief-ask") history.replaceState(null, "", "/chief?only=" + encodeURIComponent(form.elements.only.value));   // the page an answer brought has no address of its own to be asked for again
+setTimeout(look, pace);
 box.addEventListener("keydown", event => {
   const taken = list.hidden || event.isComposing || event.keyCode === 229 ? null : typed.find(one => one.classList.contains("on"));
   if (taken && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -2509,7 +2514,7 @@ def handler(home, token, port, beside, window=None):
                     said = f"refused: {unkept(error)}. Nothing was " + {"/chief-stop": "stopped", "/chief-clear": "cleared", "/chief-not-now": "changed"}.get(self.path, "asked")
                 if not said and not leave:
                     return self.send(303, "", location=where + ("#started" if self.path == "/chief-start" else ""))   # by which the page around the frame knows to show the new piece of work
-                self.send(200, chief_page(home, token, only, item, words, said, to="" if item or leave else form.get("to", "")[:200]) if asks else chief_talk(home, token, only, said, beside.ended, typed, first), framed=not asks)
+                self.send(200, chief_page(home, token, only, item, words, said, to="" if item or leave else form.get("to", "")[:200]).replace('<form class="ask"', '<form class="ask" data-stands="yes"' if leave and not said else '<form class="ask"') if asks else chief_talk(home, token, only, said, beside.ended, typed, first), framed=not asks)
 
         def by_command(self, app, name, rest):
             """Carry out a command typed in the field: where its answer is shown. One that can't be is refused, and its words stay in the field."""

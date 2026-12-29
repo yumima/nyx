@@ -84,9 +84,14 @@ class InBrowser(Kept):
                 tab.until(f"window.same !== 1 && document.readyState === 'complete' && document.querySelector('.side').innerText.includes({json.dumps(more)})"); tab.until(f"{self.BOX} === 'half a thought'")
                 if "ask=" in path: self.assertTrue(tab.js("(() => { const all = [...document.querySelectorAll('.mid .work details')]; return all.length > 0 && all.every(one => one.open); })()"))
                 tab.js("sessionStorage.clear()")
+    def test_a_page_whose_subject_was_let_go_of_still_shows_what_is_new(self):
+        tab = self.tab; tab.go(f"{self.at}/?only=example&item=example-pull-0"); tab.js("document.querySelector('.mid > .ask button[name=leave]').click()")
+        tab.until("location.pathname + location.search === '/chief?only=example' && document.readyState === 'complete'"); self.keep("late", "found late")
+        tab.until("document.querySelector('.side').innerText.includes('found late')")   # nothing was under way here either: a page looks all the same
     def keep(self, id, title): self.record(lambda st: (st.add_item(id, "example", "notes", "item", {"title": title}, ()), st.set_item(id, run.WAITING, "kept by the test")))
 
     def test_the_command_that_merges_is_copied_with_a_press(self):
+        for name in ("name", "email"): self.told(self.app, "config", f"user.{name}", "")   # with nobody's name to make a commit under there is no button
         tab = self.tab; tab.go(f"{self.at}/?only=example&item=example-pull-0"); self.assertIn("To accept it, merge it", tab.js("document.querySelector('.typed-in b').textContent"))
         tab.js("Object.defineProperty(navigator, 'clipboard', {value: {writeText: async words => { window.copied = words; }}})"); tab.js("document.querySelector('.copies').click()")
         tab.until("document.querySelector('.copies').textContent === 'Copied'"); self.assertIn("merge --no-edit", tab.js("window.copied")); self.assertEqual(tab.js("window.copied"), tab.js("document.querySelector('.typed-in code').textContent"))
