@@ -27,6 +27,7 @@ import base64
 import collections
 import contextlib
 import hashlib
+import hmac
 import html
 import http.server
 import json
@@ -270,6 +271,19 @@ def there(place):
 
 
 OUT = ' target="_blank" rel="noreferrer noopener"'   # on every link that leads out of Nyx: it opens beside the page, never in its place. Nyx's own window hands it to the default browser
+
+
+def out_key(token, address):
+    """What shows that Nyx itself drew this link: without it no address is opened."""
+    return hmac.new(token.encode(), address.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def handed_out(body, token):
+    """The page for a window that would open a link in a browser of its own, where the owner is signed in to nothing: each link that leads out asks Nyx, which has the default browser open it, and the page stays as it is."""
+    def way(found):
+        address = html.unescape(found[1])
+        return f'href="{e("/out?" + urllib.parse.urlencode({"to": address, "key": out_key(token, address)}))}"'
+    return re.sub('href="([^"]*)"' + re.escape(OUT), way, body)
 
 
 def careful(one):
@@ -2329,7 +2343,7 @@ def handler(home, token, port, beside, window=None):
             """`framed` is for the conversation with the chief alone, which may stand in a frame of this page and no other. A page that holds that
             frame, and one that holds SCRIPT, are told by what `desk` and `conversation` write: what anyone else wrote is escaped, and makes neither.
             `lasting` is for a file asked for by the mark of its content: a browser keeps that, and nothing else."""
-            data = body.encode("utf-8")
+            data = (handed_out(body, token) if window and window.hands_out and kind.startswith("text/html") else body).encode("utf-8")
             self.send_response(code)
             for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "private, max-age=31536000, immutable" if lasting else "no-store"), ("X-Frame-Options", "SAMEORIGIN" if framed else "DENY"),
                                 ("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'" + ("; frame-ancestors 'self'" if framed else "") + ("; frame-src 'self'" if '<iframe name="talk"' in body else "")
@@ -2353,6 +2367,12 @@ def handler(home, token, port, beside, window=None):
             query = urllib.parse.parse_qs(url.query)
             if url.path == "/chief":
                 return self.chief_shown(*(query.get(name, [""])[0][:200] for name in ("only", "part", "about", "show")))
+            if url.path == "/out" and window:
+                to, key = (query.get(name, [""])[0] for name in ("to", "key"))
+                if not to.startswith(("https://", "http://")) or not hmac.compare_digest(key.encode(), out_key(token, to).encode()):
+                    return self.lost(403, "refused: this address is not one that Nyx shows")
+                window.out(to)
+                return self.send(204, "")   # nothing to show: the browser of the window stays where it is
             if url.path == "/favicon.ico":   # a browser asks for it by itself: nothing is read for that
                 return self.send(404, "not found")
             if url.path != "/":

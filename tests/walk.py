@@ -3,9 +3,8 @@
 a thing that is covered, a page with no way back or wider than the window. python3 tests/walk.py <this folder> <address> <folder for photographs> <links|folds|buttons> <path>...
 Run by tests/test_window_walked.py, on a screen nobody sees. Buttons do what they say: only on sample data."""
 import ctypes, json, pathlib, re, sys, time, urllib.parse
-sys.path.insert(0, sys.argv[1]); import desktop, gi
-gi.require_version("Gtk","3.0"); gi.require_version("WebKit2","4.1")
-from gi.repository import GLib, Gtk, WebKit2
+sys.path.insert(0, sys.argv[1]); import desktop
+Gdk, GLib, Gtk, WebKit2 = desktop.toolkit()
 url, out, mode, starts = sys.argv[2], pathlib.Path(sys.argv[3]), sys.argv[4], sys.argv[5:]
 out.mkdir(parents=True, exist_ok=True); LIMIT=time.monotonic()+float(__import__("os").environ.get("WALK","300"))
 x11,xtst=ctypes.CDLL("libX11.so.6"),ctypes.CDLL("libXtst.so.6"); x11.XOpenDisplay.restype=ctypes.c_void_p; scr=ctypes.c_void_p(x11.XOpenDisplay(None))
@@ -38,7 +37,6 @@ def settle(view,least=.12):
     spin(.05)
 def go(view,address): js(view,"sessionStorage.clear()"); view.load_uri(address); settle(view)
 def shot(view,name):
-    from gi.repository import Gdk
     spin(.15); g=view.get_window(); Gdk.pixbuf_get_from_window(g,0,0,g.get_width(),g.get_height()).savev(str(out/f"{name}.png"),"png",[],[])
 def press(view,x,y):
     _,left,top=view.get_window().get_origin(); a=view.get_allocation(); xtst.XTestFakeMotionEvent(scr,-1,int(left+x),int(top+y),0)

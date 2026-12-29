@@ -2,15 +2,15 @@
 """A link that leads out of Nyx opens in the owner's browser, and Nyx's own window stays with Nyx: it has no way back."""
 import os, pathlib, re, shutil, subprocess, sys, tempfile, unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT)]
+sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 import desktop, ui
+from test_page_reads_once import Kept
 
 WINDOW = r'''
 import http.server, pathlib, sys, threading
 sys.path.insert(0, sys.argv[1])
-import desktop, gi
-gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk
+import desktop
+Gdk, GLib, Gtk, WebKit2 = desktop.toolkit()
 asked = {"home": [], "outside": []}
 def serve(name, page):
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -72,6 +72,69 @@ class LinksOut(unittest.TestCase):
                 script = pathlib.Path(folder) / "window.py"; script.write_text(WINDOW)
                 done = subprocess.run(hidden(folder, sys.executable, str(script), str(ROOT), folder, blank), capture_output=True, text=True, timeout=60)
                 self.assertIn("stays True", done.stdout, done.stderr[-600:]); self.assertIn("opened True outside asked 0", done.stdout)
+
+    @unittest.skipUnless(reaches(), "needs GTK with WebKit, xvfb-run and dbus-run-session")
+    def test_a_program_just_started_has_the_systems_own_window(self):   # with nothing of it loaded before, as nyx desktop starts: a part whose version nobody named took the wrong one, and a browser's window came up instead
+        with tempfile.TemporaryDirectory() as folder:
+            done = subprocess.run(hidden(folder, sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); import desktop; print('has it', desktop.toolkit() is not None)"), capture_output=True, text=True, timeout=30)
+            self.assertIn("has it True", done.stdout, done.stderr[-600:]); self.assertNotIn("Warning", done.stderr)
+
+
+SERVE = r'''
+import pathlib, sys, threading
+sys.path[:0] = [sys.argv[1], sys.argv[1] + "/tests"]
+import desktop, run, ui
+from test_page_reads_once import Kept
+kept = Kept("setUp"); kept.setUp(); st = kept.home.state(); st.add_item("gone", "example", "post", "outbox", {"text": "a post"}, ()); st.set_item("gone", run.DONE, "posted", ref="https://social.example/@me/1?a=1&b=2"); st.db.close()
+shown = desktop.Shown(kept.home); server = ui.server(kept.home, 0, window=shown); threading.Thread(target=server.serve_forever, daemon=True).start()
+def press():
+    import ctypes, time
+    x11, xtst = ctypes.CDLL("libX11.so.6"), ctypes.CDLL("libXtst.so.6"); x11.XOpenDisplay.restype = ctypes.c_void_p; screen = ctypes.c_void_p(x11.XOpenDisplay(None)); told = pathlib.Path(sys.argv[2]) / "told"; end = time.monotonic() + 30
+    while not told.exists() and time.monotonic() < end:   # down the page until the link is met: where it stands is the browser's to say
+        for down in range(100, 940, 12):
+            if told.exists(): break
+            xtst.XTestFakeMotionEvent(screen, -1, X, down, 0)
+            for one in (1, 0): xtst.XTestFakeButtonEvent(screen, 1, one, 5)
+            x11.XFlush(screen); time.sleep(0.05)
+    time.sleep(1); print("asked for", told.read_text().split() if told.exists() else None, flush=True); shown.shut()
+'''
+
+
+@unittest.skipUnless(reaches() and shutil.which("xdg-open"), "needs xvfb-run, dbus-run-session and xdg-open")
+class DefaultBrowser(unittest.TestCase):
+    """The owner's default browser is asked by the system's own way: here it is a program that writes down what it was given."""
+    def opened(self, words):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            home = pathlib.Path(folder); (home / ".local/share/applications").mkdir(parents=True); (home / ".config").mkdir(); (home / "browser").write_text(f'#!/bin/sh\necho "$@" >> {folder}/told\n'); (home / "browser").chmod(0o755)
+            (home / ".local/share/applications/theirs.desktop").write_text(f"[Desktop Entry]\nType=Application\nName=Theirs\nExec={folder}/browser %U\nMimeType=x-scheme-handler/https;x-scheme-handler/http;text/html;\n")
+            (home / ".config/mimeapps.list").write_text("[Default Applications]\nx-scheme-handler/https=theirs.desktop\nx-scheme-handler/http=theirs.desktop\ntext/html=theirs.desktop\n"); script = home / "script.py"; script.write_text(words)
+            done = subprocess.run(hidden(folder, sys.executable, str(script), str(ROOT), folder), capture_output=True, text=True, timeout=90); told = home / "told"
+            return told.read_text().split() if told.exists() else [], done
+    def test_the_systems_own_window_asks_it(self):
+        words = WINDOW.replace("Gtk.show_uri_on_window = lambda window, address, at: opened.append(address)\n", "real = Gtk.show_uri_on_window\nGtk.show_uri_on_window = lambda *given: (opened.append(given[1]), real(*given))\n").replace("sys.argv[3]", "''")
+        given, done = self.opened(words); self.assertEqual(len(given), 1, done.stderr[-600:]); self.assertRegex(given[0], r"^http://127\.0\.0\.1:\d+/pull/1$")
+    @unittest.skipUnless(next(filter(None, desktop.found_browsers()), None), "no browser of the Chrome family is installed")
+    def test_a_browsers_window_asks_it_too_and_stays(self):
+        """Its profile is Nyx's own, signed in to nothing: the link is opened by Nyx, not by it."""
+        words = SERVE.replace("X, down", "450, down") + "\nthreading.Timer(4, press).start(); print(desktop.show(f'http://127.0.0.1:{server.server_address[1]}/?only=example&item=gone', pathlib.Path(sys.argv[2]) / 'profile', views=(desktop.browser_window,), shown=shown), flush=True)\n"
+        given, done = self.opened(words); self.assertEqual(set(given), {"https://social.example/@me/1?a=1&b=2"}, done.stdout + done.stderr[-900:])
+
+
+class HandedOut(Kept):
+    def test_nyx_opens_only_what_it_drew(self):
+        import http.client, threading, html as text
+        shown, asked = desktop.Shown(self.home), []; shown.out = asked.append; server = ui.server(self.home, 0, window=shown); self.addCleanup(server.server_close); self.addCleanup(server.shutdown); threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+        def get(path):
+            there = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=20); there.request("GET", path); answer = there.getresponse(); body = answer.read().decode(); there.close(); return answer.status, body
+        self.record(lambda st: (st.add_item("gone", "example", "post", "outbox", {"text": "a post"}, ()), st.set_item("gone", "done", "posted", ref="https://social.example/@me/1")))
+        self.assertIn('href="https://social.example/@me/1" target="_blank"', get("/?only=example&item=gone")[1]); shown.hands_out = True; body = get("/?only=example&item=gone")[1]; self.assertNotIn('target="_blank"', body)
+        way = text.unescape(re.search(r'href="(/out[^"]*)"', body)[1]); self.assertEqual(get(way), (204, "")); self.assertEqual(asked, ["https://social.example/@me/1"])
+        for path in (way.replace("social", "evil"), way[:-1] + ("0" if way[-1] != "0" else "1"), "/out", "/out?to=https://evil.example/", "/out?to=file:///etc/passwd&key=" + "0" * 32): self.assertEqual(get(path)[0], 403, path)
+        self.assertEqual(len(asked), 1)
+
+
+for name in [name for name in dir(Kept) if name.startswith("test_")]:
+    setattr(HandedOut, name, None)   # its set-up, without its tests
 
 
 if __name__ == "__main__":
