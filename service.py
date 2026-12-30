@@ -592,16 +592,14 @@ def commits(home, most=40, app=None):
         if application.ref is None:   # an application that can't be read has no changes to show
             continue
         try:
-            said = run.git(application.path, "log", "--no-color", f"-n{most}", "--format=%H%x1f%at%x1f%an%x1f%P%x1f%s%x1f%(trailers:key=Co-Authored-By,valueonly,separator=%x2C)%x1e", application.ref)
+            said = run.git(application.path, "log", "--no-color", f"-n{most}", "--format=%H%x1f%an%x1f%P%x1f%s%x1f%(trailers:key=Co-Authored-By,valueonly,separator=%x2C)%x1f%at%x1e", application.ref)
         except (subprocess.SubprocessError, OSError):
             continue
         for line in said.split("\x1e"):
             parts = line.strip("\n").split("\x1f")   # by name: the separators themselves count as blank to a plain strip
-            if len(parts) == 5:
-                parts.append("")
             if len(parts) != 6:
                 continue
-            commit, at, author, parents, subject, others = parts
+            commit, author, parents, subject, others, at = parts
             agent = re.fullmatch(r"nyx: (\S+) for .*", subject) if author == "Nyx" else None
             kind = "agent" if agent else "merge" if len(parents.split()) > 1 else "person"
             who = agent.group(1) if agent else author
