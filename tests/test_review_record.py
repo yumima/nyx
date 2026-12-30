@@ -71,7 +71,7 @@ class ReviewRecord(Fixture):
         self.assertTrue(job.endswith("; " + BOTH), job); self.assertTrue(one.endswith("; " + FIRST), one); self.assertTrue(two.endswith("; " + SECOND), two); self.assertNotIn("0%", two)
         for said in (self.command("status"), self.command("status", "example")): self.assertIn(f"\n  post: {BOTH}\n", said); self.assertNotIn("  notes: ", said)
         self.assertIn(f"\n      {BOTH}", self.dashboard())
-        page = ui.crew(service.agents(self.home), []); self.assertEqual(page.count(f"<p><small>review</small> {BOTH}</p></a>"), 1); self.assertEqual(page.count("<small>review</small>"), 1)
+        page = ui.crew(service.agents(self.home), []); self.assertEqual(page.count(f"<p><small>review</small> {BOTH}</p>"), 1); self.assertEqual(page.count("<small>review</small>"), 1)
     def test_an_application_that_is_not_usable_has_none(self):
         self.fill(); (self.app / ".nyx/app.toml").write_text("not settings"); self.commit("broken")
         self.assertEqual([one["review"] for one in service.status(self.home)["applications"].values()], [{}]); self.assertNotIn("merged", self.command("status"))

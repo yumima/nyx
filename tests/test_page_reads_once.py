@@ -132,7 +132,7 @@ class Keyed(Kept):
         each, before = sorted(f"{name}.{key}" for name in APPS for key in ("host", "toot", "sky")), {}
         for what, how in self.views().items():
             asked, before[what] = self.split(**how); self.assertEqual(asked, each, what)
-            self.assertLessEqual(before[what], 4 * len(APPS) + 1, what)
+            self.assertLessEqual(before[what], 4 * len(APPS) + 2, what)
         for name in APPS: self.add(name, 30); self.posts(name, 1, 30)
         for what, how in self.views().items(): self.assertEqual(self.split(**how), (each, before[what]), what)
 

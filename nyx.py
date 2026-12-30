@@ -33,6 +33,9 @@
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
   nyx approve <id> --at "<date> <hour>"   the same yes for a time: the effect is carried out then, if the stop and the limits allow it then
   nyx merge <id>            merge one change that is a branch of the project's folder: it goes into the main branch as one commit under your name, and is pushed where the project has a remote (asks first; in a script: --content <fingerprint>)
+  nyx background [on | off]   does Nyx go on, and watch what is live, when no window of it is open? on has this account start it by itself at each login; off ends that
+  nyx deploy <application> [commit]   how it stands with its users: what is live and what is not yet; with the commit it names, put exactly that one live, with the command you
+                            gave in host.toml, after its tests held; an earlier commit that was live is how you go back
   nyx reject <id>           say no; nothing happens. A plan that has its yes too, until a job takes it up, or once no change came of it
   nyx instead <id> "<words>"   have a waiting plan made another way: the job that made it is asked again, now, with your words, and what comes back takes its place and waits for your yes
   nyx again <id>            have a plan built again that a job took up and of which no change came, or a task tried once more that was set aside after three same failures; the job's next run takes it up
@@ -603,16 +606,22 @@ def host_problems(host):
     # engines = {<job> = "<engine>"}: that job is done by that engine and by no other. Only the shape is checked here: a wrong name skips its job, and no other.
     # chief = "<engine>": the engine the owner asks as this application's chief, with `nyx chief`. Only the shape is checked here too: `nyx chief` says what it still needs.
     # alarm_to = "<address>": the owner's own address. Nyx's monitor may write to it by itself, and to no other, when an address is down or back.
+    # deploy = "<command>", address = "<address>": how the owner puts it live, and where it then is. Only their own press runs it.
+    # watch = "<address>": the monitor asks it beside the addresses the application names itself; written once it was put live there.
     grants = host.get("applications", {})
-    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief", "approval", "alarm_to"}
-                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("owner",) if name == "approval" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief", "alarm_to"))
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief", "approval", "alarm_to", "deploy", "address", "watch"}
+                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("owner",) if name == "approval" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief", "alarm_to", "deploy", "address", "watch"))
                                          for grant in grants.values()):
-        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", approval = "owner", monthly_cap, suggestions, engines, chief, alarm_to, keeps, reads, and web and api, the addresses of its code host']
+        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", approval = "owner", monthly_cap, suggestions, engines, chief, alarm_to, deploy, address, watch, keeps, reads, and web and api, the addresses of its code host']
     for name, grant in grants.items():
         if "engines" in grant and (not isinstance(grant["engines"], dict) or not all(isinstance(engine, str) and engine for engine in grant["engines"].values())):
             return [f"applications.{name}.engines must be a table of job = the engine that does it"]
         if "chief" in grant and not (isinstance(grant["chief"], str) and grant["chief"]):
             return [f"applications.{name}.chief must be the name of an engine"]
+        if "deploy" in grant and not (isinstance(grant["deploy"], str) and grant["deploy"].strip() and grant["deploy"].isprintable()):
+            return [f"applications.{name}.deploy must be the one command that puts it live"]
+        if any(field in grant and not (isinstance(grant[field], str) and askable_address(grant[field])) for field in ("address", "watch")):
+            return [f"applications.{name}: address and watch must each be an http or https address, with no sign-in in it"]
         if "alarm_to" in grant and not (isinstance(grant["alarm_to"], str) and re.fullmatch(r"[^\s@<>,;\"]+@[^\s@<>,;\"]+", grant["alarm_to"])):
             return [f"applications.{name}.alarm_to must be the one mail address an alarm goes to, and nothing beside it"]   # what stands there is not repeated: it is the owner's own
         if "monthly_cap" in grant and (type(grant["monthly_cap"]) is not int or grant["monthly_cap"] < 0):
@@ -1790,9 +1799,13 @@ def command(home, name, rest, run, service):
             print(f"  {line['stage']:<7} {line.get('result', '')} {line.get('reason', '')}")
         return 0
     if name == "suggest" and len(rest) == 2 and rest[0] == "--due":   # what the loop starts beside an application's due jobs, which don't wait for it
-        import decide
+        import decide, goal, outage
         try:
+            for line in outage.look(home, rest[1]):   # first: what is down can't wait for the rest
+                print(line, flush=True)
             for line in decide.look(home, rest[1]):
+                print(line, flush=True)
+            for line in goal.look(home, rest[1]):   # last: a goal is over only once nothing of it waits
                 print(line, flush=True)
         except state.Busy:   # tried again in a minute
             return CODES["held"]
@@ -1828,6 +1841,36 @@ def command(home, name, rest, run, service):
             print(f"nyx: {rest[at + 1]!r} is not a time; write it as \"2031-05-17 09:30\", by this computer's clock")
             return 4
         rest = rest[:at] + rest[at + 2:]
+    if name == "background" and rest in ([], ["on"], ["off"]):   # does Nyx go on when no window of it is open; the owner's to switch
+        import ops
+        if rest:
+            said, ok = ops.stay_on(home, pathlib.Path(__file__), rest == ["on"])
+            print(said if ok else f"nyx: not changed: {said}")
+            return 0 if ok else 1
+        now, why = ops.stays_on(home, pathlib.Path(__file__))
+        print(f"it can't go on by itself here: {why}" if now == "no" else "on: Nyx goes on while you are signed in, with or without its window; to end that: nyx background off" if now == "on"
+              else "off: Nyx works only while its window or `nyx run` is open; to have it go on: nyx background on")
+        return 0
+    if name == "deploy" and len(rest) in (1, 2):   # how it stands, or with a commit: put exactly that one live, on the owner's own word
+        import deploy
+        application = run.applications(home).get(rest[0])
+        if application is None or application.config is None:
+            print(f"nyx: {rest[0]} is not open here, or its settings can't be used")
+            return 4
+        if len(rest) == 2:
+            result = deploy.carried(home, rest[0], rest[1], service.owner(home))
+            print(f"{result['result']}: {result['reason']}")
+            return 0 if result["result"] == deploy.LIVE else 1
+        st = home.state()
+        try:
+            at = deploy.stands(home, st, application)
+        finally:
+            st.db.close()
+        print(f"{rest[0]}: " + (f"live at commit {at['live']['commit'][:7]}" if at["live"] else "not known to be live") + (f", {at['address']}" if at["address"] else ""))
+        for line in at["waiting"]:
+            print(f"  not live yet: {line}")
+        print(f"to put it live: nyx deploy {rest[0]} {at['commit']}" if at["command"] else f"how it goes live is not said yet: on its Launch page, or deploy = \"<command>\" under [applications.{rest[0]}] in host.toml")
+        return 0
     if name in ("approve", "merge") and len(rest) in (1, 3) and rest[1:2] in ([], ["--content"]):
         item = service.item(home, rest[0])
         if item is None:

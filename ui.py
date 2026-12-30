@@ -127,7 +127,8 @@ header a.tab.name { color: inherit; font-size: var(--t-l); font-weight: 700; pad
 .c-people { color: var(--people); } .c-nyx { color: var(--tint); } .c-app { color: var(--app); } .c-engine { color: var(--engine); } .c-outside { color: var(--outside); }
 .card.r-people, .card.r-app, .card.r-engine, .card.r-outside { fill: var(--card); stroke: var(--line); } .card.r-nyx { fill: var(--pill); stroke: var(--wire); }
 .agents.listed { display: none; } .listed .in { height: auto; padding: 0; } .listed div.agent { padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .listed div.agent > a { display: block; color: inherit; text-decoration: none; } .listed form { float: right; } .in.sys { white-space: normal; } .in.sys small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in.sys code { font: 12px ui-monospace, monospace; color: inherit; }
-.agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 1rem; } a.agent { display: block; padding: .9rem 1rem; border-radius: var(--r-m); background: var(--card); border: 1px solid var(--line); color: inherit; text-decoration: none; }
+.agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 1rem; } .agents > div.agent { padding: .9rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .agents > div.agent > a { color: inherit; text-decoration: none; } .agents > div.agent > a:hover { text-decoration: underline; } .agents > div.agent details { margin: .4rem 0 0; font-size: var(--t-s); }
+a.agent { display: block; padding: .9rem 1rem; border-radius: var(--r-m); background: var(--card); border: 1px solid var(--line); color: inherit; text-decoration: none; }
 a.agent:hover { border-color: var(--tint); } .agent b { font-size: var(--t-m); } .agent p { margin: .35rem 0 0; font-size: var(--t-s); } .agent small { color: var(--soft); } .agent .state { float: right; color: var(--soft); font-size: var(--t-s); font-weight: 600; }
 .agent .when .dot { margin: 0 0 0 .2rem; width: .45rem; height: .45rem; } .dot.busy { background: var(--tint); animation: beat 1.2s ease-in-out infinite; } @keyframes beat { 50% { opacity: .35; } } .wide table { background: var(--card); border-radius: var(--r-m); } .wide td { padding: .35rem .8rem; vertical-align: baseline; } .wide td a { color: inherit; text-decoration: none; } .wide td a:hover, .wide td a:focus-visible, .rows a:hover, .rows a:focus-visible { text-decoration: underline; } .rows a { color: inherit; text-decoration: none; font-weight: 500; } .rows small { color: var(--soft); }
 .judge { display: flex; gap: .4rem; align-items: center; margin-top: .6rem; } .judge input[type=text] { font: inherit; flex: 1; max-width: 26rem; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: var(--r-s); background: none; color: inherit; } .judge label { display: inline-flex; align-items: center; min-height: 1.75rem; } .when { margin-left: auto; font-size: var(--t-s); }
@@ -151,6 +152,8 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .mid > .ask textarea { flex: 1 0 100%; min-height: 1.75rem; max-height: 40vh; field-sizing: content; padding: .1rem 0; border: 0; border-radius: 0; background: none; resize: none; outline: none; } .mid > .ask button:not(.leave) { align-self: center; margin-left: auto; padding: .3rem .9rem; border-radius: 1rem; }
 .work article { max-width: 47.5rem; margin: 0 auto; padding: 2rem 1.75rem; } .work h2:first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: var(--t-xl); line-height: 1.35; }
 .desk aside { display: flex; flex-direction: column; overflow: hidden; padding: .9rem 1.25rem; background: var(--band); border-left: 1px solid var(--line); } .desk aside pre { flex: 0 1 auto; min-height: 0; margin: 0; padding: .25rem 0; border: 0; overflow: auto; } .change span { min-width: 100%; padding: 0 .5rem; } .change .add { background: color-mix(in srgb, var(--ok) 11%, transparent); } .change .cut { background: color-mix(in srgb, var(--bad) 10%, transparent); } .change .of { margin-top: .75rem; color: var(--ink); font-weight: 600; } .change .at { color: var(--soft); }
+.changes { min-height: 0; overflow: auto; } .changes .file { margin: 0 0 .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); overflow: clip; } .changes .file > summary { position: sticky; top: 0; display: flex; gap: .75rem; justify-content: space-between; padding: .4rem .7rem; background: var(--card); font-size: var(--t-s); } .changes .file > summary b { min-width: 0; overflow-wrap: anywhere; font-weight: 600; } .changes .file > summary small { flex: none; } .desk aside .changes pre { max-height: none; background: none; } .change span[data-n]::before { content: attr(data-n); display: inline-block; width: 2.6rem; margin-right: .6rem; text-align: right; color: var(--soft); opacity: .7; } aside.shut .changes { display: none; }
+.at-it .step, .seen { margin-top: .5rem; } .seen { display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: center; } .seen form { margin: 0; } .warns { margin: 0 0 1.25rem; padding: .8rem 1rem; border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent); border-radius: var(--r-m); background: color-mix(in srgb, var(--bad) 7%, transparent); } .warns p { margin: 0 0 .5rem; } .part .switch { display: flex; gap: .75rem; align-items: center; margin-top: .75rem; } .part .switch p { margin: 0; }
 .desk aside h3 { flex: none; display: flex; justify-content: space-between; align-items: center; margin: 0 0 .5rem; font-size: var(--t-m); } a.fold { display: flex; flex: none; padding: .4rem; margin: -.4rem -.65rem -.4rem auto; border-radius: var(--r-s); color: var(--soft); } a.fold svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; } a.fold[aria-expanded=true] path { stroke-width: 5; stroke-opacity: .45; }
 .desk.three:has(> aside.shut) { grid-template-columns: 264px minmax(0, 1fr) 3.25rem; } .desk aside.shut { padding-left: .5rem; } aside.shut pre, aside.shut h3 span { display: none; } ul.steps { list-style: none; margin: .25rem 0 .75rem; padding: 0 0 0 .9rem; border-left: 1px solid var(--line); font-size: var(--t-s); } ul.steps li { margin: .2rem 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--soft); } ul.steps b { font-weight: 500; color: var(--ink); }
 .apps { position: relative; margin: .25rem 0; } .apps > summary { padding: .4rem .75rem; border-radius: var(--r-s); font-weight: 600; overflow-wrap: anywhere; } .apps > .strip { position: absolute; z-index: 2; right: 0; min-width: 100%; } .apps .count { padding: 0 .5rem; border-radius: 1rem; background: var(--gold); color: var(--on-gold); font-size: var(--t-s); font-weight: 600; } .strip a.begins { margin-top: .3rem; border-top: 1px solid var(--line); border-radius: 0 0 var(--r-s) var(--r-s); }
@@ -158,14 +161,14 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .ask textarea { font: inherit; min-height: 9rem; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); color: inherit; resize: vertical; }
 .ask button { align-self: flex-start; background: var(--tint); border-color: var(--tint); color: var(--on); font-weight: 600; } button.go { background: var(--tint); border-color: var(--tint); color: var(--on); font-weight: 600; }
 .begin { padding: 9vh 1.25rem 3rem; } .begin > * { max-width: 40rem; margin-inline: auto; } .begin > h2 { margin-bottom: 1.25rem; font-size: var(--t-xl); text-align: center; } .begin .said { margin-block: 0 1rem; overflow-wrap: anywhere; } .begin .said p { margin: .2rem 0; } .said.failed { background: color-mix(in srgb, var(--bad) 9%, var(--card)); } .begin input[type=text] { font: inherit; flex: 1; min-width: 0; width: 100%; padding: .6rem .9rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); color: inherit; } .begin > .meta, .begin > p { text-align: center; } .begin .wide { background: none; }
-.setup { display: flex; justify-content: center; gap: .5rem 1.5rem; flex-wrap: wrap; margin-block: 0 2.5rem; padding: 0; list-style: none; font-size: var(--t-s); color: var(--soft); } .setup b { font-weight: 400; } .setup .open b { font-weight: 600; color: var(--ink); } .setup .done { color: var(--ok); }
+.setup li { margin: 0; } .setup { display: flex; justify-content: center; gap: .5rem 1.5rem; flex-wrap: wrap; margin-block: 0 2.5rem; padding: 0; list-style: none; font-size: var(--t-s); color: var(--soft); } .setup b { font-weight: 400; } .setup .open b { font-weight: 600; color: var(--ink); } .setup .done { color: var(--ok); }
 .bar-of { display: flex; gap: .5rem; } .bar-of button { align-self: stretch; } .begin form.open { display: block; } .begin form.name { display: flex; flex-direction: column; gap: .5rem; max-width: 24rem; } .begin form.name label { color: var(--soft); font-size: var(--t-s); }
 .rows-of { list-style: none; margin: .9rem 0 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); max-height: 24rem; overflow-y: auto; } .rows-of li { display: flex; align-items: center; } .rows-of li + li { border-top: 1px solid var(--line); } .rows-of li > a, .rows-of li > span, .rows-of .pick, .rows-of form { flex: 1; } .rows-of li > a, .rows-of li > span, .rows-of .pick { display: flex; align-items: center; gap: .75rem; width: 100%; padding: .55rem 1rem; border: 0; border-radius: 0; background: none; color: inherit; font-weight: 400; text-align: left; text-decoration: none; } .rows-of b { font-weight: 500; } .rows-of small { margin-left: auto; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .rows-of .pick::after, .rows-of li > a::after { content: ""; flex: none; padding: .17rem; border: solid var(--wire); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); } .rows-of li > a::after { margin-left: auto; } .rows-of li > a:hover, .rows-of .pick:hover { background: var(--band); } .rows-of li.agent-row { padding: .5rem .5rem .5rem 1rem; } .rows-of li.agent-row b { flex: 1; } .rows-of li.agent-row form { flex: none; }
 .crumbs { display: flex; flex-wrap: wrap; gap: .4rem; margin: 1.25rem 0 -.4rem; color: var(--soft); font-size: var(--t-s); } .crumbs a { color: inherit; }
 .composer { border: 1px solid var(--line); border-radius: 1rem; background: var(--card); box-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 6px 20px rgb(0 0 0 / .05); } .composer:focus-within { border-color: var(--wire); } .composer textarea { display: block; width: 100%; min-height: 7.5rem; field-sizing: content; max-height: 45vh; padding: 1rem 1.1rem .5rem; border: 0; background: none; outline: none; resize: none; } .composer div { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem .6rem .6rem .8rem; } .composer .chip { max-width: 60%; text-decoration: none; font-size: var(--t-s); background: none; } .composer button { padding: .35rem 1rem; border-radius: 1rem; }
 .goal { gap: .5rem; max-width: 40rem; } .goal .tick, .goal .options { margin: 0; padding: 0 1.1rem; font-size: var(--t-s); } .ask .tick { flex-direction: row; align-items: center; gap: .55rem; } .tick input { flex: none; } .tick small { color: var(--soft); } .options > summary { color: var(--soft); } .options > label { margin: .7rem 0; } .options label > small { color: var(--soft); } .goal textarea.lines { min-height: 3.2rem; font: 13px/1.5 ui-monospace, monospace; } .goal:not(:has([name=market]:checked)) .posts { display: none; } .unseen { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); border: 0; min-height: 0; }
-.way-of { display: flex; list-style: none; margin: 1.1rem 0 1.75rem; padding: 0; font-size: var(--t-s); color: var(--soft); } .way-of li { flex: 1; position: relative; padding-top: 1.1rem; } .way-of li:last-child { flex: none; } .way-of li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 0; box-sizing: border-box; width: .625rem; height: .625rem; border-radius: 50%; background: var(--paper); border: 1.5px solid var(--wire); } .way-of li:not(:last-child)::after { content: ""; position: absolute; left: .875rem; right: .25rem; top: .28rem; height: 1.5px; background: var(--line); } .way-of li.past::before { background: var(--ok); border-color: var(--ok); } .way-of li.past::after { background: var(--ok); } .way-of li.now::before { background: var(--tint); border-color: var(--tint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tint) 14%, transparent); } .way-of li.busy::before { animation: beat 1.2s ease-in-out infinite; } .way-of strong { font-weight: 500; } .at-it { margin: 0 0 1.25rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--band); } .at-it p { margin: 0; } .at-it p + p { margin: .2rem 0 0; } .way-of li.now strong { color: var(--ink); font-weight: 600; } .way-of small { display: block; font-size: var(--t-s); }
-.tasks { list-style: none; margin: 0 0 1rem; padding: 0; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); overflow: hidden; } .tasks > li + li { border-top: 1px solid var(--line); } .tasks > li > a, .tasks summary { display: grid; grid-template-columns: 1.1rem minmax(0, 1fr) auto; align-items: baseline; gap: 0 .6rem; padding: .65rem 1rem; color: inherit; text-decoration: none; } .tasks > li > a:hover, .tasks summary:hover { background: var(--band); } .tasks summary { list-style: none; } .tasks summary::-webkit-details-marker { display: none; } .tasks details { margin: 0; } .tasks .dot { align-self: center; margin: 0; } .tasks .no { color: var(--soft); font-variant-numeric: tabular-nums; } .tasks b { font-weight: 500; } .tasks small { color: var(--soft); } .tasks summary small, .tasks small.held { grid-column: 2; } .tasks summary::after { content: ""; grid-column: 3; grid-row: 1; align-self: center; padding: .17rem; border: solid var(--wire); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); } .tasks .task { padding: 0 1rem 1rem 2.7rem; } .tasks > li.on > a { background: var(--band); } .tasks > li.over { color: var(--soft); }
+.setup .later { margin: 0; padding: 0; } .launch { margin-top: 1.25rem; } .part h3, .result h3 { color: var(--ink); } .how input { width: 100%; box-sizing: border-box; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--paper); color: inherit; font: inherit; } .begin > ul.rows-of { padding: 0; margin-inline: auto; } .part { margin: 0 0 1rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .part h3 { display: flex; align-items: center; gap: .6rem; margin: 0 0 .5rem; font-size: 1rem; } .part h3 small { margin-left: auto; color: var(--soft); font-weight: 400; } .part p, .part li { overflow-wrap: anywhere; } .part ul:not(.rows-of, .tasks) { margin: .25rem 0 .75rem; padding-left: 1.1rem; } .part ul:has(> li > div) { list-style: none; padding: 0; } .part li:has(> div) { display: flex; gap: .6rem; align-items: baseline; } .part li div small { display: block; color: var(--soft); } .how { display: flex; flex-direction: column; gap: .75rem; margin: .5rem 0; } .how label { display: flex; flex-direction: column; gap: .3rem; font-weight: 500; } .how label small { color: var(--soft); font-weight: 400; } .how button { align-self: flex-start; } h3.or { margin: 2.25rem auto .75rem; font-size: 1rem; } a.go { display: inline-block; padding: .5rem 1rem; border-radius: var(--r-s); background: var(--ink); color: var(--paper); text-decoration: none; } .result { margin: 0 0 1.5rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .result h3 { margin: 0 0 .5rem; font-size: 1.1rem; } .result ul { list-style: none; margin: 0 0 .75rem; padding: 0; } .result li { display: flex; gap: .6rem; align-items: baseline; padding: .5rem 0; border-top: 1px solid var(--line); } .result li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .result li div small { display: block; color: var(--soft); } .result p { margin: .35rem 0; overflow-wrap: anywhere; } .result form { margin-top: .75rem; } .way-of { display: flex; list-style: none; margin: 1.1rem 0 1.75rem; padding: 0; font-size: var(--t-s); color: var(--soft); } .way-of li { flex: 1; position: relative; padding-top: 1.1rem; } .way-of li:last-child { flex: none; } .way-of li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 0; box-sizing: border-box; width: .625rem; height: .625rem; border-radius: 50%; background: var(--paper); border: 1.5px solid var(--wire); } .way-of li:not(:last-child)::after { content: ""; position: absolute; left: .875rem; right: .25rem; top: .28rem; height: 1.5px; background: var(--line); } .way-of li.past::before { background: var(--ok); border-color: var(--ok); } .way-of li.past::after { background: var(--ok); } .way-of li.now::before { background: var(--tint); border-color: var(--tint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tint) 14%, transparent); } .way-of li.busy::before { animation: beat 1.2s ease-in-out infinite; } .way-of strong { font-weight: 500; } .at-it { margin: 0 0 1.25rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--band); } .at-it p { margin: 0; } .at-it p + p { margin: .2rem 0 0; } .at-it .step { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; } .at-it p.files { margin-top: .5rem; font-size: .875rem; } .at-it details { margin-top: .5rem; } .at-it pre { margin: .4rem 0 0; max-height: 20rem; } .way-of li.now strong { color: var(--ink); font-weight: 600; } .way-of small { display: block; font-size: var(--t-s); }
+.tasks { list-style: none; margin: 0 0 1rem; padding: 0; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); overflow: hidden; } .tasks > li + li { border-top: 1px solid var(--line); } .tasks > li > a, .tasks > li > details > summary { display: grid; grid-template-columns: 1.1rem minmax(0, 1fr) auto; align-items: baseline; gap: 0 .6rem; padding: .65rem 1rem; color: inherit; text-decoration: none; } .tasks > li > a:hover, .tasks > li > details > summary:hover { background: var(--band); } .tasks > li > details > summary { list-style: none; } .tasks > li > details > summary::-webkit-details-marker { display: none; } .tasks details { margin: 0; } .tasks .dot { align-self: center; margin: 0; } .tasks .no { color: var(--soft); font-variant-numeric: tabular-nums; } .tasks b { font-weight: 500; } .tasks small { color: var(--soft); } .tasks > li > details > summary small, .tasks small.held { grid-column: 2; } .tasks > li > details > summary::after { content: ""; grid-column: 3; grid-row: 1; align-self: center; padding: .17rem; border: solid var(--wire); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); } .tasks .task { padding: 0 1rem 1rem 2.7rem; } .tasks > li.on > a { background: var(--band); } .tasks > li.over { color: var(--soft); }
 .task h4 { margin: .9rem 0 .15rem; font-size: var(--t-s); font-weight: 500; color: var(--soft); } .task p { margin: 0; white-space: pre-wrap; } .task ul { margin: 0; padding-left: 1.1rem; } .task code { padding: 0 .25rem; border-radius: .25rem; background: var(--band); font-size: var(--t-s); }
 .choose { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .5rem; margin: 0 0 1.25rem; } .choose details { margin: 0; } .choose details[open] { flex: 1 0 100%; } .choose summary, .way summary { padding: .45rem 1rem; min-height: 2.25rem; border-radius: var(--r-s); border: 1px solid var(--line); list-style: none; width: fit-content; } .choose button, .choose summary, .way button, .way summary { line-height: 1.5; font-size: var(--t-m); } .choose summary::-webkit-details-marker, .way summary::-webkit-details-marker { display: none; } .choose .ask textarea, .way .ask textarea { min-height: 5rem; } .choose details[open] > summary, .way details[open] > summary { margin-bottom: .6rem; background: var(--pill); }
 .need p { margin: .1rem 0; font-size: var(--t-s); } .need code, .begin code { overflow-wrap: anywhere; } .scroll { overflow-x: auto; }
@@ -446,7 +449,15 @@ def queue(token, items):
 def needing(home, token, items, app=""):
     """What needs the owner, as cards, the most important first, and under them how often the suggestions agreed with them and what goes on by itself. With nothing to answer, what is at work now."""
     apps = run.applications(home)
+    import goal   # here, not at the top: it reads the modules this one does
+    st = home.state()
+    try:
+        asked = {one["id"]: one["text"] for one in st.asks(app=app or None)}
+        short = [(name, id, asked.get(goal.first_of(st, id)[0], asked[id])) for name, id in goal.open_ones(st, app or None)]
+    finally:
+        st.db.close()
     cards = "".join(card(home, token, item, apps) for item in items if item["need"]["yours"])
+    cards += "".join(f'<p><span class="dot wrong"></span><a href="{e("/?" + urllib.parse.urlencode({"only": name, "ask": id}))}">{cut(text, 120)}</a><br><small>{e(name)} · Goal not reached yet</small></p>' for name, id, text in short)
     if not cards:
         work = ", ".join(f'{one["job"]} of {one["app"]} since {moment(one["since"], short=True)}' for one in service.doing(home) if not app or one["app"] == app)
         cards = f'<h2>Nothing needs you</h2><p class="meta">{e("At work now: " + work if work else "Nothing is at work now")}.</p>'
@@ -537,7 +548,8 @@ def whole(home, token, item, under=None, told_already=()):
     by = f'<p class="meta">{e(item["app"])} · {e(item["job"])} · {e(moment(item["made"]))}{seen}</p>' if under is None or seen else ""
     fold = lambda name, body: f"<details><summary>{e(name)}</summary>{body}</details>" if body else ""
     first, then = (what + answers(token, item, need), "") if hand and need else ("", what)   # what is to be posted stands before the question whether it was
-    return (f'{head}{first}{asks}{by}{asked}{merge}{shares}{where}{then}{fold("The change", changed(change) if change else "")}'
+    shown = seeing(home, token, item["app"], item["content"].get("commit"), f"/?item={item['id']}") if item["kind"] == "pull-request" and item["status"] in service.OPEN else ""
+    return (f'{head}{shown}{first}{asks}{by}{asked}{merge}{shares}{where}{then}{fold("The change", changed(change) if change else "")}'
             f'<details class="more"><summary>Details</summary>{fold("Technical details", technical)}{fold("How Nyx got here", f"<table>{lines}</table>" if lines else "")}'
             f'{fold("As a case for .nyx/cases/" + item["job"] + ".toml", "<pre>" + e(as_case) + "</pre>" if as_case else f"<p>No case can be made of it: {e(no_case)}.</p>" if no_case else "")}</details>')
 
@@ -577,10 +589,10 @@ def rewording(token, item):
             f'<label>The words, without the disclosure line<textarea name="text" required>\n{e(item["content"]["text"])}</textarea></label><button aria-label="{e("Keep these words: " + called(item))}">Keep these words</button></form></details>')
 
 
-def another_way(token, item):
-    """The form that asks for a waiting plan another way, in the person's own words."""
-    hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("id", item["id"]), ("fingerprint", item["fingerprint"])))
-    return (f'<details class="whole"><summary>{e(service.INSTEAD)}</summary><form class="ask" method="post" action="/instead">{hidden}'
+def another_way(token, item, called_=service.INSTEAD, plan=""):
+    """The form that asks for a waiting plan another way, in the person's own words; with `plan`, for one task of an asking's plan, to which it leads back."""
+    hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("id", item["id"]), ("fingerprint", item["fingerprint"]), *([("plan", plan)] if plan else [])))
+    return (f'<details class="whole"><summary>{e(called_)}</summary><form class="ask" method="post" action="/instead">{hidden}'
             f'<label>How it is to be done, in your words<textarea name="text" maxlength="{service.ASKED}" required></textarea></label><button aria-label="{e("Ask for it this way: " + called(item))}">Ask for it this way</button></form></details>')
 
 
@@ -598,20 +610,33 @@ def fields(content):
 
 
 def changed(text):
-    """A change as git shows it, its added and removed lines marked."""
-    kind = lambda line: "add" if line.startswith("+") and not line.startswith("+++") else "cut" if line.startswith("-") and not line.startswith("---") else ""
-    drawn, header, name = [], False, ""
+    """A change as git shows it, file by file: each one folds, says how much of it is new or gone, and its lines have the numbers they have in the file."""
+    files, lead, header, old, new = [], [], False, 0, 0
     for line in text.splitlines():
         header = line.startswith("diff --git ") or header and not line.startswith("@@")   # what git says of a file before its lines
         if line.startswith("diff --git "):
             same = re.fullmatch(r"diff --git a/(.+) b/\1", line)
-            name = same[1] if same else ""
-            drawn.append(f'<span class="of" title="{e(line)}">{e(name or line)}</span>')
-        elif header and name and (line.startswith("index ") or line in (f"--- a/{name}", f"+++ b/{name}", "--- /dev/null", "+++ /dev/null")):
+            files.append({"name": same[1] if same else "", "line": line, "drawn": [], "add": 0, "cut": 0})
+            continue
+        one = files[-1] if files else None
+        if header and one and one["name"] and (line.startswith("index ") or line in (f"--- a/{one['name']}", f"+++ b/{one['name']}", "--- /dev/null", "+++ /dev/null")):
             continue   # its name says it; a new or removed file, another mode and another name have lines of their own, which stay
-        else:
-            drawn.append(f'<span class="{"at" if header or line.startswith("@@") else kind(line)}">{e(line)}</span>')
-    return '<pre class="change">' + "".join(drawn) + "</pre>"
+        at = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
+        if at:
+            old, new = int(at[1]), int(at[2])
+        kind = "at" if header or line.startswith("@@") else "add" if line.startswith("+") else "cut" if line.startswith("-") else ""
+        number = "" if kind == "at" or not one or line.startswith(("\\", "(")) else old if kind == "cut" else new
+        if number != "":
+            old, new = old + (kind != "add"), new + (kind != "cut")
+            if kind:
+                one[kind] += 1
+        numbered = f' data-n="{number}"' if number != "" else ""
+        (one["drawn"] if one else lead).append(f'<span class="{kind}"{numbered}>{e(line)}</span>')   # the number is drawn by the sheet: copied, the lines are the file's own
+    count = lambda one: "".join(f' <span class="{kind}">{sign}{one[kind]}</span>' for kind, sign in (("add", "+"), ("cut", "−")) if one[kind])
+    whole = {"add": sum(one["add"] for one in files), "cut": sum(one["cut"] for one in files)}
+    long = whole["add"] + whole["cut"] > 600   # then only its files are seen at first
+    return ('<div class="changes">' + (f'<p class="meta">{len(files)} files{count(whole)}</p>' if len(files) > 1 else "") + (f'<pre class="change">{"".join(lead)}</pre>' if lead else "")
+            + "".join(f'<details class="file"{"" if long and len(files) > 1 else " open"}><summary title="{e(one["line"])}"><b>{e(one["name"] or one["line"])}</b><small>{count(one)}</small></summary><pre class="change">{"".join(one["drawn"])}</pre></details>' for one in files) + "</div>")
 
 
 def beside(change, shut, opens, shuts):
@@ -847,12 +872,13 @@ def crew(found, lines, said=None):
         runs = "".join(f'<span class="dot {CAME[ran["came"]][0]}" title="{CAME[ran["came"]][1]}{" · " + took(ran["took"]) if took(ran["took"]) else ""}"></span>' for ran in agent["runs"][-12:])   # its last runs, oldest first
         last = took(agent["runs"][-1]["took"]) if agent["runs"] and agent["runs"][-1]["at"] >= (agent["ran"] or 0) else ""   # only of the run the line is about: one that found nothing new is not in the list
         review, ended = service.review_words(agent["review"]), service.ends_shown(agent["ends"])
-        return (f'<a class="agent" href="{e(where)}"><span class="state"><span class="dot {dot}"></span>{e(word)}</span>{figure("robot", "nyx")}<b>{e(agent["job"])}</b> <small>{e(agent["app"])}</small>'
-                f'<p>{e(agent["purpose"])}</p><p><small>engine</small> {e(agent["engine"] or service.SPENT.search(agent["problem"])[1] if agent["state"] == "resting" else service.by_words(agent))} · <small>{e(agent["mode"])} · {e(agent["schedule"]).replace("_", " ")}</small></p>'
-                f'<p><small>reads</small> {e(", ".join(agent["reads"]))} <small>makes</small> {e(", ".join(agent["makes"]))}</p>'
-                f'<p><small>last run</small> {e(moment(agent["ran"]) or "never")}{" · took " + last if last else ""}{"" if agent["state"] == "resting" and service.resting(agent["last"]) else e(" · " + service.lately(agent))}</p><p class="tags">{tags or "<small>no record yet</small>"}<span class="when">{runs}</span></p>'
-                + (f"<p><small>ended</small> {e(ended)} in the last {service.WEEK_OF_ENDS} days</p>" if ended else "") + (f"<p><small>lessons</small> not tried with the engine or model it has now: lesson {e(', '.join(agent['lessons_untried']))}</p>" if agent["lessons_untried"] else "")
-                + (f"<p><small>review</small> {e(review)}</p>" if review else "") + "</a>")
+        more = (f'<p><small>{e(agent["mode"])} · {e(agent["schedule"]).replace("_", " ")}</small></p><p><small>reads</small> {e(", ".join(agent["reads"]))} <small>makes</small> {e(", ".join(agent["makes"]))}</p>'
+                + (f"<p><small>ended</small> {e(ended)} in the last {service.WEEK_OF_ENDS} days</p>" if ended else "") + (f"<p><small>review</small> {e(review)}</p>" if review else ""))
+        return (f'<div class="agent"><span class="state"><span class="dot {dot}"></span>{e(word)}</span>{figure("robot", "nyx")}<a href="{e(where)}"><b>{e(agent["job"])}</b></a> <small>{e(agent["app"])}</small>'
+                f'<p>{e(agent["purpose"])}</p><p><small>engine</small> {e(agent["engine"] or service.SPENT.search(agent["problem"])[1] if agent["state"] == "resting" else service.by_words(agent))}</p>'
+                f'<p><small>last run</small> {e(moment(agent["ran"]) or "never")}{" · took " + last if last else ""}{"" if agent["state"] == "resting" and service.resting(agent["last"]) or not service.lately(agent) else e(" · " + service.lately(agent))}</p><p class="tags">{tags or "<small>no record yet</small>"}<span class="when">{runs}</span></p>'
+                + (f"<p><small>lessons</small> not tried with the engine or model it has now: lesson {e(', '.join(agent['lessons_untried']))}</p>" if agent["lessons_untried"] else "")
+                + f'<details><summary>More</summary>{more}</details></div>')
     rows = "".join(f"<tr><td class=at>{e(moment(line.get('ts')))}</td><td>{loose(str(line.get('app', '')))}</td><td>{loose(str(line.get('job', '')))}</td><td>{loose(str(line.get('stage', '')))}</td>"
                    f"<td>{loose(str(line.get('kind', '')))}</td><td>{loose(str(line.get('result', '') or line.get('by', '')))}</td><td>{loose(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in lines)
     def told(agent, one):
@@ -868,7 +894,7 @@ def crew(found, lines, said=None):
     return (opened + waits + (f'<h3>The last day</h3>{timeline(found, time.time())}' if found else "")
             + f'<h3>Agents</h3><div class="agents">{"".join(one(agent) for agent in found) or "<p class=meta>No agent is enabled.</p>"}</div>'
             + (f'<h3>What the coding engines said</h3><p class="offs">{outputs}</p>' if outputs else "") +
-            f'<h3>What they last did</h3>{"<table>" + rows + "</table>" if rows else "<p class=meta>Nothing recorded yet.</p>"}')
+            (f'<details><summary>What they last did <small>{len(lines)}</small></summary><table>{rows}</table></details>' if rows else "<h3>What they last did</h3><p class=meta>Nothing recorded yet.</p>"))
 
 
 LESSON = {"proposed": "waits for the owner: nyx lesson <id> tell", "told": "the owner said: tell", "retired": "retired by the owner", "expired": "expired: its instructions changed, or it grew old"}
@@ -938,7 +964,7 @@ class Piece(typing.NamedTuple):
         return f'ask/{self.ask["id"]}' if self.ask else f'item/{self.items[0]["id"]}' if self.items else ""
 
     def holds(self, chosen, ask):
-        return any(one["id"] == chosen for one in self.items) if chosen else bool(ask) and self.ask is not None and self.ask["id"] == ask
+        return any(one["id"] == chosen for one in self.items) if chosen else bool(ask) and self.ask is not None and ask in (self.ask["id"], *self.ask.get("rounds", ()))
 
 
 def shown_first(items, inbox):
@@ -952,11 +978,23 @@ def nothing_of(ask):
     return "what was made of it is not known any more" if ask["at"] < time.time() - run.KEEP_DAYS * 86400 else "nothing was made of it"
 
 
+def as_goals(st, asks):
+    """The askings, with each that goes on with an earlier goal told as part of that goal: one asking with the state of its newest round and what all of them made. `last` is that round itself, `rounds` the ids of all."""
+    import goal   # here, not at the top: it reads the modules this one does
+    whole, there = {}, {one["id"] for one in asks}
+    for one in asks:   # the newest first
+        first = goal.first_of(st, one["id"])[0]
+        whole.setdefault(first if first in there else one["id"], []).append(one)
+    return [rounds[-1] | {"state": rounds[0]["state"], "log": rounds[0]["log"], "items": [item for one in rounds[::-1] for item in one["items"]], "last": rounds[0], "rounds": [one["id"] for one in rounds]} for rounds in whole.values()]
+
+
 def pieces(home, app, inbox):
     """The work of one application, each piece once, in the order of GROUPS, all of it from Nyx's own record: every asking, however old,
     since what was made of it can still wait. `inbox` is what service.needs tells."""
     apps, asks, now, st = run.applications(home), service.asks(home, most=None, app=app), [one for one in service.doing(home) if one["app"] == app], home.state()
-    config, known = service.settings(apps, app), {one["id"] for one in asks}
+    import goal   # here, not at the top: it reads the modules this one does
+    asks, host = as_goals(st, asks), home.host()
+    config, known = service.settings(apps, app), {id: one["id"] for one in asks for id in one["rounds"]}
     waiting = {one["id"]: one for one in inbox if one["app"] == app}
     order = {id: at for at, id in enumerate(waiting)}
     asked = {item["id"]: one["id"] for one in asks for item in one["items"]}
@@ -968,13 +1006,13 @@ def pieces(home, app, inbox):
             if item["id"] in asked:
                 return "ask", asked[item["id"]]
             if item["job"] == service.nyx.MONITOR and content.get("what") == "task" and isinstance(input, str) and input.startswith("owner/") and input.removeprefix("owner/") in known:
-                return "ask", input.removeprefix("owner/")
+                return "ask", known[input.removeprefix("owner/")]
             before = content.get("for") if item["kind"] == "pull-request" else None
             return root(items[before], (*seen, item["id"])) if isinstance(before, str) and before in items and before not in (*seen, item["id"]) else ("item", item["id"])
         gathered = {("ask", one["id"]): (one, []) for one in asks}
         for item in items.values():
             gathered.setdefault(root(item), (None, []))[1].append(item)
-        built = {one["content"]["for"] for one in items.values() if one["kind"] == "pull-request" and isinstance(one["content"].get("for"), str)}
+        built = {one["content"]["for"] for one in items.values() if one["kind"] == "pull-request" and one["status"] != run.REJECTED and isinstance(one["content"].get("for"), str)}
         def coming(item):
             """Who builds a plan that is kept, and whether it is at work on it now; None where nobody is to build it any more."""
             if config is None or item["id"] in built or item["id"] in waiting or item["kind"] != "item" or item["status"] != run.DONE or item["content"].get("forgotten") is True:
@@ -1015,6 +1053,15 @@ def pieces(home, app, inbox):
                 return "working", (1, one["changed"]), one["job"], one["need"]["ask"], "skip"
             for one, job, _, how in to_come:
                 return "working", (1, one["changed"]), job, how, "skip"
+            if asking and any(one["kind"] == "pull-request" and one["status"] == run.DONE for one in mine):   # all of it is merged: what is left is whether its goal was reached
+                id = asking["last"]["id"]
+                if found := goal.kept(st, id):
+                    if found["came"] == goal.SHORT and st.said_of(f"goal left/{id}") is None and not found["goes on"]:
+                        return "needs", 10 ** 6, "you", "Goal not reached yet", "wrong"
+                    return "done", -found["at"], "chief", f'{ {goal.REACHED: "goal reached", goal.SHORT: "left as it is", goal.UNTOLD: "merged, not all of it could be checked"}[found["came"]]} · {moment(found["at"], short=True)}', "fine" if found["came"] == goal.REACHED else ""
+                if goal.due(home, st, apps.get(app), asking["last"], host):
+                    waits = float(st.said_of(f"goal later/{id}") or 0) > time.time()
+                    return ("working", (1, asking["at"]), "chief", f'could not check the goal yet: {st.said_of(f"goal why/{id}")}', "skip") if waits else ("working", (0, asking["at"]), "chief", "checks the goal", "busy")
             if never:
                 return "done", -asking["at"], asking["job"], never, "wrong"
             if last is None:
@@ -1106,7 +1153,8 @@ def worked(home, token, one, item, inbox=(), chosen=False):
     words = ask["text"].strip() if ask else ""
     head = f'<h2>{heading(one.title)}</h2>'
     asked = f'<details><summary>What you asked</summary><pre class="words">{e(ask["text"])}</pre></details>' if words and words != one.title[:HEADING] else ""   # the title says a short asking whole
-    way = way_of(one)
+    import decide   # here, not at the top: it reads the modules this one does
+    way = way_of(one, bool(ask) and bool(decide.chief_of(home.host(), ask["app"])))
     head += way or f'<p class="meta"><span class="dot {one.dot}"></span>{e(brief(one))}</p>'
     told = steps(home, one)
     done = "".join(f'<li title="{e(f"{what} {more}")}"><small>{e(moment(at, short=True))}</small> <b>{e(what)}</b> {e(more)}</li>' for at, what, more in told)
@@ -1115,7 +1163,7 @@ def worked(home, token, one, item, inbox=(), chosen=False):
     listed, shown = ("", {each["id"] for each in awaited(one, inbox)}) if plan else tasks_of(one, inbox, item, waits)
     yours = {each["id"] for each in inbox if each["need"]["yours"]}
     others = "".join(f'<li class="{"" if each["id"] in yours else "over"}"><a href="/?item={e(each["id"])}"><span class="dot{" needs" if each["id"] in yours else ""}"></span><b>{cut(service.title(each), 120) or e(each["kind"])}</b><small>{e(waits.get(each["id"]) or each["status"])}</small></a></li>'
-                     for each in one.items if each["id"] not in shown and (plan or item is None or each["id"] != item["id"]))
+                     for each in one.items if each["id"] not in shown and not (each["reason"] or "").startswith(service.SENT_BACK) and (plan or item is None or each["id"] != item["id"]))
     state = {"waiting": "It waits for its agent: within a minute, or when the work now running is done."}.get(ask["state"], "") if ask else ""
     if ask and one.group != "needs" and one.how.startswith(("not taken: ", "its settings ")):
         state = one.how[0].upper() + one.how[1:] + "."
@@ -1123,10 +1171,136 @@ def worked(home, token, one, item, inbox=(), chosen=False):
         state = nothing_of(ask).capitalize() + "."
     said = service.output(home, ask["app"], ask["log"]) if ask and ask["log"] else None
     live = f'<pre class="said live">{e(said["text"])}</pre>' if said and said["live"] and said["text"].strip() else ""   # while it works, what it says is what there is to see
-    return (head + under_way(home, one) + (f'<p class="meta">{state}</p>' if state else "") + live + plan + listed + held
+    return (head + under_way(home, one) + ("" if chosen else result_of(home, token, one)) + (f'<p class="meta">{state}</p>' if state else "") + live + plan + listed + held
             + (whole(home, token, item, one.title, told) if item and not plan else "") + (f'<ul class="tasks">{others}</ul>' if others else "")
             + asked + (f'<details><summary>What was done <small>{len(told)}</small></summary><ul class="steps">{done}</ul></details>' if done else "")
             + (f'<details><summary>What its engine said</summary><pre class="said">{e(said["text"])}</pre></details>' if said and not live else ""))
+
+
+def seeing(home, token, app, commit, back):
+    """The button that starts one commit to be looked at, or what runs of it: "" where this project can't be started from here. `back` is where the page returns to."""
+    import preview   # here, not at the top: it reads the modules this one does
+    application = run.applications(home).get(app)
+    if application is None or application.config is None or not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40,64}", commit) or run.stopped(home, app) is not None:
+        return ""
+    press = lambda label, css="", **more: button("preview", token, label, css, f"{label}: {app}, {commit[:7]}", app=app, commit=commit, back=back, **more)
+    now = preview.now(home, app)
+    if now and now["commit"] == commit:
+        if now["stands"] == "running":
+            return f'<div class="seen"><span class="dot fine"></span><a href="{e(now["url"])}"{OUT}>Open it</a><small>runs at {e(urllib.parse.urlsplit(now["url"]).netloc)} until {e(moment(now["since"] + preview.LASTS, short=True))}</small>{press("End it", ended="yes")}</div>'
+        if now["stands"] == "starting":
+            return f'<div class="seen"><span class="dot busy"></span>It is being started… {press("End it", ended="yes")}</div>'
+        first, _, rest = now["why"].partition("\n")
+        return f'<div class="seen"><span class="dot wrong"></span>It did not start: {e(first)}{press("Try again")}</div>' + (f'<details><summary>What it wrote</summary><pre class="said">{e(rest)}</pre></details>' if rest else "")
+    return f'<div class="seen">{press("See it running")}</div>' if preview.way(home, application, commit)[0] else ""
+
+
+def result_of(home, token, one):
+    """Whether the goal of a piece of work was reached: what Nyx measured, what the chief said of each part, how to see it, and what is to be done about the rest. "" where nobody looked yet."""
+    import goal   # here, not at the top: it reads the modules this one does
+    st = home.state()
+    try:
+        rounds = one.ask.get("rounds", [one.ask["id"]]) if one.ask else []
+        id = next((each for each in rounds if goal.kept(st, each)), None)
+        found, left = (goal.kept(st, id), st.said_of(f"goal left/{id}")) if id else (None, None)
+    finally:
+        st.db.close()
+    if not found:
+        return ""
+    current = id == rounds[0]   # an earlier round's stands until the newest is checked
+    head = {goal.REACHED: "Goal reached", goal.SHORT: "Not reached yet", goal.UNTOLD: "Merged, but not all of it could be checked"}[found["came"]]
+    words = {goal.HOLDS: "works", goal.FAILS: "missing", goal.UNKNOWN: "not checked"}
+    parts = "".join(f'<li><span class="dot {({goal.HOLDS: "fine", goal.FAILS: "wrong"}).get(said, "skip")}"></span><div><b>{e(part)}</b><small>{e(why)}</small></div><small>{words[said]}</small></li>' for part, said, why in found["parts"])
+    tests = {"passed": "Tests pass with everything merged.", "failed": "Tests fail with everything merged.", "none": "The project names no tests.", "unknown": "The tests did not run to their end."}[found["tests"]["came"]]
+    ask = ""
+    if current and found["came"] == goal.SHORT and not found["goes on"] and left is None:
+        ask = (f'<form class="ask" method="post" action="/goal"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="about" value="{e(id)}">'
+               f'<textarea name="text" maxlength="{service.ASKED}" required aria-label="What is still to be done">\n{e(found["next"])}</textarea><button>Go on</button></form>{button("goal", token, "Leave it as it is", about=id)}')
+    elif not current or found["goes on"]:
+        ask = '<p class="meta">What is missing is being planned and built.</p>'
+    onward = f'<p><a class="go" href="{e("/?" + urllib.parse.urlencode({"only": one.ask["app"], "view": "launch"}))}">Next: put it live</a></p>' if found["came"] == goal.REACHED else ""
+    see = f'<p><b>See it yourself</b> {e(found["see"])}</p>' if found["see"] else ""
+    return (f'<section class="result {found["came"]}"><h3>{head}</h3><ul>{parts}</ul><p title="{e(found["tests"]["words"])}">{tests}</p>{see}{ask}{onward}'
+            f'<p class="meta">Tests measured by Nyx, the rest judged by the chief, on {e(found["commit"][:7])}, {e(moment(found["at"], short=True))}</p></section>')
+
+
+def went_down(token, app, out, can):
+    """What is live does not answer: since when, what is being done about it, and the way back to the version before."""
+    host = e(urllib.parse.urlsplit(out["address"]).hostname or out["address"])
+    looks = f'<a href="/?ask={e(out["ask"])}">The cause is being looked for</a>, and what mends it is built like any change.' if out["ask"] else "If it stays down, its chief has the cause looked for."
+    old = out["before"]
+    return (f'<div class="warns" role="alert"><p><b>{host} is down</b> since {e(moment(out["since"], short=True))}: {e(out["cause"])}</p><p class="meta">{looks}</p>'
+            + (button("deploy", token, f"Go back to {old['commit'][:7]}", "go", f"Put commit {old['commit'][:7]} of {app} live again", app=app, commit=old["commit"]) if old and can else "") + "</div>")
+
+
+def staying(home, token, app):
+    """Whether Nyx goes on while its window is closed, and the button that switches it."""
+    import ops   # here, not at the top: only this needs it
+    now, why = ops.stays_on(home, pathlib.Path(__file__).with_name("nyx.py"))
+    if now == "no":
+        return f'<p class="meta">Watched while Nyx is open. It can&#x27;t go on by itself here: {e(why)}.</p>'
+    words, press = (("Nyx goes on while its window is closed.", "Only while it is open") if now == "on" else ("Nyx watches and works only while its window is open.", "Keep going when it is closed"))
+    return f'<div class="switch"><p>{words}</p>{button("background", token, press, "", press, app=app, on="no" if now == "on" else "yes")}</div>'
+
+
+def launch(home, token, app, said=""):
+    """From what is built to who uses it: whether it is live and how to put it there, what is written about it, and whether it answers. Each part says how it stands and holds the one thing to do next."""
+    import deploy   # here, not at the top: it reads the modules this one does
+    application = run.applications(home).get(app)
+    if application is None or application.config is None:
+        return '<h2>Launch</h2><p class="stopped">Its settings can&#x27;t be used now.</p>'
+    import outage   # the same
+    st = home.state()
+    try:
+        out = outage.now(home, st, app)
+        at, posts = deploy.stands(home, st, application), [one for one in st.items(app=app) if one["job"] == "marketing"]
+    finally:
+        st.db.close()
+    told = f'<div class="said" role="status">{e(said)}</div>' if said else ""
+    part = lambda dot, name, state, body: f'<section class="part"><h3><span class="dot {dot}"></span>{name}<small>{e(state)}</small></h3>{body}</section>'
+    # live
+    now, last = at["live"], at["history"][0] if at["history"] else None
+    where = f'<p><a href="{e(at["address"])}"{OUT}>{e(at["address"])}</a></p>' if at["address"] and now else ""
+    form = lambda words, open_: (f'<details{" open" if open_ else ""}><summary>{words}</summary><form class="how" method="post" action="/deploy-how"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}">'
+                                 f'<label>Command <small>run on this computer with your own sign-ins</small><input type="text" name="command" maxlength="300" required spellcheck="false" autocapitalize="none" placeholder="npm run deploy" value="{e(at["command"] or at["guess"])}"></label>'
+                                 f'<label>Address <small>where it can be seen; Nyx then watches it</small><input type="text" name="address" maxlength="300" spellcheck="false" autocapitalize="none" placeholder="https://" value="{e(at["address"])}"></label><button>Save</button></form></details>')
+    new = "".join(f"<li>{e(one)}</li>" for one in at["waiting"][:8]) + (f'<li>and {len(at["waiting"]) - 8} more</li>' if len(at["waiting"]) > 8 else "")
+    if at["runs"]:
+        state_, dot, body = "going live now", "busy", '<p class="meta">Its tests are run first, then your command, then its address is asked.</p>'
+    else:
+        dot = {deploy.LIVE: "fine", deploy.REFUSED: "wrong", deploy.FAILED: "wrong", deploy.SILENT: "wrong", deploy.UNKNOWN: "skip"}.get(last["came"], "skip") if last else "skip"
+        state_ = "not live yet" if not last else f'live since {moment(now["at"], short=True)}' if now and now["came"] == deploy.LIVE and last is now else {deploy.REFUSED: "the last try was held back", deploy.FAILED: "the last try failed", deploy.SILENT: "live, and its address does not answer", deploy.UNKNOWN: "how the last try ended is not known"}.get(last["came"], last["came"])
+        press = button("deploy", token, "Put it live", "" if out else "go", f"Put commit {at['commit'][:7]} of {app} live", app=app, commit=at["commit"]) if at["command"] and at["waiting"] else ""
+        body = (where + (f'<p>{"Not live yet" if now or last else "What goes live"}:</p><ul class="new">{new}</ul>' if new and at["command"] else "" if at["waiting"] else '<p class="meta">Everything that is built is live.</p>')
+                + (f'<p class="closely">Changed since it was last live, and part of how it goes live: {e(", ".join(at["touched"]))}</p>' if at["touched"] else "")
+                + (f'<p class="{"meta" if last["came"] == deploy.LIVE else "stopped"}">{e(last["why"])}</p>' if last and last["why"] and not (out and last["came"] == deploy.LIVE) else "") + press + form("How it goes live", not at["command"]))
+        if last and last["words"] and last["came"] != deploy.LIVE:
+            body += f'<details><summary>What the command wrote</summary><pre class="said">{e(last["words"])}</pre></details>'
+        older = list({one["commit"]: one for one in reversed(at["history"]) if one["came"] == deploy.LIVE and one["commit"] != (now or {}).get("commit")}.values())[::-1][:3]
+        if older and at["command"]:
+            body += '<details><summary>Go back</summary><ul class="rows-of">' + "".join(f'<li class="agent-row"><b>{e(one["commit"][:7])}, live {e(moment(one["at"], short=True))}</b>{button("deploy", token, "Go back to it", "", f"Put commit " + one["commit"][:7] + " live again", app=app, commit=one["commit"])}</li>' for one in older) + "</ul></details>"
+    if out and not at["runs"]:
+        dot, state_ = "wrong", "down"
+        body = went_down(token, app, out, bool(at["command"]) and not at["runs"]) + body
+    live = part(dot, "Live", state_, body)
+    # marketing
+    job = application.config["jobs"].get("marketing")
+    import opening   # here, not at the top: it reads the modules this one does
+    if job is None and service.nyx.settings_folder(application.path, home.config / "apps").resolve() != opening.place(home, app).resolve():   # Nyx writes in no settings but those it keeps
+        market = part("skip", "Marketing", "off", '<p class="meta">Its settings are in a repository of their own. A job that writes posts is added there, in .nyx/app.toml.</p>')
+    elif job is None:
+        market = part("skip", "Marketing", "off", f'<p class="meta">An agent writes posts from what the application can do. Each one waits for your yes.</p><form class="how" method="post" action="/market"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}">'
+                      '<label>Your account <small>may stay empty: then posts are drafts</small><input type="text" name="posts" maxlength="150" spellcheck="false" autocapitalize="none" placeholder="https://x.com/name"></label><button>Write the first post</button></form>')
+    else:
+        waits, out = sum(one["status"] in service.OPEN for one in posts), sum(one["status"] == run.DONE and one["kind"] != "draft" for one in posts)
+        listed = "".join(f'<li><a href="/?item={e(one["id"])}"><span class="dot"></span><b>{cut(service.title(one), 120) or e(one["kind"])}</b><small>{e(one["status"])}</small></a></li>' for one in posts[-3:][::-1])
+        market = part("fine" if job["enabled"] else "skip", "Marketing", (f"{waits} waiting for you" if waits else f"{out} posted" if out else "on") if job["enabled"] else "switched off", f'<ul class="tasks">{listed}</ul>' if listed else '<p class="meta">Nothing is written yet.</p>')
+    # operations
+    watched = service.addresses(home, app=app)
+    rows = "".join(f'<li><span class="dot {"wrong" if one["down"] else "fine" if one["answered"] else "skip"}"></span><div><b>{e(one["address"])}</b><small>{e(service.uptime(one))}, last 7 days</small></div></li>' for one in watched)
+    ops_ = part("wrong" if any(one["down"] for one in watched) else "fine" if watched else "skip", "Operations", "down" if any(one["down"] for one in watched) else "watched" if watched else "nothing to watch yet",
+                f"<ul>{rows}</ul>{staying(home, token, app)}" if watched else '<p class="meta">Once it is live at an address, Nyx asks that address every five minutes and tells you when it is down.</p>')
+    return f'<h2>Launch</h2>{told}<div class="launch">{live}{market}{ops_}</div>'
 
 
 def brief(one):
@@ -1166,15 +1340,30 @@ def under_way(home, one):
     makes = config["jobs"].get(one.who, {}).get("makes", ()) if config else ()
     import decide   # here, not at the top: it reads the modules this one does
     chief = decide.chief_of(home.host(), app)
-    does, then = (("is reading what waits", "Nothing to do now. What it approves goes on by itself, and you are asked only what it can't decide.") if one.who == "chief" and one.how.startswith("reviews")
+    does, then = (("is checking whether the goal was reached", "All tasks are merged. It runs the tests on the main branch and looks at the result as a whole.") if one.who == "chief" and one.how == "checks the goal"
+                  else ("is reading what waits", "Nothing to do now. What it approves goes on by itself, and you are asked only what it can't decide.") if one.who == "chief" and one.how.startswith("reviews")
                   else ("is reading the project and writing the plan", "Nothing to do now. The chief approves the tasks, and asks you only what it can't decide." if chief else "Nothing to do now. The tasks appear here, and none is built before you approve them.") if "item" in makes and not one.items
                   else ("is building", "Nothing to do now. The chief reviews each change, and asks you only what it can't decide." if chief else "Nothing to do now. Each change appears here for you to review.") if "pull-request" in makes else ("is at work on it", "Nothing to do now. What it makes appears here."))
+    makes_change = "pull-request" in makes
+    told = service.outputs(home, app, one.who, running=True, most=1) if makes_change and since is not None else []
+    name = told[0]["name"] if told and told[0]["live"] and told[0]["at"] >= since else ""   # one left by a run that died is not this run's
+    said = service.output(home, app, name) if name else None
     for_ = "" if since is None else " · just begun" if time.time() - since < 60 else f" · {took(max(90, time.time() - since))}"
     return (f'<div class="at-it" role="status"><p><span class="dot busy"></span><b>{e(one.who)}</b> {does}{for_}</p>'
-            f'<p class="meta">{then}{f" Last time it took {took(before[-1])}." if before else ""}</p></div>')
+            f'<p class="meta">{then}{f" Last time it took {took(before[-1])}." if before else ""}</p>{so_far(service.touched(home, app, name) if name else None, said)}</div>')
 
 
-def way_of(one):
+def so_far(files, said):
+    """What an agent at work did up to now: the files it changed, as git tells, its last step, and all it said, folded."""
+    lines = [line for line in (said["text"] if said else "").splitlines() if line.strip()]
+    counts = f'<span class="add">+{files["added"]}</span> <span class="cut">−{files["removed"]}</span>' if files and files["added"] is not None else ""
+    changed = (f'<p class="files"><b>{files["files"]} file{"" if files["files"] == 1 else "s"} changed so far</b> {counts}<br>'
+               f'<small>{", ".join(map(e, files["paths"]))}{" and others" if files["files"] > len(files["paths"]) else ""}</small></p>') if files else ""
+    return ((f'<p class="step">{cut(lines[-1].removeprefix("· "), 160)}</p>' if lines else "") + changed
+            + (f'<details><summary>Every step so far <small>{len(lines)}</small></summary><pre class="said live">{e(said["text"])}</pre></details>' if len(lines) > 1 else ""))
+
+
+def way_of(one, chief=False):
     """The way of what was asked, from its goal to its merge, with where it stands now: what is told is what Nyx's record holds of it."""
     plans, changes = ([item for item in one.items if item["kind"] == kind] for kind in ("item", "pull-request"))
     if not one.ask or not (plans or changes) and (one.group != "working" or one.items):
@@ -1187,9 +1376,12 @@ def way_of(one):
     if one.group == "done" and not merged:   # it ended before anything of it was merged: its steps would promise what never comes
         return ""
     at = 1 if waiting or not plans and not changes else 3 if review else 2 if left and one.group != "done" else 4
-    now = {1: "ready for you" if plans else "being written", 2: f"{len(kept) - left} of {len(kept)} built", 3: f"{review} waiting for you", 4: ""}[at]
+    checked = one.who == "chief" and one.how.startswith(("goal reached", "checks the goal", "could not check")) or one.how == "Goal not reached yet" or chief and one.group != "done"   # only where somebody looks at the whole is that a step
+    if at == 4 and one.how.startswith("goal reached"):
+        at = 5
+    now = {1: "ready for you" if plans else "being written", 2: f"{len(kept) - left} of {len(kept)} built", 3: "with the chief" if one.who == "chief" else f"{review} waiting for you", 4: {"checks the goal": "being checked", "Goal not reached yet": "not reached yet"}.get(one.how, "") if checked else "", 5: ""}[at]
     steps = "".join(f'<li class="{"past" if number < at else "now busy" if number == at and one.group == "working" and one.place[0] == 0 else "now" if number == at else "next"}"{" aria-current=step" if number == at else ""}><strong>{name}</strong>{f"<small>{e(now)}</small>" if number == at and now else ""}</li>'
-                    for number, name in enumerate(("Goal", "Plan", "Build", "Review")))
+                    for number, name in enumerate(("Goal", "Plan", "Build", "Review", *(["Result"] if checked else []))))
     return f'<ol class="way-of" aria-label="How far it is">{steps}</ol>'
 
 
@@ -1201,7 +1393,7 @@ def tasks_of(one, inbox, item, waits):
     yours, rows, shown = {each["id"] for each in inbox if each["need"]["yours"]}, [], set()
     building = next((each["id"] for each in plans if each["status"] == run.DONE and not waits.get(each["id"]) and not any(change["content"].get("for") == each["id"] for change in one.items)), "") if one.building else ""   # they are taken in their order
     for plan in plans:
-        change = max((each for each in one.items if each["kind"] == "pull-request" and each["content"].get("for") == plan["id"]), key=lambda each: each["made"], default=None)
+        change = max((each for each in one.items if each["kind"] == "pull-request" and each["content"].get("for") == plan["id"] and not (each["reason"] or "").startswith(service.SENT_BACK)), key=lambda each: each["made"], default=None)
         about = change or plan
         shown |= {plan["id"], about["id"]}
         dot, state = (("fine", "merged") if change and change["status"] == run.DONE else ("needs", "review" if change else "approve") if about["id"] in yours
@@ -1244,13 +1436,14 @@ def all_of(token, one, inbox):
     if not plans:
         return ""
     plans.sort(key=lambda item: (item["made"], item["id"]))
+    last = one.ask.get("last", one.ask)   # the round whose plans wait
     why = lambda item: f'<small>{e(str(item["content"]["why"])[:300])}</small>' if item["content"].get("why") else ""
     careful_ = lambda item: "".join(f'<p class="closely">{e(item["need"]["note"])}</p>' if item["need"]["note"] else "")
-    rows = "".join(f'<li><details><summary><span class="no">{at}</span><b>{cut(service.title(item), 160)}</b>{why(item)}</summary>{careful_(item)}{task(item["content"], ("why",) if isinstance(told := item["content"].get("why"), str) and len(told) <= 300 else ())}<div class="task"><p><a href="/?item={e(item["id"])}">Answer this one by itself</a></p></div></details></li>' for at, item in enumerate(plans, 1))
+    rows = "".join(f'<li><details><summary><span class="no">{at}</span><b>{cut(service.title(item), 160)}</b>{why(item)}</summary>{careful_(item)}{task(item["content"], ("why",) if isinstance(told := item["content"].get("why"), str) and len(told) <= 300 else ())}<div class="task">{another_way(token, item, "Change this task", last["id"]) if any(option["label"] == service.INSTEAD for option in item["need"]["options"]) else ""}<p><a href="/?item={e(item["id"])}">Answer this one by itself</a></p></div></details></li>' for at, item in enumerate(plans, 1))
     stand = " ".join(f'{item["id"]}:{item["fingerprint"]}' for item in plans)
-    press = button("approve-all", token, "Approve and start", "go", f"Approve all {len(plans)} tasks and start", about=one.ask["id"], plans=stand)
-    hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("about", one.ask["id"]), ("plans", stand)))
-    room = min(1000, service.ASKED - len(one.ask["text"].strip()) - len(ANEW))   # what the asking has room for beside the words it began with
+    press = button("approve-all", token, "Approve and start", "go", f"Approve all {len(plans)} tasks and start", about=last["id"], plans=stand)
+    hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("about", last["id"]), ("plans", stand)))
+    room = min(1000, service.ASKED - len(last["text"].strip()) - len(ANEW))   # what the asking has room for beside the words it began with
     change = "" if room < 1 else (f'<details class="revise"><summary>Request changes</summary><form class="ask" method="post" action="/replan">{hidden}<textarea name="text" maxlength="{room}" required aria-label="What should be different" placeholder="What should be different?"></textarea>'
               '<button>Plan again</button></form></details>')
     return f'<ol class="tasks plan">{rows}</ol><div class="choose">{press}{change}</div>'
@@ -1274,6 +1467,7 @@ def at_work_now(home, app, one):
 
 
 PLUS = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>'
+ROCKET = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3.500M4 7.500l4-4 4 4M3 13.500h10"/></svg>'
 WORDS = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7.500h-6l-3 2.500v-2.500h-2z"/></svg>'
 
 
@@ -1297,7 +1491,7 @@ def side(token, now, inbox, chosen, app, found, work, on=""):
     mine = next((one for one in found if one["name"] == app), None)
     wrong = [] if work is None else [UNLISTED] if mine is None else [f'Halted: {mine["stop"]}' if mine["stop"] else "", mine["problem"], ALL_OFF if mine["on"] == 0 else ""]   # said only while it is so: nothing here goes on before that is mended
     return (f'<div class="side"><header>{brand(now, inbox, chosen)}</header><input type="checkbox" id="work" aria-label="Show the work"><label for="work">Work of {e(app)}</label><nav aria-label="Work">{choice(found, "", app, True)}{"".join(f"<p class=stopped>{e(line)}</p>" for line in wrong if line)}'
-            f'<a class="new{" on" if on == "new" else ""}" href="{to(view="new")}">{PLUS}New task</a><a class="talk{" on" if on == "chief" else ""}" href="{e(chief_at(app))}">{WORDS}Chat</a>{drawn}</nav><div class="foot">{DETAILS}{halting(token, now)}</div></div>')
+            f'<a class="new{" on" if on == "new" else ""}" href="{to(view="new")}">{PLUS}New task</a><a class="talk{" on" if on == "chief" else ""}" href="{e(chief_at(app))}">{WORDS}Chat</a><a class="talk{" on" if on == "launch" else ""}" href="{to(view="launch")}">{ROCKET}Launch</a>{drawn}</nav><div class="foot">{DETAILS}{halting(token, now)}</div></div>')
 
 
 def cannot(home, app):
@@ -1391,11 +1585,11 @@ class Press:
 class Beside:
     """What the page's buttons started and left to work beside the page: jobs, and the one piece of long work of the first
     steps, whose standing is kept in memory only. All of it ends with the page's server."""
-    def __init__(self):
-        self.starting = threading.Lock()
+    def __init__(self, home=None):
+        self.home, self.starting = home, threading.Lock()
         self.pressed = 0   # how many buttons are being answered right now: a yes is carried out within its answer
         self.turn, self.now, self.started = threading.Lock(), Doing(), []   # `now` is replaced whole, never changed in place: it is read without the lock
-        self.tab = "pipeline"   # the tab of the details that was open last
+        self.tab = "agents"   # the tab of the details that was open last
         self.asked = {}   # for each application, the last asking of its chief: its turn holds the answer before anything of it is written down
         self.sent = collections.OrderedDict()   # the last forms sent to a chief, each with its Press
 
@@ -1451,6 +1645,8 @@ class Beside:
 
     def end(self, wait=12):
         """The page's server is over: end the engines at work here, which would otherwise go on by themselves, and give the work a moment to clean up."""
+        import preview   # here, not at the top: it reads the modules this one does
+        preview.over(self.home)
         until, last = time.monotonic() + wait, None
         if self.busy():   # a button still being answered may be about to start one
             last = engines.over()
@@ -1501,8 +1697,7 @@ def note(doing, step, done=None):
     if doing.step != step or not (doing.working or doing.lines and done in (None, doing.ok)):
         return ""
     if doing.working:
-        current = '<a href="/?view=add">Its page</a>' if step == "project" else '<a href="/">The first page</a>'
-        return f'<p class="said"><span class="dot busy"></span>Working: {e(doing.what)}. {current} keeps itself current.</p>'
+        return f'<p class="said"><span class="dot busy"></span>Working: {e(doing.what)}.</p>'
     return f'<div class="said{"" if doing.ok else " failed"}">{"".join(f"<p>{e(line)}</p>" for line in doing.lines)}</div>'
 
 
@@ -1518,7 +1713,7 @@ def name_step(home, token, doing):
     if (home.config / "host.toml").exists():
         import connect   # here, not at the top: it reads the modules this one does
         return f'<p class="stopped">{e(connect.state_of(home)[0].removeprefix("settings").strip())}</p>'
-    return (f'<form class="name" method="post" action="/begin-name"><input type="hidden" name="token" value="{e(token)}"><label for="owner">Your account name, as at GitHub</label>'
+    return (f'<form class="name" method="post" action="/begin-name"><input type="hidden" name="token" value="{e(token)}"><p class="meta">Tell Nyx what you want built. Its agents plan it, build it, test it and keep it running, and ask you only what they can&#x27;t decide.</p><label for="owner">Your account name, as at GitHub</label>'
             '<div class="bar-of"><input type="text" id="owner" name="owner" maxlength="39" required autofocus autocomplete="off" autocapitalize="none" spellcheck="false"><button class="go">Continue</button></div></form>')
 
 
@@ -1527,7 +1722,7 @@ def engine_step(home, token, doing):
     import connect   # here, not at the top: it reads the modules this one does
     here = connect.agents_here()
     if here:
-        agents = ('<ul class="rows-of">' + "".join(f'<li class="agent-row"><b>{e(name)}</b>{button("begin-engine", token, "Connect " + name, "go", engine=name)}</li>' for name in here)
+        agents = ('<ul class="rows-of">' + "".join(f'<li class="agent-row"><b>{e(spoken_of([name]))}</b>{button("begin-engine", token, "Connect", "go", "Connect " + name, engine=name)}</li>' for name in here)
                   + '</ul><p class="meta">It uses the sign-in you already have. Connecting tries it twice, which can take a few minutes.</p>')
     else:
         agents = ("<p>No coding agent Nyx knows is found on this computer.</p>"
@@ -1602,6 +1797,29 @@ def pick(path, says):
     return f'<button class="pick" name="chosen" value="{e(str(path))}" formnovalidate><b>{e(path.name)}</b><small>{e(says)}</small></button>'
 
 
+def spoken_of(names):
+    """Engines as a person calls them: "claude-code-strong" and "claude-code" are one program."""
+    return " and ".join(dict.fromkeys(" ".join(word.capitalize() for word in name.removesuffix("-strong").split("-")) for name in names))
+
+
+def idea_step(home, token, typed=None):
+    """A project from an idea alone: one field, and what else there is to say folded under it. "" while an engine is missing, which the list below says."""
+    import opening   # here, not at the top: it reads the modules this one does
+    does, typed = opening.hands(home), typed or {}
+    if does["lacks"]:
+        return ""
+    def tick(name, words, more, needed=False):
+        return f'<label class="tick"><input type="checkbox" name="{name}" value="yes"{" checked" if typed.get(name) == "yes" else ""}{" required" if needed else ""}><span>{e(words)} <small>{e(more)}</small></span></label>'
+    return (f'<form class="ask goal" method="post" action="/new"><input type="hidden" name="token" value="{e(token)}">'
+            f'<div class="composer"><textarea name="idea" maxlength="{opening.GOAL}" required autofocus aria-label="What do you want to build?" placeholder="Describe your idea: who it is for and what it does">\n{e(typed.get("idea", ""))}</textarea><div><span></span><button>Start building</button></div></div>'
+            + (tick("leave", f"{spoken_of(does['outside'])} may read this project's code", "outside this computer, through your own sign-in", True) if does["outside"] else "")
+            + f'<details class="options"{" open" if any(typed.get(name) for name in ("name", "where", "market", "mine")) else ""}><summary>Options</summary>'
+            f'<label>Name <input type="text" name="name" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="from your words" value="{e(typed.get("name", ""))}"></label>'
+            f'<label>Folder <input type="text" name="where" maxlength="300" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{e(shortened(opening.beside(home)))}" value="{e(typed.get("where", ""))}"></label>'
+            + (tick("mine", "Ask me each time", "you approve every plan and every merge yourself") if does["chief"] else "") + tick("market", "Write posts about it", "each waits for your yes, and you post it")
+            + f'<label class="posts">Your account <input type="text" name="posts" maxlength="150" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://x.com/name" value="{e(typed.get("posts", ""))}"></label></details></form>')
+
+
 def project_step(home, token, doing, within=None):
     """The projects of this computer, each opened with one press; every other folder by going to it, or by its name. A project named here and not opened yet is asked its goal, unless another is looked for."""
     if doing.folder and within is None:
@@ -1613,7 +1831,8 @@ def project_step(home, token, doing, within=None):
         rows += '<p><a href="/?view=add&amp;in=~">Browse folders</a></p>'
     else:
         rows = browsed(home, token, within, listed)
-    return (f'<form class="open" method="post" action="/add"><input type="hidden" name="token" value="{e(token)}">'   # its own button is the first, the one that Enter presses
+    idea = idea_step(home, token, doing.typed) if within is None else ""
+    return (idea + ('<h3 class="or">Or open a project you have</h3>' if idea else "") + f'<form class="open" method="post" action="/add"><input type="hidden" name="token" value="{e(token)}">'   # its own button is the first, the one that Enter presses
             f'<div class="bar-of"><input type="text" name="project" maxlength="300" required aria-label="A folder, owner/name, or an https address" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Folder, owner/name or https address"><button class="go">Open</button></div>{rows}</form>')
 
 
@@ -1624,19 +1843,19 @@ def goal_step(home, token, folder, typed=None):
     another = '<p><a href="/?view=add&amp;in=~">Choose another project</a></p>'
     if seen["why"]:
         return f'<p class="stopped">{e(seen["why"])}</p>{way_step(home, token, folder)}{another}'
-    apart = f'<details><summary>Keep its settings in its own repository instead</summary>{way_step(home, token, folder)}</details>'
+    apart = f'<details><summary>Share its Nyx settings with others who work on it</summary>{way_step(home, token, folder)}</details>'
     if does["lacks"]:
         return f'<p class="stopped">{e(does["lacks"][0].upper() + does["lacks"][1:])}.</p>{engine_step(home, token, Doing())}{another}{apart}'
     def tick(name, words, more, needed=False):
         return f'<label class="tick"><input type="checkbox" name="{name}" value="yes"{" checked" if typed.get(name) == "yes" else ""}{" required" if needed else ""}><span>{e(words)} <small>{e(more)}</small></span></label>'
-    away, tests = " and ".join(does["outside"]), typed["tests"] if "tests" in typed else "\n".join(seen["tests"])
+    away, tests = bool(does["outside"]), typed["tests"] if "tests" in typed else "\n".join(seen["tests"])
     first = next(iter(tests.strip().splitlines()), "")
     found = f"Tests: {first[:60]}{'…' if len(first) > 60 or len(tests.strip().splitlines()) > 1 else ''}" if first else "No tests found"
     return (f'<form class="ask goal" method="post" action="/open"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="folder" value="{e(seen["folder"])}">'
             f'<div class="composer"><textarea name="goal" maxlength="{opening.GOAL}" required autofocus aria-label="What do you want to achieve?" placeholder="Describe the result you want">\n{e(typed.get("goal", ""))}</textarea>'
             f'<div><a class="chip" href="/?view=add&amp;in=~" title="{e(shortened(pathlib.Path(seen["folder"])))}, branch {e(seen["branch"])}. Choose another">{e(seen["name"])}</a><button>Make a plan</button></div></div>'
-            + (tick("leave", f"{away} may read this project's code", "outside this computer, through your own sign-in", True) if away else "")
-            + (f'<p class="meta">Its chief, {e(does["chief"])}, approves the plan and merges into {e(seen["branch"])} what passes. It asks you what it can\'t decide.</p>' if does["chief"] else "")
+            + (tick("leave", f"{spoken_of(does['outside'])} may read this project's code", "outside this computer, through your own sign-in", True) if away else "")
+            + (f'<p class="meta">A chief agent approves the plan and merges what passes into {e(seen["branch"])}. It asks you only what it can\'t decide.{"" if does["second"] else " It is the same model as the planner: connect a second agent for an independent check."}</p>' if does["chief"] else "")
             + f'<details class="options"{" open" if typed else ""}><summary>{e(found)} · Options</summary>'
             f'<label>Test commands <small>one a line, run here for each change</small><textarea class="lines" name="tests" rows="2" spellcheck="false">\n{e(tests)}</textarea></label>'
             + (tick("github", "Open pull requests", f"at {seen['repo']}, where you merge them; a main branch that requires no review is accepted") if seen["repo"] else "")
@@ -1646,7 +1865,7 @@ def goal_step(home, token, folder, typed=None):
             f'</details></form>{apart}')
 
 
-ASKS = {"name": "Welcome to Nyx", "engine": "Connect a coding agent", "project": "Open a project"}   # what each first step says over itself
+ASKS = {"name": "Welcome to Nyx", "engine": "Connect a coding agent", "project": "What do you want to build?"}   # what each first step says over itself
 GOAL_ASKED = "What do you want to achieve?"
 
 
@@ -1662,12 +1881,12 @@ def begin(home, token, doing, within=None):
     host = home.host()
     there = connected(home) if host else []
     done = {"name": host["owner"], "engine": ", ".join(there) if any(host["engines"][name]["kind"] == "model" for name in there) else ""} if host else {}   # one that only builds makes no plan
-    steps = {"name": "Your name", "engine": "An engine", "project": "A project"}
+    steps = {"name": "Your name", "engine": "A coding agent", "project": "A project"}
     first = next(key for key in steps if not done.get(key))   # there is always one: a project that is added ends these steps
     row = "".join(f'<li class="done" title="{e(done[key])}"><b>✓ {label}</b></li>' if done.get(key) else f'<li class="{"open" if key == first else "later"}"{" aria-current=step" if key == first else ""}><b>{label}</b></li>' for key, label in steps.items())
     told = "".join(note(doing, key, None if key == "project" and doing.folder else bool(done.get(key))) for key in steps)   # a survey or a draft that went well is said, though no project is added yet
     body = "" if doing.working else project_step(home, token, doing, within) if first == "project" else {"name": name_step, "engine": engine_step}[first](home, token, doing)
-    asks = GOAL_ASKED if first == "project" and doing.folder and within is None and not doing.working else ASKS[first]
+    asks = GOAL_ASKED if first == "project" and doing.folder and within is None and not doing.working else "Connecting your agent" if doing.working and doing.step == "engine" else ASKS[first]
     return f'<section class="begin" aria-label="How to begin"><ol class="setup">{row}</ol><h2>{asks}</h2>{told}{body}</section>'
 
 
@@ -1835,8 +2054,9 @@ def keep_chosen(drawn, only):
     return kept.join(drawn.replace(kept, "</form>").split("</form>"))   # a form that names it already names it once
 
 
-HOOD = {"applications": "Applications", "pipeline": "Pipeline", "agents": "Agents", "changes": "Changes", "system": "System", "connections": "Connections"}   # the tabs of the details, as the page's title calls them too
-AT_HOME = ("needs", "work", "new", "done", "chief")   # what an application's home is asked for by name; "work" is the home itself
+HOOD = {"applications": "Projects", "pipeline": "Pipeline", "agents": "Agents", "changes": "Changes", "system": "System", "connections": "Setup"}   # what the details show, as the page's title calls it
+TABS = {"agents": "agents", "pipeline": "agents", "changes": "changes", "connections": "connections", "applications": "connections", "system": "connections"}   # the tab each of them stands under: three are enough to choose from, and the others are reached from within
+AT_HOME = ("needs", "work", "new", "done", "chief", "launch")   # what an application's home is asked for by name; "work" is the home itself
 
 
 def begins(named, more=""):
@@ -1848,7 +2068,7 @@ def begins(named, more=""):
 def brand(now, inbox, app=""):
     """What every page begins with: Nyx, which leads home, the number of what needs the owner beside it, and what is wrong with Nyx itself. `now` and `inbox` are what
     service.status and service.needs tell, or None where that can't be read, which is said. `app` is the application that was chosen."""
-    due = sum(one["need"]["yours"] for one in inbox) if now else None   # of every application, whichever is chosen, and so is the page it leads to
+    due = sum(one["need"]["yours"] for one in inbox) + len(now.get("goals", ())) if now else None   # of every application, whichever is chosen, and so is the page it leads to
     unknown = ' aria-label="What needs you is not known"' if due is None else ""
     number = "" if due == 0 else f'<a class="tab due" href="/?only=&amp;view=needs"{unknown}>{"?" if due is None else need_you(due)}</a>'
     if not now:
@@ -1912,7 +2132,7 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
     work, note, right, on, moving = pieces(home, app, inbox), f'<div class="said" role="status">{e(said)}</div>' if said else "", "", "", False
     moving = moves(work)
     to = planner(home, app)
-    if not (chosen or ask or job or said or begun) and view in ("", "work") and (first := next((one for one in work if one.group == "needs" or one.group == "working" and one.ask), None)):   # what needs the owner first, else what was asked and is at work
+    if not (chosen or ask or job or said or begun) and view in ("", "work") and (first := next((one for one in work if one.group == "needs" or one.group == "working" and one.ask), None) or next((one for one in work if one.group == "done" and one.who == "chief" and one.ask and -one.place > time.time() - 86400), None)):   # what needs the owner first, else what was asked and is at work, else the goal that was checked last
         ask, chosen = first.where.get("ask", ""), first.where.get("item", "")
         item = service.item(home, chosen, shares=True) if chosen else None
     one = next((one for one in work if one.holds(item["id"] if item else "", ask)), None) if item or ask else next((one for one in work if one.group == "working" and one.place[0] == 0 and one.who == job), None) if job and not chosen else None
@@ -1922,6 +2142,8 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
             id = (shown_first(one.items, inbox) or {}).get("id")
             item = service.item(home, id, shares=True) if id else None
             if item and item["kind"] == "item" and not any(each["id"] == item["id"] and each["need"]["yours"] for each in inbox) and tasks_of(one, inbox, None, {})[0]:   # its tasks are approved: how they stand is what there is to see, and none of them is opened unasked
+                item = None
+            if one.ask and one.group != "working" and not any(each["id"] in {mine["id"] for mine in one.items} for each in inbox) and result_of(home, token, one):   # its goal was looked at: that is what there is to see, not the last of its tasks
                 item = None
         on = one
         change, here = service.change(home, item) if item else None, {"only": app, **({"item": chosen} if chosen else {"ask": ask} if ask else {"view": "work", "job": job})}
@@ -1938,6 +2160,9 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
         middle, named = note + not_at_work(job, work), (job, app)
     elif view == "needs":   # what came of the last answer stands on top, then what needs the owner next: of every application, where none is chosen
         middle, named = (outcome(token, service.came(home, did, about, said), did) if said else "") + needing(home, token, [one for one in inbox if not only or one["app"] == only], only), ("Needs you", only)
+    elif view == "launch":
+        middle, named, on = launch(home, token, app, said), ("Launch", app), "launch"
+        moving = moving or 'class="dot busy"' in middle
     elif view == "done":
         done = [one for one in work if one.group == "done"]
         middle, named, on = '<h2>Done</h2><div class="rows">' + ("".join(f'<p><a href="{e("/?" + urllib.parse.urlencode({"only": app, **one.where}))}">{cut(one.title, 120)}</a><br><small>{e(one.who)} · {e(one.how)}</small></p>' for one in done) or '<p class="meta">Nothing yet.</p>') + "</div>", ("Done", app), "done"
@@ -1966,7 +2191,7 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
     here = [one for one in inbox if not app or one["app"] == app]   # with one application chosen, what is its own
     opened = service.detail(home, *box) if view == "pipeline" and all(box) else None
     named = ("Open a project",) if add else (HOOD[view], opened["name"] if opened else "", shown)
-    row = "".join(f'<a class="tab{" on" if name == view else ""}" href="/?view={name}">{label}</a>' for name, label in HOOD.items())
+    row = "".join(f'<a class="tab{" on" if name == TABS[view] else ""}" href="/?view={name}">{HOOD[name]}</a>' for name in dict.fromkeys(TABS.values()))
     row = f'<section class="hood{" many" if tabs else ""}" aria-label="Details">{row}{choice(tabs, view, shown) if tabs else ""}</section>'
     top = (begins(named, '<meta http-equiv="refresh" content="60">' if view in ("system", "agents") and listed else '<meta http-equiv="refresh" content="5">' if doing.working and add else "") +   # the two pictures of now keep themselves current, seldom enough to be read, for a drawing that was moved sideways begins at its left again; nothing is typed on them, but for the first steps where there is no application, and the page that adds one is kept current while work is under way, when it holds no form
            f'{FIGURES}{header_bar(token, now, inbox, app, "" if add else row)}{"" if listed else begin(home, token, doing, within)}')
@@ -1990,12 +2215,16 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
         ran = [(place, line) for place, line in enumerate(lines) if line.get("job")]
         apart = [one for one in ran if tabs and not app and one[1].get("app") not in listed and one[1].get("app") != shown][-10:]   # room of their own: newer lines of the open tab's don't push them out
         last = sorted([one for one in ran if shown in (None, one[1].get("app"))][-25:] + apart, key=lambda one: -one[0])
-        return top + f'<div class="wide">{crew(service.agents(home, lines, shown), [line for _, line in last], service.output(home, box[0], out) if out else None)}</div></html>'
+        pictures = [one for one in service.graph(home, app=shown) if one.get("nodes")]
+        return top + f'<div class="wide">{"".join(drawn(one, token) for one in pictures)}<p><a href="/?view=pipeline">All that waits, is held or was made lately</a></p>{crew(service.agents(home, lines, shown), [line for _, line in last], service.output(home, box[0], out) if out else None)}</div></html>'
     if view == "changes":
         return top + f'<div class="wide">{commits(service.commits(home, app=shown), service.commit(home, box[0], commit) if commit else None)}</div></html>'
     if view == "connections":
         import connect   # here, not at the top: it reads the modules this one does
-        return top + f'<div class="wide">{connections(connect.connections(home, app))}</div></html>'
+        names = "".join(f'<li class="agent-row"><b><a href="{e("/?" + urllib.parse.urlencode({"only": one["name"], "view": "applications"}))}">{e(one["name"])}</a></b><small>{e(one["state"])}</small></li>' for one in found if not app or one["name"] == app)
+        ways = ADD if not app else "" if tabs else LEAVE + ADD.replace("/?", "/?only=&amp;")   # as where one project is shown
+        return top + (f'<div class="wide"><h3>Projects</h3>{f"<ul class=rows-of>{names}</ul>" if names else ""}{f"<p>{ways}</p>" if ways else ""}{connections(connect.connections(home, app))}'
+                      f'<p><a href="/?view=system">See how it all fits together</a></p></div></html>')
     gone = [one for one in here if not one["listed"]]   # of every one no longer listed, in every tab, unless one application was chosen
     mine = [one for one in here if one["listed"] and shown in (None, one["app"])]   # what the open tab is about; the page never opens on what is of an application no longer listed
     waiting = [one for one in mine if one["status"] == "waiting"]
@@ -2463,7 +2692,7 @@ def handler(home, token, port, beside, window=None):
                 return None
             if self.path.startswith("/chief-"):
                 return self.to_chief(form)
-            who, id, self.only = service.owner(home), form.get("id", ""), form.get("only", "")[:200]
+            who, id, self.only, self.plan = service.owner(home), form.get("id", ""), form.get("only", "")[:200], form.get("plan", "")[:64]
             try:
                 with beside.answering():
                     self.carry_out(who, id, form)
@@ -2600,7 +2829,7 @@ def handler(home, token, port, beside, window=None):
         def take_up(self, app, *jobs):
             """Have the jobs that were asked begin now, one after the other, and finish on their own."""
             def later():
-                import decide   # here, not at the top: it reads the modules this one does
+                import decide, goal   # here, not at the top: they read the modules this one does
                 def cycle(*jobs):
                     for job in jobs:
                         with contextlib.suppress(Exception):   # a cycle is running, or the job failed: the asking is kept, and the loop takes it up
@@ -2608,15 +2837,18 @@ def handler(home, token, port, beside, window=None):
                 cycle(*jobs)
                 with contextlib.suppress(Exception):   # the same: what waits for the chief is taken up by the loop
                     for _ in range(50):   # it was asked, or said yes: what that let go on is done, until nothing more comes of it
-                        if not decide.chief_of(home.host(), app) or run.stopped(home, app) is not None or not decide.look(home, app):
+                        if not decide.chief_of(home.host(), app) or run.stopped(home, app) is not None or not (decide.look(home, app) or goal.look(home, app)):
                             break
                         config = service.settings(run.applications(home), app) or {"jobs": {}}
                         plans = {name for name, job in config["jobs"].items() if "item" in job["makes"]}
+                        cycle(*(name for name in plans if config["jobs"][name]["enabled"]))   # a plan that was sent back, or what a goal still misses
                         cycle(*(name for name, job in config["jobs"].items() if job["enabled"] and "pull-request" in job["makes"] and plans & set(job["reads"])))
             beside.go(later)
 
         def answered(self, id, said, did=""):
             """After a button: an answer to an item leads back to what needs the owner, where what came of it stands on top; anything else to the pipeline."""
+            if self.path == "/instead" and self.plan and not did:   # one task of a plan: back to the plan
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"ask": self.plan, "said": "That task is planned again; the others stay as they are." if said.startswith("asked") else said}))
             did = (did or self.path[1:]) if self.path in ("/approve", "/merge", "/edit", "/reject", "/instead", "/again", "/undo", "/judge", "/posted", "/not-posted", "/posted-again") else ""
             self.send(303, "", location="/?" + urllib.parse.urlencode({"view": "needs", "did": did, "about": id, "said": said} if did else {"item": id, "said": said}))
 
@@ -2703,13 +2935,13 @@ def handler(home, token, port, beside, window=None):
                             said += connect.engine(home, one, say=lambda line: None)
                         except connect.Refused as error:
                             return False, [*said, f"{one} is not connected: {error}", f"{name} is connected and can build; press again to try the one that plans." if said else "Nothing was changed."]
-                    return True, said
+                    return True, [f"{spoken_of([name])} is connected."]
                 if name not in connect.agents_here():
                     beside.tell("engine", False, "Only a coding agent installed on this computer is connected here; nothing was changed.")
                 elif stop is not None:   # under a stop no engine is asked
                     beside.tell("engine", False, f"stopped: {stop}")
                 else:
-                    beside.start("engine", f"{name} is tried, which can take a few minutes", trial)
+                    beside.start("engine", f"{spoken_of([name])} is tried, which can take a few minutes", trial)
                 return self.back("/")
             elif self.path == "/add":   # the same as `nyx add <folder | owner/name>`; the keys it names are asked for in a terminal
                 import opening   # here, not at the top: it reads the modules this one does
@@ -2764,6 +2996,71 @@ def handler(home, token, port, beside, window=None):
                     self.take_up(app, *builders)
                 words = f"{kept} of {len(said)} approved" + (f"; the rest was not: {wrong}" if wrong else ". The work begins now, the first task first." if builders else "")
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"ask": id, "said": words[:300]}))
+            elif self.path == "/deploy-how":   # how its owner puts an application live: kept in host.toml, and nothing is run
+                import deploy   # here, not at the top: it reads the modules this one does
+                app = form.get("app", "")
+                result = deploy.set_up(home, app, form.get("command", ""), form.get("address", ""), who)
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": "" if result["result"] == run.DONE else f"{result['result']}: {result['reason']}"}))
+            elif self.path == "/deploy":   # the same as `nyx deploy <app> <commit>`: exactly the commit that stood on the page
+                import deploy   # here, not at the top: it reads the modules this one does
+                app, commit, came = form.get("app", ""), form.get("commit", ""), []
+                begun_ = threading.Event()
+                def goes():
+                    try:
+                        came.append(deploy.carried(home, app, commit, who))
+                    except Exception as error:   # said where the owner looks, not lost with the thread
+                        came.append({"result": run.REFUSED, "reason": f"it ended on {type(error).__name__}"})
+                    begun_.set()
+                beside.go(goes)
+                begun_.wait(1.5)   # a refusal comes at once and is said; the rest is told by the page
+                refused_ = came and came[0]["result"] == run.REFUSED
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": f"Not put live: {came[0]['reason']}" if refused_ else ""}))
+            elif self.path == "/preview":   # one commit is started to be looked at, or ended
+                import preview   # here, not at the top: it reads the modules this one does
+                app, commit, back = form.get("app", ""), form.get("commit", ""), form.get("back", "")
+                if form.get("ended"):
+                    beside.go(lambda: preview.stop(home, app, commit))
+                else:
+                    begun_ = threading.Event()
+                    beside.go(lambda: (preview.start(home, app, commit, who), begun_.set()))
+                    begun_.wait(1.5)   # plain pages are there at once; the rest is told by the page
+                return self.send(303, "", location=back if re.fullmatch(r"/\?(item|ask)=[0-9A-Za-z]{1,64}", back) else "/")
+            elif self.path == "/background":   # the same as `nyx background on` and `off`
+                if not who:
+                    return self.lost(403, "refused: this computer has no owner yet", "")
+                said, ok = ops.stay_on(home, pathlib.Path(__file__).with_name("nyx.py"), form.get("on") == "yes")
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": form.get("app", ""), "view": "launch", "said": said if ok else f"Not changed: {said}"}))
+            elif self.path == "/market":   # its owner switches on the job that writes posts, and asks for the first
+                import opening   # here, not at the top: it reads the modules this one does
+                app = form.get("app", "")
+                result = opening.marketed(home, app, form.get("posts", ""), who)
+                if result["result"] == "asked":
+                    with contextlib.suppress(RuntimeError):   # no thread can be started: the asking is kept, and the loop takes it up
+                        self.take_up(app, "marketing")
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": "The first post is being written." if result["result"] == "asked" else f"{result['result']}: {result['reason']}"}))
+            elif self.path == "/new":   # a project from an idea alone
+                import opening   # here, not at the top: it reads the modules this one does
+                plain, ticked = lambda name: form.get(name, "").replace("\r\n", "\n"), lambda name: form.get(name) == "yes"
+                try:
+                    done = opening.begun(home, plain("idea"), plain("name"), plain("where"), ticked("leave"), ticked("market"), plain("posts") if ticked("market") else "", ticked("mine"))
+                except state.Busy:
+                    done = {"app": "", "lines": ["the record is in use on this computer; try again in a moment"]}
+                if not done["app"]:
+                    beside.tell("project", False, "Nothing was started.", *done["lines"], typed={name: plain(name) for name in ("idea", "name", "where", "market", "posts", "leave", "mine")})
+                    return self.back("/?view=add")
+                beside.forget()
+                self.take_up(done["app"], *(one for one, _ in done["asks"]))
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": done["app"], **({"ask": done["ask"]} if done["ask"] else {}), **({"said": " ".join(done["lines"])[:300]} if done["lines"] else {})}))
+            elif self.path == "/goal":   # what the owner says of a goal that fell short: words go on with it, none leave it as it is
+                import goal   # here, not at the top: it reads the modules this one does
+                id = form.get("about", "")
+                self.only = self.only or service.whose(home, id)
+                result = goal.answered(home, id, form.get("text", "").replace("\r\n", "\n"), who)
+                if result["result"] == "asked":
+                    with contextlib.suppress(RuntimeError):   # no thread can be started: the asking is kept, and the loop takes it up
+                        self.take_up(self.only, next(one["job"] for one in service.asks(home, most=None, app=self.only) if one["id"] == id))
+                said = {"said": f"{result['result']}: {result['reason']}"} if result["result"] not in ("asked", run.DONE) else {}
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"ask": id, **said}))
             elif self.path == "/replan":   # a plan its owner wants different: its job is asked again with their words, and only then is the earlier plan turned down
                 app, about, words = self.only, form.get("about", ""), form.get("text", "").replace("\r\n", "\n").strip()   # a browser sends each line break as two characters
                 self.only = app = app or service.whose(home, about)   # the home of the first application names none
@@ -2808,7 +3105,7 @@ def handler(home, token, port, beside, window=None):
 def server(home, port=8717, window=None):
     """The page's server, bound to this computer only. `port` 0 picks a free one; `window` is what the page may ask of the window of `nyx desktop` it is shown in."""
     made = http.server.ThreadingHTTPServer(("127.0.0.1", port), http.server.BaseHTTPRequestHandler)
-    made.beside = Beside()   # whoever ends the server ends this too
+    made.beside = Beside(home)   # whoever ends the server ends this too
     if window:
         window.beside = made.beside
     made.RequestHandlerClass = handler(home, secrets.token_urlsafe(32), made.server_address[1], made.beside, window)

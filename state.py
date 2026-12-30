@@ -486,6 +486,11 @@ class State:
         row = self.db.execute(f"select {', '.join(names)} from instead where item = ?", (item,)).fetchone()
         return dict(zip(names, row)) if row else None
 
+    def instead_of(self, new):
+        """What was asked for in place of the plan that this one took the place of, or None where it took none."""
+        row = self.db.execute("select item from instead where new = ? and new != ''", (new,)).fetchone()
+        return self.instead(row[0]) if row else None
+
     def insteads(self, app, job):
         """What this job is still to be asked in place of its plans that wait, the oldest first."""
         rows = self.db.execute("select item from instead where app = ? and job = ? and stands = 'asked' and item in (select id from items where status = 'waiting') order by at, rowid", (app, job)).fetchall()

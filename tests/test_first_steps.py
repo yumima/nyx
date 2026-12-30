@@ -67,7 +67,7 @@ class Steps(Fixture):
             self.press("/begin-name", owner=wrong); self.assertFalse(self.host.exists(), wrong); self.assertIn("not an account's name", self.seen())
         self.press("/begin-name", owner="me")
         self.assertEqual(tomllib.loads(self.host.read_text())["owner"], "me")
-        body = self.seen(); self.assertIn("✓ Your name", body); self.assertIn('<li class="open" aria-current=step><b>An engine</b>', body); self.assertNotIn('name="owner"', body)
+        body = self.seen(); self.assertIn("✓ Your name", body); self.assertIn('<li class="open" aria-current=step><b>A coding agent</b>', body); self.assertNotIn('name="owner"', body)
         kept = self.host.read_bytes(); self.press("/begin-name", owner="another"); self.assertEqual(self.host.read_bytes(), kept); self.assertIn("nothing was changed", self.seen())
 
     def test_settings_that_cant_be_read_are_said_and_never_written_over(self):
@@ -77,7 +77,7 @@ class Steps(Fixture):
 
     def test_only_a_coding_agent_that_is_installed_has_a_button(self):
         with installed(): body = self.seen()
-        for name in ("claude-code", "grok-build"): self.assertIn(f"Connect {name}</button>", body)
+        for name in ("claude-code", "grok-build"): self.assertIn(f'aria-label="Connect {name}">Connect</button>', body)
         with installed(False): body = self.seen()
         self.assertNotIn('action="/begin-engine"', body); self.assertIn("install Claude Code", body)
 
@@ -89,7 +89,7 @@ class Steps(Fixture):
         self.assertNotIn("claude-code", self.host.read_text())
         self.trial(); self.assertIn("claude-code", tomllib.loads(self.host.read_text())["engines"])
         with installed(): body = self.seen()
-        self.assertIn("✓ An engine", body); self.assertIn('<li class="open" aria-current=step><b>A project</b>', body)
+        self.assertIn("✓ A coding agent", body); self.assertIn('<li class="open" aria-current=step><b>A project</b>', body)
 
     def test_what_was_written_to_the_settings_during_a_try_stays(self):
         def tried(home, setting, value=None):   # meanwhile a terminal connects another engine, and names a watcher
@@ -107,7 +107,7 @@ class Steps(Fixture):
         with installed():
             for name in ("claude-code", "claude-code-strong"): connect.engine(self.home, name, say=lambda line: None, tried=lambda *asked: "")   # put right in a terminal
             body = self.seen()
-            self.assertIn("✓ An engine", body); self.assertNotIn("it is not signed in", body); self.assertNotIn('class="said failed"', body)
+            self.assertIn("✓ A coding agent", body); self.assertNotIn("it is not signed in", body); self.assertNotIn('class="said failed"', body)
         self.server.beside.tell("engine", True, "claude-code did it")
         with installed(False): self.assertNotIn("claude-code did it", self.seen())   # its program is gone: the step is open again
 

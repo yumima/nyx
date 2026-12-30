@@ -188,21 +188,21 @@ def like(folder, was):
     folder.chmod(stat.S_IMODE(was.st_mode))
 
 
-def placed(home, folder, files, owner):
+def placed(home, folder, files, owner, under=".nyx", first=FIRST):
     """Make the repository beside its place, move it there whole and record it. Raises when it can't, and then nothing of it is left."""
     temporary, commit = None, ""
     was = folder.stat() if folder.is_dir() else None   # the empty folder whose place it takes
     try:
         temporary = pathlib.Path(tempfile.mkdtemp(prefix=".nyx-new.", dir=folder.parent))
         for name, data in files.items():
-            path = temporary / ".nyx" / name
+            path = temporary / under / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
         git(temporary, "init", "--quiet", "--initial-branch=main", "--template=")
         git(temporary, "add", "--force", "--all")
-        git(temporary, "commit", "--quiet", "--no-gpg-sign", "--no-verify", "-m", FIRST)
+        git(temporary, "commit", "--quiet", "--no-gpg-sign", "--no-verify", "-m", first)
         commit = git(temporary, "rev-parse", "HEAD").stdout.strip()
-        like(temporary, was or (temporary / ".nyx").stat())   # mkdtemp's own is closed to others: as its owner had made it, or as any new folder of this account
+        like(temporary, was or (temporary / (under or ".git")).stat())   # mkdtemp's own is closed to others: as its owner had made it, or as any new folder of this account
         os.rename(temporary, folder)   # the system refuses it where something came to lie there meanwhile
         run.record(home, app=folder.name, stage="new", result="done", ref=commit, by=owner)
     except BaseException:   # Ctrl-C too

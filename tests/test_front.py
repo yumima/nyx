@@ -22,9 +22,9 @@ class Shown(Two):
         before = (self.home.data / "ledger.jsonl").read_bytes()
         status, body = self.ask("/?view=applications")
         self.assertEqual(status, 200); self.assertNotIn("<script", body)
-        for text in ('<a class="agent" href="/?only=another&amp;view=applications">', '<a class="agent" href="/?only=example&amp;view=applications">', "<h3>needs you</h3>", "<h3>idle</h3>", 'href="/?only=another&amp;view=needs" aria-label="another: 1 needs you">1 needs you</a>', '<a class="tab on" href="/?view=applications">Applications</a>', '<a class="tab" href="/?view=pipeline">Pipeline</a>'): self.assertIn(text, body)
+        for text in ('<a class="agent" href="/?only=another&amp;view=applications">', '<a class="agent" href="/?only=example&amp;view=applications">', "<h3>needs you</h3>", "<h3>idle</h3>", 'href="/?only=another&amp;view=needs" aria-label="another: 1 needs you">1 needs you</a>', '<a class="tab on" href="/?view=connections">Setup</a>', '<a class="tab" href="/?view=agents">Agents</a>'): self.assertIn(text, body)
         self.assertLess(body.index("<h3>needs you</h3>"), body.index("<h3>idle</h3>")); self.assertNotIn("<h3>halted</h3>", body); self.assertNotIn('class="flows"', body)
-        self.assertIn('class="flows"', self.ask("/?view=pipeline")[1]); self.assertIn('<a class="tab on" href="/?view=pipeline">Pipeline</a>', self.ask("/?view=pipeline")[1])
+        self.assertIn('class="flows"', self.ask("/?view=pipeline")[1]); self.assertIn('<a class="tab on" href="/?view=agents">Agents</a>', self.ask("/?view=pipeline")[1])
         item = service.inbox(self.home, "another")[0]
         self.assertIn(item["fingerprint"], self.ask(f"/?item={item['id']}")[1])   # an item's link still opens it
         status, body = self.ask("/?view=applications&only=another")

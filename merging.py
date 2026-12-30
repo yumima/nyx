@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""A merge, carried out for the owner: one change they were shown goes into the main branch of a project that names no code host.
+"""A merge, carried out for the owner: one change they were shown goes into the main branch, here, or at the code host where its pull request is.
 
 Nothing here decides anything. Two things lead here, which `tests/test_merging.py` holds: `service.merge`, for a person's press,
 and `service.by_chief`, for the yes of the chief the owner named. The change goes in as one commit under the owner's
 own git identity, made in a copy, so that no file of theirs is touched before all of it held; the project's own checks of a
-commit are run on it; and a push is never forced. What can't be done so is refused with its reason, or left to the owner's terminal.
+commit are run on it; and a push is never forced. What can't be done so is refused with its reason, or left to the owner's terminal. At a code host the host itself merges it, and only the very
+commit that was shown, once its own checks passed (`codehost.merge`).
 """
 import os
 import pathlib
@@ -132,9 +133,44 @@ def brought(application, main, old, new):
     return "" if found.returncode == 0 else why(found)
 
 
+def at_host(home, application, item):
+    """Is this a pull request that the code host merges on a yes given here?"""
+    return bool(item["ref"]) and codehost.merges(application, home.host()) and not codehost.not_ready(home, application, home.host())
+
+
+def apart(application, item, base, main):
+    """Refuse, for a chief, where something reached the main branch since the tests that touches a file of this change."""
+    path, tested = application.path, item["content"].get("base")
+    if tested == base:
+        return
+    since = guard.changed_paths(path, tested, base) if isinstance(tested, str) and re.fullmatch(r"[0-9a-f]{40,64}", tested) else None
+    ours = guard.changed_paths(path, base, item["content"]["commit"])
+    if since is None or ours is None or set(since) & set(ours):
+        raise Refused(f"{main} changed the same files since this was tested, and the two were not tested together")
+
+
+def carried_there(home, application, item, chief):
+    """The same at the code host, which makes the merge itself."""
+    main = codehost.main_branch(application)
+    if (found := git(application.path, "fetch", "--quiet", "origin", f"+refs/heads/{main}:refs/remotes/origin/{main}")).returncode:
+        raise Refused(f"the remote can't be asked for the newest {main}: {why(found)}")
+    if chief:
+        apart(application, item, told(application.path, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{main}"), main)
+    try:
+        codehost.merge(home, application, item)
+    except codehost.NotReady as error:
+        raise Refused(str(error)) from None
+    except Exception as error:
+        raise Untold(f"whether it was merged can't be told: {error if isinstance(error, RuntimeError) else type(error).__name__}") from None
+    git(application.path, "fetch", "--quiet", "origin", f"+refs/heads/{main}:refs/remotes/origin/{main}")   # what is built next starts from it; the next cycle asks again where this fails
+    return "Merged at the code host."
+
+
 def carried(home, application, item, chief=False):
     """Put the change into the main branch. Returns what is to be said beyond that, "" for nothing. Raises Refused where nothing was changed, and Untold.
     With `chief`, by the application's chief: then nothing may have reached the main branch since the tests that touches a file of this change."""
+    if at_host(home, application, item):
+        return carried_there(home, application, item, chief)
     barred = by_terminal(home, application, item)
     if barred:
         raise Refused(f"{barred}; merge it in a terminal")
@@ -148,11 +184,8 @@ def carried(home, application, item, chief=False):
         raise Refused(f"the branch {main} can't be read")
     if far and mine and git(path, "merge-base", "--is-ancestor", mine, base).returncode:
         raise Refused(f"your own {main} has commits that are not at the remote: push them first")
-    if chief and (tested := item["content"].get("base")) != base:
-        since = guard.changed_paths(path, tested, base) if isinstance(tested, str) and re.fullmatch(r"[0-9a-f]{40,64}", tested) else None
-        ours = guard.changed_paths(path, application.ref, commit)
-        if since is None or ours is None or set(since) & set(ours):
-            raise Refused(f"{main} changed the same files since this was tested, and the two were not tested together")
+    if chief:
+        apart(application, item, base, main)
     folder, words = home.data / "work" / application.config["name"] / "merge", home.data / "work" / application.config["name"] / "merge-message"
     run.cleared(path, folder)
     try:

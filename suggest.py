@@ -38,6 +38,7 @@ A_DAY = 5             # suggestions a day Nyx asks for by itself for one applica
 AT_ONCE = 2           # how many items one look asks about
 LATER = 3600          # seconds until Nyx asks by itself again after an engine could not be asked, or failed
 LIKE = 8              # earlier answers of the owner's an engine is shown
+CHANGES = 2000        # of each text of a chief's answer: its no says all that is to be done again
 LONGEST = 300         # characters of each text of a suggestion
 SUGGESTED, UNTOLD, NOTHING = "suggested", "can't tell", "nothing"   # what an asking came to
 NOT_ASKED = "not asked"   # no engine had its turn, and nothing is kept
@@ -69,7 +70,7 @@ Answer with one JSON object and nothing else: {"answer": "<number of one offered
 
 AS_CHIEF = """
 For this item you are the application's chief, and the owner is not asked: a yes of yours, Approve or Merge, is carried out at once. Say yes only where you would answer for it yourself: it does what was asked, wholly and rightly, nothing in it is out of place, and you were shown all of it.
-Where something is wrong, answer with the no that is offered and say in "why" what is to be changed. Where the choice is the owner's own, of taste, of direction or of risk, answer 0 and say in "missing" what they are to decide. Both go to the owner with your words.
+Where something is wrong, answer with the no that is offered and say in "why" exactly what is to be changed: whoever made it does it again with your words, so name every thing at once. Where the choice is the owner's own, of taste, of direction or of risk, answer 0 and say in "missing" what they are to decide: that goes to the owner.
 """
 
 
@@ -128,7 +129,17 @@ def allowed(home, st, application, item, need, host, ready, by_itself=True):
     why = left_to_you(item, need, application)
     if why:
         return None, why
-    app, config = item["app"], application.config
+    config = application.config
+    maker = config["jobs"].get(item["job"])
+    reads = guard.readings(maker, config) if maker else None
+    if reads is None:
+        return None, "it can't be told what this item was made from"
+    return may_be_asked(home, st, application, reads, list(item["marks"]), item["kind"] == "pull-request", host, ready, by_itself)
+
+
+def may_be_asked(home, st, application, reads, marks, code, host, ready, by_itself=True):
+    """The same for anything made from `reads` and marked so; with `code`, the application's own files are shown too."""
+    app, config = application.config["name"], application.config
     if host is None:
         return None, "host.toml is missing or not usable"
     stop = run.stopped(home, app)
@@ -136,13 +147,8 @@ def allowed(home, st, application, item, need, host, ready, by_itself=True):
         return None, f"stopped: {stop}"
     if most(host, app) == 0:
         return None, f"they are switched off: suggestions = 0 under [applications.{app}] in host.toml"
-    maker = config["jobs"].get(item["job"])
-    reads = guard.readings(maker, config) if maker else None
-    if reads is None:
-        return None, "it can't be told what this item was made from"
-    marks = list(item["marks"])
     own = marks == ["P"] and config["visibility"] != "public"   # every source leaves a U, so a P alone comes of a private application's own code, tests and askings: those are judged by whether its code may leave
-    job = {"enabled": True, "purpose": "suggest an answer to one item", "reads": [*reads, *(["code"] if own or item["kind"] == "pull-request" else [])], "makes": ["report"], "mode": "shadow", "schedule": "weekly", "strong": True}
+    job = {"enabled": True, "purpose": "suggest an answer to one item", "reads": [*reads, *(["code"] if own or code else [])], "makes": ["report"], "mode": "shadow", "schedule": "weekly", "strong": True}
     chosen, reason = None, "no engine is called strong: strong = true in host.toml"
     import decide   # here, not at the top: it reads this module
     chief = decide.chief_of(host, app)
@@ -339,13 +345,13 @@ def came_to(came, **more):
     return {"came": came, **dict.fromkeys(("label", "does", "why", "wrong_if", "missing"), ""), **more}
 
 
-def parsed(words, offered):
+def parsed(words, offered, longest=LONGEST):
     """What an engine's answer comes to, by the numbers it was offered: suggested, can't tell, or nothing with the reason. An answer is never mended."""
     answer = engines.parsed(words)
     number = answer.get("answer") if answer else None
     if type(number) not in (int, str):   # true is no number
         return came_to(NOTHING, missing="its answer was not readable")
-    number, said = str(number).strip(), {name: service.plain_line(answer[name])[:LONGEST] if isinstance(answer.get(name), str) else "" for name in ("why", "wrong_if", "missing")}
+    number, said = str(number).strip(), {name: service.plain_line(answer[name])[:longest] if isinstance(answer.get(name), str) else "" for name in ("why", "wrong_if", "missing")}
     if number == "0":
         return came_to(UNTOLD, missing=said["missing"]) if said["missing"] else came_to(NOTHING, missing="it couldn't tell, and gave no reason")
     if number not in offered:
@@ -438,7 +444,7 @@ def newly(home, item, apps, asked, by_itself):
                 now = service.item(home, item["id"])
                 if now is None or mark(st, now, service.need(home, now, apps)) != stands:   # answered or changed while this waited
                     raise connectors.NotReady("it changed before it was asked about: look at it again")
-                came = parsed(asked_once(home, st, app, name, host, engine, turns, by_itself, sending, SYSTEM + AS_CHIEF if need.get("chief") else SYSTEM), choices(need))
+                came = parsed(asked_once(home, st, app, name, host, engine, turns, by_itself, sending, SYSTEM + AS_CHIEF if need.get("chief") else SYSTEM), choices(need), CHANGES if need.get("chief") else LONGEST)
         except Exception as error:
             if not sent and isinstance(error, (state.Busy, ledger.Broken)):   # the asking could not be counted or written down, and was not made
                 raise

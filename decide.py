@@ -5,7 +5,8 @@
 
 The owner names a chief in host.toml: chief = "<engine>" under [applications.<name>]. From then on a plan and a change that
 wait for a yes go to it first, unless approval = "owner" stands there too. It is asked as `suggest` asks, once for an
-item as it stands, with the whole of its change. Its yes is carried out; anything else it says goes to the owner with its reason.
+item as it stands, with the whole of its change. Its yes is carried out. Its no goes back to the job that made the thing, with
+its reason, BACK times at most for one task; the no after that goes to the owner, and so does what it can't tell.
 
 What it may never decide is said here and held in code, whatever it answers: `barred` for the item, `guard` for the yes
 itself, and `merging` for what reached the main branch since the change was tested.
@@ -21,6 +22,9 @@ import state
 import suggest
 
 A_DAY = 100   # how often a day a chief is asked by itself for one application; suggestions = <number> in its table can only lower it
+
+
+BACK = 2      # how often a chief sends one task back before its owner is asked
 
 
 OPENS = {"api", "access", "auth", "private", "public", "signing", "encryption", "license", "ssh", "host"}   # beside it, a key is one that opens something
@@ -72,6 +76,32 @@ def yes(need, row):
     return bool(row) and row["came"] == suggest.SUGGESTED and row["label"] in (service.APPROVE, service.MERGE) and not ({"change", "touches", "task", "item"} & set(filter(None, row["cut"].split(", "))))
 
 
+def no(row):
+    """Is this answer of the chief's a no, given of all that waits and with what is wrong?"""
+    return bool(row) and row["came"] == suggest.SUGGESTED and row["label"] == service.REJECT and bool(row["why"]) and not row["cut"]
+
+
+def sent(st, item):
+    """How often the chief sent this task back already: a plan with those it stands in the place of, a change with those made of its plan before."""
+    if item["kind"] == "pull-request":
+        return int(st.said_of(f"sent back/{item['content'].get('for')}") or 0)
+    count, id = 0, item["id"]
+    while (before := st.instead_of(id)) and count <= BACK:
+        count, id = count + (before["who"] == nyx.CHIEF), before["item"]
+    return count
+
+
+def goes_back(st, application, item):
+    """Can the chief's no send this back to the job that made it: is there one that would do it again, and was it not sent back too often?"""
+    if sent(st, item) >= BACK:
+        return False
+    if item["kind"] == "item":
+        row = st.instead(item["id"])
+        return not service.not_instead(st, application.config, item) and not (row and row["stands"] == "nothing" and row["who"] == nyx.CHIEF)   # nothing else came of its words: asked again it would end the same way
+    plan, job = st.item(item["content"].get("for") or ""), application.config["jobs"].get(item["job"])
+    return bool(plan) and plan["kind"] == "item" and plan["status"] == run.DONE and "forgotten" not in plan["content"] and bool(job) and job["enabled"] and plan["job"] in job["reads"]
+
+
 def first(home, st, item, apps, need, known):
     """What an item needs, once the chief comes first: `need` as it is where there is no chief or it is not the chief's; else with
     `yours` off while the chief has yet to decide or its yes is about to be carried out, and with a word of why where it leaves it to the owner."""
@@ -88,6 +118,8 @@ def first(home, st, item, apps, need, known):
         return says(why)
     stands = suggest.mark(st, item, need)
     row, broke = st.suggestion(item["id"], stands), suggest.failed(st, item["id"], stands)
+    if no(row) and goes_back(st, application, item):
+        return need | {"yours": False, "chief": chief_of(host, item["app"]), "asks": need["ask"], "ask": "Nothing to do. The chief sends this back with what is wrong, and it is done again."}
     if row and not yes(need, row):
         return need if row["came"] == suggest.SUGGESTED and not row["cut"] else says(f"it was shown only a part of the {row['cut']}" if row["cut"] else row["missing"] or "it gave no answer")
     if not row:
@@ -95,6 +127,9 @@ def first(home, st, item, apps, need, known):
         name, lacks = suggest.allowed(home, st, application, item, need, host, ready)
         if name is None or broke:
             return says(f"it can't be asked now: {broke[0] if broke else lacks}")
+    waits = service.there_yet(st, item) if row else ""
+    if waits:
+        return need | {"yours": False, "chief": chief_of(host, item["app"]), "asks": need["ask"], "note": need["note"].replace(f"Not merged yet: {waits}.", "").strip(), "ask": f"Nothing to do. The chief said yes, and it is merged by itself once it can be: {waits}."}
     return need | {"yours": False, "chief": chief_of(host, item["app"]), "asks": need["ask"],
                    "ask": "Nothing to do. The chief decides this, and you are asked only if it can't."}
 
@@ -116,4 +151,7 @@ def look(home, app, asked=None):
         if yes(item["need"], row):
             came = service.by_chief(home, item["id"], item["fingerprint"], row)
             said.append(f"{item['app']} {item['job']} the chief said yes to {item['id'][:8]}: {came['result']}: {came['reason']}")
+        elif no(row):
+            came = service.back_by_chief(home, item["id"], item["fingerprint"], row)
+            said.append(f"{item['app']} {item['job']} the chief sent {item['id'][:8]} back: {came['result']}: {came['reason']}")
     return said

@@ -237,7 +237,7 @@ class PageChief(Fixture):
         self.waiting(); due = ("1 needs you", "/?only=&view=needs", False)
         for path in ("/", "/chief", "/?view=work", "/?view=needs", "/?view=done", "/nothing"): self.assertEqual(self.entries(path), [("Nyx", "/", False), due, ("Details", "/?view=details", False)], path)
         for path in (HERE, "/?only=example", "/?only=example&view=work"): self.assertEqual(self.entries(path), [("Nyx", "/?only=example", False), due, ("Details", "/?only=example&view=details", False)], path)   # it keeps the choice
-        for view in ui.HOOD: self.assertEqual(self.entries(f"/?view={view}"), [("Nyx", "/", False), due, *((label, f"/?view={name}", name == view) for name, label in ui.HOOD.items())], view)   # the tabs stand in the same row
+        for view in ui.HOOD: self.assertEqual(self.entries(f"/?view={view}"), [("Nyx", "/", False), due, *((ui.HOOD[name], f"/?view={name}", name == ui.TABS[view]) for name in ("agents", "changes", "connections"))], view)   # the tabs stand in the same row
         body = self.ask("GET", HERE)[1]; self.assertIn(f'<body class="home">{ui.FIGURES}<div class="desk"><div class="side"><header>', body); foot = body.split('<div class="foot">')[1].split("</div>")[0]; self.assertIn('action="/stop"', foot); self.assertIn('<input type="hidden" name="only" value="example"></form>', foot)
         for path in ("/?view=system", "/nothing"): self.assertIn('action="/stop"', self.ask("GET", path)[1].split("</header>")[0], path)
         for path, on in ((HERE, "Chat"), ("/?view=new", "New task")):
@@ -247,7 +247,7 @@ class PageChief(Fixture):
     def test_the_details_open_at_the_tab_that_was_open_last(self):
         def leads(path):
             status, _, where, _ = self.ask("GET", path); self.assertEqual(status, 303, path); return where
-        self.assertEqual(leads("/?view=details"), "/?view=pipeline")   # none was
+        self.assertEqual(leads("/?view=details"), "/?view=agents")   # none was
         for view in ui.HOOD: self.ask("GET", f"/?view={view}"); self.ask("GET", "/"); self.ask("GET", "/?view=needs"); self.assertEqual(leads("/?view=details"), f"/?view={view}"); self.assertEqual(leads("/?only=example&view=details"), f"/?only=example&view={view}")
         self.assertEqual(self.ask("GET", leads("/?view=details&only=%3Cb%3E%0d%0aX:y"))[0], 404)   # a name nothing is known by is refused as ever
     def test_a_header_that_cannot_be_read_loses_no_words(self):

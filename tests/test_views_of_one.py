@@ -35,13 +35,13 @@ class Views(Two):
         for view in (*ui.HOOD, *ui.AT_HOME):
             status, body = self.ask(f"/?view={view}&only=another"); rest, header = re.sub(r'<div class="strip".*?</div>', "", self.below(body), flags=re.S), re.sub(r'<section class="hood.*?</section>', "", body.split("</header>")[0], flags=re.S)
             self.assertEqual(status, 200, view); self.assertNotIn("example", rest, view); self.assertIn("another", rest, view); self.assertIn("example", self.below(self.ask(f"/?view={view}")[1]), view)
-            for name in ui.HOOD if view in ui.HOOD else (): self.assertIn(f'<a class="tab{" on" if name == view else ""}" href="/?only=another&amp;view={name}">', body)
+            for name in set(ui.TABS.values()) if view in ui.HOOD else (): self.assertIn(f'<a class="tab{" on" if name == ui.TABS[view] else ""}" href="/?only=another&amp;view={name}">', body)
             self.assertIn('<a class="tab name" href="/?only=another">Nyx</a>', header); self.assertNotIn('href="/"', body); self.assertEqual(rest.count('href="/?'), rest.count('href="/?only=another') + rest.count('<a class="begins" href="/?only=&amp;view=add">'), view)   # every link of the page keeps it, but for the menu's other entries and the one that opens another project
             self.assertEqual(header.count('href="/?'), header.count('href="/?only=another') + 1, view)   # and for the number, which is of all of them
             self.assertEqual(body.count("</form>"), body.count('<input type="hidden" name="only" value="another"></form>'), view); self.assertEqual(body.count("</form>"), body.count('name="only"'), view)   # and so does every form, once
             status, body = self.ask(f"/?view={view}&only=" + urllib.parse.quote("<b>nobody</b>"))
             self.assertEqual(status, 404, view); self.assertIn("another", body); self.assertIn("example", body); self.assertNotIn("<b>nobody", body); self.assertNotIn('action="/resume"', body)
-        body = self.ask("/?view=agents")[1]; self.assertIn('<a class="tab" href="/?view=pipeline">Pipeline</a>', body); self.assertIn('<a class="tab name" href="/">Nyx</a>', body); self.assertNotRegex(re.sub(r'<section class="hood.*?</section>', "", body.split("</header>")[0], flags=re.S), r"only=\w"); self.assertNotIn("only=", self.below(body))
+        body = self.ask("/?view=agents")[1]; self.assertIn('<a class="tab" href="/?view=changes">Changes</a>', body); self.assertIn('<a class="tab name" href="/">Nyx</a>', body); self.assertNotRegex(re.sub(r'<section class="hood.*?</section>', "", body.split("</header>")[0], flags=re.S), r"only=\w"); self.assertNotIn("only=", self.below(body))
         body = self.ask("/?view=pipeline&only=another")[1]
         self.assertIn(f'href="/?only=another&amp;item={service.inbox(self.home, "another")[0]["id"]}"', body); self.assertNotIn(service.inbox(self.home, "example")[0]["id"], body); self.assertIn('href="/?only=&amp;view=needs">2 need you</a>', body)   # whichever is chosen, as many as the link leads to
         self.assertEqual(self.ask("/?only=&view=needs")[1].count('class="wanted"'), 2); self.assertEqual(self.ask("/?only=another&view=needs")[1].count('class="wanted"'), 1)
