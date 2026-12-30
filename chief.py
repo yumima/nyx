@@ -672,15 +672,19 @@ def waiting(home, app):
     return sorted(found, key=lambda one: (one["at"], one["id"]))
 
 
+TURN = threading.RLock()   # held while a waiting asking is begun, and while one is taken away: words that were taken back are never asked
+
+
 def leave(home, app, id):
-    """Take a waiting asking away; what it was, or None where it is gone: of two that ask at once, one is given it."""
-    note = next((one for one in waiting(home, app) if one["id"] == id), None)
-    try:
-        if note is not None:
-            note_of(home, app, id).unlink()
-    except FileNotFoundError:
-        return None
-    return note
+    """Take a waiting asking away; what it was, or None where it is gone or was begun: of two that ask at once, one is given it."""
+    with TURN:
+        note = next((one for one in waiting(home, app) if one["id"] == id), None)
+        try:
+            if note is not None:
+                note_of(home, app, id).unlink()
+        except FileNotFoundError:
+            return None
+        return note
 
 
 class Later:
@@ -704,20 +708,21 @@ class Later:
         while time.time() < until:
             if engines.OVER.is_set():
                 return None   # its note stays, and whoever opens Nyx next is told
-            there = waiting(self.home, self.app)
-            if not any(one["id"] == self.note["id"] for one in there):
-                return None
-            if next((one["id"] for one in there if not one["ended"]), self.note["id"]) == self.note["id"]:   # each in its turn
-                try:
-                    asking = begin(self.home, self.app, self.note["words"], self.note["about"])
-                    leave(self.home, self.app, self.note["id"])
-                    return asking
-                except Passing as error:
-                    self.note["why"] = error.why
-                except Refused as error:
-                    return self.over(error.why)
-                except (state.Busy, OSError, ledger.Broken) as error:
-                    return self.over(f"it could not be begun: {type(error).__name__}")
+            with TURN:
+                there = waiting(self.home, self.app)
+                if not any(one["id"] == self.note["id"] for one in there):
+                    return None
+                if next((one["id"] for one in there if not one["ended"]), self.note["id"]) == self.note["id"]:   # each in its turn
+                    try:
+                        asking = begin(self.home, self.app, self.note["words"], self.note["about"])
+                        leave(self.home, self.app, self.note["id"])
+                        return asking
+                    except Passing as error:
+                        self.note["why"] = error.why
+                    except Refused as error:
+                        return self.over(error.why)
+                    except (state.Busy, OSError, ledger.Broken) as error:
+                        return self.over(f"it could not be begun: {type(error).__name__}")
             time.sleep(look)
         run.record(self.home, app=self.app, stage="chief", engine="", result="not asked", reason="Nyx was busy for too long")
         return self.over(f"Nyx was busy for {PATIENT // 60} minutes: {self.note['why']}")

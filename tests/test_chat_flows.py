@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """An asking of the chief is never lost, it is told how the work stands and nothing it may not be, and what it says is heard as it is said and drawn as it is meant."""
-import json, os, pathlib, re, sys, tempfile, time, unittest, unittest.mock
+import json, os, pathlib, re, sys, tempfile, threading, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import chief, engines, nyx, run, service, state, ui
 import test_chief, test_page_chief
@@ -88,6 +88,13 @@ class Kept(test_page_chief.Fixture):
         self.assertEqual(press("/chief-again", second["id"])[0], 200); self.assertIn("later", self.talk())   # still stopped: refused, and still there
         service.resume(self.home, "the-owner", "example"); self.assertEqual(press("/chief-again", second["id"])[2], TALK); self.over(); self.assertEqual(press("/chief-again", second["id"])[0], 200)
         self.assertEqual([one["words"] for one in chief.turns(self.home, "example")], ["LONG", "later"]); self.assertEqual(chief.waiting(self.home, "example"), [])
+    def test_words_that_were_taken_back_are_never_asked_not_even_as_their_turn_comes(self):
+        real, took, tries = chief.begin, [], []; later = chief.Later(self.home, "example", "never mind", None, "busy"); id = later.note["id"]
+        def begin(*given):   # they are taken back just as they are begun
+            one = threading.Thread(target=lambda: took.append(chief.leave(self.home, "example", id))); one.start(); one.join(.2); tries.append((one, list(took))); return real(*given)
+        with unittest.mock.patch.object(chief, "begin", begin): asking = later.begun(.01)
+        ((one, before),) = tries; one.join(10); self.assertEqual((before, took), ([], [None]))   # too late, and said so: nobody was told that they were left out
+        self.assertEqual(asking.answer()["words"], "never mind"); again = chief.Later(self.home, "example", "nor this", None, "busy"); self.assertIsNotNone(chief.leave(self.home, "example", again.note["id"])); self.assertIsNone(again.begun(.01)); self.assertEqual(len(chief.turns(self.home, "example")), 1)
     def test_what_a_nyx_that_was_closed_left_waiting_is_said_and_holds_nobody_up(self):
         note = chief.Later(self.home, "example", "from before", None, "busy").note; path = chief.note_of(self.home, "example", note["id"]); self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         chief.keep(self.home, "example", note | {"born": "another start"}); self.assertIn("Not asked: Nyx was closed before it was asked", self.talk()); self.assertEqual(self.send("What is it?")[2], HERE); self.over(); self.assertEqual(self.ran(), 1)
