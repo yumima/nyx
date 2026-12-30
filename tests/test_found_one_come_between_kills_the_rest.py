@@ -18,6 +18,8 @@ class OneComeBetween(unittest.TestCase):
 
         def between(*words, **how):
             """Nyx is ended just as this program was made, before it is noted as started."""
+            if made:   # what is started to end the others, such as `ps` where there is no /proc
+                return real(*words, **how)
             made.append(real(*words, **how))
             self.addCleanup(made[0].wait); self.addCleanup(made[0].kill)
             self.addCleanup(engines.over().cancel)
