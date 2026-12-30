@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The schedule, the owner's other commands, the session, and looking after Nyx itself."""
-import contextlib, datetime, io, json, os, pathlib, shutil, subprocess, sys, tarfile, tempfile, threading, time, tomllib, unittest, unittest.mock
+import contextlib, datetime, io, json, os, pathlib, shutil, signal, subprocess, sys, tarfile, tempfile, threading, time, tomllib, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import ledger, nyx, ops, run, service, session, state
 import test_path
@@ -428,8 +428,8 @@ class Commands(Fixture):
             def poll(self): return self.over
             def terminate(self): self.told.append("terminate"); self.over = -15
             def wait(self, timeout): self.told.append("wait")
-        started, advice, minutes = [], [], []
-        def start(name, *words): one = Program(name); (advice if words == ("suggest", "--due") else started).append(one); return one
+        started, advice, goals, minutes = [], [], [], []
+        def start(name, *words): one = Program(name); {(): started, ("suggest", "--due"): advice, ("suggest", "--goals"): goals}[words].append(one); return one
         def sleep(seconds):
             minutes.append(seconds)
             if len(minutes) == 2: started[0].over = 0                 # its work is done: the next minute it is started again
@@ -440,6 +440,7 @@ class Commands(Fixture):
         with self.assertRaises(KeyboardInterrupt): ops.loop(self.home, print, start=start, sleep=sleep)
         self.assertEqual([one.name for one in started], ["example", "another", "example"])   # one at work is left to it: no second program for it
         self.assertEqual([(one.name, one.told) for one in advice], [("example", ["terminate", "wait"]), ("another", ["terminate", "wait"])])   # advice is asked for beside it: neither waits for the other
+        self.assertEqual([(one.name, one.told) for one in goals], [(one.name, one.told) for one in advice])   # a goal is checked beside both, and holds up neither
         self.assertEqual([one.told for one in started], [[], ["terminate", "wait"], ["terminate", "wait"]])   # however the loop ends, what it started ends with it
     def test_one_applications_due_jobs_are_done_by_a_program_of_their_own(self):
         os.environ["NYX_CONFIG"], os.environ["NYX_DATA"] = str(self.home.config), str(self.home.data)
@@ -455,6 +456,12 @@ class Commands(Fixture):
             self.assertEqual(command("run", "--due", "nothing"), (0, ""))
         finally:
             del os.environ["NYX_CONFIG"], os.environ["NYX_DATA"]
+    def test_a_goal_is_checked_by_a_program_of_its_own_and_nothing_that_waits_stands_behind_it(self):
+        import decide, goal
+        for words, ran in (("--due", ["decide"]), ("--goals", ["goal"])):
+            looked = []
+            with unittest.mock.patch.object(decide, "look", lambda *_: looked.append("decide") or []), unittest.mock.patch.object(goal, "look", lambda *_: looked.append("goal") or []), unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}), unittest.mock.patch.object(signal, "signal", lambda *_: None): self.assertEqual(nyx.main(["suggest", words, "example"]), 0)
+            self.assertEqual(looked, ran)
     def test_in_the_session_a_yes_can_name_a_time(self):
         self.waiting(); said = []
         def play(*lines):
