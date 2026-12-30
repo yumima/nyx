@@ -65,7 +65,7 @@ class Tabs(Two):
         self.reject("another"); self.reject("example"); self.list(self.app)   # nothing needs the owner, so no number leads out of the choice
         pressed = re.search(r'<a class="[^"]*" href="([^"]*)"><svg.*?</svg>Chat</a>', self.seen("/"))[1]
         details = re.search(r'href="([^"]*)">Details</a>', self.seen(html.unescape(pressed)))[1]; self.assertIn("only=example", details)
-        tabs = self.seen(self.ask("GET", html.unescape(details))[2]); body = self.seen(html.unescape(re.search(r'href="([^"]*)">Applications</a>', tabs)[1]))
+        tabs = self.seen(self.ask("GET", html.unescape(details))[2]); body = self.seen(html.unescape(re.search(r'href="([^"]*)">Setup</a>', tabs)[1]))
         for way in ways: self.assertIn(way, body)
         body = self.seen("/?only=&view=applications"); self.assertIn('href="/?only=example&amp;view=applications"', body); self.assertIn('href="/?view=add"', body); self.assertNotIn(ways[0], body)
         self.assertIn('action="/add"', self.seen("/?only=&view=add"))

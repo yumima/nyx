@@ -56,6 +56,34 @@ class Opening(test_first_steps.Steps):
         return folder
     def at(self, folder, *args): return subprocess.run(["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@localhost", *args], check=True, capture_output=True, text=True).stdout
     def open(self, **more): return opening.opened(self.home, self.shop, GOAL, **{"tests": ["sh test.sh"], "leave": True, **more})
+    def named(self): return unittest.mock.patch.dict(os.environ, {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@localhost", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@localhost"})
+    def begun(self, idea="A page that tracks my reading list", **more):
+        with self.named(): return opening.begun(self.home, idea, **{"where": str(self.root / "code"), "leave": True, **more})
+    def test_an_idea_alone_becomes_a_project_with_its_plan_asked(self):
+        done = self.begun(); folder = self.root / "code" / "page-tracks-reading"; self.assertEqual(done["app"], "page-tracks-reading", done); self.assertIn("reading list", (folder / "README.md").read_text()); self.assertEqual(self.at(folder, "log", "--format=%s").splitlines(), ["What it is to be, in its owner's words"]); self.assertFalse((folder / ".nyx").exists())
+        application = run.applications(self.home)[done["app"]]; self.assertEqual(application.config["tests"]["on_commit"], ["sh test.sh"]); self.assertIn("walking skeleton", application.files["jobs/planner.md"].decode() if isinstance(application.files["jobs/planner.md"], bytes) else application.files["jobs/planner.md"]); self.assertEqual([one["text"] for one in service.asks(self.home, app=done["app"])], ["A page that tracks my reading list"])
+    def test_an_idea_that_can_not_be_begun_leaves_no_folder(self):
+        before = sorted((self.root / "code").iterdir())
+        for more, words in (({"idea": " "}, "some words"), ({"leave": False}, "have not said"), ({"name": "../up"}, "plain word"), ({"name": "shop"}, "is there already"), ({"where": str(self.root / "gone")}, "not a folder"), ({"market": True, "posts": "me"}, "https address")):
+            done = self.begun(**more); self.assertEqual(done["app"], ""); self.assertIn(words, " ".join(done["lines"]))
+        service.stop(self.home, service.owner(self.home)); self.assertEqual(self.begun()["app"], ""); self.assertEqual(sorted((self.root / "code").iterdir()), before)
+    def test_the_first_page_takes_an_idea_and_nothing_typed_is_lost(self):
+        body = self.seen("/?view=add"); self.assertIn('action="/new"', body); self.assertIn("Or open a project you have", body)
+        self.ask("POST", "/new", {"token": self.token(), "idea": "A tide clock", "where": str(self.root / "code")}); self.assertIn("A tide clock", self.seen("/?view=add"))
+        with self.named(): status, _, where = self.ask("POST", "/new", {"token": self.token(), "idea": "A tide clock", "where": str(self.root / "code"), "leave": "yes"})
+        self.assertEqual(status, 303); self.assertIn("only=tide-clock", where)
+        self.assertEqual(self.ask("POST", "/new", {"idea": "x", "leave": "yes"})[0], 403)
+    def test_marketing_is_switched_on_by_the_owner_alone_and_every_post_still_waits(self):
+        self.open(); self.assertIn('action="/market"', ui.launch(self.home, "k", "shop")); owner = service.owner(self.home); kept = self.home.config / "projects" / "shop"
+        with self.named():
+            for who, posts in (("", ""), (nyx.CHIEF, ""), (owner, "me at x")): self.assertEqual(opening.marketed(self.home, "shop", posts, who)["result"], run.REFUSED)
+            self.assertEqual(opening.marketed(self.home, "shop", "https://x.com/shop", owner)["result"], "asked"); self.assertEqual(opening.marketed(self.home, "shop", "", owner)["result"], run.REFUSED)
+        config = run.applications(self.home)["shop"].config; self.assertEqual((config["jobs"]["marketing"]["mode"], config["outputs"]["posts"]["connector"]), ("approve", nyx.BY_HAND)); self.assertEqual(self.at(kept, "status", "--porcelain"), "")
+    def test_the_chief_is_another_program_than_the_planner_where_there_is_one(self):
+        entry = lambda command: f'kind = "model"\nruns = "outside"\nmonthly_cap = "unlimited"\nstrong = true\nsealed = true\ncommand = ["{command}", "{{task}}"]\nonly_reads = ["-r"]\n'
+        self.host.write_text(self.host.read_text().split("[engines.thinker]")[0] + "[engines.one]\n" + entry("a")); self.assertEqual(nyx.host_problems(tomllib.loads(self.host.read_text())), [])
+        ready = unittest.mock.patch.object(engines, "available", lambda host, home=None, **more: dict.fromkeys(host["engines"])); ready.start(); self.addCleanup(ready.stop)
+        found = opening.hands(self.home); self.assertEqual((found["plans"], found["chief"], found["second"]), ("one", "one", False)); self.host.write_text(self.host.read_text() + "[engines.two]\n" + entry("b")); found = opening.hands(self.home); self.assertEqual((found["plans"], found["chief"], found["second"]), ("one", "two", True))
     def nothing_left(self):
         self.assertEqual(self.listed(), ""); self.assertFalse((self.home.config / "projects" / "shop").exists()); self.assertNotIn("applications", tomllib.loads(self.host.read_text()))
 
@@ -198,7 +226,7 @@ class Opening(test_first_steps.Steps):
     def test_who_says_yes_is_told_before_a_project_is_opened_and_can_be_the_owner(self):
         does = opening.hands(self.home) | {"chief": "wise"}; host = lambda: (self.home.config / "host.toml").read_text()
         with unittest.mock.patch.object(opening, "hands", return_value=does): body = ui.project_step(self.home, "t", ui.Doing(folder=str(self.shop)))
-        self.assertIn("Its chief, wise, approves the plan and merges into", body); self.assertIn('name="mine"', body)
+        self.assertIn("A chief agent approves the plan and merges what passes into", body); self.assertIn('name="mine"', body)
         before = host(); opening.granted(self.home, "one", ["true"], "wise", False, True); self.assertIn('approval = "owner"', host()); opening.ungranted(self.home, "one"); self.assertEqual(host().strip(), before.strip())
         opening.granted(self.home, "one", ["true"], "wise", False); self.assertNotIn("approval", host())
 

@@ -42,16 +42,22 @@ schedule = "on_new"
 AGENT = '''#!/usr/bin/env python3
 """A stand-in for a coding agent with its own sign-in: it does what the task's words ask, in the folder it was started in."""
 import pathlib, sys
-import json
+import json, re
 if not (pathlib.Path.home() / ".claude/signed-in").is_file(): sys.exit("Not logged in. Please run /login")
 task = sys.argv[sys.argv.index("-p") + 1]
-if "you are the application's chief" in task: sys.exit(print(json.dumps({"answer": "1", "why": "It is what was asked.", "wrong_if": "it was not", "missing": ""})))
+if "whether the goal was reached" in task: sys.exit(print(json.dumps({"parts": [{"part": "the price is right", "answer": "holds" if pathlib.Path("price.txt").read_text() == "12\\n" else "fails", "why": "price.txt says " + pathlib.Path("price.txt").read_text().strip()}], "see": "Open price.txt.", "next": ""})))
+elif "you are the application's chief" in task and "+99" in task: sys.exit(print(json.dumps({"answer": re.search(r"(\\d+): Reject", task)[1], "why": "The price is 99, and it is to be 12.", "wrong_if": "it is 12", "missing": ""})))
+elif "you are the application's chief" in task: sys.exit(print(json.dumps({"answer": "1", "why": "It is what was asked.", "wrong_if": "it was not", "missing": ""})))
 elif "ok.txt" in task: pathlib.Path("ok.txt").write_text("ok\\n")
 elif '"ok": true' in task: sys.exit(print('{"ok": true}'))
-elif "# planner" in task: sys.exit(print(json.dumps({"proposals": [{"kind": "item", "content": {"title": title, "why": "It is wanted.", "spec": "1. In price.txt write 12.", "done": ["the price is 12"], "test": "test_price.sh", "files": ["price.txt", "test_price.sh"], "risks": "none seen"}} for title in ("Make the price 12", "Say the price aloud")]})))
+elif "# planner" in task: sys.exit(print(json.dumps({"proposals": [{"kind": "item", "content": {"title": title, "why": "It is wanted.", "spec": "1. In price.txt write 12.", "done": ["the price is 12"], "test": "test_price.sh", "files": ["price.txt", "test_price.sh", *(["test.sh"] if "walking skeleton" in task else [])], "risks": "none seen"}} for title in ("Make the price 12", "Say the price aloud")]})))
 elif "# critic" in task: sys.exit(print(json.dumps({"proposals": [{"kind": "report", "content": {"findings": [], "done": [{"number": 1, "answer": "holds", "why": "price.txt says 12"}]}}]})))
 elif "BREAK IT" in task: pathlib.Path("price.txt").write_text("0\\n")
-else: pathlib.Path("price.txt").write_text("12\\n"); pathlib.Path("test_price.sh").write_text('test "$(cat price.txt)" -ge 10\\n')
+else:
+    if "PICKY" in task and "turned down by the application's chief" not in task: pathlib.Path("price.txt").write_text("99\\n")
+    else: pathlib.Path("price.txt").write_text("12\\n")
+    if not pathlib.Path("test.sh").exists(): pathlib.Path("test.sh").write_text("test -s price.txt\\n")
+    pathlib.Path("test_price.sh").write_text('test "$(cat price.txt)" -ge 10\\n')
 print("done")
 '''
 

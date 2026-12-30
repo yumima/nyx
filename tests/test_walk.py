@@ -7,7 +7,7 @@ from test_one_application import ENGINES, Two
 
 LONG = "A title that goes on and on, " * 8 + "to its very end"
 ADDRESS = "https://code.example.com/owner/example/pull/" + "1234567890" * 12
-TABS = ["Applications", "Pipeline", "Agents", "Changes", "System", "Connections"]
+TABS = ["Agents", "Changes", "Setup"]
 PRESSED = ("a", "summary", "button", "select", "input[type=text]", "input[type=datetime-local]", ".judge label")
 
 
@@ -89,11 +89,11 @@ class Walk(Two):
                 self.every_way(page, path); self.assertTrue(page.title.endswith(" · Nyx"), path); hooded, adding = bool(page.tabs), query.get("view") == ["add"]
                 self.assertEqual(body.count('<form class="ask" method="post" action="/chief-ask"'), 0 if hooded or adding else 1, path); self.assertEqual([words for words, _, _ in page.tabs], TABS if hooded else [], path)
                 if hooded:
-                    (on,) = [words for words, _, is_on in page.tabs if is_on]; self.assertEqual(page.title.split(" · ")[0], on, path)
+                    (on,) = [words for words, _, is_on in page.tabs if is_on]; self.assertEqual(ui.HOOD[ui.TABS[next(view for view, label in ui.HOOD.items() if label == page.title.split(" · ")[0])]], on, path)   # what a tab leads on to stands under it
                 elif adding: self.assertTrue(page.title.startswith("Open a project"), path)   # one thing to do, with nothing beside it
                 elif "item" in query: self.assertTrue(page.title.startswith(service.title(service.item(self.home, query["item"][0]))[:20]), (path, page.title))
                 elif "ask" in query: self.assertTrue(page.title.startswith("A title"), (path, page.title))
-                elif not page.title.startswith(("A title", "New in")): self.assertIn(page.title.split(" · ")[0], ("Chat", "New task", "Needs you", "Done"), path)   # a home opens on the work that is under way
+                elif not page.title.startswith(("A title", "New in")): self.assertIn(page.title.split(" · ")[0], ("Chat", "New task", "Needs you", "Done", "Launch"), path)   # a home opens on the work that is under way
                 titles.setdefault(page.title, path)
             for where in [where for where, _ in page.links]: self.assertTrue(where.startswith(("/", "https://")), (path, where))
             waiting.extend([(where, False) for where, _ in page.links if where.startswith("/")] + [(where, True) for where in page.frames])
@@ -177,7 +177,7 @@ class Walk(Two):
         self.assertIn((None, ".scroll", {"overflow-x": "auto"}), rules(ui.STYLE))
         for _, selector, held in rules(ui.STYLE):   # a border drawn inside its size would make a drawing smaller
             if selector == ".timeline" and "border" in held: self.assertEqual(held.get("box-sizing"), "content-box")
-        for view, many in (("system", 1), ("agents", 1), ("pipeline", 1)):
+        for view, many in (("system", 1), ("agents", 2), ("pipeline", 1)):
             body = self.ask(f"/?view={view}")[1]; drawings = re.findall(r'(<div class="scroll(?: drawn)?">)?<svg ([^>]*role="img"[^>]*)>', body); self.assertEqual(len(drawings), many, view)
             for box, given in drawings:
                 self.assertTrue(box, view); wide, high = re.search(r'viewBox="\S+ \S+ (\S+) (\S+)"', given).groups(); self.assertIn(f' width="{wide}" height="{high}"', given)

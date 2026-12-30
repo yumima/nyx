@@ -97,6 +97,18 @@ class Journeys(world.World):
         while ask("GET", f"/?only=pub&ask={asked}")[1].count("<small>merged</small>") < 2: self.assertLess(time.monotonic(), end); time.sleep(0.3)
         self.assertEqual(git("show", "main:price.txt"), "12\n"); self.assertEqual((pub / "price.txt").read_text(), "12\n"); self.assertNotEqual(git("rev-parse", "main"), before); self.assertEqual(git("status", "--porcelain"), "")
         self.assertEqual(git("rev-list", "--count", "main").strip(), "2"); self.assertIn("merged by the chief", git("log", "-1", "--format=%B", "main")); self.assertIn("pub: ok", self.nyx("check"))
+    def test_an_idea_goes_all_the_way_to_a_live_application(self):
+        """From a few words at the page to an application that is live and watched: the chief sends one change back, the goal is checked when all is merged, and only the press that puts it live is the owner's."""
+        self.agent(); self.nyx("init", "me"); self.nyx("connect", "engine", "claude-code"); self.nyx("connect", "engine", "claude-code-strong"); page, ask = self.page(); token = re.search(r'name="token" value="([^"]+)"', ask("GET", "/?view=add")[1])[1]
+        def until(path, words):
+            end = time.monotonic() + 90
+            while words not in (shown := ask("GET", path)[1]): self.assertLess(time.monotonic(), end, f"{words!r} never came: {re.sub('<[^>]+>', ' ', shown.partition('<article>')[2].partition('</article>')[0])[:1500]}"); time.sleep(0.3)
+            return shown
+        self.assertEqual(ask("POST", "/new", token=token, idea="A shop with the right price. PICKY", name="till", where=str(self.home), leave="yes")[0], 303); till = self.home / "till"; self.assertTrue((till / "README.md").is_file(), re.sub("<[^>]+>", " ", ask("GET", "/?view=add")[1])[-900:])
+        shown = until("/?only=till", "Goal reached"); git = lambda *asked: subprocess.run(["git", "-C", str(till), *asked], check=True, capture_output=True, text=True, env=self.env).stdout
+        self.assertEqual(git("show", "main:price.txt"), "12\n"); self.assertNotIn("+99", git("log", "-p", "main", "--", "price.txt")); self.assertIn("Tests pass with everything merged", shown); self.assertIn("sent back to be built again", (self.data / "ledger.jsonl").read_text() if (self.data / "ledger.jsonl").exists() else self.nyx("log", "till"))
+        out = self.top / "out"; ask("POST", "/deploy-how", token=token, app="till", command=f"cp price.txt {out}", address=""); shown = ask("GET", "/?only=till&view=launch")[1]; self.assertFalse(out.exists())
+        form = dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)"', re.search(r'<form[^>]*action="/deploy".*?</form>', shown, re.S)[0])); self.assertEqual(ask("POST", "/deploy", **form)[0], 303); until("/?only=till&view=launch", "Everything that is built is live"); self.assertEqual(out.read_text(), "12\n")
     def test_the_record_comes_back_from_a_backup_with_what_waited(self):
         self.connected(self.mastodon); self.says("mastodon", text="Hello.", reply_to="7001"); self.nyx("run", "shop", "mastodon-replies"); one = self.only("mastodon"); kept = self.top / "backup"
         self.nyx("backup", str(kept)); self.data.rename(self.top / "lost"); self.nyx("recover", str(kept)); self.assertEqual(self.only("mastodon")["id"], one["id"]); self.assertIn("verified", self.nyx("status")); self.assertEqual(self.mastodon.posts, {})

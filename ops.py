@@ -645,6 +645,62 @@ def loop_state():
     return "on" if said == "active" else "starting" if said in ("activating", "reloading", "deactivating") else "off" if said in ("inactive", "failed", "unknown") else "unknown"
 
 
+def quoted(word):
+    """One word of a command as systemd reads it."""
+    return '"' + str(word).replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$") + '"'
+
+
+def stays_on(home, script):
+    """Does the loop go on when no window of Nyx is open? ("on" or "off", ""), or ("no", why) where it can't be switched here."""
+    import desktop
+    loop, mine = loop_file(), starts(loop_file(), script)
+    if why := desktop.elsewhere():
+        return "no", why
+    if not is_the_services(home):
+        return "no", "this Nyx has a home of its own, and a service works on the usual one"
+    if mine is not True and os.path.lexists(loop):
+        return "no", f"a service of another making is there: {loop}"
+    if shutil.which("launchctl" if MAC else "systemctl") is None:
+        return "no", "this system has no services an account can start"
+    return ("on" if mine and loop_state() in ("on", "starting") else "off"), ""
+
+
+def stay_on(home, script, on):
+    """Switch it: a service of this account that runs `nyx run`, from now on and at each login, or none. Returns (what is so now, ok). It is the owner's to
+    switch: `nyx background` and the page's button alone lead here. Only a service that starts this very program is ever written over or removed."""
+    now, why = stays_on(home, script)
+    if now == "no":
+        return why, False
+    loop, script = loop_file(), pathlib.Path(script).resolve()
+    if not on:
+        if loop.exists():
+            if MAC:
+                asked("launchctl", "bootout", f"gui/{os.getuid()}/{AGENT}", wait=180)
+            else:
+                asked("systemctl", "--user", "disable", "--now", loop.name, wait=180)
+            if loop_state() in ("on", "starting"):
+                return "the service was not seen to stop", False
+            loop.unlink(missing_ok=True)
+            if not MAC:
+                asked("systemctl", "--user", "daemon-reload")
+        return "Nyx works only while its window is open.", True
+    loop.parent.mkdir(parents=True, exist_ok=True)
+    if MAC:
+        import plistlib
+        loop.write_bytes(plistlib.dumps({"Label": AGENT, "ProgramArguments": [sys.executable, str(script), "run"], "RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 60}))
+        code, _, wrong = asked("launchctl", "bootstrap", f"gui/{os.getuid()}", loop, wait=60)
+    else:
+        loop.write_text(f"[Unit]\nDescription=Nyx\n\n[Service]\nExecStart={quoted(sys.executable)} {quoted(script)} run\nRestart=on-failure\nRestartSec=60\n\n[Install]\nWantedBy=default.target\n", encoding="utf-8")
+        asked("systemctl", "--user", "daemon-reload")
+        code, _, wrong = asked("systemctl", "--user", "enable", "--now", loop.name, wait=60)
+    if code == 0:
+        time.sleep(SETTLE)
+    if code != 0 or loop_state() != "on":   # nothing half made stays
+        stay_on(home, script, False)
+        return f"it could not be switched on: {wrong if code else 'the service did not stay up'}", False
+    return "Nyx goes on while you are signed in to this computer, with or without its window.", True
+
+
 def at_login(script):
     """One line where a service of the account starts the loop of `script` at each login, with the command that ends it; nothing
     where there is none, or it can't be told to be this Nyx's. Only files are read, and nothing is changed."""

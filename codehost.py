@@ -3,7 +3,7 @@
 
 An application names its code host in `[code_host]`, and the owner allows it on this computer with
 `[applications.<name>] proposals = "open"`. Nyx pushes one branch of its own naming and opens one pull request.
-It never merges, approves or closes another's work, and it pushes nothing where the main branch can be changed
+It never approves, and never merges or closes another's work; one of its own it merges only on a yes, by `merging`. It pushes nothing where the main branch can be changed
 without a review, unless the owner has said on this computer that they accept that. Two connectors: `github`, and
 `git`, a plain remote with no code host at all, where the proposal is a branch the authority pulls. `github` signs
 in with a token kept as a key when `secret` names one, or with one a GitHub App makes for the repository when `app` names it; without it, with this computer's own GitHub sign-in, through
@@ -540,6 +540,96 @@ def merge_commit(home, application, item):
         return None
     commit = pull.get("merge_commit_sha")
     return commit if pull.get("merged") is True and isinstance(commit, str) and re.fullmatch(r"[0-9a-f]{40,64}", commit) else ""
+
+
+GOOD, BROKEN = ("success", "neutral", "skipped"), ("failure",)   # how a check at the code host ends: every other way says nothing of the change
+FRESH = 300   # seconds in which a pull request with no check yet may still be given one
+
+
+def merges(application, host):
+    """Can one of Nyx's own pull requests be merged from here, on a yes? Only where the owner lets Nyx push and accepts a main branch that requires no review."""
+    config, grant = application.config, (host or {}).get("applications", {}).get(application.config["name"], {})
+    return config.get("code_host", {}).get("connector") == "github" and grant.get("proposals") == "open" and grant.get("review_rule") == "waived"
+
+
+def checks(table, token, repo, commit):
+    """How the code host's own checks of one commit stand: {name: "good", "broken", "running" or how else it ended}, or None when it can't be told."""
+    status, runs = ask(table, token, "GET", f"/repos/{repo}/commits/{commit}/check-runs?per_page=100")
+    second, told = ask(table, token, "GET", f"/repos/{repo}/commits/{commit}/status?per_page=100")
+    if status != 200 or second != 200 or not isinstance(runs, dict) or not isinstance(told, dict):
+        return None
+    ran, said = runs.get("check_runs"), told.get("statuses")
+    if not isinstance(ran, list) or not isinstance(said, list) or runs.get("total_count") != len(ran) or told.get("total_count", len(said)) != len(said) or not all(isinstance(one, dict) for one in (*ran, *said)):
+        return None
+    ended = lambda how: "good" if how in GOOD else "broken" if how in BROKEN else str(how)
+    return {**{str(one.get("name"))[:80]: ended(one.get("conclusion")) if one.get("status") == "completed" else "running" for one in ran},
+            **{str(one.get("context"))[:80]: "running" if one.get("state") == "pending" else ended(one.get("state")) for one in said}}
+
+
+def mergeable(home, application, item):
+    """Can this pull request be merged now, exactly as it was shown? Asked of the code host: ("yes", which one it is), ("wait", why) where that can still
+    change by itself, ("back", why) where the change itself is at fault, ("no", why) where a person has to look."""
+    config, commit = application.config, item["content"].get("commit")
+    if not merges(application, home.host()):
+        return "no", "Nyx may not merge at this code host"
+    table, number, token = table_of(home, config), str(item.get("ref") or "").rstrip("/").rsplit("/", 1)[-1], token_of(home, config)
+    if token == "":
+        return "wait", unsigned(home, config, token)
+    if not number.isdigit() or not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40,64}", commit):
+        return "no", "which pull request it is can't be told"
+    status, pull = ask(table, token, "GET", f"/repos/{config['repo']}/pulls/{number}")
+    if status != 200 or not isinstance(pull, dict) or not isinstance(pull.get("head"), dict) or not isinstance(pull.get("base"), dict):
+        return "wait", "the code host can't be asked now"
+    if pull.get("state") != "open":
+        return "wait", "it is no longer open at the code host"   # what became of it is read by `run.carry`
+    if f"<!-- nyx:{item['id']} -->" not in str(pull.get("body")):
+        return "no", "a person opened this pull request, so it is theirs to merge"
+    if pull["head"].get("sha") != commit:
+        return "no", "its branch at the code host holds another commit than the one that was shown"
+    if pull["base"].get("ref") != main_branch(application):
+        return "no", f"it goes into another branch than {main_branch(application)}"
+    if pull.get("draft"):
+        return "no", "it is marked as a draft at the code host"
+    if pull.get("mergeable") is False:
+        return "back", f"it conflicts with what is in {main_branch(application)} now"
+    found = checks(table, token, config["repo"], commit)
+    if found is None:
+        return "wait", "how its checks at the code host stand can't be read now"
+    of = lambda *how: ", ".join(sorted(name for name, stands in found.items() if stands in how))
+    if of("broken"):
+        return "back", f"its checks at the code host failed: {of('broken')}"
+    if of("running"):
+        return "wait", f"its checks at the code host still run: {of('running')}"
+    if any(stands != "good" for stands in found.values()):
+        return "no", f"some of its checks at the code host did not run to an end: {of(*(set(found.values()) - {'good'}))}"
+    if not found and time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - FRESH)) < str(pull.get("created_at") or ""):
+        return "wait", "its checks at the code host may not have begun yet"
+    if pull.get("mergeable") is not True:
+        return "wait", "the code host has not said yet whether it can be merged"
+    return ("no", "the code host asks for more than Nyx can give before it is merged, such as a review") if pull.get("mergeable_state") == "blocked" else ("yes", number)
+
+
+def merge(home, application, item):
+    """Merge one of Nyx's own pull requests, exactly the commit that was shown: the code host itself refuses any other. Returns "" once it is merged. Raises
+    NotReady when it is certain that nothing was merged; any other error means it can't be told. Whoever calls it has a yes; `merging.carried` alone does."""
+    word, said = mergeable(home, application, item)
+    if word != "yes":
+        raise NotReady(said)
+    config = application.config
+    table, token, path = table_of(home, config), token_of(home, config), f"/repos/{config['repo']}/pulls/{said}"
+    status, repo = ask(table, token, "GET", f"/repos/{config['repo']}")
+    ways = [way for way, name in (("merge", "allow_merge_commit"), ("squash", "allow_squash_merge"), ("rebase", "allow_rebase_merge")) if status == 200 and isinstance(repo, dict) and repo.get(name, way == "merge")]
+    if not ways:
+        raise NotReady("which way of merging the repository allows can't be read")
+    status, done = ask(table, token, "PUT", f"{path}/merge", {"sha": item["content"]["commit"], "merge_method": ways[0]})
+    if status == 200 and isinstance(done, dict) and done.get("merged") is True:
+        return ""
+    second, pull = ask(table, token, "GET", path)   # its answer may have been lost
+    if second == 200 and isinstance(pull, dict) and pull.get("merged") is True:
+        return ""
+    if 400 <= status < 500:
+        raise NotReady(f"the code host refused to merge it ({status}): {str((done or {}).get('message', '') if isinstance(done, dict) else '')[:200]}")
+    raise RuntimeError("the code host gave no clear answer")
 
 
 def pages(table, token, path):

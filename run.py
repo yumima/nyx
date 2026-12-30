@@ -221,6 +221,9 @@ def by_name(home, read):
         except (OSError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:   # ValueError: a file name there that is not UTF-8, or an answer of git's that is not what was asked for
             ref, files, config, wrong = None, {}, None, [f"its .nyx can't be read from its main branch: {type(error).__name__}"]
         name = config["name"] if config else path.name
+        watch = ((home.host() or {}).get("applications", {}).get(name, {})).get("watch") if config else None
+        if watch and watch not in config["monitor"]["urls"]:   # where its owner put it live
+            config = config | {"monitor": config["monitor"] | {"urls": [*config["monitor"]["urls"], watch]}}
         names.setdefault(name, []).append(path)
         found[name if len(names[name]) == 1 else f"{name} ({path})"] = App(path, ref, config, wrong, files, *((kept, kept_ref) if kept != path else ()))
     for name, paths in names.items():
@@ -456,7 +459,8 @@ def carry(home, st, application, item):
         if item["ref"] and there is None:   # open at the code host: what became of it there is the authority's doing, and Nyx only reads it
             stands = codehost.standing(home, application, item)
             if stands in ("merged", "closed"):
-                answered(home, st, config, before, "yes" if stands == "merged" else "no")
+                if st.said_of(f"by chief/{id}") is None:   # what the chief merged is no answer of the owner's
+                    answered(home, st, config, before, "yes" if stands == "merged" else "no")
                 item = unmade(st, application, item)   # a revision that never got there is no part of what was merged or closed
                 status, reason = (DONE, "merged at the code host") if stands == "merged" else (REJECTED, CLOSED)
                 st.set_item(id, status, reason, item["ref"])
@@ -976,7 +980,7 @@ def held_back(st, app, item, above=()):
         return "skipped", first, "it was rejected"
     if first["status"] == LET_GO:
         return "waits", first, "it was let go, so nothing is built for it here"
-    pulls = [one for one in st.items(app=app) if one["kind"] == "pull-request" and one["content"].get("for") == first["id"]]
+    pulls = [one for one in st.items(app=app) if one["kind"] == "pull-request" and one["content"].get("for") == first["id"] and st.said_of(f"sent back/{one['id']}") is None]   # one its chief sent back is built again
     if any(one["status"] == DONE for one in pulls):
         return "", first, ""
     if pulls and all(one["status"] == REJECTED for one in pulls):

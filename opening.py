@@ -66,6 +66,9 @@ You are given one task: a change to this application. It is either what the owne
 - Never change anything under .nyx/.
 - When you are done, say in two sentences what you changed. If the task can't be done as given, change nothing and say why.
 """
+SKELETON = """
+While the main branch holds no program yet, the first item is a walking skeleton and no feature: the smallest program that starts, does the one thing its owner would show a friend and stops, with `test.sh`, which starts it and checks that one thing; `sh test.sh` runs every test. Every other item comes after it. Where the owner left something open, such as what it runs on, take the simplest answer that fits, a web page with no account and no cost where nothing speaks against it, and say it among the `risks` in one line. `README.md` ends up saying how to start it.
+"""
 CRITIC = """# critic
 
 You are given a task, what the tests said, and the change that was made for the task. Find what goes wrong with the change. Read the files around it as well: a change is often right in its own lines and wrong for who calls them.
@@ -188,19 +191,21 @@ def look(home, target):
 
 
 def hands(home):
-    """Which engines of this computer would do the work: {"plans", "builds", "chief", "strong", "outside", "lacks"}. `plans` and
+    """Which engines of this computer would do the work: {"plans", "builds", "chief", "second", "strong", "outside", "lacks"}. `second` is whether the chief is another program than the one that plans. `plans` and
     `builds` are names or "", `strong` whether the one that plans is called strong, `outside` every engine that may read the code
     elsewhere once one of them does, since a job goes to the next when its first can't take it, and `lacks` what is missing before a project can be opened, or ""."""
     host = home.host() or {}
     ready = [name for name in engines.available(host, home) if nyx.cap_of(host["engines"][name]) or host["engines"][name]["runs"] == "local"]
     table = lambda name: host["engines"][name]
+    program = lambda name: (table(name).get("command") or [name])[0]
     models = sorted((name for name in ready if table(name)["kind"] == "model"), key=lambda name: not table(name).get("strong", False))
     plans = models[0] if models else ""
     builders = [name for name in ready if table(name)["kind"] == "coding"] or [name for name in reversed(models)]   # as run.choose does: a coding agent first, a strong model last
-    chief = next((name for name in models if table(name).get("strong") and table(name).get("command") and table(name).get("sealed") is True and table(name).get("only_reads")), "")
+    chiefs = [name for name in models if table(name).get("strong") and table(name).get("command") and table(name).get("sealed") is True and table(name).get("only_reads")]
+    chief = next((name for name in chiefs if program(name) != program(plans)), chiefs[0] if chiefs else "")   # another program than the one that plans, where there is one: nobody finds their own mistakes as well
     builds = builders[0] if builders else ""
     away = [name for name in dict.fromkeys((*filter(None, (plans, builds, chief)), *ready)) if table(name)["runs"] != "local"]
-    return {"plans": plans, "builds": builds, "chief": chief, "strong": bool(plans) and table(plans).get("strong", False) is True,
+    return {"plans": plans, "builds": builds, "chief": chief, "second": bool(chief) and program(chief) != program(plans), "strong": bool(plans) and table(plans).get("strong", False) is True,
             "outside": away if {plans, builds, chief} & set(away) else [],
             "lacks": "" if plans and builds else "no engine that plans is connected" if builds else "no engine is connected"}
 
@@ -211,7 +216,7 @@ def job(name, purpose, reads, makes, strong=False, mode="draft", more=""):
             + ("strong = true\n" if strong else "") + more + f'mode = "{mode}"\nschedule = "on_new"\n')
 
 
-def files_of(seen, owner, goal, tests, strong, leave, github, market, posts):
+def files_of(seen, owner, goal, tests, strong, leave, github, market, posts, fresh=False):
     """The files of an opened project's .nyx: ({path inside .nyx: bytes}, "") or (None, why not)."""
     said = lambda value: json.dumps(value, ensure_ascii=False)
     text = (f"# The settings of {seen['name']}, written by Nyx when its owner opened it: fixed text and the owner's own words.\n"
@@ -227,7 +232,7 @@ def files_of(seen, owner, goal, tests, strong, leave, github, market, posts):
             + job("builder", "make the change a task spells out, and propose it", ["owner", "planner"], ["pull-request"], more='reviewed_by = "critic"\n' if strong else "")
             + (job("critic", "read a change before it is proposed, and find what goes wrong with it", ["builder"], ["report"], strong=True) if strong else "")
             + (job("marketing", "write posts about what this application can do", ["owner", "files"], ["posts" if posts else "draft"], strong, "approve" if posts else "draft") if market else ""))
-    jobs = {"planner": PLANNER, "builder": BUILDER, **({"critic": CRITIC} if strong else {}), **({"marketing": WRITER} if market else {})}
+    jobs = {"planner": PLANNER + (SKELETON if fresh else ""), "builder": BUILDER, **({"critic": CRITIC} if strong else {}), **({"marketing": WRITER} if market else {})}
     files = {"app.toml": text, "notes.md": f"# What its owner wants\n\n{goal}\n", **{f"jobs/{name}.md": words for name, words in jobs.items()}, **{f"cases/{name}.toml": CASES[name] for name in jobs}}
     files = {path: words.encode("utf-8") for path, words in files.items()}
     if len(files["notes.md"]) > APP_NOTES:
@@ -277,7 +282,7 @@ def unreviewed(home, name):
     return []
 
 
-def opened(home, target, goal, tests=(), leave=False, github=False, market=False, posts="", mine=False):
+def opened(home, target, goal, tests=(), leave=False, github=False, market=False, posts="", mine=False, fresh=False):
     """Open a project with its owner's goal, and ask its planner for the plan. Returns {"app", "ask", "asks": [(job, id)], "lines"}: the application's
     name and the first asking's id, or "" for both where it was refused, and then `lines` says why and nothing is left of it."""
     refused = lambda *lines: {"app": "", "ask": "", "asks": [], "lines": list(lines)}
@@ -304,7 +309,7 @@ def opened(home, target, goal, tests=(), leave=False, github=False, market=False
         return refused(f"{does['lacks']}: nyx connect engine claude-code, then nyx connect engine claude-code-strong")
     if does["outside"] and not leave:
         return refused(f"{' and '.join(does['outside'])} would read this project's code outside this computer, and you have not said that it may")
-    files, wrong = files_of(seen, owner, goal, tests, does["strong"], leave and bool(does["outside"]), github, market, posts)
+    files, wrong = files_of(seen, owner, goal, tests, does["strong"], leave and bool(does["outside"]), github, market, posts, fresh)
     if files is None:
         return refused(wrong)
     name, folder, kept, made, listed = seen["name"], pathlib.Path(seen["folder"]), place(home, seen["name"]), False, False
@@ -361,3 +366,90 @@ def questions(home, target, goal, ask, say=print):
     market = yes("Write posts about it too?")
     posts = ask("Where do you post? An address such as https://x.com/name [Enter: only drafts] ").strip() if market else ""
     return opened(home, target, goal, tests, leave, github, market, posts)
+
+
+def marketed(home, name, posts, who):
+    """Switch on the job that writes posts about an application, in the settings Nyx keeps for it, on its owner's word. Every post still waits for their yes. Returns service.answer's."""
+    posts, application = posts.strip(), run.applications(home).get(name)
+    if not who or who != service.owner(home):
+        return service.answer(run.REFUSED, "only the owner of this computer switches a job on")
+    if application is None or application.config is None:
+        return service.answer(run.REFUSED, f"{name} is not open here, or its settings can't be used")
+    if "marketing" in application.config["jobs"]:
+        return service.answer(run.REFUSED, "it has a job called marketing already")
+    if posts and not POSTS.fullmatch(posts):
+        return service.answer(run.REFUSED, "the account you post from is an https address, such as https://x.com/name")
+    kept = nyx.settings_folder(application.path, home.config / "apps")
+    if kept.resolve() != place(home, name).resolve():
+        return service.answer(run.REFUSED, "its settings are its own repository's: add the job there")
+    import newapp   # here, not at the top: it is asked for git alone
+    try:
+        with service.state.lock(home.data, patient=True):
+            if newapp.git(kept, "status", "--porcelain").stdout.strip():   # something of the owner's is under way there
+                return service.answer(run.REFUSED, f"its settings have changes that are not committed: {kept}")
+            strong = hands(home)["strong"]
+            files = {path: data for path, data in nyx.read_main(kept, run.main_ref(kept, False)[0]).items()}
+            text = files["app.toml"].decode("utf-8")
+            if posts and "outputs" in application.config and application.config["outputs"]:
+                return service.answer(run.REFUSED, f"it has outputs of its own: add the account in {kept}")
+            text += (f'\n[outputs.posts]\nconnector = "{nyx.BY_HAND}"   # Nyx writes, a person posts\nlocation = {json.dumps(posts, ensure_ascii=False)}\nmax_a_day = 3\n' if posts else "")
+            text += job("marketing", "write posts about what this application can do", ["owner", "files"], ["posts" if posts else "draft"], strong, "approve" if posts else "draft")
+            new = {"app.toml": text.encode("utf-8"), "jobs/marketing.md": WRITER.encode("utf-8"), "cases/marketing.toml": CASES["marketing"].encode("utf-8")}
+            config, wrong = nyx.load({**files, **new})
+            if config is None:
+                return service.answer(run.REFUSED, wrong[0])
+            for path, data in new.items():
+                (kept / ".nyx" / path).write_bytes(data)
+            newapp.git(kept, "add", "--force", *(f".nyx/{path}" for path in new))
+            newapp.git(kept, "commit", "--quiet", "--no-gpg-sign", "--no-verify", "-m", "nyx: its owner switched marketing on")
+            run.record(home, app=name, job="marketing", stage="switched on", result="done", by=who)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        return service.answer(run.REFUSED, f"its settings could not be written: {type(error).__name__}")
+    return service.ask(home, name, "marketing", "Write a first post about this application, from what its main branch can do now.", who)
+
+
+FILLER = {"a", "an", "the", "that", "which", "for", "of", "to", "and", "with", "my", "me", "i", "want", "build", "make", "create", "app", "application", "web", "website", "simple", "small", "please", "it", "is", "in", "on"}
+
+
+def titled(idea):
+    """A folder's name from the words of an idea: the first few that say something."""
+    words = re.findall(r"[a-z0-9]+", unicodedata.normalize("NFKD", idea.lower()).encode("ascii", "ignore").decode())
+    return "-".join([one for one in words if one not in FILLER][:3])[:40].strip("-") or "new-project"
+
+
+def beside(home):
+    """The folder a new project is made in: where the owner's newest project lies, else their home folder."""
+    parents = [one.resolve().parent for one in nyx.app_paths(home.config / "apps") if one.is_dir()]
+    return parents[-1] if parents else pathlib.Path.home()
+
+
+def begun(home, idea, name="", where="", leave=False, market=False, posts="", mine=False):
+    """Begin a project from an idea alone: a folder with one commit that holds the owner's words, opened with them as its goal. Returns what `opened` returns; where that refuses, the folder stays and is named."""
+    import newapp   # here, not at the top: only an idea needs it
+    refused = lambda *lines: {"app": "", "ask": "", "asks": [], "lines": list(lines)}
+    owner, does, idea = service.owner(home), hands(home), idea.replace("\r\n", "\n").strip()
+    if run.stopped(home) is not None:
+        return refused(f"stopped: {run.stopped(home)}")
+    if not owner:
+        return refused("this computer's settings name no owner: nyx init <account>")
+    if not idea or len(idea) > GOAL:
+        return refused(f"say what it is to be in some words, {GOAL} characters at most")
+    if does["lacks"]:
+        return refused(does["lacks"])
+    if does["outside"] and not leave:   # all of it is asked before a folder is made
+        return refused(f"{' and '.join(does['outside'])} would read this project's code outside this computer, and you have not said that it may")
+    if posts and not (market and POSTS.fullmatch(posts.strip())):
+        return refused("the account you post from is an https address, such as https://x.com/name")
+    try:
+        parent = pathlib.Path(where).expanduser().resolve() if where.strip() else beside(home)
+        name = name.strip() or titled(idea)
+        folder = parent / name
+        if wrong := "a name is one plain word, with dashes" if folder.parent != parent else newapp.unfit(home, folder):
+            return refused(wrong)
+        newapp.placed(home, folder, {"README.md": f"# {name}\n\n{idea}\n".encode("utf-8")}, owner, under="", first="What it is to be, in its owner's words")
+    except subprocess.CalledProcessError as error:
+        return refused("git does not know your name here, which its first commit carries: set user.name and user.email" if "tell me who you are" in str(error.stderr) else "git could not make its first commit. Nothing was made")
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+        return refused(f"nothing was made: {type(error).__name__}")
+    came = opened(home, folder, idea, ["sh test.sh"], leave=leave, market=market, posts=posts, mine=mine, fresh=True)
+    return came if came["app"] else came | {"lines": [*came["lines"], f"Its folder is made: {folder}. Open it from there."]}

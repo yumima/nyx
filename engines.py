@@ -394,6 +394,54 @@ def apart(inputs):
     return inputs[:-1], "\n" + json.dumps(inputs[-1], ensure_ascii=False)
 
 
+TELLS = {"claude": ("--output-format", "stream-json", "--verbose")}   # the programs that say what they do while they do it, one JSON object a line, and the words that have them do so
+DOES = {"Read": "Reads", "Write": "Writes", "Edit": "Edits", "MultiEdit": "Edits", "NotebookEdit": "Edits", "Bash": "Runs", "Grep": "Searches for", "Glob": "Looks for", "WebFetch": "Opens", "WebSearch": "Searches the web for", "Task": "Has a helper", "Agent": "Has a helper"}
+STEP = 160   # characters of one step that are shown
+
+
+def telling(command):
+    """The words to add to this command so that it says what it does while it works; () where it is another program, or is told already how to answer."""
+    return () if "--output-format" in command or "--" in command or "-p" not in command else TELLS.get(pathlib.Path(command[0]).name, ())
+
+
+class Told:
+    """What such a program writes, read as it comes: each step as one plain line, for whoever watches, and its answer whole, as it would have been
+    alone. A line that is none of these is passed on as it is: a program that ends early says why in plain words."""
+    def __init__(self, folder):
+        self.folder, self.rest, self.answer = str(folder).rstrip("/") + "/", b"", None
+    def take(self, some, last=False):
+        """The next bytes of it, as the bytes to keep."""
+        *whole, self.rest = (self.rest + some).split(b"\n")
+        if last and self.rest:
+            whole, self.rest = [*whole, self.rest], b""
+        return "".join(self.line(one.decode("utf-8", "replace")) for one in whole).encode("utf-8", "replace")
+    def line(self, text):
+        try:
+            said = json.loads(text)
+        except ValueError:
+            return text + "\n"
+        if not isinstance(said, dict) or not isinstance(said.get("type"), str):
+            return text + "\n"
+        if said["type"] == "result":   # the last of it
+            self.answer = said["result"] if isinstance(said.get("result"), str) else "" if not said.get("is_error") else str(said.get("subtype"))
+            return self.answer + "\n" if said.get("is_error") else ""   # what went well was said by its last message already
+        parts = said["message"].get("content") if said["type"] == "assistant" and isinstance(said.get("message"), dict) else None
+        return "".join(map(self.part, parts)) if isinstance(parts, list) else ""
+    def part(self, one):
+        if not isinstance(one, dict):
+            return ""
+        if one.get("type") == "text":
+            return f"{str(one.get('text', '')).strip()}\n" if str(one.get("text", "")).strip() else ""
+        if one.get("type") != "tool_use":
+            return ""
+        given = one["input"] if isinstance(one.get("input"), dict) else {}
+        what = next((str(given[name]) for name in ("file_path", "notebook_path", "description", "command", "pattern", "query", "url") if given.get(name)), "")
+        what = " ".join(what.replace(self.folder, "").split())
+        if given.get("description") and not given.get("file_path"):
+            return f"· {what[:STEP]}\n"   # its own words for it are a sentence already
+        return f"· {DOES.get(str(one.get('name')), 'Uses ' + str(one.get('name')))} {what[:STEP]}".rstrip() + "\n"
+
+
 def coding(setting, longest=None):
     """An engine from one [engines.<name>] table of kind coding: a program that changes the files of one folder.
     `command` is its words; {folder} and {task} are filled in. It is given a copy of the main branch and nothing else of Nyx's:
@@ -419,15 +467,16 @@ def coding(setting, longest=None):
         log = str(folder) + ".log"
         if setting.get("sealed"):   # in a room a folder is where it really is: a link on the way to it is not there
             folder = pathlib.Path(folder).resolve()
-        words = [word.replace("{folder}", str(folder)).replace("{task}", task) for word in (*setting["command"], *more)]
+        steps = telling(setting["command"])
+        words = [word.replace("{folder}", str(folder)).replace("{task}", task) for word in (*setting["command"], *more, *steps)]
         with contextlib.ExitStack() as held:
             if setting.get("sealed"):
                 try:
                     words = held.enter_context(seal.room(words, folder, [*setting.get("reads", ()), *repository(folder)], setting.get("ports", ()), setting.get("network") == "open", nyx_own(), setting.get("writes", ())))
                 except seal.Missing as error:
                     raise NotAsked(f"the coding engine is to be sealed, and {error}") from None
-            return asked(words, folder, log, begun)
-    def asked(words, folder, log, begun=None):
+            return asked(words, folder, log, begun, Told(folder) if steps else None)
+    def asked(words, folder, log, begun=None, tells=None):
         err, most = "", longest or LONGEST_CODING   # a trial is given less
         try:
             told = open(log, "ab")   # added to: a task asked for twice keeps what was said both times
@@ -450,8 +499,10 @@ def coding(setting, longest=None):
             with told, said:
                 try:
                     while (some := os.read(said.fileno(), 65536)) and not over.is_set():
-                        told.write(some)
+                        told.write(tells.take(some) if tells else some)
                         told.flush()
+                    if tells and not over.is_set():
+                        told.write(tells.take(b"", last=True))
                 except (OSError, ValueError) as error:
                     lost.append(error)
         noting = threading.Thread(target=note, daemon=True)
@@ -497,7 +548,7 @@ def coding(setting, longest=None):
                 one = one[:max(room // 2, room - len(other))]
                 raise caused(kind(f"{ended_so}: {one}; and on its error output: {other[:room - len(one)]}"), ended_so)
             raise caused(kind(ended_so + (f": {(one or other)[:room]}" if one or other else "")), ended_so)
-        return out
+        return tells.answer[:LONGEST_SAID] if tells and tells.answer is not None else out
     engine.say = say
     return engine
 
