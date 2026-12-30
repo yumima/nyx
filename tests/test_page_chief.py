@@ -53,7 +53,7 @@ class PageChief(Fixture):
         self.ask("GET", HERE); self.talk(); self.assertEqual(self.ran(), 0)   # opening it starts nothing
         self.assertEqual(self.ask("POST", "/chief-ask", {"only": "example", "text": "What is it?"})[0], 403); self.assertEqual(self.ask("POST", "/chief-ask", {"token": "guess", "only": "example", "text": "What is it?"})[0], 403); self.assertEqual(self.ran(), 0)
         status, _, where, _ = self.send("What is it?"); self.assertEqual((status, where), (303, HERE)); self.over()
-        body = self.talk(); self.assertIn('<div class="mine">What is it?</div>', body); self.assertIn("--read</div>", body); self.assertIn("ready", body); self.assertNotIn("as last fetched", body)
+        body = self.talk(); self.assertIn('<div class="mine">What is it?</div>', body); self.assertIn("--read</p></div>", body); self.assertIn("ready", body); self.assertNotIn("as last fetched", body)
         self.assertEqual((self.ran(), self.counted()), (1, 1)); real = chief.run.main_ref
         with unittest.mock.patch.object(chief.run, "main_ref", lambda path, fetch: (real(path, False)[0], not fetch)): self.send("And now?"); self.over()
         self.assertIn("this is of the main branch as last fetched", self.talk())   # its remote did not answer
@@ -68,7 +68,8 @@ class PageChief(Fixture):
         for one in (page, body, refused): self.assertNotIn("<script", one.replace(f"<script>{ui.SCRIPT}</script>", "")); self.assertNotIn("<img", one)
     def test_one_at_a_time_and_the_words_that_were_not_taken_stay(self):
         self.long(); words = "And <b>this</b>?\nSay so."
-        status, body, _, policy = self.send(words); self.assertEqual(status, 200); self.assertIn("one asking at a time", body); self.assertEqual(self.field(body), words); self.assertIn("frame-src 'self'", policy); self.assertIn('role="alert"', body)
+        with unittest.mock.patch.object(chief, "waiting", return_value=[]), unittest.mock.patch.object(chief, "begin", side_effect=chief.Refused("no such <engine>")): status, body, _, policy = self.send(words)
+        self.assertEqual(status, 200); self.assertIn("no such &lt;engine&gt;", body); self.assertEqual(self.field(body), words); self.assertIn("frame-src 'self'", policy); self.assertIn('role="alert"', body)
         status, body, _, _ = self.ask("POST", "/chief-clear", {"token": self.key(), "only": "example"}); self.assertEqual(status, 200); self.assertIn("stop it first", body)
         self.assertIn('content="5;url=/chief?only=example&amp;part=talk"', body)   # its own address can't be asked for again
         self.assertEqual(len(chief.turns(self.home, "example")), 1)
@@ -139,7 +140,7 @@ class PageChief(Fixture):
             real(home, app, turns)
         with unittest.mock.patch.object(chief, "write", write): self.send("What is it?"); self.over()
         self.assertEqual(chief.turns(self.home, "example")[-1]["ended"], ""); body = self.talk()
-        self.assertIn("--read</div>", body); self.assertIn("the answer could not be kept: OSError", body); self.assertNotIn(chief.ENDED["died"], body); self.assertNotIn("Send again", body)
+        self.assertIn("--read</p></div>", body); self.assertIn("the answer could not be kept: OSError", body); self.assertNotIn(chief.ENDED["died"], body); self.assertNotIn("Send again", body)
         self.send("And now?"); self.over(); self.assertNotIn("could not be kept", self.talk())
         self.ask("POST", "/chief-clear", {"token": self.key(), "only": "example"}); self.assertNotIn("--read</div>", self.talk())
     def test_an_answer_that_ends_unwritten_during_the_look_is_shown(self):
@@ -167,7 +168,7 @@ class PageChief(Fixture):
         self.assertEqual(self.send("And now?")[0], 303); self.over(); self.assertEqual(self.ran(), 2)   # another form is another asking
     def test_other_words_from_the_same_form_are_not_taken_for_the_ones_before(self):
         self.long(); form = {"once": "0011"}; chief.stop(self.home, "example"); self.over(); self.assertEqual(self.send("LONG", **form)[0], 303)
-        status, body, _, _ = self.send("LONG, and more", **form); self.assertEqual((status, self.field(body)), (200, "LONG, and more")); self.assertIn("one asking at a time", body)
+        self.assertEqual(self.send("LONG, and more", **form)[0], 303); self.assertEqual([one["words"] for one in chief.waiting(self.home, "example")], ["LONG, and more"]); chief.leave(self.home, "example", chief.waiting(self.home, "example")[0]["id"])
     def test_the_same_form_waits_its_turn_after_a_refusal_too(self):
         real, came, go = chief.begin, [], threading.Event()
         def slow(*given):
@@ -186,7 +187,7 @@ class PageChief(Fixture):
     def test_what_was_said_is_shown_while_the_record_cannot_be_read(self):
         self.send("What is it?"); self.over(); said = chief.turns(self.home, "example")
         with unittest.mock.patch.object(chief, "standing", side_effect=sqlite3.OperationalError("database is locked")):
-            body = self.talk(); self.assertIn("--read</div>", body); self.assertIn(REFRESH, body)
+            body = self.talk(); self.assertIn("--read</p></div>", body); self.assertIn(REFRESH, body)
             chief.write(self.home, "example", [said[0] | {"id": "another", "ended": "", "answer": ""}]); body = self.talk()
         self.assertIn("can&#x27;t be told now", body); self.assertNotIn(chief.ENDED["died"], body); self.assertNotIn("Send again", body)
     def test_work_that_cannot_be_started_lets_the_right_to_ask_go(self):
@@ -203,7 +204,7 @@ class PageChief(Fixture):
             end = threading.Thread(target=self.server.beside.end); end.start(); self.until(engines.OVER.is_set); go.set(); end.join(15); press.join(15)
         self.assertEqual((self.ran(), self.counted(), chief.turns(self.home, "example")), (0, 0, []))
     def test_a_refused_form_can_be_sent_again(self):
-        form = {"once": "0011"}; self.long(); self.assertEqual(self.send("And this?", **form)[0], 200); chief.stop(self.home, "example"); self.over()
+        form = {"once": "0011"}; service.stop(self.home, "the-owner", "example"); self.assertEqual(self.send("And this?", **form)[0], 200); service.resume(self.home, "the-owner", "example")
         self.assertEqual(self.send("And this?", **form)[0], 303)
     def test_what_is_open_is_kept_while_the_record_cannot_be_read(self):
         with unittest.mock.patch.object(chief, "open_item", side_effect=sqlite3.OperationalError("database is locked")):
@@ -251,7 +252,7 @@ class PageChief(Fixture):
         for view in ui.HOOD: self.ask("GET", f"/?view={view}"); self.ask("GET", "/"); self.ask("GET", "/?view=needs"); self.assertEqual(leads("/?view=details"), f"/?view={view}"); self.assertEqual(leads("/?only=example&view=details"), f"/?only=example&view={view}")
         self.assertEqual(self.ask("GET", leads("/?view=details&only=%3Cb%3E%0d%0aX:y"))[0], 404)   # a name nothing is known by is refused as ever
     def test_a_header_that_cannot_be_read_loses_no_words(self):
-        self.long()   # so that what is sent now is not taken
+        self.host(app="")   # so that what is sent now is not taken
         for error in (sqlite3.OperationalError("database is locked"), OSError(errno.EIO, "Input/output error"), state.Busy(), KeyError("title"), TypeError("not a record")):
             with unittest.mock.patch.object(service, "needs", side_effect=error): status, body, _, _ = self.send("Half a thought")
             self.assertEqual((status, self.field(body)), (200, "Half a thought")); header = body.split("</header>")[0]
@@ -270,7 +271,7 @@ class PageChief(Fixture):
         self.assertEqual(self.scripts(self.ask("POST", "/chief-again", {"token": self.key(), "only": "example", "turn": "none"})), [])   # a refusal in the frame
     def test_enter_is_the_scripts_and_the_form_is_sent_without_it(self):
         for words in ("isComposing", "shiftKey", "keyCode === 229", "event.repeat", "readOnly", "trim()", "focus()", "sessionStorage", "event.persisted", "stop()", "setTimeout(again, 5000)", "/ for commands"): self.assertIn(words, ui.SCRIPT)
-        for words in ("data-begin", "preventDefault()", 'if (now === was) return setTimeout(look, pace);', 'location.reload()', "form.dataset.moving", '(about ? " " + (form.dataset.piece || about.value) : "")', "one.value !== one.defaultValue", ".apps[open]"): self.assertIn(words, ui.SCRIPT)   # a beginning fills the field, and a page is loaded anew only when it became another one, and while nothing is chosen on it
+        for words in ("data-begin", "preventDefault()", 'if (!page || parts(page) === was) return;', "if (alike(page))", 'location.reload()', "form.dataset.moving", '(about ? " " + (form.dataset.piece || about.value) : "")', "one.value !== one.defaultValue"): self.assertIn(words, ui.SCRIPT)   # a beginning fills the field, and a page is loaded anew only when it became another one, and while nothing is chosen on it
         self.assertNotIn("</", ui.SCRIPT); self.assertNotIn("http", ui.SCRIPT)
         bare = re.sub(r"<script>.*?</script>", "", self.ask("GET", HERE)[1], flags=re.S); self.assertNotIn("/ for commands", bare)   # what a browser without scripts shows
         form = re.search(r'<form class="ask" method="post" action="/chief-ask">.*?</form>', bare, re.S)[0]; self.assertIn("<button>Send</button>", form)

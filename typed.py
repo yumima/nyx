@@ -55,5 +55,6 @@ def shown(home, app, name):
 
 
 def planner(home, app):
-    """The job a plan is asked of: the first that takes the owner's words and changes no file, or None."""
-    return next((one["job"] for one in service.askable(home, app=app) if "pull-request" not in one["makes"]), None)
+    """The job a plan is asked of, or None."""
+    found = service.planner(home, app)
+    return found and found["job"]

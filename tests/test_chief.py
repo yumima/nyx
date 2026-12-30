@@ -125,7 +125,7 @@ class Chief(Fixture):
         self.settings('visibility = "public"', 'visibility = "private"'); self.assertIn("its code leave", self.refused().why)
         stands = chief.standing(self.home, "example"); self.assertEqual(stands["state"], "not set up"); self.assertIn("its code leave", stands["why"])
         for words in ("", " \n ", "x" * (chief.WORDS + 1)): self.assertIn("an asking is some words", self.refused(words).why)
-        self.assertEqual((self.ran(), self.counted(), self.lines(), chief.turns(self.home, "example")), (0, 0, [], []))
+        self.assertEqual((self.ran(), self.counted(), set(self.lines()), chief.turns(self.home, "example")), (0, 0, {("example", "", "not asked")}, []))   # each refusal has its line
     def test_one_that_does_not_answer_is_said_as_that_and_can_be_asked_again(self):
         died = self.ask("DIE now"); self.assertEqual((died["ended"], died["answer"]), ("died", "")); self.assertIn("half a secret", died["why"])
         self.assertEqual(self.ask("MUTE")["ended"], "nothing")
@@ -233,7 +233,10 @@ class Chief(Fixture):
         self.host(app=""); code, said = self.nyx("example", "What is it?"); self.assertEqual(code, 4); self.assertIn('To mend it: chief = "claude-code-strong"', said)
         with self.assertRaises(service.Unlisted): self.nyx("nobody")
     def test_ctrl_c_stops_it_and_the_right_to_ask_is_free_again(self):
-        with unittest.mock.patch.object(engines, "coding", side_effect=KeyboardInterrupt): code, said = self.nyx("example", "What is it?")
+        real = engines.coding
+        def coding(setting, longest=None):
+            made = real(setting, longest); made.say = unittest.mock.Mock(side_effect=KeyboardInterrupt); return made
+        with unittest.mock.patch.object(engines, "coding", coding): code, said = self.nyx("example", "What is it?")
         self.assertEqual((code, said.strip()), (1, "stopped")); self.assertEqual(chief.turns(self.home, "example")[-1]["ended"], "stopped"); self.assertFalse(chief.answering(self.home, "example"))
 
 

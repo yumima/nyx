@@ -130,7 +130,7 @@ class Home(Kept):
         with run.noted(self.home, "example", "notes"):
             body = see(); self.assertIn('<a class="entry on" href="/?only=example&amp;view=work&amp;job=notes">', body); self.assertIn("It is at work now.", body); self.assertIn("data-moving=yes", body)
             self.assertIn('action="/chief-ask"', body); self.assertNotIn('name="about"', body); self.assertNotIn('class="hood', body); self.assertIn("box=job%2Fnotes", body); self.assertNotIn("of a run that died", body)
-            (folder / "notes-0123456789.log").write_text("reading <one.py>\n"); self.assertIn('<pre class="said live">reading &lt;one.py&gt;', see()); self.assertIn("live.scrollTop = live.scrollHeight", ui.SCRIPT)
+            (folder / "notes-0123456789.log").write_text("reading <one.py>\n"); self.assertIn('<pre class="said live">reading &lt;one.py&gt;', see()); self.assertIn("live().scrollTop = live().scrollHeight", ui.SCRIPT)
         self.keep("fresh", "report", {"title": "what it found"}, run.DONE); self.record(lambda st: st.db.execute("update items set made = made + 9 where id = 'fresh'"))
         body = see().split('role="main"')[1]; self.assertIn("notes is not at work now", body); self.assertRegex(body, r'The newest thing it made: <a href="/\?only=example&amp;item=fresh">what it found</a>'); self.assertNotIn("data-moving=yes", body)
         body = see("<b>nobody</b>"); self.assertIn("It has made nothing yet.", body); self.assertNotIn("<b>nobody", body)
@@ -144,7 +144,7 @@ class Home(Kept):
         for how in ({"chosen": "old7"}, {"chosen": "old0"}, {"view": "done"}): self.assertEqual(fold(**how)[1], " open", how)   # what is open is never hidden
         for how in ({"view": "needs"}, {"ask": "example0"}, {"view": "new"}): self.assertIsNone(fold(**how)[1], how)
         self.assertNotIn("Needs you", shut[0])   # and what needs the owner never is folded
-        self.assertIn('store(way) === "open"', ui.SCRIPT); self.assertIn('done.querySelector("summary")', ui.SCRIPT)
+        self.assertIn('store(way) === "open"', ui.SCRIPT); self.assertIn('closest(".finished > summary")', ui.SCRIPT)
     def test_a_job_at_work_on_an_asking_is_that_asking_and_not_an_entry_of_its_own(self):
         asked = service.ask(self.home, "example", "plan", "one more thing", "the-owner")["reason"]
         with run.noted(self.home, "example", "plan"):

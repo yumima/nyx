@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The terminal session: `nyx` alone. See docs/DESIGN.md, section 6.
+"""The terminal session: `nyx session`. See docs/DESIGN.md, section 6.
 
 Words typed here are a task for the chosen agent; a line that begins with / is a command, and / alone lists them all.
 A line that begins with the word nyx is a command of the terminal, and never a task: see `plain`. Everything goes through the service, one item per command, and a yes is asked for only with the item's exact content
@@ -115,11 +115,14 @@ def card(home, item, say):
 
 def overview(home, say, app=None):
     now, waiting = service.status(home, app), service.needs(home, app)   # what is the owner's first, so the numbers begin with it
-    yours = sum(item["need"]["yours"] for item in waiting)
-    count = f"{yours} waiting for you" + (f"  ·  {service.on_their_own(len(waiting) - yours)}" if len(waiting) > yours else "")
+    yours, short = sum(item["need"]["yours"] for item in waiting), service.goals_short(home, app)
+    count = f"{yours + len(short)} waiting for you" + (f"  ·  {service.on_their_own(len(waiting) - yours)}" if len(waiting) > yours else "")
     broken = f"  ·  LEDGER BROKEN: {now['ledger'][0]}" if now["ledger"] else ""
     say(f"Nyx{'  ·  ' + app if app else ''}  ·  {'STOPPED: ' + now['stop'] if now['stop'] else 'halted alone: ' + ', '.join(now['alone']) if now['alone'] else 'running'}  ·  {count}{broken}")
-    if not yours:
+    for one in short:
+        say(f"  ·  goal not reached yet: {one['app']} · {service.plain_line(one['text'])[:60]}")
+        say(f"       in a terminal: nyx goal {one['id'][:8]} \"<what is still to be done>\", or nyx goal {one['id'][:8]} --leave")
+    if not yours and not short:
         say("  Nothing waits for you.")
     for number, item in enumerate(waiting, 1):
         if number == yours + 1:
@@ -276,9 +279,7 @@ class Session:
         elif name == "new" and rest:
             self.task(self.agent, " ".join(rest))
         elif name == "plan" and rest:
-            takes = service.askable(home, app=self.app)
-            near = [one for one in takes if "pull-request" not in one["makes"]]
-            self.task(next((one for one in near if self.agent and one["app"] == self.agent["app"]), near[0] if near else None), " ".join(rest))
+            self.task(service.planner(home, self.app, self.agent and self.agent["app"]), " ".join(rest))
         elif name == "agent" and len(rest) <= 1:
             takes = service.askable(home, app=self.app)
             chosen = next((one for one in takes if rest and rest[0] in (f"{one['app']}/{one['job']}", one["job"])), None)

@@ -147,7 +147,7 @@ def may_be_asked(home, st, application, reads, marks, code, host, ready, by_itse
         return None, f"stopped: {stop}"
     if most(host, app) == 0:
         return None, f"they are switched off: suggestions = 0 under [applications.{app}] in host.toml"
-    own = marks == ["P"] and config["visibility"] != "public"   # every source leaves a U, so a P alone comes of a private application's own code, tests and askings: those are judged by whether its code may leave
+    own = nyx.own_alone(marks, config)
     job = {"enabled": True, "purpose": "suggest an answer to one item", "reads": [*reads, *(["code"] if own or code else [])], "makes": ["report"], "mode": "shadow", "schedule": "weekly", "strong": True}
     chosen, reason = None, "no engine is called strong: strong = true in host.toml"
     import decide   # here, not at the top: it reads this module

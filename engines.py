@@ -6,6 +6,7 @@ inputs as data; whatever comes back is only a proposal. A model engine is anythi
 completions request, which hearth and most servers do, or Claude's messages request, on this computer or outside it.
 A coding engine is a program that changes files in a folder; a model becomes one through coder.py.
 """
+import codecs
 import contextlib
 import functools
 import json
@@ -395,6 +396,7 @@ def apart(inputs):
 
 
 TELLS = {"claude": ("--output-format", "stream-json", "--verbose")}   # the programs that say what they do while they do it, one JSON object a line, and the words that have them do so
+PIECES = {"claude": ("--include-partial-messages",)}   # and those that have them say their answer piece by piece as well, for whoever listens
 DOES = {"Read": "Reads", "Write": "Writes", "Edit": "Edits", "MultiEdit": "Edits", "NotebookEdit": "Edits", "Bash": "Runs", "Grep": "Searches for", "Glob": "Looks for", "WebFetch": "Opens", "WebSearch": "Searches the web for", "Task": "Has a helper", "Agent": "Has a helper"}
 STEP = 160   # characters of one step that are shown
 
@@ -406,9 +408,10 @@ def telling(command):
 
 class Told:
     """What such a program writes, read as it comes: each step as one plain line, for whoever watches, and its answer whole, as it would have been
-    alone. A line that is none of these is passed on as it is: a program that ends early says why in plain words."""
-    def __init__(self, folder):
-        self.folder, self.rest, self.answer = str(folder).rstrip("/") + "/", b"", None
+    alone. A line that is none of these is passed on as it is: a program that ends early says why in plain words. `heard` is told it at once:
+    ("more", the next words of what it is saying), ("said", one message whole) and ("step", what it does)."""
+    def __init__(self, folder, heard=None):
+        self.folder, self.rest, self.answer, self.heard = str(folder).rstrip("/") + "/", b"", None, heard or (lambda what, words: None)
     def take(self, some, last=False):
         """The next bytes of it, as the bytes to keep."""
         *whole, self.rest = (self.rest + some).split(b"\n")
@@ -425,21 +428,30 @@ class Told:
         if said["type"] == "result":   # the last of it
             self.answer = said["result"] if isinstance(said.get("result"), str) else "" if not said.get("is_error") else str(said.get("subtype"))
             return self.answer + "\n" if said.get("is_error") else ""   # what went well was said by its last message already
+        if said["type"] == "stream_event":   # the pieces of a message that comes whole afterwards
+            event = said["event"] if isinstance(said.get("event"), dict) else {}
+            piece = event["delta"].get("text") if event.get("type") == "content_block_delta" and isinstance(event.get("delta"), dict) else None
+            if isinstance(piece, str) and not said.get("parent_tool_use_id"):   # what a helper of it says is no part of its answer
+                self.heard("more", piece)
+            return ""
         parts = said["message"].get("content") if said["type"] == "assistant" and isinstance(said.get("message"), dict) else None
         return "".join(map(self.part, parts)) if isinstance(parts, list) else ""
     def part(self, one):
         if not isinstance(one, dict):
             return ""
         if one.get("type") == "text":
-            return f"{str(one.get('text', '')).strip()}\n" if str(one.get("text", "")).strip() else ""
+            words = str(one.get("text", "")).strip()
+            if words:
+                self.heard("said", words)
+            return f"{words}\n" if words else ""
         if one.get("type") != "tool_use":
             return ""
         given = one["input"] if isinstance(one.get("input"), dict) else {}
         what = next((str(given[name]) for name in ("file_path", "notebook_path", "description", "command", "pattern", "query", "url") if given.get(name)), "")
-        what = " ".join(what.replace(self.folder, "").split())
-        if given.get("description") and not given.get("file_path"):
-            return f"· {what[:STEP]}\n"   # its own words for it are a sentence already
-        return f"· {DOES.get(str(one.get('name')), 'Uses ' + str(one.get('name')))} {what[:STEP]}".rstrip() + "\n"
+        what = " ".join(what.replace(self.folder, "").split())[:STEP]
+        step = what if given.get("description") and not given.get("file_path") else f"{DOES.get(str(one.get('name')), 'Uses ' + str(one.get('name')))} {what}".rstrip()   # its own words for it are a sentence already
+        self.heard("step", step)
+        return f"· {step}\n"
 
 
 def coding(setting, longest=None):
@@ -461,13 +473,16 @@ def coding(setting, longest=None):
         if len(task) > most:   # it reads the files itself: what is cut it can still find in its folder
             task = (head + json.dumps(rest, ensure_ascii=False, indent=1))[:most - len(line)] + "\n(cut here: the rest was too long to pass on; read the files for it)" + line
         return say(task, folder)
-    def say(task, folder, more=(), begun=None):
+    def say(task, folder, more=(), begun=None, heard=None):
         """Start the program with these words as its task, in this folder; what it wrote. `more` are words added to its
-        command for this once, and `begun` is handed the process once it is started, for whoever may have to end it."""
+        command for this once, and `begun` is handed the process once it is started, for whoever may have to end it. `heard`
+        is told what it says and does while it works, as `Told` says; of a program that tells no steps, all it writes is what it says."""
         log = str(folder) + ".log"
         if setting.get("sealed"):   # in a room a folder is where it really is: a link on the way to it is not there
             folder = pathlib.Path(folder).resolve()
         steps = telling(setting["command"])
+        if steps and heard:
+            steps += PIECES.get(pathlib.Path(setting["command"][0]).name, ())
         words = [word.replace("{folder}", str(folder)).replace("{task}", task) for word in (*setting["command"], *more, *steps)]
         with contextlib.ExitStack() as held:
             if setting.get("sealed"):
@@ -475,8 +490,8 @@ def coding(setting, longest=None):
                     words = held.enter_context(seal.room(words, folder, [*setting.get("reads", ()), *repository(folder)], setting.get("ports", ()), setting.get("network") == "open", nyx_own(), setting.get("writes", ())))
                 except seal.Missing as error:
                     raise NotAsked(f"the coding engine is to be sealed, and {error}") from None
-            return asked(words, folder, log, begun, Told(folder) if steps else None)
-    def asked(words, folder, log, begun=None, tells=None):
+            return asked(words, folder, log, begun, Told(folder, heard) if steps else None, heard)
+    def asked(words, folder, log, begun=None, tells=None, heard=None):
         err, most = "", longest or LONGEST_CODING   # a trial is given less
         try:
             told = open(log, "ab")   # added to: a task asked for twice keeps what was said both times
@@ -494,12 +509,14 @@ def coding(setting, longest=None):
         if begun is not None:
             begun(done)
         said, done.stdout = done.stdout, None  # what it says comes through a pipe and Nyx writes the file, as it is said: a sealed program writes no file outside its folder, not even this one
-        lost, over = [], threading.Event()
+        lost, over, letters = [], threading.Event(), codecs.getincrementaldecoder("utf-8")("replace")   # a letter can be cut between two pieces
         def note():
             with told, said:
                 try:
                     while (some := os.read(said.fileno(), 65536)) and not over.is_set():
                         told.write(tells.take(some) if tells else some)
+                        if heard and not tells:
+                            heard("more", letters.decode(some))
                         told.flush()
                     if tells and not over.is_set():
                         told.write(tells.take(b"", last=True))

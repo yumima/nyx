@@ -79,9 +79,7 @@ class InBrowser(Kept):
             with self.subTest(path):
                 tab.go(self.at + path); tab.js("window.same = 1"); tab.type("half a thought"); tab.js("document.querySelectorAll('.mid .work details').forEach(one => one.open = true)"); more = f"found after {path}"
                 self.keep("new-" + str(len(path)), more)
-                tab.until("document.querySelector('.mid > .ask').innerText.includes('There is something new here')"); self.assertEqual(tab.js("window.same"), 1)   # never from under words that are just being written
-                now = tab.js("(() => { const real = Date.now; Date.now = () => real() + 60000; return true; })()"); self.assertTrue(now)   # a minute without a key
-                tab.until(f"window.same !== 1 && document.readyState === 'complete' && document.querySelector('.side').innerText.includes({json.dumps(more)})"); tab.until(f"{self.BOX} === 'half a thought'")
+                tab.until(f"document.querySelector('.side').innerText.includes({json.dumps(more)})"); self.assertEqual(tab.js("window.same"), 1); self.assertEqual(tab.js(self.BOX), "half a thought")   # changed where it stands, beside words that are just being written
                 if "ask=" in path: self.assertTrue(tab.js("(() => { const all = [...document.querySelectorAll('.mid .work details')]; return all.length > 0 && all.every(one => one.open); })()"))
                 tab.js("sessionStorage.clear()")
     def test_a_page_whose_subject_was_let_go_of_still_shows_what_is_new(self):
