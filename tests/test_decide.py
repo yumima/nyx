@@ -26,7 +26,7 @@ class Wise:
     def ask(self, system, turns, **more):
         self.asked.append((system, turns)); shown = json.loads(turns[0]["content"])["inputs"][0]["text"]
         if self.says == "unsure": return json.dumps({"answer": "0", "why": "", "wrong_if": "", "missing": "which colour you want"})
-        want = ("Approve:", "Merge:") if self.says == "yes" else ("Reject:",)
+        want = ("Approve:", "Merge:", "Have it fixed:") if self.says == "yes" else ("Reject:",)
         number = next(line.split(":")[0] for line in shown.splitlines() if any(f": {one}" in line for one in want))
         return json.dumps({"answer": number, "why": "It does what was asked." if self.says == "yes" else "Say it and name the file.", "wrong_if": "it did not", "missing": ""})
 

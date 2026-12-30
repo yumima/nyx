@@ -93,7 +93,7 @@ class Journeys(world.World):
         form = {"token": token, "folder": str(pub), "goal": "The price is right.", "tests": "sh test.sh"}
         ask("POST", "/open", **form); self.assertIn("have not said that it may", ask("GET", "/?view=add")[1]); self.assertFalse((self.config / "projects/pub").exists())
         self.assertEqual(ask("POST", "/open", **form, leave="yes")[0], 303); asked = re.search(r"ask=([0-9a-f]+)", until("/?only=pub", "ask="))[1]
-        until(f"/?only=pub&ask={asked}", "its change is in the main branch"); end = time.monotonic() + 30
+        end = time.monotonic() + 60   # what lasts is waited for: a page in between can be over before it is asked for
         while ask("GET", f"/?only=pub&ask={asked}")[1].count("<small>merged</small>") < 2: self.assertLess(time.monotonic(), end); time.sleep(0.3)
         self.assertEqual(git("show", "main:price.txt"), "12\n"); self.assertEqual((pub / "price.txt").read_text(), "12\n"); self.assertNotEqual(git("rev-parse", "main"), before); self.assertEqual(git("status", "--porcelain"), "")
         self.assertEqual(git("rev-list", "--count", "main").strip(), "2"); self.assertIn("merged by the chief", git("log", "-1", "--format=%B", "main")); self.assertIn("pub: ok", self.nyx("check"))

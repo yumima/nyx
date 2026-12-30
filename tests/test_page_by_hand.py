@@ -54,9 +54,14 @@ class PageByHand(Fixture):
         self.assertEqual(self.now(id)["status"], run.YOURS)
     def test_not_posted_says_why(self):
         id, token = self.handed(), self.token()
-        status, said = self.post("/not-posted", token=token, id=id); self.assertEqual(status, 303); self.assertIn("refused: say why", said); self.assertEqual(self.now(id)["status"], run.YOURS)
         self.assertEqual(self.post("/not-posted", token=token, id=id, why="the site was down")[0], 303)
         self.assertEqual(self.now(id)["status"], run.NOT_POSTED); self.assertIn("the site was down", self.now(id)["reason"])
+    def test_one_press_skips_it(self):
+        id = self.handed(); self.assertEqual(self.post("/not-posted", token=self.token(), id=id, why="")[0], 303); self.assertEqual(self.now(id)["status"], run.NOT_POSTED); self.assertIn("skipped", self.now(id)["reason"])
+    def test_where_the_network_can_begin_a_post_its_words_are_filled_in_there(self):
+        self.assertEqual(service.begun("https://x.com/name", [("text", "a & b\nhttps://e.example/?c=d")]), "https://x.com/intent/post?text=a%20%26%20b%0Ahttps%3A%2F%2Fe.example%2F%3Fc%3Dd")
+        for address, fields in (("https://post.example.com/n", [("text", "a")]), ("https://x.com.example.com/n", [("text", "a")]), ("https://x.com/n", [("title", "t"), ("text", "a")])): self.assertEqual(service.begun(address, fields), "")
+        drawn = ui.posting({"address": "https://x.com/name", "fields": [("text", "<b>")], "begun": "https://x.com/intent/post?text=%3Cb%3E"}); self.assertIn("Open it at x.com</a>", drawn); self.assertNotIn("<b>", drawn)
     def test_posted_takes_only_an_https_address_and_the_ledger_says_by_whom(self):
         id, token, where = self.handed(), self.token(), "https://post.example.com/1"
         self.assertIn("refused", self.post("/posted", token=token, id=id, address="http://post.example.com/1")[1]); self.assertEqual(self.now(id)["status"], run.YOURS)
@@ -65,7 +70,7 @@ class PageByHand(Fixture):
         last = service.timeline(self.home, id)[-1]; self.assertEqual((last["by"], last["result"]), ("the-owner", "posted"))
     def test_what_came_of_each_answer_is_said_on_top_of_what_needs_the_owner(self):
         for path, form, words in (("/posted", {"address": "https://post.example.com/1"}, ("Kept: you posted it.", 'href="https://post.example.com/1"')), ("/posted", {"address": ""}, ("Kept: you posted it.", "no address kept")),
-                                  ("/not-posted", {"why": "no time"}, ("Kept: you did not post it.",)), ("/not-posted", {}, ("Nothing was changed.", "say why it was not posted", "It still waits for you"))):
+                                  ("/not-posted", {"why": "no time"}, ("Kept: you did not post it.",)), ("/not-posted", {}, ("Kept: you did not post it.",))):
             with self.subTest(path=path, form=form):
                 where = self.ask("POST", path, {"token": self.token(), "id": self.given(), **form})[2]; self.assertIn("view=needs", where); body = self.ask("GET", where)[1]
                 for text in words: self.assertIn(text, body)

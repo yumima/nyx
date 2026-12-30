@@ -178,7 +178,8 @@ class Desktop(Fixture):
         for way in ("window", "none yet"):
             for sign in (signal.SIGTERM, signal.SIGHUP):
                 with self.subTest(way=way, sign=sign):
-                    one = subprocess.Popen([sys.executable, "-c", code, str(pathlib.Path(desktop.__file__).parent), way, str(self.home.config), str(self.home.data)], stdout=subprocess.PIPE, text=True)
+                    one = subprocess.Popen([sys.executable, "-c", code, str(pathlib.Path(desktop.__file__).parent), way, str(self.home.config), str(self.home.data)], stdout=subprocess.PIPE, text=True,
+                                           preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_DFL))   # tests started with `nohup` hand on that it is ignored
                     self.addCleanup(one.stdout.close); self.addCleanup(one.kill); self.assertEqual(one.stdout.readline(), "open\n"); one.send_signal(sign)
                     self.assertEqual(one.stdout.readline(), "ended\n"); self.assertEqual(one.wait(20), 0); self.assertFalse(desktop.opened(self.home))
     def test_a_signal_that_was_to_be_ignored_still_is(self):

@@ -73,7 +73,7 @@ def left(st, item):
 
 def yes(need, row):
     """Is this answer of the chief's a yes to what waits?"""
-    return bool(row) and row["came"] == suggest.SUGGESTED and row["label"] in (service.APPROVE, service.MERGE) and not ({"change", "touches", "task", "item"} & set(filter(None, row["cut"].split(", "))))
+    return bool(row) and row["came"] == suggest.SUGGESTED and row["label"] in (service.APPROVE, service.MERGE, service.FIX) and not ({"change", "touches", "task", "item"} & set(filter(None, row["cut"].split(", "))))
 
 
 def no(row):
@@ -110,10 +110,10 @@ def first(home, st, item, apps, need, known):
     if not need["yours"] or application is None or application.config is None or not chief_of(host, item["app"]):
         return need
     labels = {option["label"] for option in need["options"]}
-    if not (item["kind"] == "item" and item["status"] == run.WAITING and service.APPROVE in labels or item["kind"] == "pull-request" and item["status"] == run.HELD and service.MERGE in labels):
+    if not (item["kind"] == "item" and item["status"] == run.WAITING and service.APPROVE in labels or item["kind"] == "pull-request" and item["status"] == run.HELD and labels & {service.MERGE, service.FIX}):
         return need
     says = lambda why: need | {"note": " ".join(part for part in (need["note"], f"The chief leaves this to you: {service.plain_line(why)}.") if part)}
-    why = barred(home, st, application, item) or left(st, item)
+    why = ("" if service.FIX in labels else barred(home, st, application, item)) or left(st, item)   # to ask for a fix merges nothing: its plan and its change are decided when they come
     if why:
         return says(why)
     stands = suggest.mark(st, item, need)
@@ -137,7 +137,8 @@ def first(home, st, item, apps, need, known):
 def look(home, app, asked=None):
     """Ask the chief about what waits and carry out each yes; where there is no chief, only ask for advice, as `suggest.look`
     does. Returns a line for each. The chief is asked with no lock held; each yes takes the lock, and is held against the item as it is then."""
-    said = suggest.look(home, app, asked)
+    said = service.looked_there(home, app)   # first: nobody is asked for a merge the code host would refuse
+    said += suggest.look(home, app, asked)
     if not chief_of(home.host(), app):
         return said
     apps, st = run.applications(home), home.state()

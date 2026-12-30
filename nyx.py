@@ -33,6 +33,7 @@
   nyx approve <id>          say yes to one item's exact content (asks first; in a script: --content <fingerprint>)
   nyx approve <id> --at "<date> <hour>"   the same yes for a time: the effect is carried out then, if the stop and the limits allow it then
   nyx merge <id>            merge one change that is a branch of the project's folder: it goes into the main branch as one commit under your name, and is pushed where the project has a remote (asks first; in a script: --content <fingerprint>)
+  nyx merge <id> --without-checks   the same for one at the code host of which some checks never ran to an end: without those that nyx show names, and no other
   nyx background [on | off]   does Nyx go on, and watch what is live, when no window of it is open? on has this account start it by itself at each login; off ends that
   nyx deploy <application> [commit]   how it stands with its users: what is live and what is not yet; with the commit it names, put exactly that one live, with the command you
                             gave in host.toml, after its tests held; an earlier commit that was live is how you go back
@@ -1204,7 +1205,7 @@ def operate(home, name, rest):
     return usage(name, rest)
 
 
-CODES = {"right": 0, "wrong": 0, "done": 0, "running": 0, "stopped": 0, "rejected": 0, "let go": 0, "undone": 0, "demoted": 0, "restored": 0, "remembered": 0, "forgot": 0, "not posted": 0, "asked already": 0, "waiting": 3, "held": 3, "yours to post": 3, "refused": 4, "unknown": 5}   # what a command's result exits with
+CODES = {"right": 0, "wrong": 0, "done": 0, "running": 0, "stopped": 0, "rejected": 0, "let go": 0, "undone": 0, "demoted": 0, "restored": 0, "remembered": 0, "forgot": 0, "not posted": 0, "asked already": 0, "waiting": 3, "held": 3, "said yes": 3, "yours to post": 3, "refused": 4, "unknown": 5}   # what a command's result exits with
 
 
 def get_git_tag():
@@ -1222,6 +1223,8 @@ def show(home, item):
     print(f"{item['id'][:8]}  {item['app']} · {item['job']} · {item['kind']} · {item['status']}")
     if item["reason"]:
         print(f"  {item['reason']}")
+    if item["kind"] == "pull-request" and (checks := service.unrun(home, item["id"])) != "?":
+        print(f"  {checks}")
     for line in service.rounds_told(item):
         print(f"  {line}")
     for line in service.instead_told(item):
@@ -1871,11 +1874,17 @@ def command(home, name, rest, run, service):
             print(f"  not live yet: {line}")
         print(f"to put it live: nyx deploy {rest[0]} {at['commit']}" if at["command"] else f"how it goes live is not said yet: on its Launch page, or deploy = \"<command>\" under [applications.{rest[0]}] in host.toml")
         return 0
+    bare = name == "merge" and "--without-checks" in rest
+    if bare:   # in spite of the checks that never ran to an end, which `nyx show` names: those and no other
+        rest = [word for word in rest if word != "--without-checks"]
     if name in ("approve", "merge") and len(rest) in (1, 3) and rest[1:2] in ([], ["--content"]):
         item = service.item(home, rest[0])
         if item is None:
             print(f"nyx: no single item begins with {rest[0]!r}. One id at a time: there is no \"approve all\".")
             return 4
+        without = service.unrun(home, item["id"]) if bare else ""   # read before the question: a yes is to these and no others
+        if bare and without != "?":
+            print(f"to be merged without them: {without}")
         if len(rest) == 3:   # a script names the content it means, from `nyx show`
             fingerprint = item["fingerprint"] if item["fingerprint"].startswith(rest[2]) and len(rest[2]) >= 16 else rest[2]
         elif sys.stdin.isatty():
@@ -1888,7 +1897,7 @@ def command(home, name, rest, run, service):
         else:
             print("nyx: say which content you mean: --content <fingerprint from nyx show>")
             return 4
-        result = {"result": "waiting", "reason": "not approved" if name == "approve" else "not merged"} if not fingerprint else service.merge(home, item["id"], fingerprint, who) if name == "merge" else service.approve(home, item["id"], fingerprint, who, later)
+        result = {"result": "waiting", "reason": "not approved" if name == "approve" else "not merged"} if not fingerprint else service.merge(home, item["id"], fingerprint, who, without) if name == "merge" else service.approve(home, item["id"], fingerprint, who, later)
     elif name == "reject" and len(rest) == 1:
         result = service.reject(home, rest[0], who)
     elif name == "instead" and len(rest) >= 2:   # kept, and the job that made the plan asked now, as with `nyx ask`

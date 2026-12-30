@@ -149,7 +149,7 @@ def apart(application, item, base, main):
         raise Refused(f"{main} changed the same files since this was tested, and the two were not tested together")
 
 
-def carried_there(home, application, item, chief):
+def carried_there(home, application, item, chief, without=""):
     """The same at the code host, which makes the merge itself."""
     main = codehost.main_branch(application)
     if (found := git(application.path, "fetch", "--quiet", "origin", f"+refs/heads/{main}:refs/remotes/origin/{main}")).returncode:
@@ -157,7 +157,7 @@ def carried_there(home, application, item, chief):
     if chief:
         apart(application, item, told(application.path, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{main}"), main)
     try:
-        codehost.merge(home, application, item)
+        codehost.merge(home, application, item, without)
     except codehost.NotReady as error:
         raise Refused(str(error)) from None
     except Exception as error:
@@ -166,11 +166,11 @@ def carried_there(home, application, item, chief):
     return "Merged at the code host."
 
 
-def carried(home, application, item, chief=False):
+def carried(home, application, item, chief=False, without=""):
     """Put the change into the main branch. Returns what is to be said beyond that, "" for nothing. Raises Refused where nothing was changed, and Untold.
     With `chief`, by the application's chief: then nothing may have reached the main branch since the tests that touches a file of this change."""
     if at_host(home, application, item):
-        return carried_there(home, application, item, chief)
+        return carried_there(home, application, item, chief, without)
     barred = by_terminal(home, application, item)
     if barred:
         raise Refused(f"{barred}; merge it in a terminal")

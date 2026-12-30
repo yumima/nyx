@@ -150,7 +150,7 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .mid > .ask:has(textarea:read-only) { border-color: var(--line); } .mid > .ask:has(textarea:read-only) textarea { color: var(--soft); } .mid > .ask:has(textarea:read-only) button:not(.leave) { opacity: .5; pointer-events: none; }
 .mid > .ask p { margin: 0; font-size: var(--t-s); color: var(--soft); overflow-wrap: anywhere; } .mid > .ask p.about { flex: 0 1 auto; min-width: 0; max-width: min(100%, 26rem); display: flex; gap: .5rem; align-items: center; } .mid > .ask p.about:has(.leave) { padding: 0 .3rem 0 .6rem; border-radius: 1rem; background: var(--pill); } .mid > .ask p.about.cannot { flex: 1 1 100%; } .mid > .ask p.about > span { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .mid > .ask p.cannot > span { white-space: normal; } .mid > .ask .leave { flex: none; margin: 0; padding: 0 .5rem; min-height: 1.75rem; text-decoration: none; color: var(--soft); }
 .mid > .ask textarea { flex: 1 0 100%; min-height: 1.75rem; max-height: 40vh; field-sizing: content; padding: .1rem 0; border: 0; border-radius: 0; background: none; resize: none; outline: none; } .mid > .ask button:not(.leave) { align-self: center; margin-left: auto; padding: .3rem .9rem; border-radius: 1rem; }
-.work article { max-width: 47.5rem; margin: 0 auto; padding: 2rem 1.75rem; } .work h2:first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: var(--t-xl); line-height: 1.35; }
+.work article { overflow: visible; max-width: 47.5rem; margin: 0 auto; padding: 2rem 1.75rem; } .work h2:first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: var(--t-xl); line-height: 1.35; }
 .desk aside { display: flex; flex-direction: column; overflow: hidden; padding: .9rem 1.25rem; background: var(--band); border-left: 1px solid var(--line); } .desk aside pre { flex: 0 1 auto; min-height: 0; margin: 0; padding: .25rem 0; border: 0; overflow: auto; } .change span { min-width: 100%; padding: 0 .5rem; } .change .add { background: color-mix(in srgb, var(--ok) 11%, transparent); } .change .cut { background: color-mix(in srgb, var(--bad) 10%, transparent); } .change .of { margin-top: .75rem; color: var(--ink); font-weight: 600; } .change .at { color: var(--soft); }
 .changes { min-height: 0; overflow: auto; } .changes .file { margin: 0 0 .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); overflow: clip; } .changes .file > summary { position: sticky; top: 0; display: flex; gap: .75rem; justify-content: space-between; padding: .4rem .7rem; background: var(--card); font-size: var(--t-s); } .changes .file > summary b { min-width: 0; overflow-wrap: anywhere; font-weight: 600; } .changes .file > summary small { flex: none; } .desk aside .changes pre { max-height: none; background: none; } .change span[data-n]::before { content: attr(data-n); display: inline-block; width: 2.6rem; margin-right: .6rem; text-align: right; color: var(--soft); opacity: .7; } aside.shut .changes { display: none; }
 .at-it .step, .seen { margin-top: .5rem; } .seen { display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: center; } .seen form { margin: 0; } .warns { margin: 0 0 1.25rem; padding: .8rem 1rem; border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent); border-radius: var(--r-m); background: color-mix(in srgb, var(--bad) 7%, transparent); } .warns p { margin: 0 0 .5rem; } .part .switch { display: flex; gap: .75rem; align-items: center; margin-top: .75rem; } .part .switch p { margin: 0; }
@@ -174,7 +174,9 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .need p { margin: .1rem 0; font-size: var(--t-s); } .need code, .begin code { overflow-wrap: anywhere; } .scroll { overflow-x: auto; }
 .wanted, .came { max-width: 46rem; margin: 0 0 1rem; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); overflow-wrap: anywhere; } .more > details { margin-left: 1rem; } .more > summary { color: var(--soft); } .wanted p, .came p { margin: .3rem 0; } .closely { padding: .5rem .75rem; border-radius: var(--r-s); background: color-mix(in srgb, var(--gold) 22%, var(--card)); overflow-wrap: anywhere; }
 .suggested { max-width: 46rem; margin: .6rem 0; overflow-wrap: anywhere; } .suggested.none { font-size: var(--t-s); color: var(--soft); } .suggested p { margin: .2rem 0; } .rests { margin: .5rem 0; } .rests summary b { background: color-mix(in srgb, var(--gold) 22%, var(--card)); border-radius: .3rem; padding: 0 .3rem; } .rests h4 { margin: .6rem 0 .1rem; font-size: var(--t-s); color: var(--soft); } .rests ul { margin: 0; padding-left: 1.1rem; }
-.way:has(details[open]) { flex: 1 0 100%; } .ways { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-start; margin: 1rem 0 .4rem; } .way { max-width: 100%; } .way details { margin: 0; } .way .later { margin: 0; } .way.typed-in { flex: 1 0 100%; } .way.typed-in b { font-size: var(--t-s); font-weight: 500; color: var(--soft); } .way.typed-in code { display: block; font-size: var(--t-s); margin-top: .25rem; padding: .6rem .8rem; border-radius: var(--r-s); background: var(--band); user-select: all; } .then { margin: 0 0 1rem; font-size: var(--t-s); color: var(--soft); }
+.way:has(details[open]) { flex: 1 0 100%; } .ways { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-start; margin: 1rem 0 .4rem; } .way { max-width: 100%; } .way > a { display: block; padding: .45rem .2rem; } .way details { margin: 0; } .way .later { margin: 0; } .way.typed-in { flex: 1 0 100%; } .way.typed-in b { font-size: var(--t-s); font-weight: 500; color: var(--soft); } .way.typed-in code { display: block; font-size: var(--t-s); margin-top: .25rem; padding: .6rem .8rem; border-radius: var(--r-s); background: var(--band); user-select: all; } .then { margin: 0 0 1rem; font-size: var(--t-s); color: var(--soft); }
+.press { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; margin-right: 1.5rem; } .press details { margin: 0; font-size: var(--t-s); }
+.work .ways:not(.wanted .ways, .hand .ways) { position: sticky; bottom: 0; z-index: 1; padding: .6rem 0; background: var(--paper); }
 a.go { display: inline-block; padding: .45rem 1rem; border-radius: var(--r-s); background: var(--tint); color: var(--on); text-decoration: none; }
 .came.good { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, var(--card)); } .came.soon { border-color: var(--brass); background: color-mix(in srgb, var(--gold) 16%, var(--card)); } .came.bad { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, var(--card)); }
 .tile { position: relative; } a.yours { position: absolute; top: .8rem; right: .9rem; font-size: var(--t-s); padding: .2rem .8rem; border-radius: 1rem; background: var(--gold); color: var(--on-gold); font-weight: 600; text-decoration: none; } .queue li { margin: .5rem 0; }
@@ -323,6 +325,8 @@ def answers(token, item, need, one=None):
             form = button("approve", token, label, css, spoken, id=item["id"], fingerprint=item["fingerprint"])
         elif label == service.MERGE:
             form = button("merge", token, label, css, spoken, id=item["id"], fingerprint=item["fingerprint"])
+        elif label == service.MERGE_WITHOUT:
+            form = button("merge", token, label, css, spoken, id=item["id"], fingerprint=item["fingerprint"], without=need["without"])
         elif label == service.LATER:
             hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("id", item["id"]), ("fingerprint", item["fingerprint"]), ("timed", "yes")))
             form = (f'<details><summary>{e(label)}</summary><form class="later" method="post" action="/approve">{hidden}<input type="datetime-local" name="at" required aria-label="{e("The time to send it at: " + called(item))}">'
@@ -331,7 +335,7 @@ def answers(token, item, need, one=None):
             form = rewording(token, item)
         elif label == service.INSTEAD:
             form = another_way(token, item)
-        elif label == service.AGAIN:
+        elif label in (service.AGAIN, service.FIX):
             form = button("again", token, label, css, spoken, id=item["id"])
         elif label in (service.REJECT, service.LET_GO, service.WITHDRAW):
             form = button("reject", token, label, css, spoken, id=item["id"], **({"letting": "yes"} if label == service.LET_GO else {}))
@@ -351,12 +355,17 @@ def by_hand(token, item, need):
     sent or may still be there: that it is so, or not and why. Under them, the same in a terminal."""
     hidden = f'<input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="id" value="{e(item["id"])}">'
     commands = " · ".join(f'<code>{e(option["does"])}</code>' for option in need["options"])
-    address, yes, kept, why, no, over = "Its address, if the post has one", "Posted", "It is closed, and the address is kept with it.", "Why it was not posted", "Not posted", "It is closed with your reason, and nothing is posted."
+    yes = "Posted"
     if service.doubtful(item):
         yes, no = (option["label"] for option in need["options"])
         address, kept, why, over = "" if yes == service.STAYS else "Its address, if it has one", "It is closed, and nothing is sent again.", "How you know", "It is closed with your reason, and nothing is sent again."
         if no == service.UNSENT:
             over += f" The button “{service.ASK_ANEW}”, which it then has, lets it wait for a new yes."
+    if not service.doubtful(item):   # two presses: it is out, or it is not to be
+        optional = lambda asks, name, most: f'<details class="more"><summary>{e(asks)}</summary><input type="text" name="{name}" maxlength="{most}" aria-label="{e(asks)}"></details>'
+        return (f'<div class="answers hand"><div class="ways"><form class="press" method="post" action="/posted">{hidden}<button class="yes" aria-label="{e(yes + ": " + called(item))}">{e(yes)}</button>{optional("Add its address", "address", 2000)}</form>'
+                f'<form class="press" method="post" action="/not-posted">{hidden}<button aria-label="{e("Skip it: " + called(item))}">Skip it</button>{optional("Say why", "why", 300)}</form></div>'
+                f'<details class="more"><summary>In a terminal</summary><p class="meta">{commands}</p></details></div>')
     asks = f'<label class="why">{e(address)} <input type="text" name="address" maxlength="2000"></label>' if address else ""
     return (f'<div class="answers hand"><form class="judge" method="post" action="/posted">{hidden}{asks}'
             f'<button class="yes" aria-label="{e(yes + ": " + called(item))}">{e(yes)}</button></form><p class="meta">{e(kept)}</p>'
@@ -572,8 +581,11 @@ def letter(item, sent):
 
 def posting(hand):
     """What a person posts by hand: where, as a plain link, and each field in a box of its own to copy."""
-    return (f'<p>Open <a href="{e(hand["address"])}"{OUT}>{e(hand["address"])}</a> and post it there. One click in a box selects all of it, to copy.</p>'
-            + "".join(f'<h4>{e(name)}</h4><pre class="sent copy">{e(words)}</pre>' for name, words in hand["fields"]))
+    alone = len(hand["fields"]) == 1
+    boxes = "".join(("" if alone else f"<h4>{e(name)}</h4>") + f'<pre class="sent copy">{e(words)}</pre>' for name, words in hand["fields"])
+    if hand["begun"]:
+        return f'{boxes}<p><a class="go" href="{e(hand["begun"])}"{OUT}>Open it at {e(service.host_of(hand["address"]))}</a></p><p class="meta">The words are filled in there, and you send it as {e(hand["address"])}.</p>'
+    return f'<p>Open <a href="{e(hand["address"])}"{OUT}>{e(hand["address"])}</a> and post it there. One click in a box selects all of it, to copy.</p>{boxes}'
 
 
 def doubted(unsure):
@@ -1650,9 +1662,10 @@ class Beside:
         until, last = time.monotonic() + wait, None
         if self.busy():   # a button still being answered may be about to start one
             last = engines.over()
-        while self.busy() and time.monotonic() < until:
+        left = lambda: any(not engines.awaited(one, 0) or engines.strays(one) for one in list(engines.STARTED))   # also what one started outside its group
+        while (self.busy() or last and left()) and time.monotonic() < until:
             time.sleep(0.05)
-        if last and not self.busy() and all(engines.awaited(one, 0) for one in list(engines.STARTED)):   # none is left to be made to end
+        if last and not self.busy() and not left():   # none is left to be made to end
             last.cancel()
 
     def tell(self, step, ok, *lines, typed=None):
@@ -2866,7 +2879,7 @@ def handler(home, token, port, beside, window=None):
                     result = (service.approve(home, id, form.get("fingerprint", ""), who, service.at(named) if named else None) if not named or service.at(named) is not None
                               else {"result": "refused", "reason": "that is not a time; nothing was approved"})
             elif self.path == "/merge":   # the same as `nyx merge <id>`: the owner's own merge of the change they were shown
-                result = service.merge(home, id, form.get("fingerprint", ""), who)
+                result = service.merge(home, id, form.get("fingerprint", ""), who, form.get("without", ""))
             elif self.path == "/edit":   # the words of an effect and nothing else; it then waits for a yes to the new content
                 item, plain = service.item(home, id), lambda text: text.replace("\r\n", "\n").strip()   # a browser sends each line break as two characters
                 words = plain(form.get("text", ""))
@@ -2893,7 +2906,7 @@ def handler(home, token, port, beside, window=None):
             elif self.path == "/posted":   # the same as `nyx posted <id> [address]`
                 result = service.posted(home, id, form.get("address", ""), who)
             elif self.path == "/not-posted":   # the same as `nyx posted <id> --not "<why>"`
-                result = service.not_posted(home, id, form.get("why", ""), who)
+                result = service.not_posted(home, id, form.get("why", "").strip() or ("" if service.doubtful(service.item(home, id) or {"status": ""}) else "skipped"), who)   # how a doubt was settled is always said
             elif self.path == "/posted-again":   # the same as `nyx posted <id> --again`
                 result = service.ask_anew(home, id, who)
             elif self.path == "/judge":
