@@ -65,7 +65,7 @@ class Alarm(Fixture):
             self.outage(0); self.assertEqual(self.handed, self.words(0))
             self.outage(1200); more = self.words(1200); more[1]["text"] = more[1]["text"].replace(UNDER, LAST + UNDER); self.assertEqual(self.handed, self.words(0) + more)   # the fourth of the day says that it is the last
             self.outage(2400); self.assertEqual(len(self.handed), 4)   # and it is
-        self.assertNotIn(ME, self.home.ledger.read_text()); self.assertNotIn("503", json.dumps(self.handed))
+        self.assertNotIn(ME, self.home.ledger.read_text()); self.assertNotIn("503", json.dumps(self.handed).replace(self.site, ""))   # the status is not told; the port in the address may hold those digits
     def test_a_letter_that_is_held_is_closed_unsent_once_the_address_answers(self):
         with patch(guard, "decide", later):
             self.round(0, True); (letter,) = self.letters(); self.assertEqual(letter["status"], run.HELD)
