@@ -1225,13 +1225,13 @@ def source_read(application, home, job_name, st, name, asked=False):
     return [one if thing is None else {**one, "id": st.read_as(app, job_name, name, thing, one["id"], 0 if source["connector"] == "folder" else RETURN)} for thing, one in connectors.things(source, items)], ""
 
 
-def sense(application, home, job_name, st, asked=False, unread=None):
+def sense(application, home, job_name, st, asked=False, unread=None, just=None):
     """What a job could work on: a list of {id, ...}. Reading code means the main branch's current commit. A source that
     can't be read leaves the job its other readings, and is added to `unread` in words; a job whose other readings hold
-    nothing is skipped, never "nothing new"."""
+    nothing is skipped, never "nothing new". With `just`, only those of a person's askings, and nothing else is read."""
     found, unread, config = [], [] if unread is None else unread, application.config
     job = config["jobs"][job_name]
-    for name in job["reads"]:
+    for name in job["reads"] if just is None else ("owner",):
         if name == "files":   # nothing to work on by itself: the main branch's files, shown to the job's engine as it asks for them
             continue
         if name == "code":
@@ -1256,7 +1256,7 @@ def sense(application, home, job_name, st, asked=False, unread=None):
         found += [one for one in (asked_instead(st, row) for row in st.insteads(config["name"], job_name)) if one]
     if unread and not found:
         raise connectors.NotReady("; ".join(unread))
-    return found
+    return found if just is None else [one for one in found if one["id"] in just]
 
 
 def asked_instead(st, row):
@@ -1441,12 +1441,13 @@ def unchosen(engines, job_name, config, host, app):
     return OWNERS if choose(engines, job_name, config, host, fresh, app)[0] is None else LIMIT
 
 
-def work(home, st, application, job_name, engines, host, again=False):
-    """One job, once: sense, decide, and take each proposal to the guard. Returns what happened, in a few words."""
+def work(home, st, application, job_name, engines, host, again=False, just=None):
+    """One job, once: sense, decide, and take each proposal to the guard. Returns what happened, in a few words. With `just`,
+    the ids of some of a person's askings, it is given those and nothing else."""
     try:
-        return worked(home, st, application, job_name, engines, host, again)
+        return worked(home, st, application, job_name, engines, host, again, just)
     except Exception as error:
-        for row in st.insteads(application.config["name"], job_name):   # whatever stood in the way, a person whose words are kept is told why no other plan is there yet
+        for row in insteads(st, application.config["name"], job_name, just):   # whatever stood in the way, a person whose words are kept is told why no other plan is there yet
             if not row["why"]:
                 st.instead_stands(row["item"], "asked", why_unasked(error))
         raise
@@ -1577,18 +1578,23 @@ def looked_over(home, st, application, job_name, host, chosen, inputs, whole):
             st.unstuck(app, job_name, input)
 
 
-def worked(home, st, application, job_name, engines, host, again):
+def insteads(st, app, job, just):
+    """What this job is asked in place of its plans that wait; with `just`, of those askings alone."""
+    return [row for row in st.insteads(app, job) if just is None or row["input"] in just]
+
+
+def worked(home, st, application, job_name, engines, host, again, just=None):
     config, files = application.config, application.files
     app, job = config["name"], config["jobs"][job_name]
     engine, chosen = choose(engines, job_name, config, host, st, app)
     if engine is None:
         if st.news(f"engine/{app}/{job_name}", chosen):
             record(home, app=app, job=job_name, stage="decide", result="skipped", reason=chosen, end=unchosen(engines, job_name, config, host, app))
-        for row in st.insteads(app, job_name):
+        for row in insteads(st, app, job_name, just):
             st.instead_stands(row["item"], "asked", chosen)
         return f"skipped: {chosen}"
     st.news(f"engine/{app}/{job_name}", "")
-    for row in st.insteads(app, job_name):   # it is asked now: what stood in the way before is over, or is found again
+    for row in insteads(st, app, job_name, just):   # it is asked now: what stood in the way before is over, or is found again
         st.instead_stands(row["item"], "asked")
     maker = maker_of(host, chosen)
     if "files" in job["reads"] and "pull-request" not in job["makes"] and hasattr(engine, "ask"):   # it looks before it answers, and changes nothing
@@ -1596,7 +1602,7 @@ def worked(home, st, application, job_name, engines, host, again):
         engine = looking(home, application, job_name, engine) if may_look(host, config, chosen) and getattr(engine.ask, "looks", False) else coder.reader(engine, *coder.at(application.path, application.ref))
     engine = cases.verifying(engine, job)
     unread = []
-    inputs = sense(application, home, job_name, st, asked=again, unread=unread)
+    inputs = sense(application, home, job_name, st, asked=again, unread=unread, just=just)
     if "pull-request" in job["makes"]:   # by the names they have before a person's asking gives the tests another
         looked_over(home, st, application, job_name, host, chosen, inputs, not unread)
     if again:   # asked for by a person: the tests run once more, under a name of their own
@@ -1756,7 +1762,8 @@ def worked(home, st, application, job_name, engines, host, again):
         st.saw(app, job_name, [id for id in ids if id not in commits])
         if "asked" in batch[0]:   # each asking can take an engine minutes
             st.unsay(late(batch[0]))
-            moved_on(home, st, application)
+            if just is None:   # beside a cycle, what waits is the cycle's to carry
+                moved_on(home, st, application)
     if broken:   # not all of it was read, so nothing below may take it for read
         raise broken
     st.saw(app, job_name, commits)
@@ -3014,10 +3021,19 @@ def born(pid):
         return None
 
 
+def job_lock(app, job): return json.dumps([app, job])
+
+
+def at_job(home, app, job):
+    """The right to work on one job, held by the cycle and by what is done beside it, so that neither takes up what the other
+    has. state.Busy where the other has it. Whoever wants the application's lock too takes that one first."""
+    return state.working(home.data / "jobs", job_lock(app, job))
+
+
 @contextlib.contextmanager
 def noted(home, app, job):
-    """While a job is worked on, a note says so for whoever looks, one for each application. It is for show: a note that can't be written stops nothing."""
-    note = home.data / "now" / (hashlib.sha256(app.encode()).hexdigest()[:16] + ".json")
+    """While a job is worked on, a note says so for whoever looks, one for each job. It is for show: a note that can't be written stops nothing."""
+    note = home.data / "now" / (state.lock_of(job_lock(app, job)) + ".json")
     with contextlib.suppress(OSError):
         note.parent.mkdir(parents=True, exist_ok=True)
         note.write_text(json.dumps({"pid": os.getpid(), "born": born(os.getpid()), "app": app, "job": job, "since": time.time()}))
@@ -3101,6 +3117,61 @@ def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
     return happened
 
 
+def waiting_words(st, application, job_name):
+    """The ids of what a person asked of this job that it was not given and that was not tried at once either: their askings, and
+    their words for another plan. A job that makes pull requests has none: it works on one thing at a time, in its order."""
+    app, job = application.config["name"], application.config["jobs"][job_name]
+    if not job["enabled"] or "pull-request" in job["makes"]:
+        return []
+    asked = [f"owner/{one['id']}" for one in st.asks(app, job_name)] if "owner" in job["reads"] else []
+    asked += [row["input"] for row in st.insteads(app, job_name) if not row["why"]]
+    tried = json.loads(st.said_of(f"at once/{app}/{job_name}") or "[]")
+    return [one for one in st.unseen(app, job_name, asked) if one not in tried]
+
+
+@marked
+def at_once(home, app, engines=None):
+    """Give what a person asked of one application's jobs to those jobs now, beside a cycle that may work on something else for
+    hours, and nothing else. What they make goes the way of everything a job makes. Each asking is tried here once: one
+    that came to nothing stays for the job's own time, so an engine that fails is not asked each minute. A job that
+    is at work is left to it, and reads what was asked itself or is asked on the next look. Returns lines as `cycle` does."""
+    anew(home)
+    def due_now(application, st):
+        return [job for job in application.config["jobs"] if waiting_words(st, application, job)] if application and application.config else []
+    st = home.state()
+    try:
+        if stopped(home, app) or not due_now(applications(home).get(app), st):   # looked at each minute, so nothing is fetched before there is something to do
+            return []
+    finally:
+        st.db.close()
+    ledger.ready(home.ledger)
+    happened, application = [], applications(home, fetch=True, only=app).get(app)   # its remote is asked before the lock is taken
+    with state.lock(home.data, patient=True):
+        st, host = home.state(), home.host()
+        try:
+            if nyx.read_host(home.config / "host.toml")[1]:   # the cycle says it
+                return []
+            for job_name in due_now(application, st):
+                if stopped(home, app):
+                    break
+                if turned_bad(st, app, job_name) and st.demoted(app).get(job_name) != "shadow":   # the cycle takes its freedom first
+                    continue
+                with contextlib.ExitStack() as held:
+                    try:
+                        held.enter_context(at_job(home, app, job_name))
+                    except state.Busy:
+                        continue
+                    just = waiting_words(st, application, job_name)   # read again: it may have been given them until a moment ago
+                    if not just:
+                        continue
+                    happened.append((app, job_name, turn(home, st, application, job_name, engines, host, time.time(), just=just)))
+                    key = f"at once/{app}/{job_name}"
+                    st.say(key, json.dumps(st.unseen(app, job_name, list(dict.fromkeys([*json.loads(st.said_of(key) or "[]"), *just])))))
+        finally:
+            st.db.close()
+    return happened
+
+
 def moved_on(home, st, application):
     """What became of the pull requests that are proposed is read again, and one that waited for a place is opened where
     there is one now. Asked between two pieces of work, so that finished work doesn't wait for the end of a long cycle;
@@ -3145,28 +3216,43 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
         words = "pull-request" not in job["makes"] and any(not row["why"] for row in st.insteads(name, job_name))   # a person wants a plan another way, and the job was not asked yet: that doesn't wait for its schedule. Where it was and could not, it does
         if due_only and not words and not due(job["schedule"], st.last_ran(name, job_name)[0], now, st.last_ran(name, job_name)[1]):
             continue
-        began, mark = time.time(), None
-        try:
-            mark = marked(home, st, application, job_name)
-            st.version_seen(name, job_name, mark, git(application.settled[0], "rev-parse", "--short", application.settled[1]))
-            with noted(home, name, job_name):
-                did = work(home, st, application, job_name, engines, host, again=bool(only))
-            happened.append((name, job_name, did))
-            st.ran(name, job_name, now, ok=not did.startswith(f"skipped: {engines_module.CUT}") and NOT_NOW not in did)
-            if not only and not did.startswith(("nothing new", "skipped", "held: ")):   # "held" alone is a pull request it proposed; with a reason, the job itself was
-                moved_on(home, st, application)
-            if not did.startswith("nothing new"):   # also where it says besides which source it could not read
-                st.run_ended(name, job_name, not did.startswith("skipped"), time.time() - began, mark, "made nothing" in did, came="skipped")
-        except Exception as error:   # an engine that fails, a source that can't be read: this job only
-            reason = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
-            st.run_ended(name, job_name, False, time.time() - began, mark, came="skipped" if end_of(error) in (LIMIT, HALTED) else "failed")   # a limit it reached on its way, or a stop, is no fault
-            st.ran(name, job_name, now, ok=False)   # it waits for its next time; it is not tried again each minute
-            record(home, app=name, job=job_name, stage="decide", result="skipped", reason=reason, end="" if getattr(error, "counted", False) else end_of(error))   # "": this very error was counted where the asking it ended was
-            happened.append((name, job_name, f"skipped: {reason}"))
+        with contextlib.ExitStack() as held:
+            try:
+                held.enter_context(at_job(home, name, job_name))
+            except state.Busy:
+                if only:
+                    raise
+                happened.append((name, job_name, "held: it is at work on what was asked of it"))   # it had no turn, so it is still due at the next cycle
+                continue
+            happened.append((name, job_name, turn(home, st, application, job_name, engines, host, now, again=bool(only))))
     if not only:
         measured(home, st, application, now)
         summarised(home, st, application, host, now)
     return happened
+
+
+def turn(home, st, application, job_name, engines, host, now, again=False, just=None):
+    """One job's turn, by whoever holds the right to work on it: what happened, in a few words. What fails in it is this job's
+    alone. With `just`, some askings, it is given those alone, and its own time stays as it was."""
+    name, began, mark = application.config["name"], time.time(), None
+    ran = st.ran if just is None else lambda *given, **named: None
+    try:
+        mark = marked(home, st, application, job_name)
+        st.version_seen(name, job_name, mark, git(application.settled[0], "rev-parse", "--short", application.settled[1]))
+        with noted(home, name, job_name):
+            did = work(home, st, application, job_name, engines, host, again=again, just=just)
+        ran(name, job_name, now, ok=not did.startswith(f"skipped: {engines_module.CUT}") and NOT_NOW not in did)
+        if not again and just is None and not did.startswith(("nothing new", "skipped", "held: ")):   # "held" alone is a pull request it proposed; with a reason, the job itself was
+            moved_on(home, st, application)
+        if not did.startswith("nothing new"):   # also where it says besides which source it could not read
+            st.run_ended(name, job_name, not did.startswith("skipped"), time.time() - began, mark, "made nothing" in did, came="skipped")
+        return did
+    except Exception as error:   # an engine that fails, a source that can't be read: this job only
+        reason = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
+        st.run_ended(name, job_name, False, time.time() - began, mark, came="skipped" if end_of(error) in (LIMIT, HALTED) else "failed")   # a limit it reached on its way, or a stop, is no fault
+        ran(name, job_name, now, ok=False)   # it waits for its next time; it is not tried again each minute
+        record(home, app=name, job=job_name, stage="decide", result="skipped", reason=reason, end="" if getattr(error, "counted", False) else end_of(error))   # "": this very error was counted where the asking it ended was
+        return f"skipped: {reason}"
 
 
 MEASURED = 30   # for how many days after an effect was carried out Nyx asks what it brought
