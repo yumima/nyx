@@ -17,6 +17,7 @@
   nyx run --once            one cycle: every address in [monitor] urls is asked first, then every enabled job of every application, once
   nyx run --due <app>       one application's due jobs, once: what the loop starts for each application, each minute
   nyx suggest --due <app>   what the loop starts beside it: the application's chief is asked about each plan and change that waits, and its yes is carried out; for the rest, and with no chief, a strong engine is asked for a suggestion
+  nyx suggest --goals <app>   and beside both: a goal whose tasks are all over is checked, with the tests run and the project read by the chief
   nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
   nyx ask <app> <job> <words>   ask a job that reads owner for work, in your own words; it is done now and what it makes waits like any proposal
   nyx chief <application>   how the chief you named for it in host.toml stands, what mends it where it can't be asked, and what was said in the last 90 days
@@ -1802,15 +1803,21 @@ def command(home, name, rest, run, service):
             print(f"  {line['stage']:<7} {line.get('result', '')} {line.get('reason', '')}")
         return 0
     if name == "suggest" and len(rest) == 2 and rest[0] == "--due":   # what the loop starts beside an application's due jobs, which don't wait for it
-        import decide, goal, outage
+        import decide, outage
         try:
             for line in outage.look(home, rest[1]):   # first: what is down can't wait for the rest
                 print(line, flush=True)
             for line in decide.look(home, rest[1]):
                 print(line, flush=True)
-            for line in goal.look(home, rest[1]):   # last: a goal is over only once nothing of it waits
-                print(line, flush=True)
         except state.Busy:   # tried again in a minute
+            return CODES["held"]
+        return 0
+    if name == "suggest" and len(rest) == 2 and rest[0] == "--goals":   # a program of its own: it runs the tests and has the project read, which can take half an hour, and no merge waits behind it
+        import goal
+        try:
+            for line in goal.look(home, rest[1]):
+                print(line, flush=True)
+        except state.Busy:
             return CODES["held"]
         return 0
     if name == "suggest" and rest[:1] == ["--past"]:   # how good its advice would have been, on what is answered already
