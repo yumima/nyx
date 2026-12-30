@@ -50,8 +50,8 @@ NEXT = "it is asked for at Nyx's next look"
 LATEST = 20           # answered suggestions that count, the newest
 FEW = 10              # with fewer answered it is said that they are too few
 BAR = 0.8             # with that many answered, the share that agreed below which none of the kind is shown
-WORDS = {service.APPROVE: "yes", service.NOW: "yes", service.MERGE: "yes", service.LATER: "yes", service.THERE: "yes", service.REJECT: "no", service.WITHDRAW: "no", service.LET_GO: "no",
-         service.REWORD: "words", service.INSTEAD: "words", service.AGAIN: "again"}   # what each offered answer comes to, in the words the owner's own is kept in
+WORDS = {service.APPROVE: "yes", service.NOW: "yes", service.MERGE: "yes", service.MERGE_WITHOUT: "yes", service.LATER: "yes", service.THERE: "yes", service.REJECT: "no", service.WITHDRAW: "no", service.LET_GO: "no",
+         service.REWORD: "words", service.INSTEAD: "words", service.AGAIN: "again", service.FIX: "again"}   # what each offered answer comes to, in the words the owner's own is kept in
 
 # What Nyx itself says beside a suggestion. The words are a fixed English list: they warn too often rather than too seldom.
 WATCHED = ("**/guard.py", "**/limits.py", *guard.GUARDED)
@@ -183,6 +183,8 @@ def decided(st, app):
             continue
         if id in verdicts:
             found[id] = ("yes" if verdicts[id][0] == "right" else "no", verdicts[id][3])
+        elif status == run.REJECTED and item["reason"] == run.BEING_FIXED:   # over, and no no: what it showed was taken up
+            continue
         elif status in (run.REJECTED, run.UNDONE) or id in against:
             found[id] = ("no", item["changed"])
         elif item["kind"] == "pull-request":
@@ -550,11 +552,13 @@ def take(item, need, option):
     label, id = option["label"], item["id"][:8]
     if label in (service.APPROVE, service.NOW):
         return f"nyx approve {id}"
+    if label == service.MERGE_WITHOUT:
+        return f"nyx merge {id} --without-checks"
     if label == service.MERGE:
         return f"nyx merge {id}"
     if label in (service.REJECT, service.WITHDRAW, service.LET_GO):
         return f"nyx reject {id}"
-    if label == service.AGAIN:
+    if label in (service.AGAIN, service.FIX):
         return f"nyx again {id}"
     if label == service.REWORD:
         return f'nyx edit {id} text "<the new words>"'

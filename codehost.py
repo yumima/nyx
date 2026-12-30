@@ -566,9 +566,13 @@ def checks(table, token, repo, commit):
             **{str(one.get("context"))[:80]: "running" if one.get("state") == "pending" else ended(one.get("state")) for one in said}}
 
 
-def mergeable(home, application, item):
+MOVED = "its branch at the code host holds another commit than the one that was shown"   # someone's work is there that Nyx did not make: nothing removes it
+
+
+def mergeable(home, application, item, without=""):
     """Can this pull request be merged now, exactly as it was shown? Asked of the code host: ("yes", which one it is), ("wait", why) where that can still
-    change by itself, ("back", why) where the change itself is at fault, ("no", why) where a person has to look."""
+    change by itself, ("back", why) where the change itself is at fault, ("unrun", why) where checks never ran to an end, ("no", why) where a person has to look.
+    `without` is such a why that the owner was shown and merges in spite of: those very checks count for nothing then, and no other."""
     config, commit = application.config, item["content"].get("commit")
     if not merges(application, home.host()):
         return "no", "Nyx may not merge at this code host"
@@ -585,13 +589,15 @@ def mergeable(home, application, item):
     if f"<!-- nyx:{item['id']} -->" not in str(pull.get("body")):
         return "no", "a person opened this pull request, so it is theirs to merge"
     if pull["head"].get("sha") != commit:
-        return "no", "its branch at the code host holds another commit than the one that was shown"
+        return "no", MOVED
     if pull["base"].get("ref") != main_branch(application):
         return "no", f"it goes into another branch than {main_branch(application)}"
     if pull.get("draft"):
         return "no", "it is marked as a draft at the code host"
     if pull.get("mergeable") is False:
         return "back", f"it conflicts with what is in {main_branch(application)} now"
+    if pull.get("mergeable") is not True:   # before its checks: one that conflicts is built again, however they end
+        return "wait", "the code host has not said yet whether it can be merged"
     found = checks(table, token, config["repo"], commit)
     if found is None:
         return "wait", "how its checks at the code host stand can't be read now"
@@ -601,18 +607,20 @@ def mergeable(home, application, item):
     if of("running"):
         return "wait", f"its checks at the code host still run: {of('running')}"
     if any(stands != "good" for stands in found.values()):
-        return "no", f"some of its checks at the code host did not run to an end: {of(*(set(found.values()) - {'good'}))}"
+        unrun = f"some of its checks at the code host did not run to an end: {of(*(set(found.values()) - {'good'}))}"
+        if pull.get("mergeable_state") == "blocked":   # not the owner's to pass over: the code host itself would refuse
+            return "no", f"the code host does not let it be merged now, and {unrun}"
+        if unrun != without:
+            return "unrun", unrun
     if not found and time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - FRESH)) < str(pull.get("created_at") or ""):
         return "wait", "its checks at the code host may not have begun yet"
-    if pull.get("mergeable") is not True:
-        return "wait", "the code host has not said yet whether it can be merged"
     return ("no", "the code host asks for more than Nyx can give before it is merged, such as a review") if pull.get("mergeable_state") == "blocked" else ("yes", number)
 
 
-def merge(home, application, item):
+def merge(home, application, item, without=""):
     """Merge one of Nyx's own pull requests, exactly the commit that was shown: the code host itself refuses any other. Returns "" once it is merged. Raises
     NotReady when it is certain that nothing was merged; any other error means it can't be told. Whoever calls it has a yes; `merging.carried` alone does."""
-    word, said = mergeable(home, application, item)
+    word, said = mergeable(home, application, item, without)
     if word != "yes":
         raise NotReady(said)
     config = application.config

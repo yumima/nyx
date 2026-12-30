@@ -242,6 +242,7 @@ NIGHT = 2               # the hour nightly and weekly work starts
 AGAIN = 900             # how long a job that looks each time waits after a try that failed
 SETTLES = 60            # seconds between two askings what became of an effect its network took
 SETTLED = 86400         # how long it is asked after: one its network has not told of by then is unknown, and the owner looks
+BEING_FIXED = "the fault it shows is being fixed, and its test comes with the fix"   # `outcome` reads it: a test that was taken up was no wrong one
 TAKEN_OVER = "the guard refused it, and a person took it over and merged it"   # `outcome` reads it: the job's own work stays refused
 BY_ITSELF = "carried out alone, with no yes asked: the owner can take it back"
 TAKEN = "the network took it, and has not said yet what became of it; it is asked again by itself, and never sent twice"
@@ -1900,28 +1901,13 @@ def answers(url):
 
 def end(process):
     """Stop a process Nyx started and everything it started, and wait until it is gone."""
-    def emptied(seconds):   # what it started is no child of Nyx's to wait for: its group is looked for until it is empty
-        until = time.time() + seconds
-        while True:
-            try:
-                os.killpg(process.pid, 0)
-            except ProcessLookupError:
-                return True
-            except PermissionError:
-                return False
-            if time.time() >= until:
-                return False
-            time.sleep(0.01)
-    asked = False
-    with contextlib.suppress(ProcessLookupError, PermissionError):   # what is left may be another account's, started through sudo: it can't be ended from here. Asked first, so each can finish what it is writing
-        os.killpg(process.pid, signal.SIGTERM)
-        asked = engines_module.awaited(process, 20)
-    if asked and emptied(LEAVING):   # the process ended and so did what it started, in the time they were given
+    engines_module.signalled(process, signal.SIGTERM)   # asked first, so each can finish what it is writing
+    asked = engines_module.awaited(process, 20)
+    if asked and engines_module.emptied(process, LEAVING):   # the process ended and so did what it started, in the time they were given
         return
-    with contextlib.suppress(ProcessLookupError, PermissionError):   # then whatever of its group is left, the process itself or something it started that didn't listen
-        os.killpg(process.pid, signal.SIGKILL)
+    engines_module.signalled(process, signal.SIGKILL)   # then whatever is left, the process itself or something it started that didn't listen
     engines_module.awaited(process, 20)
-    emptied(5)
+    engines_module.emptied(process, 5)
 
 
 def end_all(*programs):
@@ -2992,6 +2978,8 @@ def outcome(item, verdicts, against=()):
     if item["id"] in verdicts:
         return verdicts[item["id"]][0]
     if status == REJECTED and kind == "item":   # a plan the owner said no to: a plan said yes to is not counted right, so this one is not counted wrong
+        return "unjudged"
+    if status == REJECTED and item.get("reason") == BEING_FIXED:   # nor is it counted right: the fix has yet to show it
         return "unjudged"
     if status in (REJECTED, UNDONE) or status in (DONE, NOT_POSTED) and item["id"] in against:
         return "wrong"

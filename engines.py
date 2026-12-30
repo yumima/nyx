@@ -581,11 +581,55 @@ def started(words, **how):
     return process
 
 
+def running():
+    """Every program on this computer that has not ended: {its number: (its parent's, its group's, when it began)}. A number comes to be another's; with when it began it is one program's."""
+    found = {}
+    if pathlib.Path("/proc/self/stat").exists():   # read here: this is also asked while a signal is handled, where no program is best started
+        for one in os.listdir("/proc"):
+            with contextlib.suppress(OSError, ValueError, IndexError):
+                if one.isdigit():
+                    told = pathlib.Path("/proc", one, "stat").read_text(errors="replace").rpartition(")")[2].split()
+                    if told[0] not in "ZX":
+                        found[int(one)] = (int(told[1]), int(told[2]), told[19])
+        return found
+    with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+        said = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,pgid=,stat=,lstart="], capture_output=True, text=True, timeout=10, env={**os.environ, "LC_ALL": "C", "TZ": "UTC"}).stdout
+        for pid, parent, group, how, began in (line.split(None, 4) for line in said.splitlines() if len(line.split(None, 4)) == 5):
+            if not how.startswith("Z"):
+                found[int(pid)] = (int(parent), int(group), began.strip())
+    return found
+
+
+def strays(process):
+    """What this program started, itself or through another, that went into a group of its own and is still there: {number: when it began}.
+    Asked before anything is ended, since what loses its parent can't be told from a stranger; what was found once is kept on `process`."""
+    there, found = running(), getattr(process, "strays", {})
+    found = {pid: began for pid, began in found.items() if pid in there and there[pid][2] == began}
+    family = {process.pid, *found} if process.returncode is None else set(found)   # one that ended gave its number back: it may be a stranger's by now
+    while more := {pid for pid, (parent, _, _) in there.items() if parent in family} - family:
+        family |= more
+    process.strays = found | {pid: there[pid][2] for pid in family - {process.pid} if there[pid][1] != process.pid}
+    return process.strays
+
+
+def signalled(process, sign):
+    """Send this to a program's group and to all it started outside it. What is another account's, started through sudo, can't be reached from here."""
+    beyond = strays(process)
+    with contextlib.suppress(OSError):
+        os.killpg(process.pid, sign)
+    for pid in beyond:
+        with contextlib.suppress(OSError):
+            os.kill(pid, sign)
+
+
 def stopped(sign, those=None):
     for process in list(STARTED if those is None else those):   # copied in one step: another thread may be starting one
         if process.returncode is None:
-            with contextlib.suppress(OSError):
-                os.killpg(process.pid, sign)
+            signalled(process, sign)
+        elif sign == signal.SIGKILL and getattr(process, "strays", None):   # it ended, and what it started elsewhere didn't
+            for pid in strays(process):
+                with contextlib.suppress(OSError):
+                    os.kill(pid, sign)
 
 
 def over():
@@ -618,13 +662,29 @@ def awaited(process, seconds):
     return True
 
 
+def emptied(process, seconds):
+    """Is all that a program started gone, in its group and outside it, now or within so many seconds? It is no child of Nyx's to wait for, so it is looked for until nothing is left."""
+    until = time.monotonic() + seconds
+    while True:
+        try:
+            os.killpg(process.pid, 0)
+        except ProcessLookupError:
+            if not strays(process):
+                return True
+        except PermissionError:
+            return False
+        if time.monotonic() >= until:
+            return False
+        time.sleep(0.01)
+
+
 def ended(done):
-    """A coding engine that is still there is ended with everything it started."""
-    if not awaited(done, 0):   # still there: its time is up, or Nyx itself is ending. Asked first, so it can finish what it is writing
+    """A coding engine that is still there is ended with everything it started. So is what one left that ended because Nyx itself is being ended."""
+    if not awaited(done, 0) or OVER.is_set():   # still there: its time is up, or Nyx itself is ending. Asked first, so each can finish what it is writing
         for sign, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, 20)):
-            with contextlib.suppress(OSError):
-                os.killpg(done.pid, sign)
-            if awaited(done, wait):
+            until = time.monotonic() + wait
+            signalled(done, sign)
+            if awaited(done, wait) and emptied(done, min(5, max(0, until - time.monotonic()))):
                 break
 
 
