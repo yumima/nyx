@@ -76,6 +76,18 @@ class AtHost(test_decide.Decide):
         self.owner_alone(); self.runs = [("tests", "completed", "failure")]; self.opened(); self.look(); found = self.need_as(service.item(self.home, "1"))
         self.assertIn("failed: tests", found["ask"]); self.assertEqual(self.offered(), [service.AGAIN, service.THERE, service.REJECT])
         self.assertEqual(service.again(self.home, "1", "the-owner")["result"], run.DONE); self.assertEqual((self.status("1"), self.state), (run.REJECTED, "closed")); self.record(lambda st: self.assertEqual(st.unseen("example", "fix", ["plan/p1"]), ["plan/p1"]))
+    def test_what_the_code_host_can_not_tell_yet_is_asked_again_soon(self):
+        self.opened(); self.pull_as = {"mergeable": None}; service.looked_there(self.home, "example"); self.pull_as = {"mergeable": False}; now = time.time()
+        with unittest.mock.patch.object(service.time, "time", lambda: now + service.SOON - 5): service.looked_there(self.home, "example")
+        self.assertEqual(self.status("1"), run.HELD)
+        with unittest.mock.patch.object(service.time, "time", lambda: now + service.SOON + 5): service.looked_there(self.home, "example")
+        self.assertEqual((self.status("1"), self.state), (run.REJECTED, "closed"))
+    def test_what_is_known_is_not_asked_again_so_soon(self):
+        self.owner_alone(); self.opened(); service.looked_there(self.home, "example"); count, now = len(self.asked), time.time()
+        with unittest.mock.patch.object(service.time, "time", lambda: now + service.LOOKS - 5): service.looked_there(self.home, "example")
+        self.assertEqual(len(self.asked), count)
+        with unittest.mock.patch.object(service.time, "time", lambda: now + service.LOOKS + 5): service.looked_there(self.home, "example")
+        self.assertGreater(len(self.asked), count)
     def test_a_press_that_is_refused_changes_what_is_offered(self):
         self.owner_alone(); item = self.opened(); self.assertEqual(self.offered()[0], service.MERGE); self.runs = [("tests", "completed", "failure")]
         self.assertEqual(service.merge(self.home, "1", item["fingerprint"], "the-owner")["result"], run.REFUSED); self.assertEqual(self.offered()[0], service.AGAIN); self.assertEqual(self.sent(), [])

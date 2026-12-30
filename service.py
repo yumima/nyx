@@ -1826,6 +1826,7 @@ def stands_there(st, item, word, why):
 
 
 LOOKS = 600   # seconds between two looks at how one pull request stands at the code host
+SOON = 60     # and after one that could not tell yet: its checks still run, or the code host is still working out whether it conflicts
 
 
 def looked_there(home, app):
@@ -1841,7 +1842,7 @@ def looked_there(home, app):
                 and merging.at_host(home, application, item) and not fixer(application, item) and st.said_of(f"no/{item['id']}") is None]
     def due(st, item):
         kept = json.loads(st.said_of(f"looked there/{item['id']}") or "null")
-        return bool(owners_merge(st, item)) or not kept or kept[0] != item["content"]["commit"] or time.time() - kept[1] >= LOOKS
+        return bool(owners_merge(st, item)) or not kept or kept[0] != item["content"]["commit"] or time.time() >= kept[1]
     st, application = home.state(), run.applications(home).get(app)
     try:
         asked = [(item, owners_merge(st, item)) for item in waiting(st, application) if due(st, item)]
@@ -1856,7 +1857,7 @@ def looked_there(home, app):
                 now = next(iter(waiting(st, application, item["id"])), None)
                 if now is None or now["content"] != item["content"] or owners_merge(st, now) != mine:   # it moved meanwhile: the next look sees it as it is
                     continue
-                st.say(f"looked there/{item['id']}", json.dumps([item["content"]["commit"], time.time()]))
+                st.say(f"looked there/{item['id']}", json.dumps([item["content"]["commit"], time.time() + (SOON if word == "wait" else LOOKS)]))   # when it is asked again
                 if word == "wait":
                     if mine and time.time() - mine[3] > PATIENCE:
                         st.unsay(f"owners merge/{item['id']}")
