@@ -30,6 +30,10 @@ class Refused(Exception):
     """Why nothing was merged, in a sentence for the owner."""
 
 
+class Apart(Refused):
+    """The main branch changed files of this change since it was last tested with it. That is found out, and no reason to ask anyone."""
+
+
 class Untold(Exception):
     """It was pushed, and whether it arrived can't be told."""
 
@@ -138,24 +142,87 @@ def at_host(home, application, item):
     return bool(item["ref"]) and codehost.merges(application, home.host()) and not codehost.not_ready(home, application, home.host())
 
 
-def apart(application, item, base, main):
-    """Refuse, for a chief, where something reached the main branch since the tests that touches a file of this change."""
-    path, tested = application.path, item["content"].get("base")
+def meets(application, item, base, tested):
+    """Did something reach the main branch since `tested`, the commit of it that this change was last tested with, that touches a file of this change? Where it can't be told, it did."""
     if tested == base:
-        return
-    since = guard.changed_paths(path, tested, base) if isinstance(tested, str) and re.fullmatch(r"[0-9a-f]{40,64}", tested) else None
-    ours = guard.changed_paths(path, base, item["content"]["commit"])
-    if since is None or ours is None or set(since) & set(ours):
-        raise Refused(f"{main} changed the same files since this was tested, and the two were not tested together")
+        return False
+    since = guard.changed_paths(application.path, tested, base) if isinstance(tested, str) and re.fullmatch(r"[0-9a-f]{40,64}", tested) else None
+    ours = guard.changed_paths(application.path, base, item["content"]["commit"])
+    return since is None or ours is None or bool(set(since) & set(ours))
 
 
-def carried_there(home, application, item, chief, without=""):
+def apart(application, item, base, main, tested):
+    """Refuse, for a chief, where something reached the main branch since the tests that touches a file of this change."""
+    if meets(application, item, base, tested or item["content"].get("base")):
+        raise Apart(f"{main} changed the same files since this was tested, and the two were not tested together")
+
+
+def moved(application, item):
+    """Does the branch in the project's folder hold another commit than the one that was shown? Someone's work is there then, that Nyx did not make."""
+    return codehost.tip(application, str(item["content"].get("branch"))) not in ("", item["content"].get("commit"))
+
+
+def newest(application):
+    """The commit its main branch is at, as last fetched, or ""."""
+    return told(application.path, "rev-parse", "--verify", "--quiet", application.ref)
+
+
+def clash(application, item):
+    """Why this change can't go into the main branch as both are now, or "". Only a conflict that git names is one."""
+    found = git(application.path, "merge-tree", "--write-tree", newest(application) or application.ref, str(item["content"].get("commit")))
+    return f"it conflicts with what is in {codehost.main_branch(application)} now" if found.returncode == 1 and re.fullmatch(r"[0-9a-f]{40,64}", found.stdout.split("\n")[0]) else ""
+
+
+PASSED, BREAKS, UNTELLABLE = "passed", "breaks", "can't be told"
+
+
+def together(home, application, item, base):
+    """Run the application's tests on this change and the main branch at `base` put together, in a copy: (how it came, why). It breaks something only where
+    the tests fail twice with it and pass on the main branch alone, as with any change; a run that did not finish is no pass."""
+    path, app = application.path, application.config["name"]
+    folder = home.data / "work" / app / "together"
+    def measure(at):
+        run.cleared(path, folder)
+        try:
+            folder.parent.mkdir(parents=True, exist_ok=True)
+            run.git(path, "worktree", "add", "--quiet", "--force", "--detach", str(folder), at)
+            return run.tested(home, application, {"id": "together", "tests": "on_commit"}, folder)
+        finally:
+            run.cleared(path, folder)
+    fine = lambda ran: ran["whole"] and not ran["failed"]
+    tree = git(path, "merge-tree", "--write-tree", base, item["content"]["commit"])
+    made = git(path, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit-tree", "--no-gpg-sign", tree.stdout.split("\n")[0], "-p", base, "-m", "nyx: tested together") if tree.returncode == 0 else tree
+    if made.returncode:
+        return UNTELLABLE, "the two can't be put together to test them"
+    try:
+        first = measure(made.stdout.strip())
+        if fine(first):
+            return PASSED, first["totals"]
+        alone = measure(base) if first["started"] else first
+        if first["started"] and run.broken(alone, first):   # twice, so one unlucky run throws no work away
+            second = measure(made.stdout.strip())
+            if fine(second):
+                return PASSED, second["totals"]
+            if run.broken(alone, second):
+                return BREAKS, f"together with what is in {codehost.main_branch(application)} now it breaks tests that pass without it"
+            first = second
+    except (OSError, subprocess.SubprocessError) as error:
+        return UNTELLABLE, f"no copy to test them in could be made ({type(error).__name__})"
+    return UNTELLABLE, in_words(first)
+
+
+def in_words(ran):
+    """What a run says of itself where it neither passed nor shows a fault of the change."""
+    return ran["not_run"] or ("the application names no tests to run" if not ran["each"] else ran["totals"])
+
+
+def carried_there(home, application, item, chief, without="", tested=""):
     """The same at the code host, which makes the merge itself."""
     main = codehost.main_branch(application)
     if (found := git(application.path, "fetch", "--quiet", "origin", f"+refs/heads/{main}:refs/remotes/origin/{main}")).returncode:
         raise Refused(f"the remote can't be asked for the newest {main}: {why(found)}")
     if chief:
-        apart(application, item, told(application.path, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{main}"), main)
+        apart(application, item, told(application.path, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{main}"), main, tested)
     try:
         codehost.merge(home, application, item, without)
     except codehost.NotReady as error:
@@ -166,11 +233,11 @@ def carried_there(home, application, item, chief, without=""):
     return "Merged at the code host."
 
 
-def carried(home, application, item, chief=False, without=""):
+def carried(home, application, item, chief=False, without="", tested=""):
     """Put the change into the main branch. Returns what is to be said beyond that, "" for nothing. Raises Refused where nothing was changed, and Untold.
-    With `chief`, by the application's chief: then nothing may have reached the main branch since the tests that touches a file of this change."""
+    With `chief`, by the application's chief: then nothing may have reached the main branch since the tests that touches a file of this change; `tested` is the commit of the main branch it was tested with last, where that was done again."""
     if at_host(home, application, item):
-        return carried_there(home, application, item, chief, without)
+        return carried_there(home, application, item, chief, without, tested)
     barred = by_terminal(home, application, item)
     if barred:
         raise Refused(f"{barred}; merge it in a terminal")
@@ -185,7 +252,7 @@ def carried(home, application, item, chief=False, without=""):
     if far and mine and git(path, "merge-base", "--is-ancestor", mine, base).returncode:
         raise Refused(f"your own {main} has commits that are not at the remote: push them first")
     if chief:
-        apart(application, item, base, main)
+        apart(application, item, base, main, tested)
     folder, words = home.data / "work" / application.config["name"] / "merge", home.data / "work" / application.config["name"] / "merge-message"
     run.cleared(path, folder)
     try:
@@ -208,7 +275,7 @@ def carried(home, application, item, chief=False, without=""):
     finally:
         run.cleared(path, folder)
         words.unlink(missing_ok=True)
-    said = [f"What reached {main} since it was built was not tested together with it."] if item["content"].get("base") not in (None, "", base) else []
+    said = [f"What reached {main} since it was built was not tested together with it."] if (tested or item["content"].get("base")) not in (None, "", base) else []
     if not far:
         if left := brought(application, main, base, new):
             raise Refused(f"git could not bring {main} to it: {left}")

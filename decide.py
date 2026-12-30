@@ -128,6 +128,8 @@ def first(home, st, item, apps, need, known):
         if name is None or broke:
             return says(f"it can't be asked now: {broke[0] if broke else lacks}")
     waits = service.there_yet(st, item) if row else ""
+    if row and service.tested_with(st, item) is None:
+        return need | {"yours": False, "chief": chief_of(host, item["app"]), "asks": need["ask"], "ask": f"Nothing to do. The chief said yes, and {service.TESTING}."}
     if waits:
         return need | {"yours": False, "chief": chief_of(host, item["app"]), "asks": need["ask"], "note": need["note"].replace(f"Not merged yet: {waits}.", "").strip(), "ask": f"Nothing to do. The chief said yes, and it is merged by itself once it can be: {waits}."}
     return need | {"yours": False, "chief": chief_of(host, item["app"]), "asks": need["ask"],
@@ -138,6 +140,7 @@ def look(home, app, asked=None):
     """Ask the chief about what waits and carry out each yes; where there is no chief, only ask for advice, as `suggest.look`
     does. Returns a line for each. The chief is asked with no lock held; each yes takes the lock, and is held against the item as it is then."""
     said = service.looked_there(home, app)   # first: nobody is asked for a merge the code host would refuse
+    said += service.looked_here(home, app)
     said += suggest.look(home, app, asked)
     if not chief_of(home.host(), app):
         return said
@@ -148,11 +151,19 @@ def look(home, app, asked=None):
         return said
     finally:
         st.db.close()
+    def carried(item, row):
+        came = service.by_chief(home, item["id"], item["fingerprint"], row)
+        said.append(f"{item['app']} {item['job']} the chief said yes to {item['id'][:8]}: {came['result']}: {came['reason']}")
+    later = []
     for item, row in ready:
         if yes(item["need"], row):
-            came = service.by_chief(home, item["id"], item["fingerprint"], row)
-            said.append(f"{item['app']} {item['job']} the chief said yes to {item['id'][:8]}: {came['result']}: {came['reason']}")
+            later.append((item, row)) if row["label"] == service.MERGE and service.to_test(home, item) else carried(item, row)
         elif no(row):
             came = service.back_by_chief(home, item["id"], item["fingerprint"], row)
             said.append(f"{item['app']} {item['job']} the chief sent {item['id'][:8]} back: {came['result']}: {came['reason']}")
+    for item, row in later:   # last, for tests can take long: nothing that needs none waits behind them
+        if came := service.tested_together(home, item):
+            said.append(f"{item['app']} {item['job']} the chief said yes to {item['id'][:8]}: {came}")
+        else:
+            carried(item, row)
     return said
