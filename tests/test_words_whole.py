@@ -27,6 +27,9 @@ class Whole(Two):
             self.assertLessEqual(len(short), most); self.assertTrue(short.endswith("…")); self.assertEqual(short.count("`") % 2, 0, most)
             self.assertTrue(TITLE.startswith(kept)); self.assertIn(TITLE[len(kept)], " `", most)
         self.assertEqual(ui.shortly(TITLE, len(TITLE)), TITLE)
+    def test_no_style_cuts_a_heading_a_second_time(self):
+        rules = [(of, rule) for of, rule in re.findall(r"([^{}]+)\{([^{}]*)\}", ui.STYLE) if re.search(r"\bh2\b", of)]; self.assertTrue(any(".work h2" in of for of, _ in rules))
+        for of, rule in rules: self.assertNotRegex(rule, "line-clamp|ellipsis|nowrap|hidden|max-height", of)   # in a narrow column it takes the lines it needs
     def test_one_run_of_letters_is_cut_hard(self):
         self.assertEqual(ui.shortly("x" * 60, 56), "x" * 55 + "…"); self.assertEqual(ui.shortly("a " + "x" * 60, 56), "a " + "x" * 53 + "…")
     def test_every_view_shows_the_name_without_its_job_and_its_code_as_code(self):
