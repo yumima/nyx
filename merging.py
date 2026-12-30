@@ -155,9 +155,14 @@ def meets(application, item, base, tested):
     """Did something reach the main branch since `tested`, the commit of it that this change was last tested with, that touches a file of this change? Where it can't be told, it did."""
     if tested == base:
         return False
-    since = guard.changed_paths(application.path, tested, base) if isinstance(tested, str) and re.fullmatch(r"[0-9a-f]{40,64}", tested) else None
-    ours = guard.changed_paths(application.path, base, item["content"]["commit"])
-    return since is None or ours is None or bool(set(since) & set(ours))
+    if not (isinstance(tested, str) and re.fullmatch(r"[0-9a-f]{40,64}", tested)):
+        return True
+    try:
+        since = guard.changed_paths(application.path, tested, base)
+        ours = guard.changed_paths(application.path, base, item["content"]["commit"])
+    except subprocess.CalledProcessError:   # git can't compare them, as after the main branch's history was rewritten
+        return True
+    return bool(set(since) & set(ours))
 
 
 def apart(application, item, base, main, tested):
