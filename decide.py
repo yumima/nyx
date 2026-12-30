@@ -118,6 +118,9 @@ def first(home, st, item, apps, need, known):
         return says(why)
     stands = suggest.mark(st, item, need)
     row, broke = st.suggestion(item["id"], stands), suggest.failed(st, item["id"], stands)
+    wanted = st.instead(item["id"]) if item["kind"] == "item" else None
+    if wanted and wanted["stands"] == "asked" and run.NOT_GIVEN in wanted["why"]:   # it would never be done again by itself, so it is not said to be
+        return says(f"it wants this done another way, and {item['job']} can't be asked: {wanted['why']}")
     if no(row) and goes_back(st, application, item):
         return need | {"yours": False, "chief": chief_of(host, item["app"]), "asks": need["ask"], "ask": "Nothing to do. The chief sends this back with what is wrong, and it is done again."}
     if row and not yes(need, row):

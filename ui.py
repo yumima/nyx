@@ -110,12 +110,12 @@ button.small { padding: .1rem .6rem; font-size: var(--t-s); margin-top: .2rem; }
 a.box { cursor: pointer; } a.box:hover .card, a.box.on .card { stroke: var(--tint); stroke-width: 1.5; } a.box .in { pointer-events: none; } a.box .in form { pointer-events: auto; }
 pre.words { white-space: pre-wrap; font: inherit; font-size: var(--t-m); padding: .8rem 1rem; border-radius: var(--r-s); background: var(--pill); max-width: 50rem; }
 .in p { margin: .3rem 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in form { float: right; }
-.in.reading, .in.target { display: flex; flex-direction: column; justify-content: center; padding: 0 .7rem; } .in.reading b, .in.target b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in .tags { gap: .2rem; } .in .tag { padding: .05rem .4rem; } .in.reading b, .in.target b { font-size: var(--t-s); } .in.reading small, .in.target small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.in.reading, .in.target { display: flex; flex-direction: column; justify-content: center; padding: 0 .7rem; } .in.reading b, .in.target b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in .tags { gap: .2rem; } .in .tag { box-sizing: border-box; max-width: 100%; padding: .05rem .4rem; overflow: hidden; text-overflow: ellipsis; } .in.reading b, .in.target b { font-size: var(--t-s); } .in.reading small, .in.target small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .4rem; background: var(--soft); } .timeline { display: block; box-sizing: content-box; background: var(--card); border-radius: var(--r-m); border: 1px solid var(--line); } .timeline .tick { stroke: var(--line); } .timeline .lane { stroke: var(--line); stroke-dasharray: 2 4; }
 .timeline text { font-size: 12px; fill: var(--soft); } .timeline .who { font-size: 12px; fill: var(--ink); } .bar.fine { fill: var(--ok); } .bar.wrong { fill: var(--bad); } .bar.skip { fill: var(--wire); } .bar.busy { fill: var(--tint); }
 pre.said { max-height: 32rem; overflow: auto; background: var(--card); } a.chip { text-decoration: none; } .tag.by-agent { background: var(--tint); color: var(--on); } .tag.by-merge { background: none; border: 1px solid var(--line); }
 .dot.fine { background: var(--ok); } .dot.skip { background: none; border: 2px solid var(--soft); } .dot.needs { background: var(--gold); border: 1px solid var(--brass); } .dot.wrong { background: var(--bad); }
-.tags { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; } .tag { padding: .05rem .5rem; border-radius: 1rem; background: var(--pill); font-size: var(--t-s); } .tag.open { background: var(--gold); color: var(--on-gold); } .tag.right { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); } .tag.wrong { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); }
+.tags { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; } .tag { padding: .05rem .5rem; border-radius: 1rem; background: var(--pill); font-size: var(--t-s); } .open-now { margin: 0; padding: 0; list-style: none; } .open-now > li { padding: .6rem 0; border-top: 1px solid var(--line); } .open-now p { margin: .2rem 0; } .open-now ul { margin: .3rem 0; padding-left: 1.2rem; } .tag.open { background: var(--gold); color: var(--on-gold); } .tag.right { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); } .tag.wrong { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); }
 header a.tab, .hood a.tab, .foot a.tab { color: var(--soft); text-decoration: none; padding: .25rem .7rem; border-radius: 1rem; font-size: var(--t-m); font-weight: 500; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .hood a.tab.on { background: var(--pill); color: inherit; }
 header .sign { order: -1; flex: none; z-index: 1; margin-right: -2.6rem; pointer-events: none; } .sign .m, .sign .l { fill: #2a2560; } .sign .g { fill: #c98500; } .sign .n { fill: Canvas; } .sign .o { stroke: Canvas; }
 @media (prefers-color-scheme: dark) { .sign .m { fill: #f4f2ff; } .sign .g, .sign .l { fill: #ffd479; } }
@@ -130,7 +130,7 @@ header a.tab.name { color: inherit; font-size: var(--t-l); font-weight: 700; pad
 .agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 1rem; } .agents > div.agent { padding: .9rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .agents > div.agent > a { color: inherit; text-decoration: none; } .agents > div.agent > a:hover { text-decoration: underline; } .agents > div.agent details { margin: .4rem 0 0; font-size: var(--t-s); }
 a.agent { display: block; padding: .9rem 1rem; border-radius: var(--r-m); background: var(--card); border: 1px solid var(--line); color: inherit; text-decoration: none; }
 a.agent:hover { border-color: var(--tint); } .agent b { font-size: var(--t-m); } .agent p { margin: .35rem 0 0; font-size: var(--t-s); } .agent small { color: var(--soft); } .agent .state { float: right; color: var(--soft); font-size: var(--t-s); font-weight: 600; }
-.agent .when .dot { margin: 0 0 0 .2rem; width: .45rem; height: .45rem; } .dot.busy { background: var(--tint); animation: beat 1.2s ease-in-out infinite; } @keyframes beat { 50% { opacity: .35; } } .wide table { background: var(--card); border-radius: var(--r-m); } .wide td { padding: .35rem .8rem; vertical-align: baseline; } .wide td a { color: inherit; text-decoration: none; } .wide td a:hover, .wide td a:focus-visible, .rows a:hover, .rows a:focus-visible { text-decoration: underline; } .rows a { color: inherit; text-decoration: none; font-weight: 500; } .rows small { color: var(--soft); }
+.agent .when .dot { margin: 0 0 0 .2rem; width: .45rem; height: .45rem; } .dot.busy { background: var(--tint); animation: beat 1.2s ease-in-out infinite; } @keyframes beat { 50% { background-color: color-mix(in srgb, var(--tint) 35%, transparent); } } .wide table { background: var(--card); border-radius: var(--r-m); } .wide td { padding: .35rem .8rem; vertical-align: baseline; } .wide td a { color: inherit; text-decoration: none; } .wide td a:hover, .wide td a:focus-visible, .rows a:hover, .rows a:focus-visible { text-decoration: underline; } .rows a { color: inherit; text-decoration: none; font-weight: 500; } .rows small { color: var(--soft); }
 .judge { display: flex; gap: .4rem; align-items: center; margin-top: .6rem; } .judge input[type=text] { font: inherit; flex: 1; max-width: 26rem; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: var(--r-s); background: none; color: inherit; } .judge label { display: inline-flex; align-items: center; min-height: 1.75rem; } .when { margin-left: auto; font-size: var(--t-s); }
 button.run { padding: .1rem .7rem; font-size: var(--t-s); font-weight: 600; border: 1px solid var(--wire); border-radius: 1rem; background: var(--card); color: var(--tint); }
 :focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; } a.box:focus-visible .card { stroke: var(--tint); stroke-width: 3; }
@@ -145,7 +145,7 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .side a.entry { position: relative; padding: .4rem .75rem .45rem 1.9rem; } a.entry small, a.entry b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } a.entry b { font-weight: 400; font-size: var(--t-m); line-height: 1.4; } a.entry:has(.needs) b { font-weight: 600; }
 .entry .dot { position: absolute; left: .8rem; top: .85rem; margin: 0; width: .5rem; height: .5rem; } .entry .dot.working.skip { background: none; border: 1.5px solid var(--wire); } .entry .dot.done { background: none; border: 0; animation: none; } .entry .dot.done::before { position: absolute; left: -.1rem; top: -.45rem; font-size: var(--t-s); font-weight: 700; line-height: 1.4; } .entry .dot.done.fine::before { content: "✓"; color: var(--ok); } .entry .dot.done.wrong::before { content: "✕"; color: var(--bad); }
 .mid { display: flex; flex-direction: column; } .mid .work { flex: 1; min-height: 0; overflow: auto; } .mid iframe { flex: 1; min-height: 0; width: 100%; border: 0; } .mid iframe.short { flex: none; height: 9rem; } .mid iframe.bar { flex: none; height: 4.7rem; } .mid > .said { margin: 0; border-radius: 0; overflow-wrap: anywhere; }
-.fresh { display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 0 1rem .75rem; text-align: center; } .fresh h2 { font-size: var(--t-xl); } .fresh p { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; max-width: 40rem; margin: .4rem 0; } .fresh a.chip { padding: .3rem .9rem; } .mid:has(> .fresh) { justify-content: center; } .mid:has(> .fresh)::after { content: ""; height: 12vh; } .mid:has(> .fresh) > .ask textarea { min-height: 5rem; }
+.fresh[hidden] { display: none; } .fresh:not([hidden]) { display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 0 1rem .75rem; text-align: center; } .fresh h2 { font-size: var(--t-xl); } .fresh p { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; max-width: 40rem; margin: .4rem 0; } .fresh a.chip { padding: .3rem .9rem; } .mid:has(> .fresh:not([hidden])) { justify-content: center; } .mid:has(> .fresh:not([hidden]))::after { content: ""; height: 12vh; } .mid:has(> .fresh:not([hidden])) > .ask textarea { min-height: 5rem; }
 .mid > .ask { flex: none; flex-flow: row wrap; align-items: center; gap: .25rem .75rem; width: calc(100% - 2rem); max-width: 44rem; margin: .5rem auto 1rem; padding: .75rem .75rem .6rem 1rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--card); box-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 6px 20px rgb(0 0 0 / .05); } .mid > .ask:has(textarea:focus-visible) { border-color: var(--wire); }
 .mid > .ask:has(textarea:read-only) { border-color: var(--line); } .mid > .ask:has(textarea:read-only) textarea { color: var(--soft); } .mid > .ask:has(textarea:read-only) button:not(.leave) { opacity: .5; pointer-events: none; }
 .mid > .ask p { margin: 0; font-size: var(--t-s); color: var(--soft); overflow-wrap: anywhere; } .mid > .ask p.about { flex: 0 1 auto; min-width: 0; max-width: min(100%, 26rem); display: flex; gap: .5rem; align-items: center; } .mid > .ask p.about:has(.leave) { padding: 0 .3rem 0 .6rem; border-radius: 1rem; background: var(--pill); } .mid > .ask p.about.cannot { flex: 1 1 100%; } .mid > .ask p.about > span { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .mid > .ask p.cannot > span { white-space: normal; } .mid > .ask .leave { flex: none; margin: 0; padding: 0 .5rem; min-height: 1.75rem; text-decoration: none; color: var(--soft); }
@@ -191,7 +191,7 @@ header a.tab:focus, .foot a.tab:focus, .strip a:focus { background: color-mix(in
 .typed { order: -1; flex: 1 1 100%; max-height: 40vh; overflow: auto; } .mid > .ask .typed button { display: flex; gap: .5rem; width: 100%; margin: 0; padding: .35rem .5rem; border: 0; background: none; color: inherit; font-weight: normal; text-align: left; } .mid > .ask .typed button { border-radius: var(--r-s); } .mid > .ask .typed button:hover, .mid > .ask .typed button:focus { background: var(--band); } .mid > .ask .typed button.on { background: var(--pill); } .typed span { margin-left: auto; color: var(--soft); } .typed[hidden], .mid > .ask .typed button[hidden] { display: none; }
 .told { width: 100%; max-width: 47rem; margin: 0 auto; padding: 1.5rem; } .starts::first-letter { text-transform: uppercase; } .copies { margin-top: .4rem; } .told pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ask button.leave { border: 0; background: none; padding: 0; color: var(--tint); font-weight: normal; text-decoration: underline; }
-body.talk { background: var(--paper); } .talk .top { position: sticky; top: 0; padding: .8rem max(1rem, calc((100% - 46.5rem) / 2)); border-bottom: 1px solid var(--line); background: var(--paper); overflow-wrap: anywhere; } .talk .top p { margin: .3rem 0; } .talk .top details { float: right; margin: 0; color: var(--soft); } .turns { max-width: 48.5rem; margin: 0 auto; padding: 1rem; } .turns p { overflow-wrap: anywhere; }
+html:has(> body.talk) { height: 100%; } body.talk { display: flex; flex-direction: column; height: 100%; background: var(--paper); } .talk .top { flex: none; box-sizing: border-box; min-height: 3.6rem; max-height: 70%; overflow: hidden auto; padding: .8rem max(1rem, calc((100% - 46.5rem) / 2)); border-bottom: 1px solid var(--line); background: var(--paper); overflow-wrap: anywhere; } .talk .top p { margin: .3rem 0; } .talk .top details { float: right; margin: 0; color: var(--soft); } .turns { flex: 1; min-height: 0; display: flex; flex-direction: column-reverse; overflow: hidden auto; padding: 1rem max(1rem, calc((100% - 46.5rem) / 2)); } .turn { flex: none; } .turn:first-child { margin-bottom: auto; padding-bottom: 1.5rem; } .turn > .meta:has(> .dot.busy) { height: 1.25rem; margin: 0 0 .25rem; } .turn:first-child:has(> .meta:last-child > .dot.busy) { padding-bottom: 0; } .turns p { overflow-wrap: anywhere; }
 .mine, .theirs { overflow-wrap: anywhere; } .mine { white-space: pre-wrap; } .theirs { max-width: 40rem; line-height: 1.55; } .theirs > :first-child { margin-top: 0; } .theirs p { margin: .7rem 0; } .theirs h3 { margin: 1.2rem 0 .4rem; font-size: var(--t-m); } .theirs ul, .theirs ol { margin: .6rem 0; padding-left: 1.4rem; } .theirs li { margin: .25rem 0; } .theirs li > ul, .theirs li > ol { margin: .25rem 0; }
 .theirs pre { white-space: pre-wrap; padding: .7rem .9rem; border-radius: var(--r-s); background: var(--pill); } .theirs table { margin: .6rem 0; } .theirs th { text-align: left; font-weight: 500; color: var(--soft); } .theirs th, .theirs td { padding: .35rem .7rem .35rem 0; vertical-align: top; } .theirs code { line-height: 1; } .theirs hr { border: 0; border-top: 1px solid var(--line); } .mine { width: fit-content; max-width: 85%; margin: .8rem 0 .8rem auto; padding: .6rem .9rem; border-radius: 1rem; background: var(--pill); }
 .proposal { margin: .8rem 0; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); overflow-wrap: anywhere; } .proposal p { margin: .3rem 0; } .proposal .task { white-space: pre-wrap; }
@@ -636,7 +636,7 @@ def whole(home, token, item, under=None, told_already=()):
     fold = lambda name, body: f"<details><summary>{e(name)}</summary>{body}</details>" if body else ""
     first, then = (what + answers(token, item, need), "") if hand and need else ("", what)   # what is to be posted stands before the question whether it was
     shown = seeing(home, token, item["app"], item["content"].get("commit"), f"/?item={item['id']}") if item["kind"] == "pull-request" and item["status"] in service.OPEN else ""
-    return (f'{head}{shown}{first}{asks}{by}{asked}{merge}{shares}{where}{then}{fold("The change", changed(change) if change else "")}'
+    return (f'{head}{shown}{first}{asks}{by}{asked}{merge}{shares}{where}{then}{fold("The change", makers(item) + changed(change) if change else "")}'
             f'<details class="more"><summary>Details</summary>{fold("Technical details", technical)}{fold("How Nyx got here", f"<table>{lines}</table>" if lines else "")}'
             f'{fold("As a case for .nyx/cases/" + item["job"] + ".toml", "<pre>" + e(as_case) + "</pre>" if as_case else f"<p>No case can be made of it: {e(no_case)}.</p>" if no_case else "")}</details>')
 
@@ -729,15 +729,68 @@ def changed(text):
             + "".join(f'<details class="file"{"" if long and len(files) > 1 else " open"}><summary title="{e(one["line"])}"><b>{e(one["name"] or one["line"])}</b><small>{count(one)}</small></summary><pre class="change">{"".join(one["drawn"])}</pre></details>' for one in files) + "</div>")
 
 
-def beside(change, shut, opens, shuts):
-    """The change in its column, which folds to a strip and opens again by the one button that stands at its top in both: SCRIPT does so at once and keeps it for the next piece of work, and without it the button is a link to the page as it is then."""
+def makers(item):
+    """Who makes a change: the engines whose work is in it, from Nyx's own record, and for which of the application's jobs."""
+    made = item.get("makers") or ["an engine that is not known"]
+    later = f', revised by <b>{e(", ".join(made[1:]))}</b>' if made[1:] else ""
+    return f'<p class="meta makers">Made by <b>{e(made[0])}</b>{later} · {e(item["job"])}</p>'
+
+
+def beside(change, shut, opens, shuts, by=""):
+    """The change in its column, with who made it, which folds to a strip and opens again by the one button that stands at its top in both: SCRIPT does so at once and keeps it for the next piece of work, and without it the button is a link to the page as it is then."""
     return (f'<aside aria-label="The change"{" class=shut" if shut else ""}><h3><span>The change</span><a class="fold" href="{e(opens if shut else shuts)}" aria-label="The change" aria-expanded="{"false" if shut else "true"}" title="{"Show" if shut else "Fold away"}">'
-            f'<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M12.5 3.5v13"/></svg></a></h3>{changed(change)}</aside>')
+            f'<svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M12.5 3.5v13"/></svg></a></h3>{by}{changed(change)}</aside>')
 
 
 WIDE, HIGH, PILL, LOW, ACROSS, DOWN, LANE, EDGE, WINDOW = 240, 108, 208, 44, 76, 18, 14, 14, 1215   # a job's card, a smaller pill, the room between, a passing line's lane, and what a window of 1280 has room for
 TAGS = 25   # a row of tags on a card
 CLOSE = (212, 160, 56)   # a card, a pill and the room between where the picture would else be wider than that
+
+
+def tags_on(node):
+    """The tags of a job's card, each (its class, its words): the engine that does it, its mode, and its record by people's word."""
+    engine = node["engine"] or (service.SPENT.search(node["problem"])[1] if node["state"] == "resting" else "no engine")
+    waits = node["waits"] if "waits" in node else [("tag open", f'{node["open"]} open')] if node["open"] else []
+    return [("tag", engine), ("tag mode", node["mode"]), *waits, *((f"tag {name}", f"{node[name]} {name}") for name in ("right", "wrong") if node[name])]
+
+
+def decider(need):
+    """Who has the next word on what waits: "you", "the chief", or "nobody" where it goes on by itself."""
+    return "you" if need["yours"] else "the chief" if need.get("chief") else "nobody"
+
+
+def waits_for(pictures, inbox):
+    """The same pictures, where each job's card says of what it has open whom it waits for; gold only where that is the owner."""
+    for one in pictures:
+        for node in (node for node in one.get("nodes", ()) if node["kind"] == "job"):
+            counts = collections.Counter(decider(item["need"]) for item in inbox if (item["app"], item["job"]) == (one["app"], node["name"]))
+            node["waits"] = [(kind, f"{counts[who]} {words}") for who, kind, words in (("you", "tag open", "needs you" if counts["you"] == 1 else "need you"), ("the chief", "tag", "with the chief"), ("nobody", "tag", "waiting")) if counts[who]]
+    return pictures
+
+
+def open_now(box, inbox):
+    """What a job has open, each with who decides it and what there is to decide: the owner's first."""
+    rows = ""
+    for item in (item for item in inbox if (item["app"], item["job"]) == (box["app"], box["name"])):
+        need, who = item["need"], decider(item["need"])
+        asks = need.get("asks") if who == "the chief" else ""
+        what = (f'{e(asks)} <small>{e(need["ask"])}</small>' if asks else e(need["ask"]))
+        ways = "".join(f'<li><b>{e(one["label"])}</b>: {e(one["does"])}</li>' for one in need["options"]) if who == "you" else ""
+        named = {"you": "You decide", "the chief": f"The chief decides ({e(need.get('chief') or '')})", "nobody": "Nobody has to decide"}[who]
+        rows += (f'<li><p><a href="/?item={e(item["id"])}"><b>{cut(service.title(item), 120) or e(item["kind"])}</b></a></p><p><span class="tag{" open" if who == "you" else ""}">{named}</span> {what}</p>'
+                 + (f'<p class="meta">{e(need["note"])}</p>' if need["note"] and who == "you" else "") + (f"<ul>{ways}</ul>" if ways else "") + "</li>")
+    return f'<h3>Open now</h3><ul class="open-now">{rows}</ul>' if rows else '<h3>Open now</h3><p class="meta">Nothing.</p>'
+
+
+def rows_of(tags, wide):
+    """How many rows these tags take on a card this wide, laid as a browser lays them; a letter is taken for a wide one, so that a row is rather too many than hidden."""
+    room, rows, left = wide - 30, 1, wide - 30
+    for _, words in tags:
+        needs = 15 + 7.2 * len(words)
+        if needs > left and left < room:
+            rows, left = rows + 1, room
+        left -= needs + 3.2   # one too long for a row of its own ends in an ellipsis
+    return rows
 
 
 def drawn(one, token, chosen=""):
@@ -775,14 +828,13 @@ def drawn(one, token, chosen=""):
     def tall(slot):
         if slot.startswith("lane/") or nodes[slot]["kind"] != "job":
             return LANE if slot.startswith("lane/") else LOW
-        one = nodes[slot]   # a row more where its engine and mode, or its three counts, don't fit beside each other: no count is ever hidden by the card's edge
-        return HIGH + TAGS * ((len(one["engine"] or "") + len(one["mode"]) > 24) + all(one[name] for name in ("open", "right", "wrong")))
-    height = max(sum(tall(slot) + DOWN for slot in column) for column in columns.values()) + DOWN + 2 * EDGE
+        return HIGH + TAGS * (rows_of(tags_on(nodes[slot]), job) - 1)   # no tag is ever hidden by the card's edge
     jobs_in = {column: any(slot.startswith("lane/") or nodes[slot]["kind"] == "job" for slot in slots) for column, slots in columns.items()}   # any other column holds pills alone
     for job, pill, apart in ((WIDE, PILL, ACROSS), (WIDE, PILL, CLOSE[2]), CLOSE):   # closer, then narrower, where that makes the picture fit
         width = sum(job if jobs_in[column] else pill for column in across) + apart * (len(across) - 1) + 2 * EDGE
         if width <= WINDOW:
             break
+    height = max(sum(tall(slot) + DOWN for slot in column) for column in columns.values()) + DOWN + 2 * EDGE
     place, left = {}, EDGE
     for column in across:
         slots, broad = columns[column], job if jobs_in[column] else pill
@@ -821,12 +873,10 @@ def drawn(one, token, chosen=""):
         else:
             state = STANDS.get(node["state"], "wrong")
             word = f"rests until {run.begins_again()}" if node["state"] == "resting" else node["problem"] or node["state"] in LATELY and service.lately(node) or node["state"]
-            waiting = f'<span class="tag open">{node["open"]} open</span>' if node["open"] else ""
-            waiting += "".join(f'<span class="tag {name}">{node[name]} {name}</span>' for name in ("right", "wrong") if node[name])   # its record, by people's word
             press = button("run", token, "Run", "run", "Run " + node["name"] + " now", app=one["app"], job=node["name"])
             inside = (f'<b>{e(node["name"])}</b><small>{e(node["schedule"]).replace("_", " ")}</small>'
                       f'<p class="now"><span class="dot {state}"></span><span class="word" title="{e(word)}">{e(word[:60])}</span><span class="when">{e(moment(node["ran"], short=True))}</span></p>'
-                      f'<p class="tags"><span class="tag">{e(node["engine"] or (service.SPENT.search(node["problem"])[1] if node["state"] == "resting" else "no engine"))}</span><span class="tag mode">{e(node["mode"])}</span>{waiting}</p>')
+                      f'<p class="tags">{"".join(f"""<span class="{kind}">{e(words)}</span>""" for kind, words in tags_on(node))}</p>')
         where = "/?" + urllib.parse.urlencode({"app": one["app"], "box": node["id"]})   # a click on a box shows it in full, below
         mark = " on" if chosen == one["app"] + "/" + node["id"] else ""
         if node["kind"] == "job":
@@ -990,7 +1040,7 @@ def crew(found, lines, said=None):
 LESSON = {"proposed": "waits for the owner: nyx lesson <id> tell", "told": "the owner said: tell", "retired": "retired by the owner", "expired": "expired: its instructions changed, or it grew old"}
 
 
-def boxed(box):
+def boxed(box, inbox=()):
     """One box of the picture in full, as the page's main part."""
     def word(one):
         verdict = one.get("verdict")
@@ -1007,7 +1057,7 @@ def boxed(box):
     ended = service.ends_shown(box["ends"])
     idle = "" if not box["causes"] else ("<h3>Why it made nothing</h3><table>" + "".join(f"<tr><td>{count}</td><td>{loose(cause)}</td></tr>" for cause, count in box["causes"]) + "</table>"
                                          + "".join(f'<p class="meta">{e(moment(one["at"]))} · {e(one["cause"])}</p><pre class="words">{e(one["said"]) or "the engine said nothing"}</pre>' for one in box["nothing"]))
-    return (f'<h2>{e(box["name"])}</h2><p class="meta">job · {e(box["app"])} · <b>{e(box["mode"])}</b> · {e(box["schedule"]).replace("_", " ")} · last ran {e(moment(box["ran"]) or "never")}</p><p>{e(box["purpose"])}</p>'
+    return (f'<h2>{e(box["name"])}</h2><p class="meta">job · {e(box["app"])} · <b>{e(box["mode"])}</b> · {e(box["schedule"]).replace("_", " ")} · last ran {e(moment(box["ran"]) or "never")}</p><p>{e(box["purpose"])}</p>{open_now(box, inbox)}'
             f'<dl><dt>now</dt><dd>{e(state)}</dd><dt>engine</dt><dd>{e(service.by_words(box))}</dd><dt>reads</dt><dd>{e(", ".join(box["reads"]))}</dd>'
             f'<dt>makes</dt><dd>{e(", ".join(box["makes"]))}</dd><dt>record</dt><dd>{e(service.said(box["record"]))}{", " + str(box["record"]["open"]) + " open" if box["record"].get("open") else ""}</dd>'
             f'<dt>on its present instructions</dt><dd>{e(service.said(box["present"]))}</dd><dt>cases</dt><dd>{e(service.cases_words(box["cases"]))}</dd>{f"<dt>ended</dt><dd>{e(ended)} in the last {service.WEEK_OF_ENDS} days</dd>" if ended else ""}</dl>'
@@ -2251,7 +2301,7 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
         change, here = service.change(home, item) if item else None, {"only": app, **({"item": chosen} if chosen else {"ask": ask} if ask else {"view": "work", "job": job})}
         middle = note + (worked(home, token, one, item, inbox, bool(chosen)) if item or one.ask else at_work_now(home, app, one))
         if change:
-            right = beside(change, shut == "no", "/?" + urllib.parse.urlencode(here), "/?" + urllib.parse.urlencode(here | {"change": "no"}))
+            right = beside(change, shut == "no", "/?" + urllib.parse.urlencode(here), "/?" + urllib.parse.urlencode(here | {"change": "no"}), makers(item))
         open_ = {"id": item["id"], "title": service.title(item)[:200] or item["kind"]} if item else {"id": f'owner/{one.ask["id"]}', "title": one.title[:200]} if one.ask else None   # an asking of which nothing was made, as chief.open_item knows it
         if not chosen and all_of(token, one, inbox):   # the whole plan is open, not the first of its tasks
             open_ = None
@@ -2317,7 +2367,7 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
         ran = [(place, line) for place, line in enumerate(lines) if line.get("job")]
         apart = [one for one in ran if tabs and not app and one[1].get("app") not in listed and one[1].get("app") != shown][-10:]   # room of their own: newer lines of the open tab's don't push them out
         last = sorted([one for one in ran if shown in (None, one[1].get("app"))][-25:] + apart, key=lambda one: -one[0])
-        pictures = [one for one in service.graph(home, app=shown) if one.get("nodes")]
+        pictures = waits_for([one for one in service.graph(home, app=shown) if one.get("nodes")], inbox)
         return top + f'<div class="wide">{"".join(drawn(one, token) for one in pictures)}<p><a href="/?view=pipeline">All that waits, is held or was made lately</a></p>{crew(service.agents(home, lines, shown), [line for _, line in last], service.output(home, box[0], out) if out else None)}</div></html>'
     if view == "changes":
         return top + f'<div class="wide">{commits(service.commits(home, app=shown), service.commit(home, box[0], commit) if commit else None)}</div></html>'
@@ -2331,7 +2381,7 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
     mine = [one for one in here if one["listed"] and shown in (None, one["app"])]   # what the open tab is about; the page never opens on what is of an application no longer listed
     yours, others = ([one for one in mine if bool(one["need"]["yours"]) is whose] for whose in (True, False))   # by what service.need says, as everywhere
     elsewhere = not yours and (any(one["need"]["yours"] for one in here) or any(app in (None, name) for name in now["goals"]))   # something needs the owner that is no item of this tab: one of another application, or a goal that fell short
-    drafts, pictures = service.drafts(home, shown), service.graph(home, app=shown)
+    drafts, pictures = service.drafts(home, shown), waits_for(service.graph(home, app=shown), inbox)
     gone += strays(lambda: service.drafts(home)) + strays(lambda: service.recent(home, most=None))[:12]
     drawable, off = [one for one in pictures if one.get("nodes")], [one for one in pictures if not one.get("nodes")]
     chips = "".join(f'<span class="chip"><span class="dot {STANDS.get(node["state"], "wrong")}"></span>{e(node["name"])}</span>' for one in drawable for node in one["nodes"] if node["kind"] == "job")
@@ -2348,7 +2398,7 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
     import connect   # here, not at the top: it reads the modules this one does
     unconnected = "".join(unmet(line) for line in connect.state_of(home) if "NOT " in line or "none named" in line or "is not" in line)
     see = '<a href="/?view=needs">See what needs you</a>'
-    body = boxed(opened) if opened else f'<p class="meta">{see if elsewhere else "Nothing needs you."}</p>'
+    body = boxed(opened, inbox) if opened else f'<p class="meta">{see if elsewhere else "Nothing needs you."}</p>'
     if opened and opened["kind"] == "job" and opened["mode"] != "shadow":
         body += f'<h3>Its freedom</h3><p>{button("demote", token, "Put " + opened["name"] + " in shadow", app=opened["app"], job=opened["name"])}</p>'
     if item:
@@ -2420,12 +2470,44 @@ const cards = () => { for (const task of inside().querySelectorAll(".proposal te
   const id = "task " + task.form.elements.turn.value, left = store(id);
   if (left) task.value = left;
   task.addEventListener("input", () => store(id, task.value)); } };
-const draw = page => {   // the conversation as it is now; the newest stands on top, so a reader further down is kept at their place
-  const body = inside(), roll = talk.contentDocument.scrollingElement, was = [roll.scrollTop, roll.scrollHeight], said = body.querySelector(".top .said"), top = page.querySelector(".top");
+const held = change => {   // the newest stands at the bottom and is followed there, by the sheet alone; who has scrolled up to read is kept at their place
+  const roll = inside().querySelector(".turns"), was = roll ? [roll.scrollTop, roll.scrollHeight] : [0, 0]; change();
+  if (roll && was[0] < -40 && roll.scrollTop === was[0]) roll.scrollTop -= roll.scrollHeight - was[1];
+};
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+let flows = null;   // the answer under way: which turn it is of, how much of it stands here, and the page that holds all of it so far
+const cut = (all, most) => {   // the first letters of an answer, with the marks around them
+  const part = all.cloneNode(true), walk = part.ownerDocument.createTreeWalker(part, NodeFilter.SHOW_TEXT); let left = most, last = null;
+  while (left > 0 && walk.nextNode()) { last = walk.currentNode; if (last.data.length > left) last.data = last.data.slice(0, left); left -= last.data.length; }
+  if (!last) { part.replaceChildren(); return part; }
+  for (let one = last; one !== part; one = one.parentNode) while (one.nextSibling) one.nextSibling.remove();   // what comes after them is not there yet
+  return part;
+};
+const said_ = (from, id) => { const turn = from.querySelector("#" + CSS.escape(id)); return turn && turn.querySelector(":scope > .theirs"); };
+const flow = now => {   // letter after letter, as fast as they come: what is behind is caught up with within a moment
+  if (!flows) return;
+  const all = said_(flows.page, flows.id), whole = all ? all.textContent.length : 0;
+  flows.shown = Math.min(whole, flows.shown + Math.max(.06, (whole - flows.shown) / 450) * Math.min(100, now - flows.at)); flows.at = now;
+  const here = said_(inside(), flows.id); if (here && all) held(() => become(here, cut(all, Math.floor(flows.shown))));
+  if (flows.shown < whole) return void requestAnimationFrame(flow);
+  flows.moves = false; if (flows.over) { const page = flows.page; flows = null; draw(page); }
+};
+const draw = page => {   // the conversation as it is now
+  const body = inside(), said = body.querySelector(".top .said"), top = page.querySelector(".top");
   if (!top) return;
   if (said && !top.querySelector(".said")) top.append(page.importNode(said, true));   // why a button did nothing stays until the next one
-  become(body, page.body); cards();
-  if (was[0] > 40 && roll.scrollTop === was[0]) roll.scrollTop += roll.scrollHeight - was[1];
+  const busy = page.querySelector(".turn:has(> .theirs + .meta > .dot.busy)"), id = busy ? busy.id : flows && said_(page, flows.id) ? flows.id : "";
+  if (!id || still.matches) flows = null;
+  else {
+    if (!flows || flows.id !== id) flows = {id, shown: said_(body, id) ? said_(body, id).textContent.length : 0, at: performance.now(), moves: false};
+    flows.page = page; flows.over = !busy;
+    if (flows.over && flows.shown < said_(page, id).textContent.length) { if (!flows.moves) { flows.moves = true; flows.at = performance.now(); requestAnimationFrame(flow); } return; }   // what comes with its end is shown at its end
+    if (flows.over) flows = null;
+  }
+  const next = flows ? page.cloneNode(true) : page;
+  if (flows) { const all = said_(next, id); all.replaceWith(cut(all, Math.floor(flows.shown))); }
+  held(() => become(body, next.body)); cards();
+  if (flows && !flows.moves) { flows.moves = true; flows.at = performance.now(); requestAnimationFrame(flow); }
 };
 let sending = 0, following = 0;   // while words are on their way the frame shows them, and is asked for by nobody else
 const follow = async () => {
@@ -2564,10 +2646,10 @@ const begins = /^(please )?(start|begin|approve|go|yes|ok|okay)( (ahead|and|it|t
 if (talk) met();
 let sent = new AbortController();
 const send = async words => {   // the conversation is open: the words stand in it at once, and the page stays
-  const given = new URLSearchParams(new FormData(form)), body = inside(), turns = body.querySelector(".turns"), mine = talk.contentDocument.createElement("div"), bubble = mine.cloneNode(), way = mine.cloneNode();
+  const given = new URLSearchParams(new FormData(form)), body = inside(), turns = body.querySelector(".turns"), shape = talk.className, mine = talk.contentDocument.createElement("div"), bubble = mine.cloneNode(), way = mine.cloneNode();
   mine.className = "turn"; bubble.className = "mine"; bubble.textContent = words; way.className = "meta"; way.textContent = "Sending"; mine.append(bubble, way);
-  if (turns) turns.prepend(mine);
-  talk.contentWindow.scrollTo(0, 0); const old = document.querySelector(".mid > .said"), first = document.querySelector(".mid .fresh"); if (old) old.remove(); if (first) first.hidden = true;
+  if (turns) { turns.prepend(mine); turns.scrollTop = 0; }
+  talk.className = ""; const old = document.querySelector(".mid > .said"), first = document.querySelector(".mid .fresh"); if (old) old.remove(); if (first) first.hidden = true;
   sent = new AbortController(); sending++; let page = null;
   try { page = await asked("/chief-ask", {method: "POST", body: given, signal: sent.signal}); } catch {}
   sending--; const next = page && page.querySelector('form[action="/chief-ask"]');
@@ -2575,7 +2657,7 @@ const send = async words => {   // the conversation is open: the words stand in 
   if (!next) {
     if (sent.signal.aborted) return;
     if (page) return HTMLFormElement.prototype.submit.call(form);   // an answer that is no such page, as from an earlier start of Nyx, is shown as it is
-    unlock(); if (first) first.hidden = false; box.value = box.value || words; keep(box.value); line.textContent = "Nyx did not answer. Your words are here: send them again, and they are asked once."; return follow();
+    unlock(); if (first) first.hidden = false; talk.className = shape; box.value = box.value || words; keep(box.value); line.textContent = "Nyx did not answer. Your words are here: send them again, and they are asked once."; return follow();
   }
   form.elements.once.value = next.elements.once.value;
   const left = next.elements.text.value, said = page.querySelector(".mid > .said");   // the words come back where they were not taken, and why
@@ -2759,13 +2841,13 @@ def chief_talk(home, token, app, said="", ended=lambda app: None, typed=None, fi
     act = button("chief-stop", token, "Stop", "halt small", only=app) if under else "" if part == "head" else f'<details><summary>Clear</summary>{button("chief-clear", token, "Clear all that was said", "small", only=app)}</details>' if turns else ""   # opened first: it stands where Stop stood a moment ago
     anew = "5;url=" + chief_at(app, part=part) if said or unsure else "2"   # a refusal stands at its button's address, which can't be asked for again, and long enough to be read
     said_so_far = "" if part == "head" else f'<div class="turns">{"".join(map(not_yet, reversed(later)))}{"".join(map(one, reversed(turns)))}</div>'
-    # the newest stands on top and the document itself scrolls, so that a browser that asks for it anew stays where the reader is
+    # the newest comes first and the sheet lays it at the bottom, where the list opens and stays while it grows, with no script
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Chief</title>'
             + (f'<noscript><meta http-equiv="refresh" content="{e(anew)}"></noscript>' if moves else "") + f'{SHEET}<body class="chief talk"{f" data-again={5000 if unsure else 1000 if not under else 300}" if moves else ""}>{FIGURES}'
             + f'<div class="top">{figure("chief", "people")}<b>Chief</b> of <a href="{e("/?" + urllib.parse.urlencode({"only": app}))}" target="_top">{e(app)}</a> · '
             + (e(stands["engine"]) + " · " if stands["engine"] else "") + f'<span class="dot {spot}"></span>{e(word)}' + (f' since {e(moment(stands["since"], short=True))}' if stands["since"] else "") + f" {act}"
             + (to_mend(why_not(stands["why"]), stands["mend"]) if stands["why"] else "") + unread + (f'<p class="said failed" role="alert">{e(said)}{way}</p>' if said else "") + copied + onward
-            + f'</div>{said_so_far}</body></html>')   # the newest on top, and the document itself scrolls: a browser that asks for it anew stays where the reader is
+            + f'</div>{said_so_far}</body></html>')
 
 
 IN_FRAME = ("/chief-again", "/chief-leave", "/chief-stop", "/chief-clear", "/chief-start", "/chief-not-now")   # the buttons whose answer is shown in the frame of the conversation

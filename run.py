@@ -1487,6 +1487,20 @@ def maker_of(host, name):
     return name, "" if any(pattern.search(model) for pattern in nyx.SECRETS.values()) else model
 
 
+def called(engine, model=""):
+    """An engine and its model as people are told of them: hearth (qwen4). A model that is a file goes by the file's name alone: where it lies is this computer's business."""
+    plain = lambda words: " ".join(re.sub(r"[<>,\x00-\x1f\x7f]", " ", str(words or "")).split())[:80]
+    model = plain(model)
+    model = re.split(r"[\\/]", model.rstrip("\\/"))[-1] if re.match(r"[/~.\\]|[A-Za-z]:[\\/]", model) else model
+    return plain(engine) + (f" ({model})" if model else "")
+
+
+def signed(makers):
+    """The lines of a commit that name the engines its change was made with, as code hosts read them: "" for none. From Nyx's own record, never from what an engine said. The address leads to nobody."""
+    lines = dict.fromkeys(f"Co-Authored-By: {called(engine, model)} <{re.sub(r'[^a-z0-9._-]+', '-', engine.lower()).strip('-.') or 'engine'}@localhost>" for engine, model in makers if engine)
+    return "\n".join(lines)
+
+
 def entry_of(host, name):
     """A mark of an engine as the owner set it up: its name, its command, its address and its model. Another program, another
     service or another model under the same name gives another mark. It is a digest: a command can hold a key."""
@@ -1612,7 +1626,7 @@ def worked(home, st, application, job_name, engines, host, again, just=None):
     for one in [one for one in new if "instead" in one]:
         if not may_have(st, config, st.item(one["instead"]), host, chosen):
             new.remove(one)
-            st.instead_stands(one["instead"], "asked", f"engine {chosen!r} runs outside this computer, and may not be given what this plan was made from")
+            st.instead_stands(one["instead"], "asked", f"engine {chosen!r} runs outside this computer, and {NOT_GIVEN}")
     st.say(f"asked/{app}/{job_name}", json.dumps([one["id"] for one in new if one["id"].startswith("owner/")]))   # what the owner asked that this run read, also what was asked after it began
     freed = []
     for one in [one for one in new if isinstance(one.get("item"), str)]:   # an item that comes after another is left alone until that one's change is merged
@@ -2458,13 +2472,23 @@ def tried_before(st, app, job_name, one, host, engine):
 PLANS = 5   # how many of its earlier items a planner is told of, the newest
 
 
+NOT_GIVEN = "may not be given what this plan was made from"   # said of an engine; nothing but another setting or engine changes it, so what waits for it is the owner's
+
+
 def may_have(st, config, item, host, engine):
     """May this engine be handed an item with what it was made from? One on this computer may. One outside it only where
     an engine outside it was given that before, as host.toml still lists it, and private data only where the application
-    lets that leave now."""
+    lets that leave now: what was made of the application's own files and its owner's askings alone goes by the rule for its code, as the guard has it,
+    and anything else, or what is not known to be only that, by the rule for its business data."""
     made_by = st.makers().get(item["id"])
     return near(host, engine) or bool(made_by) and (host or {}).get("engines", {}).get(made_by[0], {}).get("runs") == "outside" \
-        and ("P" not in item["marks"] or config.get("data", {}).get("business_data_may_leave", False))
+        and ("P" not in item["marks"] or config.get("data", {}).get("business_data_may_leave", False) or config.get("data", {}).get("code_may_leave") is True and own_alone(st, item))
+
+
+def own_alone(st, item):
+    """Was an item made from the application's own readings alone, by what Nyx kept as it was made, whatever its job reads now? What is not known was not."""
+    reads = st.noted(item["id"], "reads")
+    return isinstance(reads, list) and bool(reads) and all(one in nyx.OWN_READINGS for one in reads)
 
 
 def may_know(st, config, job_name, item, host, engine):
@@ -2576,6 +2600,9 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         with contextlib.suppress(state.Busy, sqlite3.Error):
             keep(do)
 
+    by = signed([maker_of(host, chosen)] if chosen else [])
+    signs = ["-m", by] if by else []   # each commit names the engine whose work it holds
+
     def begun(one):
         """A coding engine is given a task: counted when it starts, since a run that fails or changes nothing was still a run. Returns the id its asking is kept under."""
         name, model = maker_of(host, chosen)
@@ -2675,12 +2702,12 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                     said = f"The engine did not finish: {error}. What it left was measured all the same."
                 git(folder, "add", "--all")
                 if git(folder, "status", "--porcelain"):
-                    git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit", "--no-gpg-sign", "--quiet", "--no-verify", "-m", f"nyx: {job_name} for {one['id'][:60]}")
+                    git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit", "--no-gpg-sign", "--quiet", "--no-verify", "-m", f"nyx: {job_name} for {one['id'][:60]}", *signs)
                 if revising is not None:   # whatever the engine committed or rewrote, it is one further commit on the earlier one, and that is what is measured
                     git(folder, "checkout", "--quiet", "--detach")   # an engine can have gone to a branch, which is not Nyx's to move
                     base = git(folder, "merge-base", application.ref, "HEAD")
                     newer = [] if git(folder, "merge-base", base, start) == base else ["-p", base]   # it took in newer work of the main branch: that stays the main branch's
-                    git(folder, "reset", "--quiet", "--hard", git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit-tree", "HEAD^{tree}", "-p", start, *newer, "-m", f"nyx: {job_name}, revised as its reviewer asked"))
+                    git(folder, "reset", "--quiet", "--hard", git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit-tree", "HEAD^{tree}", "-p", start, *newer, "-m", f"nyx: {job_name}, revised as its reviewer asked", *signs))
                 changed = guard.changed_paths(folder, application.ref, "HEAD")   # read with git, whether the engine committed or Nyx did
                 if revising is not None and not newer and git(folder, "rev-parse", "HEAD^{tree}") == git(folder, "rev-parse", f"{start}^{{tree}}"):   # the earlier change as it was: nothing came of the asking
                     changed = []
@@ -3440,6 +3467,9 @@ def propose(home, st, application, job_name, proposal, source="", maker=None):
         return "seen before"
     if maker:
         st.made_with(id, *maker)
+    reads, before = guard.readings(job, config), st.noted(parent["id"], "reads") if parent else None if "from" in proposal else []
+    if reads is not None and before is not None:   # with what the item it came from was made from; where either is not known, neither is this
+        st.note(id, "reads", sorted({*reads, *before}))
     st.tell(id, marked(home, st, application, job_name))   # what its job was told then: a record is read by it, since a job with new instructions is not the job it was
     if key:
         st.found(app, job_name, key, id, source)

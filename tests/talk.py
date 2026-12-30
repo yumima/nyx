@@ -33,15 +33,22 @@ def sees(view, name, until=lambda now: True, most=15):
         spin(.05)
     spin(.2); g = view.get_window(); Gdk.pixbuf_get_from_window(g, 0, 0, g.get_width(), g.get_height()).savev(str(out / f"{name}.png"), "png", [], [])
     print(json.dumps({"at": name, "so": bool(until(now)), "grew": grew, **now}), flush=True); return now
+WATCH = r'''(() => { const talk = document.querySelector("iframe").contentDocument, was = {}; window.moves = {step: 0, steps: 0, down: 0, off: 0, wrong: 0};
+const look = () => { const top = talk.querySelector(".turn"), all = top && top.querySelector(".theirs"), old = talk.querySelectorAll(".turn")[1], roll = talk.querySelector(".turns"), y = old ? old.getBoundingClientRect().top : 0, long = all ? all.textContent.length : 0;
+  if (top && top.id && top.id === was.id) { const step = long - was.long; if (step) moves.steps++; moves.step = Math.max(moves.step, step); if (step < 0) moves.wrong++; if (old) moves.down = Math.max(moves.down, y - was.y); moves.off = Math.max(moves.off, Math.abs(roll.scrollTop)); }
+  Object.assign(was, {id: top && !top.innerText.includes("Waiting") && top.id, long, y}); requestAnimationFrame(look); }; look(); return 1; })()'''
 def talk(view):
     js(view, 'window.marked = 1; document.querySelector("iframe").contentDocument.marked = 1; 1'); js(view, 'document.querySelector("form.ask textarea").focus(); 1')
     write(view, "how is it"); key(view, "Return")
     sees(view, "sent", lambda now: "how is it" in now["top"] and "Sending" in now["top"] or "Answering" in now["top"])
     sees(view, "begun", lambda now: "Two things" in now["top"]); (out / "more").touch()
     sees(view, "grows", lambda now: "second" in now["top"])
-    write(view, "and then"); key(view, "Return")   # while it answers
+    js(view, WATCH); write(view, "and then"); key(view, "Return")   # while it answers
     sees(view, "waits", lambda now: "Waiting" in now["top"]); (out / "end").touch()
     sees(view, "ended", lambda now: "Waiting" not in now["top"] and "Answering" not in now["top"] and "and then" in now["top"], 25)
+    print(json.dumps({"at": "moves", **json.loads(js(view, "JSON.stringify(window.moves)"))}), flush=True)
+    up = js(view, """(() => { const roll = inside().querySelector(".turns"), before = roll.scrollHeight, more = roll.ownerDocument.createElement("div"); more.className = "turn"; more.style.height = "120px"; roll.scrollTop = -200; held(() => roll.prepend(more)); return JSON.stringify({top: roll.scrollTop, grew: roll.scrollHeight - before}); })()""")
+    print(json.dumps({"at": "up", **json.loads(up)}), flush=True)
     (out / "stop").touch(); spin(1); write(view, "once more"); key(view, "Return")
     sees(view, "refused", lambda now: "stopped" in now["said"]); (out / "changes").touch()
     sees(view, "after", lambda now: "a new one here" in now["side"], 25)   # the page looked for itself meanwhile

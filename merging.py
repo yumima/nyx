@@ -98,10 +98,19 @@ def by_terminal(home, application, item):
     return "" if of.get("user.name") and of.get("user.email") else "git does not know your name and address here: set user.name and user.email"
 
 
-def message(item, chief=False):
-    """The words of the commit: what the change is called, without the job's name before it."""
+def message(item, chief=False, makers=()):
+    """The words of the commit: what the change is called, without the job's name before it, and which engines made it."""
     title = " ".join(str(item["content"].get("title") or "A change").split()).removeprefix(f"{item['job']}: ")[:200]
-    return f"{title}\n\nMade by an agent of Nyx, reviewed and merged by {'the chief, a stronger agent, which its owner lets decide' if chief else 'a person'}.\n"
+    return f"{title}\n\nMade by an agent of Nyx, reviewed and merged by {'the chief, a stronger agent, which its owner lets decide' if chief else 'a person'}.\n" + (f"\n{by}\n" if (by := run.signed(makers)) else "")
+
+
+def makers_of(home, item):
+    """The engines whose work is in this change, from Nyx's own record."""
+    st = home.state()
+    try:
+        return st.makers_of(item["id"])
+    finally:
+        st.db.close()
 
 
 def checked(home, application, folder, words):
@@ -257,7 +266,7 @@ def carried(home, application, item, chief=False, without="", tested=""):
     run.cleared(path, folder)
     try:
         folder.parent.mkdir(parents=True, exist_ok=True)
-        words.write_text(message(item, chief))
+        words.write_text(message(item, chief, makers_of(home, item)))
         if (found := git(path, "worktree", "add", "--quiet", "--force", "--detach", str(folder), base)).returncode:
             raise Refused(f"no copy to merge it in could be made: {why(found)}")
         if git(folder, "merge", "--quiet", "--squash", commit).returncode:

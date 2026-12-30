@@ -766,6 +766,11 @@ class State:
         """id -> (engine, model), for every item whose maker is known."""
         return {id: (engine, model) for id, engine, model in self.db.execute("select id, engine, model from makers")}
 
+    def makers_of(self, id):
+        """Every engine whose work is in an item, as (engine, model), the first maker first and then those that revised it."""
+        first = self.db.execute("select engine, model from makers where id = ?", (id,)).fetchall()
+        return list(dict.fromkeys([*first, *self.db.execute("select engine, model from askings where item = ? and not built and took is not null and engine != '' order by id", (id,))]))
+
     def merge_kept(self, id, proposed, went, added, why=""):
         """Keep how much review changed of a merged pull request, in lines; None for each where it can't be told, and why. The first word on it stays."""
         self.db.execute("insert into merges (id, proposed, went, added, why, at) values (?, ?, ?, ?, ?, ?) on conflict (id) do nothing", (id, proposed, went, added, why, time.time()))
