@@ -8,6 +8,7 @@ import test_path, test_ui
 LINE = "Drafted with AI, approved by a person."   # the disclosure line of the fixture's output
 PLACE = "https://post.example.com/new?from=web"
 TEXT = "It is <b>out</b> & here"
+OLD = ("aits for your yes</h3>", "<h3>Yours to post</h3>", "<h3>Not known: say what became of it</h3>", "<h3>Held</h3>")   # groups by status, which the Pipeline has none of
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in {**vars(test_path.Path), **vars(test_ui.Page)}.items() if not name.startswith("test_")})
 
 
@@ -42,11 +43,12 @@ class PageByHand(Fixture):
             for text in ('action="/approve"', 'action="/reject"', "Was this right?", "<script", "<b>out"): self.assertNotIn(text, body, where)
     def test_the_bar_and_the_pipeline_tell_it_apart_from_what_waits_for_a_yes(self):
         self.by_hand(); item = self.made(); body = self.ask("GET", "/?view=pipeline")[1]
-        self.assertIn("<h3>Waits for your yes</h3>", body)
-        self.assertNotIn("<h3>Yours to post</h3>", body)
+        self.assertIn("<h3>Needs you</h3>", body)
+        for old in OLD: self.assertNotIn(old, body)
         self.yes(item); body = self.ask("GET", "/?view=pipeline")[1]; bar = body.partition("</header>")[0]
-        self.assertIn('>1 needs you</a>', bar); self.assertNotIn("yours to post", bar); self.assertIn("<h3>Nothing waits for your yes</h3>", body); self.assertNotIn("<h3>Waits for your yes</h3>", body)
-        self.assertIn("<h3>Yours to post</h3>", body.partition("<nav>")[2].partition("</nav>")[0])
+        self.assertIn('>1 needs you</a>', bar); self.assertNotIn("yours to post", bar)
+        self.assertIn("<h3>Needs you</h3>", body.partition("<nav>")[2].partition("</nav>")[0])
+        for old in OLD: self.assertNotIn(old, body)
     def test_no_answer_is_taken_without_the_pages_token(self):
         id = self.handed()
         for path, form in (("/posted", {"address": ""}), ("/not-posted", {"why": "no time"})):
@@ -85,7 +87,8 @@ class PageByHand(Fixture):
         item = self.made(); body = self.ask("GET", f"/?item={item['id']}")[1]
         for text in ('action="/approve"', 'action="/reject"'): self.assertIn(text, body)
         for text in ('action="/posted"', 'action="/not-posted"', "Post this yourself"): self.assertNotIn(text, body)
-        self.assertIn("<h3>Waits for your yes</h3>", self.ask("GET", "/?view=pipeline")[1])
+        body = self.ask("GET", "/?view=pipeline")[1]; self.assertIn("<h3>Needs you</h3>", body)
+        for old in OLD: self.assertNotIn(old, body)
 
 
 if __name__ == "__main__":
