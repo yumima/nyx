@@ -223,16 +223,28 @@ def status(home, app=None):
     import goal   # here, not at the top: it reads this module
     short = [name for name, _ in goal.open_ones(st, app)]
     ready = engines.available(host, home)
+    demoted = {name: st.demoted(name) for name in apps}
     does = {name: {job: engine_of(ready, job, one.config, host, st, name) for job, values in one.config["jobs"].items() if values["enabled"]} if one.config else {} for name, one in apps.items()}
     st.db.close()
     reviewed, ended = reviews(home, app), ends(home, WEEK_OF_ENDS, app)
     return {"goals": short, "down": fallen, "stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home, apps).items() if app in (None, name)}, "ledger": verified(home), "owner": owner(home), "items": counts,
             "applications": {name: {"usable": config is not None, "problems": wrong,
-                                    "jobs": {job: values["mode"] for job, values in config["jobs"].items() if values["enabled"]} if config else {},
+                                    "jobs": {job: nyx.mode_now(values["mode"], demoted[name].get(job)) for job, values in config["jobs"].items() if values["enabled"]} if config else {},
                                     "engines": does[name],
                                     "ends": {job: one for (which, job), one in sorted(ended.items()) if which == name},
                                     "review": {job: reviewed[name, job] for job, values in config["jobs"].items() if values["enabled"] and (name, job) in reviewed} if config else {}}
                              for name, (config, wrong) in ((name, (one.config, one.problems)) for name, one in apps.items())}}
+
+
+def goals_short(home, app=None):
+    """The goals that fell short and wait for their owner's word, beside the items that do: [{"app", "id", "text"}], the words those the goal was first asked in."""
+    import goal   # here, not at the top: it reads this module
+    st = home.state()
+    try:
+        asked = {one["id"]: one["text"] for one in st.asks(app=app)}
+        return [{"app": name, "id": id, "text": asked.get(goal.first_of(st, id)[0], asked.get(id, ""))} for name, id in goal.open_ones(st, app)]
+    finally:
+        st.db.close()
 
 
 STATES = ("needs you", "working", "halted", "not usable", "idle")   # how an application stands, in the order they are listed
@@ -252,9 +264,10 @@ def projects(home, open_items=None):
     apps = run.applications(home)
     everything, alone, now, found = guard.stop_reason(None, home.stop_file), stopped_alone(home, apps), doing(home), []
     open_items = needs(home, apps=apps) if open_items is None else open_items
+    short = [one["app"] for one in goals_short(home)]
     def counted(name):
         yours = [one["need"]["yours"] for one in open_items if one["app"] == name]
-        return sum(yours), len(yours) - sum(yours)
+        return sum(yours) + short.count(name), len(yours) - sum(yours)
     st = home.state()
     try:
         for name, one in apps.items():
@@ -294,7 +307,7 @@ def jobs(home, apps=None, lines=None, app=None):
                 said = (f"{line.get('result', '')}: {line['reason']}" if line.get("reason") else "nothing new" if line.get("count") == 0
                         else f"read {line['count']} new" if line.get("stage") == "sense" and "count" in line
                         else f"made {line['count']}" if "count" in line else line.get("result", ""))
-                found.append({"app": name, "job": job, "mode": st.demoted(name).get(job, values["mode"]), "schedule": values["schedule"], "ran": at, "ok": ok, "came": ended, "last": said})
+                found.append({"app": name, "job": job, "mode": nyx.mode_now(values["mode"], st.demoted(name).get(job)), "schedule": values["schedule"], "ran": at, "ok": ok, "came": ended, "last": said})
     st.db.close()
     return found
 
@@ -700,6 +713,21 @@ def askable(home, apps=None, app=None):
             for job, values in (one.config["jobs"] if one.config else {}).items() if values["enabled"] and "owner" in values["reads"]]
 
 
+def planner(home, app, near=None):
+    """The job a new task goes to: the first that takes the owner's words and makes tasks of them, that of the application `near` before any other; None where there is none."""
+    takes = [one for one in askable(home, app=app) if "item" in one["makes"]]
+    return next((one for one in takes if one["app"] == near), takes[0] if takes else None)
+
+
+def untaken(apps, asking):
+    """Why nobody takes this asking up as the settings are now; "" where somebody does, or it can't be told."""
+    application = apps.get(asking["app"])
+    if application is not None and application.config is None:
+        return ""
+    job = application.config["jobs"].get(asking["job"]) if application else None
+    return "not taken: its job is not there" if job is None else "not taken: its job is switched off" if not job["enabled"] else "" if "owner" in job["reads"] else "not taken: its job does not read what you ask"
+
+
 def start(home, app):
     """What a guided start says of one application, from Nyx's own record and its settings: {"app", "survey", "groups"}.
     problem says why its settings are not usable, or "": then its jobs are not known. survey is None when no survey of it is kept, else {"id", "at", "lines"} of the newest one, lines being (field, text)
@@ -775,9 +803,8 @@ def asks(home, most=30, app=None, but=()):
             items = [item for item in everything.get((one["app"], one["job"]), ()) if item["id"] in made or item["content"].get("branch") == branch]
             run_now = at_work(now, one["app"], one["job"])
             working = not taken and run_now is not None and (one["at"] <= run_now["since"] or input in json.loads(st.said_of(f"asked/{one['app']}/{one['job']}") or "[]"))   # one asked later is this run's only where it noted that it read it
-            listed = one["app"] in apps and bool(apps[one["app"]].config) and one["job"] in apps[one["app"]].config["jobs"]
             aside = (st.stuck(one["app"], one["job"], input) or {}).get("aside")
-            found.append(one | {"state": "set aside" if aside else "done" if taken else "working" if working else "waiting" if listed else "not taken: its job is not there", "items": [shown(item) | {"waits": waiting_for(st, item)} for item in items],
+            found.append(one | {"state": "set aside" if aside else "done" if taken else "working" if working else untaken(apps, one) or "waiting", "items": [shown(item) | {"waits": waiting_for(st, item)} for item in items],
                                 "log": f"{one['job']}-{short}" if output(home, one["app"], f"{one['job']}-{short}", most=1, apps=apps, now=now) else ""})   # whether there is one: its words are not read here
     finally:
         st.db.close()
@@ -3472,7 +3499,7 @@ def report(home, days=7, app=None):
             counted.setdefault(key, {})[name] = counted.setdefault(key, {}).get(name, 0) + 1
             if line["result"] == "made nothing":
                 idle.setdefault(key, []).append(line)
-    yours = [item["need"]["yours"] for item in needs(home, app)]
+    yours = [item["need"]["yours"] for item in needs(home, app)] + [True for _ in goals_short(home, app)]
     return {"days": days, "ledger": ledger.verify(home.ledger), "unread": unread(home), "counted": counted, "nothing": {key: causes(lines) for key, lines in idle.items()}, "ends": ends(home, days, app), "sent": sent(home, days, app), "addresses": addresses(home, days, app), "unposted": unposted(home, app), "revisions": revisions(home, app), "by_engine": by_engine(home, app), "review": reviews(home, app), "suggestions": suggestions(home, app), "waiting": sum(yours), "queued": len(yours) - sum(yours)}
 
 

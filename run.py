@@ -301,7 +301,7 @@ def earned(st, config, job, maker):
 
 def stopped(home, app=None):
     """Why everything, or this application, must stop now, as the guard says it; None when nothing stops it."""
-    return guard.stop_reason(app, home.stop_file, lambda app: [], home.stop_of(app) if app else None)   # no code host connector yet: only the files
+    return guard.stop_reason(app, home.stop_file, lambda app: [], home.stop_of(app) if app else None)   # the files alone: nothing asks the code host for issues with the label (docs/ROADMAP.md)
 
 
 def stopped_alone(home, app):
@@ -3299,7 +3299,7 @@ def summary(st, application, now):
             words = [outcome(item, verdicts, against) for item in items if item["job"] == name]
             at, ok = st.last_ran(app, name)
             ran = "not yet" if at is None else f"{datetime.datetime.fromtimestamp(at):%Y-%m-%d}" + ("" if ok else ", skipped or failed")
-            lines.append(f"| {cell(name)} | {demoted.get(name, job['mode'])} | {ran} | " + " | ".join(str(words.count(word)) for word in ("right", "wrong", "unjudged", "open")) + " |")
+            lines.append(f"| {cell(name)} | {nyx.mode_now(job['mode'], demoted.get(name))} | {ran} | " + " | ".join(str(words.count(word)) for word in ("right", "wrong", "unjudged", "open")) + " |")
     there = [item for item in items if item["kind"] == "pull-request" and item["status"] == HELD and str(item["ref"] or "").startswith("https://")]
     lines += ["", "Pull requests open for the authority: " + ("none." if not there else ""), *(f"- {item['ref']} from {cell(item['job'])}" for item in there)]
     week = sum(1 for item in items if item["kind"] == "issue" and item["status"] == DONE and item["changed"] >= now - 7 * 86400)

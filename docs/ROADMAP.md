@@ -35,7 +35,7 @@ Nyx is an AI operator for a small or personal software business. Its agents do t
 - Left to build: nothing. A job whose effects were approved unchanged 20 times in a row may carry out the next ones alone, where the application asks for it and the owner lets it (design 7).
 - Done when: 20 drafts in a row used unchanged. The network connectors are tested against stand-ins written from each network's published interface; no post or letter has been sent to a real network, no real account at X or TikTok has been signed in to. That waits for an account and its token: `nyx connect app <application>`.
 
-**☑ 7. Admin page,** `nyx ui`, and the same page as a desktop window, `nyx desktop`. An application's page shows what `nyx ready` says of it. Each protection in design 6 has a test that shows the refusal; nothing can be done there that the command line can't do.
+**☑ 7. Admin page,** `nyx ui`, and the same page as a desktop window, `nyx desktop`. An application's page shows what `nyx ready` says of it. Each protection in design 6 has a test that shows the refusal; seeing a change run and switching on marketing are done there alone, and all else on the command line too.
 
 **☐ 8. A second, different application,** once the first has saved its owner time, net, every week for a month with no harm. Done when it needed configuration and connectors only.
 
@@ -81,7 +81,15 @@ The template's cases pass, three runs each, which shows the plumbing and little 
 - The ranks of the inbox above effects (owner-only matters, deadlines), which need sources that don't exist yet.
 - The error tracker, crash reports and the stores' ratings as sources.
 - Holding posts while an address is down.
-- A new ledger file each month; quiet hours.
+- A new ledger file each month; quiet hours; a summary that is sent by itself.
+- An issue labelled `nyx:stop` at the code host that halts an application: the guard has the rule, and nothing asks the code host for it.
+- A Linux user of its own for each application's tests, and limits on memory and processes in a room.
+- Asking the code host whether changes to `.nyx/` require a review by a code owner.
+- A read stage apart from the one that decides, with hidden characters and comments taken out of strangers' text.
+- Comparing the hashes that went to the watcher with the ledger, which its keeper does.
+- Feedback carried as tickets through to the release and the reply; telling a test that fails only sometimes from one that fails.
+- Items that expire, and a proposal by Nyx to move a job up.
+- Handing work to a cloud coding agent, and guarding what it opens.
 - Short work before long work in the engines' line: it is one line, first come, first served.
 - Converting the state when a column's meaning changes, which a person does.
 - Reviews by the chief in the window, with their buttons, and starting what it proposes from a terminal. It answers in words, and may propose one task, which the owner starts at the page with one press.

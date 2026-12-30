@@ -44,7 +44,7 @@ Nyx runs on the owner's own computer, and application and business data stay the
 | Model | [hearth](https://github.com/yumima/hearth) or any local server that answers chat completions; outside, Grok, Gemini, Claude or any other, with a key kept encrypted on this computer and a monthly cap | asked with the chat completions request, or with Claude's own messages request; the answer is validated. For a job that changes files, the model works through Nyx's own coding hand: it asks to be shown parts of files and answers with edits, and Nyx reads and writes for it in the task's folder, runs the tests on the change and computes the diff with git |
 | Local coding agent | hearth's agent, Claude Code, Codex, OpenHands | a program of its own, preferred to a model for a job that changes files. Started without this computer's keys and, with `sealed = true`, in a room: its task's folder to change, the paths and local ports the owner names, nothing else of the home folder. Nyx computes the diff with git |
 | Cloud coding agent | GitHub Copilot | receives an approved issue; opens its own pull request |
-| Chief | a high-end model in its own coding agent, such as Claude Code or Gemini's, on this computer or another | reviews, fixes and merges the pull requests Nyx opens at the code host, where Nyx reads the outcome. One the owner names in `host.toml` can be asked with `nyx chief`: started only then, sealed, in a copy of the main branch that it only reads |
+| Chief | a high-end model in its own coding agent, such as Claude Code or Gemini's, on this computer or another | reviews, fixes and merges the pull requests Nyx opens at the code host, where Nyx reads the outcome. One the owner names in `host.toml` can be asked with `nyx chief`, and by itself says yes or no to plans and changes and looks at finished goals: always sealed, in a copy of the main branch that it only reads |
 
 ### Autonomy modes
 
@@ -138,7 +138,7 @@ nyx uninstall                                  # remove what makes Nyx run; --pu
 nyx help                                       # these; nyx help all lists every command, for scripts
 ```
 
-With an engine called `strong = true` in `host.toml`, each item that needs you leads with one suggestion: which answer that engine would give, why, and what would make it wrong. It answers nothing: you decide. While Nyx is open it asks by itself, five times a day for one application at most, each asking of an engine outside this computer counted in its monthly cap; `suggestions = 0` under `[applications.<name>]` in `host.toml` switches it off.
+With an engine called `strong = true` in `host.toml`, each item that needs you leads with one suggestion: which answer that engine would give, why, and what would make it wrong. It answers nothing: you decide. While Nyx is open it asks by itself, five times a day for one application at most, or a hundred where the chief you named decides, each asking of an engine outside this computer counted in its monthly cap; `suggestions = 0` under `[applications.<name>]` in `host.toml` switches it off, and with it what the chief decides.
 
 `nyx demo` walks through eleven parts, each on made-up applications of its own. Their list, and the first of them, are pictured at the top of this page.
 

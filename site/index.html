@@ -102,10 +102,10 @@
         <tr><td><code>nyx demo</code></td><td>What Nyx does, part by part, on generated applications. No model needed.</td></tr>
         <tr><td><code>nyx init &lt;account&gt;</code></td><td>Writes the host settings, <code>~/.config/nyx/host.toml</code>.</td></tr>
         <tr><td><code>nyx connect</code></td><td>Lists every engine, key, code host and watcher with its state. <code>nyx connect engine claude-code</code> connects an installed coding agent, <code>nyx connect engine claude-code-strong</code> the same agent as the model that plans, with no key, <code>nyx connect engine claude</code> a model with its key (also <code>grok</code>, <code>gemini</code>, <code>openai</code>). Each is tested with one task before anything is written.</td></tr>
-        <tr><td><code>nyx open &lt;folder&gt; "&lt;goal&gt;"</code></td><td>Opens an existing project with a goal and has its planner make a plan. Nothing is built before you approve it, and nothing is written into the project.</td></tr>
+        <tr><td><code>nyx open &lt;folder&gt; "&lt;goal&gt;"</code></td><td>Opens an existing project with a goal and has its planner make a plan. Nothing is built before you, or the chief you name, approve it, and nothing is written into the project.</td></tr>
         <tr><td><code>nyx add &lt;checkout&gt;</code></td><td>Registers an application that has a <code>.nyx/</code> directory. Template: <code>examples/template</code>. <code>nyx connect app &lt;name&gt;</code> then asks for its keys and tests each source, output and the code host without sending anything.</td></tr>
-        <tr><td><code>nyx desktop</code></td><td>Workbench window with the scheduler running: assign a task, inspect the result and its diff, approve or reject.</td></tr>
-        <tr><td><code>nyx</code></td><td>Terminal session: type a task, or <code>/</code> for the command list.</td></tr>
+        <tr><td><code>nyx</code></td><td>Workbench window with the scheduler running: assign a task, inspect the result and its diff, approve or reject.</td></tr>
+        <tr><td><code>nyx session</code></td><td>Terminal session: type a task, or <code>/</code> for the command list.</td></tr>
         <tr><td><code>nyx run</code></td><td>Scheduler only: each minute, the agents that are due.</td></tr>
       </tbody>
     </table>

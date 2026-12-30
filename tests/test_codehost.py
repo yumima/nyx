@@ -88,6 +88,9 @@ class CodeHost(Fixture):
         problems = lambda table: " ".join(codehost.problems({"repo": "owner/example", "secrets": {"host_token": "x"}, "code_host": {"connector": "github", **table}}))
         self.assertEqual(problems({"secret": "host_token", "app": 4242}), "")
         for wrong in ({"app": 4242}, {"secret": "host_token", "app": "4242"}, {"secret": "host_token", "app": 0}): self.assertIn("code_host.app is the number of a GitHub App", problems(wrong))
+    def test_what_is_opened_says_who_has_it_merged(self):
+        with unittest.mock.patch.object(codehost, "merges", return_value=True): self.proposal()
+        ((_, _, body, _),) = self.host.made("POST"); self.assertIn("It is merged once its owner, or the chief they named, says yes", body["body"]); self.assertNotIn("Nyx does not merge", body["body"])
     def test_an_allowed_proposal_is_pushed_and_opened_once_for_the_authority(self):
         item = self.proposal()
         self.assertEqual(item["status"], "held"); self.assertIn("open for the authority at https://code.example/owner/example/pull/1", item["reason"])

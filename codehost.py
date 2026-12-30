@@ -396,8 +396,9 @@ def open(home, application, item, host=None, beside=()):
     if table["connector"] == "git":
         return {"ref": f"{branch} at the checkout's remote"}
     others = "".join(f"\n\n{line}" for line in beside)
+    who = "It is merged once its owner, or the chief they named, says yes to exactly this." if merges(application, home.host()) else "Nyx does not merge: review and merge are the authority's."
     body = (f"{told_outside(home, application, content)}\n\nThe application's tests on this change: {content.get('tests', 'not run')}{built_on(content)}{others}\n\n"
-            f"Proposed by Nyx (job `{item['job']}`); the change was written by a coding engine. Nyx does not merge: review and merge are the authority's.\n\n<!-- nyx:{item['id']} -->")
+            f"Proposed by Nyx (job `{item['job']}`); the change was written by a coding engine. {who}\n\n<!-- nyx:{item['id']} -->")
     status, made = ask(table, token, "POST", f"/repos/{repo}/pulls", {"title": placeless(home, application, content.get("title", branch))[:200], "head": branch, "base": main_branch(application), "body": body})
     if status == 201 and isinstance(made, dict) and isinstance(made.get("html_url"), str):
         return {"ref": made["html_url"]}

@@ -17,7 +17,7 @@ at the list of applications, behind a link. A project with no .nyx is surveyed a
 a model on this computer only; the merge is the person's. No key is ever typed into it: a key is given in a terminal.
 
 The conversation with an application's chief is at /chief?only=<application>: a form that stands still, and
-above it, in a frame, what was said, which is asked for anew every 2 seconds while an answer is on its way, so nothing
+above it, in a frame, what was said, in which the page's script draws an answer as it is being said, so nothing
 reloads under what is being typed. What the frame shows alone may be framed, and only by this page; every other answer refuses it.
 The chief is started by Send, or Send again, and by nothing else. Where its answer proposes a piece of work, a card under it shows
 the whole task, and only its button Start asks the job for it, once. No key is typed there either. The home around
@@ -192,7 +192,8 @@ header a.tab:focus, .foot a.tab:focus, .strip a:focus { background: color-mix(in
 .told { width: 100%; max-width: 47rem; margin: 0 auto; padding: 1.5rem; } .starts::first-letter { text-transform: uppercase; } .copies { margin-top: .4rem; } .told pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ask button.leave { border: 0; background: none; padding: 0; color: var(--tint); font-weight: normal; text-decoration: underline; }
 body.talk { background: var(--paper); } .talk .top { position: sticky; top: 0; padding: .8rem max(1rem, calc((100% - 46.5rem) / 2)); border-bottom: 1px solid var(--line); background: var(--paper); overflow-wrap: anywhere; } .talk .top p { margin: .3rem 0; } .talk .top details { float: right; margin: 0; color: var(--soft); } .turns { max-width: 48.5rem; margin: 0 auto; padding: 1rem; } .turns p { overflow-wrap: anywhere; }
-.mine, .theirs { white-space: pre-wrap; overflow-wrap: anywhere; } .theirs { max-width: 40rem; } .mine { width: fit-content; max-width: 85%; margin: .8rem 0 .8rem auto; padding: .6rem .9rem; border-radius: 1rem; background: var(--pill); }
+.mine, .theirs { overflow-wrap: anywhere; } .mine { white-space: pre-wrap; } .theirs { max-width: 40rem; line-height: 1.55; } .theirs > :first-child { margin-top: 0; } .theirs p { margin: .7rem 0; } .theirs h3 { margin: 1.2rem 0 .4rem; font-size: var(--t-m); } .theirs ul, .theirs ol { margin: .6rem 0; padding-left: 1.4rem; } .theirs li { margin: .25rem 0; } .theirs li > ul, .theirs li > ol { margin: .25rem 0; }
+.theirs pre { white-space: pre-wrap; padding: .7rem .9rem; border-radius: var(--r-s); background: var(--pill); } .theirs table { margin: .6rem 0; } .theirs th { text-align: left; font-weight: 500; color: var(--soft); } .theirs th, .theirs td { padding: .35rem .7rem .35rem 0; vertical-align: top; } .theirs code { line-height: 1; } .theirs hr { border: 0; border-top: 1px solid var(--line); } .mine { width: fit-content; max-width: 85%; margin: .8rem 0 .8rem auto; padding: .6rem .9rem; border-radius: 1rem; background: var(--pill); }
 .proposal { margin: .8rem 0; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); overflow-wrap: anywhere; } .proposal p { margin: .3rem 0; } .proposal .task { white-space: pre-wrap; }
 .proposal textarea { display: block; box-sizing: border-box; width: 100%; margin: .4rem 0; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); color: var(--ink); resize: vertical; field-sizing: content; } .proposal .choices { display: flex; flex-wrap: wrap; gap: .5rem; }
 @media (max-width: 1099px) { header form { margin-left: auto; } header .hood { order: 1; flex: 0 0 100%; margin: 0; } main { grid-template-columns: minmax(14rem, 30%) minmax(0, 1fr); }
@@ -268,6 +269,89 @@ def why_not(words):
 def coded(text):
     """An answer's words, with what stands between a pair of backticks on one line as code. Everything is escaped first."""
     return re.sub(r"`([^`\n]+)`", r"<code>\1</code>", e(text))
+
+
+ITEM = re.compile(r"(\s*)([-*+]|\d{1,3}[.)])\s+(.*)")   # one entry of a list
+FENCED = re.compile(r"\s*```[\w+.#-]*\s*")   # the line around code, with the name of its language at most
+RULE = re.compile(r"\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*")   # the line under a table's heads
+
+
+def written(text, link=lambda words: None):
+    """An answer as it is meant to be read: the marks a model writes its headings, lists, tables, code and weight with, drawn as those. Every word is escaped first
+    and none is left out; what looks like none of these stands as it was written, an address and a picture among it, since a stranger's words may be in it. `link`
+    is handed what stands between backticks and answers with an address of this page for it, or None."""
+    def inline(words):
+        def code(found):
+            where = link(html.unescape(found[1]))
+            return f'<a href="{e(where)}" target="_top"><code>{found[1]}</code></a>' if where else f"<code>{found[1]}</code>"
+        parts = re.split(r"(`[^`\n]+`)", e(words))
+        plain = lambda one: re.sub(r"(?<![\w*])\*(?=[^\s*])([^*\n]*[^\s*])\*(?![\w*])", r"<em>\1</em>", re.sub(r"\*\*(?=\S)([^\n]*?\S)\*\*", r"<b>\1</b>", one))
+        drawn = plain("\0".join(parts[::2])).split("\0")   # weight can stand around code, and never within it
+        return "".join(one + (re.sub(r"`([^`\n]+)`", code, parts[2 * at + 1]) if 2 * at + 1 < len(parts) else "") for at, one in enumerate(drawn))
+    cells = lambda line: [one.strip().replace("\\|", "|") for one in re.split(r"(?<!\\)\|", line.strip().removeprefix("|").removesuffix("|"))]
+    lines, out, at = text.replace("\0", "").split("\n"), [], 0
+    starts = lambda line, after: not line.strip() or FENCED.fullmatch(line) or re.match(r"#{1,6}\s", line) or ITEM.fullmatch(line) or "|" in line and RULE.fullmatch(after)
+    while at < len(lines):
+        line, after = lines[at], lines[at + 1] if at + 1 < len(lines) else ""
+        at += 1
+        if not line.strip():
+            continue
+        if FENCED.fullmatch(line):
+            end = next((one for one in range(at, len(lines)) if lines[one].strip() == "```"), len(lines))   # one that is still being written has no end yet
+            out.append(f"<pre>{e(chr(10).join(lines[at:end]))}</pre>")
+            at = end + 1
+        elif found := re.match(r"#{1,6}\s+(.*)", line):
+            out.append(f"<h3>{inline(found[1])}</h3>")
+        elif re.fullmatch(r"\s*([-*_])(\s*\1){2,}\s*", line):
+            out.append("<hr>")
+        elif "|" in line and "|" in after and RULE.fullmatch(after):
+            rows, wide, at = [], len(cells(line)), at + 1
+            while at < len(lines) and "|" in lines[at]:
+                rows.append(cells(lines[at]))
+                at += 1
+            wide = max([wide, *map(len, rows)])   # no cell is left out
+            row = lambda one, kind: "<tr>" + "".join(f"<{kind}>{inline(cell)}</{kind}>" for cell in one + [""] * (wide - len(one))) + "</tr>"
+            out.append(f'<div class="scroll"><table><thead>{row(cells(line), "th")}</thead><tbody>{"".join(row(one, "td") for one in rows)}</tbody></table></div>')
+        elif ITEM.fullmatch(line):
+            entries, at = [], at - 1
+            while at < len(lines) and lines[at].strip():
+                if found := ITEM.fullmatch(lines[at]):
+                    entries.append([len(found[1].expandtabs(4)), found[2], [found[3]]])
+                elif lines[at][:1].isspace() and not FENCED.fullmatch(lines[at]):   # the entry goes on
+                    entries[-1][2].append(lines[at].strip())
+                else:
+                    break
+                at += 1
+                if at + 1 < len(lines) and not lines[at].strip() and ITEM.fullmatch(lines[at + 1]) and ITEM.fullmatch(lines[at + 1])[2][-1] == entries[-1][1][-1]:   # entries can stand apart
+                    at += 1
+            def listed(entries):
+                kind, first, made = ("ol", entries[0][1][:-1], "") if entries[0][1][0].isdigit() else ("ul", "", "")
+                while entries:
+                    under = next((n for n, one in enumerate(entries[1:], 1) if one[0] <= entries[0][0] + 1), len(entries))
+                    made += f"<li>{'<br>'.join(map(inline, entries[0][2]))}{listed(entries[1:under]) if under > 1 else ''}</li>"
+                    entries = entries[under:]
+                return f"<{kind}{f' start={int(first)}' if first and int(first) != 1 else ''}>{made}</{kind}>"
+            out.append(listed(entries))
+        else:
+            words = [line]
+            while at < len(lines) and not starts(lines[at], lines[at + 1] if at + 1 < len(lines) else ""):
+                words.append(lines[at])
+                at += 1
+            out.append(f"<p>{'<br>'.join(map(inline, words))}</p>")
+    return "".join(out)
+
+
+def marks_closed(text):
+    """Words that are still being said, with the marks closed that were begun on their last line: so weight and code are drawn as such from their first letter."""
+    line = text.rpartition("\n")[2]
+    if line.count("`") % 2:
+        return text + "`" if not line.endswith("`") else text[:-1]
+    whole = line.rstrip("*")
+    text, heavy = text[:len(text) - len(line) + len(whole)], whole.count("**") % 2
+    light = len(re.findall(r"\*(?!\s)|(?<=\S)\*", whole.replace("**", ""))) % 2   # one with a space on both sides begins nothing
+    if not whole.strip() or not (heavy or light):   # what stands at the end begins something, of which there is no word yet
+        return text
+    return text.rstrip() + ("*" if light else "") + ("**" if heavy else "")
 
 
 def there(place):
@@ -458,13 +542,7 @@ def queue(token, items):
 def needing(home, token, items, app=""):
     """What needs the owner, as cards, the most important first, and under them how often the suggestions agreed with them and what goes on by itself. With nothing to answer, what is at work now."""
     apps = run.applications(home)
-    import goal   # here, not at the top: it reads the modules this one does
-    st = home.state()
-    try:
-        asked = {one["id"]: one["text"] for one in st.asks(app=app or None)}
-        short = [(name, id, asked.get(goal.first_of(st, id)[0], asked[id])) for name, id in goal.open_ones(st, app or None)]
-    finally:
-        st.db.close()
+    short = [(one["app"], one["id"], one["text"]) for one in service.goals_short(home, app or None)]
     cards = "".join(card(home, token, item, apps) for item in items if item["need"]["yours"])
     cards += "".join(f'<p><span class="dot wrong"></span><a href="{e("/?" + urllib.parse.urlencode({"only": name, "ask": id}))}">{cut(text, 120)}</a><br><small>{e(name)} · Goal not reached yet</small></p>' for name, id, text in short)
     if not cards:
@@ -1037,12 +1115,6 @@ def pieces(home, app, inbox):
             # "read" is of jobs that build nothing alone: each of these builders has yet to see it
             next_one = next((one for one in builders if not st.last_seen(app, one, f"{item['job']}/{item['id']}")), builders[0])
             return (job, True, "") if word == "at work" else None if word not in ("", "to come", "read") or waits.startswith("never") else (next_one, False, waits or "next in line")
-        def untaken(asking):
-            """Why nobody takes this asking up as the settings are now; "" where somebody does, did, or it can't be told."""
-            if not asking or asking["state"] in ("done", "set aside", "working") or not config:
-                return ""
-            job = config["jobs"].get(asking["job"])
-            return "not taken: its job is not there" if job is None else "not taken: its job is switched off" if not job["enabled"] else "" if "owner" in job["reads"] else "not taken: its job does not read what you ask"
         def since(job): return next((f'working since {moment(one["since"], short=True)}' for one in now if one["job"] == job), "working")
         def stands(asking, mine, last):
             """(its group, its place there, who has it, how it stands, its dot)"""
@@ -1052,7 +1124,7 @@ def pieces(home, app, inbox):
             if asking and asking["state"] == "working":
                 return "working", (0, asking["at"]), asking["job"], since(asking["job"]), "busy"
             to_come = [(one, *found) for one in mine if (found := coming(one))]
-            never = untaken(asking)
+            never = asking["state"] if asking and asking["state"].startswith("not taken") else ""
             for one, job, _, _ in (each for each in to_come if each[2]):
                 return "working", (0, one["changed"]), job, since(job), "busy"
             for one in (each for each in mine if each["status"] == run.UNKNOWN and each["kind"] in service.nyx.PROPOSALS):
@@ -1537,14 +1609,14 @@ TYPED = '<div class="typed" id="typed" role="listbox" aria-label="Commands" hidd
 def planner(home, app):
     """The job a new task goes to: one that is switched on, takes what the owner asks and makes tasks of it; "" where there is none, or it can't be told."""
     try:
-        config = service.settings(run.applications(home), app)
+        found = service.planner(home, app)
     except Exception:   # the page is worth more than the way a task would take
         return ""
-    return next((job for job, values in config["jobs"].items() if values["enabled"] and "owner" in values["reads"] and "item" in values["makes"]), "") if config else ""
+    return found["job"] if found else ""
 
 
 def conversation(home, app, said="", anew=False):
-    """What was said with the chief, in a frame, which alone is asked for anew; and when nothing was said yet, or `anew`, how to begin. `said` is why nothing was asked, or what a command that was carried out answered."""
+    """What was said with the chief, in a frame, which is asked for by itself; and when nothing was said yet, or `anew`, how to begin. `said` is why nothing was asked, or what a command that was carried out answered."""
     import chief   # here, not at the top: it reads modules this one does
     told = ('" role="status">' if said.startswith(("started: ", "stopped: ")) else ' failed" role="alert">') + e(said)
     try:
@@ -1623,6 +1695,23 @@ class Beside:
                 asking.answer()
             return False
         return True
+
+    def later(self, app, asking):
+        """Have an asking that Nyx was too busy for wait for its turn, and then be answered."""
+        def wait():
+            begun = asking.begun()
+            if begun is not None:
+                self.asked[app] = begun
+                begun.answer()
+        try:
+            self.go(wait)
+        except RuntimeError:
+            asking.over(NOT_BEGUN)
+
+    def so_far(self, app):
+        """What the chief has said so far of the answer asked for at this page, and what it does: (the turn's id, words, step); None where none is under way here."""
+        asking = self.asked.get(app)
+        return None if asking is None or asking.kept[-1].get("ended") else (asking.kept[-1]["id"], *asking.so_far())
 
     def ended(self, app):
         """The last turn asked for here, once it has ended: whole also where it could not be written down. To be read after the record."""
@@ -2294,53 +2383,92 @@ def chief_at(app, **more):
 
 # The one script there is, on an application's home alone, for the field. Without it the button sends, and nothing is said of Enter.
 # Words not yet sent are kept for this window alone, by the browser, for each thing they are about, so that a look at another costs none of them.
-# A beginning that is pressed fills the field where it stands, behind words that are there. While something is under way the page asks the server for itself, and is loaded anew only when it has become another one,
-# never while something is being written or chosen on it; the words, what was unfolded and the place stay. The list of commands is moved through with the arrows. Words such as "start" send nobody a question where a plan waits: they lead to its button.
-# While they are on their way the field is locked, and says so; Escape opens it again, and takes back nothing that has arrived: what was said is
-# loaded again then, for what stops the sending stops that too, and once more for words that arrived late.
+# A beginning that is pressed fills the field where it stands, behind words that are there. The page asks the server for itself, and what became another is changed where it stands (`become`): no page and no frame is loaded anew
+# under its reader, so nothing flashes, what was unfolded, typed and scrolled to stays, and so does why something was refused. Only what became a page about another piece of work is loaded as one.
+# What stands about a piece of work is left as it is while something is being written or chosen on it. The conversation's frame holds no script: this one draws it, an answer as it is being said, and sends its buttons.
+# The list of commands is moved through with the arrows. Words such as "start" send nobody a question where a plan waits: they lead to its button.
+# While they are on their way the field is locked, and says so; Escape opens it again, and takes back nothing that has arrived: what was said is asked for again then, and once more for words that arrived late.
+# Words that did not arrive go back into the field, under the number their form had: sent again, they are asked once.
 SCRIPT = """
 const form = document.querySelector('form[action="/chief-ask"]'), box = form.elements.text, line = document.createElement("p"), about = form.elements.about;
 const mine = "unsent " + form.elements.only.value + (about ? " " + (form.dataset.piece || about.value) : ""), says = "/ for commands";
-const parts = from => [".side", ".mid .work"].map(one => (from.querySelector(one) || {}).outerHTML).join(""), was = parts(document);   // as the server wrote it, before anything here changes it
+const parts = from => [".side", ".mid .work"].map(one => (from.querySelector(one) || {}).outerHTML).join(""); let was = parts(document);   // as the server wrote it, before anything here changes it
+const become = (now, next) => {   // makes one part of a page what the server says it is now, touching only what differs
+  if (now.nodeType !== 1) { if (now.data !== next.data) now.data = next.data; return; }
+  if (now.isEqualNode(next)) return;
+  for (const {name} of [...now.attributes]) if (name !== "open" && !next.hasAttribute(name)) now.removeAttribute(name);   // what is unfolded is the reader's
+  for (const {name, value} of next.attributes) if (name !== "open" && now.getAttribute(name) !== value) now.setAttribute(name, value);
+  if (now.nodeName === "TEXTAREA" && now.value !== now.defaultValue) return;   // and so is what they wrote
+  let at = now.firstChild;
+  for (const one of [...next.childNodes]) {
+    const there = one.id ? [...now.children].find(each => each.id === one.id) : at && !at.id && at.nodeName === one.nodeName ? at : null;
+    if (!there) { now.insertBefore(now.ownerDocument.importNode(one, true), at); continue; }
+    if (there === at) at = at.nextSibling; else now.insertBefore(there, at);
+    become(there, one);
+  }
+  while (at) { const left = at; at = at.nextSibling; left.remove(); }
+};
+const asked = async (where, how) => { const answer = await fetch(where, {cache: "no-store", ...how}); return new DOMParser().parseFromString(await answer.text(), "text/html"); };
 const keep = words => { try { words ? sessionStorage.setItem(mine, words) : sessionStorage.removeItem(mine); } catch {} };
 const kept = () => { try { return sessionStorage.getItem(mine) || ""; } catch { return ""; } };
 const unlock = () => { box.readOnly = false; line.textContent = says; keep(box.value); };
-const talk = document.querySelector("iframe"), again = () => { if (talk) talk.src = talk.src; };
-const store = (name, words) => { try { if (words === undefined) return sessionStorage.getItem(name); sessionStorage.setItem(name, words); } catch { return null; } };
-const opened = new Set();   // the cards the reader opened: the frame is drawn anew under them
-let came = 0;   // where the conversation stood when it was shown
-if (talk) talk.addEventListener("load", () => {
-  came = talk.contentDocument.scrollingElement.scrollTop;
-  if (talk.contentWindow.location.hash === "#started" && !box.readOnly) location.assign("/chief?only=" + encodeURIComponent(form.elements.only.value));
-  for (const card of talk.contentDocument.querySelectorAll(".proposal")) {
-    const task = card.querySelector("textarea");
-    if (!task) continue;
-    const id = task.form.elements.turn.value, left = store("task " + id);
-    if (left) task.value = left;
-    task.addEventListener("input", () => store("task " + id, task.value));
-    if (card.tagName !== "DETAILS") continue;
-    if (opened.has(id)) card.open = true;
-    card.addEventListener("toggle", () => card.open ? opened.add(id) : opened.delete(id));
-  }
-});
+const talk = document.querySelector("iframe"), store = (name, words) => { try { if (words === undefined) return sessionStorage.getItem(name); sessionStorage.setItem(name, words); } catch { return null; } };
+const inside = () => talk && talk.contentDocument && talk.contentDocument.body, dressed = new WeakSet();
+const cards = () => { for (const task of inside().querySelectorAll(".proposal textarea")) {   // what the owner changed on a card is kept for this window
+  if (dressed.has(task)) continue;
+  dressed.add(task);
+  const id = "task " + task.form.elements.turn.value, left = store(id);
+  if (left) task.value = left;
+  task.addEventListener("input", () => store(id, task.value)); } };
+const draw = page => {   // the conversation as it is now; the newest stands on top, so a reader further down is kept at their place
+  const body = inside(), roll = talk.contentDocument.scrollingElement, was = [roll.scrollTop, roll.scrollHeight], said = body.querySelector(".top .said"), top = page.querySelector(".top");
+  if (!top) return;
+  if (said && !top.querySelector(".said")) top.append(page.importNode(said, true));   // why a button did nothing stays until the next one
+  become(body, page.body); cards();
+  if (was[0] > 40 && roll.scrollTop === was[0]) roll.scrollTop += roll.scrollHeight - was[1];
+};
+let sending = 0, following = 0;   // while words are on their way the frame shows them, and is asked for by nobody else
+const follow = async () => {
+  clearTimeout(following); const mine = {}; follow.last = mine;
+  if (!sending) try { const page = await asked(talk.src); if (follow.last === mine && !sending) draw(page); } catch {}   // Nyx is closed, or busy: looked at again
+  if (follow.last === mine) following = setTimeout(follow, +inside().dataset.again || 10000);
+};
+const again = () => { if (talk) follow(); };
+const met = () => {   // once for each document the frame loads, which it does by itself once
+  if (!inside() || !inside().querySelector(".top") || dressed.has(talk.contentDocument)) return;
+  dressed.add(talk.contentDocument); cards(); clearTimeout(following); following = setTimeout(follow, +inside().dataset.again || 10000);
+  if (talk.contentWindow.location.hash === "#started") look();   // the new piece of work stands on the left
+  talk.contentDocument.addEventListener("submit", async event => {
+    const by = event.submitter, to = new URL(by && by.getAttribute("formaction") || event.target.getAttribute("action"), location.href), given = new URLSearchParams(new FormData(event.target));
+    event.preventDefault();
+    if (sending) return;
+    if (by) by.disabled = true;
+    sending++; let page = null;
+    try { page = await asked(to, {method: "POST", body: given}); } catch {}
+    sending--; if (by) by.disabled = false;
+    const said = inside().querySelector(".top .said"); if (said) said.remove();
+    if (!page || !page.querySelector(".top")) { line.textContent = "Nyx did not answer. Press it again."; return follow(); }
+    draw(page); follow(); if (to.pathname === "/chief-start") look();
+  });
+};
+if (talk) talk.addEventListener("load", met);
 const side = document.querySelector(".side nav"), at = "side " + form.elements.only.value;
 if (side) {
   const done = side.querySelector(".finished"), way = "done " + form.elements.only.value;
   if (done && store(way) === "open") done.open = true;   // as this window left it; where what is open is among it, it is open whatever was left
-  if (done) done.querySelector("summary").addEventListener("click", () => store(way, done.open ? "shut" : "open"));   // before it turns
+  side.addEventListener("click", event => { const one = event.target.closest(".finished > summary"); if (one) store(way, one.parentNode.open ? "shut" : "open"); });   // before it turns
   side.scrollTop = +store(at) || 0;
   const on = side.querySelector(":scope > .on, .finished > .on"); if (on) on.scrollIntoView({block: "nearest"});
   addEventListener("pagehide", () => store(at, String(side.scrollTop)));
 }
-const change = document.querySelector("aside"), folds = change && change.querySelector(".fold");
-if (folds) {
-  const fold = shut => { change.classList.toggle("shut", shut); folds.setAttribute("aria-expanded", String(!shut)); folds.title = shut ? "Show" : "Fold away";
+const change = document.querySelector("aside"), fold = shut => { const folds = change && change.querySelector(".fold"); if (!folds) return; change.classList.toggle("shut", shut); folds.setAttribute("aria-expanded", String(!shut)); folds.title = shut ? "Show" : "Fold away";
     const next = new URL(location.href); shut ? next.searchParams.delete("change") : next.searchParams.set("change", "no"); folds.href = next; };   // for another tab, which opens as the button says
+if (change) {
   const here = new URL(location.href);
   if (here.searchParams.get("change") === "no") { store("change", "shut"); here.searchParams.delete("change"); history.replaceState(history.state, "", here); }   // the address says it once, and from then on the button does
   fold(store("change") === "shut");
-  folds.addEventListener("click", event => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+  change.addEventListener("click", event => {
+    if (!event.target.closest(".fold") || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault(); const shut = !change.classList.contains("shut"); fold(shut); store("change", shut ? "shut" : "open");
   });
 }
@@ -2369,36 +2497,55 @@ for (const way of ways) way.addEventListener("click", event => {
   box.value = !box.value.trim() || begun.includes(box.value) ? way.textContent : box.value.trimEnd() + "\\n" + way.textContent;
   keep(box.value); box.focus();
 });
-const yes = document.querySelector('form[action="/approve-all"] button'), revise = document.querySelector(".revise");   // a plan is answered with a key as well, while nothing is typed: Escape leaves the field, a approves, s asks for changes
-if (yes) yes.title = "a";
-if (revise) revise.querySelector("summary").title = "s";
+const yes = () => document.querySelector('form[action="/approve-all"] button'), revise = () => document.querySelector(".revise");   // a plan is answered with a key as well, while nothing is typed: Escape leaves the field, a approves, s asks for changes
 addEventListener("keydown", event => {
-  if (!yes || event.ctrlKey || event.metaKey || event.altKey || event.repeat || event.target.closest("input, textarea, select")) return;
-  if (event.key === "a") yes.click();
-  if (event.key === "s" && revise) { event.preventDefault(); revise.open = true; revise.querySelector("textarea").focus(); }
+  if (!yes() || event.ctrlKey || event.metaKey || event.altKey || event.repeat || event.target.closest("input, textarea, select")) return;
+  if (event.key === "a") yes().click();
+  if (event.key === "s" && revise()) { event.preventDefault(); revise().open = true; revise().querySelector("textarea").focus(); }
 });
-for (const code of document.querySelectorAll(".typed-in code")) {   // a command the owner carries out: it is copied with a press; a click in it marks all of it, where a window has no clipboard
-  const copy = document.createElement("button"); copy.type = "button"; copy.className = "small copies"; copy.textContent = "Copy"; code.after(copy);
-  copy.addEventListener("click", async () => { try { await navigator.clipboard.writeText(code.textContent); copy.textContent = "Copied"; } catch { getSelection().selectAllChildren(code); copy.textContent = "Marked: press Ctrl+C"; } });
-}
-const live = document.querySelector("pre.live"); if (live) live.scrollTop = live.scrollHeight;
+const dress = () => {   // what this script adds to a page, and adds again to a part of it that was changed
+  if (yes()) yes().title = "a";
+  if (revise()) revise().querySelector("summary").title = "s";
+  for (const code of document.querySelectorAll(".typed-in code")) {   // a command the owner carries out: it is copied with a press; a click in it marks all of it, where a window has no clipboard
+    if (code.nextElementSibling && code.nextElementSibling.className === "small copies") continue;
+    const copy = document.createElement("button"); copy.type = "button"; copy.className = "small copies"; copy.textContent = "Copy"; code.after(copy);
+    copy.addEventListener("click", async () => { try { await navigator.clipboard.writeText(code.textContent); copy.textContent = "Copied"; } catch { getSelection().selectAllChildren(code); copy.textContent = "Marked: press Ctrl+C"; } });
+  }
+};
+dress();
+const live = () => document.querySelector("pre.live"); if (live()) live().scrollTop = live().scrollHeight;
 const folds_ = () => [...document.querySelectorAll(".mid .work details")], named = one => one.querySelector("summary").textContent.replace(/[0-9]+/g, "");
-const scrolled = () => { try { const page = talk.contentDocument.scrollingElement; return page.scrollTop !== came && page.scrollTop + page.clientHeight < page.scrollHeight - 40; } catch { return false; } };   // earlier words of the conversation are being read
-const used = () => live && live.scrollTop + live.clientHeight < live.scrollHeight - 4 || box.readOnly || box.value && Date.now() - wrote < 15000 || opened.size || scrolled()
-  || document.querySelector(".apps[open]") || folds_().some(one => one.open && one.querySelector("form")) || [...document.querySelectorAll("input, textarea")].some(one => one !== box && (/^(checkbox|radio)$/.test(one.type) ? one.checked !== one.defaultChecked : one.value !== one.defaultValue));   // a box to tick has a value of its own, whatever was ticked
+const chosen = () => folds_().some(one => one.open && one.querySelector("form")) || [...document.querySelectorAll("input, textarea")].some(one => one !== box && one.id !== "work" && (/^(checkbox|radio)$/.test(one.type) ? one.checked !== one.defaultChecked : one.value !== one.defaultValue));   // something is being answered here: a box to tick has a value of its own, whatever was ticked
+const used = () => box.readOnly || chosen();
 const work = document.querySelector(".mid .work");
 try { const back = JSON.parse(store("back") || "null"); store("back", "null");   // loaded anew by itself: what was open and where it was read stay
   if (back && back.at === location.href) { for (const one of folds_()) if (back.open.includes(named(one))) one.open = true; if (work) work.scrollTop = back.top; } } catch {}
-const pace = form.dataset.moving ? 5000 : 10000;   // work can begin by itself: a page of nothing under way looks too, less often
+const PARTS = [".side", ".mid .work", "aside"], about_ = from => (from.dataset.piece || "") + " " + !!from.elements.about + " " + !!from.elements.to;
+const alike = page => { const next = page.querySelector('form[action="/chief-ask"]'); return !!next && about_(next) === about_(form) && !!page.querySelector("iframe") === !!talk && PARTS.every(one => !page.querySelector(one) === !document.querySelector(one)); };
+const show = page => {   // the page is still about the same: only what differs is changed, and nothing is loaded
+  const low = live() && live().scrollTop + live().clientHeight >= live().scrollHeight - 4, next = page.querySelector('form[action="/chief-ask"]');
+  for (const one of document.querySelectorAll(".copies")) one.remove();
+  for (const one of PARTS) if (document.querySelector(one)) become(document.querySelector(one), page.querySelector(one));
+  for (const name of ["token", "about"]) if (form.elements[name]) form.elements[name].value = next.elements[name].value;
+  for (const one of form.querySelectorAll("p.about")) one.remove();
+  for (const one of [...next.querySelectorAll("p.about")]) box.before(document.importNode(one, true));
+  next.dataset.moving ? form.dataset.moving = "yes" : delete form.dataset.moving;
+  document.title = page.title; fold(store("change") === "shut"); dress(); if (live() && low) live().scrollTop = live().scrollHeight;
+  was = parts(page);
+};
+let looking = 0;
 const look = async () => {
-  let now = was;
-  try { const answer = await fetch(location.href, {cache: "no-store"}); if (answer.ok) now = parts(new DOMParser().parseFromString(await answer.text(), "text/html")); } catch {}   // Nyx is closed, or busy: looked at again
-  if (now === was) return setTimeout(look, pace);
-  if (used()) { if (!box.readOnly) line.textContent = "There is something new here. It is shown once you are done, or load the page again."; return setTimeout(look, pace); }
+  clearTimeout(looking); let page = null;
+  try { const answer = await fetch(location.href, {cache: "no-store"}); if (answer.ok) page = new DOMParser().parseFromString(await answer.text(), "text/html"); } catch {}   // Nyx is closed, or busy: looked at again
+  clearTimeout(looking); looking = setTimeout(look, form.dataset.moving ? 5000 : 10000);   // work can begin by itself: a page of nothing under way looks too, less often
+  if (!page || parts(page) === was) return;
+  if (used()) { if (!box.readOnly) line.textContent = "There is something new here. It is shown once you are done, or load the page again."; return; }
+  if (alike(page)) { if (line.textContent.startsWith("There is something new")) line.textContent = says; return show(page); }
+  if (box.value && Date.now() - wrote < 15000) return;
   store("back", JSON.stringify({at: location.href, open: folds_().filter(one => one.open).map(named), top: work ? work.scrollTop : 0})); location.reload();
 };
 if (form.dataset.stands && location.pathname === "/chief-ask") history.replaceState(null, "", "/chief?only=" + encodeURIComponent(form.elements.only.value));   // the page an answer brought has no address of its own to be asked for again
-setTimeout(look, pace);
+looking = setTimeout(look, form.dataset.moving ? 5000 : 10000);
 box.addEventListener("keydown", event => {
   const taken = list.hidden || event.isComposing || event.keyCode === 229 ? null : typed.find(one => one.classList.contains("on"));
   if (taken && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -2408,22 +2555,50 @@ box.addEventListener("keydown", event => {
     if (event.key === "Escape") { event.preventDefault(); list.hidden = true; mark(0); return; }
   }
   if (event.key === "Escape" && !box.readOnly && !box.value) box.blur();
-  if (event.key === "Escape" && box.readOnly) { stop(); unlock(); again(); setTimeout(again, 5000); }
+  if (event.key === "Escape" && box.readOnly) { sent.abort(); stop(); unlock(); again(); setTimeout(again, 5000); }
   if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
   event.preventDefault();
   if (!event.repeat && !box.readOnly && box.value.trim()) form.requestSubmit();
 });
 const begins = /^(please )?(start|begin|approve|go|yes|ok|okay)( (ahead|and|it|this|the|plan|start|build|building|work))*[.!]*$/i;
+if (talk) met();
+let sent = new AbortController();
+const send = async words => {   // the conversation is open: the words stand in it at once, and the page stays
+  const given = new URLSearchParams(new FormData(form)), body = inside(), turns = body.querySelector(".turns"), mine = talk.contentDocument.createElement("div"), bubble = mine.cloneNode(), way = mine.cloneNode();
+  mine.className = "turn"; bubble.className = "mine"; bubble.textContent = words; way.className = "meta"; way.textContent = "Sending"; mine.append(bubble, way);
+  if (turns) turns.prepend(mine);
+  talk.contentWindow.scrollTo(0, 0); const old = document.querySelector(".mid > .said"), first = document.querySelector(".mid .fresh"); if (old) old.remove(); if (first) first.hidden = true;
+  sent = new AbortController(); sending++; let page = null;
+  try { page = await asked("/chief-ask", {method: "POST", body: given, signal: sent.signal}); } catch {}
+  sending--; const next = page && page.querySelector('form[action="/chief-ask"]');
+  if (!next || next.elements.text.value) mine.remove();   // else it stands there until the conversation is drawn with it
+  if (!next) {
+    if (sent.signal.aborted) return;
+    if (page) return HTMLFormElement.prototype.submit.call(form);   // an answer that is no such page, as from an earlier start of Nyx, is shown as it is
+    unlock(); if (first) first.hidden = false; box.value = box.value || words; keep(box.value); line.textContent = "Nyx did not answer. Your words are here: send them again, and they are asked once."; return follow();
+  }
+  form.elements.once.value = next.elements.once.value;
+  const left = next.elements.text.value, said = page.querySelector(".mid > .said");   // the words come back where they were not taken, and why
+  if (said) talk.after(document.importNode(said, true));
+  if (first) page.querySelector(".mid .fresh") ? first.hidden = false : first.remove();
+  talk.className = page.querySelector("iframe") ? page.querySelector("iframe").className : ""; unlock(); box.value = left || box.value; keep(box.value); offer(); box.focus();
+  if (alike(page)) show(page);
+  follow();
+};
 form.addEventListener("submit", event => {
-  if (yes && begins.test(box.value.trim())) { event.preventDefault(); line.textContent = "That is said with a button: press " + yes.textContent + "."; yes.focus(); return; }   // the yes is to the tasks that stand here, and never read out of words
-  box.readOnly = true; list.hidden = true; line.textContent = "Sending. Escape opens the field again."; keep(""); });
+  const words = box.value.trim(), leaves = event.submitter && event.submitter.name === "leave";
+  if (box.readOnly) return event.preventDefault();
+  if (yes() && begins.test(words)) { event.preventDefault(); line.textContent = "That is said with a button: press " + yes().textContent + "."; yes().focus(); return; }   // the yes is to the tasks that stand here, and never read out of words
+  const stays = inside() && location.pathname === "/chief" && !leaves && !words.startsWith("/") && !form.elements.to;
+  if (stays) { event.preventDefault(); if (!words) return; send(box.value); }
+  box.readOnly = true; list.hidden = true; line.textContent = "Sending. Escape opens the field again."; keep(""); if (stays) box.value = ""; });
 addEventListener("pageshow", event => { if (event.persisted) unlock(); });
 """
 SCRIPT_SOURCE = f"'sha256-{base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()}'"   # what the policy of that page allows, and nothing else
 
 
 def chief_page(home, token, app, item=None, words="", said="", told=None, to=""):
-    """An application's home with the conversation with its chief open: what was said in a frame, which alone is asked for anew,
+    """An application's home with the conversation with its chief open: what was said in a frame, which is asked for by itself,
     and under it the form, which stands still, with the script by which Enter sends it. `item` is what chief.open_item told of what is open beside the words, `words`
     what stands in the field, and `said` why nothing was asked. With `told`, a command's name and the lines it answers with stand in the conversation's place. Where the record can't be read all of this is there all the same, so that no words are lost for it."""
     try:
@@ -2495,7 +2670,7 @@ def proposal(token, app, turn, started, folded, under, words=None, left=None):
     return f'<div class="proposal"><p><b>{e(asks)}</b></p>{form}</div>'
 
 
-def chief_talk(home, token, app, said="", ended=lambda app: None, typed=None, first="", part="talk"):
+def chief_talk(home, token, app, said="", ended=lambda app: None, typed=None, first="", part="talk", so_far=lambda app: None):
     """What the frame of that page shows: how the chief stands and what was said, asked for anew only while an answer is on
     its way. `said` is what became of a button here that did nothing, and `ended` tells the last turn asked for at this page once it has ended.
     `typed` is the task the owner sent for a turn's proposal, of which no asking came: (the turn's id, the words); and `first` the asking that had come of one already.
@@ -2520,6 +2695,7 @@ def chief_talk(home, token, app, said="", ended=lambda app: None, typed=None, fi
         with contextlib.suppress(chief.Refused, OSError):
             turns = chief.turns(home, app)
     under = stands["state"] == "answering"
+    now, later, numbers = so_far(app), [] if part == "head" else chief.waiting(home, app), {}
     whole = ended(app)   # after both looks: one that could not be written down is in memory before the right to ask is let go
     turns = [whole if whole and turn["id"] == whole["id"] else turn for turn in turns]
     way = f' <a href="{e("/?" + urllib.parse.urlencode({"only": app, "ask": first}))}" target="_top">Go to the piece of work</a>' if first else ""
@@ -2534,42 +2710,66 @@ def chief_talk(home, token, app, said="", ended=lambda app: None, typed=None, fi
                 st.db.close()
         except (OSError, sqlite3.Error):   # then no card has a button
             begun = None
+    if part != "head" and turns:
+        try:
+            st = home.state()
+            try:
+                numbers = {row[0][:8]: row[0] for row in st.db.execute("select id from items where app = ?", (app,))}
+            finally:
+                st.db.close()
+        except (OSError, sqlite3.Error):   # then no number leads anywhere
+            pass
+    def link(words):
+        """Where a number the chief named leads: to an item of this application that is in the record, or an asking, and nowhere else."""
+        if re.fullmatch(r"(owner|ask)/[0-9a-f]{8,32}", words):
+            return about_at(app, "owner/" + words.partition("/")[2])
+        found = numbers.get(words[:8]) if re.fullmatch(r"[0-9a-f]{8,64}", words) else None
+        return about_at(app, found) if found and found.startswith(words) else None
     id, words = typed or ("", "")
     card = next((turn for turn in turns if typed and turn.get("id") == id and turn["ended"] == "answered" and turn.get("proposal")), None)
     placed = card is not None and (begun is None or id not in begun)   # its card shows the words the owner sent
     own = words.strip() not in ("", sent, card["proposal"]["words"] if card else "")   # they stand nowhere else
     copied = (f'<p>These words of yours were not sent. Copy them if you need them, then <a href="{e(chief_at(app, part="talk"))}">go on with the conversation</a>:</p><pre class="sent copy">{e(words)}</pre>') if own and not placed else ""
     changed = placed and begun is not None and words.strip() != card["proposal"]["words"]   # the field they go on writing in
-    moves = (under or unsure) and not own and not changed   # asked for anew by itself, but never from under words the owner wrote, or that field
+    waits = any(not note["ended"] for note in later)
+    moves = (under or unsure or waits) and not own and not changed   # asked for anew by itself, but never from under words the owner wrote, or that field
     onward = f'<p>The chief is answering. <a href="{e(chief_at(app, part="talk"))}">Go on with the conversation</a>, once your words are sent or copied.</p>' if under and not moves and not copied else ""
     def one(turn):
         about = f'<p class="meta">About: <a href="{e(about_at(app, turn["about"]["id"]))}">{heading(turn["about"]["title"])}</a></p>' if turn.get("about") else ""
         if turn["ended"] == "answered":
-            came = (f'<div class="theirs">{coded(turn["answer"])}</div>' if turn["answer"] else "") + proposal(token, app, turn, False if begun is None else begun.get(turn.get("id")), turn.get("id") in off, moves, words if turn is card else None, off.get(turn.get("id")))
+            came = (f'<div class="theirs">{written(turn["answer"], link)}</div>' if turn["answer"] else "") + proposal(token, app, turn, False if begun is None else begun.get(turn.get("id")), turn.get("id") in off, moves, words if turn is card else None, off.get(turn.get("id")))
         elif under and not turn["ended"] and turn is turns[-1]:
-            came = '<p class="meta"><span class="dot busy"></span>Answering</p>'
+            _, told, does = now if now and now[0] == turn["id"] else ("", "", "")
+            came = (f'<div class="theirs">{written(marks_closed(told), link)}</div>' if told else "") + f'<p class="meta"><span class="dot busy"></span>Answering{f": {e(does)}" if does else ""}</p>'
         elif unsure and not turn["ended"]:
             came = '<p class="meta">Whether it is being answered can&#x27;t be told now</p>'
         else:   # one left without an end, with nobody at work on it, is of a Nyx that died
             came = (f'<p class="meta">{e(chief.ENDED[turn["ended"] or "died"] + (": " + turn["why"] if turn["why"] else ""))}</p>'
                     + ("" if under else button("chief-again", token, "Send again", "small", only=app, turn=turn["id"])))
         notes = [*(["Its remote did not answer: this is of the main branch as last fetched."] if turn.get("stale") else []), *filter(None, [turn.get("lost")])]
-        return f'{about}<div class="mine">{e(turn["words"])}</div>{came}' + "".join(f'<p class="meta">{e(note)}</p>' for note in notes)
+        return f'<div class="turn" id="turn-{e(turn.get("id", ""))}">{about}<div class="mine">{e(turn["words"])}</div>{came}' + "".join(f'<p class="meta">{e(note)}</p>' for note in notes) + "</div>"
+    def not_yet(note):
+        """An asking that was not begun: it waits, or why it is not tried any more."""
+        out = button("chief-leave", token, "Leave it out", "small", only=app, turn=note["id"])
+        came = (f'<p class="meta">Not asked: {e(note["ended"])}</p><div class="choices">{button("chief-again", token, "Send again", "small", only=app, turn=note["id"])}{out}</div>' if note["ended"]
+                else f'<p class="meta"><span class="dot busy"></span>Waiting: {e(re.split("[:;]", note["why"])[0])}. It is asked by itself, in its turn</p>{out}')
+        return f'<div class="turn" id="turn-{e(note["id"])}"><div class="mine">{e(note["words"])}</div>{came}</div>'
     word = "resting" if service.resting(stands["why"]) else stands["state"]
     spot = {"ready": "fine", "answering": "busy", "resting": "skip", "stopped": "wrong", "not set up": "skip"}.get(word, "")
     act = button("chief-stop", token, "Stop", "halt small", only=app) if under else "" if part == "head" else f'<details><summary>Clear</summary>{button("chief-clear", token, "Clear all that was said", "small", only=app)}</details>' if turns else ""   # opened first: it stands where Stop stood a moment ago
     anew = "5;url=" + chief_at(app, part=part) if said or unsure else "2"   # a refusal stands at its button's address, which can't be asked for again, and long enough to be read
-    said_so_far = "" if part == "head" else f'<div class="turns">{"".join(map(one, reversed(turns)))}</div>'
+    said_so_far = "" if part == "head" else f'<div class="turns">{"".join(map(not_yet, reversed(later)))}{"".join(map(one, reversed(turns)))}</div>'
     # the newest stands on top and the document itself scrolls, so that a browser that asks for it anew stays where the reader is
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Chief</title>'
-            + (f'<meta http-equiv="refresh" content="{e(anew)}">' if moves else "") + f'{SHEET}<body class="chief talk">{FIGURES}'
+            + (f'<noscript><meta http-equiv="refresh" content="{e(anew)}"></noscript>' if moves else "") + f'{SHEET}<body class="chief talk"{f" data-again={5000 if unsure else 1000 if not under else 300}" if moves else ""}>{FIGURES}'
             + f'<div class="top">{figure("chief", "people")}<b>Chief</b> of <a href="{e("/?" + urllib.parse.urlencode({"only": app}))}" target="_top">{e(app)}</a> · '
             + (e(stands["engine"]) + " · " if stands["engine"] else "") + f'<span class="dot {spot}"></span>{e(word)}' + (f' since {e(moment(stands["since"], short=True))}' if stands["since"] else "") + f" {act}"
             + (to_mend(why_not(stands["why"]), stands["mend"]) if stands["why"] else "") + unread + (f'<p class="said failed" role="alert">{e(said)}{way}</p>' if said else "") + copied + onward
             + f'</div>{said_so_far}</body></html>')   # the newest on top, and the document itself scrolls: a browser that asks for it anew stays where the reader is
 
 
-IN_FRAME = ("/chief-again", "/chief-stop", "/chief-clear", "/chief-start", "/chief-not-now")   # the buttons whose answer is shown in the frame of the conversation
+IN_FRAME = ("/chief-again", "/chief-leave", "/chief-stop", "/chief-clear", "/chief-start", "/chief-not-now")   # the buttons whose answer is shown in the frame of the conversation
+NOT_BEGUN = "this computer could not start the work"
 NOT_STARTED = "this computer could not start the work. It was not asked, and is counted all the same"
 LONGEST_FORM = 65536   # bytes of one form
 NEWER = 'Nyx was updated since this window was opened, and still runs the earlier version. <a href="/?view=closing">Close it</a>, and open Nyx again.'
@@ -2651,7 +2851,7 @@ def handler(home, token, port, beside, window=None):
             except service.Unlisted as error:
                 return self.unlisted(error, part in ("talk", "head"))
             if part in ("talk", "head"):
-                return self.send(200, chief_talk(home, token, only, ended=beside.ended, part=part), framed=True)
+                return self.send(200, chief_talk(home, token, only, ended=beside.ended, part=part, so_far=beside.so_far), framed=True)
             item, said = None, ""
             if show in typed_in.SHOWN:   # what a command of the field answers with, in the conversation's place
                 try:
@@ -2742,16 +2942,23 @@ def handler(home, token, port, beside, window=None):
                             press.where = "/?" + urllib.parse.urlencode({"only": only, "ask": result["reason"]})
                             return self.send(303, "", location=press.where)
                         item = chief.open_item(home, only, item["id"]) if item else None
-                        asking = chief.begin(home, only, words, item)
-                        if not beside.ask(only, asking):
-                            raise chief.Refused(NOT_STARTED)
+                        self.put(chief, only, words, item)
                         where = press.where = chief_at(only, about=item["id"]) if item else where
                     elif self.path == "/chief-again":
-                        turn = next((one for one in chief.turns(home, only) if one.get("id") == form.get("turn", "")), None)
+                        note = next((one for one in chief.waiting(home, only) if one["id"] == form.get("turn", "") and one["ended"]), None)
+                        turn = chief.leave(home, only, note["id"]) if note else next((one for one in chief.turns(home, only) if one.get("id") == form.get("turn", "")), None)   # of two presses one is given it
                         if turn is None:
                             raise chief.Refused("that asking is not kept any more")
-                        if not beside.ask(only, chief.begin(home, only, turn["words"], turn["about"])):
-                            raise chief.Refused(NOT_STARTED)
+                        if not note and chief.answering(home, only):   # pressed twice, as a rule: it is not asked again after itself
+                            raise chief.Refused("the chief is answering already: one asking at a time")
+                        try:
+                            self.put(chief, only, turn["words"], turn["about"])
+                        except chief.Refused as error:
+                            if note:
+                                chief.keep(home, only, note | {"ended": error.why})
+                            raise
+                    elif self.path == "/chief-leave":
+                        chief.leave(home, only, form.get("turn", ""))
                     elif self.path == "/chief-start":   # the owner's press, and the one way from a proposal to an asking
                         typed = form.get("turn", ""), chief.cleaned(words)
                         said, first = self.start_proposed(only, *typed)
@@ -2775,7 +2982,21 @@ def handler(home, token, port, beside, window=None):
                     said = f"refused: {unkept(error)}. Nothing was " + {"/chief-stop": "stopped", "/chief-clear": "cleared", "/chief-not-now": "changed"}.get(self.path, "asked")
                 if not said and not leave:
                     return self.send(303, "", location=where + ("#started" if self.path == "/chief-start" else ""))   # by which the page around the frame knows to show the new piece of work
-                self.send(200, chief_page(home, token, only, item, words, said, to="" if item or leave else form.get("to", "")[:200]).replace('<form class="ask"', '<form class="ask" data-stands="yes"' if leave and not said else '<form class="ask"') if asks else chief_talk(home, token, only, said, beside.ended, typed, first), framed=not asks)
+                self.send(200, chief_page(home, token, only, item, words, said, to="" if item or leave else form.get("to", "")[:200]).replace('<form class="ask"', '<form class="ask" data-stands="yes"' if leave and not said else '<form class="ask"') if asks else chief_talk(home, token, only, said, beside.ended, typed, first, so_far=beside.so_far), framed=not asks)
+
+        def put(self, chief, app, words, about):
+            """Ask an application's chief. Where Nyx is busy, or others wait already, it is kept, and asked by itself in its turn."""
+            why = "what you asked before it goes first" if any(not one["ended"] for one in chief.waiting(home, app)) else ""
+            try:
+                asking = None if why else chief.begin(home, app, words, about)
+            except chief.Passing as error:
+                asking, why = None, error.why
+            except state.Busy:
+                asking, why = None, "the record is in use on this computer"
+            if asking is None:
+                beside.later(app, chief.Later(home, app, words, about, why))
+            elif not beside.ask(app, asking):
+                raise chief.Refused(NOT_STARTED)
 
         def by_command(self, app, name, rest):
             """Carry out a command typed in the field: where its answer is shown. One that can't be is refused, and its words stay in the field."""

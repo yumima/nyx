@@ -57,6 +57,7 @@
   nyx stop [application] | nyx resume [application]   halt everything on this computer, or one application alone; let it run again
   nyx demote <app> <job> <mode> [why] | nyx restore <app> <job>   put a job in a stricter mode on this computer; lift that again
   nyx log [application] [--refused]   the ledger's latest lines; with a name, that application's alone
+  nyx goal <id> "<words>" | --leave   answer for a goal that was not reached: what is still to be done, or leave it as it is
   nyx report [application] [days]   what was done, held back and skipped, and what waits; with a name, for that application alone
   --json                    after the name of inbox, show, status, ready, log, report, lessons or check: its answer as one JSON document and nothing else, for a script
   nyx run                   keep running: each minute, the jobs that are due, each application's by a program of its own
@@ -64,7 +65,7 @@
   nyx install               make nyx a command of this account, in ~/.local/bin; the first time, run it as: python3 nyx.py install
   nyx init <account>        write this computer's settings
   nyx open <folder> ["<goal>"]   open a project that is there with what you want of it: its tests and what may read its code are asked, its settings are kept in Nyx's own
-                            config folder and nothing is written into the project, and its planner makes the plan now; nothing is built before your yes
+                            config folder and nothing is written into the project, and its planner makes the plan now; nothing is built before your yes, or that of the chief you name
   nyx add <folder | owner/name | https address>   list one more application: from a folder on this computer, or from its repository, which Nyx clones into a folder of its own
   nyx add <folder | owner/name> --settings <folder>   the same, with its .nyx kept in another folder: a git repository of your own that need never be pushed, so that a public
                             repository shows nothing of it. An application that is listed already is given it, and its own .nyx is not read any more
@@ -176,6 +177,17 @@ TABLES = {   # sections that hold one table per name
     "jobs": ({"enabled": bool, "purpose": str, "reads": list, "makes": list, "mode": str, "schedule": str}, {"same": list, "verify": bool, "refused": list, "proof": bool, "unproven": list, "strong": bool, "label": str, "reviewed_by": str}),   # reviewed_by: the job that reads each change of this one before it is proposed. label: one plain word of the application's own that its jobs stand under where the owner is shown them; Nyx has no list of them
 }
 SECTIONS = set(REQUIRED) | set(OPTIONAL) | set(TABLES) | {"secrets"}
+
+
+def mode_now(mode, demoted):
+    """The mode a job works in: that of its settings, or the one it was demoted to on this computer where that is stricter, never where it is looser."""
+    return demoted if demoted in MODES and list(MODES).index(demoted) < list(MODES).index(mode) else mode
+
+
+def own_alone(marks, config):
+    """Was this made from nothing but a private application's own code, tests and askings? Every source leaves a U, so a P alone comes of those, and whether it
+    may be shown to an engine is judged by whether the application's code may leave."""
+    return list(marks) == ["P"] and config.get("visibility") != "public"
 
 
 def risks(job, config, depth=0):
@@ -1036,7 +1048,7 @@ SHORT = """nyx: agents that build a software application and operate the busines
 
   nyx                       open Nyx in its window, where the work is done
   nyx init <account>        write this computer's settings
-  nyx open <folder> ["<goal>"]   open a project with a goal; its plan comes first, and waits for your yes
+  nyx open <folder> ["<goal>"]   open a project with a goal; its plan comes first, and waits for your yes or your chief's
   nyx add <folder | owner/name | https address>   list an application whose .nyx is there already
   nyx connect               what is connected, what each still needs, and the command that finishes it
   nyx key set|drop <app> <name>   keep or drop a key; it is typed in, never passed as an argument
@@ -1771,6 +1783,10 @@ def command(home, name, rest, run, service):
                 if "unsure" in item:   # what may have been sent, or may still be there
                     for line in service.doubt_lines(item["unsure"]):
                         print(f"            {line}")
+        if short := service.goals_short(home, rest[0] if rest else None):
+            print("goals not reached yet, which need you:")
+        for one in short:
+            print(f"{one['id'][:8]}  {one['app']}   {service.plain_line(one['text'])[:60]}\n            nyx goal {one['id'][:8]} \"<what is still to be done>\", or nyx goal {one['id'][:8]} --leave")
         drafts = service.drafts(home, rest[0] if rest else None)
         if drafts:
             print("kept as drafts; nothing happens with them:")
@@ -1870,6 +1886,12 @@ def command(home, name, rest, run, service):
         print(f"it can't go on by itself here: {why}" if now == "no" else "on: Nyx goes on while you are signed in, with or without its window; to end that: nyx background off" if now == "on"
               else "off: Nyx works only while its window or `nyx run` is open; to have it go on: nyx background on")
         return 0
+    if name == "goal" and len(rest) == 2:   # a goal that fell short: what is still to be done, or that it is left as it is
+        import goal
+        found = [one for one in service.goals_short(home) if rest[0] and one["id"].startswith(rest[0])]
+        result = goal.answered(home, found[0]["id"], "" if rest[1] == "--leave" else rest[1], service.owner(home)) if len(found) == 1 else service.answer(run.REFUSED, "no one goal that waits for you has that number: nyx inbox lists them")
+        print(f"{result['result']}: {result['reason']}")
+        return CODES.get(result["result"], 0)
     if name == "deploy" and len(rest) in (1, 2):   # how it stands, or with a commit: put exactly that one live, on the owner's own word
         import deploy
         application = run.applications(home).get(rest[0])

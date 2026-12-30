@@ -61,7 +61,7 @@ RANK = list(nyx.MODES)                                       # from least to mos
 class Decision:
     allowed: bool
     reason: str
-    to_authority: bool = False   # allowed, but labelled for the authority and never counted as a success
+    to_authority: bool = False   # allowed, and its reason says what in it the authority should look at
     waits: str = ""              # why a refusal isn't final: "yes" (a person must say yes), "later" (a limit or a stop is in the
                                  # way), or "draft" (the job's mode only lets it show what it would do)
 
@@ -222,8 +222,7 @@ def decide(action, config, situation):
     if name in now.demoted:
         if now.demoted[name] not in RANK:
             return refuse(f"job {name!r} was demoted to an unknown mode")
-        if RANK.index(now.demoted[name]) < RANK.index(mode):
-            mode = now.demoted[name]   # this computer's record wins when it is stricter, never when it is looser
+        mode = nyx.mode_now(mode, now.demoted[name])
     yeses = now.approved_by & set(config["authority"]["people"])
 
     if mode == "shadow" and kind != "report":
