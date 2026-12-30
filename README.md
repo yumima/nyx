@@ -1,5 +1,18 @@
 # <img src="docs/nyx.svg" alt="Nyx" height="44">
 
+**AI agents that build your software and run the business around it, on your own computer, inside limits you set.** Every write passes a guard held in code, every action goes into a ledger, and no agent approves, merges or releases its own work.
+
+See it work on made-up applications, with no model, key or account. It needs Linux or macOS, and Python 3.11 or later:
+
+```sh
+git clone https://github.com/yumima/nyx.git && cd nyx
+python3 nyx.py demo
+```
+
+![The output of nyx demo --list, its eleven parts, and of nyx demo cycle: a cycle, the inbox, a refused yes, the owner's yes and its effect, the verified ledger, and a verdict whose reason becomes a lesson.](docs/demo.svg)
+
+## What it is
+
 Nyx is an AI operator for a small or personal software business, and the control framework around it: its agents build a software application and operate the business around it, unattended, inside guardrails the owner sets. They do three kinds of work under one guard and one record: engineering (coding, testing, review, maintenance), marketing (social media, content) and business operations (customer feedback and support, reporting). Local models do the bulk of the work at no cost per token, and a frontier model is brought in where a decision is heavy, which keeps the whole economical. Nyx defines no fixed set of jobs: an application declares the jobs it needs, the sources they read and the outputs they produce. Nyx schedules the work, checks every write against a guard implemented in code, records every action in an append-only ledger, and delivers results as proposals: pull requests, issues, replies and drafts. No job approves, merges or releases what it made. The application's own authority does: its people, and its chief, the agent that reviews, fixes and merges what the others propose.
 
 Nyx runs on the owner's own computer, and application and business data stay there. Nyx itself depends only on Python's standard library, git and the operating system. The services a job works with, such as an AI engine, a coding agent or a code host, are the owner's choice, each behind a connector. The agents are pluggable engines, selected per job: a local model, a local coding agent, or, by the owner's explicit choice, a model outside this computer such as Grok, Gemini or Claude, or a cloud coding agent. Each application has a chief, a high-end model in its own agent, which reviews and merges at the code host. Every engine runs under the same guard and the same ledger.
@@ -127,10 +140,8 @@ nyx help                                       # these; nyx help all lists every
 
 With an engine called `strong = true` in `host.toml`, each item that needs you leads with one suggestion: which answer that engine would give, why, and what would make it wrong. It answers nothing: you decide. While Nyx is open it asks by itself, five times a day for one application at most, each asking of an engine outside this computer counted in its monthly cap; `suggestions = 0` under `[applications.<name>]` in `host.toml` switches it off.
 
-`nyx demo` walks through eleven parts, each on made-up applications of its own. Here is their list, and the first of them:
-
-![The output of nyx demo --list, its eleven parts, and of nyx demo cycle: a cycle, the inbox, a refused yes, the owner's yes and its effect, the verified ledger, and a verdict whose reason becomes a lesson.](docs/demo.svg)
+`nyx demo` walks through eleven parts, each on made-up applications of its own. Their list, and the first of them, are pictured at the top of this page.
 
 ## License
 
-[GNU AGPL 3.0](LICENSE). Outside code contributions are not accepted. Bug reports are welcome.
+[GNU AGPL 3.0](LICENSE). Outside code contributions are not accepted. Bug reports are welcome: [CONTRIBUTING.md](CONTRIBUTING.md).
