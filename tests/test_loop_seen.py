@@ -45,6 +45,15 @@ class Seen(test_ops.Fixture):
     def test_a_record_that_cant_be_read_is_not_said_to_be_well(self):
         with unittest.mock.patch.object(run.Home, "state", side_effect=OSError): self.assertIn("can't be read", self.pulse())
         self.assertEqual(self.bodies, [])
+    def test_a_list_that_cant_be_read_is_said_after_26_hours_and_a_mended_one_is_read_again(self):
+        st = self.home.state()
+        try: st.say("cycle", str(int(time.time())))
+        finally: st.db.close()
+        listed = self.home.config / "apps"; kept = listed.read_bytes(); listed.write_bytes(b"/srv/caf\xe9\n")
+        self.assertEqual(self.pulse(25 * HOUR), ""); self.assertEqual(len(self.bodies), 1)   # a cycle ended lately: the list is not asked for
+        for _ in range(2): self.assertIn("the list of applications can't be read (UnicodeDecodeError)", self.pulse(27 * HOUR))
+        listed.write_bytes(kept); self.assertIn("no cycle", self.pulse(27 * HOUR)); self.assertEqual(len(self.bodies), 1)
+        listed.write_text(""); self.assertEqual(self.pulse(27 * HOUR), ""); self.assertEqual(len(self.bodies), 2)
     def test_a_last_run_that_lies_ahead_was_a_wrong_clock_and_the_job_is_due(self):
         now = time.time()
         for schedule in ("every_5_minutes", "hourly", "nightly", "weekly", "on_new"):
