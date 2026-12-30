@@ -1588,6 +1588,7 @@ def item(home, id, shares=False):
     if found and found["job"] != nyx.MONITOR:   # what Nyx itself found, no engine made
         by = st.makers().get(found["id"])
         found["made_with"] = {"engine": by[0], "model": by[1]} if by else None
+        found["makers"] = [run.called(*one) for one in st.makers_of(found["id"])]   # with those that revised it
     rests = rests_on(st, settings(run.applications(home), found["app"]), found) if found and shares else []
     found = shown(found) | {"rests": rests} if found and shares else shown(found) if found else None
     if found and found["kind"] == "pull-request":

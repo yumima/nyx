@@ -1253,7 +1253,9 @@ def show(home, item):
         print(f"  judged {item['verdict']['verdict']} by {item['verdict']['who']}{': ' + item['verdict']['why'] if item['verdict']['why'] else ''}")
     if "made_with" in item:
         by = item["made_with"]
-        print("  made with " + (by["engine"] + (f" ({by['model']})" if by["model"] else "") if by else "an engine that is not known"))
+        print("  made with " + (service.run.called(by["engine"], by["model"]) if by else "an engine that is not known"))
+        if item["makers"][1:]:
+            print("  revised with " + ", ".join(item["makers"][1:]))
     for line in service.rest_lines(item):
         print(f"  {line}")
     print("  content")

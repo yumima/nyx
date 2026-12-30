@@ -174,6 +174,19 @@ class Instead(Base):
             self.assertEqual(run.may_have(st, config, {**item, "marks": marks}, host, "far"), may, (maker, marks))
         self.look(); self.assertEqual(len(self.heard), 1)
 
+    def test_a_plan_of_the_code_and_an_asking_alone_is_given_back_by_the_rule_for_the_code(self):
+        host, st = {"engines": {"far": {"runs": "outside"}, "plain": {"runs": "local"}}}, self.home.state(); self.addCleanup(st.db.close)
+        st.add_item("p", "example", "plan", "item", {"title": "t"}, ("P",)); st.made_with("p", "far", ""); item, code, both = st.item("p"), {"data": {"code_may_leave": True}}, {"data": {"code_may_leave": True, "business_data_may_leave": True}}
+        may = lambda config, engine="far": run.may_have(st, config, item, host, engine); self.assertFalse(may(code))   # what it was made from is not known
+        for reads, given in ((["files", "owner"], True), (["owner"], True), (["files", "letters"], False), ([], False), ("owner", False)):
+            st.note("p", "reads", reads); self.assertEqual((may(code), may({"data": {}}), may({"data": {"code_may_leave": False}}), may(both)), (given, False, False, True), reads)
+        st.add_item("near", "example", "plan", "item", {"title": "t"}, ("P",)); st.made_with("near", "plain", ""); st.note("near", "reads", ["owner"]); self.assertFalse(run.may_have(st, code, st.item("near"), host, "far"))   # one of this computer's can have repeated what never left
+
+    def test_what_a_plan_was_made_from_is_kept_and_goes_on_to_the_one_in_its_place(self):
+        (first,) = self.planned(); reads = lambda id: self.record(lambda st: st.noted(id, "reads")); own = reads(first); self.assertTrue(own); self.assertTrue(set(own) <= set(run.nyx.OWN_READINGS), own)
+        self.record(lambda st: st.note(first, "reads", [*own, "letters"])); self.instead(first); self.answer = [plan("another title")]; self.look(); (new,) = self.plans("waiting"); self.assertIn("letters", reads(new["id"]))   # though its job reads none now
+        self.record(lambda st: st.db.execute("delete from steps where run = ? and name = 'reads'", (new["id"],))); self.instead(new["id"]); self.answer = [plan("a third")]; self.look(); (third,) = self.plans("waiting"); self.assertNotEqual(third["id"], new["id"]); self.assertIsNone(reads(third["id"]))   # not known stays not known
+
     def test_what_the_old_one_was_found_for_is_found_again_as_the_new_one(self):
         (first,) = self.planned(); self.assertEqual(self.instead(first)["result"], "asked"); self.answer = [plan("another title")]; self.look(); (new,) = self.plans("waiting")
         def again(st):
