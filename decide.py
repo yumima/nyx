@@ -37,10 +37,10 @@ def chief_of(host, app):
 
 
 def about_keys(path):
-    """Is this a file about keys that open something? A key alone is as often one of a keyboard or of a table: it counts where the file is named so, or beside a word that says what it opens."""
+    """Is this a file about keys that open something? A key alone is as often one of a keyboard or of a table: it counts where the file is named so or ends in .key, as a private key's own file does, or beside a word that says what it opens."""
     parts = [[word.lower() for word in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+", part)] for part in path.split("/")]
     words = {word for part in parts for word in part}
-    return bool(words & (suggest.KEYS - {"key", "keys"})) or any(part[:1] in (["key"], ["keys"]) and len(part) <= 2 for part in parts) or bool(words & {"key", "keys"} and words & OPENS)
+    return path.lower().endswith(".key") or bool(words & (suggest.KEYS - {"key", "keys"})) or any(part[:1] in (["key"], ["keys"]) and len(part) <= 2 for part in parts) or bool(words & {"key", "keys"} and words & OPENS)
 
 
 def barred(home, st, application, item):

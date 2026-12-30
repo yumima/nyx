@@ -97,8 +97,8 @@ class Decide(test_merging.Merging):
     def test_files_that_guard_or_hold_keys_or_payments_are_the_owners(self):
         for id, path, words in (("g", ".nyx/app.toml", "guards"), ("k", "src/ApiKeys.py", "keys"), ("m", "src/refund.py", "payments")): self.left(self.plan(id, files=[path]), words)
     def test_a_key_of_a_keyboard_is_no_key_that_opens_something(self):
-        for path in ("app/src/ui/navigation/FKeyBar.cpp", "src/HotKeyMap.ts", "db/primary_key_index.sql", "src/monkey.py"): self.assertFalse(decide.about_keys(path), path)
-        for path in ("keys.py", "src/ApiKeys.py", "src/key.pem", "src/auth/KeyRing.py", "src/private_key.txt", "src/TokenStore.swift", "config/secrets.toml"): self.assertTrue(decide.about_keys(path), path)
+        for path in ("app/src/ui/navigation/FKeyBar.cpp", "src/HotKeyMap.ts", "db/primary_key_index.sql", "src/monkey.py", "src/hot.key.ts"): self.assertFalse(decide.about_keys(path), path)
+        for path in ("keys.py", "src/ApiKeys.py", "src/key.pem", "src/auth/KeyRing.py", "src/private_key.txt", "src/TokenStore.swift", "config/secrets.toml", "certs/SERVER.KEY"): self.assertTrue(decide.about_keys(path), path)
     def test_a_change_without_its_evidence_is_the_owners(self):
         item = self.good(); keep = item["content"]
         for change, words in (({"tests": "Totals: 0 passed, 1 failed, 0 didn't finish. Nothing was skipped."}, "tests failed"), ({"tested": ""}, "tests not run"), ({"tested": "0" * 40}, "not known")):
