@@ -1701,7 +1701,11 @@ def command(home, name, rest, run, service):
         if not sys.stdin.isatty():
             print("refused: what may read its code is asked in a terminal; nothing was opened")
             return CODES["refused"]
-        done = opening.questions(home, rest[0], rest[1] if len(rest) == 2 else "", input)
+        try:
+            done = opening.questions(home, rest[0], rest[1] if len(rest) == 2 else "", input)
+        except opening.Left:
+            print("\nleft as it was; nothing was opened")
+            return CODES["refused"]
         for line in done["lines"]:
             print(f"  {line}" if done["app"] else f"refused: {line}")
         if not done["app"]:

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A project that is there is opened with a goal, in a terminal and at the page: what is found in it, what is refused, what is written and where, and that nothing is built before a yes."""
-import html, os, pathlib, re, subprocess, sys, time, tomllib, unittest, unittest.mock, urllib.parse
+import contextlib, html, io, os, pathlib, re, subprocess, sys, time, tomllib, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import connect, engines, guard, nyx, opening, run, service, ui
 import test_first_steps
@@ -251,6 +251,24 @@ class Opening(test_first_steps.Steps):
         asked, answers = [], iter(["", "y", "n"])
         done = opening.questions(self.home, str(self.shop), GOAL, lambda words: asked.append(words) or next(answers), say=lambda line: None)
         self.assertEqual(done["app"], "shop"); self.assertIn("sh test.sh", asked[0]); self.assertIn("thinker and hand", asked[1])
+
+    def test_a_question_left_opens_nothing_and_says_so(self):
+        def command(*answers, goal=(GOAL,)):
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said), unittest.mock.patch.object(sys, "stdin", unittest.mock.Mock(isatty=lambda: True)), unittest.mock.patch("builtins.input", side_effect=answers) as asked:
+                code = nyx.command(self.home, "open", [str(self.shop), *goal], run, service)
+            return code, said.getvalue(), asked.call_count
+        apps = self.home.config / "apps"; listed = lambda: apps.read_text() if apps.exists() else None; before = listed()
+        for left in (EOFError, KeyboardInterrupt):
+            for goal, answers in (((), ()), ((GOAL,), ()), ((GOAL,), ("",)), ((GOAL,), ("", "y")), ((GOAL,), ("", "y", "y"))):
+                with self.subTest(left=left.__name__, goal=goal, answers=answers):
+                    code, said, asked = command(*answers, left, goal=goal)
+                    self.assertEqual((code, asked), (nyx.CODES["refused"], len(answers) + 1)); self.assertIn("left as it was; nothing was opened", said)
+                    self.assertFalse(opening.place(self.home, "shop").exists()); self.assertEqual(listed(), before); self.assertEqual(service.asks(self.home), [])
+        with unittest.mock.patch.object(opening, "opened", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):   # in the middle of opening, where something may be kept
+            command("", "y", "n")
+        with unittest.mock.patch.object(run, "cycle", return_value=[]): code, said, _ = command("", "y", "n")   # done again, to the end
+        self.assertEqual(code, 0); self.assertIn("shop is open", said); self.assertTrue(opening.place(self.home, "shop").exists())
 
 
 for name in [name for name in vars(test_first_steps.Steps) if name.startswith("test_")]:

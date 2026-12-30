@@ -351,20 +351,27 @@ def opened(home, target, goal, tests=(), leave=False, github=False, market=False
     return {"app": name, "ask": asks[0][1] if asks else "", "asks": asks, "lines": lines}
 
 
+class Left(Exception):
+    """The owner left at a question of `questions`, before anything was opened."""
+
+
 def questions(home, target, goal, ask, say=print):
-    """The same in a terminal: what was found is said, and what is not known is asked. Returns what `opened` does."""
+    """The same in a terminal: what was found is said, and what is not known is asked. Returns what `opened` does; raises Left where the owner leaves at a question."""
     seen, does = look(home, target), hands(home)
     if seen["why"] or does["lacks"]:
         return opened(home, target, goal or "-")   # which says why, before anything is asked
     say(f"{seen['name']}: {seen['folder']}, branch {seen['branch']}" + (f", {seen['repo']} at GitHub" if seen["repo"] else ""))
     yes = lambda words: ask(f"{words} [y/N] ").strip().lower() in ("y", "yes")
-    goal = goal or ask("What do you want Nyx to achieve here? ")
-    typed = ask(f"How is it tested? Nyx runs this here on each change. [Enter: {' && '.join(seen['tests']) or 'no tests'}; -: no tests] ").strip()
-    tests = [] if typed == "-" else [typed] if typed else seen["tests"]
-    leave = bool(does["outside"]) and yes(f"May {' and '.join(does['outside'])} read its code? They run outside this computer.")
-    github = bool(seen["repo"]) and yes(f"Open pull requests at GitHub, {seen['repo']}? You merge them, and a main branch that asks for no review is accepted; otherwise each change waits on a branch here.")
-    market = yes("Write posts about it too?")
-    posts = ask("Where do you post? An address such as https://x.com/name [Enter: only drafts] ").strip() if market else ""
+    try:
+        goal = goal or ask("What do you want Nyx to achieve here? ")
+        typed = ask(f"How is it tested? Nyx runs this here on each change. [Enter: {' && '.join(seen['tests']) or 'no tests'}; -: no tests] ").strip()
+        tests = [] if typed == "-" else [typed] if typed else seen["tests"]
+        leave = bool(does["outside"]) and yes(f"May {' and '.join(does['outside'])} read its code? They run outside this computer.")
+        github = bool(seen["repo"]) and yes(f"Open pull requests at GitHub, {seen['repo']}? You merge them, and a main branch that asks for no review is accepted; otherwise each change waits on a branch here.")
+        market = yes("Write posts about it too?")
+        posts = ask("Where do you post? An address such as https://x.com/name [Enter: only drafts] ").strip() if market else ""
+    except (KeyboardInterrupt, EOFError):   # at the questions alone: once it is being opened, nobody can say that nothing was
+        raise Left from None
     return opened(home, target, goal, tests, leave, github, market, posts)
 
 
