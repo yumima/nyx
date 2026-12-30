@@ -110,7 +110,11 @@ def pulse(home, send=None, started=0):
             st.db.close()
     except Exception as error:
         return f"the watcher was not told: when the last cycle ended can't be read ({type(error).__name__})"
-    if abs(now - since) > SILENT and now - started > CATCHING_UP and nyx.app_paths(home.config / "apps"):   # far ahead is no better than far behind: it was written by a clock that was wrong
+    try:
+        silent = abs(now - since) > SILENT and now - started > CATCHING_UP and nyx.app_paths(home.config / "apps")   # far ahead is no better than far behind: it was written by a clock that was wrong
+    except Exception as error:
+        return f"the watcher was not told: the list of applications can't be read ({type(error).__name__})"
+    if silent:
         return "the watcher is not told: no cycle came to its end in the last 26 hours"
     return beat(home, send, None if cycle is None else since)
 
