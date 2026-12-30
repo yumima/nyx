@@ -181,6 +181,14 @@ class AtHost(test_decide.Decide):
         self.pull_as = {"draft": True}; self.owners("draft")
     def test_a_check_that_never_ran_is_neither_passed_nor_failed(self):
         self.opened(); self.runs = [("mac", "completed", "cancelled"), ("linux", "completed", "success")]; self.owners("did not run to an end: mac")
+    def test_a_check_and_a_status_of_one_name_both_count(self):
+        item = self.opened()
+        for ended, state, word in (("success", "failure", "back"), ("failure", "success", "back"), ("success", "pending", "wait"), ("cancelled", "success", "unrun"), ("success", "success", "yes")):
+            self.runs = [("tests", "completed", ended)]; told = {"total_count": 1, "statuses": [{"context": "tests", "state": state}]}
+            with self.subTest(ended=ended, state=state), unittest.mock.patch.object(codehost, "ask", lambda table, token, method, path, body=None: (200, told) if "/status?" in path else self.answer(table, token, method, path, body)): self.assertEqual(codehost.mergeable(self.home, self.there(), item)[0], word)
+    def test_without_one_check_never_covers_a_second_of_its_name(self):
+        stopped, passed = ("mac", "completed", "cancelled"), ("mac", "completed", "success"); item = self.opened(); self.runs = [stopped, passed]; word, without = codehost.mergeable(self.home, self.there(), item); self.assertEqual(word, "unrun")
+        self.assertEqual(codehost.mergeable(self.home, self.there(), item, without)[0], "yes"); self.runs = [stopped, stopped]; self.assertEqual(codehost.mergeable(self.home, self.there(), item, without)[0], "unrun")
     def test_checks_that_can_not_be_read_whole_are_waited_for(self):
         item = self.opened()
         for stands in ((500, None), (200, {"total_count": 101, "check_runs": []}), (200, None)):

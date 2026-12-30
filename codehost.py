@@ -553,7 +553,7 @@ def merges(application, host):
 
 
 def checks(table, token, repo, commit):
-    """How the code host's own checks of one commit stand: {name: "good", "broken", "running" or how else it ended}, or None when it can't be told."""
+    """How the code host's own checks of one commit stand: a list of (name, "good", "broken", "running" or how else it ended), one for each check, since two can have the same name, or None when it can't be told."""
     status, runs = ask(table, token, "GET", f"/repos/{repo}/commits/{commit}/check-runs?per_page=100")
     second, told = ask(table, token, "GET", f"/repos/{repo}/commits/{commit}/status?per_page=100")
     if status != 200 or second != 200 or not isinstance(runs, dict) or not isinstance(told, dict):
@@ -562,8 +562,8 @@ def checks(table, token, repo, commit):
     if not isinstance(ran, list) or not isinstance(said, list) or runs.get("total_count") != len(ran) or told.get("total_count", len(said)) != len(said) or not all(isinstance(one, dict) for one in (*ran, *said)):
         return None
     ended = lambda how: "good" if how in GOOD else "broken" if how in BROKEN else str(how)
-    return {**{str(one.get("name"))[:80]: ended(one.get("conclusion")) if one.get("status") == "completed" else "running" for one in ran},
-            **{str(one.get("context"))[:80]: "running" if one.get("state") == "pending" else ended(one.get("state")) for one in said}}
+    return [*((str(one.get("name"))[:80], ended(one.get("conclusion")) if one.get("status") == "completed" else "running") for one in ran),
+            *((str(one.get("context"))[:80], "running" if one.get("state") == "pending" else ended(one.get("state"))) for one in said)]
 
 
 MOVED = "its branch at the code host holds another commit than the one that was shown"   # someone's work is there that Nyx did not make: nothing removes it
@@ -601,13 +601,13 @@ def mergeable(home, application, item, without=""):
     found = checks(table, token, config["repo"], commit)
     if found is None:
         return "wait", "how its checks at the code host stand can't be read now"
-    of = lambda *how: ", ".join(sorted(name for name, stands in found.items() if stands in how))
+    of = lambda *how: ", ".join(sorted(name for name, stands in found if stands in how))
     if of("broken"):
         return "back", f"its checks at the code host failed: {of('broken')}"
     if of("running"):
         return "wait", f"its checks at the code host still run: {of('running')}"
-    if any(stands != "good" for stands in found.values()):
-        unrun = f"some of its checks at the code host did not run to an end: {of(*(set(found.values()) - {'good'}))}"
+    if any(stands != "good" for _, stands in found):
+        unrun = f"some of its checks at the code host did not run to an end: {of(*({stands for _, stands in found} - {'good'}))}"
         if pull.get("mergeable_state") == "blocked":   # not the owner's to pass over: the code host itself would refuse
             return "no", f"the code host does not let it be merged now, and {unrun}"
         if unrun != without:
