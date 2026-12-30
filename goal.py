@@ -190,6 +190,9 @@ def checked(home, st, application, ask, merged, host, ready):
             run.git(folder, "reset", "--quiet", "--hard")   # what the tests left in the project's own files is not the project
         except (OSError, run.subprocess.SubprocessError) as error:
             return later(st, ask, f"the copy of the main branch could not be made ({type(error).__name__})")
+        stop = run.stopped(home, app)
+        if stop is not None:   # put on while the tests ran: nothing is kept, so it is checked as soon as Nyx may run again
+            return f"not checked yet: stopped: {stop}"
         tasks = [{"title": one["content"].get("title"), "finish line": one["content"].get("done")} for one in (st.item(each["content"]["for"]) for each in merged)]
         turns = [{"role": "user", "content": json.dumps({"inputs": [{"id": "goal", "text": goal}, {"id": "tasks", "text": json.dumps(tasks, ensure_ascii=False)}, {"id": "measured", "text": f"The tests on the main branch as it is now: {tests['came']}. {tests['words']}"}]}, ensure_ascii=False)}]
         engine, sent = ready[name], []
