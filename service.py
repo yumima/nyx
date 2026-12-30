@@ -1197,6 +1197,10 @@ def needed(home, st, item, apps, known):
     if output:
         done, most = st.started_since(kind, day, app), min(output["max_a_day"], nyx.EFFECTS_A_DAY)
     def by_hand(note=""):
+        word, refused = refused_there(st, item)
+        if word == "back":
+            import decide   # here, not at the top: it reads this module
+            return wants(True, f"This can't be merged as it is: {refused}.", [*([(AGAIN, "this change is closed, and its plan is built anew from what is in the main branch now")] if decide.goes_back(st, application, item) else []), no], note=note)
         barred = merging.by_terminal(home, application, item)
         if barred:
             return wants(True, "Review this change and merge it yourself: it is a branch in the project's folder. Once it is merged, Nyx sees it by itself.", [(COMMAND, merge_line(home, application, content.get("branch"))), no], note=" ".join(part for part in (note, f"No button merges it: {barred}.") if part))
@@ -1795,14 +1799,16 @@ def approve(home, id, fingerprint, who, later=None):
             st.db.close()
 
 
-def into_main(home, application, item, who, chief=False, without=""):
+def into_main(home, application, item, who, chief=False, without="", tested=""):
     """Carry out one merge and keep what came of it: (what is to be said, None), or ("", the answer that says why not). `without` is as codehost.mergeable has it, and the owner's alone."""
     def kept(result, reason):
         run.record(home, app=item["app"], job=item["job"], stage="act", item=item["id"], kind=item["kind"], result=result, reason=reason)
         return "", answer(result, reason)
     run.record(home, app=item["app"], job=item["job"], stage="merge", item=item["id"], kind=item["kind"], by=who, content=state.digest(item["content"]), **({"reason": f"although {without}"} if without else {}))   # before it is done: what was begun is known, however it ends
     try:
-        return merging.carried(home, application, item, chief, "" if chief else without), None
+        return merging.carried(home, application, item, chief, "" if chief else without, tested), None
+    except merging.Apart as error:
+        return kept(run.HELD, str(error))
     except merging.Refused as error:
         return kept(run.REFUSED, str(error))
     except merging.Untold as error:
@@ -1820,7 +1826,7 @@ def there_yet(st, item):
 
 
 def refused_there(st, item):
-    """Why this very commit can't be merged at the code host, as it was last told there: (the word of codehost.mergeable, why), or ("", "") where nothing is known against it. `looked_there` keeps it true."""
+    """Why this very commit can't be merged, as it was last told at the code host or by git here: (the word of codehost.mergeable, why), or ("", "") where nothing is known against it. `looked_there` and `looked_here` keep it true."""
     kept = json.loads(st.said_of(f"refused there/{item['id']}") or "null")
     return (kept[1], kept[2]) if kept and kept[0] == item["content"].get("commit") else ("", "")
 
@@ -1903,8 +1909,109 @@ def looked_there(home, app):
     return said
 
 
+def looked_here(home, app):
+    """The same for a change that is a branch of the project's folder, of which git here says whether it still fits what is in the main branch: one that
+    conflicts is offered for no merge, and is built again where the application has a chief. Returns a line for each that is built again."""
+    import decide   # here, not at the top: it reads this module
+    said = []
+    with state.lock(home.data):
+        st, application = home.state(), run.applications(home).get(app)
+        try:
+            if application is None or application.config is None or run.stopped(home, app) is not None:
+                return said
+            for item in st.items(app=app):
+                if item["kind"] != "pull-request" or item["status"] != run.HELD or item["ref"] or not item["content"].get("commit") or st.said_of(f"no/{item['id']}") is not None or merging.moved(application, item) or run.merged(application, item["content"]["commit"]):
+                    continue
+                why = merging.clash(application, item)
+                if bool(why) != (refused_there(st, item)[0] == "back"):
+                    stands_there(st, item, "back" if why else "yes", why)
+                if why and decide.chief_of(home.host(), app) and "U" not in item["marks"] and decide.goes_back(st, application, item):   # nothing is decided by this: as it is it can never be merged
+                    came = built_again(home, st, application, item, why, None)
+                    said.append(f"{app} {item['job']} {item['id'][:8]} is built again: {why}: {came['result']}")
+        finally:
+            st.db.close()
+    return said
+
+
+TESTING = "it is tested together with what is in the main branch now"
+
+
+def tested_with(st, item):
+    """The commit of the main branch this very change was last tested together with, beside the one it was built from: that commit, "" for none, or None while they are being tested."""
+    kept = json.loads(st.said_of(f"together/{item['id']}") or "null")
+    return kept[1] if kept and kept[0] == item["content"].get("commit") else ""
+
+
+def unmet(home, st, application, item):
+    """Has this change to be tested together with what reached the main branch since its tests? Not where it can't go there anyway."""
+    base = merging.newest(application)
+    return bool(base) and merging.meets(application, item, base, tested_with(st, item) or item["content"].get("base")) and not merging.clash(application, item) and run.stopped(home, item["app"]) is None
+
+
+def to_test(home, item):
+    """The same, asked of the record as it is now."""
+    st, application = home.state(), run.applications(home).get(item["app"])
+    try:
+        return application is not None and application.config is not None and unmet(home, st, application, item)
+    finally:
+        st.db.close()
+
+
+def tested_together(home, item):
+    """Before the chief's yes to a merge is carried out: where the main branch changed files of this change since its tests, test the two together. Returns "" where
+    the yes can be carried out as far as this goes, else what became of it: what breaks tests is built again, and what can't be told is the owner's."""
+    app, id = item["app"], item["id"]
+    import decide   # here, not at the top: it reads this module
+    with contextlib.ExitStack() as held:
+        try:
+            held.enter_context(state.working(home.data / "together", app))
+        except state.Busy:
+            return TESTING
+        with state.lock(home.data):
+            st, application = home.state(), run.applications(home).get(app)
+            try:
+                if application is None or application.config is None:
+                    return ""
+                base = merging.newest(application)
+                if not unmet(home, st, application, item):
+                    return ""   # whoever carries it out says what stands in its way
+                st.say(f"together/{id}", json.dumps([item["content"]["commit"], None]))
+                run.record(home, app=app, job=item["job"], stage="test", item=id, result="started", reason=TESTING)
+            finally:
+                st.db.close()
+        try:
+            came, why = merging.together(home, application, item, base)   # with no lock held: tests take as long as they take
+        except BaseException:
+            with state.lock(home.data):
+                st = home.state()
+                try:
+                    st.unsay(f"together/{id}")
+                finally:
+                    st.db.close()
+            raise
+        with state.lock(home.data):
+            st = home.state()
+            try:
+                run.record(home, app=app, job=item["job"], stage="test", item=id, result=came, reason=why[:400])
+                now, application = st.item(id), run.applications(home).get(app)
+                st.say(f"together/{id}", json.dumps([item["content"]["commit"], base if came == merging.PASSED else ""]))
+                if came == merging.PASSED:
+                    return ""
+                if now is None or now["status"] != run.HELD or now["content"] != item["content"] or application is None or application.config is None or run.stopped(home, app) is not None:
+                    return "it is not as it was when its tests began"
+                if came == merging.BREAKS and "U" not in now["marks"] and decide.goes_back(st, application, now):
+                    return f"is built again: {why}: {built_again(home, st, application, now, why, None)['result']}"
+                why = why if came == merging.BREAKS else f"the main branch changed the same files since this was tested, and the two were not tested together: {why}"
+                st.say(f"chief left/{id}", json.dumps([state.digest(now["content"]), why]))
+                return why
+            finally:
+                st.db.close()
+
+
 def moved_there(home, st, application, item):
     """The answer where a pull request holds what someone else added since it was shown, else None: closing it would remove their work with its branch. It is theirs and the owner's then."""
+    if not item["ref"] and merging.moved(application, item):
+        return answer(run.REFUSED, "its branch holds another commit than the one that was shown")
     if not item["ref"] or not merging.at_host(home, application, item) or codehost.mergeable(home, application, item) != ("no", codehost.MOVED):
         return None
     stands_there(st, item, "no", codehost.MOVED)
@@ -2022,7 +2129,10 @@ def by_chief(home, id, fingerprint, row):
                 return held
             st.say(f"by chief/{found['id']}", row["why"])
             if row["label"] == MERGE:
-                more, failed = into_main(home, application, found, nyx.CHIEF, chief=True)
+                more, failed = into_main(home, application, found, nyx.CHIEF, chief=True, tested=tested_with(st, found) or "")
+                if failed and failed["result"] == run.HELD:   # the main branch moved in this moment: the two are tested together at the next look
+                    st.unsay(f"by chief/{found['id']}")
+                    return failed
                 if failed:
                     st.unsay(f"by chief/{found['id']}")
                     st.say(f"chief left/{found['id']}", json.dumps([fingerprint, failed["reason"]]))
@@ -2108,6 +2218,8 @@ def merge(home, id, fingerprint, who, without=""):
                         return answer(run.REFUSED, why)
                 more, failed = into_main(home, application, found, who, without=without)
                 if failed:
+                    if not there and (why := merging.clash(application, found)):   # what helps is offered in its place
+                        stands_there(st, found, "back", why)
                     return failed
             status, reason = run.carry(home, st, application, found)
             return answer(status, more or reason)
@@ -2305,7 +2417,8 @@ def again(home, id, who):
                 if FIX in offered:
                     return fixed_by(home, st, apps[found["app"]], found, who)
                 if AGAIN in offered:
-                    word, why = codehost.mergeable(home, apps[found["app"]], found)   # asked anew: it may stand otherwise by now
+                    why = "" if found["ref"] else merging.clash(apps[found["app"]], found)
+                    word, why = codehost.mergeable(home, apps[found["app"]], found) if found["ref"] else ("back" if why else "yes", why)   # asked anew: it may stand otherwise by now
                     if word == "wait":
                         return answer(run.HELD, why)
                     if word != "back":
