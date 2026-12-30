@@ -554,7 +554,7 @@ def merges(application, host):
 
 
 def checks(table, token, repo, commit):
-    """How the code host's own checks of one commit stand: a list of (name, "good", "broken", "running" or how else it ended), one for each check, since two can have the same name, or None when it can't be told."""
+    """How the code host's own checks of one commit stand: a list of (its whole name, "good", "broken", "running" or how else it ended), one for each check, since two can have the same name, or None when it can't be told."""
     status, runs = ask(table, token, "GET", f"/repos/{repo}/commits/{commit}/check-runs?per_page=100")
     second, told = ask(table, token, "GET", f"/repos/{repo}/commits/{commit}/status?per_page=100")
     if status != 200 or second != 200 or not isinstance(runs, dict) or not isinstance(told, dict):
@@ -563,8 +563,8 @@ def checks(table, token, repo, commit):
     if not isinstance(ran, list) or not isinstance(said, list) or runs.get("total_count") != len(ran) or told.get("total_count", len(said)) != len(said) or not all(isinstance(one, dict) for one in (*ran, *said)):
         return None
     ended = lambda how: "good" if how in GOOD else "broken" if how in BROKEN else str(how)
-    return [*((str(one.get("name"))[:80], ended(one.get("conclusion")) if one.get("status") == "completed" else "running") for one in ran),
-            *((str(one.get("context"))[:80], "running" if one.get("state") == "pending" else ended(one.get("state"))) for one in said)]
+    return [*((str(one.get("name")), ended(one.get("conclusion")) if one.get("status") == "completed" else "running") for one in ran),
+            *((str(one.get("context")), "running" if one.get("state") == "pending" else ended(one.get("state"))) for one in said)]
 
 
 MOVED = "its branch at the code host holds another commit than the one that was shown"   # someone's work is there that Nyx did not make: nothing removes it

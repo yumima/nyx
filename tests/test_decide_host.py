@@ -189,6 +189,21 @@ class AtHost(test_decide.Decide):
     def test_without_one_check_never_covers_a_second_of_its_name(self):
         stopped, passed = ("mac", "completed", "cancelled"), ("mac", "completed", "success"); item = self.opened(); self.runs = [stopped, passed]; word, without = codehost.mergeable(self.home, self.there(), item); self.assertEqual(word, "unrun")
         self.assertEqual(codehost.mergeable(self.home, self.there(), item, without)[0], "yes"); self.runs = [stopped, stopped]; self.assertEqual(codehost.mergeable(self.home, self.there(), item, without)[0], "unrun")
+    def test_without_a_check_of_a_long_name_never_covers_another_that_begins_alike(self):
+        begins = "tests of the whole application, with every engine there is and each of its settings, on "; mac, linux = begins + "mac", begins + "linux"; item = self.opened()
+        self.runs = [(mac, "completed", "cancelled"), (linux, "completed", "success")]; word, without = codehost.mergeable(self.home, self.there(), item); self.assertEqual(word, "unrun"); self.assertIn(mac, without)
+        self.assertEqual(codehost.mergeable(self.home, self.there(), item, without)[0], "yes"); self.runs = [(mac, "completed", "success"), (linux, "completed", "cancelled")]
+        word, why = codehost.mergeable(self.home, self.there(), item, without); self.assertEqual(word, "unrun"); self.assertIn(linux, why)
+    def test_a_yes_that_waits_without_a_status_of_a_long_name_ends_where_another_that_begins_alike_did_not_pass(self):
+        begins = "tests of the whole application, with every engine there is and each of its settings, on "; mac, linux = begins + "mac", begins + "linux"; ends = {mac: "error", linux: "success"}
+        def answer(table, token, method, path, body=None):
+            if "/status?" in path: return 200, {"total_count": 2, "statuses": [{"context": name, "state": state} for name, state in ends.items()]}
+            return self.answer(table, token, method, path, body)
+        with unittest.mock.patch.object(codehost, "ask", answer):
+            item = self.opened(); self.look(); found = self.need_as(service.item(self.home, "1")); self.assertIn(mac, found["note"]); self.assertNotIn(linux, found["note"]); self.assertEqual(service.unrun(self.home, "1"), found["without"])
+            self.pull_as = {"mergeable": None}; self.assertEqual(service.merge(self.home, "1", item["fingerprint"], "the-owner", found["without"])["result"], service.WAITS)
+            self.pull_as = {}; ends.update({mac: "success", linux: "error"}); self.look(); found = self.need_as(service.item(self.home, "1"))
+            self.assertEqual((self.sent(), self.offered()[0]), ([], service.MERGE_WITHOUT)); self.assertIn(linux, found["note"]); self.assertNotIn(mac, found["note"])
     def test_checks_that_can_not_be_read_whole_are_waited_for(self):
         item = self.opened()
         for stands in ((500, None), (200, {"total_count": 101, "check_runs": []}), (200, None)):
