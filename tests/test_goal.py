@@ -46,6 +46,13 @@ class Goal(test_decide.Decide):
     def test_nothing_is_looked_at_without_a_chief_when_nyx_is_stopped_or_where_no_copy_may_be_read(self):
         self.asked(); self.merged(); self.host_is(""); self.assertEqual(self.check(), []); self.host_is(); self.assertIn("may not read", self.check()[0]); self.assertIsNone(self.kept())
         self.sealed(); service.stop(self.home, "the-owner"); self.assertEqual(self.check(), []); self.assertEqual(self.judge.asked, [])
+    def test_a_goal_whose_check_a_stop_cut_short_is_checked_at_once_when_nyx_may_run_again(self):
+        self.asked(); self.merged(); measured = goal.measured
+        for app in (None, "example"):   # a stop of everything, and one of this application alone
+            def stopped_meanwhile(*given): came = measured(*given); service.stop(self.home, "the-owner", app); return came
+            with unittest.mock.patch.object(goal, "measured", stopped_meanwhile): self.assertIn("not checked yet: stopped", self.check()[0])
+            self.assertEqual((self.judge.asked, self.kept(), self.record(lambda st: st.said_of("goal later/g1"))), ([], None, None)); self.assertFalse((self.home.data / "work" / "example" / "goal").exists()); service.resume(self.home, "the-owner", app)
+        self.assertEqual(len(self.check()), 1); self.assertEqual((len(self.judge.asked), self.kept()["came"]), (1, goal.REACHED))
     def test_what_is_missing_is_planned_by_itself_twice_and_then_the_owner_is_asked(self):
         self.asked(); self.merged(); self.judge.says = FAILS; id = "g1"
         for number in range(goal.ROUNDS):
