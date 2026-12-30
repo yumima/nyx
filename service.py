@@ -468,7 +468,7 @@ def change(home, item):
 
 
 def doing(home):
-    """What is being worked on right now, one job at most for each application: [{"app", "job", "since", "pid"}], the longest at work first."""
+    """What is being worked on right now, for an application the job of its cycle and any that is at work on what was asked of it: [{"app", "job", "since", "pid"}], the longest at work first."""
     return nyx.once(home, "doing", lambda: at_it_now(home))
 
 
@@ -731,7 +731,7 @@ def once_id(app, once):
 
 @recorded
 def ask(home, app, job, text, who, once=""):
-    """Keep what the owner asks of a job, in their own words. The job takes it up on its next run, like anything else it reads:
+    """Keep what the owner asks of a job, in their own words. The loop gives it to a job that makes no pull requests within a minute, and to another on its next run, like anything else it reads:
     what it makes of it goes to the guard and waits where every proposal waits. Only the owner of this computer asks.
     `once` names what the asking comes of: one is kept for it and no second, and whoever asks again is given the first."""
     text = text.strip()

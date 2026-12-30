@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Removing Nyx: the plan that is said first, the typed word, what is refused, and what a step that failed leaves."""
-import contextlib, hashlib, os, pathlib, plistlib, shutil, subprocess, sys, unittest, unittest.mock
+import contextlib, hashlib, os, pathlib, plistlib, re, shutil, subprocess, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import desktop, keys, nyx, ops, run, service
 import test_path
@@ -22,6 +22,14 @@ esac
 def picture(folder):
     """Every path under a folder with what it holds: two of them are equal only when nothing changed."""
     return {str(path.relative_to(folder)): os.readlink(path) if path.is_symlink() else hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "folder" for path in sorted(folder.rglob("*"))}
+
+
+class Names(unittest.TestCase):
+    def test_every_name_the_code_writes_in_its_data_folder_is_known_to_the_removal(self):
+        """One that is not known is taken for the owner's, and a purge then refuses for good."""
+        named = {name for path in (*ROOT.glob("*.py"), *ROOT.glob("network/*.py")) for name in re.findall(r'home\.data / "([^"]+)"', path.read_text())}
+        self.assertTrue({"jobs", "goals", "deploys", "chief", "state.db"} <= named)
+        self.assertEqual([name for name in sorted(named) if not ops.MADE["data"].fullmatch(name)], [])
 
 
 class Uninstall(Fixture):
