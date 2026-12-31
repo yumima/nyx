@@ -50,7 +50,7 @@ class InTheWindow(test_page_chief.Fixture):
             with self.subTest(name): self.assertTrue(one["so"], one); self.assertTrue(one["page"], "the page was loaded anew"); self.assertTrue(one["frame"], "the conversation was loaded anew"); self.assertFalse(one["wide"])
         self.assertEqual(saw["begun"]["bold"], 1); self.assertNotIn("**", saw["begun"]["top"]); self.assertIn("Answering", saw["begun"]["top"]); self.assertNotIn("second", saw["begun"]["top"])   # seen before it was said whole
         self.assertEqual(saw["waits"]["field"], ""); self.assertEqual(saw["ended"]["turns"], 2); self.assertIn("That is all.", saw["ended"]["top"]); self.assertIn("the second", saw["ended"]["last"])
-        self.assertGreater(moves["steps"], 25, moves); self.assertLess(moves["step"], 500, moves); self.assertEqual(moves["wrong"], 0, moves)   # it came in lumps of 600 letters, and flowed in
+        self.assertGreater(moves["steps"], 25, moves); self.assertLess(moves["step"], 500, moves); self.assertEqual(moves["wrong"], 0, moves)   # it came in lumps of 600 letters, and flowed in; a frame that a busy computer drew late carries more, and is not judged
         self.assertLessEqual(moves["down"], 1, moves); self.assertLessEqual(moves["off"], 1, moves)   # what was said before is never pushed down, and the newest is in sight at the bottom
         self.assertGreater(up["grew"], 50, up); self.assertLess(abs(up["top"] + 200 + up["grew"]), 3, up)   # who reads further up is left there, however much comes in below
         for name in ("refused", "after"): self.assertEqual(saw[name]["field"], "once more"); self.assertIn("stopped", saw[name]["said"])   # the words and the reason, also after the page became another one
