@@ -346,6 +346,7 @@ def graph(home, apps=None, listed=None, app=None):
     st, host, found = home.state(), home.host() or {}, []
     ready, listed = engines.available(host, home), {(one["app"], one["job"]): one for one in (jobs(home, apps) if listed is None else listed)}
     open_items, record = [*st.items(*OPEN), *(item for item in st.items(run.UNKNOWN) if doubtful(item))], tally(st.items(), st.verdicts(), st.against())
+    at_work = {(one["app"], one["job"]) for one in doing(home)}
     for name, application in apps.items():
         config = application.config
         if not config:
@@ -359,7 +360,7 @@ def graph(home, apps=None, listed=None, app=None):
             by, about = engine_of(ready, job, config, host, st, name), listed[(name, job)]
             nodes.append({"id": f"job/{job}", "kind": "job", "name": job, "column": depth(job), "mode": about["mode"], "schedule": about["schedule"], "ran": about["ran"],
                           "ok": about["ok"], "came": about["came"], "last": about["last"], **by,
-                          "state": standing(about, by["problem"]),
+                          "state": standing(about, by["problem"], (name, job) in at_work),
                           "open": sum(1 for item in open_items if item["app"] == name and item["job"] == job),
                           "right": record.get((name, job), {}).get("right", 0), "wrong": record.get((name, job), {}).get("wrong", 0)})
             for read in values["reads"]:
@@ -637,13 +638,13 @@ def topology(home, port=None, app=None):
                     uses.setdefault(picked, []).append(f"{name} · {job}")
     st.db.close()
     def where(setting):
-        if setting["kind"] == "model":
+        if setting["kind"] == "model" and not setting.get("command") and setting.get("url"):
             try:   # the host and the port and no more: an address can carry a name and a password
-                url = urllib.parse.urlsplit(setting.get("url", ""))
-                return f"{url.hostname}:{url.port}" if url.port else url.hostname or "no address"
+                url = urllib.parse.urlsplit(setting["url"])
+                return f"{url.hostname}:{url.port}" if url.port else url.hostname or "no address that can be read"
             except ValueError:
                 return "no address that can be read"
-        return " ".join(setting.get("command", [])[:2]) or "no command"
+        return " ".join(setting.get("command", [])[:2])   # of what has neither an address nor a command nothing is said
     return {"nyx": {"page": f"127.0.0.1:{port}" if port else "", "owner": owner(home), "stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home).items() if app in (None, name)}, "ledger": not verified(home),
                     "last": last, "doing": [one for one in doing(home) if app in (None, one["app"])], "data": str(home.data), "settings": str(home.config)},
             "applications": [{"name": name, "usable": one.config is not None, "problem": (one.problems or [""])[0] if one.config is None else "", "where": str(one.path),
