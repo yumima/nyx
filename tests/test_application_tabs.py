@@ -39,7 +39,7 @@ class Tabs(Two):
             body = self.seen(f"/?view={view}"); header = re.sub(r'<section class="hood.*?</section>', "", body.split("</header>")[0], flags=re.S)
             self.assertEqual(self.strip(body), tabs("example"), view); self.assertIn("example", self.below(body), view); self.assertNotIn("another", self.below(body), view)
             self.assertIn('>2 need you</a>', header, view); self.assertNotRegex(header, r"only=\w", view)   # nothing was chosen: the header names none
-            self.assertIn('aria-label="another: 1 needs you"><span class="dot skip"></span><span class="name">another</span><span class="count">1</span></a>', body, view)
+            self.assertIn('aria-label="another: 1 needs you"><span class="dot needs"></span><span class="name">another</span><span class="count">1</span></a>', body, view)
             body = self.seen(f"/?view={view}&only=another")
             self.assertEqual(self.strip(body), tabs("another"), view); self.assertIn("another", self.below(body), view); self.assertNotIn("example", self.below(body), view)
     def test_the_other_views_have_an_entry_for_all_of_them_that_leaves_the_choice(self):
@@ -135,7 +135,7 @@ class Tabs(Two):
         self.reject("example")
         self.assertEqual([one["name"] for one in service.projects(self.home)], ["another", "example"]); self.assertEqual(self.names(self.seen("/?view=pipeline")), ["example", "another"])
         self.assertEqual(service.stop(self.home, "the-owner", "example")["result"], "stopped")
-        body = self.seen("/?view=pipeline"); self.assertEqual(self.names(body), ["example", "another"]); self.assertIn('aria-label="example: halted"><span class="dot wrong"></span>', body)
+        body = self.seen("/?view=pipeline"); self.assertEqual(self.names(body), ["example", "another"]); self.assertIn('aria-label="example: halted"><span class="dot off"></span>', body)
     def test_the_tabs_stand_in_the_header_and_in_a_line_of_their_own_where_it_is_too_narrow(self):
         header = self.seen("/?view=system").split("</header>")[0]; self.assertIn('<section class="hood', header); self.assertNotIn(">Details</a>", header)
         wide, narrow = ui.STYLE.split("@media (max-width: 1099px)"); self.assertNotIn(".hood { order", wide); self.assertIn("header .hood { order: 1; flex: 0 0 100%;", narrow); self.assertRegex(wide, r"\.hood \{[^}]*flex-wrap: wrap")

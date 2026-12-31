@@ -118,6 +118,12 @@ class PageChief(Fixture):
         service.resume(self.home, "the-owner")
         with unittest.mock.patch.object(service.ledger, "ready", side_effect=service.ledger.Broken("line 3 is not whole")): status, body, _, _ = self.send("What is it?")
         self.assertEqual((status, self.field(body), self.ran()), (200, "What is it?", 0)); self.assertIn("line 3 is not whole", body)
+    def test_a_stop_has_the_mark_of_switched_off_at_its_head(self):
+        self.assertIn('<span class="dot fine"></span>ready', self.talk())
+        for app in ("example", None):   # of this application alone, and of all
+            service.stop(self.home, "the-owner", app)
+            for path in (TALK, HERE + "&part=head"): self.assertIn('<span class="dot off"></span>stopped', self.ask("GET", path)[1])
+            service.resume(self.home, "the-owner", app)
     def test_a_full_disk_is_said_and_the_words_are_kept(self):
         full, words = OSError(errno.ENOSPC, "No space left on device", "/a/path"), "Half a <b>page</b>\nof thought"
         for where, name, error, why in ((ledger, "append", full, "No space left on device"), (state.State, "start", sqlite3.OperationalError("database or disk is full"), "database or disk is full")):
