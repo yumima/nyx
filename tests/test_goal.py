@@ -53,6 +53,13 @@ class Goal(test_decide.Decide):
             with unittest.mock.patch.object(goal, "measured", stopped_meanwhile): self.assertIn("not checked yet: stopped", self.check()[0])
             self.assertEqual((self.judge.asked, self.kept(), self.record(lambda st: st.said_of("goal later/g1"))), ([], None, None)); self.assertFalse((self.home.data / "work" / "example" / "goal").exists()); service.resume(self.home, "the-owner", app)
         self.assertEqual(len(self.check()), 1); self.assertEqual((len(self.judge.asked), self.kept()["came"]), (1, goal.REACHED))
+    def test_an_engine_that_fails_puts_a_goal_off_but_not_under_a_stop(self):
+        self.asked(); self.merged(); put_off = lambda: self.record(lambda st: (st.said_of("goal later/g1"), st.said_of("goal why/g1")))
+        def fails(folder): raise goal.engines.Failed("it broke off")
+        for app in (None, "example"):   # a stop of everything, and one of this application alone
+            def stopped_meanwhile(folder): service.stop(self.home, "the-owner", app); fails(folder)
+            self.judge.does = stopped_meanwhile; self.assertIn("not checked yet: stopped", self.check()[0]); self.assertEqual((self.kept(), put_off()), (None, (None, None))); service.resume(self.home, "the-owner", app)
+        self.judge.does = fails; self.assertIn("it broke off", self.check()[0]); self.assertGreater(float(put_off()[0]), time.time()); self.assertIn("it broke off", put_off()[1]); self.assertEqual(self.check(), []); self.assertEqual(len(self.judge.asked), 3)
     def test_what_is_missing_is_planned_by_itself_twice_and_then_the_owner_is_asked(self):
         self.asked(); self.merged(); self.judge.says = FAILS; id = "g1"
         for number in range(goal.ROUNDS):

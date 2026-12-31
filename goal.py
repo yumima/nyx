@@ -162,7 +162,11 @@ def answered(home, id, words, who):
     return service.answer("asked" if new else run.DONE, new or "it is left as it is")
 
 
-def later(st, ask, why):
+def later(home, st, ask, why):
+    """Put this goal off for a while and keep why; under a stop nothing is kept, so it is checked as soon as Nyx may run again."""
+    stop = run.stopped(home, ask["app"])
+    if stop is not None:
+        return f"not checked yet: stopped: {stop}"
     with state.keeping(st) as record:
         record.say(f"goal later/{ask['id']}", str(time.time() + suggest.LATER))
         record.say(f"goal why/{ask['id']}", service.plain_line(why)[:300])
@@ -178,7 +182,7 @@ def checked(home, st, application, ask, merged, host, ready):
     reads = sorted({name for one in merged if one["job"] in config["jobs"] for name in run.guard.readings(config["jobs"][one["job"]], config) or ()})
     name, why = suggest.may_be_asked(home, st, application, reads, marks, True, host, ready)
     if name is None or not run.may_look(host, config, name):
-        return later(st, ask, why or f"engine {name!r} may not read the project's files in a copy")
+        return later(home, st, ask, why or f"engine {name!r} may not read the project's files in a copy")
     folder = home.data / "work" / app / "goal"
     run.cleared(application.path, folder)
     try:
@@ -189,7 +193,7 @@ def checked(home, st, application, ask, merged, host, ready):
             tests = measured(home, application, merged, folder)
             run.git(folder, "reset", "--quiet", "--hard")   # what the tests left in the project's own files is not the project
         except (OSError, run.subprocess.SubprocessError) as error:
-            return later(st, ask, f"the copy of the main branch could not be made ({type(error).__name__})")
+            return later(home, st, ask, f"the copy of the main branch could not be made ({type(error).__name__})")
         stop = run.stopped(home, app)
         if stop is not None:   # put on while the tests ran: nothing is kept, so it is checked as soon as Nyx may run again
             return f"not checked yet: stopped: {stop}"
@@ -204,7 +208,7 @@ def checked(home, st, application, ask, merged, host, ready):
         try:
             answer = parsed(suggest.asked_once(home, st, app, name, host, looks, turns, True, sending, ASKED))
         except Exception as error:
-            return later(st, ask, str(error) if isinstance(error, (connectors.NotReady, engines.NotAsked, engines.Failed, state.Busy)) else type(error).__name__)
+            return later(home, st, ask, str(error) if isinstance(error, (connectors.NotReady, engines.NotAsked, engines.Failed, state.Busy)) else type(error).__name__)
     finally:
         run.cleared(application.path, folder)
     if answer is None:
@@ -212,7 +216,7 @@ def checked(home, st, application, ask, merged, host, ready):
         with state.keeping(st) as record:
             record.say(f"goal tries/{ask['id']}", str(tries))
         if tries < TRIES:
-            return later(st, ask, "its answer was not readable")
+            return later(home, st, ask, "its answer was not readable")
         answer = {"parts": [["The goal as a whole", UNKNOWN, f"the chief was asked {TRIES} times, and no answer could be used"]], "see": "", "next": ""}
     came = came_to(tests, answer)
     missing = answer["next"] or ("\n".join(f"- {part}: {why}" for part, said, why in answer["parts"] if said == FAILS)) or (f"The project's tests fail with all of it merged: {tests['words']}" if tests["came"] == "failed" else "")
