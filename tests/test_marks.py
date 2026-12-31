@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Each way an application, a job or a run can stand has a mark whose shape no other has, and the same one in every view."""
-import pathlib, re, sys, time, unittest, unittest.mock
+import pathlib, re, shutil, sys, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import engines, run, service, ui
 from test_one_application import ENGINES, Two
@@ -62,6 +62,13 @@ class Marks(Two):
         bars = {name: (float(y), float(height)) for name, y, height in re.findall(r'<rect class="bar (\w+)" x="[\d.]+" y="([\d.]+)" width="[\d.]+" height="([\d.]+)"', drawn)}
         self.assertLess(bars["wrong"][0], bars["fine"][0]); self.assertGreater(bars["wrong"][1], bars["fine"][1]); self.assertEqual(bars["skip"], bars["fine"])
         (hollow,) = [held for _, selector, held in rules(ui.STYLE) if selector == ".bar.skip"]; self.assertEqual(hollow["fill"], "none"); self.assertIn("stroke", hollow)
+        self.assertEqual(hollow["pointer-events"], "all"); self.assertRegex(drawn, r'<rect class="bar skip"[^>]*><title>[^<]*was skipped')   # its inside, which is not drawn, still shows its title
+    def test_marketing_that_is_switched_off_has_that_mark_in_launch(self):
+        shown = lambda: re.search(r'<h3><span class="dot (\w+)"></span>Marketing<small>([^<]*)</small>', ui.launch(self.home, "token", "another")).groups()
+        self.assertEqual(shown(), ("off", "off"))   # there is no such job yet
+        for part, end in (("jobs", "md"), ("cases", "toml")): shutil.copy(self.other / f".nyx/{part}/post.{end}", self.other / f".nyx/{part}/marketing.{end}")
+        self.settings(lambda text: text + "[jobs.marketing]" + text.split("[jobs.post]")[1]); self.assertEqual(shown(), ("fine", "on"))
+        self.settings(lambda text: text.replace("enabled = true", "enabled = false")); self.assertEqual(shown(), ("off", "switched off"))
     def test_an_engine_says_its_address_or_its_command_and_nothing_of_what_it_has_not(self):
         def told(*tables):
             (self.home.config / "host.toml").write_text('owner = "the-owner"\n' + "".join(f"[engines.{table}\n" for table in tables)); self.assertIsNotNone(self.home.host())

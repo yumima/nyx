@@ -112,7 +112,7 @@ pre.words { white-space: pre-wrap; font: inherit; font-size: var(--t-m); padding
 .in p { margin: .3rem 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in form { float: right; }
 .in.reading, .in.target { display: flex; flex-direction: column; justify-content: center; padding: 0 .7rem; } .in.reading b, .in.target b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in .tags { gap: .2rem; } .in .tag { box-sizing: border-box; max-width: 100%; padding: .05rem .4rem; white-space: normal; word-break: break-all; } .in.reading b, .in.target b { font-size: var(--t-s); } .in.reading small, .in.target small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dot { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; margin-right: .4rem; background: var(--soft); } .timeline { display: block; box-sizing: content-box; background: var(--card); border-radius: var(--r-m); border: 1px solid var(--line); } .timeline .tick { stroke: var(--line); } .timeline .lane { stroke: var(--line); stroke-dasharray: 2 4; }
-.timeline text { font-size: 12px; fill: var(--soft); } .timeline .who { font-size: 12px; fill: var(--ink); } .bar.fine { fill: var(--ok); } .bar.wrong { fill: var(--bad); } .bar.skip { fill: none; stroke: var(--wire); } .bar.busy { fill: var(--tint); }
+.timeline text { font-size: 12px; fill: var(--soft); } .timeline .who { font-size: 12px; fill: var(--ink); } .bar.fine { fill: var(--ok); } .bar.wrong { fill: var(--bad); } .bar.skip { fill: none; stroke: var(--wire); pointer-events: all; } .bar.busy { fill: var(--tint); }
 pre.said { max-height: 32rem; overflow: auto; background: var(--card); } a.chip { text-decoration: none; } .tag.by-agent { background: var(--tint); color: var(--on); } .tag.by-merge { background: none; border: 1px solid var(--line); }
 .dot.idle { clip-path: circle(32%); } .dot.skip { background: none; border: 2px solid var(--soft); } .dot.fine, .dot.wrong, .dot.needs, .dot.off { border-radius: 0; } .dot.fine { background: var(--ok); clip-path: polygon(0 55%, 16% 38%, 38% 60%, 84% 10%, 100% 26%, 38% 92%); } .dot.needs { background: var(--brass); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
 .dot.wrong { background: var(--bad); clip-path: polygon(0 18%, 18% 0, 50% 32%, 82% 0, 100% 18%, 68% 50%, 100% 82%, 82% 100%, 50% 68%, 18% 100%, 0 82%, 32% 50%); } .dot.off { background: var(--soft); clip-path: polygon(0 35%, 100% 35%, 100% 65%, 0 65%); }
@@ -1453,14 +1453,14 @@ def launch(home, token, app, said=""):
     job = application.config["jobs"].get("marketing")
     import opening   # here, not at the top: it reads the modules this one does
     if job is None and service.nyx.settings_folder(application.path, home.config / "apps").resolve() != opening.place(home, app).resolve():   # Nyx writes in no settings but those it keeps
-        market = part("skip", "Marketing", "off", '<p class="meta">Its settings are in a repository of their own. A job that writes posts is added there, in .nyx/app.toml.</p>')
+        market = part("off", "Marketing", "off", '<p class="meta">Its settings are in a repository of their own. A job that writes posts is added there, in .nyx/app.toml.</p>')
     elif job is None:
-        market = part("skip", "Marketing", "off", f'<p class="meta">An agent writes posts from what the application can do. Each one waits for your yes.</p><form class="how" method="post" action="/market"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}">'
+        market = part("off", "Marketing", "off", f'<p class="meta">An agent writes posts from what the application can do. Each one waits for your yes.</p><form class="how" method="post" action="/market"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}">'
                       '<label>Your account <small>may stay empty: then posts are drafts</small><input type="text" name="posts" maxlength="150" spellcheck="false" autocapitalize="none" placeholder="https://x.com/name"></label><button>Write the first post</button></form>')
     else:
         waits, out = sum(one["status"] in service.OPEN for one in posts), sum(one["status"] == run.DONE and one["kind"] != "draft" for one in posts)
         listed = "".join(f'<li><a href="/?item={e(one["id"])}"><span class="dot"></span><b>{cut(title_of(one), 120, coded) or e(one["kind"])}</b><small>{e(one["status"])}</small></a></li>' for one in posts[-3:][::-1])
-        market = part("fine" if job["enabled"] else "skip", "Marketing", (f"{waits} waiting for you" if waits else f"{out} posted" if out else "on") if job["enabled"] else "switched off", f'<ul class="tasks">{listed}</ul>' if listed else '<p class="meta">Nothing is written yet.</p>')
+        market = part("fine" if job["enabled"] else "off", "Marketing", (f"{waits} waiting for you" if waits else f"{out} posted" if out else "on") if job["enabled"] else "switched off", f'<ul class="tasks">{listed}</ul>' if listed else '<p class="meta">Nothing is written yet.</p>')
     # operations
     watched = service.addresses(home, app=app)
     rows = "".join(f'<li><span class="dot {"wrong" if one["down"] else "fine" if one["answered"] else "skip"}"></span><div><b>{e(one["address"])}</b><small>{e(service.uptime(one))}, last 7 days</small></div></li>' for one in watched)
@@ -2875,7 +2875,7 @@ def chief_talk(home, token, app, said="", ended=lambda app: None, typed=None, fi
                 else f'<p class="meta"><span class="dot busy"></span>Waiting: {e(re.split("[:;]", note["why"])[0])}. It is asked by itself, in its turn</p>{out}')
         return f'<div class="turn" id="turn-{e(note["id"])}"><div class="mine">{e(note["words"])}</div>{came}</div>'
     word = "resting" if service.resting(stands["why"]) else stands["state"]
-    spot = {"ready": "fine", "answering": "busy", "resting": "skip", "stopped": "wrong", "not set up": "skip"}.get(word, "")
+    spot = {"ready": "fine", "answering": "busy", "resting": "skip", "stopped": "off", "not set up": "skip"}.get(word, "")
     act = button("chief-stop", token, "Stop", "halt small", only=app) if under else "" if part == "head" else f'<details><summary>Clear</summary>{button("chief-clear", token, "Clear all that was said", "small", only=app)}</details>' if turns else ""   # opened first: it stands where Stop stood a moment ago
     anew = "5;url=" + chief_at(app, part=part) if said or unsure else "2"   # a refusal stands at its button's address, which can't be asked for again, and long enough to be read
     said_so_far = "" if part == "head" else f'<div class="turns">{"".join(map(not_yet, reversed(later)))}{"".join(map(one, reversed(turns)))}</div>'
