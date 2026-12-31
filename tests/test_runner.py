@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """`python3 tests --system` runs the tests whose outcome depends on the system, known by what they use, and none is left out unseen."""
-import importlib.util, pathlib, sys, tempfile, unittest
+import fcntl, importlib.util, pathlib, sys, tempfile, unittest
 HERE = pathlib.Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("nyx_test_runner", HERE / "__main__.py"); runner = importlib.util.module_from_spec(spec); spec.loader.exec_module(runner)
 FILE = """import os, unittest
@@ -31,6 +31,17 @@ class OfSystem(unittest.TestCase):
         """What only another system would show broken: programs that are ended, a sealed room, files whose rights were taken."""
         for name in ("test_ends_whole.py", "test_copies.py", "test_flow.py", "test_update_ended.py"): self.assertTrue(runner.of_system(HERE / name), name)
         self.assertEqual(runner.of_system(HERE / "test_grading.py"), [])   # words held against words: the same everywhere
+    def test_the_folder_of_a_run_that_was_killed_is_removed_by_the_next_and_no_other(self):
+        with tempfile.TemporaryDirectory() as top:
+            top = pathlib.Path(top); killed, goes_on, others = top / "run.a", top / "run.b", top / "run.c"
+            for one in (killed, goes_on, others): one.mkdir(); (one / "kept").touch()
+            (killed / "held").touch(); (top / "run.d").symlink_to(others)
+            with open(goes_on / "held", "w") as held:
+                fcntl.flock(held, fcntl.LOCK_EX)
+                with runner.own_folder.of_a_run("run.", top) as mine:
+                    self.assertEqual({one.name for one in top.iterdir()}, {"run.b", "run.c", "run.d", mine.name}); self.assertTrue((goes_on / "kept").exists())
+                    with runner.own_folder.of_a_run("run.", top): self.assertTrue(mine.exists())   # two at once leave each other alone
+            self.assertFalse(mine.exists())
 
 
 if __name__ == "__main__":

@@ -89,7 +89,7 @@ class Page(Fixture):
         self.waiting()
         system = self.ask("GET", "/?view=system")[1]
         for text in ("what is involved, and where", f"127.0.0.1:{self.port}" if hasattr(self, "port") else "127.0.0.1:", "Owner: the-owner", "example", "ledger verified", 'http-equiv="refresh"'): self.assertIn(text, system)
-        self.assertNotIn("<script", system)
+        self.assertNotIn("<script", system.replace(f"<script>{ui.RENEWS}</script>", ""))   # but the page's own
         agents = self.ask("GET", "/?view=agents")[1]
         for text in ('class="agent"', "What they last did", "1 open", "box=job%2Fpost"): self.assertIn(text, agents)
         self.assertNotIn('http-equiv="refresh"', self.ask("GET", "/")[1])                                     # nothing reloads under a person who is typing

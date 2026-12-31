@@ -83,6 +83,18 @@ class InBrowser(Kept):
                 tab.until(f"document.querySelector('.side').innerText.includes({json.dumps(more)})"); self.assertEqual(tab.js("window.same"), 1); self.assertEqual(tab.js(self.BOX), "half a thought")   # changed where it stands, beside words that are just being written
                 if "ask=" in path: self.assertTrue(tab.js("(() => { const all = [...document.querySelectorAll('.mid .work details')]; return all.length > 0 && all.every(one => one.open); })()"))
                 tab.js("sessionStorage.clear()")
+    def test_a_page_that_only_shows_changes_where_it_stands(self):
+        """System and Agents: what happens is seen by itself, nothing is loaded anew, and what was unfolded or moved sideways stays."""
+        tab = self.tab; note = {"pid": os.getpid(), "born": run.born(os.getpid()), "app": "example", "job": "post", "since": 1.0}; (self.home.data / "now").mkdir(exist_ok=True); path = self.home.data / "now/example.json"
+        tab.say("Emulation.setDeviceMetricsOverride", width=760, height=320, deviceScaleFactor=1, mobile=False)   # small, so that there is something to move
+        with unittest.mock.patch.object(ui, "renews", lambda seconds, real=ui.renews: real(1)):
+            for view, says in (("system", "working: example · post"), ("agents", "working since")):
+                with self.subTest(view):
+                    path.unlink(missing_ok=True); tab.say("Page.navigate", url=f"{self.at}/?view={view}"); tab.until(f"location.search === '?view={view}' && document.readyState === 'complete' && !!document.querySelector('.wide')")
+                    tab.js("window.same = 1; window.moved = [...document.querySelectorAll('.wide, .wide *')].find(one => one.scrollWidth > one.clientWidth + 40 && /auto|scroll/.test(getComputedStyle(one).overflowX)); moved.scrollLeft = 40; scrollTo(0, 30)")
+                    self.assertNotIn(says, tab.js("document.body.textContent")); path.write_text(json.dumps(note)); tab.until(f"document.body.textContent.includes({json.dumps(says)})")
+                    path.unlink(); tab.until(f"!document.body.textContent.includes({json.dumps(says)})")   # and again: it goes on looking
+                    self.assertEqual(tab.js("[window.same, moved.isConnected, moved.scrollLeft, scrollY].join()"), "1,true,40,30")
     def test_a_page_whose_subject_was_let_go_of_still_shows_what_is_new(self):
         tab = self.tab; tab.go(f"{self.at}/?only=example&item=example-pull-0"); tab.js("document.querySelector('.mid > .ask button[name=leave]').click()")
         tab.until("location.pathname + location.search === '/chief?only=example' && document.readyState === 'complete'"); self.keep("late", "found late")

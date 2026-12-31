@@ -234,6 +234,13 @@ class Shown(Kept):
         for text in ('class="came good"', "Approved.", "merge --no-edit nyx/fix-1"): self.assertIn(text, body)
         self.keep("x1", "issue", {"title": "odd"}, run.WAITING, job="triage"); self.record(lambda st: st.set_item("x1", run.UNKNOWN, "it can't be told", None))
         said = service.came(self.home, "approve", "x1", "unknown: it can't be told"); self.assertEqual(said["tone"], "bad"); self.assertIn("looks at", said["next"]); self.assertNotIn("does not try", said["next"])
+    def test_two_cards_stand_beside_each_other_where_there_is_room_and_one_stands_alone(self):
+        needs = lambda: ui.needing(self.home, "t", service.needs(self.home))
+        before = needs(); self.assertNotIn('class="cards"', before)
+        self.keep("c1", "outbox", {"text": "a first post"}, run.WAITING); self.assertEqual(needs().count('class="cards"'), 0 if needs().count('<section class="wanted">') < 2 else 1)
+        self.keep("c2", "outbox", {"text": "a second post"}, run.WAITING); body = needs(); held = body[body.index('<div class="cards">'):]
+        order = [one["id"] for one in service.needs(self.home) if one["need"]["yours"]]; places = [held.index(f'/?item={id}') for id in order]; self.assertGreaterEqual(len(order), 2); self.assertEqual(places, sorted(places))
+        self.assertRegex(ui.STYLE, r"@media \(min-width: 1280px\) \{ \.work article:has\(> \.cards\)"); self.assertRegex(ui.STYLE, r"@media \(min-width: 1100px\) \{ \.project \{ display: grid")
     def test_a_box_never_says_more_than_the_record(self):
         self.keep("e1", "outbox", {"text": "Hello"}, run.WAITING)
         body = self.ask("GET", "/?" + urllib.parse.urlencode({"view": "needs", "did": "approve", "about": "e1", "said": "done: carried out"}))[1]; self.assertNotIn("Sent to", body); self.assertIn("Nothing was changed.", body)

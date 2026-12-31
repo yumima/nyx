@@ -41,9 +41,10 @@ class PageChief(Fixture):
 
     def test_it_alone_may_be_framed_and_the_form_never_reloads(self):
         self.assertEqual(self.headers(TALK), ("SAMEORIGIN", PLAIN + "; frame-ancestors 'self'"))
-        for path in (HERE, "/chief", "/", "/?only=example", "/?view=new"): self.assertEqual(self.headers(path), ("DENY", f"{PLAIN}; frame-src 'self'; script-src {ui.SCRIPT_SOURCE}; connect-src 'self'"), path)   # it holds the frame, and stands in none
-        for path in ("/?view=needs", "/?view=done", "/?item=nothing"): self.assertEqual(self.headers(path), ("DENY", f"{PLAIN}; script-src {ui.SCRIPT_SOURCE}; connect-src 'self'"), path)
-        for path in ("/?view=applications", "/?view=system", "/style.css", "/nothing", "/chief-ask", "/chief?only=nobody"): self.assertEqual(self.headers(path), ("DENY", PLAIN), path)
+        for path in (HERE, "/chief", "/", "/?only=example", "/?view=new"): self.assertEqual(self.headers(path), ("DENY", f"{PLAIN}; frame-src 'self'; script-src {ui.SOURCES[ui.SCRIPT]}; connect-src 'self'"), path)   # it holds the frame, and stands in none
+        for path in ("/?view=needs", "/?view=done", "/?item=nothing"): self.assertEqual(self.headers(path), ("DENY", f"{PLAIN}; script-src {ui.SOURCES[ui.SCRIPT]}; connect-src 'self'"), path)
+        for path in ("/?view=system", "/?view=agents"): self.assertEqual(self.headers(path), ("DENY", f"{PLAIN}; script-src {ui.SOURCES[ui.RENEWS]}; connect-src 'self'"), path)
+        for path in ("/?view=applications", "/style.css", "/nothing", "/chief-ask", "/chief?only=nobody"): self.assertEqual(self.headers(path), ("DENY", PLAIN), path)
         body = self.ask("GET", HERE)[1]
         self.assertIn('action="/chief-ask"', body); self.assertIn('src="/chief?only=example&amp;part=talk"', body); self.assertNotIn(REFRESH, body); self.assertEqual(body.count("<script"), 1); self.assertEqual(self.field(body), "")
         self.assertNotIn(REFRESH, self.talk()); self.long()
@@ -267,12 +268,15 @@ class PageChief(Fixture):
         """The scripts a page holds, each of which its policy names by its hash, and nothing else."""
         held = re.findall(r"<script[^>]*>(.*?)</script>", answer[1], re.S); self.assertNotIn("unsafe", answer[3]); self.assertNotRegex(answer[1], r"<[^>]*\son\w+=")
         self.assertEqual(re.findall(r"script-src ([^;]*)", answer[3]), [f"'sha256-{base64.b64encode(hashlib.sha256(one.encode()).digest()).decode()}'" for one in held]); return held
-    def test_the_one_script_is_on_the_home_alone_and_named_by_its_hash(self):
+    def test_a_page_holds_the_script_of_its_kind_or_none_and_names_it_by_its_hash(self):
         item = self.waiting()
         for path in (HERE, f"{HERE}&about={item['id']}", "/", "/chief", "/?only=example", f"/?item={item['id']}", *(f"/?view={view}" for view in ui.AT_HOME)): self.assertEqual(self.scripts(self.ask("GET", path)), [ui.SCRIPT], path)
         refused = self.send(" "); self.assertEqual(refused[0], 200); self.assertEqual(self.scripts(refused), [ui.SCRIPT])   # the same page, with why nothing was asked
         for path in (TALK, "/chief?only=nobody", "/nothing", "/style.css", "/?view=add", *(f"/?view={view}" for view in ui.HOOD)):
-            answer = self.ask("GET", path); self.assertEqual(self.scripts(answer), [], path); self.assertNotIn("script", answer[3], path)
+            answer = self.ask("GET", path); shows = path in ("/?view=system", "/?view=agents")   # these two only show, and change where they stand
+            self.assertEqual(self.scripts(answer), [ui.RENEWS] if shows else [], path)
+            if shows: self.assertIn(f"; script-src {ui.SOURCES[ui.RENEWS]}; connect-src 'self'", answer[3])
+            else: self.assertNotIn("script", answer[3], path)
         for path in (*ui.IN_FRAME, "/chief-ask"): self.assertEqual(self.scripts(self.ask("POST", path, {"token": "guess", "only": "example", "text": "x"})), [], path)
         self.assertEqual(self.scripts(self.ask("POST", "/chief-again", {"token": self.key(), "only": "example", "turn": "none"})), [])   # a refusal in the frame
     def test_enter_is_the_scripts_and_the_form_is_sent_without_it(self):

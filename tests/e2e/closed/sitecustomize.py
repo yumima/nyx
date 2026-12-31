@@ -6,6 +6,7 @@ import json
 import os
 import socket
 import subprocess
+import threading
 import time
 
 STANDS = json.loads(os.environ.get("NYX_E2E_STANDS", "{}"))   # host -> the stand-in's port on this computer
@@ -50,6 +51,21 @@ class Sealed(Popen):
         super().__init__(words, *given, **named)
 
 
+def ends_with(test, look=time.sleep):
+    """A program of the closed world ends once the test that made this world is gone: one that was killed cleans nothing up, and what it started is in sessions of its own."""
+    while True:
+        look(1)
+        try:
+            os.kill(test, 0)
+        except ProcessLookupError:
+            os._exit(1)
+        except OSError:
+            pass
+
+
+test, _, numbers = os.environ.get("NYX_E2E_TEST", "").partition(" ")
+if test and os.readlink("/proc/self/ns/pid") == numbers:   # in a sealed room processes have numbers of their own, and it ends with who made it
+    threading.Thread(target=ends_with, args=(int(test),), daemon=True).start()
 if os.environ.get("NYX_E2E_SOON"):   # a test that would wait minutes for Nyx's own pauses: each is a second at most, and what follows it is the same
     sleep = time.sleep
     time.sleep = lambda seconds: sleep(min(seconds, 1))

@@ -5,6 +5,7 @@ With --system, only those whose outcome depends on the system they run on: progr
 links of files, the seal, the keys, the window, the service and the installer. The others say the same everywhere, so they are run where a change is made."""
 import ast, concurrent.futures, os, pathlib, re, subprocess, sys, tempfile, time
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.append(str(HERE)); import own_folder
 LIVE = ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK")   # the ways to the person's live session, which no test has
 ALONE = f"import sys; sys.path.insert(0, {str(HERE)!r}); import test_0_plain_git, unittest; unittest.main(module=None)"   # what holds for every test is set there, for one file as for all
 LONGEST = 600   # seconds the tests of one file may take
@@ -28,9 +29,9 @@ def of_system(path, root=HERE.parent):
     return found
 
 
-def one(path, names=None):
-    with tempfile.TemporaryDirectory(prefix="nyx-tests-", ignore_cleanup_errors=True) as own:   # the owner's Nyx is no part of a test: one that names no home has an empty one here
-        return ran(path, names, {"NYX_CONFIG": f"{own}/config", "NYX_DATA": f"{own}/data", "NYX_OWNERS": os.environ.get("NYX_CONFIG", "~/.config/nyx")})   # test_public.py alone reads the last: the names that may not be here
+def one(path, names=None, folder=None):
+    with tempfile.TemporaryDirectory(dir=folder, ignore_cleanup_errors=True) as own:   # the owner's Nyx is no part of a test: one that names no home has an empty one here
+        return ran(path, names, {"TMPDIR": own, "NYX_CONFIG": f"{own}/config", "NYX_DATA": f"{own}/data", "NYX_OWNERS": os.environ.get("NYX_CONFIG", "~/.config/nyx")})   # test_public.py alone reads the last: the names that may not be here
 
 
 def ran(path, names, own):
@@ -42,9 +43,9 @@ def ran(path, names, own):
 def main(system=False):
     began, files = time.monotonic(), sorted(HERE.glob("test*.py"), key=lambda path: -path.stat().st_size)   # the longest first, so none is left for the end
     named = {path: of_system(path) if system else None for path in files}; files = [path for path in files if named[path] != []]
-    with concurrent.futures.ThreadPoolExecutor(min(BESIDE, os.cpu_count() or 1)) as beside:
+    with own_folder.of_a_run("nyx-tests-run.") as folder, concurrent.futures.ThreadPoolExecutor(min(BESIDE, os.cpu_count() or 1)) as beside:
         ended = []
-        for told in concurrent.futures.as_completed([beside.submit(one, path, named[path]) for path in files]):
+        for told in concurrent.futures.as_completed([beside.submit(one, path, named[path], folder) for path in files]):
             ended.append(told.result())
             if os.environ.get("NYX_TESTS_SHOWN"): print(f"{len(ended)} of {len(files)} files", flush=True)   # for `nyx update`, which shows it; whoever else reads these tests is told only how they ended
     count = lambda pattern, said: sum(map(int, re.findall(pattern, said, re.M)[-1:]))

@@ -21,7 +21,7 @@ above it, in a frame, what was said, in which the page's script draws an answer 
 reloads under what is being typed. What the frame shows alone may be framed, and only by this page; every other answer refuses it.
 The chief is started by Send, or Send again, and by nothing else. Where its answer proposes a piece of work, a card under it shows
 the whole task, and only its button Start asks the job for it, once. No key is typed there either. The home around
-the frame holds the one script there is, SCRIPT, by which Enter sends; its policy names it by its hash, and without it the button sends.
+the frame holds SCRIPT, by which Enter sends; its policy names it by its hash, and without it the button sends.
 """
 import base64
 import collections
@@ -197,6 +197,9 @@ html:has(> body.talk) { height: 100%; } body.talk { display: flex; flex-directio
 .theirs pre { white-space: pre-wrap; padding: .7rem .9rem; border-radius: var(--r-s); background: var(--pill); } .theirs table { margin: .6rem 0; } .theirs th { text-align: left; font-weight: 500; color: var(--soft); } .theirs th, .theirs td { padding: .35rem .7rem .35rem 0; vertical-align: top; } .theirs code { line-height: 1; } .theirs hr { border: 0; border-top: 1px solid var(--line); } .mine { width: fit-content; max-width: 85%; margin: .8rem 0 .8rem auto; padding: .6rem .9rem; border-radius: 1rem; background: var(--pill); }
 .proposal { margin: .8rem 0; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); overflow-wrap: anywhere; } .proposal p { margin: .3rem 0; } .proposal .task { white-space: pre-wrap; }
 .proposal textarea { display: block; box-sizing: border-box; width: 100%; margin: .4rem 0; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); color: var(--ink); resize: vertical; field-sizing: content; } .proposal .choices { display: flex; flex-wrap: wrap; gap: .5rem; }
+.project { margin-top: 1rem; } .wide > a.chip + a.chip { margin-left: .5rem; } .project > section, .cards > * { min-width: 0; } .project > section { overflow-x: auto; }
+@media (min-width: 1100px) { .project { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2.5rem; align-items: start; } }
+@media (min-width: 1280px) { .work article:has(> .cards) { max-width: 96rem; } .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.25rem; align-items: start; } }
 @media (max-width: 1099px) { header form { margin-left: auto; } header .hood { order: 1; flex: 0 0 100%; margin: 0; } main { grid-template-columns: minmax(14rem, 30%) minmax(0, 1fr); }
   .desk.three { grid-template-columns: 264px minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); } .desk.three .side { grid-row: 1 / -1; } .desk aside { grid-column: 2; border-left: 0; border-top: 1px solid var(--line); }
   .desk.three:has(> aside.shut) { grid-template-columns: 264px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; } .desk aside.shut { padding: .75rem 1.25rem; } .desk aside.shut h3 { margin: 0; } aside.shut h3 span { display: inline; } }
@@ -571,6 +574,8 @@ def needing(home, token, items, app=""):
         work = ", ".join(f'{one["job"]} of {one["app"]} since {moment(one["since"], short=True)}' for one in service.doing(home) if not app or one["app"] == app)
         cards = f'<h2>Nothing needs you</h2><p class="meta">{e("At work now: " + work if work else "Nothing is at work now")}.</p>'
     told = "<br>".join(e(line) for line in service.suggestion_lines(service.suggestions(home, app or None)))
+    if cards.count('<section class="wanted">') + len(short) > 1:   # beside each other where the window is wide
+        cards = f'<div class="cards">{cards}</div>'
     return cards + (f'<p class="meta"><small>{told}</small></p>' if told else "") + queue(token, [item for item in items if not item["need"]["yours"]])
 
 
@@ -2215,11 +2220,11 @@ def project(about, needs, drafts, made=(), start=None, kinds=()):
         return "<table>" + "".join(f'<tr><td>{loose(one["status"])}</td><td>{loose(one["job"])}</td><td>{loose(one["kind"])}</td><td><a href="/?item={e(one["id"])}">{cut(title_of(one), 110, tabled) or e(one["kind"])}</a></td></tr>' for one in items) + "</table>"
     facts = " · ".join(part for part in (e(about["state"]), f'working on {e(about["doing"]["job"])} since {e(moment(about["doing"]["since"], short=True))}' if about["doing"] else "", e(about["room"]),
                                          "last ran " + e(moment(about["ran"]) or ("never" if about["usable"] else "not known"))) if part)
-    return (f'<h2><span class="dot {spot(about)}"></span>{e(about["name"])}</h2><p class="meta">{facts}</p>'
+    return (f'<div class="project"><section><h2><span class="dot {spot(about)}"></span>{e(about["name"])}</h2><p class="meta">{facts}</p>'
             + (f'<p class="stopped">Halted: {e(about["stop"])}</p>' if about["stop"] else "") + (f'<p>{e(about["problem"])}</p>' if about["problem"] else "") + (f"<p>{e(ALL_OFF)}</p>" if about["on"] == 0 else "")
-            + f'<h3>Needs you</h3>{needs or "<p class=meta>Nothing needs you.</p>"}' + (f'<h3>Drafts: nothing happens with these</h3>{rows(drafts)}' if drafts else "")
+            + f'<h3>Needs you</h3>{needs or "<p class=meta>Nothing needs you.</p>"}' + (f'<h3>Drafts: nothing happens with these</h3>{rows(drafts)}' if drafts else "") + "</section><section>"
             + (f'<h2>What its agents made</h2>{"".join(listed(group) for group in made)}' if made else "")
-            + readiness(kinds) + (asking() if start is not None else ""))
+            + readiness(kinds) + (asking() if start is not None else "") + "</section></div>")
 
 
 def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask="", only="", beside=None, did="", about="", change="", begin="", job="", within=None):
@@ -2248,6 +2253,11 @@ def keep_chosen(drawn, only):
 HOOD = {"applications": "Projects", "pipeline": "Pipeline", "agents": "Agents", "changes": "Changes", "system": "System", "connections": "Setup"}   # what the details show, as the page's title calls it
 TABS = {"agents": "agents", "pipeline": "agents", "changes": "changes", "connections": "connections", "applications": "connections", "system": "connections"}   # the tab each of them stands under: three are enough to choose from, and the others are reached from within
 AT_HOME = ("needs", "work", "new", "done", "chief", "launch")   # what an application's home is asked for by name; "work" is the home itself
+
+
+def renews(seconds):
+    """What the head of a page holds that keeps itself current: asked for again after so many seconds, it changes only where something is new. Without a script it is loaded anew."""
+    return f'<meta name="renews" content="{seconds}"><noscript><meta http-equiv="refresh" content="{seconds}"></noscript><script>{RENEWS}</script>'
 
 
 def begins(named, more=""):
@@ -2306,7 +2316,7 @@ def in_order(home, now, inbox):
 
 def first_steps(home, token, now, inbox, doing, named, shown, current=False):
     """The page of a computer with no application: how to begin, and under it `shown`. With `current` it keeps itself current while work is under way, when it holds no form."""
-    return (begins(named, '<meta http-equiv="refresh" content="5">' if current and doing.working else "")
+    return (begins(named, renews(5) if current and doing.working else "")
             + f'{FIGURES}{header_bar(token, now, inbox)}{begin(home, token, doing)}{shown}</html>')
 
 
@@ -2384,7 +2394,7 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
     named = ("Open a project",) if add else (HOOD[view], opened["name"] if opened else "", shown)
     row = "".join(f'<a class="tab{" on" if name == TABS[view] else ""}" href="/?view={name}">{HOOD[name]}</a>' for name in dict.fromkeys(TABS.values()))
     row = f'<section class="hood{" many" if tabs else ""}" aria-label="Details">{row}{choice(tabs, view, shown) if tabs else ""}</section>'
-    top = (begins(named, '<meta http-equiv="refresh" content="60">' if view in ("system", "agents") and listed else '<meta http-equiv="refresh" content="5">' if doing.working and add else "") +   # the two pictures of now keep themselves current, seldom enough to be read, for a drawing that was moved sideways begins at its left again; nothing is typed on them, but for the first steps where there is no application, and the page that adds one is kept current while work is under way, when it holds no form
+    top = (begins(named, renews(10) if view in ("system", "agents") and listed else renews(5) if doing.working and add else "") +   # the two pictures of now keep themselves current; nothing is typed on them, but for the first steps where there is no application, and the page that adds one is kept current while work is under way, when it holds no form
            f'{FIGURES}{header_bar(token, now, inbox, app, "" if add else row)}{"" if listed else begin(home, token, doing, within)}')
     if front:
         if add:   # one thing at a time: the list is one press away
@@ -2478,10 +2488,7 @@ def chief_at(app, **more):
 # The list of commands is moved through with the arrows. Words such as "start" send nobody a question where a plan waits: they lead to its button.
 # While they are on their way the field is locked, and says so; Escape opens it again, and takes back nothing that has arrived: what was said is asked for again then, and once more for words that arrived late.
 # Words that did not arrive go back into the field, under the number their form had: sent again, they are asked once.
-SCRIPT = """
-const form = document.querySelector('form[action="/chief-ask"]'), box = form.elements.text, line = document.createElement("p"), about = form.elements.about;
-const mine = "unsent " + form.elements.only.value + (about ? " " + (form.dataset.piece || about.value) : ""), says = "/ for commands";
-const parts = from => [".side", ".mid .work"].map(one => (from.querySelector(one) || {}).outerHTML).join(""); let was = parts(document);   // as the server wrote it, before anything here changes it
+BECOME = """
 const become = (now, next) => {   // makes one part of a page what the server says it is now, touching only what differs
   if (now.nodeType !== 1) { if (now.data !== next.data) now.data = next.data; return; }
   if (now.isEqualNode(next)) return;
@@ -2497,6 +2504,11 @@ const become = (now, next) => {   // makes one part of a page what the server sa
   }
   while (at) { const left = at; at = at.nextSibling; left.remove(); }
 };
+"""
+SCRIPT = BECOME + """
+const form = document.querySelector('form[action="/chief-ask"]'), box = form.elements.text, line = document.createElement("p"), about = form.elements.about;
+const mine = "unsent " + form.elements.only.value + (about ? " " + (form.dataset.piece || about.value) : ""), says = "/ for commands";
+const parts = from => [".side", ".mid .work"].map(one => (from.querySelector(one) || {}).outerHTML).join(""); let was = parts(document);   // as the server wrote it, before anything here changes it
 const asked = async (where, how) => { const answer = await fetch(where, {cache: "no-store", ...how}); return new DOMParser().parseFromString(await answer.text(), "text/html"); };
 const keep = words => { try { words ? sessionStorage.setItem(mine, words) : sessionStorage.removeItem(mine); } catch {} };
 const kept = () => { try { return sessionStorage.getItem(mine) || ""; } catch { return ""; } };
@@ -2715,7 +2727,18 @@ form.addEventListener("submit", event => {
   box.readOnly = true; list.hidden = true; line.textContent = "Sending. Escape opens the field again."; keep(""); if (stays) box.value = ""; });
 addEventListener("pageshow", event => { if (event.persisted) unlock(); });
 """
-SCRIPT_SOURCE = f"'sha256-{base64.b64encode(hashlib.sha256(SCRIPT.encode()).digest()).decode()}'"   # what the policy of that page allows, and nothing else
+RENEWS = BECOME + """
+const pace = page => { const said = page.querySelector('meta[name="renews"]'); return said ? +said.content * 1000 : 0; }, script = page => { const one = page.querySelector("script"); return one ? one.textContent : ""; };
+const look = async () => {
+  let page = null;
+  try { const answer = await fetch(location.href, {cache: "no-store"}); if (answer.ok) page = new DOMParser().parseFromString(await answer.text(), "text/html"); } catch {}   // Nyx is closed, or busy: looked at again
+  if (page && script(page) && script(page) !== script(document)) return location.reload();   // it became a page that does more, which has a script and a policy of its own
+  if (page) { document.title = page.title; become(document.body, page.body); }
+  const next = page ? pace(page) : pace(document); if (next) setTimeout(look, next);
+};
+if (pace(document)) setTimeout(look, pace(document));
+"""   # for a page that only shows: it changes where it stands, and what is unfolded, scrolled or moved sideways stays
+SOURCES = {one: f"'sha256-{base64.b64encode(hashlib.sha256(one.encode()).digest()).decode()}'" for one in (SCRIPT, RENEWS)}   # what the policy of such a page allows, and nothing else
 
 
 def chief_page(home, token, app, item=None, words="", said="", told=None, to=""):
@@ -2903,13 +2926,13 @@ def handler(home, token, port, beside, window=None):
 
         def send(self, code, body, kind="text/html; charset=utf-8", location=None, framed=False, lasting=False):
             """`framed` is for the conversation with the chief alone, which may stand in a frame of this page and no other. A page that holds that
-            frame, and one that holds SCRIPT, are told by what `desk` and `conversation` write: what anyone else wrote is escaped, and makes neither.
+            frame, and one that holds a script, are told by what `desk`, `conversation` and `renews` write: what anyone else wrote is escaped, and makes neither.
             `lasting` is for a file asked for by the mark of its content: a browser keeps that, and nothing else."""
             data = (handed_out(body, token) if window and window.hands_out and kind.startswith("text/html") else body).encode("utf-8")
             self.send_response(code)
             for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "private, max-age=31536000, immutable" if lasting else "no-store"), ("X-Frame-Options", "SAMEORIGIN" if framed else "DENY"),
                                 ("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'" + ("; frame-ancestors 'self'" if framed else "") + ("; frame-src 'self'" if '<iframe name="talk"' in body else "")
-                                 + (f"; script-src {SCRIPT_SOURCE}; connect-src 'self'" if f"<script>{SCRIPT}</script>" in body else "")), ("Referrer-Policy", "no-referrer")):
+                                 + next((f"; script-src {source}; connect-src 'self'" for one, source in SOURCES.items() if f"<script>{one}</script>" in body), "")), ("Referrer-Policy", "no-referrer")):
                 self.send_header(name, value)
             if location:   # after a button, back to the application that was chosen, where one was
                 self.send_header("Location", location + ("&" + urllib.parse.urlencode({"only": self.only}) if getattr(self, "only", "") else ""))

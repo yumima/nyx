@@ -21,7 +21,7 @@ class Tabs(Two):
         return answer.status, body, answer.getheader("Location") or ""
     def seen(self, path):
         status, body, _ = self.ask("GET", path)
-        self.assertEqual(status, 200, path); self.assertNotIn("<script", body.replace(f"<script>{ui.SCRIPT}</script>", "")); self.assertNotIn(' style="', body)
+        self.assertEqual(status, 200, path); self.assertNotIn("<script", body.replace(f"<script>{ui.SCRIPT}</script>", "").replace(f"<script>{ui.RENEWS}</script>", "")); self.assertNotIn(' style="', body)
         return body
     def strip(self, body):
         """The menu of a page: (address, name, open) of each entry, none where it has no menu."""
