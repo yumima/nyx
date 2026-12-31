@@ -252,13 +252,13 @@ STATES = ("needs you", "working", "halted", "not usable", "idle")   # how an app
 
 def projects(home, open_items=None):
     """With `open_items`, what `needs` just found, not asked again. Every listed application, and every one no longer listed that something still waits for, one entry each:
-    {"name", "usable", "on", "problem", "state", "waiting", "queued", "doing", "ran", "stop"}. `on` counts its jobs that are
+    {"name", "usable", "on", "problem", "state", "waiting", "queued", "doing", "room", "ran", "stop"}. `on` counts its jobs that are
     switched on, None where that is not known. `waiting` and `queued` are None, not known, for one whose
     settings can't be read and for whose folder's name nothing waits: its items carry the name its settings gave it.
     State is exactly one of STATES, the first that holds: needs you (something in its inbox is yours to answer), working (a job of it
     runs now), halted (stopped alone, or everything is), not usable (its settings), idle. `waiting` counts what is yours, as
     `need` says it, and `queued` the rest of its inbox, which goes on by itself;
-    `doing` is {"job", "since"} or None, `ran` is when a job of it last ran or None, `stop` is why it is halted or "".
+    `doing` is {"job", "since"} or None, `room` says that a build of it waits for others on this computer, or "", `ran` is when a job of it last ran or None, `stop` is why it is halted or "".
     Those that need the owner come first, then in the order of STATES; within one state, those with an address that is
     down first, then as listed."""
     apps = run.applications(home)
@@ -277,12 +277,12 @@ def projects(home, open_items=None):
             state = "needs you" if waiting else "working" if at_it else "halted" if stop else "not usable" if one.config is None else "idle"
             ran = max((st.last_ran(name, job)[0] or 0 for job in (one.config["jobs"] if one.config else {})), default=0) or None
             found.append({"name": name, "usable": one.config is not None, "on": sum(job["enabled"] for job in one.config["jobs"].values()) if one.config else None, "problem": "" if one.config else (one.problems or ["its settings are not usable"])[0],
-                          "state": state, "waiting": waiting, "queued": queued, "doing": at_it, "ran": ran, "stop": stop})
+                          "state": state, "waiting": waiting, "queued": queued, "doing": at_it, "room": no_room(home, name), "ran": ran, "stop": stop})
         names = {(one.config or {}).get("name", key) for key, one in apps.items()} | set(apps)
         for name in dict.fromkeys(item["app"] for item in open_items if item["app"] not in names):   # what waits is not lost from sight with its application
             (waiting, queued), stop = counted(name), everything or alone.get(name) or ""
             found.append({"name": name, "usable": False, "on": None, "problem": "no application is listed by this name now; what it made still waits", "state": "needs you" if waiting else "halted" if stop else "not usable",
-                          "waiting": waiting, "queued": queued, "doing": None, "ran": None, "stop": stop})
+                          "waiting": waiting, "queued": queued, "doing": None, "room": "", "ran": None, "stop": stop})
         fallen = down(st)
     finally:
         st.db.close()
@@ -483,6 +483,11 @@ def change(home, item):
 def doing(home):
     """What is being worked on right now, for an application the job of its cycle and any that is at work on what was asked of it: [{"app", "job", "since", "pid"}], the longest at work first."""
     return nyx.once(home, "doing", lambda: at_it_now(home))
+
+
+def no_room(home, app):
+    """What is to be said beside the work of an application of which a build waits for others on this computer; "" where none does."""
+    return "a build waits for room on this computer" if app in nyx.once(home, "builds waiting", lambda: state.builds_waiting(home.data / "building")) else ""
 
 
 def at_it_now(home):

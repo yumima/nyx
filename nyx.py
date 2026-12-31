@@ -113,7 +113,7 @@ import time
 import tomllib
 import urllib.parse
 
-from limits import ALARMS_A_DAY, ALONE_AFTER, ALONE_A_DAY, ALONE_CONNECTORS, APP_NOTES, EFFECTS_A_DAY, LIMITS, MODES, NEVER, OWNER_NOTES, OWN_LIMITS, REVISIONS, TASKS_AT_ONCE   # what Nyx fixes for every application, kept where no agent may change it
+from limits import ALARMS_A_DAY, ALONE_AFTER, ALONE_A_DAY, ALONE_CONNECTORS, APP_NOTES, BUILDS_AT_ONCE, EFFECTS_A_DAY, LIMITS, MODES, NEVER, OWNER_NOTES, OWN_LIMITS, REVISIONS, TASKS_AT_ONCE   # what Nyx fixes for every application, kept where no agent may change it
 
 def apps_file():
     """Where this computer lists its applications, one checkout per line: with the owner's settings, wherever those are kept."""
@@ -602,11 +602,14 @@ def cap_of(setting):
 
 def host_problems(host):
     """What is wrong with the owner's settings on this computer. An engine that isn't listed here can't be used."""
-    if not isinstance(host, dict) or set(host) - {"owner", "heartbeat", "hidden", "engines", "applications"} or not isinstance(host.get("engines", {}), dict):
-        return ["host.toml may hold only owner, heartbeat, hidden, and [engines.<name>] and [applications.<name>] tables"]
+    if not isinstance(host, dict) or set(host) - {"owner", "heartbeat", "hidden", "builds_at_once", "engines", "applications"} or not isinstance(host.get("engines", {}), dict):
+        return ["host.toml may hold only owner, heartbeat, hidden, builds_at_once, and [engines.<name>] and [applications.<name>] tables"]
     # hidden: a folder of cases no engine is ever shown outside a grading and no room holds, <application>/<job>.toml. Grading on them says only counts.
     if "hidden" in host and not (isinstance(host["hidden"], str) and host["hidden"].startswith(("/", "~/"))):
         return ["hidden must be the path of the folder that holds the hidden cases, from / or from ~/"]
+    # builds_at_once: the most applications' tests, with what makes them ready, that run here at the same time. Nyx starts fewer while this computer is busy; absent, only its own number bounds them.
+    if "builds_at_once" in host and not (type(host["builds_at_once"]) is int and 1 <= host["builds_at_once"] <= BUILDS_AT_ONCE):
+        return [f"builds_at_once is how many builds and test runs may go on here at the same time, at most: 1 to {BUILDS_AT_ONCE}"]
     if "heartbeat" in host and not (isinstance(host["heartbeat"], str) and host["heartbeat"].startswith("https://") and not signs_in(host["heartbeat"])):   # where the loop says each minute that it is alive
         return ["heartbeat must be the https address of the owner's watcher, with no sign-in in it"]
     # What the owner lets one application do on this computer. tests = "open": its test commands run here as they are.
@@ -1766,7 +1769,7 @@ def command(home, name, rest, run, service):
             if mine:
                 print(f"{state}:")
             for one in mine:
-                print(said(one["name"], now["applications"][one["name"]]) + (f" · {one['waiting']} waiting" if one["waiting"] else "") + (f" · {service.on_their_own(one['queued'])}" if one["queued"] else "") + (f" · working on {one['doing']['job']}" if one["doing"] else "")
+                print(said(one["name"], now["applications"][one["name"]]) + (f" · {one['waiting']} waiting" if one["waiting"] else "") + (f" · {service.on_their_own(one['queued'])}" if one["queued"] else "") + (f" · working on {one['doing']['job']}" if one["doing"] else "") + (f" · {one['room']}" if one["room"] else "")
                       + (" · last ran " + time.strftime("%b %d %H:%M", time.localtime(one["ran"])) if one["ran"] else "")
                       + "".join(f" · {line}" for line in service.ended_lines(now["applications"][one["name"]])))   # on its own line, so that the list stays one line for each
                 reviewed(now["applications"][one["name"]])

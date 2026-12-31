@@ -1512,7 +1512,7 @@ def under_way(home, one):
     said = service.output(home, app, name) if name else None
     for_ = "" if since is None else " · just begun" if time.time() - since < 60 else f" · {took(max(90, time.time() - since))}"
     return (f'<div class="at-it" role="status"><p><span class="dot busy"></span><b>{e(one.who)}</b> {does}{for_}</p>'
-            f'<p class="meta">{then}{f" Last time it took {took(before[-1])}." if before else ""}</p>{so_far(service.touched(home, app, name) if name else None, said)}</div>')
+            f'{f"<p>Now {e(held)}: it goes on by itself.</p>" if (held := service.no_room(home, app)) else ""}<p class="meta">{then}{f" Last time it took {took(before[-1])}." if before else ""}</p>{so_far(service.touched(home, app, name) if name else None, said)}</div>')
 
 
 def so_far(files, said):
@@ -2162,7 +2162,7 @@ def listing(found):
         stands = "" if yours else f'<span class="state"><span class="dot {SPOTS[one["state"]]}"></span>{e(one["state"])}</span>'   # what needs the owner says it itself
         return (f'<div class="tile"><a class="agent" href="{e(where)}">{stands}{figure("window", "app")}<b>{e(one["name"])}</b>'
                 + ("<p>what waits for you is not known</p>" if one["waiting"] is None else "") + (f'<p>{service.on_their_own(one["queued"])}</p>' if one["queued"] else "")
-                + (f'<p>working on {e(one["doing"]["job"])} since {e(moment(one["doing"]["since"], short=True))}</p>' if one["doing"] else "")
+                + (f'<p>working on {e(one["doing"]["job"])} since {e(moment(one["doing"]["since"], short=True))}</p>' if one["doing"] else "") + (f"<p>{e(one['room'])}</p>" if one["room"] else "")
                 + (f'<p class="stopped">halted: {e(one["stop"])}</p>' if one["stop"] else "") + (f'<p>{e(one["problem"])}</p>' if one["problem"] else "") + (f"<p>{e(ALL_OFF)}</p>" if one["on"] == 0 else "")
                 + f'<p><small>last ran</small> {e(moment(one["ran"]) or ("never" if one["usable"] else "not known"))}</p></a>{yours}</div>')
     groups = "".join(f'<h3>{e(state)}</h3><div class="agents">{"".join(card(one) for one in found if one["state"] == state)}</div>' for state in service.STATES if any(one["state"] == state for one in found))
@@ -2202,7 +2202,7 @@ def project(about, needs, drafts, made=(), start=None, kinds=()):
         return f'<h3>{e(group["kind"])}</h3><table>{"".join(row(one) for one in group["shown"])}</table>' + (f'<p class="meta">and {group["more"]} more</p>' if group["more"] else "")
     def rows(items):
         return "<table>" + "".join(f'<tr><td>{loose(one["status"])}</td><td>{loose(one["job"])}</td><td>{loose(one["kind"])}</td><td><a href="/?item={e(one["id"])}">{cut(title_of(one), 110, tabled) or e(one["kind"])}</a></td></tr>' for one in items) + "</table>"
-    facts = " · ".join(part for part in (e(about["state"]), f'working on {e(about["doing"]["job"])} since {e(moment(about["doing"]["since"], short=True))}' if about["doing"] else "",
+    facts = " · ".join(part for part in (e(about["state"]), f'working on {e(about["doing"]["job"])} since {e(moment(about["doing"]["since"], short=True))}' if about["doing"] else "", e(about["room"]),
                                          "last ran " + e(moment(about["ran"]) or ("never" if about["usable"] else "not known"))) if part)
     return (f'<h2><span class="dot {SPOTS[about["state"]]}"></span>{e(about["name"])}</h2><p class="meta">{facts}</p>'
             + (f'<p class="stopped">Halted: {e(about["stop"])}</p>' if about["stop"] else "") + (f'<p>{e(about["problem"])}</p>' if about["problem"] else "") + (f"<p>{e(ALL_OFF)}</p>" if about["on"] == 0 else "")
@@ -2383,7 +2383,7 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
         about = next((one for one in found if one["name"] == app), None)
         if about is None:   # known by what the record holds of it, and nothing of it waits
             stop = service.guard.stop_reason(None, home.stop_file) or service.run.stopped_alone(home, app) or ""
-            about = {"name": app, "usable": False, "on": None, "problem": UNLISTED, "state": "halted" if stop else "idle", "waiting": 0, "queued": 0, "doing": None, "ran": None, "stop": stop}
+            about = {"name": app, "usable": False, "on": None, "problem": UNLISTED, "state": "halted" if stop else "idle", "waiting": 0, "queued": 0, "doing": None, "room": "", "ran": None, "stop": stop}
         kinds = next((one["kinds"] for one in ready.found(home, app)), ())
         needs = f'<p><a href="/?view=needs">{need_you(about["waiting"])}</a></p>' if about["waiting"] else ""
         ways = "" if tabs else LEAVE + ADD.replace("/?", "/?only=&amp;")   # both leave the choice, as the menu's All does where there is a menu
