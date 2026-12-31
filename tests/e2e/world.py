@@ -79,7 +79,7 @@ class World(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory(prefix="nyx-e2e."); self.addCleanup(temporary.cleanup)
         self.top = pathlib.Path(temporary.name).resolve(); self.home = self.top / "home"; self.config, self.data = self.home / ".config/nyx", self.home / ".local/state/nyx"
-        (self.home / ".local/bin").mkdir(parents=True)
+        (self.home / ".local/bin").mkdir(parents=True); (self.top / "tmp").mkdir()
         self.mastodon, self.bluesky, self.grok = stands.Mastodon(), stands.Bluesky(), stands.Grok(); all_ = [self.mastodon, self.bluesky, self.grok]
         for path in sorted(HERE.glob("stand_*.py")):   # one that came with its connector: its class Stand, known here by the file's name
             one = importlib.import_module(path.stem).Stand(); setattr(self, path.stem.removeprefix("stand_"), one); all_.append(one)
@@ -89,8 +89,8 @@ class World(unittest.TestCase):
         server = stands.serve(all_, pem, key); self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
         ports = {one.host: one.listen(pem, key, self.addCleanup) if hasattr(one, "listen") else server.server_address[1] for one in all_}   # one that doesn't speak HTTP, such as a mail server, listens at a port of its own and tells which
         import json
-        self.env = {"PATH": f"{self.home}/.local/bin:/usr/local/bin:/usr/bin:/bin", "HOME": str(self.home), "USER": os.environ.get("USER", "me"), "LANG": "C.UTF-8", "TERM": "dumb",
-                    "PYTHONPATH": str(HERE / "closed"), "PYTHONDONTWRITEBYTECODE": "1", "SSL_CERT_FILE": str(pem), "NYX_E2E_STRAYS": str(self.strays),
+        self.env = {"TMPDIR": str(self.top / "tmp"), "PATH": f"{self.home}/.local/bin:/usr/local/bin:/usr/bin:/bin", "HOME": str(self.home), "USER": os.environ.get("USER", "me"), "LANG": "C.UTF-8", "TERM": "dumb",
+                    "PYTHONPATH": str(HERE / "closed"), "PYTHONDONTWRITEBYTECODE": "1", "SSL_CERT_FILE": str(pem), "NYX_E2E_STRAYS": str(self.strays), "NYX_E2E_TEST": f"{os.getpid()} {os.readlink('/proc/self/ns/pid')}",
                     "NYX_E2E_STANDS": json.dumps(ports),
                     "GIT_CONFIG_GLOBAL": str(self.home / ".gitconfig"), "GIT_CONFIG_NOSYSTEM": "1", "GIT_ALLOW_PROTOCOL": "file"}   # no desktop, no account's bus: nothing of the person's own is reached
         gh = self.home / ".local/bin/gh"; gh.write_text(f'#!/bin/sh\necho "gh $*" >> "{self.strays}"\nexit 1\n'); gh.chmod(0o755)   # git is let use folders alone, and the code host's program none

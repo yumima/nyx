@@ -3,6 +3,7 @@
 unittest tells it; a test that was skipped is counted as skipped, and where all were, nothing is said to have passed."""
 import concurrent.futures, fcntl, os, pathlib, re, subprocess, sys, tempfile, time, unittest
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.append(str(HERE.parent)); import own_folder
 APART = {**{name: value for name, value in os.environ.items() if name not in ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK")}, "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent"}   # no way to the person's live session
 LONGEST = 600   # seconds one test may take
 
@@ -13,8 +14,8 @@ def names(suite):
         else: yield one.id()
 
 
-def one(name):
-    try: done = subprocess.run([sys.executable, "-m", "unittest", name], cwd=HERE, env=APART, capture_output=True, text=True, errors="replace", timeout=LONGEST)
+def one(name, folder, held):
+    try: done = subprocess.run([sys.executable, "-m", "unittest", name], cwd=HERE, env=APART | {"TMPDIR": str(folder)}, pass_fds=held, capture_output=True, text=True, errors="replace", timeout=LONGEST)
     except subprocess.TimeoutExpired: return name, None, f"ERROR: {name}\nit didn't end in {LONGEST} seconds\n"
     return name, done.returncode, done.stderr
 
@@ -33,10 +34,10 @@ def alone(longest=1800, place=None):
 
 
 def main():
-    turn = alone()   # held until this program ends
+    turn = alone()   # held until this program and each test it started have ended
     began, sys.path[:0] = time.monotonic(), [str(HERE)]
     found = list(names(unittest.TestLoader().discover(str(HERE))))
-    with concurrent.futures.ThreadPoolExecutor(min(6, os.cpu_count() or 1)) as beside: ended = list(beside.map(one, found))
+    with own_folder.of_a_run("nyx-e2e-run.") as (folder, held), concurrent.futures.ThreadPoolExecutor(min(6, os.cpu_count() or 1)) as beside: ended = list(beside.map(lambda name: one(name, folder, (held, turn)), found))
     failed = [(name, said) for name, code, said in ended if code not in (0, 5)]   # 5: Python's word for "every test was skipped"
     skipped = [re.search(r"skipped=(\d+)", said) or code == 5 for _, code, said in ended if code in (0, 5)]
     for _, said in failed: print(said, file=sys.stderr)

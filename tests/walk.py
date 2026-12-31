@@ -89,12 +89,12 @@ def walk(view):
             state=js(view,LOOKS); at=json.loads(js(view,AT+"("+json.dumps(one)+")"))
             if not at: fault("vanished",path,one["words"]); continue
             if at["covered"]: fault("covered by "+at["over"],path,one["kind"],one["words"]); continue
-            before=len(handed); press(view,at["x"],at["y"]); settle(view,.15 if one["kind"]=="SUMMARY" else .25)
+            js(view,"window.arrived=0; for (const one of [document,...[...document.querySelectorAll('iframe')].map(f=>f.contentDocument)]) one&&one.addEventListener('click',()=>window.arrived++,true); 1"); before=len(handed); press(view,at["x"],at["y"]); settle(view,.15 if one["kind"]=="SUMMARY" else .25)
             now=js(view,"location.href")
             if one["kind"]=="SUMMARY":
                 done["folds"]+=1; after=json.loads(js(view,AT+"("+json.dumps(one)+")")); until=time.monotonic()+5
                 while after and after.get("open")==at.get("open") and time.monotonic()<until: settle(view,.1); after=json.loads(js(view,AT+"("+json.dumps(one)+")"))   # a busy computer opens it later
-                if after and after.get("open")==at.get("open"): fault("fold does not move",path,one["words"])
+                if after and after.get("open")==at.get("open"): fault("fold does not move",path,one["words"],"clicks that arrived: "+js(view,"window.arrived"))
                 read(view,path+" with "+one["words"]+" open"); go(view,url+path)
             elif inside:
                 done["links"]+=1; read(view,path+" -> "+one["words"])
