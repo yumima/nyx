@@ -110,7 +110,7 @@ button.small { padding: .1rem .6rem; font-size: var(--t-s); margin-top: .2rem; }
 a.box { cursor: pointer; } a.box:hover .card, a.box.on .card { stroke: var(--tint); stroke-width: 1.5; } a.box .in { pointer-events: none; } a.box .in form { pointer-events: auto; }
 pre.words { white-space: pre-wrap; font: inherit; font-size: var(--t-m); padding: .8rem 1rem; border-radius: var(--r-s); background: var(--pill); max-width: 50rem; }
 .in p { margin: .3rem 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in form { float: right; }
-.in.reading, .in.target { display: flex; flex-direction: column; justify-content: center; padding: 0 .7rem; } .in.reading b, .in.target b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in .tags { gap: .2rem; } .in .tag { box-sizing: border-box; max-width: 100%; padding: .05rem .4rem; overflow: hidden; text-overflow: ellipsis; } .in.reading b, .in.target b { font-size: var(--t-s); } .in.reading small, .in.target small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.in.reading, .in.target { display: flex; flex-direction: column; justify-content: center; padding: 0 .7rem; } .in.reading b, .in.target b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in .tags { gap: .2rem; } .in .tag { box-sizing: border-box; max-width: 100%; padding: .05rem .4rem; white-space: normal; word-break: break-all; } .in.reading b, .in.target b { font-size: var(--t-s); } .in.reading small, .in.target small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .4rem; background: var(--soft); } .timeline { display: block; box-sizing: content-box; background: var(--card); border-radius: var(--r-m); border: 1px solid var(--line); } .timeline .tick { stroke: var(--line); } .timeline .lane { stroke: var(--line); stroke-dasharray: 2 4; }
 .timeline text { font-size: 12px; fill: var(--soft); } .timeline .who { font-size: 12px; fill: var(--ink); } .bar.fine { fill: var(--ok); } .bar.wrong { fill: var(--bad); } .bar.skip { fill: var(--wire); } .bar.busy { fill: var(--tint); }
 pre.said { max-height: 32rem; overflow: auto; background: var(--card); } a.chip { text-decoration: none; } .tag.by-agent { background: var(--tint); color: var(--on); } .tag.by-merge { background: none; border: 1px solid var(--line); }
@@ -142,7 +142,7 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .side .apps { margin: 0 0 .5rem; } .apps > summary { display: flex; align-items: center; gap: .5rem; list-style: none; } .apps > summary::-webkit-details-marker { display: none; } .apps > summary::after { content: ""; padding: .17rem; margin: -.2rem .15rem 0 auto; border: solid var(--soft); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .side a.new, .side a.talk { display: flex; align-items: center; gap: .6rem; font-weight: 500; } .side a svg.i { flex: none; fill: none; stroke: var(--soft); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .side h3 { margin: 1.25rem .75rem .35rem; font-weight: 500; } .finished { margin: 1rem 0 0; } .finished > summary { display: flex; align-items: center; gap: .4rem; padding: .35rem .75rem; border-radius: var(--r-s); list-style: none; color: var(--soft); } .finished > summary::-webkit-details-marker { display: none; } .finished > summary:hover { background: var(--pill); } .finished > summary h3 { margin: 0; padding: 0; } .finished > summary::after { content: ""; padding: .15rem; margin-left: auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); } .finished[open] > summary::after { transform: rotate(45deg); }
-.side a.entry { position: relative; padding: .4rem .75rem .45rem 1.9rem; } a.entry small, a.entry b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } a.entry b { font-weight: 400; font-size: var(--t-m); line-height: 1.4; } a.entry:has(.needs) b { font-weight: 600; }
+.side a.entry { position: relative; padding: .4rem .75rem .45rem 1.9rem; } a.entry small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } a.entry b { display: block; overflow-wrap: anywhere; font-weight: 400; font-size: var(--t-m); line-height: 1.4; } a.entry:has(.needs) b { font-weight: 600; }
 .entry .dot { position: absolute; left: .8rem; top: .85rem; margin: 0; width: .5rem; height: .5rem; } .entry .dot.working.skip { background: none; border: 1.5px solid var(--wire); } .entry .dot.done { background: none; border: 0; animation: none; } .entry .dot.done::before { position: absolute; left: -.1rem; top: -.45rem; font-size: var(--t-s); font-weight: 700; line-height: 1.4; } .entry .dot.done.fine::before { content: "✓"; color: var(--ok); } .entry .dot.done.wrong::before { content: "✕"; color: var(--bad); }
 .mid { display: flex; flex-direction: column; } .mid .work { flex: 1; min-height: 0; overflow: auto; } .mid iframe { flex: 1; min-height: 0; width: 100%; border: 0; } .mid iframe.short { flex: none; height: 9rem; } .mid iframe.bar { flex: none; height: 4.7rem; } .mid > .said { margin: 0; border-radius: 0; overflow-wrap: anywhere; }
 .fresh[hidden] { display: none; } .fresh:not([hidden]) { display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 0 1rem .75rem; text-align: center; } .fresh h2 { font-size: var(--t-xl); } .fresh p { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; max-width: 40rem; margin: .4rem 0; } .fresh a.chip { padding: .3rem .9rem; } .mid:has(> .fresh:not([hidden])) { justify-content: center; } .mid:has(> .fresh:not([hidden]))::after { content: ""; height: 12vh; } .mid:has(> .fresh:not([hidden])) > .ask textarea { min-height: 5rem; }
@@ -150,7 +150,7 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .mid > .ask:has(textarea:read-only) { border-color: var(--line); } .mid > .ask:has(textarea:read-only) textarea { color: var(--soft); } .mid > .ask:has(textarea:read-only) button:not(.leave) { opacity: .5; pointer-events: none; }
 .mid > .ask p { margin: 0; font-size: var(--t-s); color: var(--soft); overflow-wrap: anywhere; } .mid > .ask p.about { flex: 0 1 auto; min-width: 0; max-width: min(100%, 26rem); display: flex; gap: .5rem; align-items: center; } .mid > .ask p.about:has(.leave) { padding: 0 .3rem 0 .6rem; border-radius: 1rem; background: var(--pill); } .mid > .ask p.about.cannot { flex: 1 1 100%; } .mid > .ask p.about > span { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .mid > .ask p.cannot > span { white-space: normal; } .mid > .ask .leave { flex: none; margin: 0; padding: 0 .5rem; min-height: 1.75rem; text-decoration: none; color: var(--soft); }
 .mid > .ask textarea { flex: 1 0 100%; min-height: 1.75rem; max-height: 40vh; field-sizing: content; padding: .1rem 0; border: 0; border-radius: 0; background: none; resize: none; outline: none; } .mid > .ask button:not(.leave) { align-self: center; margin-left: auto; padding: .3rem .9rem; border-radius: 1rem; }
-.work article { overflow: visible; max-width: 47.5rem; margin: 0 auto; padding: 2rem 1.75rem; } .work h2:first-child { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: var(--t-xl); line-height: 1.35; }
+.work article { overflow: visible; max-width: 47.5rem; margin: 0 auto; padding: 2rem 1.75rem; } .work h2:first-child { font-size: var(--t-xl); line-height: 1.35; }
 .desk aside { display: flex; flex-direction: column; overflow: hidden; padding: .9rem 1.25rem; background: var(--band); border-left: 1px solid var(--line); } .desk aside pre { flex: 0 1 auto; min-height: 0; margin: 0; padding: .25rem 0; border: 0; overflow: auto; } .change span { min-width: 100%; padding: 0 .5rem; } .change .add { background: color-mix(in srgb, var(--ok) 11%, transparent); } .change .cut { background: color-mix(in srgb, var(--bad) 10%, transparent); } .change .of { margin-top: .75rem; color: var(--ink); font-weight: 600; } .change .at { color: var(--soft); }
 .changes { min-height: 0; overflow: auto; } .changes .file { margin: 0 0 .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); overflow: clip; } .changes .file > summary { position: sticky; top: 0; display: flex; gap: .75rem; justify-content: space-between; padding: .4rem .7rem; background: var(--card); font-size: var(--t-s); } .changes .file > summary b { min-width: 0; overflow-wrap: anywhere; font-weight: 600; } .changes .file > summary small { flex: none; } .desk aside .changes pre { max-height: none; background: none; } .change span[data-n]::before { content: attr(data-n); display: inline-block; width: 2.6rem; margin-right: .6rem; text-align: right; color: var(--soft); opacity: .7; } aside.shut .changes { display: none; }
 .at-it .step, .seen { margin-top: .5rem; } .seen { display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: center; } .seen form { margin: 0; } .warns { margin: 0 0 1.25rem; padding: .8rem 1rem; border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent); border-radius: var(--r-m); background: color-mix(in srgb, var(--bad) 7%, transparent); } .warns p { margin: 0 0 .5rem; } .part .switch { display: flex; gap: .75rem; align-items: center; margin-top: .75rem; } .part .switch p { margin: 0; }
@@ -233,15 +233,26 @@ def loose(text):
     return "".join(f'<span class="long">{e(part)}</span>' if at % 2 else e(part) for at, part in enumerate(re.split(r"((?:[^\s-]|-(?=\d)){17,})", text)))
 
 
+def shortly(text, most):
+    """A text of at most `most` characters: a longer one ends behind a whole word, or before a pair of backticks it would part, and then in an ellipsis. Only a run that is most of it is cut inside."""
+    if len(text) <= most:
+        return text
+    short, at = text[:most - 1], text.rfind(" ", 0, most)
+    short = text[:at] if at >= most // 2 else short
+    if short.count("`") % 2:
+        short = short.rpartition("`")[0].rstrip() or short
+    return short.rstrip() + "…"
+
+
 def cut(text, most, words=e):
-    """A title or an address in a line of its own: a longer one ends in an ellipsis and has the whole in its title attribute. In a cell of a
-    table `words` is `loose`; anywhere else the style wraps a long run by itself, and the words stay in one piece."""
-    return words(text) if len(text) <= most else f'<span title="{e(text)}">{words(text[:most - 1])}…</span>'
+    """A title or an address in a line of its own: a longer one ends behind a word in an ellipsis and has the whole in its title attribute. In a cell
+    of a table `words` is `loose` or `tabled`; anywhere else the style wraps a long run by itself, and the words stay in one piece."""
+    return words(text) if len(text) <= most else f'<span title="{e(text)}">{words(shortly(text, most))}</span>'
 
 
 def heading(text):
     """A title over what it is of: a long one ends after a whole word, and has the rest in its title attribute."""
-    return e(text) if len(text) <= HEADING else f'<span title="{e(text)}">{e(text[:HEADING].rsplit(None, 1)[0].rstrip(" ,;:.("))}…</span>'
+    return coded(text) if len(text) <= HEADING else f'<span title="{e(text)}">{coded(shortly(text, HEADING)[:-1].rstrip(" ,;:.("))}…</span>'
 
 
 def button(action, token, label, css="", spoken="", **fields):
@@ -251,9 +262,14 @@ def button(action, token, label, css="", spoken="", **fields):
     return f'<form method="post" action="/{action}">{hidden}<button class="{css}"{aria}>{e(label)}</button></form>'
 
 
+def title_of(item):
+    """An item's title as the page shows it: without the name of its job, which stands before a change's at the code host."""
+    return service.title(item).removeprefix(f'{item.get("job")}: ')
+
+
 def called(item):
     """What a screen reader is told a button is about."""
-    return service.title(item)[:80] or item["kind"]
+    return shortly(title_of(item), 80) or item["kind"]
 
 
 STANDS = {"working": "busy", "idle": "fine", "not yet run": "", "skipped": "skip", "resting": "skip"}   # how a job stands, as a dot; any other word is of what broke
@@ -266,9 +282,14 @@ def why_not(words):
     return service.resting(words) or words
 
 
-def coded(text):
-    """An answer's words, with what stands between a pair of backticks on one line as code. Everything is escaped first."""
-    return re.sub(r"`([^`\n]+)`", r"<code>\1</code>", e(text))
+def coded(text, words=e):
+    """Words with what stands between a pair of backticks on one line as code. Every part goes through `words`, which escapes it."""
+    return "".join(f"<code>{words(part)}</code>" if at % 2 else words(part) for at, part in enumerate(re.split(r"`([^`\n]+)`", text)))
+
+
+def tabled(text):
+    """The same for a cell of a table."""
+    return coded(text, loose)
 
 
 ITEM = re.compile(r"(\s*)([-*+]|\d{1,3}[.)])\s+(.*)")   # one entry of a list
@@ -377,20 +398,20 @@ def handed_out(body, token):
 
 def careful(one):
     """Nyx's own warnings about an item, which are never folded away."""
-    return "".join(f'<p class="{"meta" if line == suggest.SPEAKS else "closely"}">Nyx notes: {e(line)}</p>' for line in one["careful"]) if one else ""
+    return "".join(f'<p class="{"meta" if line == suggest.SPEAKS else "closely"}">Nyx notes: {coded(line)}</p>' for line in one["careful"]) if one else ""
 
 
 def suggested(one):
-    """What suggest.of says of an item: the suggestion with its reason in short and, folded, the rest of it; or why there is none. "" for None. Nyx's own sentences are of `careful`."""
+    """What suggest.of says of an item: the suggestion in one line and, folded, its reason and the rest of it; or why there is none. "" for None. Nyx's own sentences are of `careful`."""
     if one is None or one.get("missing") == suggest.NEXT:   # it comes by itself: nothing to tell yet
         return ""
     if one["came"] == suggest.SUGGESTED:
         why, label = suggest.says(one["why"]), "merge it" if " merge --no-edit " in one["does"] else one["label"] if one["label"] != service.THERE else "open it again" if one["then"] == service.REOPENED else "merge it"
-        said = (f'<p><b>{e("Suggested: " + label)}</b> <small>by {e(one["engine"])}</small></p><p>Its reason: {cut(why, 160)}</p>'
-                f'<details><summary>Why, and when this would be wrong</summary>{f"<p>{e(why)}</p>" if len(why) > 160 else ""}<p>Wrong if, it says: {e(suggest.says(one["wrong_if"]))}</p><p>{e("Then: " + one["then"])}</p><p class="meta">{e(one["measured"])}</p></details>')
+        said = (f'<p><b>{e("Suggested: " + label)}</b> <small>by {e(one["engine"])}</small></p>'
+                f'<details><summary>Why, and when this would be wrong</summary><p>Its reason: {coded(why)}</p><p>Wrong if, it says: {coded(suggest.says(one["wrong_if"]))}</p><p>{e("Then: " + one["then"])}</p><p class="meta">{e(one["measured"])}</p></details>')
     else:
         begins = f"{one['engine']} can't tell; it lacks: " if one["came"] == suggest.UNTOLD else "No suggestion: "
-        said = f'<p>{e(begins + (suggest.says(one["missing"]) if one["came"] == suggest.UNTOLD else one["missing"]))}</p>'
+        said = f'<p>{coded(begins + (suggest.says(one["missing"]) if one["came"] == suggest.UNTOLD else one["missing"]))}</p>'
     return (f'<div class="suggested{"" if one["came"] == suggest.SUGGESTED else " none"}">{said}' + (f'<p class="meta">{e("It was shown only a part of: " + one["cut"])}</p>' if one["cut"] else "") + "</div>")
 
 
@@ -485,10 +506,10 @@ def two_lines(item, over=""):
     """What an item that sends nothing is about: its title, unless it is `over` this already, and the first of what is said of it."""
     title, more = service.title(item), next((value for name in ("summary", "spec", "text") if isinstance(value := item["content"].get(name), str)), "")
     more = " ".join(more.split())
-    return ("" if over else f"<p><b>{cut(title, 120) or e(item['kind'])}</b></p>") + (f"<p>{e(more[:160])}{'…' if len(more) > 160 else ''}</p>" if more and more != " ".join(title.split()) else "")
+    return ("" if over else f"<p><b>{cut(title_of(item), 120, coded) or e(item['kind'])}</b></p>") + (f"<p>{cut(more, 160, coded)}</p>" if more and more != " ".join(title.split()) else "")
 
 
-def noted(need): return f'<p class="closely">{e(need["note"])}</p>' if need["note"] else ""
+def noted(need): return f'<p class="closely">{coded(need["note"])}</p>' if need["note"] else ""
 
 
 def based(item):
@@ -508,9 +529,9 @@ def calls(call):
 
 
 def card(home, token, item, apps):
-    """One item that is the owner's to answer: its application, the question, what is suggested, what it is about, and the answers. A yes is
-    to the exact content, so all of that is there: an effect's words in full, anything else folded."""
-    named, about, rest = "", "", ""
+    """One item that is the owner's to answer: its application, its name, the question, Nyx's warnings, what is suggested and the answers. A yes is
+    to the exact content, so all of that is there: an effect's words in full, under its question, anything else folded."""
+    name, about, rest = "", "", ""
     need, one, sent, call = item["need"], item.get("suggestion"), service.sending(home, item, apps), service.calling(home, item, apps)
     if item.get("hand"):
         about = posting(item["hand"])
@@ -523,9 +544,9 @@ def card(home, token, item, apps):
         about = fields(item["content"]) + calls(call)
     else:
         yes = any(option["label"] in (service.APPROVE, service.NOW, service.AGAIN) for option in need["options"])
-        named = service.title(item)
-        rest = two_lines(item, named) + (f"<details><summary>All of it</summary>{task(item['content']) if item['kind'] == 'item' else fields(item['content'])}</details>" if yes or len(named) > 120 else "")
-    head = f'<h2 title="{e(named)}">{cut(named, 120)}</h2><p>{e(need["ask"])}</p>' if named else f'<h2>{e(need["ask"])}</h2>'
+        name = title_of(item)
+        rest = two_lines(item, name) + (f"<details><summary>All of it</summary>{task(item['content']) if item['kind'] == 'item' else fields(item['content'])}</details>" if yes or len(name) > 120 else "")
+    head = f'<h2>{cut(name, 120, coded)}</h2><p>{e(need["ask"])}</p>' if name else f'<h2>{e(need["ask"])}</h2>'
     change = f' · <a href="{e(service.linked(item["ref"]) or "/?item=" + item["id"])}"{OUT if service.linked(item["ref"]) else ""}>The change</a>' if item["kind"] == "pull-request" else ""
     return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p>{head}{careful(one)}{noted(need)}{about}{based(item)}{suggested(one)}{answers(token, item, need, one)}{rest}'
             f'<p><a href="/?item={e(item["id"])}" aria-label="{e("Details: " + called(item))}">Details</a>{change}</p></section>')
@@ -535,7 +556,7 @@ def queue(token, items):
     """What goes on by itself, folded: each with the one line that says why, and a small no where one is taken."""
     def row(item):
         there = "".join(f' <a href="{e(address)}"{OUT}>{e(address)}</a>' for address in item["need"]["there"])
-        return f'<li><a href="/?item={e(item["id"])}">{cut(service.title(item), 80) or e(item["kind"])}</a> <small>{e(item["app"])}</small><br>{e(item["need"]["ask"])}{there}{answers(token, item, item["need"])}</li>'
+        return f'<li><a href="/?item={e(item["id"])}">{cut(title_of(item), 80, coded) or e(item["kind"])}</a> <small>{e(item["app"])}</small><br>{e(item["need"]["ask"])}{there}{answers(token, item, item["need"])}</li>'
     return f'<details class="queue"><summary>Goes on by itself ({len(items)})</summary><ul>{"".join(row(item) for item in items)}</ul></details>' if items else ""
 
 
@@ -544,7 +565,7 @@ def needing(home, token, items, app=""):
     apps = run.applications(home)
     short = [(one["app"], one["id"], one["text"]) for one in service.goals_short(home, app or None)]
     cards = "".join(card(home, token, item, apps) for item in items if item["need"]["yours"])
-    cards += "".join(f'<p><span class="dot wrong"></span><a href="{e("/?" + urllib.parse.urlencode({"only": name, "ask": id}))}">{cut(text, 120)}</a><br><small>{e(name)} · Goal not reached yet</small></p>' for name, id, text in short)
+    cards += "".join(f'<p><span class="dot wrong"></span><a href="{e("/?" + urllib.parse.urlencode({"only": name, "ask": id}))}">{cut(text, 120, coded)}</a><br><small>{e(name)} · Goal not reached yet</small></p>' for name, id, text in short)
     if not cards:
         work = ", ".join(f'{one["job"]} of {one["app"]} since {moment(one["since"], short=True)}' for one in service.doing(home) if not app or one["app"] == app)
         cards = f'<h2>Nothing needs you</h2><p class="meta">{e("At work now: " + work if work else "Nothing is at work now")}.</p>'
@@ -557,7 +578,7 @@ def outcome(token, told, did):
     next, where it can be seen, a way back where there is one, and in one line whether it was right."""
     item, link = told["item"], f' <a href="{e(told["place"])}"{OUT}>See it</a>' if told["place"] else ""
     asked = item is not None and did in ("approve", "reject") and told["tone"] != "bad" and "verdict" not in item and item["status"] not in service.OPEN and judged(item, False)
-    title = f' <a href="/?item={e(item["id"])}">{cut(service.title(item), 80) or e(item["kind"])}</a>' if item else ""
+    title = f' <a href="/?item={e(item["id"])}">{cut(title_of(item), 80, coded) or e(item["kind"])}</a>' if item else ""
     return (f'<div class="came {told["tone"]}" role="status"><p><b>{e(told["done"])}</b>{title}</p><p>{e(told["next"])}{link}</p>'
             f'{undoing(token, item) if told["undo"] else ""}{asking_anew(token, item) if told.get("anew") else ""}{judging(token, item) if asked else ""}</div>')
 
@@ -587,27 +608,31 @@ def whole(home, token, item, under=None, told_already=()):
     nor what the steps `told_already` say, and the change stands in a column of its own."""
     apps, is_open = run.applications(home), item["status"] in service.OPEN
     plain = lambda words: " ".join(words.split())
-    again = under is not None and plain(service.title(item)) == plain(under)
+    again = under is not None and plain(under) in (plain(service.title(item)), plain(title_of(item)))
     hand, unsure = service.handing(home, item), service.doubting(home, item, apps)
     sent, change, verdict = None if hand else service.sending(home, item, apps), service.change(home, item) if under is None else None, item.get("verdict")
     need = service.need(home, item, apps) if service.asks_something(home, item, apps) else None
+    call = service.calling(home, item, apps) if is_open or item["status"] == run.DRAFT else None
     if need:
         there = "".join(f' <a href="{e(address)}"{OUT}>{e(address)}</a>' for address in need["there"])
         one = suggest.of(home, item, apps, need)
         asked, _, more = need["ask"].partition(": ") if len(need["ask"]) > 90 else (need["ask"], "", "")   # a long question is its first words, and the rest below them
-        head = f'<h2>{e(asked)}{there}</h2>{f"<p>{e(more[:1].upper() + more[1:])}</p>" if more else ""}{careful(one)}{noted(need)}{based(item)}{suggested(one)}{"" if hand else answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR and not service.set_aside(item) else "")
+        if under is None and not (hand or unsure or sent or call) and title_of(item):   # by itself it begins with its name; an effect with its question, and its exact words are under that
+            begins_ = f'<h2>{cut(title_of(item), 120, coded)}</h2><p>{e(need["ask"])}{there}</p>'
+        else:
+            begins_ = f'<h2>{e(asked)}{there}</h2>{f"<p>{e(more[:1].upper() + more[1:])}</p>" if more else ""}'
+        head = f'{begins_}{careful(one)}{noted(need)}{based(item)}{suggested(one)}{"" if hand else answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR and not service.set_aside(item) else "")
     else:
         withdraw = button("reject", token, service.WITHDRAW, "", f"Withdraw: {called(item)}", id=item["id"]) if service.can_withdraw(home, item, apps) else ""
         size = "h2" if under is None else "h3"
-        heading = "" if again else f'<{size}>{cut(service.title(item), 120) or e(item["kind"])}</{size}>'
+        heading = "" if again else f'<{size}>{cut(title_of(item), 120, coded) or e(item["kind"])}</{size}>'
         said = "" if under is not None and any(item["reason"] in f"{what} {more}" for _, what, more in told_already) else f'<p>{e(item["reason"])}</p>'
         head = f'{heading}{said}{undoing(token, item) if service.undoable(home, item, apps) else ""}{asking_anew(token, item) if service.can_ask_anew(home, item, apps) else ""}{withdraw}'
     told = "Judged " + verdict["verdict"] + " by " + verdict["who"] + (": " + verdict["why"] if verdict["why"] else "") + "." if verdict else ""
     asks = judging(token, item, told + " Say again:" if told else "Was this right?") if judged(item, sent is not None or service.effect(home, item)) else f"<p><small>{e(told)}</small></p>" if told else ""
     where = f'<p><a href="{e(item["ref"])}"{OUT}>{e(item["ref"])}</a></p>' if service.linked(item["ref"]) else ""
     seen = (f" · found {item['times']} times" if item["times"] > 1 else "") + (" · no longer found" if item["over"] else "") if "times" in item else ""
-    named = f"<p><b>{cut(service.title(item), 120)}</b></p>" if need and not sent and service.title(item) and not again else ""
-    call = service.calling(home, item, apps) if is_open or item["status"] == run.DRAFT else None
+    title = f"<p><b>{cut(title_of(item), 120, coded)}</b></p>" if need and under is not None and not sent and title_of(item) and not again else ""
     def content():
         """What it holds that is no detail: what Nyx measured under a name of its own, and an engine's words said to be its."""
         nyxs = {name: value for name, value in measured(apps, item).items() if name != "paths"}
@@ -621,7 +646,7 @@ def whole(home, token, item, under=None, told_already=()):
         if item["kind"] == "item" and "spec" in left and not theirs:   # a planned task: it is what is opened here
             return f"<h3>The task</h3>{task(item['content'], ())}"
         return (folded("What its engine wrote last", theirs, f"<p>{e(theirs)}</p>") if theirs else "") + (f"<h3>What Nyx measured</h3>{fields(nyxs)}" if nyxs else "") + (folded("What Nyx found" if item["job"] == service.nyx.MONITOR else "What its engine wrote", str(left), fields(left)) if left else "")
-    what = posting(hand) if hand else doubted(unsure) if unsure else letter(item, sent) if sent else fields(item["content"]) + calls(call) if call else named + content()
+    what = posting(hand) if hand else doubted(unsure) if unsure else letter(item, sent) if sent else fields(item["content"]) + calls(call) if call else title + content()
     technical = fields({"kind": item["kind"], "job": item["job"], "state": item["status"], "why": item["reason"], "fingerprint": f'{item["fingerprint"][:16]}: a yes is for this content only',
                         **({"reference": item["ref"]} if item["ref"] else {}), **{name: item["content"][name] for name in TECHNICAL if name in item["content"]}})
     lines = "".join(f"<tr><td class=at>{e(moment(line.get('ts')))}</td><td>{loose(str(line.get('stage', '')))}</td><td>{loose(str(line.get('result', '') or line.get('by', '')))}</td>"
@@ -777,8 +802,8 @@ def open_now(box, inbox):
         what = (f'{e(asks)} <small>{e(need["ask"])}</small>' if asks else e(need["ask"]))
         ways = "".join(f'<li><b>{e(one["label"])}</b>: {e(one["does"])}</li>' for one in need["options"]) if who == "you" else ""
         named = {"you": "You decide", "the chief": f"The chief decides ({e(need.get('chief') or '')})", "nobody": "Nobody has to decide"}[who]
-        rows += (f'<li><p><a href="/?item={e(item["id"])}"><b>{cut(service.title(item), 120) or e(item["kind"])}</b></a></p><p><span class="tag{" open" if who == "you" else ""}">{named}</span> {what}</p>'
-                 + (f'<p class="meta">{e(need["note"])}</p>' if need["note"] and who == "you" else "") + (f"<ul>{ways}</ul>" if ways else "") + "</li>")
+        rows += (f'<li><p><a href="/?item={e(item["id"])}"><b>{cut(title_of(item), 120, coded) or e(item["kind"])}</b></a></p><p><span class="tag{" open" if who == "you" else ""}">{named}</span> {what}</p>'
+                 + (f'<p class="meta">{coded(need["note"])}</p>' if need["note"] and who == "you" else "") + (f"<ul>{ways}</ul>" if ways else "") + "</li>")
     return f'<h3>Open now</h3><ul class="open-now">{rows}</ul>' if rows else '<h3>Open now</h3><p class="meta">Nothing.</p>'
 
 
@@ -786,10 +811,13 @@ def rows_of(tags, wide):
     """How many rows these tags take on a card this wide, laid as a browser lays them; a letter is taken for a wide one, so that a row is rather too many than hidden."""
     room, rows, left = wide - 30, 1, wide - 30
     for _, words in tags:
-        needs = 15 + 7.2 * len(words)
+        letters = sum(13 if letter in "MW@%" or not letter.isascii() else 10 if letter.isupper() else 7.2 for letter in words)
+        needs = 15 + letters
         if needs > left and left < room:
             rows, left = rows + 1, room
-        left -= needs + 3.2   # one too long for a row of its own ends in an ellipsis
+        if needs > room:   # one too long for a row of its own goes on in the next, and is whole
+            rows += int(letters // (room - 15))
+        left -= needs + 3.2
     return rows
 
 
@@ -798,7 +826,7 @@ def drawn(one, token, chosen=""):
     with its state. Laid out in columns; a line that passes a column gets a lane of its own there, so no line runs
     under a card. Drawn as SVG with no script; a card holds plain text and one button."""
     if "problem" in one:
-        return f'<span class="chip" title="{e(one["problem"])}"><span class="dot wrong"></span>{e(one["app"])}: {e(one["problem"][:60])}{"…" if len(one["problem"]) > 60 else ""}</span>'
+        return f'<span class="chip" title="{e(one["problem"])}"><span class="dot wrong"></span>{e(one["app"])}: {e(shortly(one["problem"], 60))}</span>'
     if not one["nodes"]:
         return f'<span class="chip"><span class="dot"></span>{e(one["app"])}: No job is enabled.</span>'
     nodes = {node["id"]: node for node in one["nodes"]}
@@ -994,7 +1022,7 @@ def commits(found, opened):
         where = "/?" + urllib.parse.urlencode({"view": "changes", "app": one["app"], "commit": one["commit"]})
         who = f'<span class="tag by-{one["kind"]}">{loose("agent · " + one["who"] if one["kind"] == "agent" else "merge · " + one["who"] if one["kind"] == "merge" else one["who"])}</span>'
         return (f'<tr><td class=at>{e(moment(one["at"]))}</td><td>{loose(one["app"])}</td><td>{who}{" <small>with " + loose(one["with"]) + "</small>" if one["with"] else ""}</td>'
-                f'<td><a href="{e(where)}">{cut(one["subject"], 110, loose) or "no subject"}</a></td><td><code>{e(one["commit"][:7])}</code></td></tr>')
+                f'<td><a href="{e(where)}">{cut(one["subject"], 110, tabled) or "no subject"}</a></td><td><code>{e(one["commit"][:7])}</code></td></tr>')
     shown = "" if opened is None else (f'<h3>{e(opened["app"])} · {e(opened["commit"][:10])}</h3><pre class="said">{e(opened["text"])}</pre>'
                                        + ("<p class=meta>Cut here: the rest is in git.</p>" if opened["cut"] else ""))
     return (shown + f'<h3>What changed on the main branch, and who changed it</h3><p class="meta">An agent\'s commit is one Nyx made of what a coding engine changed. Every other commit is listed under the name it carries, with whoever it names as working with them.</p>'
@@ -1045,7 +1073,7 @@ def boxed(box, inbox=()):
     def word(one):
         verdict = one.get("verdict")
         return f'<span class="tag {e(verdict["verdict"])}">{e(verdict["verdict"])}</span> {e(verdict["why"])}<br>' if verdict else ""
-    listed = "".join(f'<a href="/?item={e(one["id"])}">{cut(service.title(one), 90) or e(one["kind"])}<br><small>{word(one)}{e(one["status"])} · {e(one["kind"])} · {e(moment(one["changed"]))}</small></a>' for one in box["items"])
+    listed = "".join(f'<a href="/?item={e(one["id"])}">{cut(title_of(one), 90, coded) or e(one["kind"])}<br><small>{word(one)}{e(one["status"])} · {e(one["kind"])} · {e(moment(one["changed"]))}</small></a>' for one in box["items"])
     items = f'<h3>What it made, the judged first</h3><nav class="list">{listed}</nav>' if listed else '<h3>Lately</h3><p class="meta">Nothing yet.</p>'
     if box["kind"] != "job":
         ends = "read by" if box["kind"] == "reading" else "made by"
@@ -1207,7 +1235,7 @@ def pieces(home, app, inbox):
             mine.sort(key=lambda one: (one["made"], one["id"]))
             at_it = {held[0] for one in mine if (held := coming(one)) and held[1]}
             told |= at_it
-            title = short(asking["text"]) if asking else service.title(mine[0]) or mine[0]["kind"]
+            title = short(asking["text"]) if asking else title_of(mine[0]) or mine[0]["kind"]
             found.append(Piece(title, *stands(asking, mine, max(mine, key=lambda one: one["changed"], default=None)), {"ask": asking["id"]} if asking else {"item": shown_first(mine, inbox)["id"]}, asking, tuple(mine), bool(at_it)))
     finally:
         st.db.close()
@@ -1296,7 +1324,7 @@ def worked(home, token, one, item, inbox=(), chosen=False):
     held = f'<p class="meta starts">{e(waits[item["id"]])}</p>' if item and item["id"] in waits else ""
     listed, shown = ("", {each["id"] for each in awaited(one, inbox)}) if plan else tasks_of(one, inbox, item, waits)
     yours = {each["id"] for each in inbox if each["need"]["yours"]}
-    others = "".join(f'<li class="{"" if each["id"] in yours else "over"}"><a href="/?item={e(each["id"])}"><span class="dot{" needs" if each["id"] in yours else ""}"></span><b>{cut(service.title(each), 120) or e(each["kind"])}</b><small>{e(waits.get(each["id"]) or each["status"])}</small></a></li>'
+    others = "".join(f'<li class="{"" if each["id"] in yours else "over"}"><a href="/?item={e(each["id"])}"><span class="dot{" needs" if each["id"] in yours else ""}"></span><b>{cut(title_of(each), 120, coded) or e(each["kind"])}</b><small>{e(waits.get(each["id"]) or each["status"])}</small></a></li>'
                      for each in one.items if each["id"] not in shown and not (each["reason"] or "").startswith(service.SENT_BACK) and (plan or item is None or each["id"] != item["id"]))
     state = {"waiting": "It waits for its agent: within a minute, or when the work now running is done."}.get(ask["state"], "") if ask else ""
     if ask and one.group != "needs" and one.how.startswith(("not taken: ", "its settings ")):
@@ -1427,7 +1455,7 @@ def launch(home, token, app, said=""):
                       '<label>Your account <small>may stay empty: then posts are drafts</small><input type="text" name="posts" maxlength="150" spellcheck="false" autocapitalize="none" placeholder="https://x.com/name"></label><button>Write the first post</button></form>')
     else:
         waits, out = sum(one["status"] in service.OPEN for one in posts), sum(one["status"] == run.DONE and one["kind"] != "draft" for one in posts)
-        listed = "".join(f'<li><a href="/?item={e(one["id"])}"><span class="dot"></span><b>{cut(service.title(one), 120) or e(one["kind"])}</b><small>{e(one["status"])}</small></a></li>' for one in posts[-3:][::-1])
+        listed = "".join(f'<li><a href="/?item={e(one["id"])}"><span class="dot"></span><b>{cut(title_of(one), 120, coded) or e(one["kind"])}</b><small>{e(one["status"])}</small></a></li>' for one in posts[-3:][::-1])
         market = part("fine" if job["enabled"] else "skip", "Marketing", (f"{waits} waiting for you" if waits else f"{out} posted" if out else "on") if job["enabled"] else "switched off", f'<ul class="tasks">{listed}</ul>' if listed else '<p class="meta">Nothing is written yet.</p>')
     # operations
     watched = service.addresses(home, app=app)
@@ -1534,7 +1562,7 @@ def tasks_of(one, inbox, item, waits):
                       else ("busy", "building") if plan["id"] == building else ("skip", "to do") if not change and plan["status"] == run.DONE else ("skip" if about["status"] in service.OPEN else "", about["status"]))
         here = item is not None and item["id"] in (plan["id"], about["id"])
         held = "" if here else waits.get(plan["id"], "")   # a sentence, which goes under the title, not beside it
-        rows.append(f'<li class="{"on" if here else ""}"><a href="/?item={e(about["id"])}"{" aria-current=true" if here else ""}><span class="dot {dot}"></span><b>{cut(service.title(plan), 120)}</b><small{" class=held" if held else ""}>{e(held or state)}</small></a></li>')
+        rows.append(f'<li class="{"on" if here else ""}"><a href="/?item={e(about["id"])}"{" aria-current=true" if here else ""}><span class="dot {dot}"></span><b>{cut(title_of(plan), 120, coded)}</b><small{" class=held" if held else ""}>{e(held or state)}</small></a></li>')
     return f'<ol class="tasks">{"".join(rows)}</ol>', shown
 
 
@@ -1572,8 +1600,8 @@ def all_of(token, one, inbox):
     plans.sort(key=lambda item: (item["made"], item["id"]))
     last = one.ask.get("last", one.ask)   # the round whose plans wait
     why = lambda item: f'<small>{e(str(item["content"]["why"])[:300])}</small>' if item["content"].get("why") else ""
-    careful_ = lambda item: "".join(f'<p class="closely">{e(item["need"]["note"])}</p>' if item["need"]["note"] else "")
-    rows = "".join(f'<li><details><summary><span class="no">{at}</span><b>{cut(service.title(item), 160)}</b>{why(item)}</summary>{careful_(item)}{task(item["content"], ("why",) if isinstance(told := item["content"].get("why"), str) and len(told) <= 300 else ())}<div class="task">{another_way(token, item, "Change this task", last["id"]) if any(option["label"] == service.INSTEAD for option in item["need"]["options"]) else ""}<p><a href="/?item={e(item["id"])}">Answer this one by itself</a></p></div></details></li>' for at, item in enumerate(plans, 1))
+    careful_ = lambda item: "".join(f'<p class="closely">{coded(item["need"]["note"])}</p>' if item["need"]["note"] else "")
+    rows = "".join(f'<li><details><summary><span class="no">{at}</span><b>{cut(title_of(item), 160, coded)}</b>{why(item)}</summary>{careful_(item)}{task(item["content"], ("why",) if isinstance(told := item["content"].get("why"), str) and len(told) <= 300 else ())}<div class="task">{another_way(token, item, "Change this task", last["id"]) if any(option["label"] == service.INSTEAD for option in item["need"]["options"]) else ""}<p><a href="/?item={e(item["id"])}">Answer this one by itself</a></p></div></details></li>' for at, item in enumerate(plans, 1))
     stand = " ".join(f'{item["id"]}:{item["fingerprint"]}' for item in plans)
     press = button("approve-all", token, "Approve and start", "go", f"Approve all {len(plans)} tasks and start", about=last["id"], plans=stand)
     hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("about", last["id"]), ("plans", stand)))
@@ -1587,7 +1615,7 @@ def not_at_work(job, work):
     """A job that was at work when its entry was pressed and is not any more: the newest thing it made, which may be of an earlier run."""
     mine = [(item, one) for one in work for item in one.items if item["job"] == job]
     item, one = max(mine, key=lambda pair: pair[0]["made"], default=(None, None))
-    last = f'<p>The newest thing it made: <a href="/?item={e(item["id"])}">{cut(service.title(item), 120) or e(item["kind"])}</a><br><small>{e(one.how)}</small></p>' if item else "<p>It has made nothing yet.</p>"
+    last = f'<p>The newest thing it made: <a href="/?item={e(item["id"])}">{cut(title_of(item), 120, coded) or e(item["kind"])}</a><br><small>{e(one.how)}</small></p>' if item else "<p>It has made nothing yet.</p>"
     return f"<h2>{e(job)} is not at work now</h2>{last}"
 
 
@@ -1595,7 +1623,7 @@ def at_work_now(home, app, one):
     """A job at work on what is no piece of work yet: since when, and what its engine has said so far."""
     told = service.outputs(home, app, one.who, running=True, most=1)
     said = service.output(home, app, told[0]["name"]) if told and told[0]["live"] and told[0]["at"] >= one.place[1] else None   # one left by a run that died is not this run's
-    return (f'<h2>{cut(one.title, 120)}</h2><p class="meta"><span class="dot {one.dot}"></span>{e(one.who)} · {e(one.how)}</p><p>It is at work now.</p>'
+    return (f'<h2>{cut(one.title, 120, coded)}</h2><p class="meta"><span class="dot {one.dot}"></span>{e(one.who)} · {e(one.how)}</p><p>It is at work now.</p>'
             + (f'<h3>What its engine said, so far</h3><pre class="said live">{e(said["text"])}</pre>' if said else "")   # the script keeps it at its end, and still while it is read further up
             + f'<p><a href="{e("/?" + urllib.parse.urlencode({"app": app, "box": "job/" + one.who}))}">Its record and instructions</a></p>')
 
@@ -1611,7 +1639,7 @@ def side(token, now, inbox, chosen, app, found, work, on=""):
     def to(**more): return e("/?" + urllib.parse.urlencode({"only": app, **more}))
     def entry(one):
         small = brief(one)
-        return (f'<a class="entry{" on" if one is on else ""}" href="{to(**one.where)}"><b title="{e(one.title)}">{e(one.title[:160])}</b>'
+        return (f'<a class="entry{" on" if one is on else ""}" href="{to(**one.where)}"><b title="{e(one.title)}">{coded(shortly(one.title, 56))}</b>'
                 f'<small title="{e(small)}"><span class="dot {one.group} {one.dot}"></span>{e(small)}</small></a>')
     def group(name):
         mine = [one for one in work or () if one.group == name]
@@ -2170,10 +2198,10 @@ def project(about, needs, drafts, made=(), start=None, kinds=()):
     def listed(group):
         def row(one):
             link = f'<span class="long"><a href="{e(one["ref"])}"{OUT}>{e(one["ref"])}</a></span>' if one["ref"].startswith("https://") else loose(one["ref"])
-            return f'<tr><td class=at>{e(moment(one["at"]))}</td><td>{loose(one["job"])}</td><td><a href="/?item={e(one["id"])}">{cut(one["title"], 110, loose) or e(group["kind"])}</a></td><td>{loose(one["end"])}</td><td>{link}</td></tr>'
+            return f'<tr><td class=at>{e(moment(one["at"]))}</td><td>{loose(one["job"])}</td><td><a href="/?item={e(one["id"])}">{cut(one["title"].removeprefix(one["job"] + ": "), 110, tabled) or e(group["kind"])}</a></td><td>{loose(one["end"])}</td><td>{link}</td></tr>'
         return f'<h3>{e(group["kind"])}</h3><table>{"".join(row(one) for one in group["shown"])}</table>' + (f'<p class="meta">and {group["more"]} more</p>' if group["more"] else "")
     def rows(items):
-        return "<table>" + "".join(f'<tr><td>{loose(one["status"])}</td><td>{loose(one["job"])}</td><td>{loose(one["kind"])}</td><td><a href="/?item={e(one["id"])}">{cut(service.title(one), 110, loose) or e(one["kind"])}</a></td></tr>' for one in items) + "</table>"
+        return "<table>" + "".join(f'<tr><td>{loose(one["status"])}</td><td>{loose(one["job"])}</td><td>{loose(one["kind"])}</td><td><a href="/?item={e(one["id"])}">{cut(title_of(one), 110, tabled) or e(one["kind"])}</a></td></tr>' for one in items) + "</table>"
     facts = " · ".join(part for part in (e(about["state"]), f'working on {e(about["doing"]["job"])} since {e(moment(about["doing"]["since"], short=True))}' if about["doing"] else "",
                                          "last ran " + e(moment(about["ran"]) or ("never" if about["usable"] else "not known"))) if part)
     return (f'<h2><span class="dot {SPOTS[about["state"]]}"></span>{e(about["name"])}</h2><p class="meta">{facts}</p>'
@@ -2317,7 +2345,7 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
         moving = moving or 'class="dot busy"' in middle
     elif view == "done":
         done = [one for one in work if one.group == "done"]
-        middle, named, on = '<h2>Done</h2><div class="rows">' + ("".join(f'<p><a href="{e("/?" + urllib.parse.urlencode({"only": app, **one.where}))}">{cut(one.title, 120)}</a><br><small>{e(one.who)} · {e(one.how)}</small></p>' for one in done) or '<p class="meta">Nothing yet.</p>') + "</div>", ("Done", app), "done"
+        middle, named, on = '<h2>Done</h2><div class="rows">' + ("".join(f'<p><a href="{e("/?" + urllib.parse.urlencode({"only": app, **one.where}))}">{cut(one.title, 120, coded)}</a><br><small>{e(one.who)} · {e(one.how)}</small></p>' for one in done) or '<p class="meta">Nothing yet.</p>') + "</div>", ("Done", app), "done"
     else:
         fresh = view == "new" or view in ("", "work") and to and not said   # with nothing under way, a new task
         middle, named, on = "", ("New task" if fresh else "Chat", app), "new" if fresh else "chief"
@@ -2387,9 +2415,9 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
     chips = "".join(f'<span class="chip"><span class="dot {STANDS.get(node["state"], "wrong")}"></span>{e(node["name"])}</span>' for one in drawable for node in one["nodes"] if node["kind"] == "job")
     lit = f"{box[0]}/{box[1]}" if opened else ""   # the box that is shown in full
     item = service.item(home, yours[0]["id"], shares=True) if yours and not opened else None   # whole, with its verdict, as at its own address
-    unlisted = "" if app else "".join(f'<a href="{e("/?" + urllib.parse.urlencode({"ask": one["id"]}))}">{cut(one["text"].splitlines()[0], 70)}<br><small>{e(one["state"])} · {e(one["app"])} · {e(one["job"])} · asked</small></a>' for one in service.asks(home, but=listed))
+    unlisted = "" if app else "".join(f'<a href="{e("/?" + urllib.parse.urlencode({"ask": one["id"]}))}">{cut(one["text"].splitlines()[0], 70, coded)}<br><small>{e(one["state"])} · {e(one["app"])} · {e(one["job"])} · asked</small></a>' for one in service.asks(home, but=listed))
     def link(one):
-        return (f'<a class="{"on" if item and one["id"] == item["id"] else ""}" href="/?item={e(one["id"])}">{cut(service.title(one), 70) or e(one["kind"])}'
+        return (f'<a class="{"on" if item and one["id"] == item["id"] else ""}" href="/?item={e(one["id"])}">{cut(title_of(one), 70, coded) or e(one["kind"])}'
                 f'<br><small>{e(one["need"]["ask"] if "need" in one else one["status"])} · {e(one["app"])} · {e(one["job"])} · {e(one["kind"])}</small></a>')
     def group(name, items, empty=""):
         return f"<h3>{e(name)}</h3>" + "".join(link(one) for one in items) if items else f"<h3>{e(empty)}</h3>" if empty else ""

@@ -152,8 +152,10 @@ class Home(Kept):
             body = self.shown(ask=asked); self.assertIn("data-moving=yes", body); self.assertIn("is reading the project and writing the plan · just begun", body)
             for body in (self.shown(ask="example0"), self.chat(), self.shown(view="new")): self.assertIn("data-moving=yes", body)   # whatever is open, its left column tells of it
     def test_an_entry_is_cut_by_the_style_and_whole_in_its_title(self):
-        long = "a title that goes on " * 20; self.keep("long", "report", {"title": long}, run.DONE); self.assertIn(long, [title for _, title, _ in self.entries(self.shown())["Done"]])
-        self.assertIn("a.entry small, a.entry b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }", ui.STYLE)
+        long = "a title that goes on " * 20; self.keep("long", "report", {"title": long}, run.DONE); body = self.shown(); self.assertIn(long, [title for _, title, _ in self.entries(body)["Done"]])
+        self.assertIn(f'<b title="{long}">{ui.shortly(long, 56)}</b>', self.side(body)); self.assertLessEqual(len(ui.shortly(long, 56)), 56)
+        self.assertIn("a.entry small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }", ui.STYLE)
+        for rule in re.findall(r"a\.entry b \{([^}]*)\}", ui.STYLE): self.assertNotRegex(rule, "line-clamp|ellipsis|nowrap|hidden")   # the title is cut by the program, behind a word
     def test_what_was_done_is_told_from_the_record_and_never_from_what_an_engine_wrote(self):
         path = self.app / ".nyx/app.toml"; path.write_text(path.read_text() + CRITIC); (self.app / ".nyx/jobs/critic.md").write_text("read it\n"); (self.app / ".nyx/cases/critic.toml").write_text(""); self.merge(self.app)
         self.assertEqual(run.applications(self.home)["example"].problems, []); run.record(self.home, app="example", job="critic", stage="review", result="done", count=2)

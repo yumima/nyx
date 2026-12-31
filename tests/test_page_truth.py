@@ -103,7 +103,7 @@ class Shown(test_suggest_shown.Shown):
         self.words = test_suggest_shown.says("1", "It is right. " * 20); self.plan("k1", title="Keep the key", spec="Write the key and the token of the shop into its file."); self.look(); body = self.ask("GET", "/?view=needs")[1]
         card = re.search(r'<section class="wanted">.*?</section>', body, re.S)[0]; places = [card.index(one) for one in (">Keep the key</h2>", 'class="closely"', "Suggested: ", 'class="ways"', "All of it")]
         self.assertEqual(places, sorted(places)); self.assertNotIn('class="closely"', "".join(re.findall(r"<details>.*?</details>", card, re.S))); self.assertEqual(card.count("Keep the key</h2>"), 1)
-        shown = card.split("<details>")[0]; self.assertLess(len(shown[shown.index("Its reason:"):]), 700); self.assertIn("It is right. " * 19, card)   # in short, and whole where it is opened
+        self.assertNotIn("Its reason:", card.split("<details>")[0]); self.assertIn("Its reason: “" + "It is right. " * 19, card)   # one line, and the reason whole where it is opened
     def test_going_to_the_code_host_names_it(self):
         self.assertEqual(ui.there("https://code.example/o/r/pull/1"), "Open on code.example")
 
