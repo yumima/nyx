@@ -1880,12 +1880,19 @@ HOLDING = 5             # seconds the output of a command that ended is still wa
 LOOK_EVERY = 0.1        # seconds between two looks whether a started application answers yet
 
 
-def tested(home, application, one, folder=None):
+class Halted(Exception):
+    """The application was stopped while its tests waited for their turn."""
+
+
+def tested(home, application, one, folder=None, gives_up=False):
     """Run the application's test commands for this schedule, in its checkout or in the folder given, and say exactly what happened.
     A command that was stopped or timed out didn't finish: it is never reported as passed or as failed. One that could
     not run at all is skipped, and is neither passed nor failed. `not_run` is why a command could not be run, or why none
     could where the application could not be made ready, in Nyx's own words on one line; "" when every one could.
-    `reasons` holds the same as a list, one for each such command."""
+    `reasons` holds the same as a list, one for each such command.
+    With what makes them ready they are a build of this computer, which has only so much room (state.building): they wait
+    for a place first, and no time limit runs meanwhile. Stopped while they wait, they go on once Nyx may run again, so
+    that what an engine made is not lost; with `gives_up` they don't run at all."""
     commands, folder = application.config["tests"].get(one["tests"], []), folder or application.path
     at = git(folder, "rev-parse", "--short", "HEAD") + (" with changes not committed" if git(folder, "status", "--porcelain") else "")
     lines, counts, each = [f"Checkout at {at}. {len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0, "skipped": 0}, []
@@ -1893,8 +1900,19 @@ def tested(home, application, one, folder=None):
     way = (host or {}).get("applications", {}).get(application.config["name"], {}).get("tests")
     barred = live(host, application.config) or ("" if way in ("open", "sealed") else "host.toml doesn't say now that this application's tests may run")
     room = roomed(host, application)
-    with outside(home):   # tests take as long as they take: nothing waits for them but their own application
+    def held():
+        if (stop := stopped(home, application.config["name"])) is not None and gives_up:
+            raise Halted(f"stopped while they waited for another build on this computer to end: {stop}")
+        return stop is not None
+    def place():
+        return state.building(home.data / "building", application.config["name"], (host or {}).get("builds_at_once", nyx.BUILDS_AT_ONCE), held)
+    with outside(home), contextlib.ExitStack() as turn:   # tests take as long as they take: nothing waits for them but their own application, and a build there is no room for beside them
         served, left = None, []
+        if commands and not barred:
+            try:
+                turn.enter_context(place())
+            except Halted as error:
+                barred = str(error)
         try:
             served, why = (None, barred) if barred and commands else serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application), room=room, left=left) if commands else (None, "")
             if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure

@@ -22,6 +22,7 @@ import threading
 import time
 
 import nyx
+from limits import BUILDS_AT_ONCE
 
 RANK = list(nyx.MODES)   # from least to most freedom
 SCHEMA = """
@@ -268,6 +269,102 @@ def line(folder, given_up=None):
             yield True
         finally:
             fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+SETTLES = 60   # seconds after one build began before another is let in beside it: what a build takes shows only after a while
+SPARE = 0.5    # the share of the processors and of the memory that must be free for a build to begin beside another
+
+
+def free_memory():
+    """The share of this computer's memory that a new program could have now, or None where that can't be told."""
+    try:
+        told = dict(line.split(":", 1) for line in pathlib.Path("/proc/meminfo").read_text().splitlines())
+        return int(told["MemAvailable"].split()[0]) / int(told["MemTotal"].split()[0])
+    except (OSError, ValueError, KeyError, IndexError, ZeroDivisionError):
+        return None
+
+
+def roomy():
+    """Has this computer room for one more build beside those that run? What can't be told counts as no."""
+    try:
+        idle = 1 - os.getloadavg()[0] / (os.cpu_count() or 1)
+    except OSError:
+        return False
+    memory = free_memory()
+    return memory is not None and idle >= SPARE and memory >= SPARE
+
+
+def build_begins(folder, most):
+    """Take a place for one build, or None where it has to wait. The first always has one. Another is let in beside it
+    only while fewer than `most` run, the last one began a while ago, and this computer has room. A place is a lock, so
+    one whose program died is free."""
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / "door", "a") as door:   # one looks at a time, so that two never take the same room
+        fcntl.flock(door, fcntl.LOCK_EX)
+        for note in folder.glob("waits.*"):   # only here, where none is just being written: one that nobody holds is of a program that died
+            with contextlib.suppress(OSError), open(note) as handle:
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                note.unlink(missing_ok=True)
+        free, taken = None, 0
+        for path in (folder / str(number) for number in range(BUILDS_AT_ONCE)):   # all of them: the owner may have lowered the number since
+            handle = open(path, "w")
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                taken += 1
+                handle.close()
+                continue
+            if free is None:
+                free = handle
+            else:
+                handle.close()
+        since = time.time() - os.fstat(door.fileno()).st_mtime
+        if free is None or taken and (taken >= most or 0 <= since < SETTLES or not roomy()):
+            if free is not None:
+                free.close()
+            return None
+        os.utime(door.fileno())
+        return free
+
+
+@contextlib.contextmanager
+def building(folder, app, most=BUILDS_AT_ONCE, held=lambda: False, look=1.0):
+    """A place among the builds of this computer: an application's tests and what makes them ready. It is waited for as
+    long as it takes, by someone who holds no lock another build needs, and a note says so meanwhile. While `held` says
+    that the application is stopped, one that waits stays where it is and others go ahead. What is told is whether it waited."""
+    place, note = build_begins(folder, most), None
+    try:
+        if place is None:
+            note = folder / f"waits.{os.getpid()}.{threading.get_ident()}"
+            with open(folder / "door", "a") as door:
+                fcntl.flock(door, fcntl.LOCK_EX)
+                waiting = open(note, "w")   # a lock on it lasts as long as the one who waits
+                fcntl.flock(waiting, fcntl.LOCK_EX)
+                waiting.write(json.dumps(app))
+                waiting.flush()
+            try:
+                while place is None:
+                    time.sleep(look)
+                    place = None if held() else build_begins(folder, most)
+            finally:
+                note.unlink(missing_ok=True)
+                waiting.close()
+        yield note is not None
+    finally:
+        if place is not None:
+            place.close()
+
+
+def builds_waiting(folder):
+    """The applications of which a build waits now for a place."""
+    found = set()
+    for path in folder.glob("waits.*"):
+        with contextlib.suppress(OSError, ValueError), open(path) as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)   # nobody holds it: the one who waited died
+            except BlockingIOError:
+                found.add(str(json.load(handle)))
+    return found
 
 
 class State:
