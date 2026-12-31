@@ -67,6 +67,32 @@ class AtOnce(test_again.Base):
         self.assertEqual(self.now(fails), []); self.assertEqual(len(self.asked), 1); self.assertEqual(self.states(), {"a thing": "waiting"})
         self.ask("another"); self.asked.clear(); self.now(); self.assertEqual(len(self.asked), 1); self.assertEqual(self.states(), {"a thing": "waiting", "another": "done"})
         run.cycle(self.home, {"plain": self.plan}, only=("example", "plan")); self.assertEqual(set(self.states().values()), {"done"})
+    def test_while_the_engine_is_down_each_look_gives_it_the_next_asking_and_none_twice(self):
+        def fails(app, job, brief, inputs): self.asked.append(inputs[0]["id"]); raise engines.Failed("the model answered 503")
+        for words in ("one", "two", "three"): self.ask(words)
+        self.now(fails); self.assertEqual(len(self.asked), 1)
+        service.stop(self.home, "the-owner"); self.assertEqual(self.now(fails), []); self.assertEqual(len(self.asked), 1); service.resume(self.home, "the-owner")   # a stop between two looks loses none
+        for _ in range(4): self.now(fails)
+        self.assertEqual((len(self.asked), len(set(self.asked))), (3, 3)); self.assertEqual(set(self.states().values()), {"waiting"}); self.assertEqual(self.now(fails), [])
+    def test_with_no_engine_to_ask_the_askings_are_not_looked_at_each_minute(self):
+        self.ask("one"); self.ask("two"); self.assertEqual(len(run.at_once(self.home, "example", {})), 1)
+        self.assertEqual(run.at_once(self.home, "example", {}), []); self.assertEqual(set(self.states().values()), {"waiting"})
+    def test_a_program_that_dies_at_an_asking_leaves_both_to_the_next_look(self):
+        def dies(app, job, brief, inputs): raise KeyboardInterrupt
+        self.ask("one"); self.ask("two")
+        with self.assertRaises(KeyboardInterrupt): self.now(dies)
+        self.now(); self.assertEqual(self.states(), {"one": "done", "two": "done"})
+    def test_words_for_another_plan_behind_an_asking_the_engine_failed_on_are_given_on_the_next_look(self):
+        with open(self.home.config / "host.toml", "a") as host: host.write('plans = "ask"\n')
+        self.ask("a thing"); self.now(); (plan,) = [one for one in self.state_items() if one["job"] == "plan"]; self.ask("another"); given = []
+        self.assertEqual(service.instead(self.home, plan["id"], "smaller, please", "the-owner")["result"], "asked")
+        def fails_once(app, job, brief, inputs):
+            given.append(inputs[0]["id"].split("/")[0])
+            if len(given) == 1: raise engines.Failed("the model answered 503")
+            return self.plan(app, job, brief, inputs)
+        for _ in range(3): self.now(fails_once)
+        self.assertEqual(given, ["owner", "instead"]); self.assertEqual(self.states()["another"], "waiting")
+        self.assertEqual([one["content"]["title"] for one in self.state_items() if one["job"] == "plan" and one["status"] == "waiting"], ["plan 2"])
     def test_under_a_stop_and_with_a_job_that_builds_nothing_is_begun(self):
         self.ask("a thing"); service.stop(self.home, "the-owner"); self.assertEqual(self.now(), []); self.assertEqual(self.asked, [])
         st = self.home.state(); service.resume(self.home, "the-owner"); application = run.applications(self.home)["example"]

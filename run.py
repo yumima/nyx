@@ -1441,11 +1441,12 @@ def unchosen(engines, job_name, config, host, app):
     return OWNERS if choose(engines, job_name, config, host, fresh, app)[0] is None else LIMIT
 
 
-def work(home, st, application, job_name, engines, host, again=False, just=None):
+def work(home, st, application, job_name, engines, host, again=False, just=None, reached=None):
     """One job, once: sense, decide, and take each proposal to the guard. Returns what happened, in a few words. With `just`,
-    the ids of some of a person's askings, it is given those and nothing else."""
+    the ids of some of a person's askings, it is given those and nothing else. `reached`, a list, is given the ids of what
+    came to its turn with the engine."""
     try:
-        return worked(home, st, application, job_name, engines, host, again, just)
+        return worked(home, st, application, job_name, engines, host, again, just, reached)
     except Exception as error:
         for row in insteads(st, application.config["name"], job_name, just):   # whatever stood in the way, a person whose words are kept is told why no other plan is there yet
             if not row["why"]:
@@ -1597,7 +1598,7 @@ def insteads(st, app, job, just):
     return [row for row in st.insteads(app, job) if just is None or row["input"] in just]
 
 
-def worked(home, st, application, job_name, engines, host, again, just=None):
+def worked(home, st, application, job_name, engines, host, again, just=None, reached=None):
     config, files = application.config, application.files
     app, job = config["name"], config["jobs"][job_name]
     engine, chosen = choose(engines, job_name, config, host, st, app)
@@ -1723,6 +1724,8 @@ def worked(home, st, application, job_name, engines, host, again, just=None):
         # What it is shown is kept first, and as long as its answer: a wrong answer and its input make a case.
         st.step(state.action_id(app, job_name, "run", ids), "input", lambda: [one["text"] if isinstance(one.get("text"), str) else json.dumps({name: value for name, value in one.items() if name != "id"}, ensure_ascii=False, default=str) for one in batch])
         step = state.action_id(app, job_name, "run", ids)
+        if reached is not None:
+            reached += ids
         try:
             proposals = st.step(step, "decide", lambda: answered(batch, step))
         except Exception as error:
@@ -3151,7 +3154,7 @@ def waiting_words(st, application, job_name):
     if not job["enabled"] or "pull-request" in job["makes"]:
         return []
     asked = [f"owner/{one['id']}" for one in st.asks(app, job_name)] if "owner" in job["reads"] else []
-    asked += [row["input"] for row in st.insteads(app, job_name) if not row["why"]]
+    asked += [row["input"] for row in st.insteads(app, job_name)]
     tried = json.loads(st.said_of(f"at once/{app}/{job_name}") or "[]")
     return [one for one in st.unseen(app, job_name, asked) if one not in tried]
 
@@ -3160,8 +3163,9 @@ def waiting_words(st, application, job_name):
 def at_once(home, app, engines=None):
     """Give what a person asked of one application's jobs to those jobs now, beside a cycle that may work on something else for
     hours, and nothing else. What they make goes the way of everything a job makes. Each asking is tried here once: one
-    that came to nothing stays for the job's own time, so an engine that fails is not asked each minute. A job that
-    is at work is left to it, and reads what was asked itself or is asked on the next look. Returns lines as `cycle` does."""
+    that came to nothing stays for the job's own time, so an engine that fails is not asked each minute. One the
+    engine never came to, because it failed on the one before, is given on the next look. A job that is at work is left to
+    it, and reads what was asked itself or is asked on the next look. Returns lines as `cycle` does."""
     anew(home)
     def due_now(application, st):
         return [job for job in application.config["jobs"] if waiting_words(st, application, job)] if application and application.config else []
@@ -3191,9 +3195,10 @@ def at_once(home, app, engines=None):
                     just = waiting_words(st, application, job_name)   # read again: it may have been given them until a moment ago
                     if not just:
                         continue
-                    happened.append((app, job_name, turn(home, st, application, job_name, engines, host, time.time(), just=just)))
+                    reached = []
+                    happened.append((app, job_name, turn(home, st, application, job_name, engines, host, time.time(), just=just, reached=reached)))
                     key = f"at once/{app}/{job_name}"
-                    st.say(key, json.dumps(st.unseen(app, job_name, list(dict.fromkeys([*json.loads(st.said_of(key) or "[]"), *just])))))
+                    st.say(key, json.dumps(st.unseen(app, job_name, list(dict.fromkeys([*json.loads(st.said_of(key) or "[]"), *(reached or just)])))))   # where nothing was reached all count as tried, so that nothing is tried each minute
         finally:
             st.db.close()
     return happened
@@ -3258,7 +3263,7 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
     return happened
 
 
-def turn(home, st, application, job_name, engines, host, now, again=False, just=None):
+def turn(home, st, application, job_name, engines, host, now, again=False, just=None, reached=None):
     """One job's turn, by whoever holds the right to work on it: what happened, in a few words. What fails in it is this job's
     alone. With `just`, some askings, it is given those alone, and its own time stays as it was."""
     name, began, mark = application.config["name"], time.time(), None
@@ -3267,7 +3272,7 @@ def turn(home, st, application, job_name, engines, host, now, again=False, just=
         mark = marked(home, st, application, job_name)
         st.version_seen(name, job_name, mark, git(application.settled[0], "rev-parse", "--short", application.settled[1]))
         with noted(home, name, job_name):
-            did = work(home, st, application, job_name, engines, host, again=again, just=just)
+            did = work(home, st, application, job_name, engines, host, again=again, just=just, reached=reached)
         ran(name, job_name, now, ok=not did.startswith(f"skipped: {engines_module.CUT}") and NOT_NOW not in did)
         if not again and just is None and not did.startswith(("nothing new", "skipped", "held: ")):   # "held" alone is a pull request it proposed; with a reason, the job itself was
             moved_on(home, st, application)
