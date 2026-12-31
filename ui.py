@@ -775,7 +775,8 @@ CLOSE = (212, 160, 56)   # a card, a pill and the room between where the picture
 
 def tags_on(node):
     """The tags of a job's card, each (its class, its words): the engine that does it, its mode, and its record by people's word."""
-    engine = node["engine"] or (service.SPENT.search(node["problem"])[1] if node["state"] == "resting" else "no engine")
+    spent = service.SPENT.search(node["problem"]) if node["state"] in ("resting", "working") else None   # the run at work can be the one that used up its engine's month
+    engine = node["engine"] or (spent[1] if spent else "no engine")
     waits = node["waits"] if "waits" in node else [("tag open", f'{node["open"]} open')] if node["open"] else []
     return [("tag", engine), ("tag mode", node["mode"]), *waits, *((f"tag {name}", f"{node[name]} {name}") for name in ("right", "wrong") if node[name])]
 
@@ -901,7 +902,7 @@ def drawn(one, token, chosen=""):
             inside = f'<b>{e(node["name"])}</b><small title="{e(word)}">{e(word)}</small>'
         else:
             state = STANDS.get(node["state"], "wrong")
-            word = f"rests until {run.begins_again()}" if node["state"] == "resting" else node["problem"] or node["state"] in LATELY and service.lately(node) or node["state"]
+            word = f"rests until {run.begins_again()}" if node["state"] == "resting" else node["state"] != "working" and node["problem"] or node["state"] in LATELY and service.lately(node) or node["state"]
             press = button("run", token, "Run", "run", "Run " + node["name"] + " now", app=one["app"], job=node["name"])
             inside = (f'<b>{e(node["name"])}</b><small>{e(node["schedule"]).replace("_", " ")}</small>'
                       f'<p class="now"><span class="dot {state}"></span><span class="word" title="{e(word)}">{e(word[:60])}</span><span class="when">{e(moment(node["ran"], short=True))}</span></p>'
@@ -1083,7 +1084,7 @@ def boxed(box, inbox=()):
         ends = "read by" if box["kind"] == "reading" else "made by"
         return (f'<h2>{e(box["name"])}</h2><p class="meta">{e(box["app"])} · {e(box["note"])}</p>'
                 + (f'<dl><dt>{ends}</dt><dd>{e(", ".join(box["jobs"]))}</dd></dl>' if box["jobs"] else "") + (items if box["kind"] != "reading" else ""))
-    state = why_not(box["problem"]) or box["state"] in LATELY and service.lately(box) or box["state"]   # as its card says it, in full
+    state = box["state"] != "working" and why_not(box["problem"]) or box["state"] in LATELY and service.lately(box) or box["state"]   # as its card says it, in full
     lines = "".join(f"<tr><td class=at>{e(moment(line.get('ts')))}</td><td>{loose(str(line.get('stage', '')))}</td><td>{loose(str(line.get('kind', '')))}</td><td>{loose(str(line.get('result', '') or line.get('by', '')))}</td>"
                     f"<td>{loose(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in reversed(box["lines"]))
     ended = service.ends_shown(box["ends"])

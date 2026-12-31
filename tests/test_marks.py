@@ -45,6 +45,16 @@ class Marks(Two):
             self.everywhere("busy"); self.assertIn('<span class="dot working busy">', self.seen(only="example")); self.assertEqual(self.system("Nyx"), {"busy"})
             self.assertIn('title="notes: working"><span class="dot busy"></span>notes', self.seen("pipeline")); self.assertRegex(self.seen("agents"), r'<span class="state"><span class="dot busy"></span>working since ')
         self.assertIn('title="notes: idle"><span class="dot idle"></span>notes', self.seen("pipeline")); self.assertIn('<span class="state"><span class="dot idle"></span>idle</span>', self.seen("agents"))
+    def test_a_job_at_work_says_so_also_where_that_run_used_up_the_month_of_its_engine(self):
+        gone = "engine 'far': 2 of 2 spent this month"
+        with unittest.mock.patch.object(run, "choose", side_effect=lambda *any, **more: (None, gone)):
+            with run.noted(self.home, "example", "notes"):
+                for view in ("pipeline", "agents"):
+                    body = self.seen(view, "example"); card = next(one for one in re.findall(r'<div class="in job">.*?</div>', body, re.S) if "<b>notes</b>" in one)
+                    self.assertIn('<span class="dot busy"></span><span class="word" title="working">working</span>', card, view); self.assertIn('<span class="tag">far</span>', card, view); self.assertNotIn("no engine", card, view); self.assertNotIn("spent this month", body, view)
+                self.assertIn("<dt>now</dt><dd>working</dd>", ui.boxed(service.detail(self.home, "example", "job/notes")))
+            card = next(one for one in re.findall(r'<div class="in job">.*?</div>', self.seen("pipeline", "example"), re.S) if "<b>notes</b>" in one)
+            self.assertIn('<span class="dot skip"></span><span class="word" title="rests until ', card); self.assertIn('<span class="tag">far</span>', card)   # the run is over: now it rests
     def test_what_is_stopped_is_switched_off_and_a_second_stop_changes_nothing(self):
         self.reject("example"); self.assertEqual(self.system("Nyx"), {"idle"})
         for _ in range(2):
