@@ -422,7 +422,7 @@ def stands_now(home, app):
     now = service.status(home, app)
     about = now["applications"].get(app, {})
     return {"read at": time.strftime("%Y-%m-%d %H:%M"), "stopped": now["stop"] or now["alone"].get(app) or "no", "at work now": [{"job": one["job"], "since": time.strftime("%H:%M", time.localtime(one["since"]))} for one in service.doing(home) if one["app"] == app],
-            "jobs that can't work": {job: service.by_words(one) for job, one in about.get("engines", {}).items() if one.get("problem")}, "addresses that are down": len(now["down"]), "work": told}
+            "jobs that can't work": {job: service.by_words(one) for job, one in about.get("engines", {}).items() if one.get("problem")}, "addresses that are down": len(now["down"].get(app, [])), "work": told}
 
 
 def told(app, before, turn, stale=False, jobs=(), started=None, stands=None):
