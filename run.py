@@ -1880,11 +1880,33 @@ HOLDING = 5             # seconds the output of a command that ended is still wa
 LOOK_EVERY = 0.1        # seconds between two looks whether a started application answers yet
 
 
+PRESSED = 600   # seconds that what a person pressed for waits for its turn among the builds: nothing starts long after they looked away
+
+
 class Halted(Exception):
-    """The application was stopped while its tests waited for their turn."""
+    """What waited for its turn among the builds of this computer was given up."""
 
 
-def tested(home, application, one, folder=None, gives_up=False):
+def place(home, app, gives_up=None, ended=lambda: False):
+    """A place for a build of this application among those of this computer (state.building). Stopped while it waits, it
+    waits on until Nyx may run again; with `gives_up`, a number of seconds, it raises Halted then, and once it waited
+    that long, and as soon as `ended` says that nobody wants it any more. Where Nyx itself is being ended no wait goes on."""
+    began = time.monotonic()
+    def held():
+        if engines_module.OVER.is_set():
+            raise engines_module.NotAsked("Nyx is being ended")
+        stop = stopped(home, app)
+        if ended():
+            raise Halted("it was ended while it waited for another build on this computer")
+        if gives_up is not None and stop is not None:
+            raise Halted(f"stopped while it waited for another build on this computer: {stop}")
+        if gives_up is not None and time.monotonic() - began >= gives_up:
+            raise Halted(f"another build on this computer took longer than the {round(gives_up / 60)} minutes this waits: try again when it is done")
+        return stop is not None
+    return state.building(home.data / "building", app, lambda: (home.host() or {}).get("builds_at_once", nyx.BUILDS_AT_ONCE), held)
+
+
+def tested(home, application, one, folder=None, gives_up=None):
     """Run the application's test commands for this schedule, in its checkout or in the folder given, and say exactly what happened.
     A command that was stopped or timed out didn't finish: it is never reported as passed or as failed. One that could
     not run at all is skipped, and is neither passed nor failed. `not_run` is why a command could not be run, or why none
@@ -1892,27 +1914,25 @@ def tested(home, application, one, folder=None, gives_up=False):
     `reasons` holds the same as a list, one for each such command.
     With what makes them ready they are a build of this computer, which has only so much room (state.building): they wait
     for a place first, and no time limit runs meanwhile. Stopped while they wait, they go on once Nyx may run again, so
-    that what an engine made is not lost; with `gives_up` they don't run at all."""
-    commands, folder = application.config["tests"].get(one["tests"], []), folder or application.path
-    at = git(folder, "rev-parse", "--short", "HEAD") + (" with changes not committed" if git(folder, "status", "--porcelain") else "")
-    lines, counts, each = [f"Checkout at {at}. {len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0, "skipped": 0}, []
-    host = home.host()   # read once, where they start: it may have changed since the job began, and every command of this run goes by the same
-    way = (host or {}).get("applications", {}).get(application.config["name"], {}).get("tests")
-    barred = live(host, application.config) or ("" if way in ("open", "sealed") else "host.toml doesn't say now that this application's tests may run")
-    room = roomed(host, application)
-    def held():
-        if (stop := stopped(home, application.config["name"])) is not None and gives_up:
-            raise Halted(f"stopped while they waited for another build on this computer to end: {stop}")
-        return stop is not None
-    def place():
-        return state.building(home.data / "building", application.config["name"], (host or {}).get("builds_at_once", nyx.BUILDS_AT_ONCE), held)
+    that what an engine made is not lost; with `gives_up`, seconds, they don't run at all then, nor after waiting that long."""
+    commands, folder, app = application.config["tests"].get(one["tests"], []), folder or application.path, application.config["name"]
+    lines, counts, each = [f"{len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0, "skipped": 0}, []
+    def rules():
+        """The owner's settings, and why they don't let these tests run, or ""."""
+        host = home.host()
+        way = (host or {}).get("applications", {}).get(app, {}).get("tests")
+        return host, live(host, application.config) or ("" if way in ("open", "sealed") else "host.toml doesn't say now that this application's tests may run")
     with outside(home), contextlib.ExitStack() as turn:   # tests take as long as they take: nothing waits for them but their own application, and a build there is no room for beside them
-        served, left = None, []
+        served, left, barred = None, [], rules()[1]
         if commands and not barred:
             try:
-                turn.enter_context(place())
+                turn.enter_context(place(home, app, gives_up))
             except Halted as error:
                 barred = str(error)
+        host, now_barred = rules()   # read where they start: it may have changed since the job began or while they waited, and every command of this run goes by the same
+        barred, room = barred or now_barred, roomed(host, application)
+        at = git(folder, "rev-parse", "--short", "HEAD") + (" with changes not committed" if git(folder, "status", "--porcelain") else "")
+        lines[0] = f"Checkout at {at}. {lines[0]}"
         try:
             served, why = (None, barred) if barred and commands else serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application), room=room, left=left) if commands else (None, "")
             if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure
@@ -2956,7 +2976,8 @@ def trying(home, application, job_name, engine, host):
                 return []
             content = {"paths": paths, "change": git(folder, "diff", "--no-color", "--ignore-submodules=none", "--no-ext-diff", f"{base}...HEAD")[:MOST]}
             if isinstance(case.get("passes"), bool):
-                after = tested(home, application, {"tests": "on_commit"}, folder)
+                with state.out_of_line(home.data):   # tests ask no engine, and can wait long for their own turn: the engines' line goes on meanwhile
+                    after = tested(home, application, {"tests": "on_commit"}, folder)
                 content["tests"] = "could not run" if "skipped" in after["each"] else "didn't finish" if not after["whole"] else "failed" if after["failed"] else "passed"
             return [{"kind": "pull-request", "content": content}]
         finally:

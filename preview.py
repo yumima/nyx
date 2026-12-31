@@ -99,10 +99,15 @@ def start(home, app, commit, who):
             threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True).start()
             url, over, end = f"http://127.0.0.1:{server.server_address[1]}/", lambda: False, lambda: (server.shutdown(), server.server_close())
         else:
-            started, broke = run.serve(application.config["build"], folder, reuse=False, keeps=run.kept(home, application))
+            with run.place(home, app, run.PRESSED, lambda: mine["ended"]):   # what makes it ready is a build like any other
+                if (why := way(home, application, commit)[1]):   # the owner may have taken it back while it waited
+                    return failed(why)
+                started, broke = run.serve(application.config["build"], folder, reuse=False, keeps=run.kept(home, application))
             if started is None:
                 return failed(broke or "it did not start")
             url, over, end = urllib.parse.urljoin(application.config["build"]["ready_url"], "/"), lambda: started.poll() is not None, lambda: run.end(started)
+    except run.Halted as error:
+        return failed(str(error))
     except Exception as error:   # said where the owner looks
         return failed(f"it could not be started ({type(error).__name__})")
     timer = threading.Timer(LASTS, stop, (home, app, commit))

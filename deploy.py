@@ -166,9 +166,9 @@ def done(home, application, command, address, commit, again, ask):
         folder.parent.mkdir(parents=True, exist_ok=True)
         run.git(application.path, "worktree", "add", "--quiet", "--force", "--detach", str(folder), commit)
         if not again and application.config["tests"].get("on_commit"):   # one that was live before is what the owner goes back to, whatever its tests say today
-            ran = run.tested(home, application, {"id": "deploy", "tests": "on_commit"}, folder, gives_up=True)   # a press is for now: nothing goes live long after it because Nyx was let run again
+            ran = run.tested(home, application, {"id": "deploy", "tests": "on_commit"}, folder, gives_up=run.PRESSED)   # a press is for now: nothing goes live long after it, behind other builds or because Nyx was let run again
             if ran["failed"] or not ran["whole"]:
-                return REFUSED, f"Nothing was put live. The tests of this commit {'fail' if ran['failed'] else 'did not all run'}: {ran['totals']}", ran["text"][-TAIL:]
+                return REFUSED, f"Nothing was put live. The tests of this commit {'fail' if ran['failed'] else 'did not all run'}: {ran['totals']}{' Not run: ' + ran['not_run'] + '.' if ran['not_run'] else ''}", ran["text"][-TAIL:]
             run.git(folder, "reset", "--quiet", "--hard")
         if run.stopped(home, app) is not None:   # put on while the tests ran
             return REFUSED, "Nyx was stopped before anything was put live.", ""

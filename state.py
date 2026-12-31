@@ -17,7 +17,10 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 
@@ -81,6 +84,7 @@ class Busy(Exception):
 
 WAIT = 10    # seconds a command waits for the one lock before it says that it is held; a cycle waits six times as long
 HELD = {}    # the one lock as this program holds it now: (folder, thread) -> its open file
+IN_LINE = {} # the engines' line, as this program stands in it now: (folder, thread) -> its open file
 AWAY = set() # and whoever of them has let it go for some long work
 TURN = threading.Lock()   # the tasks of one program take their turns among themselves, and only then ask for the one lock
 
@@ -265,12 +269,31 @@ def line(folder, given_up=None):
                 yield False
                 return
             fcntl.flock(handle, fcntl.LOCK_EX)
+        mine = (str(folder), threading.get_ident())
+        IN_LINE[mine] = handle
         try:
             yield True
         finally:
+            IN_LINE.pop(mine, None)
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+@contextlib.contextmanager
+def out_of_line(folder):
+    """Let the engines' line go for the length of some work that needs none of them, and wait in it again afterwards.
+    Whoever isn't in it does the work as they are."""
+    handle = IN_LINE.get((str(folder), threading.get_ident()))
+    if handle is None:
+        yield
+        return
+    fcntl.flock(handle, fcntl.LOCK_UN)
+    try:
+        yield
+    finally:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+
+
+MAC = sys.platform == "darwin"
 SETTLES = 60   # seconds after one build began before another is let in beside it: what a build takes shows only after a while
 SPARE = 0.5    # the share of the processors and of the memory that must be free for a build to begin beside another
 
@@ -278,10 +301,21 @@ SPARE = 0.5    # the share of the processors and of the memory that must be free
 def free_memory():
     """The share of this computer's memory that a new program could have now, or None where that can't be told."""
     try:
+        if MAC:
+            said = lambda *words: subprocess.run(words, capture_output=True, text=True, timeout=5, check=True).stdout
+            return mac_free(said("/usr/bin/vm_stat"), said("/usr/sbin/sysctl", "-n", "hw.memsize"))
         told = dict(line.split(":", 1) for line in pathlib.Path("/proc/meminfo").read_text().splitlines())
         return int(told["MemAvailable"].split()[0]) / int(told["MemTotal"].split()[0])
-    except (OSError, ValueError, KeyError, IndexError, ZeroDivisionError):
+    except (OSError, ValueError, KeyError, IndexError, ZeroDivisionError, subprocess.SubprocessError):
         return None
+
+
+def mac_free(pages, whole):
+    """The same from what a Mac's own programs say: the pages that are free or can be had without writing them out first."""
+    size = int(re.search(r"page size of (\d+) bytes", pages.splitlines()[0] if pages else "")[1]) if "page size of" in pages else 0
+    counted = {name.strip(): int(number.strip().rstrip(".")) for name, _, number in (line.partition(":") for line in pages.splitlines()[1:]) if number.strip().rstrip(".").isdigit()}
+    free = sum(counted[name] for name in ("Pages free", "Pages inactive", "Pages speculative"))
+    return free * size / int(whole) if size else None
 
 
 def roomy():
@@ -328,11 +362,12 @@ def build_begins(folder, most):
 
 
 @contextlib.contextmanager
-def building(folder, app, most=BUILDS_AT_ONCE, held=lambda: False, look=1.0):
+def building(folder, app, most=lambda: BUILDS_AT_ONCE, held=lambda: False, look=1.0):
     """A place among the builds of this computer: an application's tests and what makes them ready. It is waited for as
     long as it takes, by someone who holds no lock another build needs, and a note says so meanwhile. While `held` says
-    that the application is stopped, one that waits stays where it is and others go ahead. What is told is whether it waited."""
-    place, note = build_begins(folder, most), None
+    that the application is stopped, one that waits stays where it is and others go ahead; what it raises ends the wait.
+    `most` is asked at each look, since the owner may change the number meanwhile. What is told is whether it waited."""
+    place, note = build_begins(folder, most()), None
     try:
         if place is None:
             note = folder / f"waits.{os.getpid()}.{threading.get_ident()}"
@@ -345,7 +380,7 @@ def building(folder, app, most=BUILDS_AT_ONCE, held=lambda: False, look=1.0):
             try:
                 while place is None:
                     time.sleep(look)
-                    place = None if held() else build_begins(folder, most)
+                    place = None if held() else build_begins(folder, most())
             finally:
                 note.unlink(missing_ok=True)
                 waiting.close()
