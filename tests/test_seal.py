@@ -211,6 +211,18 @@ class Room(unittest.TestCase):
         kept = self.home / "nyx"; (kept / "checkout").mkdir(parents=True); (kept / "checkout" / "history").write_text("the history"); (kept / "record").write_text("the record")
         with seal.room(["cat", str(kept / "checkout" / "history"), str(kept / "record")], self.folder, reads=[str(kept / "checkout")], hidden=[str(kept)]) as words:
             self.assertEqual(subprocess.run(words, capture_output=True, text=True).stdout, "the history")
+    def test_a_file_a_program_may_change_is_there_as_a_copy_that_it_can_replace_and_the_owners_stays(self):
+        mine = self.home / ".agent.json"; mine.write_text("the owner's"); place = '"$HOME"' if seal.MAC else str(self.home)
+        with seal.room(["bash", "-c", f"cat {place}/.agent.json; echo its own > {place}/new && mv {place}/new {place}/.agent.json && cat {place}/.agent.json"], self.folder, writes=["~/.agent.json"]) as words:
+            self.assertEqual(subprocess.run(words, capture_output=True, text=True).stdout, "the owner'sits own\n")
+        self.assertEqual(mine.read_text(), "the owner's")
+        inside = self.home / "shown" / "settings"; inside.write_text("one")   # and one that lies in a folder it may change is the file itself
+        with seal.room(["bash", "-c", f"echo two > {place}/shown/settings"], self.folder, writes=["~/shown", "~/shown/settings"]) as words: subprocess.run(words)
+        self.assertEqual(inside.read_text(), "two\n")
+    def test_no_copy_is_made_of_what_no_room_holds_by_its_name_or_by_a_link(self):
+        kept = self.home / "nyx"; kept.mkdir(); (kept / "host.toml").write_text("the settings"); (self.home / "led").symlink_to(kept / "host.toml"); place = '"$HOME"' if seal.MAC else str(self.home)
+        with seal.room(["bash", "-c", f"cat {place}/nyx/host.toml {place}/led {kept}/host.toml"], self.folder, writes=["~/nyx/host.toml", "~/led", "/etc/hostname"], hidden=[str(kept)]) as words:
+            self.assertEqual(subprocess.run(words, capture_output=True, text=True).stdout, "")
     def test_what_goes_with_a_room_is_refused_without_one(self):
         import nyx
         host = lambda **more: {"owner": "o", "engines": {"c": {"kind": "coding", "runs": "local", "command": ["x"], **more}}}
