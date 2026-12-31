@@ -33,6 +33,16 @@ class Failing(test_goal.Goal):
         self.assertIn("The project's tests fail with all of it merged: Totals: 0 passed, 1 failed", self.newest()); self.assertNotIn("test_search_is_fast", self.newest())
     def test_tests_that_could_not_run_give_the_chief_no_output(self):
         self.listed("true", "no-such-program-here"); self.check(); self.assertNotIn("failing", self.given()); self.assertEqual(self.kept()["came"], goal.UNTOLD)
+    def test_no_line_of_a_private_key_is_given(self):
+        begins, ends, body = "-----BEGIN RSA PRIV""ATE KEY-----", "-----END RSA PRIV""ATE KEY-----", "MIIEbody1\nbody2"
+        for words, left in ((f"FAIL: a\n{begins}\n{body}\n{ends}\nafter", ("FAIL: a", "after")), (f"FAIL: a\n{begins}\n{body}", ("FAIL: a",)), (f"{body}\n{ends}\nafter", ("after",)),
+                            (f"x = '{begins}\\n{body}\\n{ends}'\nafter", ("after",)), (f"{begins}\n{body}\n{ends}\nbetween\n{begins}\n{body}\n{ends}\nafter", ("between", "after"))):
+            with self.subTest(words):
+                kept = goal.unkeyed(f"$ sh t\nresult: failed\n{goal.SAID}{words}"); self.assertNotIn("body", kept); self.assertIn("$ sh t\nresult: failed", kept)
+                for one in left: self.assertIn(one, kept)
+        self.assertEqual(goal.unkeyed("$ x\nplain words"), "$ x\nplain words")
+        self.listed("sh says.sh", says="#!/bin/sh\necho 'FAIL: test_a'\necho '-----BEGIN PRIV''ATE KEY-----'\necho MIIEbody\necho '-----END PRIV''ATE KEY-----'\nexit 1\n"); self.check()
+        given = self.given()["failing"]; self.assertIn("FAIL: test_a", given); self.assertNotIn("MIIEbody", given)
     def test_a_key_that_the_cut_of_a_long_output_goes_through_is_left_out_whole(self):
         self.listed("sh says.sh", says=f'#!/bin/sh\necho "key AKIA""ABCDEFGHIJKLMNOP"\nprintf "%0{run.TAIL - 11}d\\n" 0\nexit 1\n'); self.check()   # the last TAIL characters begin within the key
         self.assertNotIn("MNOP", self.given()["failing"]); self.assertIn("000", self.given()["failing"])

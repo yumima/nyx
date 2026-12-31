@@ -1897,12 +1897,14 @@ def place(home, app, gives_up=None, ended=lambda: False):
             raise engines_module.NotAsked("Nyx is being ended")
         stop = stopped(home, app)
         if ended():
-            raise Halted("it was ended while it waited for another build on this computer")
+            raise Halted("it was ended while it waited for its turn to build on this computer")
         if gives_up is not None and stop is not None:
-            raise Halted(f"stopped while it waited for another build on this computer: {stop}")
+            raise Halted(f"stopped before its turn to build on this computer: {stop}")
         if gives_up is not None and time.monotonic() - began >= gives_up:
             raise Halted(f"another build on this computer took longer than the {round(gives_up / 60)} minutes this waits: try again when it is done")
         return stop is not None
+    if gives_up is not None:   # what is pressed starts nothing under a stop, though there is room; work under way goes on to its end, and proposes nothing
+        held()
     return state.building(home.data / "building", app, lambda: (home.host() or {}).get("builds_at_once", nyx.BUILDS_AT_ONCE), held)
 
 

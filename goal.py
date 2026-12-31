@@ -10,6 +10,7 @@ goal. What Nyx measured and what the chief said stand apart. Something missing i
 """
 import contextlib
 import json
+import re
 import time
 
 import connectors
@@ -72,6 +73,18 @@ def due(home, st, application, ask, host):
     return merged if merged and merged[-1]["changed"] > time.time() - RECENT else []
 
 
+KEY_BEGINS, KEY_ENDS = r"-----BEGIN [^\n]*?PRIVATE KEY", r"-----END [^\n]*?PRIVATE KEY[^\n]*"
+SAID = "output (the end of it):\n"   # what run.results writes before a command's own words
+
+
+def unkeyed(said):
+    """What a failing command said, without any private key in it: the lines between a key's first and last show by themselves no sign of one.
+    A key without its end is left out to the end of the words, and one whose beginning was cut off from their beginning."""
+    head, mark, words = said.partition(SAID)
+    words = re.sub(f"{KEY_BEGINS}.*?(?:{KEY_ENDS}|\\Z)", "", words, flags=re.S)
+    return head + mark + re.sub(f"\\A.*{KEY_ENDS}", "", words, flags=re.S)
+
+
 def measured(home, application, merged, folder):
     """How the tests end on the main branch as it is in this copy: {"came": passed, failed, none or unknown, "words", "failing"}.
     `failing` is the end of what the failing commands said, without the lines that hold what looks like a key or an address."""
@@ -83,7 +96,7 @@ def measured(home, application, merged, folder):
             return {"came": "passed", "words": "They passed on exactly these files, before the last change was merged.", "failing": ""}
     said = []
     ran = run.tested(home, application, {"id": "goal", "tests": "on_commit"}, folder, said)
-    failing = "\n".join(line for line in run.plain("\n\n".join(said)).splitlines() if run.looks_like(line) is None)[-run.TAIL:]
+    failing = "\n".join(line for line in "\n\n".join(unkeyed(run.plain(one)) for one in said).splitlines() if run.looks_like(line) is None)[-run.TAIL:]
     return {"came": "failed" if ran["failed"] else "passed" if ran["whole"] else "unknown", "words": ran["totals"] + (f" {ran['not_run']}" if ran["not_run"] else ""), "failing": failing}
 
 
