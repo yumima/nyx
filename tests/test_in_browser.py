@@ -95,6 +95,23 @@ class InBrowser(Kept):
                     self.assertNotIn(says, tab.js("document.body.textContent")); path.write_text(json.dumps(note)); tab.until(f"document.body.textContent.includes({json.dumps(says)})")
                     path.unlink(); tab.until(f"!document.body.textContent.includes({json.dumps(says)})")   # and again: it goes on looking
                     self.assertEqual(tab.js("[window.same, moved.isConnected, moved.scrollLeft, scrollY].join()"), "1,true,40,30")
+    def test_no_page_is_wider_than_the_window_while_nyx_is_stopped(self):
+        """At 360 pixels, whatever the header has to say: every word of it is in the window, and the way to the details can be pressed."""
+        tab, real = self.tab, service.status; tab.say("Emulation.setDeviceMetricsOverride", width=360, height=800, deviceScaleFactor=1, mobile=False)
+        views = ("/", "/?view=needs", "/chief?only=example", "/?only=example&view=done", "/?only=example&view=launch", "/?only=example&item=example-pull-0", "/?view=agents", "/?view=pipeline", "/?view=changes", "/?view=applications", "/?view=connections", "/?view=system")
+        def measured(state, says):
+            for view in views:
+                with self.subTest(state=state, view=view):
+                    tab.js("window.old = 1"); tab.say("Page.navigate", url=self.at + view); tab.until("!window.old && document.readyState === 'complete' && !!document.querySelector('header')")
+                    self.assertIn(says, tab.js("document.querySelector('header .stopped').innerText")); self.assertNotIn("Not shown", tab.js("document.title"))
+                    self.assertLessEqual(tab.js("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)   # below 0 where room is kept for the scroll bar
+                    if view == "/":
+                        self.assertLessEqual(tab.js("document.querySelector('.side header .stopped').getBoundingClientRect().right"), 360); self.assertLessEqual(tab.js("document.querySelector('.side .foot a').getBoundingClientRect().right"), 360)
+                        self.assertTrue(tab.js("(() => { const one = document.querySelector('.side .foot a'), at = one.getBoundingClientRect(); return document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2) === one; })()"))   # nothing lies over it
+        for state, says, more in (("alone", "Halted alone: example, another. From the terminal: nyx resume", {"alone": ["example", "another"]}), ("ledger", "Ledger broken: line 12 does not follow from the one before it", {"ledger": ["line 12 does not follow from the one before it"]})):
+            with unittest.mock.patch.object(service, "status", lambda *given, more=more, **named: real(*given, **named) | more): measured(state, says)
+        for _ in range(2): service.stop(self.home, "the-owner")   # a second stop changes nothing
+        measured("stopped", "Resume from the terminal: nyx resume")
     def test_a_page_that_asks_for_itself_is_not_the_tab_that_was_opened_last(self):
         import urllib.request
         def at(path, **more):
