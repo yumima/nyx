@@ -73,16 +73,18 @@ def due(home, st, application, ask, host):
     return merged if merged and merged[-1]["changed"] > time.time() - RECENT else []
 
 
-KEY_BEGINS, KEY_ENDS = r"-----BEGIN [^\n]*?PRIVATE KEY", r"-----END [^\n]*?PRIVATE KEY[^\n]*"
+KEY_BEGINS, KEY_ENDS = r"-----BEGIN [^\n]{0,80}?PRIVATE KEY", r"-----END [^\n]{0,80}?PRIVATE KEY[^\n]*"
 SAID = "output (the end of it):\n"   # what run.results writes before a command's own words
 
 
 def unkeyed(said):
-    """What a failing command said, without any private key in it: the lines between a key's first and last show by themselves no sign of one.
-    A key without its end is left out to the end of the words, and one whose beginning was cut off from their beginning."""
+    """The end of what a failing command said, without any private key in it: the lines between a key's first and last show by themselves no sign of one,
+    so keys are taken out of the whole of it, and only then is it cut, at the start of a line. A key without its end is left out to the end of the words,
+    and one whose beginning is missing from their beginning."""
     head, mark, words = said.partition(SAID)
     words = re.sub(f"{KEY_BEGINS}.*?(?:{KEY_ENDS}|\\Z)", "", words, flags=re.S)
-    return head + mark + re.sub(f"\\A.*{KEY_ENDS}", "", words, flags=re.S)
+    words = re.sub(f"\\A.*{KEY_ENDS}", "", words, flags=re.S)
+    return head + mark + words[words.rfind("\n", 0, max(0, len(words) - run.TAIL)) + 1:].strip()
 
 
 def measured(home, application, merged, folder):

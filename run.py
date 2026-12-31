@@ -2119,7 +2119,7 @@ def serve(build, folder, reuse=True, keeps=(), room=None, left=None):
 
 def results(home, application, commands, folder, lines, counts, each, room=None, failing=None):
     """Run these commands and write down how each of them ended. Returns one reason for each that could not run.
-    With `failing`, a list, the end of what each command that failed said is added to it, from the start of a line: a key that is cut in two is not known for one."""
+    With `failing`, a list, all that each command that failed said is added to it, uncut: what may not be shown has to be taken out before the cut, since a key that is cut in two is not known for one."""
     reasons = []
     for command in commands:
         started = time.time()
@@ -2130,8 +2130,7 @@ def results(home, application, commands, folder, lines, counts, each, room=None,
         counts[how] += 1
         each.append(how)
         if how == "failed" and failing is not None:
-            begins = output.rfind("\n", 0, max(0, len(output) - TAIL)) + 1
-            failing.append(f"$ {command}\nresult: {result}\noutput (the end of it):\n{output[begins:].strip()}")
+            failing.append(f"$ {command}\nresult: {result}\noutput (the end of it):\n{output.strip()}")
         if how == "skipped":
             reasons.append(f"`{' '.join(command.split())}` could not run (exit {code})")
         record(home, app=application.config["name"], stage="test", result=how, seconds=round(time.time() - started))
