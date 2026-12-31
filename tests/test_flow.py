@@ -382,6 +382,14 @@ class Flow(Fixture):
         self.assertTrue(run.broken(each("failed", "passed"), each("passed", "failed")))                       # as many fail as before, and still one that passed is broken
         self.assertTrue(run.broken(each("didn't finish", "passed"), each("didn't finish", "didn't finish")))
         self.assertFalse(run.broken(each("failed", "passed"), each("failed", "passed"))); self.assertFalse(run.broken(each("failed", "passed"), each("passed", "passed")))
+    def test_a_test_reaches_the_bus_of_the_owners_session_only_where_the_owner_hands_it_on(self):
+        with unittest.mock.patch.dict(os.environ, {"DBUS_SESSION_BUS_ADDRESS": "unix:path=/the/owners"}):
+            says = lambda **more: run.shell('echo "$DBUS_SESSION_BUS_ADDRESS"', self.root, 20, **more)[1].strip()
+            self.assertEqual(says(apart=True), "unix:path=/nonexistent"); self.assertEqual(says(apart=True, keeps=("DBUS_SESSION_BUS_ADDRESS",)), "unix:path=/the/owners")
+            self.assertEqual(says(), "unix:path=/the/owners")   # the owner's own command, which puts an application live, signs in as they do
+            application = run.applications(self.home)["example"]; lines, counts, each = [], dict.fromkeys(("passed", "failed", "didn't finish", "skipped"), 0), []
+            run.results(self.home, application, ['test "$DBUS_SESSION_BUS_ADDRESS" = unix:path=/nonexistent'], self.root, lines, counts, each); self.assertEqual(each, ["passed"], lines)
+            self.assertEqual(run.serve({"prepare": ['test "$DBUS_SESSION_BUS_ADDRESS" = unix:path=/nonexistent']}, self.root), (None, ""))
     def test_a_change_nyx_could_not_take_is_handed_back_once_with_the_reason(self):
         self.settings('"echo all good"', '"test ! -f broken.txt"')
         asked, given = [], []
@@ -403,6 +411,8 @@ class Flow(Fixture):
         def beside(app, job, brief, inputs, folder): asked.append(brief); (pathlib.Path(folder) / "other.txt").write_text("x"); return ""
         self.assertEqual(self.happened({"plain": analyst, "coder": beside})["fix"], "held"); self.assertEqual(len(asked), 2)
         self.assertIn("It was not taken: a command that doesn't pass on the main branch doesn't pass with it either", asked[1])
+        self.assertIn("`test -f fixed.txt` fails with it, and fails there", asked[1])   # which one, and how it ended
+        self.assertEqual(run.still_which({"each": ["didn't finish", "passed"]}, {"each": ["didn't finish", "failed"]}, ["sh  test.sh", "true"]), "`sh test.sh` didn't finish with it, and didn't finish there")
         (pr,) = service.inbox(self.home)
         self.assertIn("1 passed, 1 failed", pr["content"]["tests"]); self.assertIn("Nyx could not tell", pr["content"]["tests"])   # never said to break nothing, never said to break something
         self.assertEqual(pr["content"]["summary"], "The engine said nothing about its change.")                                    # an engine's silence is said, not left blank

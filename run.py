@@ -2031,22 +2031,33 @@ def kept(home, application):
     return tuple(((home.host() or {}).get("applications", {}).get(application.config["name"], {})).get("keeps", ()))
 
 
-def shell(command, folder, limit, keeps=(), room=None, left=None):
+def shell(command, folder, limit, keeps=(), room=None, left=None, apart=False):
     """Run one command line. Returns (exit code, output), or (None, what it wrote so far) when it ran out of time.
+    With `apart` it is a test's, which gets no part of the owner's own session (see `unasked`).
     It runs in a group of its own, so whatever it started ends with it. With `room`, a list of what it may read, it
     runs in a room: the folder to change and never its history, no other part of the home folder, no network."""
     with contextlib.ExitStack() as held:
         words = ["bash", *(["-o", "pipefail"] if left is None else []), "-c", command]   # what only prepares is held to its last part, as a shell does: `yes | ./setup`
         if room is not None:
             words = held.enter_context(seal.room(words, folder, [*room, *engines_module.repository(folder)], hidden=engines_module.nyx_own()))
-        return spoken(words, folder, limit, keeps, left)
+        return spoken(words, folder, limit, keeps, left, unasked(keeps) if apart else None)
 
 
-def spoken(words, folder, limit, keeps, left=None):
+def unasked(keeps):
+    """The environment of an application's tests: without the bus of the owner's session. A browser that a test starts would ask there for the
+    password of a locked key store, on the owner's screen, and wait for it until its time is up. The owner hands the bus on by its name, in `keeps`."""
+    given = engines_module.plain(keeps)
+    return given if BUS in keeps else given | {BUS: "unix:path=/nonexistent"}   # an address that leads nowhere: without one, a program looks for the bus at its usual place
+
+
+BUS = "DBUS_SESSION_BUS_ADDRESS"
+
+
+def spoken(words, folder, limit, keeps, left=None, environment=None):
     """Run a program and hear what it says. The command itself is waited for, then its output for HOLDING seconds at
     most; however this ends, also with Nyx itself being ended, the whole group ends with it. With `left`, a list, what a
     command that ended by itself still has running is put there instead, for the caller to end."""
-    process = engines_module.started(words, cwd=folder, env=engines_module.plain(keeps), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    process = engines_module.started(words, cwd=folder, env=environment or engines_module.plain(keeps), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
     output, code = [], None
     def read():
         with process.stdout:
@@ -2094,7 +2105,7 @@ def serve(build, folder, reuse=True, keeps=(), room=None, left=None):
     if room is not None and "serve" in build:
         return None, "its tests are to run sealed, and a sealed test reaches no application that is served: tests = \"open\" in host.toml lets them"
     for command in build["prepare"]:
-        code, output = shell(command, folder, READY * 4, keeps, room, left)
+        code, output = shell(command, folder, READY * 4, keeps, room, left, apart=True)
         how, named = ending(code), f"`{' '.join(command.split())}`"
         if how == "didn't finish":
             return None, f"{named} didn't finish"
@@ -2107,7 +2118,7 @@ def serve(build, folder, reuse=True, keeps=(), room=None, left=None):
         return None, f"the application already runs at {url} from other code, so tests here would test that code"
     if "serve" not in build or answers(url):   # already running: it is used as it is, and left running afterwards
         return None, ""
-    started = engines_module.started(["bash", "-c", build["serve"]], cwd=folder, env=engines_module.plain(keeps), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+    started = engines_module.started(["bash", "-c", build["serve"]], cwd=folder, env=unasked(keeps), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
     until = time.time() + READY
     while not answers(url):
         if started.poll() is not None or time.time() > until:
@@ -2123,7 +2134,7 @@ def results(home, application, commands, folder, lines, counts, each, room=None,
     reasons = []
     for command in commands:
         started = time.time()
-        code, output = shell(command, folder, LONGEST_TEST, kept(home, application), room)
+        code, output = shell(command, folder, LONGEST_TEST, kept(home, application), room, apart=True)
         how = ending(code)
         result = {"passed": "passed", "failed": f"failed (exit {code})", "skipped": f"could not run (exit {code}): {last_words(output)}",
                   "didn't finish": "didn't finish (stopped after its time)" if code is None else "didn't finish (a part of its pipe was cut off when the next one ended)" if code == 128 + signal.SIGPIPE else f"didn't finish (it was killed, exit {code})"}[how]
@@ -2218,6 +2229,12 @@ def broken(before, after):
 def still(before, after):
     """Does a command that doesn't pass on the main branch not pass with the change either? What the change did within it can't then be told."""
     return any(was not in ("passed", "skipped") and now not in ("passed", "skipped") for was, now in zip(before["each"], after["each"]))
+
+
+def still_which(before, after, commands):
+    """Those commands by name, with how each ended with the change, for whoever is to put it right."""
+    return "; ".join(f"`{' '.join(command.split())[:120]}` {now if now != 'failed' else 'fails'} with it, and {was if was != 'failed' else 'fails'} there"
+                     for was, now, command in zip(before["each"], after["each"], commands) if was not in ("passed", "skipped") and now not in ("passed", "skipped"))
 
 
 def unmeasured(before, after):
@@ -2421,7 +2438,7 @@ def asked_to_review(home, st, application, job_name, one, outcome, engines, host
             if first != change:
                 part = f"it was shown the first {len(first):,} of the change's {len(change):,} characters" + (" and could only look up the rest" if looks else "")
             inputs = [{"id": "task", "text": task}, {"id": "tests", "text": tests}, {"id": "change", "text": first if first == change else first + "\n(cut here: the rest is longer than can be shown)"}, *line]
-            with outside(home, host, name):
+            with outside(home, host, name), noted_review(home, app, job_name, by):
                 said = engine(app, by, brief, inputs)
                 found = findings_of(said)
         except Exception as error:
@@ -2805,7 +2822,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                                 untold = f"{UNMEASURED}: {before['not_run']}"
                                 unsure, checked = "" if elsewhere else untold, f"{checked} Nyx could not tell: {untold}."
                             elif still(before, after):   # unknown is unknown: it is handed back once, and then proposed with that said
-                                unsure, checked = "" if elsewhere else UNSURE, f"{checked} Nyx could not tell: {UNSURE}."
+                                untold = f"{UNSURE}: {still_which(before, after, application.config['tests']['on_commit'])}"
+                                unsure, checked = "" if elsewhere else untold, f"{checked} Nyx could not tell: {untold}."
                             if not broke and elsewhere and now and unready(now, after):   # what was said of this computer above no longer holds
                                 unsure = f"{NOW_THERE}: {after['not_run']}"
                                 checked = f"{checked} Nyx could not tell: {unsure}."
@@ -3118,6 +3136,22 @@ def noted(home, app, job):
     finally:
         with contextlib.suppress(OSError):
             note.unlink(missing_ok=True)
+
+
+@contextlib.contextmanager
+def noted_review(home, app, job, by):
+    """While another job reads what this one made, the note of this one names it, and since when. For show, like the note itself."""
+    note, whole = home.data / "now" / (state.lock_of(job_lock(app, job)) + ".json"), None
+    with contextlib.suppress(OSError, ValueError):
+        told = note.read_text()
+        note.write_text(json.dumps(json.loads(told) | {"review": by, "review since": time.time()}))
+        whole = told
+    try:
+        yield
+    finally:
+        if whole is not None:
+            with contextlib.suppress(OSError):
+                note.write_text(whole)
 
 
 def marked(do):

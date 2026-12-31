@@ -1118,6 +1118,9 @@ def short(text):
     if len(line) <= 60:
         return line
     clause = re.split(r"\s*(?:[:;]|[.!?](?=\s)|\s\(?1[.)])", line, maxsplit=1)[0]
+    if len(clause) < 15 and re.match(r"\s*:", line[len(clause):]):   # a name before a colon says too little alone: its sentence does
+        sentence = re.split(r"[.!?](?=\s)", line, maxsplit=1)[0]
+        return sentence if len(sentence) <= HEADING else line
     clause = re.sub(r"(?:[\s,]+(?:so|that|to|and|or|by|with|for|as|such|which|in|of|the|a|e\.g|i\.e))+$", "", clause)
     return clause[:1].upper() + clause[1:] if len(clause) >= 15 else line
 
@@ -1502,7 +1505,8 @@ def under_way(home, one):
     if one.group != "working" or one.place[0] != 0:
         return ""
     app = one.ask["app"] if one.ask else one.items[0]["app"] if one.items else ""
-    since = next((each["since"] for each in service.doing(home) if (each["app"], each["job"]) == (app, one.who)), None)
+    at_it = service.at_work(service.doing(home), app, one.who) or {}
+    since, reads = at_it.get("since"), at_it.get("review")   # `reads` is the job that reads the change before it is proposed
     st = home.state()
     try:
         before = [run_["took"] for run_ in st.last_runs(app, one.who, 5) if run_["came"] == "worked" and run_["took"] is not None]
@@ -1512,7 +1516,8 @@ def under_way(home, one):
     makes = config["jobs"].get(one.who, {}).get("makes", ()) if config else ()
     import decide   # here, not at the top: it reads the modules this one does
     chief = decide.chief_of(home.host(), app)
-    does, then = (("is checking whether the goal was reached", "All tasks are merged. It runs the tests on the main branch and looks at the result as a whole.") if one.who == "chief" and one.how == "checks the goal"
+    does, then = ((f"is reading the change that {one.who} made", "Nothing to do now. What it finds wrong is told with the change.") if reads
+                  else ("is checking whether the goal was reached", "All tasks are merged. It runs the tests on the main branch and looks at the result as a whole.") if one.who == "chief" and one.how == "checks the goal"
                   else ("is reading what waits", "Nothing to do now. What it approves goes on by itself, and you are asked only what it can't decide.") if one.who == "chief" and one.how.startswith("reviews")
                   else ("is reading the project and writing the plan", "Nothing to do now. The chief approves the tasks, and asks you only what it can't decide." if chief else "Nothing to do now. The tasks appear here, and none is built before you approve them.") if "item" in makes and not one.items
                   else ("is building", "Nothing to do now. The chief reviews each change, and asks you only what it can't decide." if chief else "Nothing to do now. Each change appears here for you to review.") if "pull-request" in makes else ("is at work on it", "Nothing to do now. What it makes appears here."))
@@ -1520,9 +1525,10 @@ def under_way(home, one):
     told = service.outputs(home, app, one.who, running=True, most=1) if makes_change and since is not None else []
     name = told[0]["name"] if told and told[0]["live"] and told[0]["at"] >= since else ""   # one left by a run that died is not this run's
     said = service.output(home, app, name) if name else None
-    for_ = "" if since is None else " · just begun" if time.time() - since < 60 else f" · {took(max(90, time.time() - since))}"
-    return (f'<div class="at-it" role="status"><p><span class="dot busy"></span><b>{e(one.who)}</b> {does}{for_}</p>'
-            f'{f"<p>Now {e(held)}: it goes on by itself.</p>" if (held := service.no_room(home, app)) else ""}<p class="meta">{then}{f" Last time it took {took(before[-1])}." if before else ""}</p>{so_far(service.touched(home, app, name) if name else None, said)}</div>')
+    begun = at_it.get("review since", since)
+    for_ = "" if begun is None else " · just begun" if time.time() - begun < 60 else f" · {took(max(90, time.time() - begun))}"
+    return (f'<div class="at-it" role="status"><p><span class="dot busy"></span><b>{e(reads or one.who)}</b> {does}{for_}</p>'
+            f'{f"<p>Now {e(held)}: it goes on by itself.</p>" if (held := service.no_room(home, app)) else ""}<p class="meta">{then}{f" Last time it took {took(before[-1])}." if before and not reads else ""}</p>{so_far(service.touched(home, app, name) if name else None, said)}</div>')
 
 
 def so_far(files, said):
@@ -1535,6 +1541,11 @@ def so_far(files, said):
             + (f'<details><summary>Every step so far <small>{len(lines)}</small></summary><pre class="said live">{e(said["text"])}</pre></details>' if len(lines) > 1 else ""))
 
 
+def made_of(plan, items):
+    """The changes made of a plan that still count: one that was sent back is to be made anew, so it is none."""
+    return [item for item in items if item["kind"] == "pull-request" and item["content"].get("for") == plan["id"] and not (item["reason"] or "").startswith((service.SENT_BACK, service.HAD_AGAIN))]
+
+
 def way_of(one, chief=False):
     """The way of what was asked, from its goal to its merge, with where it stands now: what is told is what Nyx's record holds of it."""
     plans, changes = ([item for item in one.items if item["kind"] == kind] for kind in ("item", "pull-request"))
@@ -1543,15 +1554,17 @@ def way_of(one, chief=False):
     waiting = sum(item["status"] in service.OPEN for item in plans)
     kept = [item for item in plans if item["status"] == run.DONE]
     merged = sum(item["status"] == run.DONE for item in changes)
-    left = sum(not any(change["content"].get("for") == item["id"] for change in changes) for item in kept)   # approved, and no change made of it yet
+    left = sum(not made_of(item, changes) for item in kept)   # approved, and no change made of it yet
     review = sum(item["status"] in service.OPEN for item in changes)
     if one.group == "done" and not merged:   # it ended before anything of it was merged: its steps would promise what never comes
         return ""
-    at = 1 if waiting or not plans and not changes else 3 if review else 2 if left and one.group != "done" else 4
+    at = 2 if one.building and one.group == "working" else 1 if waiting or not plans and not changes else 3 if review else 2 if left and one.group != "done" else 4
     checked = one.who == "chief" and one.how.startswith(("goal reached", "checks the goal", "could not check")) or one.how == "Goal not reached yet" or chief and one.group != "done"   # only where somebody looks at the whole is that a step
     if at == 4 and one.how.startswith("goal reached"):
         at = 5
-    now = {1: "ready for you" if plans else "being written", 2: f"{len(kept) - left} of {len(kept)} built", 3: "with the chief" if one.who == "chief" else f"{review} waiting for you", 4: {"checks the goal": "being checked", "Goal not reached yet": "not reached yet"}.get(one.how, "") if checked else "", 5: ""}[at]
+    needs = [item.get("need") or {} for item in plans if item["status"] in service.OPEN]
+    has = "ready for you" if any(need.get("yours") for need in needs) else "with the chief" if any(need.get("chief") for need in needs) else "waiting"
+    now = {1: has if plans else "being written", 2: f"{len(kept) - left} of {len(kept)} built", 3: "with the chief" if one.who == "chief" else f"{review} waiting for you", 4: {"checks the goal": "being checked", "Goal not reached yet": "not reached yet"}.get(one.how, "") if checked else "", 5: ""}[at]
     steps = "".join(f'<li class="{"past" if number < at else "now busy" if number == at and one.group == "working" and one.place[0] == 0 else "now" if number == at else "next"}"{" aria-current=step" if number == at else ""}><strong>{name}</strong>{f"<small>{e(now)}</small>" if number == at and now else ""}</li>'
                     for number, name in enumerate(("Goal", "Plan", "Build", "Review", *(["Result"] if checked else []))))
     return f'<ol class="way-of" aria-label="How far it is">{steps}</ol>'
@@ -1563,9 +1576,9 @@ def tasks_of(one, inbox, item, waits):
     if not one.ask or len(plans) < 2:
         return "", set()
     yours, rows, shown = {each["id"] for each in inbox if each["need"]["yours"]}, [], set()
-    building = next((each["id"] for each in plans if each["status"] == run.DONE and not waits.get(each["id"]) and not any(change["content"].get("for") == each["id"] for change in one.items)), "") if one.building else ""   # they are taken in their order
+    building = next((each["id"] for each in plans if each["status"] == run.DONE and not waits.get(each["id"]) and not made_of(each, one.items)), "") if one.building else ""   # they are taken in their order
     for plan in plans:
-        change = max((each for each in one.items if each["kind"] == "pull-request" and each["content"].get("for") == plan["id"] and not (each["reason"] or "").startswith(service.SENT_BACK)), key=lambda each: each["made"], default=None)
+        change = max(made_of(plan, one.items), key=lambda each: each["made"], default=None)
         about = change or plan
         shown |= {plan["id"], about["id"]}
         dot, state = (("fine", "merged") if change and change["status"] == run.DONE else ("needs", "review" if change else "approve") if about["id"] in yours

@@ -482,7 +482,7 @@ def change(home, item):
 
 
 def doing(home):
-    """What is being worked on right now, for an application the job of its cycle and any that is at work on what was asked of it: [{"app", "job", "since", "pid"}], the longest at work first."""
+    """What is being worked on right now, for an application the job of its cycle and any that is at work on what was asked of it: [{"app", "job", "since", "pid"}], the longest at work first. While another job reads what one made, `review` names that job and `review since` when it began."""
     return nyx.once(home, "doing", lambda: at_it_now(home))
 
 
@@ -497,7 +497,7 @@ def at_it_now(home):
         try:
             now = json.loads(note.read_text())
             if now["born"] is not None and run.born(now["pid"]) == now["born"]:   # a note left by a cycle that died says nothing about now
-                found.append({"app": str(now["app"]), "job": str(now["job"]), "since": float(now["since"]), "pid": int(now["pid"])})
+                found.append({"app": str(now["app"]), "job": str(now["job"]), "since": float(now["since"]), "pid": int(now["pid"])} | ({"review": str(now["review"]), "review since": float(now["review since"])} if "review" in now else {}))
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return sorted(found, key=lambda one: one["since"])
@@ -2106,7 +2106,7 @@ def built_again(home, st, application, item, why, engine, by=nyx.CHIEF):
         if isinstance(plan["content"].get("after"), str):   # what it comes after was merged when it was first built
             st.say(f"let-through/{plan['id']}", "yes")
         st.unsaw(app, job, f"{plan['job']}/{plan['id']}")
-        st.set_item(item["id"], run.REJECTED, f"{SENT_BACK if by == nyx.CHIEF else 'the owner has it built again'}: {why}", item["ref"])
+        st.set_item(item["id"], run.REJECTED, f"{SENT_BACK if by == nyx.CHIEF else HAD_AGAIN}: {why}", item["ref"])
         run.record(home, app=app, job=job, stage="no", item=item["id"], kind="pull-request", by=by, **({"engine": engine} if engine else {}), reason="sent back to be built again")
     return answer(run.DONE, next_run(home, application.config, plan, job))
 
@@ -2153,6 +2153,7 @@ def by_chief(home, id, fingerprint, row):
 
 
 SENT_BACK = "the chief sent it back"   # how the reason of a change begins that is built again
+HAD_AGAIN = "the owner has it built again"   # and where its owner had it so
 
 
 def back_by_chief(home, id, fingerprint, row):
