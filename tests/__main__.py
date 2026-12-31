@@ -29,13 +29,13 @@ def of_system(path, root=HERE.parent):
     return found
 
 
-def one(path, names=None, folder=None):
+def one(path, names=None, folder=None, held=()):
     with tempfile.TemporaryDirectory(dir=folder, ignore_cleanup_errors=True) as own:   # the owner's Nyx is no part of a test: one that names no home has an empty one here
-        return ran(path, names, {"TMPDIR": own, "NYX_CONFIG": f"{own}/config", "NYX_DATA": f"{own}/data", "NYX_OWNERS": os.environ.get("NYX_CONFIG", "~/.config/nyx")})   # test_public.py alone reads the last: the names that may not be here
+        return ran(path, names, {"TMPDIR": own, "NYX_CONFIG": f"{own}/config", "NYX_DATA": f"{own}/data", "NYX_OWNERS": os.environ.get("NYX_CONFIG", "~/.config/nyx")}, held)   # test_public.py alone reads the last: the names that may not be here
 
 
-def ran(path, names, own):
-    try: done = subprocess.run([sys.executable, "-c", ALONE, *(names or ("discover", "-s", str(HERE), "-p", path.name))], cwd=HERE.parent, env={**{name: value for name, value in os.environ.items() if name not in LIVE}, **PLAIN, **own}, capture_output=True, text=True, errors="replace", timeout=LONGEST)
+def ran(path, names, own, held=()):
+    try: done = subprocess.run([sys.executable, "-c", ALONE, *(names or ("discover", "-s", str(HERE), "-p", path.name))], cwd=HERE.parent, env={**{name: value for name, value in os.environ.items() if name not in LIVE}, **PLAIN, **own}, pass_fds=held, capture_output=True, text=True, errors="replace", timeout=LONGEST)
     except subprocess.TimeoutExpired: return path.name, None, f"ERROR: {path.name}\nit didn't end in {LONGEST} seconds\n"
     return path.name, done.returncode, done.stderr
 
@@ -43,9 +43,9 @@ def ran(path, names, own):
 def main(system=False):
     began, files = time.monotonic(), sorted(HERE.glob("test*.py"), key=lambda path: -path.stat().st_size)   # the longest first, so none is left for the end
     named = {path: of_system(path) if system else None for path in files}; files = [path for path in files if named[path] != []]
-    with own_folder.of_a_run("nyx-tests-run.") as folder, concurrent.futures.ThreadPoolExecutor(min(BESIDE, os.cpu_count() or 1)) as beside:
+    with own_folder.of_a_run("nyx-tests-run.") as (folder, held), concurrent.futures.ThreadPoolExecutor(min(BESIDE, os.cpu_count() or 1)) as beside:
         ended = []
-        for told in concurrent.futures.as_completed([beside.submit(one, path, named[path], folder) for path in files]):
+        for told in concurrent.futures.as_completed([beside.submit(one, path, named[path], folder, (held,)) for path in files]):
             ended.append(told.result())
             if os.environ.get("NYX_TESTS_SHOWN"): print(f"{len(ended)} of {len(files)} files", flush=True)   # for `nyx update`, which shows it; whoever else reads these tests is told only how they ended
     count = lambda pattern, said: sum(map(int, re.findall(pattern, said, re.M)[-1:]))

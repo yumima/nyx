@@ -2495,8 +2495,11 @@ const become = (now, next) => {   // makes one part of a page what the server sa
   for (const {name} of [...now.attributes]) if (name !== "open" && !next.hasAttribute(name)) now.removeAttribute(name);   // what is unfolded is the reader's
   for (const {name, value} of next.attributes) if (name !== "open" && now.getAttribute(name) !== value) now.setAttribute(name, value);
   if (now.nodeName === "TEXTAREA" && now.value !== now.defaultValue) return;   // and so is what they wrote
-  let at = now.firstChild;
+  let at = now.firstChild; const kind = one => one.nodeName + " " + (one.id || one.className || ""), away = (from, what) => { let steps = 0; for (let one = from; one; one = one.nextSibling, steps++) if (kind(one) === what) return steps; return Infinity; };
   for (const one of [...next.childNodes]) {
+    if (at && !one.id && !at.id && at.nodeName !== one.nodeName) {   // something was taken out before this, or put in: what stands nearer tells which
+      const out = away(at, kind(one)); if (out < Infinity && out <= away(one, kind(at))) for (let left = out; left; left--) { const gone = at; at = at.nextSibling; gone.remove(); }
+    }
     const there = one.id ? [...now.children].find(each => each.id === one.id) : at && !at.id && at.nodeName === one.nodeName ? at : null;
     if (!there) { now.insertBefore(now.ownerDocument.importNode(one, true), at); continue; }
     if (there === at) at = at.nextSibling; else now.insertBefore(there, at);
@@ -2731,7 +2734,15 @@ RENEWS = BECOME + """
 const pace = page => { const said = page.querySelector('meta[name="renews"]'); return said ? +said.content * 1000 : 0; }, script = page => { const one = page.querySelector("script"); return one ? one.textContent : ""; };
 const look = async () => {
   let page = null;
-  try { const answer = await fetch(location.href, {cache: "no-store"}); if (answer.ok) page = new DOMParser().parseFromString(await answer.text(), "text/html"); } catch {}   // Nyx is closed, or busy: looked at again
+  try {
+    const answer = await fetch(location.href, {cache: "no-store", headers: {"X-Nyx-Look": "again"}});   // by this Nyx knows that nobody opened the page anew
+    if (answer.status >= 400 && answer.status < 500) return location.reload();   // what it showed is no longer there: the answer says why
+    if (answer.ok) page = new DOMParser().parseFromString(await answer.text(), "text/html");
+  } catch {}
+  if (!page && !document.querySelector(".unanswered")) {   // Nyx is closed, or can't tell: what stands here is of before, and is looked at again
+    const line = document.createElement("p"); line.className = "stopped unanswered"; line.setAttribute("role", "status"); line.textContent = "Nyx has not answered since " + new Date().toTimeString().slice(0, 5) + ". This page shows how it stood before.";
+    (document.querySelector(".wide") || document.body).prepend(line);
+  }
   if (page && script(page) && script(page) !== script(document)) return location.reload();   // it became a page that does more, which has a script and a policy of its own
   if (page) { document.title = page.title; become(document.body, page.body); }
   const next = page ? pace(page) : pace(document); if (next) setTimeout(look, next);
@@ -2964,7 +2975,7 @@ def handler(home, token, port, beside, window=None):
                 return self.lost(404, "not found: this page has nothing at that address")
             if query.get("view") == ["details"]:   # the tab that was open last, kept while this server runs
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({**({"only": query["only"][0][:200]} if "only" in query else {}), "view": beside.tab}))
-            if query.get("view", [""])[0] in HOOD:
+            if query.get("view", [""])[0] in HOOD and not self.headers.get("X-Nyx-Look"):   # a page that asks for itself again was not opened by anyone
                 beside.tab = query["view"][0]
             if window:
                 window.loaded = True

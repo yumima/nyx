@@ -95,6 +95,24 @@ class InBrowser(Kept):
                     self.assertNotIn(says, tab.js("document.body.textContent")); path.write_text(json.dumps(note)); tab.until(f"document.body.textContent.includes({json.dumps(says)})")
                     path.unlink(); tab.until(f"!document.body.textContent.includes({json.dumps(says)})")   # and again: it goes on looking
                     self.assertEqual(tab.js("[window.same, moved.isConnected, moved.scrollLeft, scrollY].join()"), "1,true,40,30")
+    def test_a_page_that_asks_for_itself_is_not_the_tab_that_was_opened_last(self):
+        import urllib.request
+        def at(path, **more):
+            with urllib.request.urlopen(urllib.request.Request(self.at + path, headers=more)) as answer: return answer.url
+        at("/?view=connections"); at("/?view=system", **{"X-Nyx-Look": "again"}); self.assertIn("view=connections", at("/?view=details")); at("/?view=system"); self.assertIn("view=system", at("/?view=details"))
+    def test_what_was_unfolded_stays_when_something_over_it_goes_or_comes(self):
+        tab, real = self.tab, ui.crew; over = [True]
+        with unittest.mock.patch.object(ui, "renews", lambda seconds, real=ui.renews: real(1)), unittest.mock.patch.object(ui, "crew", lambda *given: ('<p class="said">it rests</p>' if over[0] else "") + real(*given).replace("<details><summary>More", ("<p>a line more</p>" if over[0] else "") + "<details><summary>More")):
+            tab.say("Page.navigate", url=f"{self.at}/?view=agents"); tab.until("document.readyState === 'complete' && document.querySelectorAll('.agent details').length > 1"); tab.js("window.folds = [...document.querySelectorAll('.wide details')]; folds.forEach(one => one.open = true)")
+            for there in (False, True):
+                over[0] = there; tab.until(f"document.body.textContent.includes('it rests') === {json.dumps(there)}"); self.assertTrue(tab.js("folds.every(one => one.isConnected && one.open)"), there)
+    def test_a_page_that_gets_no_answer_says_so_and_goes_on_once_there_is_one(self):
+        tab = self.tab
+        with unittest.mock.patch.object(ui, "renews", lambda seconds, real=ui.renews: real(1)):
+            tab.say("Page.navigate", url=f"{self.at}/?view=system"); tab.until("document.readyState === 'complete' && !!document.querySelector('.wide')"); tab.js("window.same = 1; window.real = fetch; window.fetch = () => Promise.reject(new TypeError('gone'))")
+            tab.until("document.body.textContent.includes('Nyx has not answered since')"); time.sleep(1.5); self.assertEqual(tab.js("document.querySelectorAll('.unanswered').length"), 1)
+            tab.js("window.fetch = real"); tab.until("!document.querySelector('.unanswered')"); self.assertEqual(tab.js("window.same"), 1)
+            tab.js("window.fetch = () => Promise.resolve(new Response('', {status: 404}))"); tab.until("window.same === undefined")   # what it was about is gone: loaded anew, the page says why
     def test_a_page_whose_subject_was_let_go_of_still_shows_what_is_new(self):
         tab = self.tab; tab.go(f"{self.at}/?only=example&item=example-pull-0"); tab.js("document.querySelector('.mid > .ask button[name=leave]').click()")
         tab.until("location.pathname + location.search === '/chief?only=example' && document.readyState === 'complete'"); self.keep("late", "found late")

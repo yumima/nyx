@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """`python3 tests --system` runs the tests whose outcome depends on the system, known by what they use, and none is left out unseen."""
-import fcntl, importlib.util, pathlib, sys, tempfile, unittest
+import fcntl, importlib.util, os, pathlib, subprocess, sys, tempfile, unittest
 HERE = pathlib.Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("nyx_test_runner", HERE / "__main__.py"); runner = importlib.util.module_from_spec(spec); spec.loader.exec_module(runner)
 FILE = """import os, unittest
@@ -38,10 +38,26 @@ class OfSystem(unittest.TestCase):
             (killed / "held").touch(); (top / "run.d").symlink_to(others)
             with open(goes_on / "held", "w") as held:
                 fcntl.flock(held, fcntl.LOCK_EX)
-                with runner.own_folder.of_a_run("run.", top) as mine:
+                with runner.own_folder.of_a_run("run.", top) as (mine, _):
                     self.assertEqual({one.name for one in top.iterdir()}, {"run.b", "run.c", "run.d", mine.name}); self.assertTrue((goes_on / "kept").exists())
                     with runner.own_folder.of_a_run("run.", top): self.assertTrue(mine.exists())   # two at once leave each other alone
             self.assertFalse(mine.exists())
+    def test_a_folder_whose_rights_were_taken_or_that_was_never_finished_is_removed_too(self):
+        with tempfile.TemporaryDirectory() as top:
+            top = pathlib.Path(top); shut, begun = top / "run.a", top / "run.b"; (shut / "work/shut/deep").mkdir(parents=True); (shut / "held").touch(); (shut / "work/shut").chmod(0); begun.mkdir(); os.utime(begun, (1, 1))
+            with runner.own_folder.of_a_run("run.", top): self.assertFalse(shut.exists()); self.assertFalse(begun.exists())
+    def test_a_folder_is_in_use_until_the_last_program_of_its_run_has_ended(self):
+        with tempfile.TemporaryDirectory() as top:
+            top = pathlib.Path(top); killed = "import os, pathlib, subprocess, sys; sys.path.insert(0, sys.argv[1]); import own_folder\nwith own_folder.of_a_run('run.', sys.argv[2]) as (folder, held): print(subprocess.Popen(['sleep', '60'], pass_fds=(held,), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid, folder, flush=True); os._exit(9)"
+            pid, left = subprocess.run([sys.executable, "-c", killed, str(HERE), str(top)], capture_output=True, text=True).stdout.split(); left = pathlib.Path(left)
+            try:
+                with runner.own_folder.of_a_run("run.", top): self.assertTrue(left.exists())
+            finally: os.kill(int(pid), 9)
+            for _ in range(200):
+                with runner.own_folder.of_a_run("run.", top): pass
+                if not left.exists(): break
+                __import__("time").sleep(.02)
+            self.assertFalse(left.exists())
 
 
 if __name__ == "__main__":
