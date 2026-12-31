@@ -140,6 +140,19 @@ class Opening(test_first_steps.Steps):
         self.assertEqual(done["app"], ""); self.assertIn('plans = "ask"', done["lines"][0]); self.assertEqual(self.listed(), ""); self.assertFalse((self.home.config / "projects" / "shop").exists()); self.assertIn(table, self.host.read_text())
         self.host.write_text(self.host.read_text() + 'plans = "ask"\n'); self.assertEqual(self.open()["app"], "shop")
 
+    def test_an_opening_that_fails_late_leaves_an_earlier_table_as_it_stands(self):
+        opening.granted(self.home, "shop", ["sh test.sh"], "", False); before = self.host.read_text()
+        for fails in ({"return_value": (None, ["not this one"])}, {"side_effect": OSError}):
+            for _ in range(2):   # and done twice
+                with unittest.mock.patch.object(opening.ops, "add", **fails): self.assertEqual(self.open()["app"], "")
+                self.assertEqual(self.host.read_text(), before); self.assertEqual(self.listed(), ""); self.assertFalse((self.home.config / "projects" / "shop").exists())
+
+    def test_an_opening_whose_table_could_not_be_written_is_refused_and_leaves_nothing(self):
+        before = self.host.read_text()
+        for error, why in ((service.state.Busy("held"), "nothing was opened: Busy"), (connect.Refused("host.toml can't be read"), "nothing was opened: host.toml can't be read")):
+            with unittest.mock.patch.object(connect, "renewed", side_effect=error): done = self.open()
+            self.assertEqual((done["app"], done["lines"]), ("", [why])); self.assertEqual(self.host.read_text(), before); self.nothing_left()
+
     def test_a_project_with_a_usable_nyx_of_its_own_keeps_its_rules(self):
         files, _ = opening.files_of(opening.look(self.home, self.shop), "the-owner", GOAL, [], True, True, False, False, "")
         for path, data in files.items():
