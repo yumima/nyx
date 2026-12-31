@@ -1490,10 +1490,10 @@ def maker_of(host, name):
 
 def called(engine, model=""):
     """An engine and its model as people are told of them: hearth (qwen4). A model that is a file goes by the file's name alone: where it lies is this computer's business."""
-    plain = lambda words: " ".join(re.sub(r"[<>,\x00-\x1f\x7f]", " ", str(words or "")).split())[:80]
+    plain = lambda words: " ".join(re.sub(r"[<>,\x00-\x1f\x7f]", " ", str(words or "")).split())
     model = plain(model)
     model = re.split(r"[\\/]", model.rstrip("\\/"))[-1] if re.match(r"[/~.\\]|[A-Za-z]:[\\/]", model) else model
-    return plain(engine) + (f" ({model})" if model else "")
+    return plain(engine)[:80] + (f" ({model[:80]})" if model else "")
 
 
 def signed(makers):
