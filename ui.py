@@ -111,10 +111,11 @@ a.box { cursor: pointer; } a.box:hover .card, a.box.on .card { stroke: var(--tin
 pre.words { white-space: pre-wrap; font: inherit; font-size: var(--t-m); padding: .8rem 1rem; border-radius: var(--r-s); background: var(--pill); max-width: 50rem; }
 .in p { margin: .3rem 0 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in form { float: right; }
 .in.reading, .in.target { display: flex; flex-direction: column; justify-content: center; padding: 0 .7rem; } .in.reading b, .in.target b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .in .tags { gap: .2rem; } .in .tag { box-sizing: border-box; max-width: 100%; padding: .05rem .4rem; white-space: normal; word-break: break-all; } .in.reading b, .in.target b { font-size: var(--t-s); } .in.reading small, .in.target small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dot { display: inline-block; width: .55rem; height: .55rem; border-radius: 50%; margin-right: .4rem; background: var(--soft); } .timeline { display: block; box-sizing: content-box; background: var(--card); border-radius: var(--r-m); border: 1px solid var(--line); } .timeline .tick { stroke: var(--line); } .timeline .lane { stroke: var(--line); stroke-dasharray: 2 4; }
-.timeline text { font-size: 12px; fill: var(--soft); } .timeline .who { font-size: 12px; fill: var(--ink); } .bar.fine { fill: var(--ok); } .bar.wrong { fill: var(--bad); } .bar.skip { fill: var(--wire); } .bar.busy { fill: var(--tint); }
+.dot { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; margin-right: .4rem; background: var(--soft); } .timeline { display: block; box-sizing: content-box; background: var(--card); border-radius: var(--r-m); border: 1px solid var(--line); } .timeline .tick { stroke: var(--line); } .timeline .lane { stroke: var(--line); stroke-dasharray: 2 4; }
+.timeline text { font-size: 12px; fill: var(--soft); } .timeline .who { font-size: 12px; fill: var(--ink); } .bar.fine { fill: var(--ok); } .bar.wrong { fill: var(--bad); } .bar.skip { fill: none; stroke: var(--wire); pointer-events: all; } .bar.busy { fill: var(--tint); }
 pre.said { max-height: 32rem; overflow: auto; background: var(--card); } a.chip { text-decoration: none; } .tag.by-agent { background: var(--tint); color: var(--on); } .tag.by-merge { background: none; border: 1px solid var(--line); }
-.dot.fine { background: var(--ok); } .dot.skip { background: none; border: 2px solid var(--soft); } .dot.needs { background: var(--gold); border: 1px solid var(--brass); } .dot.wrong { background: var(--bad); }
+.dot.idle { clip-path: circle(32%); } .dot.skip { background: none; border: 2px solid var(--soft); } .dot.fine, .dot.wrong, .dot.needs, .dot.off { border-radius: 0; } .dot.fine { background: var(--ok); clip-path: polygon(0 55%, 16% 38%, 38% 60%, 84% 10%, 100% 26%, 38% 92%); } .dot.needs { background: var(--brass); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.dot.wrong { background: var(--bad); clip-path: polygon(0 18%, 18% 0, 50% 32%, 82% 0, 100% 18%, 68% 50%, 100% 82%, 82% 100%, 50% 68%, 18% 100%, 0 82%, 32% 50%); } .dot.off { background: var(--soft); clip-path: polygon(0 35%, 100% 35%, 100% 65%, 0 65%); }
 .tags { display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; } .tag { padding: .05rem .5rem; border-radius: 1rem; background: var(--pill); font-size: var(--t-s); } .open-now { margin: 0; padding: 0; list-style: none; } .open-now > li { padding: .6rem 0; border-top: 1px solid var(--line); } .open-now p { margin: .2rem 0; } .open-now ul { margin: .3rem 0; padding-left: 1.2rem; } .tag.open { background: var(--gold); color: var(--on-gold); } .tag.right { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); } .tag.wrong { background: color-mix(in srgb, var(--bad) 16%, transparent); color: var(--bad); }
 header a.tab, .hood a.tab, .foot a.tab { color: var(--soft); text-decoration: none; padding: .25rem .7rem; border-radius: 1rem; font-size: var(--t-m); font-weight: 500; max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .hood a.tab.on { background: var(--pill); color: inherit; }
 header .sign { order: -1; flex: none; z-index: 1; margin-right: -2.6rem; pointer-events: none; } .sign .m, .sign .l { fill: #2a2560; } .sign .g { fill: #c98500; } .sign .n { fill: Canvas; } .sign .o { stroke: Canvas; }
@@ -130,7 +131,7 @@ header a.tab.name { color: inherit; font-size: var(--t-l); font-weight: 700; pad
 .agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: 1rem; } .agents > div.agent { padding: .9rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .agents > div.agent > a { color: inherit; text-decoration: none; } .agents > div.agent > a:hover { text-decoration: underline; } .agents > div.agent details { margin: .4rem 0 0; font-size: var(--t-s); }
 a.agent { display: block; padding: .9rem 1rem; border-radius: var(--r-m); background: var(--card); border: 1px solid var(--line); color: inherit; text-decoration: none; }
 a.agent:hover { border-color: var(--tint); } .agent b { font-size: var(--t-m); } .agent p { margin: .35rem 0 0; font-size: var(--t-s); } .agent small { color: var(--soft); } .agent .state { float: right; color: var(--soft); font-size: var(--t-s); font-weight: 600; }
-.agent .when .dot { margin: 0 0 0 .2rem; width: .45rem; height: .45rem; } .dot.busy { background: var(--tint); animation: beat 1.2s ease-in-out infinite; } @keyframes beat { 50% { background-color: color-mix(in srgb, var(--tint) 35%, transparent); } } .wide table { background: var(--card); border-radius: var(--r-m); } .wide td { padding: .35rem .8rem; vertical-align: baseline; } .wide td a { color: inherit; text-decoration: none; } .wide td a:hover, .wide td a:focus-visible, .rows a:hover, .rows a:focus-visible { text-decoration: underline; } .rows a { color: inherit; text-decoration: none; font-weight: 500; } .rows small { color: var(--soft); }
+.agent .when .dot { margin: 0 0 0 .2rem; } .dot.busy { background: none; border: .2rem solid var(--tint); border-right-color: transparent; animation: beat 1.2s ease-in-out infinite; } @keyframes beat { 50% { background-color: color-mix(in srgb, var(--tint) 35%, transparent); } } .wide table { background: var(--card); border-radius: var(--r-m); } .wide td { padding: .35rem .8rem; vertical-align: baseline; } .wide td a { color: inherit; text-decoration: none; } .wide td a:hover, .wide td a:focus-visible, .rows a:hover, .rows a:focus-visible { text-decoration: underline; } .rows a { color: inherit; text-decoration: none; font-weight: 500; } .rows small { color: var(--soft); }
 .judge { display: flex; gap: .4rem; align-items: center; margin-top: .6rem; } .judge input[type=text] { font: inherit; flex: 1; max-width: 26rem; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: var(--r-s); background: none; color: inherit; } .judge label { display: inline-flex; align-items: center; min-height: 1.75rem; } .when { margin-left: auto; font-size: var(--t-s); }
 button.run { padding: .1rem .7rem; font-size: var(--t-s); font-weight: 600; border: 1px solid var(--wire); border-radius: 1rem; background: var(--card); color: var(--tint); }
 :focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; } a.box:focus-visible .card { stroke: var(--tint); stroke-width: 3; }
@@ -143,7 +144,7 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .side a.new, .side a.talk { display: flex; align-items: center; gap: .6rem; font-weight: 500; } .side a svg.i { flex: none; fill: none; stroke: var(--soft); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .side h3 { margin: 1.25rem .75rem .35rem; font-weight: 500; } .finished { margin: 1rem 0 0; } .finished > summary { display: flex; align-items: center; gap: .4rem; padding: .35rem .75rem; border-radius: var(--r-s); list-style: none; color: var(--soft); } .finished > summary::-webkit-details-marker { display: none; } .finished > summary:hover { background: var(--pill); } .finished > summary h3 { margin: 0; padding: 0; } .finished > summary::after { content: ""; padding: .15rem; margin-left: auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); } .finished[open] > summary::after { transform: rotate(45deg); }
 .side a.entry { position: relative; padding: .4rem .75rem .45rem 1.9rem; } a.entry small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } a.entry b { display: block; overflow-wrap: anywhere; font-weight: 400; font-size: var(--t-m); line-height: 1.4; } a.entry:has(.needs) b { font-weight: 600; }
-.entry .dot { position: absolute; left: .8rem; top: .85rem; margin: 0; width: .5rem; height: .5rem; } .entry .dot.working.skip { background: none; border: 1.5px solid var(--wire); } .entry .dot.done { background: none; border: 0; animation: none; } .entry .dot.done::before { position: absolute; left: -.1rem; top: -.45rem; font-size: var(--t-s); font-weight: 700; line-height: 1.4; } .entry .dot.done.fine::before { content: "✓"; color: var(--ok); } .entry .dot.done.wrong::before { content: "✕"; color: var(--bad); }
+.entry .dot { position: absolute; left: .7rem; top: .75rem; margin: 0; }
 .mid { display: flex; flex-direction: column; } .mid .work { flex: 1; min-height: 0; overflow: auto; } .mid iframe { flex: 1; min-height: 0; width: 100%; border: 0; } .mid iframe.short { flex: none; height: 9rem; } .mid iframe.bar { flex: none; height: 4.7rem; } .mid > .said { margin: 0; border-radius: 0; overflow-wrap: anywhere; }
 .fresh[hidden] { display: none; } .fresh:not([hidden]) { display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 0 1rem .75rem; text-align: center; } .fresh h2 { font-size: var(--t-xl); } .fresh p { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; max-width: 40rem; margin: .4rem 0; } .fresh a.chip { padding: .3rem .9rem; } .mid:has(> .fresh:not([hidden])) { justify-content: center; } .mid:has(> .fresh:not([hidden]))::after { content: ""; height: 12vh; } .mid:has(> .fresh:not([hidden])) > .ask textarea { min-height: 5rem; }
 .mid > .ask { flex: none; flex-flow: row wrap; align-items: center; gap: .25rem .75rem; width: calc(100% - 2rem); max-width: 44rem; margin: .5rem auto 1rem; padding: .75rem .75rem .6rem 1rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--card); box-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 6px 20px rgb(0 0 0 / .05); } .mid > .ask:has(textarea:focus-visible) { border-color: var(--wire); }
@@ -239,7 +240,7 @@ def shortly(text, most):
         return text
     short, at = text[:most - 1], text.rfind(" ", 0, most)
     short = text[:at] if at >= most // 2 else short
-    if short.count("`") % 2:
+    if short.count("`") % 2 and "`" in text[len(short):]:   # one that stands alone, as typed for an apostrophe, parts no pair
         short = short.rpartition("`")[0].rstrip() or short
     return short.rstrip() + "…"
 
@@ -272,7 +273,7 @@ def called(item):
     return shortly(title_of(item), 80) or item["kind"]
 
 
-STANDS = {"working": "busy", "idle": "fine", "not yet run": "", "skipped": "skip", "resting": "skip"}   # how a job stands, as a dot; any other word is of what broke
+STANDS = {"working": "busy", "idle": "idle", "not yet run": "idle", "skipped": "skip", "resting": "skip"}   # how a job stands, as a dot; any other word is of what broke
 LATELY = ("idle", "skipped", "broke off")   # the states that are of the last run, so that what the ledger says of it tells more
 CAME = {"worked": ("fine", "did its work"), "skipped": ("skip", "was skipped"), "failed": ("wrong", "broke off"), "": ("skip", "was skipped or broke off: which is not known")}   # how a run came out, as a dot and in words
 
@@ -774,7 +775,8 @@ CLOSE = (212, 160, 56)   # a card, a pill and the room between where the picture
 
 def tags_on(node):
     """The tags of a job's card, each (its class, its words): the engine that does it, its mode, and its record by people's word."""
-    engine = node["engine"] or (service.SPENT.search(node["problem"])[1] if node["state"] == "resting" else "no engine")
+    spent = service.SPENT.search(node["problem"]) if node["state"] in ("resting", "working") else None   # the run at work can be the one that used up its engine's month
+    engine = node["engine"] or (spent[1] if spent else "no engine")
     waits = node["waits"] if "waits" in node else [("tag open", f'{node["open"]} open')] if node["open"] else []
     return [("tag", engine), ("tag mode", node["mode"]), *waits, *((f"tag {name}", f"{node[name]} {name}") for name in ("right", "wrong") if node[name])]
 
@@ -828,7 +830,7 @@ def drawn(one, token, chosen=""):
     if "problem" in one:
         return f'<span class="chip" title="{e(one["problem"])}"><span class="dot wrong"></span>{e(one["app"])}: {e(shortly(one["problem"], 60))}</span>'
     if not one["nodes"]:
-        return f'<span class="chip"><span class="dot"></span>{e(one["app"])}: No job is enabled.</span>'
+        return f'<span class="chip"><span class="dot off"></span>{e(one["app"])}: No job is enabled.</span>'
     nodes = {node["id"]: node for node in one["nodes"]}
     columns, chains = {}, []
     for node in one["nodes"]:
@@ -900,7 +902,7 @@ def drawn(one, token, chosen=""):
             inside = f'<b>{e(node["name"])}</b><small title="{e(word)}">{e(word)}</small>'
         else:
             state = STANDS.get(node["state"], "wrong")
-            word = f"rests until {run.begins_again()}" if node["state"] == "resting" else node["problem"] or node["state"] in LATELY and service.lately(node) or node["state"]
+            word = f"rests until {run.begins_again()}" if node["state"] == "resting" else node["state"] != "working" and node["problem"] or node["state"] in LATELY and service.lately(node) or node["state"]
             press = button("run", token, "Run", "run", "Run " + node["name"] + " now", app=one["app"], job=node["name"])
             inside = (f'<b>{e(node["name"])}</b><small>{e(node["schedule"]).replace("_", " ")}</small>'
                       f'<p class="now"><span class="dot {state}"></span><span class="word" title="{e(word)}">{e(word[:60])}</span><span class="when">{e(moment(node["ran"], short=True))}</span></p>'
@@ -923,10 +925,11 @@ def drawn(one, token, chosen=""):
             f'<defs>{tip("tip")}{tip("tip-live")}</defs>{"".join(line(chain) for chain in chains)}{"".join(round_(number, a, b) for number, (a, b) in enumerate(back))}{drawn}</svg></div></section>')
 
 
-def system(told):
+def system(told, found=()):
     """Everything involved and where it is, as one picture: the owner and this computer's Nyx in the middle, the
-    applications it looks after on the left, the code hosts and their chiefs on the right, the engines below."""
-    nyx, apps, engines_shown = told["nyx"], told["applications"], told["engines"]
+    applications it looks after on the left, the code hosts and their chiefs on the right, the engines below.
+    `found` is every application as service.projects tells of it: each has the mark here that it has in the menu."""
+    nyx, apps, engines_shown, known = told["nyx"], told["applications"], told["engines"], {one["name"]: one for one in found}
     hosts = [one for one in apps if one["host"]]
     W, GAP, LEFT, MID, RIGHT, TOP, ROW = 300, 14, 10, 455, 900, 150, 5   # as wide as a window of 1280 shows; at most ROW engines beside each other
     place, cards, lines, listed = {}, [], [], {}
@@ -952,19 +955,21 @@ def system(told):
     card("nyx", MID, TOP, 176, "nyx", "Nyx", [f'page <code>{e(nyx["page"])}</code> · terminal <code>nyx</code>' if nyx["page"] else "",
          f'<b>working: {e(", ".join(one["app"] + " · " + one["job"] for one in doing))}</b>' if doing else f'idle · last ran {e(moment(nyx["last"]) or "never")}',
          "stopped: " + e(nyx["stop"]) if nyx["stop"] else "halted alone: " + e(", ".join(nyx["alone"])) if nyx["alone"] else "not stopped", "ledger verified" if nyx["ledger"] else "LEDGER BROKEN",
-         f'record <code>{e(nyx["data"])}</code>', f'settings <code>{e(nyx["settings"])}</code>'], "wrong" if nyx["stop"] or not nyx["ledger"] else "busy" if doing else "fine")
+         f'record <code>{e(nyx["data"])}</code>', f'settings <code>{e(nyx["settings"])}</code>'], "wrong" if not nyx["ledger"] else "off" if nyx["stop"] else "busy" if doing else "idle")
     wire("owner", "nyx", "the page and the terminal", "down")
     y = TOP
     for one in apps:
+        about = known.get(one["name"]) or {"state": "idle" if one["usable"] else "not usable", "on": one["jobs"]}
+        agents = f'{one["jobs"]} agent{"" if one["jobs"] == 1 else "s"}' if one["jobs"] else "no job is switched on"
         card(f'app/{one["name"]}', LEFT, y, 88, "job", one["name"], [e(one["repo"]) or "no repository named", f'<code>{e(one["where"])}</code>',
-             e(one["problem"]) if not one["usable"] else f'{one["jobs"]} agent{"" if one["jobs"] == 1 else "s"} · tests {"run here" if one["tests"] else "not run here"}'], "fine" if one["usable"] else "wrong", "app", "window")
+             e(one["problem"]) if not one["usable"] else f'{about["state"]} · {agents} · tests {"run here" if one["tests"] else "not run here"}'], spot(about), "app", "window")
         wire(f'app/{one["name"]}', "nyx", "" if y > TOP else "reads .nyx · runs tests")
         y += 88 + GAP
     left = y
     y = TOP
     for one in hosts:
         card(f'host/{one["name"]}', RIGHT, y, 76, "target", f'{one["host"]}: {one["repo"]}', ["issues · pull requests on nyx/* branches", "Nyx opens there" if one["proposals"] else "not allowed yet in host.toml"],
-             "fine" if one["proposals"] else "idle", "outside", "branch")
+             "fine" if one["proposals"] else "off", "outside", "branch")
         wire("nyx", f'host/{one["name"]}', "" if y > TOP else "issues · pull requests")
         y += 76 + GAP
     if hosts:
@@ -975,7 +980,7 @@ def system(told):
     each = min(W, (RIGHT + W - LEFT + 20) // beside - 20)
     for at, one in enumerate(engines_shown):
         x = MID + W / 2 - (beside * (each + 20) - 20) / 2 + at % ROW * (each + 20)
-        card(f'engine/{one["name"]}', round(x), low + at // ROW * (104 + 2 * GAP), 104, "job", one["name"], [f'{e(one["kind"])} · {e(one["runs"])} · <code>{e(one["where"])}</code>', e(one["model"]),
+        card(f'engine/{one["name"]}', round(x), low + at // ROW * (104 + 2 * GAP), 104, "job", one["name"], [f'{e(one["kind"])} · {e(one["runs"])}' + (f' · <code>{e(one["where"])}</code>' if one["where"] else ""), e(one["model"]),
              "does: " + e(", ".join(one["jobs"])) if one["jobs"] else "no agent uses it", "" if one["ready"] else "can not be started"], "fine" if one["ready"] else "wrong", "engine", "core", each)
         wire("nyx", f'engine/{one["name"]}', "task down · answer up" if one is engines_shown[0] else "", "down")
     width = max([px + pw for px, py, pw, ph in place.values()]) + 10
@@ -1007,9 +1012,9 @@ def timeline(found, now, span=86400):
         for ran in agent["runs"]:
             if ran["at"] < start:
                 continue
-            begun = ran["at"] - (ran["took"] or 0)
+            begun, inset = ran["at"] - (ran["took"] or 0), 1 if ran["came"] == "failed" else 5   # the bar of a run that broke off is higher than the others
             words = f'{moment(ran["at"], short=True)} · {took(ran["took"]) or "how long is not known"} · {CAME[ran["came"]][1]}'
-            bars.append(f'<rect class="bar {CAME[ran["came"]][0]}" x="{min(x(begun), LEFT + WIDE - 4):.1f}" y="{y + 5}" width="{max(4.0, x(ran["at"]) - x(begun)):.1f}" height="{ROW - 10}" rx="3"><title>{e(words)}</title></rect>')
+            bars.append(f'<rect class="bar {CAME[ran["came"]][0]}" x="{min(x(begun), LEFT + WIDE - 4):.1f}" y="{y + inset}" width="{max(4.0, x(ran["at"]) - x(begun)):.1f}" height="{ROW - 2 * inset}" rx="3"><title>{e(words)}</title></rect>')
         if agent["since"]:
             bars.append(f'<rect class="bar busy" x="{min(x(agent["since"]), LEFT + WIDE - 4):.1f}" y="{y + 5}" width="{max(4.0, x(now) - x(agent["since"])):.1f}" height="{ROW - 10}" rx="3"><title>working since {e(moment(agent["since"], short=True))}</title></rect>')
         rows.append(f'<text class="who" x="{LEFT - 12}" y="{y + ROW / 2 + 4:.0f}" text-anchor="end"><title>{e(agent["job"])}</title>{e(agent["job"] if len(agent["job"]) <= 18 else agent["job"][:17] + "…")}</text><line class="lane" x1="{LEFT}" y1="{y + ROW / 2:.0f}" x2="{LEFT + WIDE}" y2="{y + ROW / 2:.0f}"/>{"".join(bars)}')
@@ -1079,7 +1084,7 @@ def boxed(box, inbox=()):
         ends = "read by" if box["kind"] == "reading" else "made by"
         return (f'<h2>{e(box["name"])}</h2><p class="meta">{e(box["app"])} · {e(box["note"])}</p>'
                 + (f'<dl><dt>{ends}</dt><dd>{e(", ".join(box["jobs"]))}</dd></dl>' if box["jobs"] else "") + (items if box["kind"] != "reading" else ""))
-    state = why_not(box["problem"]) or box["state"] in LATELY and service.lately(box) or box["state"]   # as its card says it, in full
+    state = box["state"] != "working" and why_not(box["problem"]) or box["state"] in LATELY and service.lately(box) or box["state"]   # as its card says it, in full
     lines = "".join(f"<tr><td class=at>{e(moment(line.get('ts')))}</td><td>{loose(str(line.get('stage', '')))}</td><td>{loose(str(line.get('kind', '')))}</td><td>{loose(str(line.get('result', '') or line.get('by', '')))}</td>"
                     f"<td>{loose(str(line.get('reason', '')) if line.get('reason') != line.get('result') else '')}</td></tr>" for line in reversed(box["lines"]))
     ended = service.ends_shown(box["ends"])
@@ -1198,7 +1203,7 @@ def pieces(home, app, inbox):
             """(its group, its place there, who has it, how it stands, its dot)"""
             yours = min((order[one["id"]] for one in mine if one["id"] in waiting and waiting[one["id"]]["need"]["yours"]), default=None)
             if yours is not None:
-                return "needs", yours, "you", next(one["need"]["ask"] for id, one in waiting.items() if order[id] == yours), "skip"
+                return "needs", yours, "you", next(one["need"]["ask"] for id, one in waiting.items() if order[id] == yours), "needs"
             if asking and asking["state"] == "working":
                 return "working", (0, asking["at"]), asking["job"], since(asking["job"]), "busy"
             to_come = [(one, *found) for one in mine if (found := coming(one))]
@@ -1449,14 +1454,14 @@ def launch(home, token, app, said=""):
     job = application.config["jobs"].get("marketing")
     import opening   # here, not at the top: it reads the modules this one does
     if job is None and service.nyx.settings_folder(application.path, home.config / "apps").resolve() != opening.place(home, app).resolve():   # Nyx writes in no settings but those it keeps
-        market = part("skip", "Marketing", "off", '<p class="meta">Its settings are in a repository of their own. A job that writes posts is added there, in .nyx/app.toml.</p>')
+        market = part("off", "Marketing", "off", '<p class="meta">Its settings are in a repository of their own. A job that writes posts is added there, in .nyx/app.toml.</p>')
     elif job is None:
-        market = part("skip", "Marketing", "off", f'<p class="meta">An agent writes posts from what the application can do. Each one waits for your yes.</p><form class="how" method="post" action="/market"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}">'
+        market = part("off", "Marketing", "off", f'<p class="meta">An agent writes posts from what the application can do. Each one waits for your yes.</p><form class="how" method="post" action="/market"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}">'
                       '<label>Your account <small>may stay empty: then posts are drafts</small><input type="text" name="posts" maxlength="150" spellcheck="false" autocapitalize="none" placeholder="https://x.com/name"></label><button>Write the first post</button></form>')
     else:
         waits, out = sum(one["status"] in service.OPEN for one in posts), sum(one["status"] == run.DONE and one["kind"] != "draft" for one in posts)
         listed = "".join(f'<li><a href="/?item={e(one["id"])}"><span class="dot"></span><b>{cut(title_of(one), 120, coded) or e(one["kind"])}</b><small>{e(one["status"])}</small></a></li>' for one in posts[-3:][::-1])
-        market = part("fine" if job["enabled"] else "skip", "Marketing", (f"{waits} waiting for you" if waits else f"{out} posted" if out else "on") if job["enabled"] else "switched off", f'<ul class="tasks">{listed}</ul>' if listed else '<p class="meta">Nothing is written yet.</p>')
+        market = part("fine" if job["enabled"] else "off", "Marketing", (f"{waits} waiting for you" if waits else f"{out} posted" if out else "on") if job["enabled"] else "switched off", f'<ul class="tasks">{listed}</ul>' if listed else '<p class="meta">Nothing is written yet.</p>')
     # operations
     watched = service.addresses(home, app=app)
     rows = "".join(f'<li><span class="dot {"wrong" if one["down"] else "fine" if one["answered"] else "skip"}"></span><div><b>{e(one["address"])}</b><small>{e(service.uptime(one))}, last 7 days</small></div></li>' for one in watched)
@@ -2119,7 +2124,12 @@ def connections(found):
             f'<h3>What each application reads</h3>{table(reads) if reads else "<p class=meta>No application is listed.</p>"}')
 
 
-SPOTS = {"needs you": "skip", "working": "busy", "halted": "wrong", "not usable": "wrong", "idle": "fine"}   # how an application stands, as a dot
+SPOTS = {"needs you": "needs", "working": "busy", "halted": "off", "not usable": "wrong", "idle": "idle"}   # how an application stands, as a dot
+
+
+def spot(one):
+    """The dot of an application, `one` as service.projects tells of it: an idle one with no job switched on is switched off."""
+    return "off" if one["state"] == "idle" and one["on"] == 0 else SPOTS[one["state"]]
 
 
 ADD = '<a class="chip" href="/?view=add">Open a project</a>'
@@ -2148,7 +2158,7 @@ def strip(tabs, view, current, more_of=False):
         return f'<a{" class=on aria-current=page" if on else ""} href="{e("/" + ("?" + urllib.parse.urlencode(query) if query else ""))}"{label}>{inner}</a>'
     def one_tab(one):
         stands = need_you(one["waiting"]) if one["waiting"] else one["state"]
-        inner = f'<span class="dot {SPOTS[one["state"]]}"></span><span class="name">{e(one["name"])}</span>' + (f'<span class="count">{one["waiting"]}</span>' if one["waiting"] else "")
+        inner = f'<span class="dot {spot(one)}"></span><span class="name">{e(one["name"])}</span>' + (f'<span class="count">{one["waiting"]}</span>' if one["waiting"] else "")
         return tab(one["name"] == current, {"only": one["name"], **({"view": view} if view else {})}, inner, f' title="{e(one["name"])}" aria-label="{e(one["name"])}: {e(stands)}"')
     every = "" if not view or view in PER_APPLICATION else tab(current is None, {"only": "", "view": view}, '<span class="name">All</span>')   # the empty only= is what `keep_chosen` never fills in
     return f'<div class="strip" role="navigation" aria-label="Applications">{every}{"".join(one_tab(one) for one in tabs)}{OPENS if more_of else ""}</div>'
@@ -2159,8 +2169,9 @@ def listing(found):
     def card(one):
         where, due = ("/?" + urllib.parse.urlencode({"only": one["name"], "view": view}) for view in ("applications", "needs"))
         yours = f'<a class="yours" href="{e(due)}" aria-label="{e(one["name"])}: {need_you(one["waiting"])}">{need_you(one["waiting"])}</a>' if one["waiting"] else ""
-        stands = "" if yours else f'<span class="state"><span class="dot {SPOTS[one["state"]]}"></span>{e(one["state"])}</span>'   # what needs the owner says it itself
-        return (f'<div class="tile"><a class="agent" href="{e(where)}">{stands}{figure("window", "app")}<b>{e(one["name"])}</b>'
+        stands = "" if yours else f'<span class="state"><span class="dot {spot(one)}"></span>{e(one["state"])}</span>'   # what needs the owner says it itself
+        mark = f'<span class="dot {spot(one)}"></span>' if yours else ""   # beside the name: that button lies where the others say how they stand
+        return (f'<div class="tile"><a class="agent" href="{e(where)}">{stands}{figure("window", "app")}{mark}<b>{e(one["name"])}</b>'
                 + ("<p>what waits for you is not known</p>" if one["waiting"] is None else "") + (f'<p>{service.on_their_own(one["queued"])}</p>' if one["queued"] else "")
                 + (f'<p>working on {e(one["doing"]["job"])} since {e(moment(one["doing"]["since"], short=True))}</p>' if one["doing"] else "") + (f"<p>{e(one['room'])}</p>" if one["room"] else "")
                 + (f'<p class="stopped">halted: {e(one["stop"])}</p>' if one["stop"] else "") + (f'<p>{e(one["problem"])}</p>' if one["problem"] else "") + (f"<p>{e(ALL_OFF)}</p>" if one["on"] == 0 else "")
@@ -2204,7 +2215,7 @@ def project(about, needs, drafts, made=(), start=None, kinds=()):
         return "<table>" + "".join(f'<tr><td>{loose(one["status"])}</td><td>{loose(one["job"])}</td><td>{loose(one["kind"])}</td><td><a href="/?item={e(one["id"])}">{cut(title_of(one), 110, tabled) or e(one["kind"])}</a></td></tr>' for one in items) + "</table>"
     facts = " · ".join(part for part in (e(about["state"]), f'working on {e(about["doing"]["job"])} since {e(moment(about["doing"]["since"], short=True))}' if about["doing"] else "", e(about["room"]),
                                          "last ran " + e(moment(about["ran"]) or ("never" if about["usable"] else "not known"))) if part)
-    return (f'<h2><span class="dot {SPOTS[about["state"]]}"></span>{e(about["name"])}</h2><p class="meta">{facts}</p>'
+    return (f'<h2><span class="dot {spot(about)}"></span>{e(about["name"])}</h2><p class="meta">{facts}</p>'
             + (f'<p class="stopped">Halted: {e(about["stop"])}</p>' if about["stop"] else "") + (f'<p>{e(about["problem"])}</p>' if about["problem"] else "") + (f"<p>{e(ALL_OFF)}</p>" if about["on"] == 0 else "")
             + f'<h3>Needs you</h3>{needs or "<p class=meta>Nothing needs you.</p>"}' + (f'<h3>Drafts: nothing happens with these</h3>{rows(drafts)}' if drafts else "")
             + (f'<h2>What its agents made</h2>{"".join(listed(group) for group in made)}' if made else "")
@@ -2389,7 +2400,7 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
         ways = "" if tabs else LEAVE + ADD.replace("/?", "/?only=&amp;")   # both leave the choice, as the menu's All does where there is a menu
         return top + f'<div class="wide">{ways}{project(about, needs, service.drafts(home, app), service.made(home, app), service.start(home, app), kinds)}</div></html>'
     if view == "system":   # these two are asked for again and again, so of the pipeline only what is counted above is read for them
-        return top + f'<div class="wide">{system(service.topology(home, port, app))}</div></html>'
+        return top + f'<div class="wide">{system(service.topology(home, port, app), found)}</div></html>'
     if view == "agents":
         lines = service.log(home, limit=None)
         ran = [(place, line) for place, line in enumerate(lines) if line.get("job")]
@@ -2412,7 +2423,7 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
     drafts, pictures = service.drafts(home, shown), waits_for(service.graph(home, app=shown), inbox)
     gone += strays(lambda: service.drafts(home)) + strays(lambda: service.recent(home, most=None))[:12]
     drawable, off = [one for one in pictures if one.get("nodes")], [one for one in pictures if not one.get("nodes")]
-    chips = "".join(f'<span class="chip"><span class="dot {STANDS.get(node["state"], "wrong")}"></span>{e(node["name"])}</span>' for one in drawable for node in one["nodes"] if node["kind"] == "job")
+    chips = "".join(f'<span class="chip" title="{e(node["name"])}: {e(node["state"])}"><span class="dot {STANDS.get(node["state"], "wrong")}"></span>{e(node["name"])}</span>' for one in drawable for node in one["nodes"] if node["kind"] == "job")
     lit = f"{box[0]}/{box[1]}" if opened else ""   # the box that is shown in full
     item = service.item(home, yours[0]["id"], shares=True) if yours and not opened else None   # whole, with its verdict, as at its own address
     unlisted = "" if app else "".join(f'<a href="{e("/?" + urllib.parse.urlencode({"ask": one["id"]}))}">{cut(one["text"].splitlines()[0], 70, coded)}<br><small>{e(one["state"])} · {e(one["app"])} · {e(one["job"])} · asked</small></a>' for one in service.asks(home, but=listed))
@@ -2865,7 +2876,7 @@ def chief_talk(home, token, app, said="", ended=lambda app: None, typed=None, fi
                 else f'<p class="meta"><span class="dot busy"></span>Waiting: {e(re.split("[:;]", note["why"])[0])}. It is asked by itself, in its turn</p>{out}')
         return f'<div class="turn" id="turn-{e(note["id"])}"><div class="mine">{e(note["words"])}</div>{came}</div>'
     word = "resting" if service.resting(stands["why"]) else stands["state"]
-    spot = {"ready": "fine", "answering": "busy", "resting": "skip", "stopped": "wrong", "not set up": "skip"}.get(word, "")
+    spot = {"ready": "fine", "answering": "busy", "resting": "skip", "stopped": "off", "not set up": "skip"}.get(word, "")
     act = button("chief-stop", token, "Stop", "halt small", only=app) if under else "" if part == "head" else f'<details><summary>Clear</summary>{button("chief-clear", token, "Clear all that was said", "small", only=app)}</details>' if turns else ""   # opened first: it stands where Stop stood a moment ago
     anew = "5;url=" + chief_at(app, part=part) if said or unsure else "2"   # a refusal stands at its button's address, which can't be asked for again, and long enough to be read
     said_so_far = "" if part == "head" else f'<div class="turns">{"".join(map(not_yet, reversed(later)))}{"".join(map(one, reversed(turns)))}</div>'

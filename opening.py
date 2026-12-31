@@ -242,17 +242,22 @@ def files_of(seen, owner, goal, tests, strong, leave, github, market, posts, fre
 
 
 def granted(home, name, tests, chief, github, mine=False):
-    """Write what the owner's order to begin lets Nyx do for this project into host.toml: run its tests, and open pull requests where they chose that. Its plans wait for a yes."""
+    """Write what the owner's order to begin lets Nyx do for this project into host.toml: run its tests, and open pull requests where they chose that. Its plans wait for a yes.
+    Returns whether it wrote the table: False where one of an earlier time stands."""
+    wrote = False
     def add(text, host):
+        nonlocal wrote
         earlier = host.get("applications", {}).get(name)
         if earlier is not None and earlier.get("plans") != "ask":   # its plans would be built without a yes, which is promised here
             raise connect.Refused(f'host.toml has an [applications.{connect.toml_key(name)}] table of an earlier time, under which plans are built without your yes: write plans = "ask" in it, then open the project again')
         if earlier is not None:   # the owner's own words of an earlier time stand
             return None
+        wrote = True
         lines = [f"\n[applications.{connect.toml_key(name)}]", 'plans = "ask"   # a plan waits for a yes before it is built: the chief\'s where one is named, else yours',
                  *(['tests = "open"'] if tests else []), *(['proposals = "open"'] if github else []), *([f"chief = {json.dumps(chief)}"] if chief else []), *(['approval = "owner"'] if chief and mine else [])]
         return text.rstrip("\n") + "\n" + "\n".join(lines) + "\n"
     connect.renewed(home, add)
+    return wrote
 
 
 def ungranted(home, name):
@@ -313,11 +318,13 @@ def opened(home, target, goal, tests=(), leave=False, github=False, market=False
     if files is None:
         return refused(wrong)
     name, folder, kept, made, listed = seen["name"], pathlib.Path(seen["folder"]), place(home, seen["name"]), False, False
+    wrote = False
     def undone():
         """Nothing of a project that could not be opened stays behind."""
         if made:
             shutil.rmtree(kept, ignore_errors=True)
-        ungranted(home, name)
+        if wrote:
+            ungranted(home, name)
     try:
         kept.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".opening.", dir=kept.parent) as beside:   # made whole beside its place, then given its name
@@ -331,7 +338,7 @@ def opened(home, target, goal, tests=(), leave=False, github=False, market=False
             newapp.git(new, "commit", "--quiet", "--no-gpg-sign", "--no-verify", "-m", FIRST)
             new.rename(kept)
             made = True
-        granted(home, name, tests, does["chief"], github, mine)
+        wrote = granted(home, name, tests, does["chief"], github, mine)
         config, problems = ops.add(home, folder, kept)
         if config is None:
             undone()

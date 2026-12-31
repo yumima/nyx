@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""`python3 tests --system` runs the tests whose outcome depends on the system, known by what they use, and none is left out unseen."""
+import importlib.util, pathlib, sys, tempfile, unittest
+HERE = pathlib.Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("nyx_test_runner", HERE / "__main__.py"); runner = importlib.util.module_from_spec(spec); spec.loader.exec_module(runner)
+FILE = """import os, unittest
+class Plain(unittest.TestCase):
+    def test_sum(self): self.assertEqual(1 + 1, 2)
+    def test_rights(self): os.%s("a", 0o600)
+    @unittest.skipIf(keys.%s, "why")
+    def test_marked(self): pass
+class Shared(unittest.TestCase):
+    def setUp(self): os.%s("a", "b")
+    def test_either(self): pass
+""" % ("ch" + "mod", "MA" + "C", "sym" + "link")   # in two, or this file would name them itself
+
+
+class OfSystem(unittest.TestCase):
+    def named(self, text, part=None, name="test_thing.py"):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder); (root / name).write_text(text)
+            if part is not None: (root / "thing.py").write_text(part)
+            return runner.of_system(root / name, root)
+    def test_a_test_is_known_by_what_it_or_its_set_up_uses(self):
+        self.assertEqual(self.named(FILE), ["test_thing.Plain.test_rights", "test_thing.Plain.test_marked", "test_thing.Shared.test_either"])
+    def test_every_test_of_a_part_written_anew_for_a_system_runs(self):
+        self.assertIsNone(self.named(FILE, "import sys\nMA" + 'C = sys.platform == "x"\n')); self.assertIsNotNone(self.named(FILE, "import sys\n"))
+        for part in ("seal", "keys", "desktop", "ops"):
+            if (path := HERE / f"test_{part}.py").exists(): self.assertIsNone(runner.of_system(path), part)
+    def test_the_guards_of_the_seal_and_of_ending_are_among_them(self):
+        """What only another system would show broken: programs that are ended, a sealed room, files whose rights were taken."""
+        for name in ("test_ends_whole.py", "test_copies.py", "test_flow.py", "test_update_ended.py"): self.assertTrue(runner.of_system(HERE / name), name)
+        self.assertEqual(runner.of_system(HERE / "test_grading.py"), [])   # words held against words: the same everywhere
+
+
+if __name__ == "__main__":
+    unittest.main()

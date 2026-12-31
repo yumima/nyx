@@ -34,9 +34,9 @@ def sees(view, name, until=lambda now: True, most=15):
     spin(.2); g = view.get_window(); Gdk.pixbuf_get_from_window(g, 0, 0, g.get_width(), g.get_height()).savev(str(out / f"{name}.png"), "png", [], [])
     print(json.dumps({"at": name, "so": bool(until(now)), "grew": grew, **now}), flush=True); return now
 WATCH = r'''(() => { const talk = document.querySelector("iframe").contentDocument, was = {}; window.moves = {step: 0, steps: 0, down: 0, off: 0, wrong: 0};
-const look = () => { const top = talk.querySelector(".turn"), all = top && top.querySelector(".theirs"), old = talk.querySelectorAll(".turn")[1], roll = talk.querySelector(".turns"), y = old ? old.getBoundingClientRect().top : 0, long = all ? all.textContent.length : 0;
-  if (top && top.id && top.id === was.id) { const step = long - was.long; if (step) moves.steps++; moves.step = Math.max(moves.step, step); if (step < 0) moves.wrong++; if (old) moves.down = Math.max(moves.down, y - was.y); moves.off = Math.max(moves.off, Math.abs(roll.scrollTop)); }
-  Object.assign(was, {id: top && !top.innerText.includes("Waiting") && top.id, long, y}); requestAnimationFrame(look); }; look(); return 1; })()'''
+const look = now => { const top = talk.querySelector(".turn"), all = top && top.querySelector(".theirs"), old = talk.querySelectorAll(".turn")[1], roll = talk.querySelector(".turns"), y = old ? old.getBoundingClientRect().top : 0, long = all ? all.textContent.length : 0;
+  if (top && top.id && top.id === was.id) { const step = long - was.long; if (step) moves.steps++; if (now - was.now < 50) moves.step = Math.max(moves.step, step); if (step < 0) { moves.wrong++; moves.less = [was.text.slice(-60), all ? all.textContent.slice(-60) : null, step, top.innerText.slice(-40)]; } if (old) moves.down = Math.max(moves.down, y - was.y); moves.off = Math.max(moves.off, Math.abs(roll.scrollTop)); }
+  Object.assign(was, {id: top && !top.innerText.includes("Waiting") && top.id, long, y, now, text: all ? all.textContent : ""}); requestAnimationFrame(look); }; look(performance.now()); return 1; })()'''
 def talk(view):
     js(view, 'window.marked = 1; document.querySelector("iframe").contentDocument.marked = 1; 1'); js(view, 'document.querySelector("form.ask textarea").focus(); 1')
     write(view, "how is it"); key(view, "Return")

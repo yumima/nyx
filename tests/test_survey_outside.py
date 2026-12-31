@@ -127,8 +127,8 @@ class Outside(test_survey.Fixture):
         self.assertEqual((code, len(cloud.asked), asked.called), (0, 2, False)); self.assertIn("changed nothing", said)
     def test_the_window_is_told_which_engines_could_read_and_where_each_goes(self):
         ready = {name: self.model() for name in ("cloud", "other", "hand", "near")}
-        with unittest.mock.patch.object(engines, "available", return_value=ready):
-            self.assertEqual(service.outside_readers(self.home), [{"name": "cloud", "where": "model.example"}, {"name": "other", "where": "the program asker"}])
+        st = self.home.state(); self.addCleanup(st.db.close)
+        self.assertEqual(service.readers(st, "", self.home.host(), ready), [{"name": "cloud", "where": "model.example"}, {"name": "other", "where": "the program asker"}])
         self.assertEqual([one.asked for one in ready.values()], [[], [], [], []])
 
 

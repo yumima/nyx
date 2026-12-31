@@ -602,7 +602,8 @@ def mergeable(home, application, item, without=""):
     found = checks(table, token, config["repo"], commit)
     if found is None:
         return "wait", "how its checks at the code host stand can't be read now"
-    of = lambda *how: ", ".join(sorted(name for name, stands in found if stands in how))
+    whole = lambda name: json.dumps(name, ensure_ascii=False) if "," in name or '"' in name else name   # one name with a comma never reads as two: a yes without the one would cover the others
+    of = lambda *how: ", ".join(sorted(map(whole, (name for name, stands in found if stands in how))))
     if of("broken"):
         return "back", f"its checks at the code host failed: {of('broken')}"
     if of("running"):

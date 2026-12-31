@@ -56,7 +56,7 @@ class Building(test_decide.Decide):
         service.resume(self.home, "the-owner"); thread.join(20); self.assertTrue(came[0]["whole"]); self.assertTrue(self.ran.exists())
     def test_what_is_pressed_is_given_up_when_stopped_and_is_no_pass(self):
         self.runs(); self.room = False; first = self.begins(); thread, came = self.go(gives_up=600); self.until(lambda: service.no_room(self.home, "example")); service.stop(self.home, "the-owner"); thread.join(20); first.close()
-        self.assertFalse(self.ran.exists()); self.assertEqual((came[0]["whole"], came[0]["each"]), (False, ["skipped"])); self.assertIn("stopped while it waited", came[0]["not_run"])
+        self.assertFalse(self.ran.exists()); self.assertEqual((came[0]["whole"], came[0]["each"]), (False, ["skipped"])); self.assertIn("stopped before its turn", came[0]["not_run"])
     def test_a_note_of_one_who_died_says_nothing(self):
         self.places.mkdir(parents=True); (self.places / "waits.1.1").write_text('"example"'); self.assertEqual(service.no_room(self.home, "example"), "")
     def test_the_window_and_the_status_say_that_it_waits(self):
@@ -64,6 +64,10 @@ class Building(test_decide.Decide):
         shown = lambda: [str(next(one for one in service.projects(self.home) if one["name"] == "example")["room"]), ui.listing(service.projects(self.home))]
         self.assertEqual(shown()[0], ""); self.assertNotIn(words, shown()[1]); thread, _ = self.go(); self.until(lambda: service.no_room(self.home, "example"))
         self.assertEqual(shown()[0], words); self.assertIn(words, shown()[1]); first.close(); thread.join(20)
+    def test_work_under_way_that_finds_room_goes_on_to_its_end_under_a_stop(self):
+        self.runs(); service.stop(self.home, "the-owner"); thread, came = self.go(); thread.join(20); self.assertTrue(self.ran.exists()); self.assertTrue(came[0]["whole"])   # it holds the locks of its job: held here, it would hold others with it
+    def test_a_press_that_finds_a_stop_starts_nothing(self):
+        self.runs(); service.stop(self.home, "the-owner"); thread, came = self.go(gives_up=600); thread.join(20); self.assertFalse(self.ran.exists()); self.assertFalse(came[0]["whole"]); self.assertIn("stopped before its turn", came[0]["not_run"])
     def test_a_press_is_given_up_after_its_time(self):
         self.runs(); self.room = False; first = self.begins(); thread, came = self.go(gives_up=1); thread.join(20); first.close(); self.assertFalse(self.ran.exists()); self.assertFalse(came[0]["whole"]); self.assertIn("took longer", came[0]["not_run"])
     def test_a_deploy_waits_no_longer_than_a_press_does(self):

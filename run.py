@@ -1490,10 +1490,10 @@ def maker_of(host, name):
 
 def called(engine, model=""):
     """An engine and its model as people are told of them: hearth (qwen4). A model that is a file goes by the file's name alone: where it lies is this computer's business."""
-    plain = lambda words: " ".join(re.sub(r"[<>,\x00-\x1f\x7f]", " ", str(words or "")).split())[:80]
+    plain = lambda words: " ".join(re.sub(r"[<>,\x00-\x1f\x7f]", " ", str(words or "")).split())
     model = plain(model)
     model = re.split(r"[\\/]", model.rstrip("\\/"))[-1] if re.match(r"[/~.\\]|[A-Za-z]:[\\/]", model) else model
-    return plain(engine) + (f" ({model})" if model else "")
+    return plain(engine)[:80] + (f" ({model[:80]})" if model else "")
 
 
 def signed(makers):
@@ -1897,21 +1897,24 @@ def place(home, app, gives_up=None, ended=lambda: False):
             raise engines_module.NotAsked("Nyx is being ended")
         stop = stopped(home, app)
         if ended():
-            raise Halted("it was ended while it waited for another build on this computer")
+            raise Halted("it was ended while it waited for its turn to build on this computer")
         if gives_up is not None and stop is not None:
-            raise Halted(f"stopped while it waited for another build on this computer: {stop}")
+            raise Halted(f"stopped before its turn to build on this computer: {stop}")
         if gives_up is not None and time.monotonic() - began >= gives_up:
             raise Halted(f"another build on this computer took longer than the {round(gives_up / 60)} minutes this waits: try again when it is done")
         return stop is not None
+    if gives_up is not None:   # what is pressed starts nothing under a stop, though there is room; work under way goes on to its end, and proposes nothing
+        held()
     return state.building(home.data / "building", app, lambda: (home.host() or {}).get("builds_at_once", nyx.BUILDS_AT_ONCE), held)
 
 
-def tested(home, application, one, folder=None, gives_up=None):
+def tested(home, application, one, folder=None, failing=None, gives_up=None):
     """Run the application's test commands for this schedule, in its checkout or in the folder given, and say exactly what happened.
     A command that was stopped or timed out didn't finish: it is never reported as passed or as failed. One that could
     not run at all is skipped, and is neither passed nor failed. `not_run` is why a command could not be run, or why none
     could where the application could not be made ready, in Nyx's own words on one line; "" when every one could.
-    `reasons` holds the same as a list, one for each such command.
+    `reasons` holds the same as a list, one for each such command. What the failing commands said is put into `failing`,
+    a list, where one is given (see `results`): what is returned goes whole to a job that reads the tests, and holds it already.
     With what makes them ready they are a build of this computer, which has only so much room (state.building): they wait
     for a place first, and no time limit runs meanwhile. Stopped while they wait, they go on once Nyx may run again, so
     that what an engine made is not lost; with `gives_up`, seconds, they don't run at all then, nor after waiting that long."""
@@ -1938,7 +1941,7 @@ def tested(home, application, one, folder=None, gives_up=None):
             if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure
                 counts["skipped"], each, commands = len(commands), ["skipped"] * len(commands), []
                 lines.append(f"\nThe application could not be made ready, so no command ran: {why}")
-            reasons = why.splitlines()[:1] + results(home, application, commands, folder, lines, counts, each, room)
+            reasons = why.splitlines()[:1] + results(home, application, commands, folder, lines, counts, each, room, failing)
         finally:
             end_all(*([served] if served else []), *left)   # only what Nyx started is stopped, and it is gone before anything else starts
     skipped = f". {counts['skipped']} skipped: could not run." if counts["skipped"] else ". Nothing was skipped."
@@ -2114,8 +2117,9 @@ def serve(build, folder, reuse=True, keeps=(), room=None, left=None):
     return started, ""
 
 
-def results(home, application, commands, folder, lines, counts, each, room=None):
-    """Run these commands and write down how each of them ended. Returns one reason for each that could not run."""
+def results(home, application, commands, folder, lines, counts, each, room=None, failing=None):
+    """Run these commands and write down how each of them ended. Returns one reason for each that could not run.
+    With `failing`, a list, the end of what each command that failed said is added to it, from the start of a line: a key that is cut in two is not known for one."""
     reasons = []
     for command in commands:
         started = time.time()
@@ -2125,6 +2129,9 @@ def results(home, application, commands, folder, lines, counts, each, room=None)
                   "didn't finish": "didn't finish (stopped after its time)" if code is None else "didn't finish (a part of its pipe was cut off when the next one ended)" if code == 128 + signal.SIGPIPE else f"didn't finish (it was killed, exit {code})"}[how]
         counts[how] += 1
         each.append(how)
+        if how == "failed" and failing is not None:
+            begins = output.rfind("\n", 0, max(0, len(output) - TAIL)) + 1
+            failing.append(f"$ {command}\nresult: {result}\noutput (the end of it):\n{output[begins:].strip()}")
         if how == "skipped":
             reasons.append(f"`{' '.join(command.split())}` could not run (exit {code})")
         record(home, app=application.config["name"], stage="test", result=how, seconds=round(time.time() - started))

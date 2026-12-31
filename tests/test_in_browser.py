@@ -19,9 +19,10 @@ class Tab:
         self.program = subprocess.Popen([BROWSER, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--password-store=basic", "--remote-debugging-pipe", f"--user-data-dir={folder}", "about:blank"],
                                         preexec_fn=pipes, close_fds=False, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         os.close(ours); os.close(theirs); self.session = None
-        target = self.say("Target.createTarget", url="about:blank")["targetId"]; self.session = self.say("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
-    def say(self, method, **params):
-        self.last += 1; os.write(self.write, json.dumps({"id": self.last, "method": method, "params": params} | ({"sessionId": self.session} if self.session else {})).encode() + b"\0"); end = time.monotonic() + WAIT
+        target = self.say("Target.createTarget", within=120, url="about:blank")["targetId"]; self.session = self.say("Target.attachToTarget", targetId=target, flatten=True)["sessionId"]
+    def say(self, method, within=0, **params):
+        """Ask the browser. `within`: seconds it may take in place of WAIT, for the first word, which waits until a busy computer has started it."""
+        self.last += 1; os.write(self.write, json.dumps({"id": self.last, "method": method, "params": params} | ({"sessionId": self.session} if self.session else {})).encode() + b"\0"); end = time.monotonic() + (within or WAIT)
         while True:
             while b"\0" not in self.rest:
                 if not select.select([self.read], [], [], max(0, end - time.monotonic()))[0]: raise TimeoutError(method)

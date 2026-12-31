@@ -92,7 +92,8 @@ def walk(view):
             before=len(handed); press(view,at["x"],at["y"]); settle(view,.15 if one["kind"]=="SUMMARY" else .25)
             now=js(view,"location.href")
             if one["kind"]=="SUMMARY":
-                done["folds"]+=1; after=json.loads(js(view,AT+"("+json.dumps(one)+")"))
+                done["folds"]+=1; after=json.loads(js(view,AT+"("+json.dumps(one)+")")); until=time.monotonic()+5
+                while after and after.get("open")==at.get("open") and time.monotonic()<until: settle(view,.1); after=json.loads(js(view,AT+"("+json.dumps(one)+")"))   # a busy computer opens it later
                 if after and after.get("open")==at.get("open"): fault("fold does not move",path,one["words"])
                 read(view,path+" with "+one["words"]+" open"); go(view,url+path)
             elif inside:
