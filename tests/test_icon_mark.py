@@ -15,6 +15,7 @@ case "$1" in
 esac
 '''
 TOOLS = {"xdg-user-dir": '#!/bin/sh\necho "$HOME/Desktop"\n', "gio": "#!/bin/sh\n", "bwrap": "#!/bin/sh\n", "systemctl": "#!/bin/sh\nexit 1\n", "gsettings": GSETTINGS}
+ACCOUNT = "import os, pwd, types\npwd.getpwuid = lambda number: types.SimpleNamespace(pw_dir=os.environ['HOME'])\n"   # read by Python at its start: the home here is the account's own, and its dock a stand-in
 
 
 @unittest.skipIf(sys.platform == "darwin", "the stand-ins are those of a Linux desktop")
@@ -27,10 +28,10 @@ class IconMark(unittest.TestCase):
         self.icon, self.entry = self.desk / "nyx.desktop", home / ".local/share/applications/nyx.desktop"
         self.dock.write_text("['files.desktop']\n")
         for name, text in TOOLS.items(): (tools / name).write_text(text); (tools / name).chmod(0o755)
-        (tools / "python3").symlink_to(sys.executable)
+        (tools / "python3").symlink_to(sys.executable); (self.top / "account").mkdir(); (self.top / "account/sitecustomize.py").write_text(ACCOUNT)
         (self.top / "gitconfig").write_text(f'[user]\n\tname = t\n\temail = t@example.com\n[url "file://{source}"]\n\tinsteadOf = https://github.com/yumima/nyx\n')
         self.env = {"PATH": f"{tools}:/usr/bin:/bin", "HOME": str(home), "TOP": str(self.top), "GIT_CONFIG_GLOBAL": str(self.top / "gitconfig"),
-                    "GIT_CONFIG_NOSYSTEM": "1", "GIT_ALLOW_PROTOCOL": "file", "DISPLAY": ":0"}
+                    "GIT_CONFIG_NOSYSTEM": "1", "GIT_ALLOW_PROTOCOL": "file", "DISPLAY": ":0", "PYTHONPATH": str(self.top / "account")}
         for path in ROOT.glob("*.py"): shutil.copy(path, source)
         (source / ".gitignore").write_text("__pycache__/\n")
         for words in (("init", "-q", "-b", "main"), ("add", "."), ("commit", "-q", "-m", "one"), ("tag", "v0.0.1")): self.git(source, *words, check=True)
@@ -55,6 +56,11 @@ class IconMark(unittest.TestCase):
         self.assertIn("in the dock", said); self.assertIn("nyx.desktop", self.dock.read_text()); self.assertEqual(self.mark(), "yes")
         self.icon.unlink(); self.dock.write_text("[]\n"); said = self.install()
         self.assertFalse(self.icon.exists()); self.assertEqual(self.dock.read_text(), "[]\n"); self.assertNotIn(OPEN, said)
+
+    def test_the_newest_version_is_taken_and_a_tag_of_another_form_is_none(self):
+        source = self.top / "source"
+        for tag in ("v0.0.2", "v0.0.2.1", "v9", "v9.0.0-rc1", "v1.2.3.4.5"): self.git(source, "commit", "-q", "--allow-empty", "-m", tag, check=True); self.git(source, "tag", tag, check=True)
+        self.assertIn("Installing v0.0.2.1...", self.install()); self.assertEqual(self.git(self.program, "describe", "--tags"), "v0.0.2.1")
 
     def test_no_place_for_an_icon_is_no_failure(self):
         (self.top / "no-gnome").touch(); self.desk.rmdir(); said = self.install()

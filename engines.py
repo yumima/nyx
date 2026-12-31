@@ -6,6 +6,7 @@ inputs as data; whatever comes back is only a proposal. A model engine is anythi
 completions request, which hearth and most servers do, or Claude's messages request, on this computer or outside it.
 A coding engine is a program that changes files in a folder; a model becomes one through coder.py.
 """
+import codecs
 import contextlib
 import functools
 import json
@@ -394,6 +395,65 @@ def apart(inputs):
     return inputs[:-1], "\n" + json.dumps(inputs[-1], ensure_ascii=False)
 
 
+TELLS = {"claude": ("--output-format", "stream-json", "--verbose")}   # the programs that say what they do while they do it, one JSON object a line, and the words that have them do so
+PIECES = {"claude": ("--include-partial-messages",)}   # and those that have them say their answer piece by piece as well, for whoever listens
+DOES = {"Read": "Reads", "Write": "Writes", "Edit": "Edits", "MultiEdit": "Edits", "NotebookEdit": "Edits", "Bash": "Runs", "Grep": "Searches for", "Glob": "Looks for", "WebFetch": "Opens", "WebSearch": "Searches the web for", "Task": "Has a helper", "Agent": "Has a helper"}
+STEP = 160   # characters of one step that are shown
+
+
+def telling(command):
+    """The words to add to this command so that it says what it does while it works; () where it is another program, or is told already how to answer."""
+    return () if "--output-format" in command or "--" in command or "-p" not in command else TELLS.get(pathlib.Path(command[0]).name, ())
+
+
+class Told:
+    """What such a program writes, read as it comes: each step as one plain line, for whoever watches, and its answer whole, as it would have been
+    alone. A line that is none of these is passed on as it is: a program that ends early says why in plain words. `heard` is told it at once:
+    ("more", the next words of what it is saying), ("said", one message whole) and ("step", what it does)."""
+    def __init__(self, folder, heard=None):
+        self.folder, self.rest, self.answer, self.heard = str(folder).rstrip("/") + "/", b"", None, heard or (lambda what, words: None)
+    def take(self, some, last=False):
+        """The next bytes of it, as the bytes to keep."""
+        *whole, self.rest = (self.rest + some).split(b"\n")
+        if last and self.rest:
+            whole, self.rest = [*whole, self.rest], b""
+        return "".join(self.line(one.decode("utf-8", "replace")) for one in whole).encode("utf-8", "replace")
+    def line(self, text):
+        try:
+            said = json.loads(text)
+        except ValueError:
+            return text + "\n"
+        if not isinstance(said, dict) or not isinstance(said.get("type"), str):
+            return text + "\n"
+        if said["type"] == "result":   # the last of it
+            self.answer = said["result"] if isinstance(said.get("result"), str) else "" if not said.get("is_error") else str(said.get("subtype"))
+            return self.answer + "\n" if said.get("is_error") else ""   # what went well was said by its last message already
+        if said["type"] == "stream_event":   # the pieces of a message that comes whole afterwards
+            event = said["event"] if isinstance(said.get("event"), dict) else {}
+            piece = event["delta"].get("text") if event.get("type") == "content_block_delta" and isinstance(event.get("delta"), dict) else None
+            if isinstance(piece, str) and not said.get("parent_tool_use_id"):   # what a helper of it says is no part of its answer
+                self.heard("more", piece)
+            return ""
+        parts = said["message"].get("content") if said["type"] == "assistant" and isinstance(said.get("message"), dict) else None
+        return "".join(map(self.part, parts)) if isinstance(parts, list) else ""
+    def part(self, one):
+        if not isinstance(one, dict):
+            return ""
+        if one.get("type") == "text":
+            words = str(one.get("text", "")).strip()
+            if words:
+                self.heard("said", words)
+            return f"{words}\n" if words else ""
+        if one.get("type") != "tool_use":
+            return ""
+        given = one["input"] if isinstance(one.get("input"), dict) else {}
+        what = next((str(given[name]) for name in ("file_path", "notebook_path", "description", "command", "pattern", "query", "url") if given.get(name)), "")
+        what = " ".join(what.replace(self.folder, "").split())[:STEP]
+        step = what if given.get("description") and not given.get("file_path") else f"{DOES.get(str(one.get('name')), 'Uses ' + str(one.get('name')))} {what}".rstrip()   # its own words for it are a sentence already
+        self.heard("step", step)
+        return f"· {step}\n"
+
+
 def coding(setting, longest=None):
     """An engine from one [engines.<name>] table of kind coding: a program that changes the files of one folder.
     `command` is its words; {folder} and {task} are filled in. It is given a copy of the main branch and nothing else of Nyx's:
@@ -413,21 +473,25 @@ def coding(setting, longest=None):
         if len(task) > most:   # it reads the files itself: what is cut it can still find in its folder
             task = (head + json.dumps(rest, ensure_ascii=False, indent=1))[:most - len(line)] + "\n(cut here: the rest was too long to pass on; read the files for it)" + line
         return say(task, folder)
-    def say(task, folder, more=(), begun=None):
+    def say(task, folder, more=(), begun=None, heard=None):
         """Start the program with these words as its task, in this folder; what it wrote. `more` are words added to its
-        command for this once, and `begun` is handed the process once it is started, for whoever may have to end it."""
+        command for this once, and `begun` is handed the process once it is started, for whoever may have to end it. `heard`
+        is told what it says and does while it works, as `Told` says; of a program that tells no steps, all it writes is what it says."""
         log = str(folder) + ".log"
         if setting.get("sealed"):   # in a room a folder is where it really is: a link on the way to it is not there
             folder = pathlib.Path(folder).resolve()
-        words = [word.replace("{folder}", str(folder)).replace("{task}", task) for word in (*setting["command"], *more)]
+        steps = telling(setting["command"])
+        if steps and heard:
+            steps += PIECES.get(pathlib.Path(setting["command"][0]).name, ())
+        words = [word.replace("{folder}", str(folder)).replace("{task}", task) for word in (*setting["command"], *more, *steps)]
         with contextlib.ExitStack() as held:
             if setting.get("sealed"):
                 try:
                     words = held.enter_context(seal.room(words, folder, [*setting.get("reads", ()), *repository(folder)], setting.get("ports", ()), setting.get("network") == "open", nyx_own(), setting.get("writes", ())))
                 except seal.Missing as error:
                     raise NotAsked(f"the coding engine is to be sealed, and {error}") from None
-            return asked(words, folder, log, begun)
-    def asked(words, folder, log, begun=None):
+            return asked(words, folder, log, begun, Told(folder, heard) if steps else None, heard)
+    def asked(words, folder, log, begun=None, tells=None, heard=None):
         err, most = "", longest or LONGEST_CODING   # a trial is given less
         try:
             told = open(log, "ab")   # added to: a task asked for twice keeps what was said both times
@@ -445,13 +509,17 @@ def coding(setting, longest=None):
         if begun is not None:
             begun(done)
         said, done.stdout = done.stdout, None  # what it says comes through a pipe and Nyx writes the file, as it is said: a sealed program writes no file outside its folder, not even this one
-        lost, over = [], threading.Event()
+        lost, over, letters = [], threading.Event(), codecs.getincrementaldecoder("utf-8")("replace")   # a letter can be cut between two pieces
         def note():
             with told, said:
                 try:
                     while (some := os.read(said.fileno(), 65536)) and not over.is_set():
-                        told.write(some)
+                        told.write(tells.take(some) if tells else some)
+                        if heard and not tells:
+                            heard("more", letters.decode(some))
                         told.flush()
+                    if tells and not over.is_set():
+                        told.write(tells.take(b"", last=True))
                 except (OSError, ValueError) as error:
                     lost.append(error)
         noting = threading.Thread(target=note, daemon=True)
@@ -497,7 +565,7 @@ def coding(setting, longest=None):
                 one = one[:max(room // 2, room - len(other))]
                 raise caused(kind(f"{ended_so}: {one}; and on its error output: {other[:room - len(one)]}"), ended_so)
             raise caused(kind(ended_so + (f": {(one or other)[:room]}" if one or other else "")), ended_so)
-        return out
+        return tells.answer[:LONGEST_SAID] if tells and tells.answer is not None else out
     engine.say = say
     return engine
 
@@ -530,11 +598,55 @@ def started(words, **how):
     return process
 
 
+def running():
+    """Every program on this computer that has not ended: {its number: (its parent's, its group's, when it began)}. A number comes to be another's; with when it began it is one program's."""
+    found = {}
+    if pathlib.Path("/proc/self/stat").exists():   # read here: this is also asked while a signal is handled, where no program is best started
+        for one in os.listdir("/proc"):
+            with contextlib.suppress(OSError, ValueError, IndexError):
+                if one.isdigit():
+                    told = pathlib.Path("/proc", one, "stat").read_text(errors="replace").rpartition(")")[2].split()
+                    if told[0] not in "ZX":
+                        found[int(one)] = (int(told[1]), int(told[2]), told[19])
+        return found
+    with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
+        said = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,pgid=,stat=,lstart="], capture_output=True, text=True, timeout=10, env={**os.environ, "LC_ALL": "C", "TZ": "UTC"}).stdout
+        for pid, parent, group, how, began in (line.split(None, 4) for line in said.splitlines() if len(line.split(None, 4)) == 5):
+            if not how.startswith("Z"):
+                found[int(pid)] = (int(parent), int(group), began.strip())
+    return found
+
+
+def strays(process):
+    """What this program started, itself or through another, that went into a group of its own and is still there: {number: when it began}.
+    Asked before anything is ended, since what loses its parent can't be told from a stranger; what was found once is kept on `process`."""
+    there, found = running(), getattr(process, "strays", {})
+    found = {pid: began for pid, began in found.items() if pid in there and there[pid][2] == began}
+    family = {process.pid, *found} if process.returncode is None else set(found)   # one that ended gave its number back: it may be a stranger's by now
+    while more := {pid for pid, (parent, _, _) in there.items() if parent in family} - family:
+        family |= more
+    process.strays = found | {pid: there[pid][2] for pid in family - {process.pid} if there[pid][1] != process.pid}
+    return process.strays
+
+
+def signalled(process, sign):
+    """Send this to a program's group and to all it started outside it. What is another account's, started through sudo, can't be reached from here."""
+    beyond = strays(process)
+    with contextlib.suppress(OSError):
+        os.killpg(process.pid, sign)
+    for pid in beyond:
+        with contextlib.suppress(OSError):
+            os.kill(pid, sign)
+
+
 def stopped(sign, those=None):
     for process in list(STARTED if those is None else those):   # copied in one step: another thread may be starting one
         if process.returncode is None:
-            with contextlib.suppress(OSError):
-                os.killpg(process.pid, sign)
+            signalled(process, sign)
+        elif sign == signal.SIGKILL and getattr(process, "strays", None):   # it ended, and what it started elsewhere didn't
+            for pid in strays(process):
+                with contextlib.suppress(OSError):
+                    os.kill(pid, sign)
 
 
 def over():
@@ -567,13 +679,29 @@ def awaited(process, seconds):
     return True
 
 
+def emptied(process, seconds):
+    """Is all that a program started gone, in its group and outside it, now or within so many seconds? It is no child of Nyx's to wait for, so it is looked for until nothing is left."""
+    until = time.monotonic() + seconds
+    while True:
+        try:
+            os.killpg(process.pid, 0)
+        except ProcessLookupError:
+            if not strays(process):
+                return True
+        except PermissionError:
+            return False
+        if time.monotonic() >= until:
+            return False
+        time.sleep(0.01)
+
+
 def ended(done):
-    """A coding engine that is still there is ended with everything it started."""
-    if not awaited(done, 0):   # still there: its time is up, or Nyx itself is ending. Asked first, so it can finish what it is writing
+    """A coding engine that is still there is ended with everything it started. So is what one left that ended because Nyx itself is being ended."""
+    if not awaited(done, 0) or OVER.is_set():   # still there: its time is up, or Nyx itself is ending. Asked first, so each can finish what it is writing
         for sign, wait in ((signal.SIGTERM, 5), (signal.SIGKILL, 20)):
-            with contextlib.suppress(OSError):
-                os.killpg(done.pid, sign)
-            if awaited(done, wait):
+            until = time.monotonic() + wait
+            signalled(done, sign)
+            if awaited(done, wait) and emptied(done, min(5, max(0, until - time.monotonic()))):
                 break
 
 

@@ -40,7 +40,7 @@ def init(home, owner):
     if not host.exists():
         if nyx.host_problems({"owner": owner}):
             return [], ["name the owner's account: nyx init <account>"]
-        text = (f"owner = {json.dumps(owner)}\n# heartbeat = \"https://…\"   # your watcher: each minute the loop tells it the time, the ledger's newest hash and when the last cycle ended\n\n# An engine a job may use. A model is anything that answers chat completions on this computer.\n"
+        text = (f"owner = {json.dumps(owner)}\n# heartbeat = \"https://…\"   # your watcher: each minute the loop tells it the time, the ledger's newest hash and when the last cycle ended\n# builds_at_once = 2   # the most builds and test runs at the same time here; Nyx starts fewer while this computer is busy\n\n# An engine a job may use. A model is anything that answers chat completions on this computer.\n"
                         '# [engines.local]\n# kind = "model"\n# runs = "local"\n# url = "http://127.0.0.1:11435"\n# model = "the model\'s name"\n'
                         '\n# A model outside this computer: an https address, the name of its key and a monthly cap, counted in askings.\n'
                         '# nyx connect engine <name> does all of it for these three: asks for the key, tries the model, then writes its table here.\n'
@@ -110,23 +110,26 @@ def pulse(home, send=None, started=0):
             st.db.close()
     except Exception as error:
         return f"the watcher was not told: when the last cycle ended can't be read ({type(error).__name__})"
-    if abs(now - since) > SILENT and now - started > CATCHING_UP and nyx.app_paths(home.config / "apps"):   # far ahead is no better than far behind: it was written by a clock that was wrong
+    try:
+        silent = abs(now - since) > SILENT and now - started > CATCHING_UP and nyx.app_paths(home.config / "apps")   # far ahead is no better than far behind: it was written by a clock that was wrong
+    except Exception as error:
+        return f"the watcher was not told: the list of applications can't be read ({type(error).__name__})"
+    if silent:
         return "the watcher is not told: no cycle came to its end in the last 26 hours"
     return beat(home, send, None if cycle is None else since)
 
 
-def beating(home, say, every=60, beat=None, sleep=time.sleep):
-    """Tell the watcher each minute for as long as this program runs, beside the loop and not within it: a job that
+def beating(home, say, over, every=60, beat=None):
+    """Tell the watcher each minute until `over` is set, beside the loop and not within it: a job that
     takes half an hour is not a silent Nyx. What stands in the way is said when it changes, not each minute."""
     beat = beat or functools.partial(pulse, started=int(time.time()))
     def keep():
-        was = ""
-        while True:
+        was, ended = "", False
+        while not ended:
             missed = beat(home)
             if missed != was:
                 say(f"heartbeat: {missed or 'the watcher is told again'}")
-            was = missed
-            sleep(every)   # bound when this file is read: replacing time.sleep to end the loop does not reach this thread
+            was, ended = missed, over.wait(every)
     made = threading.Thread(target=keep, daemon=True)
     made.start()
     return made
@@ -136,7 +139,9 @@ def loop(home, say, every=60, start=None, sleep=None):
     """Keep Nyx running. Each minute, every application that is not being worked on is given a program of its own,
     `nyx run --due <application>`, which does that application's due jobs and ends: so a long task of one application
     holds up no other. Beside it goes `nyx suggest --due <application>`, which asks for advice: an engine may take its
-    time over that, and no work waits for it. However the loop ends, it ends the programs it started, and each of them stops what it started."""
+    time over that, and no work waits for it. And `nyx suggest --goals <application>`, which checks a goal whose tasks are over: the
+    tests are run and the project is read for that, and nothing that waits for a yes or a merge stands behind it. And
+    `nyx run --asked <application>`, which gives what a person asked to its job at once, whatever else is being worked on. However the loop ends, it ends the programs it started, and each of them stops what it started."""
     import run
     def program(name, *words):
         import desktop   # as the window starts its loop: the program ends when this one is gone, however that went
@@ -151,7 +156,7 @@ def loop(home, say, every=60, start=None, sleep=None):
                 say(f"the applications can't be listed: {type(error).__name__}; trying again in a minute")
                 names = []
             for name in names:
-                for words in ((), ("suggest", "--due")):
+                for words in ((), ("run", "--asked"), ("suggest", "--due"), ("suggest", "--goals")):
                     if (name, words) not in started or started[name, words].poll() is not None:   # one at work is left to it
                         started[name, words] = start(name, *words)
             sleep(every)
@@ -634,12 +639,72 @@ def starts(path, script):
 
 
 def loop_state():
-    """The service of this account: "on", "starting" (or waiting to be started again), "off", or "unknown" when this system doesn't say."""
+    """The service of this account: "on", "starting" (or waiting to be started again), "off", or "unknown" when this system doesn't say,
+    or when the files here are of another home than the session that would answer."""
+    import desktop
+    if desktop.elsewhere():
+        return "unknown"
     if MAC:
         code, said, wrong = asked("launchctl", "print", f"gui/{os.getuid()}/{AGENT}")
         return ("on" if "state = running" in said else "starting") if code == 0 else "off" if "could not find" in wrong.lower() else "unknown"
     said = asked("systemctl", "--user", "is-active", "nyx.service")[1].strip()
     return "on" if said == "active" else "starting" if said in ("activating", "reloading", "deactivating") else "off" if said in ("inactive", "failed", "unknown") else "unknown"
+
+
+def quoted(word):
+    """One word of a command as systemd reads it."""
+    return '"' + str(word).replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$") + '"'
+
+
+def stays_on(home, script):
+    """Does the loop go on when no window of Nyx is open? ("on" or "off", ""), or ("no", why) where it can't be switched here."""
+    import desktop
+    loop, mine = loop_file(), starts(loop_file(), script)
+    if why := desktop.elsewhere():
+        return "no", why
+    if not is_the_services(home):
+        return "no", "this Nyx has a home of its own, and a service works on the usual one"
+    if mine is not True and os.path.lexists(loop):
+        return "no", f"a service of another making is there: {loop}"
+    if shutil.which("launchctl" if MAC else "systemctl") is None:
+        return "no", "this system has no services an account can start"
+    return ("on" if mine and loop_state() in ("on", "starting") else "off"), ""
+
+
+def stay_on(home, script, on):
+    """Switch it: a service of this account that runs `nyx run`, from now on and at each login, or none. Returns (what is so now, ok). It is the owner's to
+    switch: `nyx background` and the page's button alone lead here. Only a service that starts this very program is ever written over or removed."""
+    now, why = stays_on(home, script)
+    if now == "no":
+        return why, False
+    loop, script = loop_file(), pathlib.Path(script).resolve()
+    if not on:
+        if loop.exists():
+            if MAC:
+                asked("launchctl", "bootout", f"gui/{os.getuid()}/{AGENT}", wait=180)
+            else:
+                asked("systemctl", "--user", "disable", "--now", loop.name, wait=180)
+            if loop_state() in ("on", "starting"):
+                return "the service was not seen to stop", False
+            loop.unlink(missing_ok=True)
+            if not MAC:
+                asked("systemctl", "--user", "daemon-reload")
+        return "Nyx works only while its window is open.", True
+    loop.parent.mkdir(parents=True, exist_ok=True)
+    if MAC:
+        import plistlib
+        loop.write_bytes(plistlib.dumps({"Label": AGENT, "ProgramArguments": [sys.executable, str(script), "run"], "RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 60}))
+        code, _, wrong = asked("launchctl", "bootstrap", f"gui/{os.getuid()}", loop, wait=60)
+    else:
+        loop.write_text(f"[Unit]\nDescription=Nyx\n\n[Service]\nExecStart={quoted(sys.executable)} {quoted(script)} run\nRestart=on-failure\nRestartSec=60\n\n[Install]\nWantedBy=default.target\n", encoding="utf-8")
+        asked("systemctl", "--user", "daemon-reload")
+        code, _, wrong = asked("systemctl", "--user", "enable", "--now", loop.name, wait=60)
+    if code == 0:
+        time.sleep(SETTLE)
+    if code != 0 or loop_state() != "on":   # nothing half made stays
+        stay_on(home, script, False)
+        return f"it could not be switched on: {wrong if code else 'the service did not stay up'}", False
+    return "Nyx goes on while you are signed in to this computer, with or without its window.", True
 
 
 def at_login(script):
@@ -736,7 +801,7 @@ def window(home):
     return ["a window of Nyx is open and runs the earlier version: close it and open it again"] if desktop.opened(home) else []
 
 
-VERSION = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
+VERSION = re.compile(r"v(\d+(?:\.\d+){2,3})")   # three numbers, or four where one version adds a little to another
 
 
 def once():
@@ -826,7 +891,7 @@ def update(repo, home, say=print, shown=lambda line: None):
     if code != 0:
         return f"the newest version can't be asked for: {wrong}; nothing was updated", False
     def newest_of(*which):
-        found = [(tuple(map(int, one.groups())), one[0]) for one in map(VERSION.fullmatch, git("tag", *which)[1].split()) if one]
+        found = [(tuple(map(int, one[1].split("."))), one[0]) for one in map(VERSION.fullmatch, git("tag", *which)[1].split()) if one]
         return max(found)[1] if found else None
     newest, runs = newest_of(), newest_of("--merged", "HEAD")
     if not newest:
@@ -880,8 +945,8 @@ OWN_REPOSITORY = re.compile(r"(?:https://github\.com/|ssh://git@github\.com/|git
 
 
 MADE = {   # every name Nyx writes in its two folders: where there is another, the folder is not Nyx's alone
-    "config": re.compile(r"apps(?:\.new)?|host\.toml|\.host\..+|notes\.md(?:\.new)?|STOP|stopped|keys|nyx\.service(?:\.old)?|" + re.escape(AGENT) + r"\.plist|\.DS_Store"),
-    "data": re.compile(r"state\.db(?:-journal|-wal|-shm)?|ledger\.jsonl(?:\.cut)?|lock|line|(?:loop|open)\.[0-9a-f]+|restart|api\.token|now|working|chief|suggestions|windows|desktop|work|logs|files|checkouts|now\.json|\.?before-update\.tar\.gz.*|before-recover\..+|(?:trial|answer)\..+|[a-z]+\.log|\.DS_Store"),
+    "config": re.compile(r"apps(?:\.new)?|host\.toml|\.host\..+|notes\.md(?:\.new)?|STOP|stopped|keys|projects|nyx\.service(?:\.old)?|" + re.escape(AGENT) + r"\.plist|\.DS_Store"),
+    "data": re.compile(r"state\.db(?:-journal|-wal|-shm)?|ledger\.jsonl(?:\.cut)?|lock|line|(?:loop|open)\.[0-9a-f]+|restart|api\.token|now|working|jobs|chief|goals|together|building|deploys|suggestions|windows|desktop|work|logs|files|checkouts|now\.json|\.?before-update\.tar\.gz.*|before-recover\..+|(?:trial|answer)\..+|[a-z]+\.log|\.DS_Store"),
 }
 
 
@@ -985,6 +1050,8 @@ def leaving(home, purge):
         homes.append(usual)
         stays += [f"{one}: the service that is ended works on it" for one in (usual.config, usual.data) if os.path.lexists(one)]
     def end_service():
+        if mine and (why := desktop.elsewhere()):   # the files are this home's, and the service that would be stopped is the live session's
+            raise Left(f"the service is left alone: {why}")
         if not another and (MAC or shutil.which("systemctl")):   # without systemctl no service of it can run
             told = (asked("launchctl", "bootout", f"gui/{os.getuid()}/{AGENT}", wait=180) if MAC and mine
                     else asked("systemctl", "--user", "stop", "nyx.service", wait=180) if mine else (0, "", "it runs"))

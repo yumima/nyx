@@ -17,11 +17,15 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
 
 import nyx
+from limits import BUILDS_AT_ONCE
 
 RANK = list(nyx.MODES)   # from least to most freedom
 SCHEMA = """
@@ -80,6 +84,7 @@ class Busy(Exception):
 
 WAIT = 10    # seconds a command waits for the one lock before it says that it is held; a cycle waits six times as long
 HELD = {}    # the one lock as this program holds it now: (folder, thread) -> its open file
+IN_LINE = {} # the engines' line, as this program stands in it now: (folder, thread) -> its open file
 AWAY = set() # and whoever of them has let it go for some long work
 TURN = threading.Lock()   # the tasks of one program take their turns among themselves, and only then ask for the one lock
 
@@ -264,10 +269,137 @@ def line(folder, given_up=None):
                 yield False
                 return
             fcntl.flock(handle, fcntl.LOCK_EX)
+        mine = (str(folder), threading.get_ident())
+        IN_LINE[mine] = handle
         try:
             yield True
         finally:
+            IN_LINE.pop(mine, None)
             fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+@contextlib.contextmanager
+def out_of_line(folder):
+    """Let the engines' line go for the length of some work that needs none of them, and wait in it again afterwards.
+    Whoever isn't in it does the work as they are."""
+    handle = IN_LINE.get((str(folder), threading.get_ident()))
+    if handle is None:
+        yield
+        return
+    fcntl.flock(handle, fcntl.LOCK_UN)
+    try:
+        yield
+    finally:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+
+
+MAC = sys.platform == "darwin"
+SETTLES = 60   # seconds after one build began before another is let in beside it: what a build takes shows only after a while
+SPARE = 0.5    # the share of the processors and of the memory that must be free for a build to begin beside another
+
+
+def free_memory():
+    """The share of this computer's memory that a new program could have now, or None where that can't be told."""
+    try:
+        if MAC:
+            said = lambda *words: subprocess.run(words, capture_output=True, text=True, timeout=5, check=True).stdout
+            return mac_free(said("/usr/bin/vm_stat"), said("/usr/sbin/sysctl", "-n", "hw.memsize"))
+        told = dict(line.split(":", 1) for line in pathlib.Path("/proc/meminfo").read_text().splitlines())
+        return int(told["MemAvailable"].split()[0]) / int(told["MemTotal"].split()[0])
+    except (OSError, ValueError, KeyError, IndexError, ZeroDivisionError, subprocess.SubprocessError):
+        return None
+
+
+def mac_free(pages, whole):
+    """The same from what a Mac's own programs say: the pages that are free or can be had without writing them out first."""
+    size = int(re.search(r"page size of (\d+) bytes", pages.splitlines()[0] if pages else "")[1]) if "page size of" in pages else 0
+    counted = {name.strip(): int(number.strip().rstrip(".")) for name, _, number in (line.partition(":") for line in pages.splitlines()[1:]) if number.strip().rstrip(".").isdigit()}
+    free = sum(counted[name] for name in ("Pages free", "Pages inactive", "Pages speculative"))
+    return free * size / int(whole) if size else None
+
+
+def roomy():
+    """Has this computer room for one more build beside those that run? What can't be told counts as no."""
+    try:
+        idle = 1 - os.getloadavg()[0] / (os.cpu_count() or 1)
+    except OSError:
+        return False
+    memory = free_memory()
+    return memory is not None and idle >= SPARE and memory >= SPARE
+
+
+def build_begins(folder, most):
+    """Take a place for one build, or None where it has to wait. The first always has one. Another is let in beside it
+    only while fewer than `most` run, the last one began a while ago, and this computer has room. A place is a lock, so
+    one whose program died is free."""
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / "door", "a") as door:   # one looks at a time, so that two never take the same room
+        fcntl.flock(door, fcntl.LOCK_EX)
+        for note in folder.glob("waits.*"):   # only here, where none is just being written: one that nobody holds is of a program that died
+            with contextlib.suppress(OSError), open(note) as handle:
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                note.unlink(missing_ok=True)
+        free, taken = None, 0
+        for path in (folder / str(number) for number in range(BUILDS_AT_ONCE)):   # all of them: the owner may have lowered the number since
+            handle = open(path, "w")
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                taken += 1
+                handle.close()
+                continue
+            if free is None:
+                free = handle
+            else:
+                handle.close()
+        since = time.time() - os.fstat(door.fileno()).st_mtime
+        if free is None or taken and (taken >= most or 0 <= since < SETTLES or not roomy()):
+            if free is not None:
+                free.close()
+            return None
+        os.utime(door.fileno())
+        return free
+
+
+@contextlib.contextmanager
+def building(folder, app, most=lambda: BUILDS_AT_ONCE, held=lambda: False, look=1.0):
+    """A place among the builds of this computer: an application's tests and what makes them ready. It is waited for as
+    long as it takes, by someone who holds no lock another build needs, and a note says so meanwhile. While `held` says
+    that the application is stopped, one that waits stays where it is and others go ahead; what it raises ends the wait.
+    `most` is asked at each look, since the owner may change the number meanwhile. What is told is whether it waited."""
+    place, note = build_begins(folder, most()), None
+    try:
+        if place is None:
+            note = folder / f"waits.{os.getpid()}.{threading.get_ident()}"
+            with open(folder / "door", "a") as door:
+                fcntl.flock(door, fcntl.LOCK_EX)
+                waiting = open(note, "w")   # a lock on it lasts as long as the one who waits
+                fcntl.flock(waiting, fcntl.LOCK_EX)
+                waiting.write(json.dumps(app))
+                waiting.flush()
+            try:
+                while place is None:
+                    time.sleep(look)
+                    place = None if held() else build_begins(folder, most())
+            finally:
+                note.unlink(missing_ok=True)
+                waiting.close()
+        yield note is not None
+    finally:
+        if place is not None:
+            place.close()
+
+
+def builds_waiting(folder):
+    """The applications of which a build waits now for a place."""
+    found = set()
+    for path in folder.glob("waits.*"):
+        with contextlib.suppress(OSError, ValueError), open(path) as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_SH | fcntl.LOCK_NB)   # nobody holds it: the one who waited died
+            except BlockingIOError:
+                found.add(str(json.load(handle)))
+    return found
 
 
 class State:
@@ -485,6 +617,11 @@ class State:
         names = ("item", "app", "job", "words", "who", "at", "input", "stands", "why", "new")
         row = self.db.execute(f"select {', '.join(names)} from instead where item = ?", (item,)).fetchone()
         return dict(zip(names, row)) if row else None
+
+    def instead_of(self, new):
+        """What was asked for in place of the plan that this one took the place of, or None where it took none."""
+        row = self.db.execute("select item from instead where new = ? and new != ''", (new,)).fetchone()
+        return self.instead(row[0]) if row else None
 
     def insteads(self, app, job):
         """What this job is still to be asked in place of its plans that wait, the oldest first."""
@@ -760,6 +897,11 @@ class State:
     def makers(self):
         """id -> (engine, model), for every item whose maker is known."""
         return {id: (engine, model) for id, engine, model in self.db.execute("select id, engine, model from makers")}
+
+    def makers_of(self, id):
+        """Every engine whose work is in an item, as (engine, model), the first maker first and then those that revised it."""
+        first = self.db.execute("select engine, model from makers where id = ?", (id,)).fetchall()
+        return list(dict.fromkeys([*first, *self.db.execute("select engine, model from askings where item = ? and not built and took is not null and engine != '' order by id", (id,))]))
 
     def merge_kept(self, id, proposed, went, added, why=""):
         """Keep how much review changed of a merged pull request, in lines; None for each where it can't be told, and why. The first word on it stays."""

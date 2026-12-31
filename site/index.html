@@ -5,6 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>nyx — AI operator for a small or personal software business</title>
 <meta name="description" content="Nyx is an AI operator for a small or personal software business. Its agents build the application and operate the business around it, unattended, inside guardrails the owner sets. Open source.">
+<meta property="og:title" content="Nyx: AI agents that build and run your software business">
+<meta property="og:description" content="On your own computer, inside limits you set. Open source.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://yumima.github.io/nyx/">
+<meta property="og:image" content="https://yumima.github.io/nyx-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="The output of nyx demo in a terminal">
+<meta name="twitter:card" content="summary_large_image">
 <!-- ?v=: the stylesheet's own hash, put in at the build: a browser holding an earlier one fetches the new one. -->
 <link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="stylesheet" href="style.css?v=@CSS@">
@@ -52,7 +61,7 @@
     <a href="architecture.svg"><img class="figure" src="architecture.svg" width="1280" height="872" alt="Nyx architecture. The owner and each application's chief decide. Nyx, on the owner's computer, schedules the agents an application declares, for engineering, marketing and operations, through sense, decide, guard and act. Engines do the work. Proposals go to the code host and effects to outside networks. A merged change returns to the application's main branch."></a>
     <ul>
       <li>Each agent runs one pipeline: sense, decide, guard, act. Sense and decide have no write access. The guard is code and denies by default.</li>
-      <li>Proposals (issues, pull requests) go to the code host, where the chief reviews and merges. Nyx never merges, approves or releases.</li>
+      <li>Proposals (issues, pull requests) go to the code host, where the chief reviews and merges. The chief approves plans and merges tested changes, and asks you only what it can't decide.</li>
       <li>Effects (a post, a reply, a letter) go through a sealed connector, under daily limits. Each is released by the owner's decision on its exact content, given one at a time or for a week ahead with a time on each. A job whose effects were approved unchanged 20 times in a row can be let to act alone, within tighter limits.</li>
       <li>Every step is recorded in a hash-chained ledger. One stop halts everything.</li>
       <li>An application is configured by a <code>.nyx/</code> directory in its own repository, or in a private one beside it, read from the main branch only. No agent can change it.</li>
@@ -93,9 +102,10 @@
         <tr><td><code>nyx demo</code></td><td>What Nyx does, part by part, on generated applications. No model needed.</td></tr>
         <tr><td><code>nyx init &lt;account&gt;</code></td><td>Writes the host settings, <code>~/.config/nyx/host.toml</code>.</td></tr>
         <tr><td><code>nyx connect</code></td><td>Lists every engine, key, code host and watcher with its state. <code>nyx connect engine claude-code</code> connects an installed coding agent, <code>nyx connect engine claude-code-strong</code> the same agent as the model that plans, with no key, <code>nyx connect engine claude</code> a model with its key (also <code>grok</code>, <code>gemini</code>, <code>openai</code>). Each is tested with one task before anything is written.</td></tr>
+        <tr><td><code>nyx open &lt;folder&gt; "&lt;goal&gt;"</code></td><td>Opens an existing project with a goal and has its planner make a plan. Nothing is built before you, or the chief you name, approve it, and nothing is written into the project.</td></tr>
         <tr><td><code>nyx add &lt;checkout&gt;</code></td><td>Registers an application that has a <code>.nyx/</code> directory. Template: <code>examples/template</code>. <code>nyx connect app &lt;name&gt;</code> then asks for its keys and tests each source, output and the code host without sending anything.</td></tr>
-        <tr><td><code>nyx desktop</code></td><td>Workbench window with the scheduler running: assign a task, inspect the result and its diff, approve or reject.</td></tr>
-        <tr><td><code>nyx</code></td><td>Terminal session: type a task, or <code>/</code> for the command list.</td></tr>
+        <tr><td><code>nyx</code></td><td>Workbench window with the scheduler running: assign a task, inspect the result and its diff, approve or reject.</td></tr>
+        <tr><td><code>nyx session</code></td><td>Terminal session: type a task, or <code>/</code> for the command list.</td></tr>
         <tr><td><code>nyx run</code></td><td>Scheduler only: each minute, the agents that are due.</td></tr>
       </tbody>
     </table>

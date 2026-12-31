@@ -3,7 +3,7 @@
 that is down. See docs/DESIGN.md, section 11.
 
     monitor.watch(home)          # one round, now: [(application, address, "up" | "down" | "unknown", why)]
-    monitor.beside(home, say)    # a round every five minutes, for as long as this program runs
+    monitor.beside(home, say, over)    # a round every five minutes, until `over` is set
 
 It starts no engine, uses no key to ask and changes nothing of what it asks. Where [monitor] alarm names an output, an
 address that is down makes a letter to the owner, and so does its answering again: the guard decides on both. An address
@@ -345,12 +345,12 @@ def kept(home, st, application, address, waves, dark, now):
     return stands, why
 
 
-def beside(home, say, every=60, watch=watch, sleep=time.sleep):
-    """Look each minute whether a round is due, for as long as this program runs, beside the loop and not within it. A
+def beside(home, say, over, every=60, watch=watch):
+    """Look each minute whether a round is due, until `over` is set, beside the loop and not within it. A
     round that fails is said when that changes, not each minute."""
     def keep():
-        was = ""
-        while True:
+        was, ended = "", False
+        while not ended:
             failed = ""
             try:
                 watch(home, due_only=True)
@@ -358,8 +358,7 @@ def beside(home, say, every=60, watch=watch, sleep=time.sleep):
                 failed = type(error).__name__
             if failed != was:
                 say(f"monitor: this round failed: {failed}" if failed else "monitor: asking again")
-            was = failed
-            sleep(every)   # bound when this file is read: replacing time.sleep to end the loop does not reach this thread
+            was, ended = failed, over.wait(every)
     made = threading.Thread(target=keep, daemon=True)
     made.start()
     return made

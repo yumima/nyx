@@ -8,6 +8,7 @@ import test_path, test_ui
 LINE = "Drafted with AI, approved by a person."   # the disclosure line of the fixture's output
 PLACE = "https://post.example.com/new?from=web"
 TEXT = "It is <b>out</b> & here"
+OLD = ("aits for your yes</h3>", "<h3>Yours to post</h3>", "<h3>Not known: say what became of it</h3>", "<h3>Held</h3>")   # groups by status, which the Pipeline has none of
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in {**vars(test_path.Path), **vars(test_ui.Page)}.items() if not name.startswith("test_")})
 
 
@@ -38,14 +39,16 @@ class PageByHand(Fixture):
         for where in (f"/?item={id}", "/?view=needs"):
             body = self.ask("GET", where)[1].replace(f"<script>{ui.SCRIPT}</script>", "")   # the page's own
             for text in ("Post this yourself at post.example.com, then say so.", "One click in a box", f'href="{PLACE}"', "<h4>title</h4>", "<h4>text</h4>", '<pre class="sent copy">New</pre>', f'<pre class="sent copy">{html.escape(TEXT)}\n\n{LINE}</pre>', 'action="/posted"', 'action="/not-posted"'): self.assertIn(text, body, where)
+            self.assertLess(body.index('<pre class="sent copy">'), body.index('action="/posted"'), where)   # what is to be posted, then the question whether it was
             for text in ('action="/approve"', 'action="/reject"', "Was this right?", "<script", "<b>out"): self.assertNotIn(text, body, where)
     def test_the_bar_and_the_pipeline_tell_it_apart_from_what_waits_for_a_yes(self):
         self.by_hand(); item = self.made(); body = self.ask("GET", "/?view=pipeline")[1]
-        self.assertIn("<h3>Waits for your yes</h3>", body)
-        self.assertNotIn("<h3>Yours to post</h3>", body)
+        self.assertIn("<h3>Needs you</h3>", body)
+        for old in OLD: self.assertNotIn(old, body)
         self.yes(item); body = self.ask("GET", "/?view=pipeline")[1]; bar = body.partition("</header>")[0]
-        self.assertIn('>1 needs you</a>', bar); self.assertNotIn("yours to post", bar); self.assertIn("<h3>Nothing waits for your yes</h3>", body); self.assertNotIn("<h3>Waits for your yes</h3>", body)
-        self.assertIn("<h3>Yours to post</h3>", body.partition("<nav>")[2].partition("</nav>")[0])
+        self.assertIn('>1 needs you</a>', bar); self.assertNotIn("yours to post", bar)
+        self.assertIn("<h3>Needs you</h3>", body.partition("<nav>")[2].partition("</nav>")[0])
+        for old in OLD: self.assertNotIn(old, body)
     def test_no_answer_is_taken_without_the_pages_token(self):
         id = self.handed()
         for path, form in (("/posted", {"address": ""}), ("/not-posted", {"why": "no time"})):
@@ -53,9 +56,14 @@ class PageByHand(Fixture):
         self.assertEqual(self.now(id)["status"], run.YOURS)
     def test_not_posted_says_why(self):
         id, token = self.handed(), self.token()
-        status, said = self.post("/not-posted", token=token, id=id); self.assertEqual(status, 303); self.assertIn("refused: say why", said); self.assertEqual(self.now(id)["status"], run.YOURS)
         self.assertEqual(self.post("/not-posted", token=token, id=id, why="the site was down")[0], 303)
         self.assertEqual(self.now(id)["status"], run.NOT_POSTED); self.assertIn("the site was down", self.now(id)["reason"])
+    def test_one_press_skips_it(self):
+        id = self.handed(); self.assertEqual(self.post("/not-posted", token=self.token(), id=id, why="")[0], 303); self.assertEqual(self.now(id)["status"], run.NOT_POSTED); self.assertIn("skipped", self.now(id)["reason"])
+    def test_where_the_network_can_begin_a_post_its_words_are_filled_in_there(self):
+        self.assertEqual(service.begun("https://x.com/name", [("text", "a & b\nhttps://e.example/?c=d")]), "https://x.com/intent/post?text=a%20%26%20b%0Ahttps%3A%2F%2Fe.example%2F%3Fc%3Dd")
+        for address, fields in (("https://post.example.com/n", [("text", "a")]), ("https://x.com.example.com/n", [("text", "a")]), ("https://x.com/n", [("title", "t"), ("text", "a")])): self.assertEqual(service.begun(address, fields), "")
+        drawn = ui.posting({"address": "https://x.com/name", "fields": [("text", "<b>")], "begun": "https://x.com/intent/post?text=%3Cb%3E"}); self.assertIn("Open it at x.com</a>", drawn); self.assertNotIn("<b>", drawn)
     def test_posted_takes_only_an_https_address_and_the_ledger_says_by_whom(self):
         id, token, where = self.handed(), self.token(), "https://post.example.com/1"
         self.assertIn("refused", self.post("/posted", token=token, id=id, address="http://post.example.com/1")[1]); self.assertEqual(self.now(id)["status"], run.YOURS)
@@ -64,7 +72,7 @@ class PageByHand(Fixture):
         last = service.timeline(self.home, id)[-1]; self.assertEqual((last["by"], last["result"]), ("the-owner", "posted"))
     def test_what_came_of_each_answer_is_said_on_top_of_what_needs_the_owner(self):
         for path, form, words in (("/posted", {"address": "https://post.example.com/1"}, ("Kept: you posted it.", 'href="https://post.example.com/1"')), ("/posted", {"address": ""}, ("Kept: you posted it.", "no address kept")),
-                                  ("/not-posted", {"why": "no time"}, ("Kept: you did not post it.",)), ("/not-posted", {}, ("Nothing was changed.", "say why it was not posted", "It still waits for you"))):
+                                  ("/not-posted", {"why": "no time"}, ("Kept: you did not post it.",)), ("/not-posted", {}, ("Kept: you did not post it.",))):
             with self.subTest(path=path, form=form):
                 where = self.ask("POST", path, {"token": self.token(), "id": self.given(), **form})[2]; self.assertIn("view=needs", where); body = self.ask("GET", where)[1]
                 for text in words: self.assertIn(text, body)
@@ -79,7 +87,8 @@ class PageByHand(Fixture):
         item = self.made(); body = self.ask("GET", f"/?item={item['id']}")[1]
         for text in ('action="/approve"', 'action="/reject"'): self.assertIn(text, body)
         for text in ('action="/posted"', 'action="/not-posted"', "Post this yourself"): self.assertNotIn(text, body)
-        self.assertIn("<h3>Waits for your yes</h3>", self.ask("GET", "/?view=pipeline")[1])
+        body = self.ask("GET", "/?view=pipeline")[1]; self.assertIn("<h3>Needs you</h3>", body)
+        for old in OLD: self.assertNotIn(old, body)
 
 
 if __name__ == "__main__":

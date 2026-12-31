@@ -39,7 +39,7 @@ class Tabs(Two):
             body = self.seen(f"/?view={view}"); header = re.sub(r'<section class="hood.*?</section>', "", body.split("</header>")[0], flags=re.S)
             self.assertEqual(self.strip(body), tabs("example"), view); self.assertIn("example", self.below(body), view); self.assertNotIn("another", self.below(body), view)
             self.assertIn('>2 need you</a>', header, view); self.assertNotRegex(header, r"only=\w", view)   # nothing was chosen: the header names none
-            self.assertIn('aria-label="another: 1 needs you"><span class="dot skip"></span><span class="name">another</span><span class="count">1</span></a>', body, view)
+            self.assertIn('aria-label="another: 1 needs you"><span class="dot needs"></span><span class="name">another</span><span class="count">1</span></a>', body, view)
             body = self.seen(f"/?view={view}&only=another")
             self.assertEqual(self.strip(body), tabs("another"), view); self.assertIn("another", self.below(body), view); self.assertNotIn("example", self.below(body), view)
     def test_the_other_views_have_an_entry_for_all_of_them_that_leaves_the_choice(self):
@@ -56,15 +56,16 @@ class Tabs(Two):
         self.assertEqual(self.names(self.seen("/?view=pipeline")), ["example", "another"])
         for path in ("/?view=applications", "/?view=add"): self.assertNotIn('class="strip"', self.seen(path), path)
         self.reject("another"); self.list(self.app)
-        for path in ("/", "/?only=example", *(f"/?view={view}" for view in VIEWS)): self.assertNotIn('class="strip"', self.seen(path), path)
+        for path in (f"/?view={view}" for view in VIEWS if view in ui.HOOD): self.assertNotIn('class="strip"', self.seen(path), path)
+        for path in ("/", "/?only=example"): self.assertEqual(self.names(self.seen(path)), ["example"], path); self.assertIn("Open a project…</a>", self.seen(path))   # at home it is where another one is opened
     def test_with_one_application_the_list_and_adding_a_project_are_reached_after_anything_was_pressed(self):
-        ways = ('<a class="chip" href="/?only=&amp;view=applications">All applications</a>', '<a class="chip" href="/?only=&amp;view=add">Add a project</a>')
+        ways = ('<a class="chip" href="/?only=&amp;view=applications">All applications</a>', '<a class="chip" href="/?only=&amp;view=add">Open a project</a>')
         body = self.seen("/?only=another&view=applications")
         for way in ways: self.assertNotIn(way, body)   # with two the menu has All, which leads to the list and its link
         self.reject("another"); self.reject("example"); self.list(self.app)   # nothing needs the owner, so no number leads out of the choice
-        pressed = re.search(r'<a class="[^"]*" href="([^"]*)">Chief</a>', self.seen("/"))[1]
+        pressed = re.search(r'<a class="[^"]*" href="([^"]*)"><svg.*?</svg>Chat</a>', self.seen("/"))[1]
         details = re.search(r'href="([^"]*)">Details</a>', self.seen(html.unescape(pressed)))[1]; self.assertIn("only=example", details)
-        tabs = self.seen(self.ask("GET", html.unescape(details))[2]); body = self.seen(html.unescape(re.search(r'href="([^"]*)">Applications</a>', tabs)[1]))
+        tabs = self.seen(self.ask("GET", html.unescape(details))[2]); body = self.seen(html.unescape(re.search(r'href="([^"]*)">Setup</a>', tabs)[1]))
         for way in ways: self.assertIn(way, body)
         body = self.seen("/?only=&view=applications"); self.assertIn('href="/?only=example&amp;view=applications"', body); self.assertIn('href="/?view=add"', body); self.assertNotIn(ways[0], body)
         self.assertIn('action="/add"', self.seen("/?only=&view=add"))
@@ -110,7 +111,7 @@ class Tabs(Two):
         self.settings(lambda text: text.replace('reads = ["code"]', 'reads = ["code", "owner"]'))
         id = service.ask(self.home, "another", "notes", "note this one", "the-owner")["reason"]
         body = self.seen(f"/?view=work&ask={id}")
-        self.assertEqual(self.open(body), ["another"]); self.assertIn('<pre class="words">note this one</pre>', body); self.assertIn("data-moving=yes", body); self.assertNotIn('http-equiv="refresh"', body); self.assertNotIn("What should be done?", body)   # by the script, which waits while something is typed
+        self.assertEqual(self.open(body), ["another"]); self.assertIn("<h2>note this one</h2>", body); self.assertIn("data-moving=yes", body); self.assertNotIn('http-equiv="refresh"', body); self.assertNotIn("What should be done?", body)   # by the script, which waits while something is typed
         self.assertEqual(self.open(self.seen("/?view=work&ask=nothing")), ["example"])
     def test_an_asking_of_one_no_longer_listed_that_made_nothing_is_listed_and_opens_however_many_are_newer(self):
         self.settings(lambda text: text.replace('reads = ["code"]', 'reads = ["code", "owner"]'))
@@ -119,7 +120,7 @@ class Tabs(Two):
         st.db.close()
         for number in range(26): run.record(self.home, app="third" if number == 0 else "example", job="notes", stage="decide", result="done")
         self.assertIn("a note of the third", self.seen("/?view=pipeline"))
-        body = self.seen("/?view=work&ask=old0"); self.assertIn('<pre class="words">a note of the third</pre>', body)
+        body = self.seen("/?view=work&ask=old0"); self.assertIn("<h2>a note of the third</h2>", body)
         self.assertEqual(self.ask("GET", "/?view=work&only=third")[0], 200); self.assertEqual(self.ask("GET", "/?view=work&only=fourth")[0], 404)
         self.assertIn("<td>third</td>", self.seen("/?view=agents")); self.assertNotIn("<td>third</td>", self.seen("/?view=agents&only=example"))
     def test_the_chosen_ones_home_is_one_step_from_every_view(self):
@@ -134,7 +135,7 @@ class Tabs(Two):
         self.reject("example")
         self.assertEqual([one["name"] for one in service.projects(self.home)], ["another", "example"]); self.assertEqual(self.names(self.seen("/?view=pipeline")), ["example", "another"])
         self.assertEqual(service.stop(self.home, "the-owner", "example")["result"], "stopped")
-        body = self.seen("/?view=pipeline"); self.assertEqual(self.names(body), ["example", "another"]); self.assertIn('aria-label="example: halted"><span class="dot wrong"></span>', body)
+        body = self.seen("/?view=pipeline"); self.assertEqual(self.names(body), ["example", "another"]); self.assertIn('aria-label="example: halted"><span class="dot off"></span>', body)
     def test_the_tabs_stand_in_the_header_and_in_a_line_of_their_own_where_it_is_too_narrow(self):
         header = self.seen("/?view=system").split("</header>")[0]; self.assertIn('<section class="hood', header); self.assertNotIn(">Details</a>", header)
         wide, narrow = ui.STYLE.split("@media (max-width: 1099px)"); self.assertNotIn(".hood { order", wide); self.assertIn("header .hood { order: 1; flex: 0 0 100%;", narrow); self.assertRegex(wide, r"\.hood \{[^}]*flex-wrap: wrap")

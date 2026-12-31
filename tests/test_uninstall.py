@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Removing Nyx: the plan that is said first, the typed word, what is refused, and what a step that failed leaves."""
-import contextlib, hashlib, os, pathlib, plistlib, shutil, subprocess, sys, unittest, unittest.mock
+import contextlib, hashlib, os, pathlib, plistlib, re, shutil, subprocess, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import desktop, keys, nyx, ops, run, service
 import test_path
@@ -24,6 +24,14 @@ def picture(folder):
     return {str(path.relative_to(folder)): os.readlink(path) if path.is_symlink() else hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else "folder" for path in sorted(folder.rglob("*"))}
 
 
+class Names(unittest.TestCase):
+    def test_every_name_the_code_writes_in_its_data_folder_is_known_to_the_removal(self):
+        """One that is not known is taken for the owner's, and a purge then refuses for good."""
+        named = {name for path in (*ROOT.glob("*.py"), *ROOT.glob("network/*.py")) for name in re.findall(r'home\.data / "([^"]+)"', path.read_text())}
+        self.assertTrue({"jobs", "goals", "deploys", "chief", "state.db"} <= named)
+        self.assertEqual([name for name in sorted(named) if not ops.MADE["data"].fullmatch(name)], [])
+
+
 class Uninstall(Fixture):
     def setUp(self):
         super().setUp()
@@ -35,7 +43,7 @@ class Uninstall(Fixture):
         self.at(self.program, "init", "-q", "-b", "main"); self.at(self.program, "remote", "add", "origin", "https://github.com/yumima/nyx"); self.at(self.program, "add", "-A"); self.at(self.program, "commit", "-qm", "v")
         self.at(self.program, "update-ref", "refs/remotes/origin/main", "HEAD")
         env = {"HOME": str(self.user), "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "FAKE_LOG": str(self.told), "FAKE_ON": str(self.on), "FAKE_STUCK": str(self.stuck), "NYX_HOME": "", "XDG_CONFIG_HOME": ""}
-        for one in (unittest.mock.patch.dict(os.environ, env), *(unittest.mock.patch.object(module, "MAC", False) for module in (ops, desktop)), unittest.mock.patch.object(ops, "ENDS", 0),
+        for one in (unittest.mock.patch.dict(os.environ, env), *(unittest.mock.patch.object(module, "MAC", False) for module in (ops, desktop)), unittest.mock.patch.object(ops, "ENDS", 0), unittest.mock.patch.object(desktop, "account_home", lambda: self.user),
                     *(unittest.mock.patch.object(module, "__file__", str(self.program / f"{module.__name__}.py")) for module in (ops, desktop, nyx))):
             one.start(); self.addCleanup(one.stop)
     def at(self, folder, *args): return subprocess.run(["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True, text=True).stdout
@@ -278,10 +286,16 @@ class Uninstall(Fixture):
             code, said = self.leave("yes")
         self.assertEqual(code, 0, said); self.assertFalse(loop.exists()); self.assertFalse(app.exists()); self.assertIn("launchctl bootout gui/", self.told.read_text())
     @unittest.skipIf(sys.platform == "darwin", "the program itself would ask this account's own launchd")
+    def test_the_live_sessions_service_is_not_stopped_from_another_home(self):
+        self.installed(); self.told.write_text("")
+        with unittest.mock.patch.object(desktop, "account_home", lambda: self.root): code, said = self.leave("yes")
+        self.assertNotEqual(code, 0); self.assertIn("the service is left alone: ", said); self.assertTrue(self.on.exists()); self.assertTrue(ops.loop_file().is_symlink())
+        self.assertFalse([line for line in self.told.read_text().splitlines() if any(word in line for word in (" stop ", " disable ", " restart ", "bootout"))])
     def test_the_command_itself_removes_the_folder_it_runs_from(self):
-        self.installed()
+        self.installed(); (self.root / "account").mkdir()
+        (self.root / "account/sitecustomize.py").write_text("import os, pwd, types\npwd.getpwuid = lambda number: types.SimpleNamespace(pw_dir=os.environ['HOME'])\n")   # the home here is the account's own
         done = subprocess.run([str(self.user / ".local/bin/nyx"), "uninstall", "--purge", "--yes"], cwd=self.program, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120,
-                              env={**os.environ, "NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)})
+                              env={**os.environ, "NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data), "PYTHONPATH": str(self.root / "account")})
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr); self.assertFalse(self.program.exists()); self.assertFalse(self.home.data.exists())
     def test_it_is_named_where_the_update_is(self):
         for text in (nyx.__doc__, *((ROOT / name).read_text(encoding="utf-8") for name in ("README.md", "docs/DESIGN.md"))):

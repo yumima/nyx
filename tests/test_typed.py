@@ -44,7 +44,7 @@ class Typed(test_page_chief.Fixture):
                 self.goes(f"/ask {job}\nfix the page"); self.assertEqual(ask.call_args.args[1:4], ("example", job, "fix the page")); ask.reset_mock()
                 for _ in range(2): self.assertEqual(self.send(f"/ask {job} twice", once="feedfeedfeedfeed")[0], 303)
                 self.assertEqual(ask.call_count, 1)
-                with unittest.mock.patch.object(service, "askable", return_value=[{"job": "coder", "makes": ["pull-request"]}, {"job": "planner", "makes": ["task"]}]): self.goes("/plan the next step")
+                with unittest.mock.patch.object(service, "askable", return_value=[{"app": "example", "job": "coder", "makes": ["pull-request"]}, {"app": "example", "job": "planner", "makes": ["item"]}]): self.goes("/plan the next step")
                 self.assertEqual(ask.call_args.args[1:4], ("example", "planner", "the next step"))
                 with unittest.mock.patch.object(service, "askable", return_value=[]): self.assertIn("lists owner in what it reads", self.send("/plan the next step")[1])
             with unittest.mock.patch.object(service, "ask", return_value={"result": "refused", "reason": "not today"}):
@@ -58,8 +58,8 @@ class Typed(test_page_chief.Fixture):
         self.assertEqual(self.ask("POST", "/chief-ask", {"token": "guess", "only": "example", "text": "/stop"})[0], 403); self.assertFalse(self.home.stop_file.exists())
         self.assertEqual(self.send("/stop", only="nobody")[0], 404); self.assertFalse(self.home.stop_file.exists())
     def test_the_list_beside_the_field_is_of_these_commands_and_hidden_until_one_is_typed(self):
-        body = self.ask("GET", "/chief?only=example")[1]; self.assertIn('<div class="typed" hidden>', body)
-        for name, follows, _ in typed.COMMANDS: self.assertIn(f'<button type="button" value="/{name}{" " if follows else ""}">', body)
+        body = self.ask("GET", "/chief?only=example")[1]; self.assertIn('<div class="typed" id="typed" role="listbox" aria-label="Commands" hidden>', body)
+        for name, follows, _ in typed.COMMANDS: self.assertIn(f'<button type="button" role="option" id="typed-{name}" value="/{name}{" " if follows else ""}">', body)
 
 
 if __name__ == "__main__":

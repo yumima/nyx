@@ -35,7 +35,7 @@ Nyx is an AI operator for a small or personal software business. Its agents do t
 - Left to build: nothing. A job whose effects were approved unchanged 20 times in a row may carry out the next ones alone, where the application asks for it and the owner lets it (design 7).
 - Done when: 20 drafts in a row used unchanged. The network connectors are tested against stand-ins written from each network's published interface; no post or letter has been sent to a real network, no real account at X or TikTok has been signed in to. That waits for an account and its token: `nyx connect app <application>`.
 
-**☑ 7. Admin page,** `nyx ui`, and the same page as a desktop window, `nyx desktop`. An application's page shows what `nyx ready` says of it. Each protection in design 6 has a test that shows the refusal; nothing can be done there that the command line can't do.
+**☑ 7. Admin page,** `nyx ui`, and the same page as a desktop window, `nyx desktop`. An application's page shows what `nyx ready` says of it. Each protection in design 6 has a test that shows the refusal; seeing a change run and switching on marketing are done there alone, and all else on the command line too.
 
 **☐ 8. A second, different application,** once the first has saved its owner time, net, every week for a month with no harm. Done when it needed configuration and connectors only.
 
@@ -49,7 +49,7 @@ Nyx is an AI operator for a small or personal software business. Its agents do t
 
 ## What to build next, in order
 
-An application is connected from a folder or straight from its repository (`nyx add owner/name`), and a planner that is a program reads and runs in a copy of the main branch before it plans. An application with no `.nyx` is surveyed and given a draft of one on a branch that only its owner merges (`nyx draft`). One that does not exist yet is begun from its owner's words (`nyx new`): a repository on this computer with one commit, and a planner whose first task is a walking skeleton. What is known is kept in two places and told to the jobs: an application's notes in `.nyx/notes.md`, and the notes the owner keeps once on this computer for every application (`nyx remember`, `nyx forget`). Each application is viewed, commanded, stopped and capped by itself, and a task that builds on another waits until that one is merged. What comes next:
+An application is connected from a folder or straight from its repository (`nyx add owner/name`), and a planner that is a program reads and runs in a copy of the main branch before it plans. A project that is there is opened with a goal and nothing else (`nyx open`): its plan is shown whole and begun with one yes. An application with no `.nyx` can also be surveyed and given a draft of one on a branch that only its owner merges (`nyx draft`). One that does not exist yet is begun from its owner's words (`nyx new`): a repository on this computer with one commit, and a planner whose first task is a walking skeleton. What is known is kept in two places and told to the jobs: an application's notes in `.nyx/notes.md`, and the notes the owner keeps once on this computer for every application (`nyx remember`, `nyx forget`). Each application is viewed, commanded, stopped and capped by itself, and a task that builds on another waits until that one is merged. What comes next:
 
 1. More of what operations read: the app stores' reviews, an error tracker, the answers to a customer survey.
 2. A job that proposes a change to an application's notes, `.nyx/notes.md`: the guard refuses every pull request of a job that changes `.nyx/`, so such a change is the authority's own to write.
@@ -81,7 +81,15 @@ The template's cases pass, three runs each, which shows the plumbing and little 
 - The ranks of the inbox above effects (owner-only matters, deadlines), which need sources that don't exist yet.
 - The error tracker, crash reports and the stores' ratings as sources.
 - Holding posts while an address is down.
-- A new ledger file each month; quiet hours.
+- A new ledger file each month; quiet hours; a summary that is sent by itself.
+- An issue labelled `nyx:stop` at the code host that halts an application: the guard has the rule, and nothing asks the code host for it.
+- A Linux user of its own for each application's tests, and limits on memory and processes in a room.
+- Asking the code host whether changes to `.nyx/` require a review by a code owner.
+- A read stage apart from the one that decides, with hidden characters and comments taken out of strangers' text.
+- Comparing the hashes that went to the watcher with the ledger, which its keeper does.
+- Feedback carried as tickets through to the release and the reply; telling a test that fails only sometimes from one that fails.
+- Items that expire, and a proposal by Nyx to move a job up.
+- Handing work to a cloud coding agent, and guarding what it opens.
 - Short work before long work in the engines' line: it is one line, first come, first served.
 - Converting the state when a column's meaning changes, which a person does.
 - Reviews by the chief in the window, with their buttons, and starting what it proposes from a terminal. It answers in words, and may propose one task, which the owner starts at the page with one press.

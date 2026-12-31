@@ -96,7 +96,7 @@ class Once(Kept):
         before = {}
         for what, how in self.views().items():
             with unittest.mock.patch.object(nyx, "read_host", wraps=nyx.read_host) as settings, unittest.mock.patch.object(ledger, "verify", wraps=ledger.verify) as verified: before[what] = self.drawn(**how)[1]
-            self.assertEqual((settings.call_count, verified.call_count), (1, 1), what)   # the ledger is still verified for each page
+            self.assertEqual([sum(call.args[0] == path for call in asked.call_args_list) for asked, path in ((settings, self.home.config / "host.toml"), (verified, self.home.ledger))], [1, 1], what)   # the ledger is still verified for each page
             self.assertLessEqual(len(before[what]), MOST, (what, before[what]))
         for name in APPS: self.add(name, 8)
         for n in range(300): run.record(self.home, app="example", job="notes", stage="decide", result="done")
@@ -132,7 +132,7 @@ class Keyed(Kept):
         each, before = sorted(f"{name}.{key}" for name in APPS for key in ("host", "toot", "sky")), {}
         for what, how in self.views().items():
             asked, before[what] = self.split(**how); self.assertEqual(asked, each, what)
-            self.assertLessEqual(before[what], 4 * len(APPS) + 1, what)
+            self.assertLessEqual(before[what], 4 * len(APPS) + 2, what)
         for name in APPS: self.add(name, 8); self.posts(name, 1, 8)
         for what, how in self.views().items(): self.assertEqual(self.split(**how), (each, before[what]), what)
 

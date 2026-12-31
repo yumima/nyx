@@ -194,6 +194,11 @@ class Revisions(Fixture):
         self.assertEqual((self.local(), self.head()), (first, first)); self.assertEqual(self.at(self.root / "look", "status", "--porcelain"), "")
         shutil.move(self.root / "look", self.root / "gone"); self.flow(self.engine()); self.assertEqual(self.started, []); self.revised(first)   # a folder that is no more stands in nobody's way
         second = self.head(); self.ask(); self.at(self.app, "worktree", "prune"); self.at(self.app, "branch", "-D", branch); self.flow(says); self.revised(second, 2)
+    def test_only_what_is_kept_of_this_very_revision_makes_it_the_owners(self):
+        self.begun(); self.at(self.app, "worktree", "add", "-q", str(self.root / "look"), self.item["content"]["branch"]); self.flow(says); key, long_ago = f"hindered/{self.item['id']}", time.time() - 2 * run.AGAIN
+        self.record(lambda st: st.say(key, f"{self.now()['content']['commit']} {long_ago}")); need = self.need(); self.assertTrue(need["yours"]); self.assertTrue(need["ask"].startswith("A revision is ready, and can't be added yet: its branch is checked out"), need["ask"]); self.assertTrue(need["ask"].endswith(". Nyx tries again by itself."), need["ask"])
+        self.record(lambda st: st.say(key, f"{'f' * 40} {long_ago}")); self.assertFalse(self.need()["yours"])   # kept of another commit
+        self.record(lambda st: st.unsay(key)); self.assertFalse(self.need()["yours"])
     def test_what_goes_wrong_with_one_ends_nothing_else(self):
         first = self.begun(); real, broken = codehost.moved, unittest.mock.Mock(side_effect=OSError)
         with unittest.mock.patch.object(codehost, "moved", broken): did = self.flow(self.engine())

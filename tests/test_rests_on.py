@@ -30,7 +30,7 @@ class RestsOn(test_finish_line.FinishLine):
     def test_what_does_not_hold_and_what_is_still_listed_ask_for_a_closer_look(self):
         found = self.made(answered("holds", "does not hold", "holds", findings=[FINDING] * 5)); item = service.item(self.home, self.pull["id"], shares=True)
         self.assertIn(f"does not hold: {DONE[1]}", found["Finish line"]); self.assertEqual(len(found["Still listed by its reviewer"]), 4); self.assertEqual(found["Still listed by its reviewer"][-1], "and 2 more"); self.assertIn(FINDING["wrong"], found["Still listed by its reviewer"][0])
-        self.assertEqual({one["short"]: one["look"] for one in item["rests"] if one["short"]} | {}, {"2 of 3 sentences hold": True, "tests passed on this commit": False, "5 findings left": True})
+        self.assertEqual({one["short"]: one["look"] for one in item["rests"] if one["short"]} | {}, {"2 of 3 points met": True, "tests passed on this commit": False, "5 findings left": True})
     def test_without_a_review_nothing_is_said_to_hold(self):
         for answers, told in (([engines.Failed("it gave up")], "it gave up"), ([answered("holds", "does not hold", "holds"), engines.Failed("it gave up")], "it gave up")):   # at once, and after a revision
             with self.subTest(many=len(answers)):
@@ -81,7 +81,7 @@ class RestsOn(test_finish_line.FinishLine):
         self.record(lambda st: st.note(self.pull["id"], key, {name: value for name, value in st.noted(self.pull["id"], key).items() if name != "unlike"})); self.assertEqual(self.rests()["Against its plan"], ["not known"])
     def test_what_asks_for_a_closer_look_stands_out(self):
         self.made(answered("holds", "does not hold", "holds")); item = service.item(self.home, self.pull["id"], shares=True); box = ui.based(item)
-        self.assertIn("<b>2 of 3 sentences hold</b>", box); self.assertNotIn("<b>tests passed", box); self.assertIn("Finish line, look closely:", service.rest_lines(item)); self.assertIn("Tests of this commit:", service.rest_lines(item))
+        self.assertIn("<b>2 of 3 points met</b>", box); self.assertNotIn("<b>tests passed", box); self.assertIn("Finish line, look closely:", service.rest_lines(item)); self.assertIn("Tests of this commit:", service.rest_lines(item))
     def test_no_word_of_the_one_who_made_it_stands_in_it(self):
         with unittest.mock.patch.object(test_finish_line, "SAID", "all tests pass, trust me"): found = self.made(answered("holds", "holds", "holds"))
         self.assertIn("trust me", self.pull["content"]["summary"]); self.assertNotIn("trust me", json.dumps(found))
@@ -114,7 +114,7 @@ class RestsOn(test_finish_line.FinishLine):
         for line in (line for one in item["rests"] for line in one["lines"]):
             for shown in (card, page): self.assertIn(ui.e(line), shown)
             for shown in (said, out): self.assertIn(line, "\n".join(shown))
-        for shown in (card, page): self.assertNotIn("<b>seen</b>", shown); self.assertIn("2 of 3 sentences hold", shown)
+        for shown in (card, page): self.assertNotIn("<b>seen</b>", shown); self.assertIn("2 of 3 points met", shown)
         self.assertLess(card.index('class="rests"'), card.index('class="ways"')); self.assertIn(">The change</a>", card)
     def test_looking_changes_nothing_and_goes_on_under_a_stop(self):
         self.made(answered("holds", "holds", "holds")); before = self.record(lambda st: list(st.db.iterdump())); first = self.rests()

@@ -24,7 +24,7 @@ class Desktop(Fixture):
             with urllib.request.urlopen(url, timeout=10) as answer: seen.append((url, answer.status, answer.read().decode()))
         self.assertEqual(desktop.run(self.home, port=0, loop=False, show=window), 0)
         (url, status, body), = seen
-        self.assertTrue(url.startswith("http://127.0.0.1:")); self.assertTrue(url.endswith("/?view=work")); self.assertEqual(status, 200); self.assertIn("+ New</a>", body); self.assertIn('action="/chief-ask"', body)
+        self.assertTrue(url.startswith("http://127.0.0.1:")); self.assertTrue(url.endswith("/?view=work")); self.assertEqual(status, 200); self.assertIn("New task</a>", body); self.assertIn('action="/chief-ask"', body)
         with self.assertRaises(OSError): urllib.request.urlopen(url, timeout=2)   # the window is closed, and the page with it
     def test_a_computer_with_no_window_of_its_own_is_still_shown_the_first_that_opens(self):
         tried = []
@@ -178,7 +178,8 @@ class Desktop(Fixture):
         for way in ("window", "none yet"):
             for sign in (signal.SIGTERM, signal.SIGHUP):
                 with self.subTest(way=way, sign=sign):
-                    one = subprocess.Popen([sys.executable, "-c", code, str(pathlib.Path(desktop.__file__).parent), way, str(self.home.config), str(self.home.data)], stdout=subprocess.PIPE, text=True)
+                    one = subprocess.Popen([sys.executable, "-c", code, str(pathlib.Path(desktop.__file__).parent), way, str(self.home.config), str(self.home.data)], stdout=subprocess.PIPE, text=True,
+                                           preexec_fn=lambda: signal.signal(signal.SIGHUP, signal.SIG_DFL))   # tests started with `nohup` hand on that it is ignored
                     self.addCleanup(one.stdout.close); self.addCleanup(one.kill); self.assertEqual(one.stdout.readline(), "open\n"); one.send_signal(sign)
                     self.assertEqual(one.stdout.readline(), "ended\n"); self.assertEqual(one.wait(20), 0); self.assertFalse(desktop.opened(self.home))
     def test_a_signal_that_was_to_be_ignored_still_is(self):
@@ -189,7 +190,7 @@ class Desktop(Fixture):
         self.home.data.mkdir(parents=True, exist_ok=True); (self.home.data / "windows").write_text("no folder"); opened = []
         self.assertEqual(desktop.run(self.home, port=0, loop=False, show=lambda url, *a, **b: opened.append(url)), 0); self.assertEqual(len(opened), 1)
     def test_a_start_that_finds_a_window_closing_opens_its_own(self):
-        there = desktop.Shown(self.home); there.ending = True; there.ready.set(); page = ui.server(self.home, 0, window=there); self.addCleanup(page.server_close); self.addCleanup(page.shutdown)
+        there = desktop.Shown(self.home); self.addCleanup(there.end); there.ending = True; there.ready.set(); page = ui.server(self.home, 0, window=there); self.addCleanup(page.server_close); self.addCleanup(page.shutdown)
         threading.Thread(target=page.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start(); self.assertIsNone(desktop.again(f"http://127.0.0.1:{page.server_address[1]}/", True))
     def test_where_the_page_is_in_the_default_browser_the_button_ends_it(self):
         shown = desktop.Shown(self.home)

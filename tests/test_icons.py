@@ -28,6 +28,7 @@ class Programs:
     def __call__(self, *words):
         self.calls.append(words)
         if words[0] in self.missing: return False, "", f"{words[0]}: FileNotFoundError"
+        if words[0] == "systemctl": return True, "", ""
         if words == ("xdg-user-dir", "DESKTOP"): return True, f"{self.desk}\n", ""
         if words == ("gsettings", "get", "org.gnome.shell", "favorite-apps"): return True, f"{self.gnome}\n", ""
         if words == ("defaults", "export", "com.apple.dock", "-"): return True, plistlib.dumps({"persistent-apps": self.mac, "tilesize": 48}).decode(), ""
@@ -52,7 +53,8 @@ class Icons(Fixture):
         self.user = self.root / "user"; self.desk = self.user / "Desktop"; self.desk.mkdir(parents=True); self.programs = Programs(self.desk)
         self.entry, self.picture, self.icon = self.user / ".local/share/applications/nyx.desktop", self.user / ".local/share/icons/hicolor/scalable/apps/nyx.svg", self.desk / "nyx.desktop"
         for one in (unittest.mock.patch.dict(os.environ, {"HOME": str(self.user), "PATH": "/opt/an agent/bin:/usr/bin", "NYX_HOME": "", "XDG_CONFIG_HOME": ""}),
-                    *(unittest.mock.patch.object(module, "MAC", False) for module in (desktop, ops)), unittest.mock.patch.object(desktop, "asked", self.programs)):
+                    *(unittest.mock.patch.object(module, "MAC", False) for module in (desktop, ops)), unittest.mock.patch.object(desktop, "asked", self.programs),
+                    unittest.mock.patch.object(desktop, "account_home", lambda: self.user)):
             one.start(); self.addCleanup(one.stop)
     def add(self):
         said = io.StringIO()

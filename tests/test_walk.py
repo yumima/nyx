@@ -7,7 +7,7 @@ from test_one_application import ENGINES, Two
 
 LONG = "A title that goes on and on, " * 8 + "to its very end"
 ADDRESS = "https://code.example.com/owner/example/pull/" + "1234567890" * 12
-TABS = ["Applications", "Pipeline", "Agents", "Changes", "System", "Connections"]
+TABS = ["Agents", "Changes", "Setup"]
 PRESSED = ("a", "summary", "button", "select", "input[type=text]", "input[type=datetime-local]", ".judge label")
 
 
@@ -86,13 +86,14 @@ class Walk(Two):
             if framed:
                 self.assertEqual((page.headers, page.entries), (0, []), path); self.assertTrue(page.links, path); self.assertEqual({target for _, target in page.links}, {"_top"}, path)
             else:
-                self.every_way(page, path); self.assertTrue(page.title.endswith(" · Nyx"), path); hooded = bool(page.tabs)
-                self.assertEqual(body.count('<form class="ask" method="post" action="/chief-ask"'), 0 if hooded else 1, path); self.assertEqual([words for words, _, _ in page.tabs], TABS if hooded else [], path)
+                self.every_way(page, path); self.assertTrue(page.title.endswith(" · Nyx"), path); hooded, adding = bool(page.tabs), query.get("view") == ["add"]
+                self.assertEqual(body.count('<form class="ask" method="post" action="/chief-ask"'), 0 if hooded or adding else 1, path); self.assertEqual([words for words, _, _ in page.tabs], TABS if hooded else [], path)
                 if hooded:
-                    (on,) = [words for words, _, is_on in page.tabs if is_on]; self.assertEqual((page.title.split(" · ")[0], on), ("Add a project", "Applications") if query.get("view") == ["add"] else (on, on), path)
+                    (on,) = [words for words, _, is_on in page.tabs if is_on]; self.assertEqual(ui.HOOD[ui.TABS[next(view for view, label in ui.HOOD.items() if label == page.title.split(" · ")[0])]], on, path)   # what a tab leads on to stands under it
+                elif adding: self.assertTrue(page.title.startswith("Open a project"), path)   # one thing to do, with nothing beside it
                 elif "item" in query: self.assertTrue(page.title.startswith(service.title(service.item(self.home, query["item"][0]))[:20]), (path, page.title))
                 elif "ask" in query: self.assertTrue(page.title.startswith("A title"), (path, page.title))
-                else: self.assertIn(page.title.split(" · ")[0], ("Chief", "Needs you", "Done"), path)
+                elif not page.title.startswith(("A title", "New in")): self.assertIn(page.title.split(" · ")[0], ("Chat", "New task", "Needs you", "Done", "Launch"), path)   # a home opens on the work that is under way
                 titles.setdefault(page.title, path)
             for where in [where for where, _ in page.links]: self.assertTrue(where.startswith(("/", "https://")), (path, where))
             waiting.extend([(where, False) for where, _ in page.links if where.startswith("/")] + [(where, True) for where in page.frames])
@@ -102,7 +103,7 @@ class Walk(Two):
         self.assertGreater(len(titles), 12)
     def test_every_former_address_answers(self):
         waits, commit = service.inbox(self.home, "another")[0]["id"], service.commits(self.home, app="another")[0]["commit"]
-        for path, words in (("/", "What should be done?"), ("/?only=another", "What should be done?"), ("/?view=needs", 'class="wanted"'), ("/?view=needs&only=another", 'class="wanted"'), ("/?view=work", "What should be done?"), (f"/?view=work&ask={self.asked}", "What you asked"),
+        for path, words in (("/", 'class="entry on"'), ("/?only=another", 'class="entry on"'), ("/?view=needs", 'class="wanted"'), ("/?view=needs&only=another", 'class="wanted"'), ("/?view=work", 'class="entry on"'), (f"/?view=work&ask={self.asked}", '<ol class="way-of"'),
                             ("/?view=pipeline", 'class="flows"'), ("/?view=system", 'class="topo"'), ("/?view=agents", 'class="agent"'), ("/?view=changes", "who changed it"), (f"/?view=changes&app=another&commit={commit}", commit[:10]), ("/?view=connections", "<h3>Engines</h3>"), ("/?view=add", 'action="/add"'),
                             ("/?app=another&box=job%2Fnotes", "Its instructions, from the main branch"), (f"/?item={waits}", 'action="/approve"'), (f"/?item={waits}&said=held%3A+later", "held: later"), ("/?item=&said=started", 'class="flows"'), ("/?view=needs&did=reject&about=pull-another&said=refused%3A+no", 'class="came bad"'),
                             ("/chief", "What should be done?"), ("/chief?only=another", "What should be done?"), (f"/chief?only=another&about={waits}", "About: "), ("/chief?only=another&part=talk", "<b>Chief</b>")):
@@ -176,7 +177,7 @@ class Walk(Two):
         self.assertIn((None, ".scroll", {"overflow-x": "auto"}), rules(ui.STYLE))
         for _, selector, held in rules(ui.STYLE):   # a border drawn inside its size would make a drawing smaller
             if selector == ".timeline" and "border" in held: self.assertEqual(held.get("box-sizing"), "content-box")
-        for view, many in (("system", 1), ("agents", 1), ("pipeline", 1)):
+        for view, many in (("system", 1), ("agents", 2), ("pipeline", 1)):
             body = self.ask(f"/?view={view}")[1]; drawings = re.findall(r'(<div class="scroll(?: drawn)?">)?<svg ([^>]*role="img"[^>]*)>', body); self.assertEqual(len(drawings), many, view)
             for box, given in drawings:
                 self.assertTrue(box, view); wide, high = re.search(r'viewBox="\S+ \S+ (\S+) (\S+)"', given).groups(); self.assertIn(f' width="{wide}" height="{high}"', given)

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""The terminal session: `nyx` alone. See docs/DESIGN.md, section 6.
+"""The terminal session: `nyx session`. See docs/DESIGN.md, section 6.
 
 Words typed here are a task for the chosen agent; a line that begins with / is a command, and / alone lists them all.
 A line that begins with the word nyx is a command of the terminal, and never a task: see `plain`. Everything goes through the service, one item per command, and a yes is asked for only with the item's exact content
@@ -28,6 +28,7 @@ COMMANDS = (
     ("Decide", "inbox", ("home",), "", "What needs you, and what goes on by itself"),
     ("Decide", "show", (), "<number>", "One waiting item in full"),
     ("Decide", "approve", ("a",), "<number> [<date> <hour>]", "Say yes to one item's exact content, at once or for a time"),
+    ("Decide", "merge", (), "<number>", "Merge one change into the project's main branch, as one commit under your name"),
     ("Decide", "reject", ("r",), "<number>", "Say no; nothing happens"),
     ("Decide", "instead", (), "<number> <words>", "Have a plan made another way, in your words"),
     ("Decide", "posted", (), "<number> [address] | --not <why> | --again", "It was posted, or not"),
@@ -47,7 +48,7 @@ COMMANDS = (
 NAMES = {name: one[1] for one in COMMANDS for name in (one[1], *one[2])}
 SHORT = {"a": "approve", "r": "reject", "u": "undo", "q": "quit", "stop": "stop", "resume": "resume", "status": "status", "log": "log", "report": "report", "help": "help"}   # typed without the /
 OF_ONE = ("inbox", "lessons", "stop", "resume", "status", "ready", "log", "report")   # commands of `nyx` that take an application's name
-PLAIN = (*OF_ONE, "run", "show", "approve", "reject", "instead", "posted", "again", "judge", "undo", "help")   # the commands of `nyx` that the session has too, under the same name
+PLAIN = (*OF_ONE, "run", "show", "approve", "merge", "reject", "instead", "posted", "again", "judge", "undo", "help")   # the commands of `nyx` that the session has too, under the same name
 HINT = "  Type what you want done, or / for the commands. A number shows that item; a <number> approves it; q leaves."
 SPOT = {"working": "●", "waiting": "○", "done": "◆", "set aside": "◌", "idle": "◇"}
 WIDE = 78
@@ -114,11 +115,14 @@ def card(home, item, say):
 
 def overview(home, say, app=None):
     now, waiting = service.status(home, app), service.needs(home, app)   # what is the owner's first, so the numbers begin with it
-    yours = sum(item["need"]["yours"] for item in waiting)
-    count = f"{yours} waiting for you" + (f"  ·  {service.on_their_own(len(waiting) - yours)}" if len(waiting) > yours else "")
+    yours, short = sum(item["need"]["yours"] for item in waiting), service.goals_short(home, app)
+    count = f"{yours + len(short)} waiting for you" + (f"  ·  {service.on_their_own(len(waiting) - yours)}" if len(waiting) > yours else "")
     broken = f"  ·  LEDGER BROKEN: {now['ledger'][0]}" if now["ledger"] else ""
     say(f"Nyx{'  ·  ' + app if app else ''}  ·  {'STOPPED: ' + now['stop'] if now['stop'] else 'halted alone: ' + ', '.join(now['alone']) if now['alone'] else 'running'}  ·  {count}{broken}")
-    if not yours:
+    for one in short:
+        say(f"  ·  goal not reached yet: {one['app']} · {service.plain_line(one['text'])[:60]}")
+        say(f"       in a terminal: nyx goal {one['id'][:8]} \"<what is still to be done>\", or nyx goal {one['id'][:8]} --leave")
+    if not yours and not short:
         say("  Nothing waits for you.")
     for number, item in enumerate(waiting, 1):
         if number == yours + 1:
@@ -275,9 +279,7 @@ class Session:
         elif name == "new" and rest:
             self.task(self.agent, " ".join(rest))
         elif name == "plan" and rest:
-            takes = service.askable(home, app=self.app)
-            near = [one for one in takes if "pull-request" not in one["makes"]]
-            self.task(next((one for one in near if self.agent and one["app"] == self.agent["app"]), near[0] if near else None), " ".join(rest))
+            self.task(service.planner(home, self.app, self.agent and self.agent["app"]), " ".join(rest))
         elif name == "agent" and len(rest) <= 1:
             takes = service.askable(home, app=self.app)
             chosen = next((one for one in takes if rest and rest[0] in (f"{one['app']}/{one['job']}", one["job"])), None)
@@ -341,6 +343,14 @@ class Session:
                     self.answer(service.approve(home, chosen["id"], chosen["fingerprint"], self.who, later))
                 else:
                     say("  Not approved.")
+        elif name == "merge" and len(rest) == 1 and (ids or rest[0].isdigit()):
+            chosen = self.numbered(rest[0], ids)
+            if chosen:
+                card(self.home, chosen, say)
+                if self.ask("  Merge this exact change? [y/N] ").strip().lower() == "y":
+                    self.answer(service.merge(home, chosen["id"], chosen["fingerprint"], self.who))
+                else:
+                    say("  Not merged.")
         elif name == "reject" and len(rest) == 1 and (ids or rest[0].isdigit()):
             chosen = self.numbered(rest[0], ids)
             if chosen:

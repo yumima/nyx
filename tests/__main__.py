@@ -5,8 +5,10 @@ With --system, only those whose outcome depends on the system they run on: progr
 links of files, the seal, the keys, the window, the service and the installer. The others say the same everywhere, so they are run where a change is made."""
 import ast, concurrent.futures, os, pathlib, re, subprocess, sys, tempfile, time
 HERE = pathlib.Path(__file__).resolve().parent
+LIVE = ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "SSH_AUTH_SOCK")   # the ways to the person's live session, which no test has
+ALONE = f"import sys; sys.path.insert(0, {str(HERE)!r}); import test_0_plain_git, unittest; unittest.main(module=None)"   # what holds for every test is set there, for one file as for all
 LONGEST = 600   # seconds the tests of one file may take
-PLAIN = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}   # the person's own git settings, a name or a signature on each commit, are no part of a test: what test_0_plain_git.py says where all run in one program
+PLAIN = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent"}   # the person's own git settings, a name or a signature on each commit, are no part of a test: what test_0_plain_git.py says where all run in one program
 BESIDE = 6      # files at once: tests that send signals and wait for clocks need room beside them
 
 
@@ -32,7 +34,7 @@ def one(path, names=None):
 
 
 def ran(path, names, own):
-    try: done = subprocess.run([sys.executable, "-m", "unittest", *(names or ("discover", "-s", str(HERE), "-p", path.name))], cwd=HERE.parent, env={**os.environ, **PLAIN, **own, **({"PYTHONPATH": str(HERE)} if names else {})}, capture_output=True, text=True, errors="replace", timeout=LONGEST)
+    try: done = subprocess.run([sys.executable, "-c", ALONE, *(names or ("discover", "-s", str(HERE), "-p", path.name))], cwd=HERE.parent, env={**{name: value for name, value in os.environ.items() if name not in LIVE}, **PLAIN, **own}, capture_output=True, text=True, errors="replace", timeout=LONGEST)
     except subprocess.TimeoutExpired: return path.name, None, f"ERROR: {path.name}\nit didn't end in {LONGEST} seconds\n"
     return path.name, done.returncode, done.stderr
 

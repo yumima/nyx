@@ -1,6 +1,19 @@
 # <img src="docs/nyx.svg" alt="Nyx" height="44">
 
-Nyx is an AI operator for a small or personal software business, and the control framework around it: its agents build a software application and operate the business around it, unattended, inside guardrails the owner sets. They do three kinds of work under one guard and one record: engineering (coding, testing, review, maintenance), marketing (social media, content) and business operations (customer feedback and support, reporting). Local models do the bulk of the work at no cost per token, and a frontier model is brought in where a decision is heavy, which keeps the whole economical. Nyx defines no fixed set of jobs: an application declares the jobs it needs, the sources they read and the outputs they produce. Nyx schedules the work, checks every write against a guard implemented in code, records every action in an append-only ledger, and delivers results as proposals: pull requests, issues, replies and drafts. It never merges, approves or releases. The application's own authority does: its people, and its chief, the agent that reviews, fixes and merges what the others propose.
+**AI agents that build your software and run the business around it, on your own computer, inside limits you set.** Every write passes a guard held in code, every action goes into a ledger, and no agent approves, merges or releases its own work.
+
+See it work on made-up applications, with no model, key or account. It needs Linux or macOS, and Python 3.11 or later:
+
+```sh
+git clone https://github.com/yumima/nyx.git && cd nyx
+python3 nyx.py demo
+```
+
+![The output of nyx demo --list, its eleven parts, and of nyx demo cycle: a cycle, the inbox, a refused yes, the owner's yes and its effect, the verified ledger, and a verdict whose reason becomes a lesson.](docs/demo.svg)
+
+## What it is
+
+Nyx is an AI operator for a small or personal software business, and the control framework around it: its agents build a software application and operate the business around it, unattended, inside guardrails the owner sets. They do three kinds of work under one guard and one record: engineering (coding, testing, review, maintenance), marketing (social media, content) and business operations (customer feedback and support, reporting). Local models do the bulk of the work at no cost per token, and a frontier model is brought in where a decision is heavy, which keeps the whole economical. Nyx defines no fixed set of jobs: an application declares the jobs it needs, the sources they read and the outputs they produce. Nyx schedules the work, checks every write against a guard implemented in code, records every action in an append-only ledger, and delivers results as proposals: pull requests, issues, replies and drafts. No job approves, merges or releases what it made. The application's own authority does: its people, and its chief, the agent that reviews, fixes and merges what the others propose.
 
 Nyx runs on the owner's own computer, and application and business data stay there. Nyx itself depends only on Python's standard library, git and the operating system. The services a job works with, such as an AI engine, a coding agent or a code host, are the owner's choice, each behind a connector. The agents are pluggable engines, selected per job: a local model, a local coding agent, or, by the owner's explicit choice, a model outside this computer such as Grok, Gemini or Claude, or a cloud coding agent. Each application has a chief, a high-end model in its own agent, which reviews and merges at the code host. Every engine runs under the same guard and the same ledger.
 
@@ -31,7 +44,7 @@ Nyx runs on the owner's own computer, and application and business data stay the
 | Model | [hearth](https://github.com/yumima/hearth) or any local server that answers chat completions; outside, Grok, Gemini, Claude or any other, with a key kept encrypted on this computer and a monthly cap | asked with the chat completions request, or with Claude's own messages request; the answer is validated. For a job that changes files, the model works through Nyx's own coding hand: it asks to be shown parts of files and answers with edits, and Nyx reads and writes for it in the task's folder, runs the tests on the change and computes the diff with git |
 | Local coding agent | hearth's agent, Claude Code, Codex, OpenHands | a program of its own, preferred to a model for a job that changes files. Started without this computer's keys and, with `sealed = true`, in a room: its task's folder to change, the paths and local ports the owner names, nothing else of the home folder. Nyx computes the diff with git |
 | Cloud coding agent | GitHub Copilot | receives an approved issue; opens its own pull request |
-| Chief | a high-end model in its own coding agent, such as Claude Code or Gemini's, on this computer or another | reviews, fixes and merges the pull requests Nyx opens at the code host, where Nyx reads the outcome. One the owner names in `host.toml` can be asked with `nyx chief`: started only then, sealed, in a copy of the main branch that it only reads |
+| Chief | a high-end model in its own coding agent, such as Claude Code or Gemini's, on this computer or another | reviews, fixes and merges the pull requests Nyx opens at the code host, where Nyx reads the outcome. One the owner names in `host.toml` can be asked with `nyx chief`, and by itself says yes or no to plans and changes and looks at finished goals: always sealed, in a copy of the main branch that it only reads |
 
 ### Autonomy modes
 
@@ -103,7 +116,10 @@ nyx connect engine claude-code                 # an installed coding agent, or a
 nyx connect engine claude-code-strong          # the same program asked as a strong model, for the jobs that plan or decide: no key
 nyx connect job my-app planner claude-code-strong   # one job done by one engine and by no other; --order gives it back to the order in host.toml
 nyx new ~/code/dates "a page that shows today's date"   # begin an application from your words: a git repository with one commit, four short questions, a .nyx with every job off, and the next steps; nothing is opened at a code host
-nyx add ~/code/my-app                          # list it on this computer; one with no .nyx is not added yet, and the next step is named; or nyx add owner/name, or the https address of its repository, and Nyx clones it into a folder of its own
+nyx open ~/code/my-app "a faster search"        # open a project that is there with what you want of it: a few questions, then its chief approves the plan, has it built and merges what passes, and asks you only what it can't decide; its settings stay on this computer and nothing is written into the project. The same at the page, where an idea alone is enough too: What do you want to build?
+nyx deploy my-app                              # what is live and what is not yet; with the commit it names, puts exactly that one live, with your own command, after its tests held. The same at the page: Launch
+nyx background on                              # go on working, and watching what is live, while no window of Nyx is open; off ends that
+nyx add ~/code/my-app                          # list one that holds its own .nyx; one with no .nyx is not added yet, and the next step is named; or nyx add owner/name, or the https address of its repository, and Nyx clones it into a folder of its own
 nyx survey ~/code/my-app                       # what it is, how it is built and tested, kept as a report by a model on this computer; it changes nothing
 nyx draft ~/code/my-app                        # Nyx's template as its .nyx, every job off, on the branch nyx/draft-nyx; fill it in, push it and merge it, then pull the main branch into the folder
 cp -r examples/template/.nyx ~/code/my-app/    # the other way, in place of survey and draft: copy the template, edit app.toml, commit it to the main branch
@@ -122,12 +138,10 @@ nyx uninstall                                  # remove what makes Nyx run; --pu
 nyx help                                       # these; nyx help all lists every command, for scripts
 ```
 
-With an engine called `strong = true` in `host.toml`, each item that needs you leads with one suggestion: which answer that engine would give, why, and what would make it wrong. It answers nothing: you decide. While Nyx is open it asks by itself, five times a day for one application at most, each asking of an engine outside this computer counted in its monthly cap; `suggestions = 0` under `[applications.<name>]` in `host.toml` switches it off.
+With an engine called `strong = true` in `host.toml`, each item that needs you leads with one suggestion: which answer that engine would give, why, and what would make it wrong. It answers nothing: you decide. While Nyx is open it asks by itself, five times a day for one application at most, or a hundred where the chief you named decides, each asking of an engine outside this computer counted in its monthly cap; `suggestions = 0` under `[applications.<name>]` in `host.toml` switches it off, and with it what the chief decides.
 
-`nyx demo` walks through eleven parts, each on made-up applications of its own. Here is their list, and the first of them:
-
-![The output of nyx demo --list, its eleven parts, and of nyx demo cycle: a cycle, the inbox, a refused yes, the owner's yes and its effect, the verified ledger, and a verdict whose reason becomes a lesson.](docs/demo.svg)
+`nyx demo` walks through eleven parts, each on made-up applications of its own. Their list, and the first of them, are pictured at the top of this page.
 
 ## License
 
-[GNU AGPL 3.0](LICENSE). Outside code contributions are not accepted. Bug reports are welcome.
+[GNU AGPL 3.0](LICENSE). Outside code contributions are not accepted. Bug reports are welcome: [CONTRIBUTING.md](CONTRIBUTING.md).

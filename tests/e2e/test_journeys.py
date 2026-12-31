@@ -73,12 +73,42 @@ class Journeys(world.World):
         self.agent(); page, ask = self.page(); shown = ask("GET", "/")[1]; token = re.search(r'name="token" value="([^"]+)"', shown)[1]; self.assertIn("Your name", shown)
         self.assertEqual(ask("POST", "/begin-name", token=token, owner="me")[0], 303); self.assertIn("Connect claude-code", ask("GET", "/")[1]); self.assertEqual(ask("POST", "/begin-engine", token=token, engine="claude-code")[0], 303)
         end = time.monotonic() + 40
-        while time.monotonic() < end and "claude-code" not in self.settings().get("engines", {}): time.sleep(0.3)
-        self.assertEqual(self.settings()["owner"], "me"); self.assertIn("claude-code", self.settings()["engines"]); shown = ask("GET", "/?view=add")[1]
-        self.assertIn('action="/add"', shown); self.assertIn("shop", re.search(r'<div class="picks">.*?</div>', shown)[0])   # the repository that lies in the home folder is offered, and one press adds it
+        while time.monotonic() < end and ("claude-code-strong" not in self.settings().get("engines", {}) or "Working:" in ask("GET", "/")[1]): time.sleep(0.3)
+        self.assertEqual(self.settings()["owner"], "me"); self.assertLessEqual({"claude-code", "claude-code-strong"}, set(self.settings()["engines"])); shown = ask("GET", "/?view=add")[1]
+        self.assertIn('action="/add"', shown); self.assertIn("shop", re.search(r'<ul class="rows-of">.*?</ul>', shown)[0])   # the repository that lies in the home folder is offered, and one press adds it
         self.assertEqual(ask("POST", "/add", token=token, chosen=str(self.app))[0], 303); end = time.monotonic() + 40
-        while time.monotonic() < end and "shop is added." not in ask("GET", "/?view=add")[1]: time.sleep(0.3)
+        while time.monotonic() < end and "shop is open." not in ask("GET", "/?view=add")[1]: time.sleep(0.3)
         self.assertEqual((self.config / "apps").read_text(), f"{self.app}\n"); self.assertIn("shop: ok", self.nyx("check"))
+    def test_a_project_is_opened_with_a_goal_and_its_chief_does_the_rest(self):
+        """From a repository that knows nothing of Nyx to a tested change in its main branch, with nothing asked of the owner but the goal."""
+        self.agent(); self.nyx("init", "me"); self.nyx("connect", "engine", "claude-code"); self.nyx("connect", "engine", "claude-code-strong")
+        pub = self.home / "pub"; pub.mkdir(); git = lambda *asked: subprocess.run(["git", "-C", str(pub), *asked], check=True, capture_output=True, text=True, env=self.env).stdout
+        git("init", "-q", "-b", "main"); (pub / "price.txt").write_text("5\n"); (pub / "test.sh").write_text("test -s price.txt\n"); git("add", "-A"); git("commit", "-qm", "first"); before = git("rev-parse", "main")
+        page, ask = self.page(); token = re.search(r'name="token" value="([^"]+)"', ask("GET", "/?view=add")[1])[1]
+        def until(path, words):
+            end = time.monotonic() + 60
+            while words not in (shown := ask("GET", path)[1]): self.assertLess(time.monotonic(), end, f"{words!r} never came"); time.sleep(0.3)
+            return shown
+        ask("POST", "/add", token=token, chosen=str(pub)); self.assertIn("sh test.sh", until("/?view=add", "What do you want to achieve?"))
+        form = {"token": token, "folder": str(pub), "goal": "The price is right.", "tests": "sh test.sh"}
+        ask("POST", "/open", **form); self.assertIn("have not said that it may", ask("GET", "/?view=add")[1]); self.assertFalse((self.config / "projects/pub").exists())
+        self.assertEqual(ask("POST", "/open", **form, leave="yes")[0], 303); asked = re.search(r"ask=([0-9a-f]+)", until("/?only=pub", "ask="))[1]
+        end = time.monotonic() + 60   # what lasts is waited for: a page in between can be over before it is asked for
+        while ask("GET", f"/?only=pub&ask={asked}")[1].count("<small>merged</small>") < 2: self.assertLess(time.monotonic(), end); time.sleep(0.3)
+        self.assertEqual(git("show", "main:price.txt"), "12\n"); self.assertEqual((pub / "price.txt").read_text(), "12\n"); self.assertNotEqual(git("rev-parse", "main"), before); self.assertEqual(git("status", "--porcelain"), "")
+        self.assertEqual(git("rev-list", "--count", "main").strip(), "2"); self.assertIn("merged by the chief", git("log", "-1", "--format=%B", "main")); self.assertIn("pub: ok", self.nyx("check"))
+    def test_an_idea_goes_all_the_way_to_a_live_application(self):
+        """From a few words at the page to an application that is live and watched: the chief sends one change back, the goal is checked when all is merged, and only the press that puts it live is the owner's."""
+        self.agent(); self.nyx("init", "me"); self.nyx("connect", "engine", "claude-code"); self.nyx("connect", "engine", "claude-code-strong"); page, ask = self.page(); token = re.search(r'name="token" value="([^"]+)"', ask("GET", "/?view=add")[1])[1]
+        def until(path, words):
+            end = time.monotonic() + 90
+            while words not in (shown := ask("GET", path)[1]): self.assertLess(time.monotonic(), end, f"{words!r} never came: {re.sub('<[^>]+>', ' ', shown.partition('<article>')[2].partition('</article>')[0])[:1500]}"); time.sleep(0.3)
+            return shown
+        self.assertEqual(ask("POST", "/new", token=token, idea="A shop with the right price. PICKY", name="till", where=str(self.home), leave="yes")[0], 303); till = self.home / "till"; self.assertTrue((till / "README.md").is_file(), re.sub("<[^>]+>", " ", ask("GET", "/?view=add")[1])[-900:])
+        shown = until("/?only=till", "Goal reached"); git = lambda *asked: subprocess.run(["git", "-C", str(till), *asked], check=True, capture_output=True, text=True, env=self.env).stdout
+        self.assertEqual(git("show", "main:price.txt"), "12\n"); self.assertNotIn("+99", git("log", "-p", "main", "--", "price.txt")); self.assertIn("Tests pass with everything merged", shown); self.assertIn("sent back to be built again", (self.data / "ledger.jsonl").read_text() if (self.data / "ledger.jsonl").exists() else self.nyx("log", "till"))
+        out = self.top / "out"; ask("POST", "/deploy-how", token=token, app="till", command=f"cp price.txt {out}", address=""); shown = ask("GET", "/?only=till&view=launch")[1]; self.assertFalse(out.exists())
+        form = dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)"', re.search(r'<form[^>]*action="/deploy".*?</form>', shown, re.S)[0])); self.assertEqual(ask("POST", "/deploy", **form)[0], 303); until("/?only=till&view=launch", "Everything that is built is live"); self.assertEqual(out.read_text(), "12\n")
     def test_the_record_comes_back_from_a_backup_with_what_waited(self):
         self.connected(self.mastodon); self.says("mastodon", text="Hello.", reply_to="7001"); self.nyx("run", "shop", "mastodon-replies"); one = self.only("mastodon"); kept = self.top / "backup"
         self.nyx("backup", str(kept)); self.data.rename(self.top / "lost"); self.nyx("recover", str(kept)); self.assertEqual(self.only("mastodon")["id"], one["id"]); self.assertIn("verified", self.nyx("status")); self.assertEqual(self.mastodon.posts, {})

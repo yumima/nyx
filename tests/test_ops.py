@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The schedule, the owner's other commands, the session, and looking after Nyx itself."""
-import contextlib, datetime, io, json, os, pathlib, shutil, subprocess, sys, tarfile, tempfile, threading, time, tomllib, unittest, unittest.mock
+import contextlib, datetime, io, json, os, pathlib, shutil, signal, subprocess, sys, tarfile, tempfile, threading, time, tomllib, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import ledger, nyx, ops, run, service, session, state
 import test_path
@@ -35,7 +35,7 @@ class Heartbeat(Fixture):
         def beat(home):
             try: return next(answers)
             except StopIteration: told.set(); return ""
-        ops.beating(self.home, lines.append, every=0.01, beat=beat); self.assertTrue(told.wait(5))
+        ops.beating(self.home, lines.append, told, every=0.01, beat=beat).join(5); self.assertTrue(told.is_set())
         self.assertEqual(lines, ["heartbeat: the watcher was not told: no route", "heartbeat: the watcher is told again"])   # beside the loop, and said when it changes
         for wrong in ('"http://watch.example.com"', "7"):
             host.write_text(f"heartbeat = {wrong}\n" + text); self.assertIn("https address of the owner's watcher", nyx.host_problems(tomllib.loads(host.read_text()))[0]); self.assertIsNone(self.home.host())
@@ -428,8 +428,8 @@ class Commands(Fixture):
             def poll(self): return self.over
             def terminate(self): self.told.append("terminate"); self.over = -15
             def wait(self, timeout): self.told.append("wait")
-        started, advice, minutes = [], [], []
-        def start(name, *words): one = Program(name); (advice if words == ("suggest", "--due") else started).append(one); return one
+        started, advice, goals, asked, minutes = [], [], [], [], []
+        def start(name, *words): one = Program(name); {(): started, ("suggest", "--due"): advice, ("suggest", "--goals"): goals, ("run", "--asked"): asked}[words].append(one); return one
         def sleep(seconds):
             minutes.append(seconds)
             if len(minutes) == 2: started[0].over = 0                 # its work is done: the next minute it is started again
@@ -440,6 +440,8 @@ class Commands(Fixture):
         with self.assertRaises(KeyboardInterrupt): ops.loop(self.home, print, start=start, sleep=sleep)
         self.assertEqual([one.name for one in started], ["example", "another", "example"])   # one at work is left to it: no second program for it
         self.assertEqual([(one.name, one.told) for one in advice], [("example", ["terminate", "wait"]), ("another", ["terminate", "wait"])])   # advice is asked for beside it: neither waits for the other
+        self.assertEqual([(one.name, one.told) for one in goals], [(one.name, one.told) for one in advice])   # a goal is checked beside both, and holds up neither
+        self.assertEqual([(one.name, one.told) for one in asked], [(one.name, one.told) for one in advice])   # and what a person asked waits for none of them
         self.assertEqual([one.told for one in started], [[], ["terminate", "wait"], ["terminate", "wait"]])   # however the loop ends, what it started ends with it
     def test_one_applications_due_jobs_are_done_by_a_program_of_their_own(self):
         os.environ["NYX_CONFIG"], os.environ["NYX_DATA"] = str(self.home.config), str(self.home.data)
@@ -455,6 +457,12 @@ class Commands(Fixture):
             self.assertEqual(command("run", "--due", "nothing"), (0, ""))
         finally:
             del os.environ["NYX_CONFIG"], os.environ["NYX_DATA"]
+    def test_a_goal_is_checked_by_a_program_of_its_own_and_nothing_that_waits_stands_behind_it(self):
+        import decide, goal
+        for words, ran in (("--due", ["decide"]), ("--goals", ["goal"])):
+            looked = []
+            with unittest.mock.patch.object(decide, "look", lambda *_: looked.append("decide") or []), unittest.mock.patch.object(goal, "look", lambda *_: looked.append("goal") or []), unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}), unittest.mock.patch.object(signal, "signal", lambda *_: None): self.assertEqual(nyx.main(["suggest", words, "example"]), 0)
+            self.assertEqual(looked, ran)
     def test_in_the_session_a_yes_can_name_a_time(self):
         self.waiting(); said = []
         def play(*lines):
@@ -599,6 +607,20 @@ class Upkeep(Fixture):
         what, ok = update(); self.assertFalse(ok); self.assertTrue(what.startswith("the newest version can't be asked for: fatal: "), what); self.assertTrue(what.endswith("; nothing was updated"))
         for name in "abcd": (repo / f"{name}.txt").write_text("mine")
         self.assertEqual(update(), ("this copy has changes of its own (a.txt, b.txt, c.txt and 1 more); nothing was updated", False))
+    def test_a_version_of_four_numbers_is_seen_and_comes_after_the_one_it_adds_to(self):
+        repo, far = self.root / "nyx-copy", self.root / "far"; repo.mkdir()
+        def git(*args): subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", *args], check=True, capture_output=True)
+        patched = unittest.mock.patch.object(ops, "loop_file", lambda: self.root / "no.service"); patched.start(); self.addCleanup(patched.stop)
+        git("init", "-q", "-b", "main"); subprocess.run(["git", "init", "-q", "--bare", str(far)], check=True, capture_output=True); git("remote", "add", "origin", str(far))
+        def newest(*tags):
+            for tag in tags: git("commit", "-q", "--allow-empty", "-m", tag); git("tag", tag)
+            return ops.update(repo, self.home, lambda line: None)[0]
+        self.assertEqual(newest("v0.1.8"), "already at v0.1.8"); self.assertEqual(newest("v0.1.8.1"), "already at v0.1.8.1")
+        self.assertEqual(newest("v0.1.8.10"), "already at v0.1.8.10"); self.assertEqual(newest("v0.1.9"), "already at v0.1.9")
+        self.assertIn("newer than v0.1.9", newest("v0.2.0.0.1", "v0.2"))   # five numbers, or two, are no version
+        said = []; git("checkout", "-q", "--detach", "v0.1.8"); git("tag", "-d", "v0.1.9")
+        with unittest.mock.patch.object(ops, "tested", lambda *given, **named: (1, "")): what, ok = ops.update(repo, self.home, said.append)
+        self.assertFalse(ok); self.assertIn("v0.1.8.10 is newer than v0.1.8: ", said[0]); self.assertTrue(what.startswith("v0.1.8.10 "), what)
     def test_an_update_says_what_the_new_version_refuses_in_the_settings(self):
         script = pathlib.Path(nyx.__file__).resolve(); said = lambda script=script: ops.refused_settings(self.home, script); host = self.home.config / "host.toml"
         host.write_text('owner = "the-owner"\n'); self.assertEqual(said(), [])
@@ -615,7 +637,7 @@ class Upkeep(Fixture):
         def answers(*words, wait=60):
             words = list(map(str, words)); asked.append(" ".join(words))
             return (0, "active\n" if "is-active" in words else "origin\n" if words[-1] == "remote" else "v9.9.9\n" if "tag" in words else "", "")
-        with unittest.mock.patch.object(ops, "asked", answers), unittest.mock.patch.object(ops, "SETTLE", 0), unittest.mock.patch.object(ops, "is_the_services", lambda home: True), unittest.mock.patch.object(ops, "MAC", False), unittest.mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root / "xdg")}):
+        with unittest.mock.patch.object(ops, "asked", answers), unittest.mock.patch.object(ops, "SETTLE", 0), unittest.mock.patch("desktop.elsewhere", lambda: ""), unittest.mock.patch.object(ops, "is_the_services", lambda home: True), unittest.mock.patch.object(ops, "MAC", False), unittest.mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root / "xdg")}):
             unit = ops.loop_file(); unit.parent.mkdir(parents=True); unit.write_text(UNIT.format(python="python3", nyx=script))
             said, ok = ops.update(repo, self.home); self.assertTrue(ok); self.assertEqual(said, "already at v9.9.9\nthe service was restarted and runs it")
             asked.clear()
@@ -629,7 +651,7 @@ class Upkeep(Fixture):
         def answers(*words, wait=60):
             asked.append(" ".join(map(str, words)))
             return (0, state, "") if "is-active" in words else (0, "", "")
-        with unittest.mock.patch.object(ops, "asked", answers), unittest.mock.patch.object(ops, "SETTLE", 0), unittest.mock.patch.object(ops, "is_the_services", lambda home: True), unittest.mock.patch.object(ops, "MAC", False), unittest.mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root / "xdg")}):
+        with unittest.mock.patch.object(ops, "asked", answers), unittest.mock.patch.object(ops, "SETTLE", 0), unittest.mock.patch("desktop.elsewhere", lambda: ""), unittest.mock.patch.object(ops, "is_the_services", lambda home: True), unittest.mock.patch.object(ops, "MAC", False), unittest.mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": str(self.root / "xdg")}):
             self.assertEqual(ops.restarted(self.home, script), ([], True)); self.assertEqual(asked, [])   # no service: nothing is asked
             unit = ops.loop_file(); unit.parent.mkdir(parents=True); unit.write_text("[Service]\nExecStart=python3 /opt/other/nyx.py run\n")
             self.assertEqual(ops.restarted(self.home, script), ([], True)); self.assertEqual(asked, [])   # another Nyx's service is left alone

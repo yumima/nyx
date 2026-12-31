@@ -30,7 +30,7 @@ class Page(Fixture):
         self.assertEqual(status, 200); self.assertIn(item["fingerprint"], body); self.assertIn("New in", body); self.assertIn("default-src 'none'", policy); self.assertNotIn("<script", body)
         status, _, where, _ = self.ask("POST", "/approve", {"token": self.token(), "id": item["id"], "fingerprint": item["fingerprint"]})
         self.assertEqual(status, 303); self.assertIn("done", where); self.assertEqual(len(self.sent()), 1)
-        self.assertIn("Nothing waits for you", self.ask("GET", "/?view=pipeline")[1])
+        body = self.ask("GET", "/?view=pipeline")[1]; self.assertIn("<h3>Nothing needs you</h3>", body); self.assertIn("Nothing needs you.</p>", body.split("<article>")[1])
     def test_at_the_page_a_yes_to_an_effect_can_name_a_time(self):
         item = self.waiting(); form = {"token": self.token(), "id": item["id"], "fingerprint": item["fingerprint"]}
         self.assertIn('type="datetime-local" name="at"', self.ask("GET", "/?view=pipeline")[1])
@@ -46,7 +46,7 @@ class Page(Fixture):
         path.write_text(path.read_text() + '[jobs.plan]\nenabled = true\npurpose = "plan what the owner asks"\nreads = ["owner"]\nmakes = ["item"]\nmode = "draft"\nschedule = "on_new"\n')
         (self.app / ".nyx/jobs/plan.md").write_text("plan it\n"); (self.app / ".nyx/cases/plan.toml").write_text(""); self.commit("a job that is asked")
         body = self.ask("GET", "/?view=work")[1]
-        for text in ("What should be done?", "+ New</a>", 'action="/chief-ask"'): self.assertIn(text, body)
+        for text in ("What do you want to achieve?", "New task</a>", 'action="/chief-ask"'): self.assertIn(text, body)
         for text in ("<select", 'action="/ask"', 'http-equiv="refresh"'): self.assertNotIn(text, body)   # no form chooses an agent, and nothing reloads under what is being typed
         self.assertEqual(self.ask("POST", "/ask", {"to": "example/plan", "text": "x"})[0], 403)   # not without the page's token
         status, _, where, _ = self.ask("POST", "/ask", {"token": self.token(), "to": "example/nothing", "text": "x"}); self.assertIn("refused", where)
@@ -54,7 +54,7 @@ class Page(Fixture):
         self.assertEqual(status, 303); (one,) = service.asks(self.home); self.assertEqual(where, f"/?view=work&ask={one['id']}")
         self.over()   # its job was started from the page; with no engine that can answer, it ends by itself
         body = self.ask("GET", where)[1]
-        self.assertIn("&lt;b&gt;Plan&lt;/b&gt; the move", body); self.assertNotIn("<b>Plan</b>", body); self.assertIn("asked of plan of example by the-owner", body)
+        self.assertIn("&lt;b&gt;Plan&lt;/b&gt; the move", body); self.assertNotIn("<b>Plan</b>", body); self.assertIn("<b>asked</b> by the-owner", body)
     def test_a_piece_of_work_says_what_a_waiting_item_waits_for(self):
         st = self.home.state()
         for id, content in (("i1", {"title": "one"}), ("i2", {"title": "two", "after": "one"})): st.add_item(id, "example", "plan", "item", content, ()); st.set_item(id, "done", "")
@@ -62,7 +62,7 @@ class Page(Fixture):
         asked = [{"id": "a1", "app": "example", "job": "plan", "text": "plan it", "who": "the-owner", "at": 0, "state": "done", "log": "", "items": items}]
         with unittest.mock.patch.object(service, "asks", lambda home, most=30, app=None: asked):
             for how in ({"chosen": "i1"}, {"chosen": "i2"}):   # it is the one that is shown in full, or stands among the others
-                body = ui.page(self.home, "token", **how); self.assertEqual(body.count("waits for"), 1); self.assertIn("<b>waits for &#x27;one&#x27;: &lt;its&gt; pull request is not merged yet</b>", body)
+                body = ui.page(self.home, "token", **how); self.assertEqual(body.count("waits for"), 1); self.assertIn(">waits for &#x27;one&#x27;: &lt;its&gt; pull request is not merged yet</", body)
 
     def test_a_verdict_is_given_on_the_page_and_shown_on_the_jobs_card(self):
         item = self.waiting()

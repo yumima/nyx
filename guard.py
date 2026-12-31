@@ -61,7 +61,7 @@ RANK = list(nyx.MODES)                                       # from least to mos
 class Decision:
     allowed: bool
     reason: str
-    to_authority: bool = False   # allowed, but labelled for the authority and never counted as a success
+    to_authority: bool = False   # allowed, and its reason says what in it the authority should look at
     waits: str = ""              # why a refusal isn't final: "yes" (a person must say yes), "later" (a limit or a stop is in the
                                  # way), or "draft" (the job's mode only lets it show what it would do)
 
@@ -112,6 +112,7 @@ class Situation:
     earned: int | None            # how many of the job's latest effects in a row a person approved exactly as it made them; None is unknown
     alone: bool                   # the owner of this computer lets this application's jobs act alone where they have earned it
     plans_wait: bool              # the owner of this computer has this application's plans wait for a yes: plans = "ask" in host.toml
+    chief: bool = False           # the owner of this computer lets the application's chief say yes to its plans and changes: a chief is named in host.toml, and approval = "owner" is not
     alarm_to: str | None = None   # the owner's own address, where the owner of this computer lets alarms go to it: alarm_to in host.toml; "" where they name none, None is unknown
     alarms_today: int | None = None   # the letters Nyx's monitor sent for this application today, through whatever output; None is unknown
 
@@ -132,6 +133,7 @@ class Situation:
             whole(raw.get("earned")),
             raw.get("alone") is True,
             raw.get("plans") == "ask",
+            raw.get("chief") is True,
             raw.get("alarm_to") if isinstance(raw.get("alarm_to"), str) else None,
             whole(raw.get("alarms_today")),
         )
@@ -220,13 +222,13 @@ def decide(action, config, situation):
     if name in now.demoted:
         if now.demoted[name] not in RANK:
             return refuse(f"job {name!r} was demoted to an unknown mode")
-        if RANK.index(now.demoted[name]) < RANK.index(mode):
-            mode = now.demoted[name]   # this computer's record wins when it is stricter, never when it is looser
+        mode = nyx.mode_now(mode, now.demoted[name])
     yeses = now.approved_by & set(config["authority"]["people"])
 
     if mode == "shadow" and kind != "report":
         return refuse(f"job {name!r} is in shadow: it records what it would do, and does nothing", waits="draft")
-    if kind == "item" and now.plans_wait and "owner" in job["reads"] and not yeses:   # every item of a job that can be asked, and a yes as for any item, from a person the application names; it can only tighten
+    by_chief = now.chief and nyx.CHIEF in now.approved_by and "U" not in now.marks   # for a plan alone: what takes effect outside, and what strangers wrote, is confirmed by a person
+    if kind == "item" and now.plans_wait and "owner" in job["reads"] and not yeses and not by_chief:   # every item of a job that can be asked, and a yes as for any item, from a person the application names; it can only tighten
         return refuse("a plan waits for a yes before it is built: plans = \"ask\" in host.toml", waits="yes")
     if kind in outputs:
         if mode == "draft":
@@ -368,7 +370,7 @@ def engine(name, job, config, host, situation):
             continue
         if not data.get("code_may_leave" if source in nyx.OWN_READINGS else "business_data_may_leave", False):
             return refuse(f"engine {name!r} runs outside this computer, and the application doesn't let {'its code' if source in nyx.OWN_READINGS else 'its business data'} leave")
-    cap, spent = chosen.get("monthly_cap", 0), now.spent.get(name)
+    cap, spent = nyx.cap_of(chosen), now.spent.get(name)
     if spent is None:
         return refuse(f"what engine {name!r} has cost this month is unknown")   # an unknown cost is not 0
     if spent >= cap:
