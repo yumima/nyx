@@ -240,7 +240,7 @@ def shortly(text, most):
         return text
     short, at = text[:most - 1], text.rfind(" ", 0, most)
     short = text[:at] if at >= most // 2 else short
-    if short.count("`") % 2:
+    if short.count("`") % 2 and "`" in text[len(short):]:   # one that stands alone, as typed for an apostrophe, parts no pair
         short = short.rpartition("`")[0].rstrip() or short
     return short.rstrip() + "…"
 

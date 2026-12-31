@@ -3441,7 +3441,7 @@ def demote(home, app, job, mode, reason, who):
     with state.lock(home.data):
         st = home.state()
         st.demote(app, job, mode, str(reason)[:200])
-        now = st.demoted(app).get(job)
+        now = nyx.mode_now(config["jobs"][job]["mode"], st.demoted(app).get(job))   # what it works in: its settings can be stricter than what was asked for
         st.db.close()
     left = unrecorded(home, app=app, job=job, stage="demote", result=now, by=who or "")
     return answer("demoted", f"{job} of {app} is in {now} on this computer until you restore it{left}")
