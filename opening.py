@@ -782,7 +782,10 @@ FILLER = {"a", "an", "the", "that", "which", "for", "of", "to", "and", "with", "
 
 
 def titled(idea):
-    """A folder's name from the words of an idea: the first few that say something."""
+    """A folder's name from the words of an idea: the name its owner begins with, such as "Homewind: a page for cyclists", or else the first few words that say something."""
+    named, colon, _ = idea.strip().partition(":")
+    if colon and re.fullmatch(r"[A-Z0-9][^\s.,;!?/]*( [^\s.,;!?/]+){0,2}", named) and named.split()[-1].casefold() not in FILLER | {"idea", "goal", "task", "project"}:
+        idea = named
     words = re.findall(r"[a-z0-9]+", unicodedata.normalize("NFKD", idea.lower()).encode("ascii", "ignore").decode())
     return "-".join([one for one in words if one not in FILLER][:3])[:40].strip("-") or "new-project"
 
