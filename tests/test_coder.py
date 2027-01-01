@@ -38,7 +38,36 @@ class Hand(unittest.TestCase):
         shown = turns[2]["content"]
         self.assertIn("1: def allowed(done, most):", shown); self.assertIn("3:     return done <= most", shown); self.assertNotIn("6: def other", shown.split("where its definitions begin")[0])   # a find shows what begins there, and stops
         self.assertIn("where its definitions begin:\n1: def allowed(done, most):\n6: def other():", shown); self.assertIn("lines 6 to 7 of 8", shown)
-        log = pathlib.Path(str(self.folder) + ".log").read_text(); self.assertIn("→ read", log); self.assertIn("→ change limits.py, tests/test_limits.py", log)
+        log = pathlib.Path(str(self.folder) + ".log").read_text(); self.assertIn("· Reads limits.py, from 'def allowed'", log); self.assertIn("· Writes limits.py, tests/test_limits.py", log)
+    def test_a_long_change_is_made_in_parts_that_use_up_no_asking(self):
+        parts = [{"write": [{"path": f"part{n}.py", "content": f"n = {n}\n"}], "more": True} for n in range(coder.STEPS + 2)]
+        engine, said = self.do(*parts, {"done": True, "summary": "Ten files were added."}); self.assertEqual(said, "Ten files were added."); self.assertEqual(len(list(self.folder.glob("part*.py"))), coder.STEPS + 2)
+        self.assertIn("Written: part0.py. Now the next part", engine.asked[1][1][-1]["content"])
+    def test_what_was_written_is_kept_when_the_rest_does_not_come_and_is_said_to_be_a_part(self):
+        part = {"write": [{"path": "a.py", "content": "n = 1\n"}], "more": True}
+        _, said = self.do(part, *["no object"] * (coder.STEPS + 1)); self.assertIn("This is not all of the task", said); self.assertTrue((self.folder / "a.py").exists())
+    def test_a_spec_is_handed_over_as_it_was_written_and_a_hasty_nothing_is_asked_once_more(self):
+        task = [{"id": "a", "content": {"title": "Count", "spec": 'Write `n.py`:\n```\nsay = "one"\n```'}}]; do = lambda *answers, room=4000: (lambda engine: (coder.hand(engine)("example", "fix", "Do it.", task, self.folder), engine))(scripted(*answers, room=room))
+        said, engine = do({"nothing": "no need"}, {"write": [{"path": "n.py", "content": 'say = "one"\n'}], "summary": "Done."}); first = engine.asked[0][1][0]["content"]
+        self.assertEqual(said, "Done."); self.assertIn('\nsay = "one"\n', first); self.assertEqual(first.count("say = "), 1); self.assertIn("is not done yet", engine.asked[1][1][-1]["content"])
+        said, engine = do({"nothing": "no"}, {"nothing": "x.py is not there"}); self.assertEqual((said, len(engine.asked)), ("Nothing was changed: x.py is not there", 2))
+        said, engine = do({"nothing": "no"}, {"nothing": "no"}, room=20); self.assertIn("the spec is longer than can be passed on", engine.asked[0][1][0]["content"])
+    def test_a_file_named_alone_is_shown_from_its_beginning(self):
+        self.assertIn("limits.py, lines 1 to 8 of 8:\n1: def allowed", coder.shown(self.folder, [{"path": "limits.py"}], 4000))
+    def test_the_files_that_came_whole_before_an_answer_was_cut_off_are_kept_and_the_rest_is_asked_for(self):
+        half = json.dumps({"write": [{"path": "a.py", "content": "a = 1\n"}, {"path": "b.py", "content": "b = 2\n"}]})[:-14]; left, asked = [half, json.dumps({"write": [{"path": "b.py", "content": "b = 2\n"}], "summary": "Both."})], []
+        def ask(system, turns):
+            asked.append(turns[-1]["content"])
+            if len(left) == 2: raise engines.CutOff(engines.CUT, left.pop(0))
+            return left.pop(0)
+        self.assertEqual(coder.hand(engines.asking(ask, 4000))("example", "fix", "b", [], self.folder), "Both."); self.assertIn("Written: a.py.", asked[1]); self.assertEqual((self.folder / "b.py").read_text(), "b = 2\n")
+        for words in ("", "{", half.replace('"write"', '"edit"'), '{"write": [{"path": "a.py", "content": "half', '{"write": [7, '): self.assertEqual(coder.whole(words), [])
+    def test_files_the_task_names_and_that_are_not_there_are_asked_for_once(self):
+        task = [{"id": "a", "content": {"title": "Two", "spec": "write both", "files": ["a.py", "b.py", "c.py", "../out.py"]}}]; write = lambda *paths: {"write": [{"path": path, "content": "x = 1\n"} for path in paths], "summary": "Done."}
+        engine = scripted(write("a.py"), write("b.py"), write("b.py")); self.assertEqual(coder.hand(engine)("example", "fix", "b", task, self.folder), "Done.")
+        self.assertIn("not there yet: b.py, c.py.", engine.asked[1][1][-1]["content"]); self.assertIn("not there yet: c.py.", engine.asked[2][1][-1]["content"]); self.assertEqual(len(engine.asked), 3)   # none came the third time, so it ends
+    def test_parts_have_an_end(self):
+        engine, said = self.do(*[{"write": [{"path": "a.py", "content": f"n = {n}\n"}], "more": True, "summary": "on and on"} for n in range(coder.PARTS + 1)]); self.assertIn("This is not all of the task", said); self.assertEqual(len(engine.asked), coder.PARTS + 1)
     def test_nothing_is_read_or_written_outside_the_folder_or_through_a_link_or_in_gits_own(self):
         os.symlink(pathlib.Path(self.tmp.name) / "secret.txt", self.folder / "link.txt"); os.symlink(self.tmp.name, self.folder / "up")
         for path in ("../secret.txt", "/etc/hostname", "link.txt", "up/secret.txt", ".git/config", "~/x", "", 7, None):
@@ -118,6 +147,9 @@ class Asked(unittest.TestCase):
             def do_POST(self):
                 test.got.append((self.path, self.headers, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
                 code, body = test.answers.pop(0)
+                if isinstance(body, list):   # written piece by piece, as a model on this computer does
+                    self.send_response(code); self.send_header("Content-Type", "text/event-stream"); self.end_headers()
+                    return self.wfile.write(b"".join(b"data: " + (one if isinstance(one, str) else json.dumps(one)).encode() + b"\n\n" for one in body))
                 self.send_response(code); self.send_header("Content-Type", "application/json")
                 if "to" in body: self.send_header("Location", body["to"])
                 self.end_headers(); self.wfile.write(json.dumps(body).encode())
@@ -138,6 +170,17 @@ class Asked(unittest.TestCase):
         self.answers.append((200, {"choices": [{"message": {"content": "{}"}}]}))
         engines.model({"kind": "model", "runs": "local", "url": self.url + "/v1beta/openai/chat/completions", "model": "m"}).ask("s", [{"role": "user", "content": "u"}])
         self.assertEqual(self.got[0][0], "/v1beta/openai/chat/completions"); self.assertNotIn("Authorization", self.got[0][1])
+    def test_a_model_on_this_computer_is_heard_while_it_writes_and_half_an_answer_is_none(self):
+        engine = engines.model({"kind": "model", "runs": "local", "url": self.url, "model": "m"}); ask = lambda: engine.ask("s", [{"role": "user", "content": "u"}])
+        said = lambda text, end=None: {"choices": [{"delta": {"content": text}, "finish_reason": end}]}
+        self.answers.append((200, [said('{"proposals"'), said(": []}"), said("", "stop"), "[DONE]"])); self.assertEqual(ask(), '{"proposals": []}'); self.assertIs(self.got[0][2]["stream"], True)
+        self.answers.append((200, [said('{"proposals"', "length"), "[DONE]"]))
+        with self.assertRaises(engines.CutOff): ask()
+        for body in ([said('{"proposals": []}')], [{"error": {"message": "x"}}], ["no json"]):
+            self.answers.append((200, body))
+            with self.assertRaises(engines.Away): ask()
+        self.answers.append((200, {"choices": [{"message": {"content": "{}"}}]})); self.assertEqual(ask(), "{}")   # one that answers whole
+        self.answers.append((200, {"choices": [{"message": {"content": "{}"}}]})); engines.model({"kind": "model", "runs": "outside", "url": self.url, "model": "m"}, lambda: "k").ask("s", []); self.assertNotIn("stream", self.got[-1][2])
     def test_the_messages_request_is_claudes_own(self):
         self.answers.append((200, {"stop_reason": "end_turn", "content": [{"type": "thinking", "thinking": ""}, {"type": "text", "text": '{"proposals": '}, {"type": "text", "text": "[]}"}]}))
         engine = engines.model({"kind": "model", "runs": "outside", "speaks": "messages", "url": self.url, "model": "m"}, lambda: "the-value")

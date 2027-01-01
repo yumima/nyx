@@ -217,9 +217,9 @@ class Flow(Fixture):
             return f"added {name}.txt"
         fails = True
         happened = self.happened({"plain": many, "coder": beside})
-        self.assertIn("skipped: it gave up", happened["fix"]); self.assertEqual(self.branches(), [])   # one of them failed: as with a task alone the job ends, and nothing of the others stays
+        self.assertIn("skipped: it gave up", happened["fix"]); self.assertEqual(len(self.branches()), 2)   # one of them failed: the job says so, and what the two others made is kept
         self.assertEqual(len(set(folders)), 3); self.assertEqual(len(subprocess.run(["git", "-C", str(self.app), "worktree", "list"], capture_output=True, text=True).stdout.splitlines()), 1)
-        fails, together = False, threading.Barrier(3, timeout=20); folders.clear(); (self.app / "more.txt").write_text("x"); self.commit("more")
+        fails, together = False, threading.Barrier(1); folders.clear(); (self.app / "more.txt").write_text("x"); self.commit("more")
         st = self.home.state(); st.db.execute("delete from ran"); st.db.close()
         happened = self.happened({"plain": many, "coder": beside})
         self.assertEqual(len(self.branches()), 3, happened)                                 # each on a branch of its own

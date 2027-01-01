@@ -71,11 +71,11 @@ create table if not exists signed (app text, connector text, location text, key 
 create table if not exists reads (app text, source text, location text not null, at real not null, primary key (app, source));   -- when a source was last read, and where it was then
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 create table if not exists suggested (item text, mark text, app text not null, job text not null, kind text not null, engine text not null, model text not null, content text not null, status text not null,
-    came text not null, label text not null, does text not null, why text not null, wrong_if text not null, missing text not null, cut text not null, at real not null, answered text not null, answered_at real not null, primary key (item, mark));   -- what a strong engine suggested for an item as it stood then, which is its mark; content is a fingerprint, never the words; answered is what the owner then said, yes, no, words or again, and '' while they said nothing
+    came text not null, label text not null, does text not null, why text not null, wrong_if text not null, missing text not null, cut text not null, short text not null, at real not null, answered text not null, answered_at real not null, primary key (item, mark));   -- what a strong engine suggested for an item as it stood then, which is its mark; content is a fingerprint, never the words; answered is what the owner then said, yes, no, words or again, and '' while they said nothing
 create table if not exists instead (item text primary key, app text not null, job text not null, words text not null, who text not null, at real not null,
     input text not null, stands text not null, why text not null, new text not null);   -- what a person wants done in place of a waiting plan, in their words: the last asking for each plan; input names that asking to the job, stands is asked, nothing (why says why no other plan came) or replaced (by the item new); why beside asked says why the job can't be asked now
 """
-SUGGESTION = ("item", "mark", "app", "job", "kind", "engine", "model", "content", "status", "came", "label", "does", "why", "wrong_if", "missing", "cut", "at")   # the columns of `suggested` that hold the suggestion; the answer to it stands beside them
+SUGGESTION = ("item", "mark", "app", "job", "kind", "engine", "model", "content", "status", "came", "label", "does", "why", "wrong_if", "missing", "cut", "short", "at")   # the columns of `suggested` that hold the suggestion; the answer to it stands beside them
 
 
 class Busy(Exception):
@@ -674,7 +674,7 @@ class State:
         for id, content in old:
             made_for = json.loads(content).get("for")
             self.db.execute("update rounds set revised = (revised = 1 or was != ''), asked = '', was = '' where item = ?", (id,))   # first: one that is emptied is not looked at again
-            self.db.execute("update suggested set why = '', wrong_if = '', missing = '' where item = ?", (id,))
+            self.db.execute("update suggested set why = '', wrong_if = '', missing = '', short = '' where item = ?", (id,))
             self.db.execute("update instead set words = '' where item = ?", (id,))
             self.db.execute("update items set content = ? where id = ?", (json.dumps({"forgotten": True, **({"for": made_for} if isinstance(made_for, str) else {})}), id))
         return len(old)

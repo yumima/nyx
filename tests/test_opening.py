@@ -2,7 +2,7 @@
 """A project that is there is opened with a goal, in a terminal and at the page: what is found in it, what is refused, what is written and where, and that nothing is built before a yes."""
 import contextlib, html, io, os, pathlib, re, subprocess, sys, time, tomllib, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connect, engines, guard, nyx, opening, run, service, ui
+import connect, engines, guard, newapp, nyx, opening, run, service, ui, staff
 import test_first_steps
 
 ENGINES = '''
@@ -79,6 +79,39 @@ class Opening(test_first_steps.Steps):
             for who, posts in (("", ""), (nyx.CHIEF, ""), (owner, "me at x")): self.assertEqual(opening.marketed(self.home, "shop", posts, who)["result"], run.REFUSED)
             self.assertEqual(opening.marketed(self.home, "shop", "https://x.com/shop", owner)["result"], "asked"); self.assertEqual(opening.marketed(self.home, "shop", "", owner)["result"], run.REFUSED)
         config = run.applications(self.home)["shop"].config; self.assertEqual((config["jobs"]["marketing"]["mode"], config["outputs"]["posts"]["connector"]), ("approve", nyx.BY_HAND)); self.assertEqual(self.at(kept, "status", "--porcelain"), "")
+    def account(self, name="shop"):
+        """What `nyx connect account` leaves once the key signed in: the account's settings on a branch of their own."""
+        application = run.applications(self.home)[name]; called, files, wrong = service.account_files(application.files, "mastodon", "https://social.example/@shop"); self.assertEqual(wrong, "")
+        commit, wrong = service.draft_branch(*application.settled, files, service.ACCOUNT_BRANCH + called, "an account", application.files); self.assertTrue(commit, wrong)
+        return called
+    def test_an_account_connected_in_a_terminal_is_switched_on_by_the_owner_alone_and_every_post_waits(self):
+        self.open(); owner = service.owner(self.home); self.assertEqual(opening.posting(self.home, "shop", owner)["result"], run.REFUSED); called = self.account()
+        self.assertIn('action="/market-on"', ui.launch(self.home, "k", "shop"))
+        for who in ("", nyx.CHIEF, "sam"): self.assertEqual(opening.posting(self.home, "shop", who)["result"], run.REFUSED); self.assertNotIn(called, run.applications(self.home)["shop"].config.get("outputs", {}))
+        with self.named(): done = opening.posting(self.home, "shop", owner)
+        self.assertEqual(done["result"], "asked", done); application = run.applications(self.home)["shop"]; config = application.config
+        self.assertEqual({one: config["jobs"][one]["mode"] for one in ("marketing", f"{called}-posts", f"{called}-replies")}, dict.fromkeys(("marketing", f"{called}-posts", f"{called}-replies"), "approve"))
+        self.assertEqual((config["jobs"]["marketing"]["makes"], opening.account_ready(application)), ([called], ("", ""))); self.assertNotIn('action="/market-on"', ui.launch(self.home, "k", "shop"))
+    def test_what_users_write_becomes_work_only_on_the_owners_word(self):
+        self.open(); owner = service.owner(self.home); there = "https://github.com/me/shop/issues"; self.assertIn('action="/listen"', ui.launch(self.home, "k", "shop"))
+        for where, leave, who, words in ((there, True, "", "only the owner"), (there, True, nyx.CHIEF, "only the owner"), (there, False, owner, "may leave"), ("my inbox", True, owner, "where your users write")):
+            done = opening.listened(self.home, "shop", where, leave, who); self.assertEqual(done["result"], run.REFUSED); self.assertIn(words, done["reason"])
+        self.assertNotIn("feedback", run.applications(self.home)["shop"].config["jobs"])
+        kept = opening.place(self.home, "shop"); text = (kept / ".nyx/app.toml").read_text(); (kept / ".nyx/app.toml").write_text(text + '\n[sources.letters]\nconnector = "folder"\nlocation = "letters"\n'); newapp.git(kept, "commit", "-qam", "another source")
+        done = opening.listened(self.home, "shop", there, True, owner); self.assertEqual(done["result"], run.REFUSED); self.assertIn("letters would leave", done["reason"]); (kept / ".nyx/app.toml").write_text(text); newapp.git(kept, "commit", "-qam", "as before")   # a yes to one is no yes to all
+        with self.named(): self.assertEqual(opening.listened(self.home, "shop", there, True, owner)["result"], run.DONE)
+        application = run.applications(self.home)["shop"]; config = application.config
+        self.assertEqual((config["sources"]["users"]["connector"], config["sources"]["users"]["location"], config["sources"]["users"]["personal_data"]), ("github-issues", "https://api.github.com/repos/me/shop", True))
+        self.assertEqual([nyx.risks(config["jobs"][job], config) for job in ("planner", "builder", "triage", "mender")], [{"P"}, {"P"}, {"U", "P"}, {"U", "P"}])   # the owner's own work stays the chief's to decide
+        self.assertEqual((config["jobs"]["triage"]["reads"], config["jobs"]["mender"]["reads"]), (["feedback", "files"], ["triage"])); self.assertEqual(config["jobs"]["mender"].get("reviewed_by"), config["jobs"]["builder"].get("reviewed_by"))
+        self.assertEqual(nyx.risks(config["jobs"]["feedback"], config), {"U", "P"}); self.assertNotIn('action="/listen"', ui.launch(self.home, "k", "shop"))
+        self.assertEqual(opening.listened(self.home, "shop", there, True, owner)["result"], run.REFUSED)
+    def test_a_model_on_this_computer_builds_where_there_is_a_chief_and_the_owner_can_choose_another(self):
+        self.host.write_text(self.host.read_text().replace('url = "https://example.invalid"\nmodel = "m"\n', 'sealed = true\ncommand = ["a", "{task}"]\nonly_reads = ["-r"]\n') + '[engines.near]\nkind = "model"\nruns = "local"\nurl = "http://127.0.0.1:9"\nmodel = "m"\n'); near = unittest.mock.patch.dict(STAND, near=thinker); near.start(); self.addCleanup(near.stop)
+        found = opening.hands(self.home); self.assertEqual((found["plans"], found["chief"], found["builds"], found["spare"], found["others"]), ("thinker", "thinker", "near", "hand", ["hand"]))
+        with self.named(): refused = [self.begun(team=team)["app"] for team in ({"builds": "thinkers"}, {"chief": "near"}, {"spare": "thinker"}, {"at_once": "99"}, {"at_once": "0"}, {"at_once": "many"})]; self.assertEqual(refused, [""] * 6); self.assertFalse((self.root / "code").exists() and any((self.home.config / "projects").glob("page*"))); first, second = self.begun(name="first"), self.begun(name="second", team={"builds": "hand", "spare": "nobody", "at_once": "2"})
+        grants = tomllib.loads(self.host.read_text())["applications"]; self.assertEqual((first["app"], second["app"]), ("first", "second")); self.assertEqual((grants["first"]["engines"], grants["first"]["spare"]), ({"builder": "near"}, {"builder": "hand"})); self.assertEqual((grants["second"]["engines"], grants["second"].get("spare"), grants["second"]["at_once"]), ({"builder": "hand"}, None, 2))
+        told = lambda one: staff.told(self.home.host(), run.applications(self.home)[one].config, "planner"); self.assertIn("A spec is at most 6000 characters", told("first")); self.assertIn("Hand, a stronger coding agent", told("first")); self.assertNotIn("A spec is at most", told("second")); self.assertIn("Up to 2 tasks", told("second"))
     def test_the_chief_is_another_program_than_the_planner_where_there_is_one(self):
         entry = lambda command: f'kind = "model"\nruns = "outside"\nmonthly_cap = "unlimited"\nstrong = true\nsealed = true\ncommand = ["{command}", "{{task}}"]\nonly_reads = ["-r"]\n'
         self.host.write_text(self.host.read_text().split("[engines.thinker]")[0] + "[engines.one]\n" + entry("a")); self.assertEqual(nyx.host_problems(tomllib.loads(self.host.read_text())), [])
@@ -101,7 +134,7 @@ class Opening(test_first_steps.Steps):
         self.assertEqual((self.at(self.shop, "log", "--all", "--format=%H"), sorted(self.shop.iterdir())), before)
         config = run.applications(self.home)["shop"].config
         self.assertEqual((config["tests"]["on_commit"], config["outputs"]["posts"]["connector"], config["jobs"]["marketing"]["mode"]), (["sh test.sh"], nyx.BY_HAND, "approve"))
-        self.assertEqual(tomllib.loads(self.host.read_text())["applications"]["shop"], {"plans": "ask", "tests": "open"})   # and no pull requests at a code host nobody chose
+        self.assertEqual(tomllib.loads(self.host.read_text())["applications"]["shop"], {"plans": "ask", "tests": "open"} | ({"at_once": staff.together()} if staff.together() > 1 else {}))   # and no pull requests at a code host nobody chose
         self.assertEqual(nyx.problems(self.shop, kept=self.home.config / "projects" / "shop"), [])
         self.assertIn(GOAL, (self.home.config / "projects" / "shop" / ".nyx" / "notes.md").read_text())
         self.assertIn("open already", opening.look(self.home, self.shop)["why"])
@@ -294,7 +327,7 @@ class Unlimited(unittest.TestCase):
         host = lambda cap: {"owner": "a", "engines": {"far": {"kind": "coding", "runs": "outside", "command": ["true"], **cap}}}
         self.assertEqual(nyx.host_problems(host({"monthly_cap": "unlimited"})), []); self.assertTrue(nyx.host_problems(host({"monthly_cap": "endless"})))
         for name, setting in connect.KNOWN.items():   # one that is paid for by the asking keeps a number
-            self.assertEqual(setting["monthly_cap"], 200 if "key" in setting else "unlimited", name)
+            self.assertEqual(setting.get("monthly_cap"), 200 if "key" in setting else "unlimited" if setting["runs"] == "outside" else None, name)
 
 
 if __name__ == "__main__":

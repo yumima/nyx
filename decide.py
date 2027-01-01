@@ -73,7 +73,12 @@ def left(st, item):
 
 def yes(need, row):
     """Is this answer of the chief's a yes to what waits?"""
-    return bool(row) and row["came"] == suggest.SUGGESTED and row["label"] in (service.APPROVE, service.MERGE, service.FIX) and not ({"change", "touches", "task", "item"} & set(filter(None, row["cut"].split(", "))))
+    return bool(row) and row["came"] == suggest.SUGGESTED and row["label"] in (service.APPROVE, service.MERGE, service.FIX, service.AGAIN) and not ({"change", "touches", "task", "item"} & set(filter(None, row["cut"].split(", "))))
+
+
+def tried_again(st, item):
+    """How often the chief had this plan taken up again after no change came of it."""
+    return int(st.said_of(f"again by chief/{item['id']}") or 0)
 
 
 def no(row):
@@ -102,6 +107,23 @@ def goes_back(st, application, item):
     return bool(plan) and plan["kind"] == "item" and plan["status"] == run.DONE and "forgotten" not in plan["content"] and bool(job) and job["enabled"] and plan["job"] in job["reads"]
 
 
+def unfinished(st, application, item):
+    """What a reviewed change still lacks, in its reviewer's words and by its tests, where that alone keeps it from the chief; "" otherwise. It is work, and no decision: it is done before anybody is asked."""
+    if item["kind"] != "pull-request" or item["status"] != run.HELD or "U" in item["marks"] or not goes_back(st, application, item):
+        return ""
+    look = [part for part in service.rests_on(st, application.config, item) if part["look"]]
+    kept = st.noted(item["id"], f"review/{item['content'].get('commit', '')}")
+    if not look or not kept or not kept["answers"] or kept["garbled"] or any(part["what"] not in ("Finish line", "Still listed by its reviewer", "Tests of this commit") for part in look):
+        return ""
+    tests = [part for part in look if part["what"] == "Tests of this commit"]
+    if tests and (item["content"].get("tested") != item["content"].get("commit") or service.tests_ended(item["content"].get("tests")) != "failed"):   # not run, or not known how they ended: nothing says that there is work to do, and it goes to whoever decides
+        return ""
+    lacks = [f"The finish line is not met: {sentence}" + (f" ({why})" if why else "") for (said, why), sentence in zip(kept["answers"], kept["done"]) if said == run.FAILS]
+    lacks += [f"{one['file']}: {one['wrong']}" for one in kept["findings"] or () if "more" not in one]
+    lacks += [f"Its tests do not pass: {line}" for part in tests for line in part["lines"]]
+    return "\n".join(lacks)
+
+
 def first(home, st, item, apps, need, known):
     """What an item needs, once the chief comes first: `need` as it is where there is no chief or it is not the chief's; else with
     `yours` off while the chief has yet to decide or its yes is about to be carried out, and with a word of why where it leaves it to the owner."""
@@ -110,10 +132,13 @@ def first(home, st, item, apps, need, known):
     if not need["yours"] or application is None or application.config is None or not chief_of(host, item["app"]):
         return need
     labels = {option["label"] for option in need["options"]}
-    if not (item["kind"] == "item" and item["status"] == run.WAITING and service.APPROVE in labels or item["kind"] == "pull-request" and item["status"] == run.HELD and labels & {service.MERGE, service.FIX}):
+    once_more = item["kind"] == "item" and item["status"] == run.DONE and service.AGAIN in labels and tried_again(st, item) < BACK   # no change came of it: a try more costs little, and after BACK of them its owner is asked
+    if not (once_more or item["kind"] == "item" and item["status"] == run.WAITING and service.APPROVE in labels or item["kind"] == "pull-request" and item["status"] == run.HELD and labels & {service.MERGE, service.FIX}):
         return need
     says = lambda why: need | {"note": " ".join(part for part in (need["note"], f"The chief leaves this to you: {service.plain_line(why)}.") if part)}
     why = ("" if service.FIX in labels else barred(home, st, application, item)) or left(st, item)   # to ask for a fix merges nothing: its plan and its change are decided when they come
+    if why and (lacks := unfinished(st, application, item)):
+        return need | {"yours": False, "lacks": lacks, "by": chief_of(host, item["app"]), "asks": need["ask"], "ask": "Nothing to do. What its review still found goes back with it, and it is built again."}
     if why:
         return says(why)
     stands = suggest.mark(st, item, need)
@@ -149,7 +174,9 @@ def look(home, app, asked=None):
         return said
     apps, st = run.applications(home), home.state()
     try:
-        ready = [(item, st.suggestion(item["id"], suggest.mark(st, item, item["need"]))) for item in service.needs(home, app, apps) if item["need"].get("chief")]
+        listed = service.needs(home, app, apps)
+        lacking = [item for item in listed if item["need"].get("lacks")]
+        ready = [(item, st.suggestion(item["id"], suggest.mark(st, item, item["need"]))) for item in listed if item["need"].get("chief")]
     except service.Unlisted:
         return said
     finally:
@@ -158,6 +185,9 @@ def look(home, app, asked=None):
         came = service.by_chief(home, item["id"], item["fingerprint"], row)
         said.append(f"{item['app']} {item['job']} the chief said yes to {item['id'][:8]}: {came['result']}: {came['reason']}")
     later = []
+    for item in lacking:
+        came = service.back_by_chief(home, item["id"], item["fingerprint"], suggest.came_to(suggest.SUGGESTED, label=service.REJECT, why=item["need"]["lacks"], cut="", engine=item["need"]["by"]))
+        said.append(f"{item['app']} {item['job']} {item['id'][:8]} goes back, unfinished: {came['result']}: {came['reason']}")
     for item, row in ready:
         if yes(item["need"], row):
             later.append((item, row)) if row["label"] == service.MERGE and service.to_test(home, item) else carried(item, row)

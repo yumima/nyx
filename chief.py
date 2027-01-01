@@ -425,6 +425,10 @@ def stands_now(home, app):
             "jobs that can't work": {job: service.by_words(one) for job, one in about.get("engines", {}).items() if one.get("problem")}, "addresses that are down": len(now["down"].get(app, [])), "work": told}
 
 
+ALOUD = ("\n\n(The owner said this aloud, and your answer is read to them: talk as a colleague would. One to three short sentences, the answer first; no list, no heading, no code, no path and no address. "
+         "Their words were heard by a machine: where they make no sense, ask what was meant. What needs their yes is a button on the page, so say that it is there. A proposal of work is written as always, after your answer.)")
+
+
 def told(app, before, turn, stale=False, jobs=(), started=None, stands=None):
     """All a chief is told for one asking, as one text: what it is, which jobs it may propose, the latest of the earlier talk that fits, how the work stands (`stands`, as `stands_now` tells it, or why that can't be told), what is open, and the owner's words.
     `jobs` is what service.askable tells of this application, and `started` what `begun` tells of the earlier talk."""
@@ -472,10 +476,10 @@ def bound(st, config, talk):
     return ""
 
 
-def begin(home, app, words, about=None):
+def begin(home, app, words, about=None, aloud=False):
     """As `begins`; and what is refused for good leaves a line in the ledger, which says why and holds no word of the asking."""
     try:
-        return begins(home, app, words, about)
+        return begins(home, app, words, about, aloud)
     except Passing:
         raise
     except Refused as error:
@@ -484,9 +488,9 @@ def begin(home, app, words, about=None):
         raise
 
 
-def begins(home, app, words, about=None):
+def begins(home, app, words, about=None, aloud=False):
     """Take the right to ask this application's chief and note the asking, held to every rule of an engine; Refused where
-    one stands in the way. `about` is what `open_item` told. The Asking that is returned holds the right until its `answer` ends."""
+    one stands in the way. `about` is what `open_item` told, and `aloud` whether the owner said it and hears the answer. The Asking that is returned holds the right until its `answer` ends."""
     words = cleaned(words).strip()
     if not words or len(words) > WORDS:
         raise Refused(f"an asking is some words, {WORDS} characters at most")
@@ -523,7 +527,7 @@ def begins(home, app, words, about=None):
             with state.lock(home.data):
                 st = home.state()
                 try:
-                    task, bound_by = noted(home, st, application.config, host, name, kept, words, about, stale, jobs, stands)
+                    task, bound_by = noted(home, st, application.config, host, name, kept, words, about, stale, jobs, stands, aloud)
                 finally:
                     st.db.close()
         except state.Busy:
@@ -531,7 +535,7 @@ def begins(home, app, words, about=None):
         return Asking(home, app, application, name, setting, kept, task, held.pop_all(), [one["job"] for one in jobs], bound_by)
 
 
-def noted(home, st, config, host, name, kept, words, about, stale=False, jobs=(), stands=None):
+def noted(home, st, config, host, name, kept, words, about, stale=False, jobs=(), stands=None, aloud=False):
     """Ask the guard and the caps, then count this asking and add it to `kept`; returns what the chief is told, and why no proposal of its answer may be used, or "". The caller holds the one lock."""
     app = config["name"]
     why = barred(st, config, host, name, about)
@@ -540,7 +544,7 @@ def noted(home, st, config, host, name, kept, words, about, stale=False, jobs=()
     turn = {"id": secrets.token_hex(8), "at": time.time(), "words": words, "about": about, "engine": name, "answer": "", "ended": "", "why": "", "ended_at": None, "stale": stale, "proposal": None, "unusable": ""}
     before = list(itertools.takewhile(lambda one: not barred(st, config, host, name, one["about"]), kept))   # an earlier talk about an item this engine may not be shown is not told to it, nor what was said after it and may repeat it
     why = bound(st, config, (*before, turn))
-    task = told(app, before, turn, stale, () if why else jobs, begun(st, app, before), stands)
+    task = told(app, before, turn, stale, () if why else jobs, begun(st, app, before), stands) + (ALOUD if aloud else "")
     if len(task.encode()) >= engines.LONGEST_ASKING:
         raise Refused("the asking, with what is open beside it, is longer than a command takes")
     for one in kept:
@@ -665,7 +669,7 @@ def waiting(home, app):
     for path in (home.data / "chief").glob(f"{state.lock_of(app)}.*.waits"):
         with contextlib.suppress(OSError, ValueError, TypeError):   # one that is taken up meanwhile is gone
             note = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(note, dict) and set(note) == {"id", "at", "words", "about", "why", "ended", "pid", "born"} and all(isinstance(note[name], str) for name in ("id", "words", "why", "ended")) and note_of(home, app, note["id"]) == path:
+            if isinstance(note, dict) and set(note) == {"id", "at", "words", "about", "why", "aloud", "ended", "pid", "born"} and all(isinstance(note[name], str) for name in ("id", "words", "why", "ended")) and note_of(home, app, note["id"]) == path:
                 if not note["ended"] and (note["born"] is None or run.born(note["pid"]) != note["born"]):
                     note["ended"] = "Nyx was closed before it was asked"
                 found.append(note)
@@ -689,11 +693,11 @@ def leave(home, app, id):
 
 class Later:
     """An asking that Nyx was too busy for, kept on the disk and tried again until it is begun, it is taken away, something stands in its way for good, or `PATIENT` is over."""
-    def __init__(self, home, app, words, about, why):
+    def __init__(self, home, app, words, about, why, aloud=False):
         words = cleaned(words).strip()
         if not words or len(words) > WORDS:
             raise Refused(f"an asking is some words, {WORDS} characters at most")
-        self.home, self.app, self.note = home, app, {"id": secrets.token_hex(8), "at": time.time(), "words": words, "about": about, "why": why, "ended": "", "pid": os.getpid(), "born": run.born(os.getpid())}
+        self.home, self.app, self.note = home, app, {"id": secrets.token_hex(8), "at": time.time(), "words": words, "about": about, "why": why, "aloud": aloud, "ended": "", "pid": os.getpid(), "born": run.born(os.getpid())}
         folder(home)
         keep(home, app, self.note)
 
@@ -714,7 +718,7 @@ class Later:
                     return None
                 if next((one["id"] for one in there if not one["ended"]), self.note["id"]) == self.note["id"]:   # each in its turn
                     try:
-                        asking = begin(self.home, self.app, self.note["words"], self.note["about"])
+                        asking = begin(self.home, self.app, self.note["words"], self.note["about"], self.note["aloud"])
                         leave(self.home, self.app, self.note["id"])
                         return asking
                     except Passing as error:

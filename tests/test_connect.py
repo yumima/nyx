@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Connecting an engine, an application and the watcher: each is tried first, and what fails changes nothing."""
-import io, json, pathlib, sys, tomllib, unittest, unittest.mock, urllib.error
+import io, json, pathlib, socket, sys, tomllib, unittest, unittest.mock, urllib.error
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import connect, connectors, engines, keys, nyx, run
 import test_path
@@ -155,12 +155,18 @@ class Connect(Fixture):
         self.assertEqual((self.home.host()["heartbeat"], self.host.read_text().count("heartbeat")), ("https://other.example.com/", 1))   # named anew, not twice
         self.assertEqual(self.home.host()["engines"], tomllib.loads(self.first)["engines"])
 
+    def test_a_model_on_this_computer_is_offered_only_while_its_server_answers(self):
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            there = {"near": {**connect.KNOWN["hearth"], "url": f"http://127.0.0.1:{server.getsockname()[1]}"}}
+            with unittest.mock.patch.object(connect, "KNOWN", there), unittest.mock.patch.object(connect, "LOCAL", ("near",)): self.assertEqual(connect.models_here(), ["near"])
+        with unittest.mock.patch.object(connect, "KNOWN", there), unittest.mock.patch.object(connect, "LOCAL", ("near",)): self.assertEqual(connect.models_here(), [])
+        self.assertEqual((connect.KNOWN["hearth"]["runs"], connect.KNOWN["hearth"].get("key")), ("local", None))
     def test_what_is_missing_is_said_with_the_command_that_finishes_it(self):
         settings = APP + '[secrets]\npost_key = "the token of the account that posts"\n[outputs.social]\nconnector = "mastodon"\nlocation = "https://social.example/@me"\nmax_a_day = 1\nsecret = "post_key"\n'
         (self.app / ".nyx/app.toml").write_text(settings); self.commit("an account")
         lines = "\n".join(connect.state_of(self.home))
         self.assertIn("NOT CONNECTED: 1 key(s) not kept (post_key)", lines); self.assertIn("nyx connect app example", lines); self.assertIn("nyx connect watcher <https address>", lines)
-        self.assertIn("not listed: claude, grok, gemini, openai", lines); self.assertIn("plain              model · local · listed", lines)
+        self.assertIn("not listed: hearth, claude, grok, gemini, openai", lines); self.assertIn("plain              model · local · listed", lines)
         said, calls = [], []
         def check(where, table): calls.append(table["connector"]); return "the-account"
         with unittest.mock.patch.object(connectors, "check", check):

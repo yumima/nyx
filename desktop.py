@@ -135,6 +135,13 @@ def web_view(url, folder, shown):
                 threading.Thread(target=webbrowser.open, args=(address,), daemon=True).start()
         return True
     view.connect("decide-policy", follow)
+    view.get_settings().set_enable_media_stream(True)   # for the voice: the page asks for the microphone only where its owner switched that on
+    def asks(_, wish):
+        """The microphone, for this Nyx's own page; never the camera, and nothing else a page can wish for."""
+        only_sound = isinstance(wish, WebKit2.UserMediaPermissionRequest) and wish.get_property("is-for-audio-device") and not wish.get_property("is-for-video-device")
+        wish.allow() if only_sound and leads(view.get_uri() or "", url) == "in" else wish.deny()
+        return True
+    view.connect("permission-request", asks)
     view.load_uri(url)
     window.show_all()
     if shown:   # asked for by the page's threads, done by the window's own

@@ -29,7 +29,7 @@ class Measured(test_needs.Kept):
         """A suggestion of Approve now that was answered; a higher number was answered later."""
         def do(st):
             st.keep_suggestion({"item": f"x{number}", "mark": f"{kind} {engine}", "app": "example", "job": "post", "kind": kind, "engine": engine, "model": "", "content": "c", "status": run.WAITING, "came": "suggested",
-                                "label": "Approve now", "does": "", "why": "w", "wrong_if": "i", "missing": "", "cut": "", "at": float(number)})
+                                "label": "Approve now", "does": "", "why": "w", "wrong_if": "i", "missing": "", "cut": "", "short": "", "at": float(number)})
             st.db.execute("update suggested set answered = ?, answered_at = ? where item = ? and mark = ?", ("yes" if agreed else "no", float(number), f"x{number}", f"{kind} {engine}"))
         self.record(do)
     def of(self, id): return next(one["suggestion"] for one in service.needs(self.home) if one["id"] == id)
@@ -174,7 +174,7 @@ class Measured(test_needs.Kept):
     def test_a_record_from_before_gets_the_two_columns(self):
         path, added = self.root / "old.db", " answered text not null, answered_at real not null,"; self.assertIn(added, state.SCHEMA)
         old = sqlite3.connect(path); old.executescript(state.SCHEMA.replace(added, "")); names = state.SUGGESTION
-        old.execute(f"insert into suggested ({', '.join(names)}) values ({', '.join('?' * len(names))})", ["i1", "m1", "example", "post", "outbox", "wise", "", state.digest({"text": "Hi"}), "waiting", "suggested", "Approve now", "", "w", "i", "", "", 1.0]); old.commit(); old.close()
+        old.execute(f"insert into suggested ({', '.join(names)}) values ({', '.join('?' * len(names))})", ["i1", "m1", "example", "post", "outbox", "wise", "", state.digest({"text": "Hi"}), "waiting", "suggested", "Approve now", "", "w", "i", "", "", "", 1.0]); old.commit(); old.close()
         st = state.State(path)
         try:
             self.assertEqual(st.suggestions_answered(), []); st.suggestion_answered("i1", "m1", "yes")
