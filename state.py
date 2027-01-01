@@ -1079,8 +1079,13 @@ class State:
         """Everyone who said yes to this action with this content; nobody when the content changed since."""
         return [row[0] for row in self.db.execute("select who from approvals where id = ? and content = ? order by who", (id, digest(content)))]
 
-    def unapprove(self, id):
-        """Every yes to this item counts no longer: what it was given to has changed around it, so a person is asked anew."""
+    def said_under(self, head):
+        """What was last said about each thing whose name begins so: [(the thing, what was said)]."""
+        return [tuple(row) for row in self.db.execute("select about, what from said where substr(about, 1, ?) = ?", (len(head), head))]
+
+    def unapprove(self, id, why=""):
+        """Every yes to this item counts no longer: what it was given to has changed around it, so a person is asked anew, and it never goes without them. `why` is told where they are asked."""
+        self.say(f"anew/{id}", why)
         self.db.execute("delete from approvals where id = ?", (id,))
 
     def forget(self, before):

@@ -368,7 +368,7 @@ def situation(home, st, config, item):
         "alarm_to": None if (host := home.host()) is None else host.get("applications", {}).get(app, {}).get("alarm_to", ""),   # None: the settings can't be read now, which is not the same as no address
         "alarms_today": st.alarms_since(day, app),
         "autopost": autopost(home, st, app) if item["kind"] in config.get("outputs", {}) else {},
-        "touched": item["id"] in st.approved() | st.edited(),
+        "touched": item["id"] in st.approved() | st.edited() or st.said_of(f"anew/{item['id']}") is not None,
         "posts": [found[1] for one in shown[0] if (found := POSTED.match(one))] if (shown := st.made_from(item["id"])) else [],
         "minute": (lambda at: at.hour * 60 + at.minute)(datetime.datetime.now()),
         "down": fallen(st, config, own_addresses(home.host(), app)),
@@ -527,10 +527,13 @@ def carry(home, st, application, item):
                 drop_branch(application, branch)
             st.set_item(id, status, reason, None if stands == "closed" else at)   # without a reference it is looked for again, so one that is reopened is seen
             return status, reason
+    import campaign   # here, not at the top: it reads this module
     action, now = question(home, st, application, item)
     decision = guard.decide(action, config, now)
     status = DONE if decision.allowed else {"yes": WAITING, "later": HELD, "draft": DRAFT}.get(decision.waits, REFUSED)
     reason, ref = decision.reason, None
+    if status == WAITING and (why := st.said_of(f"anew/{id}")):
+        reason = f"you are asked anew, since {why}"
     if st.news(f"guard/{id}", f"{decision.allowed}/{status}/{reason}/{state.digest(item['content'])}"):   # an item held for the same reason is recorded once
         record(home, app=app, job=job, stage="guard", item=id, kind=kind, result="allowed" if decision.allowed else status, reason=reason)
     output = config.get("outputs", {}).get(kind)
@@ -572,6 +575,12 @@ def carry(home, st, application, item):
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason)
     elif decision.allowed and output and st.not_before(id, agreed(config, item)) > time.time():   # a yes that names a time: each cycle asks the guard again, and the first one after that time carries it out
         status, reason = HELD, f"approved for {datetime.datetime.fromtimestamp(st.not_before(id, agreed(config, item))):%Y-%m-%d %H:%M}: it is carried out then, if the stop and the limits allow it then"
+    elif decision.allowed and output and (waits := campaign.held(home, st, config, item))[0]:   # its time came, and it is not the time for it
+        status, reason = (HELD, waits[1]) if waits[0] == "wait" else (WAITING, f"you are asked anew, since {waits[1]}")
+        if waits[0] == "ask":
+            st.unapprove(id, waits[1])
+        if st.news(f"act/{id}", reason):
+            record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason)
     elif decision.allowed and output and output["connector"] == nyx.BY_HAND:   # a person carries it out: handed over, and nothing is sent
         st.say(f"way/{id}", json.dumps(agreed(config, item)["way"]))
         st.once(id, app, job, kind, lambda: {"ref": "", "undo": None, "by_hand": True}, lambda id: state.ABSENT)   # the daily limit counts it from now. It does nothing outside, so one that was cut short is done again

@@ -26,6 +26,7 @@ the frame holds SCRIPT, by which Enter sends; its policy names it by its hash, a
 import base64
 import collections
 import contextlib
+import datetime
 import hashlib
 import hmac
 import html
@@ -1527,7 +1528,52 @@ def launch(home, token, app, said=""):
             '<label>Where they write <small>the issues of a project at GitHub, or a feed</small><input type="text" name="where" maxlength="150" required spellcheck="false" autocapitalize="none" placeholder="https://github.com/you/shop/issues"></label>'
         users = part("off", "Your users", "off", f'<p class="meta">What users write is sorted into reports, and what they need is planned as work. Nothing of it is built or merged without your own yes.</p><form class="how" method="post" action="/listen"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}">{choose}'
                      + (f'<label class="tick"><input type="checkbox" name="leave" value="yes" required><span>{e(spoken_of(does["outside"]))} may read what they write <small>outside this computer, through your own sign-in</small></span></label>' if does["outside"] else "") + "<button>Turn it into work</button></form>")
-    return f'<h2>Launch</h2>{told}<div class="launch">{live}{market}{ops_}{users}</div>'
+    return f'<h2>Launch</h2>{told}<div class="launch">{live}{market}{occasion(home, token, app, config)}{ops_}{users}</div>'
+
+
+def occasion(home, token, app, config):
+    """One occasion told at every account at once: the form that asks for its posts, and then each post as it is sent, with the time it is for and its own yes."""
+    import campaign, connect, links   # here, not at the top: they read the modules this one does
+    def called_(output):
+        """An account by its network's own name, and by its output's too where that says more."""
+        network = links.network_of(config["outputs"][output]) if output in config["outputs"] else ""
+        title = links.TITLES.get(network, connect.NETWORKS.get(network, {}).get("title", output).removesuffix(", by hand"))
+        return title if output == network or title == output else f"{title}, {output}"
+    places, now = campaign.accounts(config), datetime.datetime.now()
+    if not places or not config["jobs"]["marketing"]["enabled"]:
+        return ""
+    st = home.state()
+    try:
+        told = campaign.found(home, st, app)
+        times = {item["id"]: st.not_before(item["id"], run.agreed(config, item)) for one in told for item, _ in one["posts"]}
+    finally:
+        st.db.close()
+    shown, asked = "", {one["id"]: one["state"] for one in service.asks(home, app=app)}
+    for number, one in enumerate(told):
+        rows = ""
+        for item, at in one["posts"]:
+            item, by_hand = service.shown(item), config["outputs"][item["kind"]]["connector"] == service.nyx.BY_HAND
+            sent, due = service.sending(home, item), at if at > now.timestamp() else None
+            when = datetime.datetime.fromtimestamp(times[item["id"]] or at)
+            stands = f"goes out {when:%b %-d, %H:%M}" if item["status"] == run.HELD and times[item["id"]] else "yours to post" if item["status"] == run.YOURS else "posted" if item["status"] == run.DONE else f"for {when:%b %-d, %H:%M}" if item["status"] == run.WAITING else item["status"]
+            yes = ""
+            if item["status"] == run.WAITING:
+                fields = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("id", item["id"]), ("fingerprint", item["fingerprint"]), ("view", "launch"), ("of", app)))
+                time_ = "" if by_hand else f'<input type="hidden" name="timed" value="yes"><input type="datetime-local" name="at" required value="{f"{when:%Y-%m-%dT%H:%M}" if due else ""}" aria-label="When it goes out at {e(called_(item["kind"]))}">'
+                yes = f'<form class="later" method="post" action="/approve">{fields}{time_}<button class="go" aria-label="Approve the post for {e(called_(item["kind"]))}">{"Approve" if by_hand else "Approve for this time"}</button></form>'
+            why = f'<p class="meta">{e(item["reason"])}</p>' if item["status"] not in (run.DONE, run.YOURS) and ("anew" in item["reason"] or item["status"] in (run.REFUSED, run.UNKNOWN) or "is down" in item["reason"]) else ""
+            rows += f'<details{" open" if item["status"] == run.WAITING else ""}><summary>{e(called_(item["kind"]))} <small>{e(stands)}</small></summary>{"".join(f"<h4>{e(name)}</h4><pre class='sent copy'>{e(words)}</pre>" for name, words in service.worded(config["outputs"][item["kind"]], {name: value for name, value in item["content"].items() if name != "picture"})) + pictured(item) if by_hand else letter(item, sent) if sent else ""}{why}{yes}<p><a href="/?item={e(item["id"])}">Change its words, or turn it down</a></p></details>'
+        if not one["posts"]:
+            rows = f'<p class="meta">{"Its posts are being written." if asked.get(one["id"]) in ("waiting", "working") else "No post came of it."}</p>'
+        rows += f'<p class="meta">Nothing was written for {e(", ".join(map(called_, one["missing"])))}.</p>' if one["missing"] else ""
+        body = f'<h4>{e(one["about"][:120])} <small>{datetime.datetime.fromtimestamp(one["starts"]):%b %-d, %H:%M}</small></h4>{rows}'
+        shown += body if number == 0 else f'<details><summary>{e(one["about"][:80])}</summary>{rows}</details>'
+    first = (now + datetime.timedelta(days=1)).replace(hour=9, minute=0)
+    form = (f'<details{"" if told else " open"}><summary>{"Plan another" if told else "Plan it"}</summary><p class="meta">One post is written for each account: {e(", ".join(map(called_, places)))}. You approve each, and it goes out at its time. They hold back while it is down, and once you take one of them back.</p>'
+            f'<form class="how" method="post" action="/occasion"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}"><label>What it is about<textarea name="about" maxlength="{campaign.ABOUT}" required rows="3"></textarea></label>'
+            f'<label>When <input type="datetime-local" name="at" required value="{first:%Y-%m-%dT%H:%M}"></label><button>Write the posts</button></form></details>')
+    waits = sum(item["status"] == run.WAITING for one in told for item, _ in one["posts"])
+    return f'<section class="part"><h3><span class="dot {"needs" if waits else "fine" if told else "off"}"></span>Launch day<small>{f"{waits} waiting for you" if waits else "planned" if told else "not planned"}</small></h3>{shown}{form}</section>'
 
 
 def of_it(home, token, app):
@@ -3682,6 +3728,8 @@ def handler(home, token, port, beside, window=None):
                 else:
                     result = (service.approve(home, id, form.get("fingerprint", ""), who, service.at(named) if named else None) if not named or service.at(named) is not None
                               else {"result": "refused", "reason": "that is not a time; nothing was approved"})
+                if form.get("view") == "launch":   # asked on that page, and answered there
+                    return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": form.get("of", ""), "view": "launch", **({"said": f"{result['result']}: {result['reason']}"[:300]} if result["result"] == "refused" else {})}))
             elif self.path == "/merge":   # the same as `nyx merge <id>`: the owner's own merge of the change they were shown
                 result = service.merge(home, id, form.get("fingerprint", ""), who, form.get("without", ""))
             elif self.path == "/edit":   # the words of an effect and nothing else; it then waits for a yes to the new content
@@ -3871,6 +3919,14 @@ def handler(home, token, port, beside, window=None):
                     with contextlib.suppress(RuntimeError):   # no thread can be started: the asking is kept, and the loop takes it up
                         self.take_up(app, "marketing")
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": "The first post is being written." if result["result"] == "asked" else f"{result['result']}: {result['reason']}"}))
+            elif self.path == "/occasion":
+                import campaign   # here, not at the top: it reads the modules this one does
+                app = form.get("app", "")
+                result = campaign.plan(home, app, form.get("about", ""), service.at(form.get("at", "")), who)
+                if result["result"] == "asked":
+                    with contextlib.suppress(RuntimeError):   # no thread can be started: the asking is kept, and the loop takes it up
+                        self.take_up(app, "marketing")
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": "Its posts are being written." if result["result"] == "asked" else f"Not planned: {result['reason']}"}))
             elif self.path == "/picture-take":
                 import deploy, pictures   # here, not at the top: they read the modules this one does
                 app, application = form.get("app", ""), run.applications(home).get(form.get("app", ""))
