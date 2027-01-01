@@ -3448,12 +3448,22 @@ LONGEST_FORM = 65536   # bytes of one form
 NEWER = 'Nyx was updated since this window was opened, and still runs the earlier version. <a href="/?view=closing">Close it</a>, and open Nyx again.'
 
 
-def handler(home, token, port, beside, window=None):
+def shut(words=""):
+    """What is shown to whoever asks without the key of this start: nothing of any application, and how the owner gets in."""
+    typed_ = f'<pre class="sent copy">{e(words)}</pre>' if words else ""
+    return (f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nyx</title>{SHEET}<section class="closing"><b>Nyx</b>'
+            f'<p>This page opens only from Nyx itself. Nothing was done. Open Nyx again, or the address that <code>nyx ui</code> printed.</p>{typed_}</section></html>')
+
+
+def handler(home, token, port, beside, window=None, door=""):
+    """`door` is the key of this start: the address that Nyx opens or prints carries it, and the browser that came with it is known from then on by a cookie. Any program of this computer can ask for the
+    page, one of an agent's too, and who reads it can press its buttons: so nobody else is shown anything."""
+    known = f"nyx-{port}"
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *args): pass
 
-        def send(self, code, body, kind="text/html; charset=utf-8", location=None, framed=False, lasting=False):
+        def send(self, code, body, kind="text/html; charset=utf-8", location=None, framed=False, lasting=False, cookie=""):
             """`framed` is for the conversation with the chief alone, which may stand in a frame of this page and no other. A page that holds that
             frame, and one that holds a script, are told by what `desk`, `conversation` and `renews` write: what anyone else wrote is escaped, and makes neither.
             `lasting` is for a file asked for by the mark of its content: a browser keeps that, and nothing else."""
@@ -3464,6 +3474,8 @@ def handler(home, token, port, beside, window=None):
                                 ("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'" + ("; frame-ancestors 'self'" if framed else "") + ("; frame-src 'self'" if '<iframe name="talk"' in body else "")
                                  + next((f"; script-src {source}; connect-src 'self'" for one, source in SOURCES.items() if f"<script>{one}</script>" in body), "")), ("Referrer-Policy", "no-referrer")):
                 self.send_header(name, value)
+            if cookie:
+                self.send_header("Set-Cookie", cookie)
             if location:   # after a button, back to the application that was chosen, where one was
                 self.send_header("Location", location + ("&" + urllib.parse.urlencode({"only": self.only}) if getattr(self, "only", "") else ""))
             self.end_headers()
@@ -3473,12 +3485,24 @@ def handler(home, token, port, beside, window=None):
             """Only this computer, asking for this page by its own address: another site's script can't reach it under another name."""
             return self.client_address[0] in ("127.0.0.1", "::1") and self.headers.get("Host") in hosts
 
+        def came_in(self):
+            """Is this the browser that the owner opened the page with?"""
+            held = [value for name, _, value in (one.strip().partition("=") for one in self.headers.get("Cookie", "").split(";")) if name == known]
+            return any(secrets.compare_digest(value.encode(), door.encode()) for value in held)
+
         def do_GET(self):
             url = urllib.parse.urlsplit(self.path)
             if not self.local():
                 return self.send(403, "refused")
+            if url.path == "/" and (key := urllib.parse.parse_qs(url.query).get("door")):   # the key leaves the address at once, so that it is in no history and no copied link
+                if not secrets.compare_digest(key[0].encode(), door.encode()):
+                    return self.send(403, shut())
+                rest = urllib.parse.urlencode([one for one in urllib.parse.parse_qsl(url.query) if one[0] != "door"])
+                return self.send(303, "", location="/" + (f"?{rest}" if rest else ""), cookie=f"{known}={door}; Path=/; HttpOnly; SameSite=Strict")
             if url.path in FILES:   # asked for by another mark, as by a page of another version, it is given and not kept
                 return self.send(200, *FILES[url.path], lasting=self.path == marked(url.path, FILES[url.path][0]))
+            if not self.came_in():
+                return self.send(403, shut())
             query = urllib.parse.parse_qs(url.query)
             if url.path == "/voice":
                 import voice   # here, not at the top: it reads the modules this one does
@@ -3555,7 +3579,7 @@ def handler(home, token, port, beside, window=None):
             """What was said, as words, or words, as sound. The key of this start comes in a header, which no page of another site can send."""
             import voice   # here, not at the top: it reads the modules this one does
             plain = lambda code, words: self.send(code, words, "text/plain; charset=utf-8")
-            if not self.local() or not secrets.compare_digest(self.headers.get("X-Nyx-Token", "").encode(), token.encode()):
+            if not self.local() or not self.came_in() or not secrets.compare_digest(self.headers.get("X-Nyx-Token", "").encode(), token.encode()):
                 return plain(403, "refused: this page is of an earlier start of Nyx; open it again")
             length, hears = int(self.headers.get("Content-Length") or 0) if (self.headers.get("Content-Length") or "0").isdecimal() else 0, self.path == "/voice-hear"
             if length > (voice.LONGEST_SOUND if hears else LONGEST_FORM):
@@ -3585,10 +3609,12 @@ def handler(home, token, port, beside, window=None):
                 form = {name: values[0] for name, values in urllib.parse.parse_qs(given.decode("utf-8")).items()}
             except ValueError:
                 form = {}
-            if window and self.local() and self.path == "/window" and self.headers.get("X-Nyx"):   # `nyx desktop` started once more; a page of another site can't send this header
+            if window and self.local() and self.path == "/window" and self.headers.get("X-Nyx") and secrets.compare_digest(self.headers.get("X-Nyx-Door", "").encode(), door.encode()):   # `nyx desktop` started once more; a page of another site can't send this header
                 return self.send(200, window.again(self.headers["X-Nyx"] == "with its loop", self.headers.get("X-Token", "")[:200]), "text/plain; charset=utf-8")
             if not self.local():
                 return self.send(403, "refused")
+            if not self.came_in():   # as where Nyx was started anew under an open page: what was typed there is given back to copy
+                return self.send(403, shut(form.get("text", "") or form.get("idea", "")), framed=self.path in IN_FRAME)
             if not secrets.compare_digest(form.get("token", ""), token):   # in the frame it is said too, as where Nyx was started anew under an open page
                 if self.path == "/chief-ask":   # the words are given back to copy, never in a form with this start's key: another site could have sent them
                     return self.send(403, given_back(home, "this page is of an earlier start of Nyx", form))
@@ -4119,5 +4145,7 @@ def server(home, port=8717, window=None):
     made.beside = Beside(home)   # whoever ends the server ends this too
     if window:
         window.beside = made.beside
-    made.RequestHandlerClass = handler(home, secrets.token_urlsafe(32), made.server_address[1], made.beside, window)
+    made.door = secrets.token_urlsafe(32)
+    made.opens = f"http://127.0.0.1:{made.server_address[1]}/?door={made.door}"   # the one address that lets a browser in
+    made.RequestHandlerClass = handler(home, secrets.token_urlsafe(32), made.server_address[1], made.beside, window, made.door)
     return made

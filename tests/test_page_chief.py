@@ -26,7 +26,7 @@ class PageChief(Fixture):
         if server.beside.busy(): chief.stop(self.home, "example")
         for one in server.beside.started: one.join(15)
     def headers(self, path):
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10); conn.request("GET", path); answer = conn.getresponse(); answer.read(); conn.close()
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10); conn.request("GET", path, None, {"Cookie": f"nyx-{self.port}={self.server.door}"}); answer = conn.getresponse(); answer.read(); conn.close()
         return answer.getheader("X-Frame-Options"), answer.getheader("Content-Security-Policy")
     def send(self, text, path="/chief-ask", **more): return self.ask("POST", path, {"token": self.key(), "only": "example", "text": text, **more})
     def key(self): return re.search(r'name="token" value="([^"]+)"', self.ask("GET", HERE)[1])[1]

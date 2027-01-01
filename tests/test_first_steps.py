@@ -27,7 +27,7 @@ class Steps(Fixture):
         self.server.shutdown(); self.server.server_close(); Fixture.tearDown(self)
     def ask(self, method, path, form=None, host=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Host": host or f"127.0.0.1:{self.port}", "Content-Type": "application/x-www-form-urlencoded"})
+        conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Host": host or f"127.0.0.1:{self.port}", "Cookie": f"nyx-{self.port}={self.server.door}", "Content-Type": "application/x-www-form-urlencoded"})
         answer = conn.getresponse(); body = answer.read().decode(); conn.close()
         return answer.status, body, answer.getheader("Location") or ""
     def token(self): return re.search(r'name="token" value="([^"]+)"', self.ask("GET", "/")[1]).group(1)
@@ -146,7 +146,7 @@ class Steps(Fixture):
             for ends in ("nyx ui", "nyx desktop"):
                 engines.OVER.clear(); there.clear()
                 def press(server):
-                    self.port = server.server_address[1]; self.press("/begin-engine", engine="claude-code"); self.assertTrue(there.wait(5))
+                    self.server, self.port = server, server.server_address[1]; self.press("/begin-engine", engine="claude-code"); self.assertTrue(there.wait(5))
                 with self.subTest(ends=ends):
                     if ends == "nyx desktop":
                         real, made = ui.server, []
@@ -341,7 +341,7 @@ class Steps(Fixture):
     def test_the_step_is_read_from_what_is_there_and_not_from_memory(self):
         bare = self.bare()
         def anew():
-            server = ui.server(self.home, 0); self.port = server.server_address[1]
+            server = self.server = ui.server(self.home, 0); self.port = server.server_address[1]
             threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start(); self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
         with self.model():
             self.added(project=str(bare)); self.went("/survey", bare)

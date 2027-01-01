@@ -17,7 +17,7 @@ class Walked(Kept):
             st.add_item("gone", "example", "post", "outbox", {"text": "a post that is out"}, ()); st.set_item("gone", run.DONE, "posted", ref=OUTSIDE[1])
         self.record(more); server = ui.server(self.home, 0); self.addCleanup(server.server_close); self.addCleanup(server.shutdown); threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-            ran = subprocess.run(hidden(folder, sys.executable, str(ROOT / "tests/walk.py"), str(ROOT), f"http://127.0.0.1:{server.server_address[1]}", folder + "/walk", mode, "/", "/?only=example&view=done", "/?only=example&item=gone"), capture_output=True, text=True, timeout=330)
+            ran = subprocess.run(hidden(folder, sys.executable, str(ROOT / "tests/walk.py"), str(ROOT), f"http://127.0.0.1:{server.server_address[1]}", folder + "/walk", mode, "/?door=" + server.door, "/?only=example&view=done", "/?only=example&item=gone"), capture_output=True, text=True, timeout=330)
         found = [line for line in ran.stdout.splitlines() if line.startswith("{")]; self.assertTrue(found, ran.stderr[-1500:]); told = json.loads(found[-1])
         self.assertEqual(told["bad"], []); self.assertEqual(told["done"]["left"], 0, "not all of it was walked"); self.assertEqual(told["handed"], handed)
         for what, count in least.items(): self.assertGreater(told["done"][what], count, what)   # that it walked at all

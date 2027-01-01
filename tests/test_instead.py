@@ -250,7 +250,7 @@ class Instead(Base):
         (first,) = self.planned(); server = ui.server(self.home, 0); port = server.server_address[1]
         self.addCleanup(server.server_close); self.addCleanup(server.shutdown); threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         def ask(method, path, **form):
-            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10); conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Content-Type": "application/x-www-form-urlencoded"})
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10); conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Cookie": f"nyx-{port}={server.door}", "Content-Type": "application/x-www-form-urlencoded"})
             answer = conn.getresponse(); body = answer.read().decode(); conn.close(); return answer.status, body, answer.getheader("Location") or ""
         for address in ("/?view=needs", f"/?item={first}"): self.assertIn('action="/instead"', ask("GET", address)[1])
         token, shown = re.search(r'name="token" value="([^"]+)"', ask("GET", "/?view=needs")[1]).group(1), service.item(self.home, first)["fingerprint"]
@@ -297,7 +297,7 @@ class Instead(Base):
         old = failed(); server = ui.server(self.home, 0); port = server.server_address[1]   # and on the page
         self.addCleanup(server.server_close); self.addCleanup(server.shutdown); threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         def ask(method, path, **form):
-            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10); conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Content-Type": "application/x-www-form-urlencoded"})
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10); conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Cookie": f"nyx-{port}={server.door}", "Content-Type": "application/x-www-form-urlencoded"})
             answer = conn.getresponse(); body = answer.read().decode(); conn.close(); return answer.status, body
         token = re.search(r'name="token" value="([^"]+)"', ask("GET", "/?view=needs")[1]).group(1)
         with unittest.mock.patch.object(engines, "available", lambda *told: {"plain": self.planner}):

@@ -262,9 +262,10 @@ def again(address, loop):
     whatever proxy the account has set."""
     try:
         token = os.environ.get("XDG_ACTIVATION_TOKEN") or os.environ.get("DESKTOP_STARTUP_ID") or ""
-        asked = http.client.HTTPConnection("127.0.0.1", urllib.parse.urlsplit(address).port, timeout=ANSWERS)
+        there = urllib.parse.urlsplit(address)
+        asked = http.client.HTTPConnection("127.0.0.1", there.port, timeout=ANSWERS)
         with contextlib.closing(asked):
-            asked.request("POST", "/window", headers={"X-Nyx": "with its loop" if loop else "alone", "X-Token": token if token.isascii() and token.isprintable() else "", "Content-Length": "0"})   # no other site's page can send this header
+            asked.request("POST", "/window", headers={"X-Nyx": "with its loop" if loop else "alone", "X-Nyx-Door": urllib.parse.parse_qs(there.query).get("door", [""])[0], "X-Token": token if token.isascii() and token.isprintable() else "", "Content-Length": "0"})   # no other site's page can send this header
             answer = asked.getresponse()
             said = answer.read(20).decode("ascii", "replace")
             return said if answer.status == 200 and said in ("raised", "open") else None
@@ -433,8 +434,10 @@ def run(home, port=8717, loop=True, show=show):
             except OSError:   # the port is taken, by anything else: this one serves its own
                 made = ui.server(home, 0, window=shown)
             threading.Thread(target=made.serve_forever, daemon=True).start()
-            here = f"http://127.0.0.1:{made.server_address[1]}/?view="
+            here = f"{made.opens}&view="
             with contextlib.suppress(OSError):
+                note.touch(mode=0o600)   # its address is what lets a browser in
+                note.chmod(0o600)
                 note.write_text(f"{born(os.getpid()) or ''}\n{here}work\n")
     if address is not None:   # the lock is let go: this may stay open for as long as the owner likes
         if found == "open":

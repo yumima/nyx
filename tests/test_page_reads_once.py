@@ -140,12 +140,12 @@ class Keyed(Kept):
 class Now(Kept):
     def setUp(self):
         Kept.setUp(self)
-        server = ui.server(self.home, 0); self.port = server.server_address[1]
+        server = self.server = ui.server(self.home, 0); self.port = server.server_address[1]
         threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
     def ask(self, method, path, form=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/x-www-form-urlencoded"})
+        conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Cookie": f"nyx-{self.port}={self.server.door}", "Host": f"127.0.0.1:{self.port}", "Content-Type": "application/x-www-form-urlencoded"})
         answer = conn.getresponse(); body = answer.read().decode(); conn.close()
         return body, urllib.parse.unquote_plus(answer.getheader("Location") or "")
     def change(self, old, new):

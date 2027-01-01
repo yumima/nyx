@@ -19,7 +19,7 @@ class Page(Fixture):
         for one in self.server.beside.started: one.join(60); self.assertFalse(one.is_alive(), "what the page started still runs")
     def ask(self, method, path, form=None, host=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Host": host or f"127.0.0.1:{self.port}", "Content-Type": "application/x-www-form-urlencoded"})
+        conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Host": host or f"127.0.0.1:{self.port}", "Cookie": f"nyx-{self.port}={self.server.door}", "Content-Type": "application/x-www-form-urlencoded"})
         answer = conn.getresponse(); body = answer.read().decode(); conn.close()
         return answer.status, body, answer.getheader("Location") or "", answer.getheader("Content-Security-Policy") or ""
     def token(self): return re.search(r'name="token" value="([^"]+)"', self.ask("GET", "/")[1]).group(1)

@@ -16,7 +16,7 @@ class Tabs(Two):
         self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown)
     def ask(self, method, path, form=None):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        conn.request(method, path, urllib.parse.urlencode(form) if form is not None else None, {"Host": f"127.0.0.1:{self.port}", **({"Content-Type": "application/x-www-form-urlencoded"} if form is not None else {})})
+        conn.request(method, path, urllib.parse.urlencode(form) if form is not None else None, {"Cookie": f"nyx-{self.port}={self.server.door}", "Host": f"127.0.0.1:{self.port}", **({"Content-Type": "application/x-www-form-urlencoded"} if form is not None else {})})
         answer = conn.getresponse(); body = answer.read().decode().replace("owner/example", "its repository"); conn.close()   # both applications of the fixture name that repository
         return answer.status, body, answer.getheader("Location") or ""
     def seen(self, path):

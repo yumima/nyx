@@ -14,7 +14,7 @@ class Shown(Two):
         self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown)
     def ask(self, path):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        conn.request("GET", path, None, {"Host": f"127.0.0.1:{self.port}"})
+        conn.request("GET", path, None, {"Cookie": f"nyx-{self.port}={self.server.door}", "Host": f"127.0.0.1:{self.port}"})
         answer = conn.getresponse(); body = answer.read().decode(); conn.close()
         return answer.status, body
     def test_the_first_tab_lists_every_application_as_a_card_and_each_has_a_page_of_its_own(self):

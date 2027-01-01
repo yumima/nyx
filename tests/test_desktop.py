@@ -21,10 +21,10 @@ class Desktop(Fixture):
     def test_the_window_is_given_the_home_of_a_page_served_to_this_computer_only(self):
         seen = []
         def window(url, folder, shown):
-            with urllib.request.urlopen(url, timeout=10) as answer: seen.append((url, answer.status, answer.read().decode()))
+            with urllib.request.build_opener(urllib.request.HTTPCookieProcessor()).open(url, timeout=10) as answer: seen.append((url, answer.status, answer.read().decode()))
         self.assertEqual(desktop.run(self.home, port=0, loop=False, show=window), 0)
         (url, status, body), = seen
-        self.assertTrue(url.startswith("http://127.0.0.1:")); self.assertTrue(url.endswith("/?view=work")); self.assertEqual(status, 200); self.assertIn("New task</a>", body); self.assertIn('action="/chief-ask"', body)
+        self.assertTrue(url.startswith("http://127.0.0.1:")); self.assertTrue(url.endswith("&view=work")); self.assertEqual(status, 200); self.assertIn("New task</a>", body); self.assertIn('action="/chief-ask"', body)
         with self.assertRaises(OSError): urllib.request.urlopen(url, timeout=2)   # the window is closed, and the page with it
     def test_a_computer_with_no_window_of_its_own_is_still_shown_the_first_that_opens(self):
         tried = []
@@ -87,7 +87,7 @@ class Desktop(Fixture):
         threading.Thread(target=page.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         silent = socket.create_server(("127.0.0.1", 0)); self.addCleanup(silent.close)
         other = subprocess.Popen(["sleep", "60"]); self.addCleanup(other.wait); self.addCleanup(other.kill)   # another living program
-        real, mute = (f"http://127.0.0.1:{port}/?view=work" for port in (page.server_address[1], silent.getsockname()[1]))
+        real, mute = (f"http://127.0.0.1:{port}/?door={page.door}&view=work" for port in (page.server_address[1], silent.getsockname()[1]))
         note, mark = self.home.data / "windows" / str(other.pid), run.born(other.pid); note.parent.mkdir(parents=True, exist_ok=True)
         shown = []
         def show(url, folder, stays=True, **more): shown.append((url, stays))
@@ -116,12 +116,12 @@ class Desktop(Fixture):
             """The addresses the window was opened with, when each time it opens the owner does the next of these and closes it."""
             left, seen = list(answers), []
             def show(url, folder, stays=True, shown=None):
-                seen.append(url.rpartition("=")[2])
-                with urllib.request.urlopen(url, timeout=10) as answer: page = answer.read().decode()
+                seen.append(url.rpartition("=")[2]); opens = urllib.request.build_opener(urllib.request.HTTPCookieProcessor()).open   # a browser, which keeps the cookie it is given
+                with opens(url, timeout=10) as answer: page = answer.read().decode()
                 if seen[-1] == "closing": self.assertIn("A job is at work (example · notes). Closing Nyx ends it", page); self.assertIn("Keep Nyx open", page)
                 did = left.pop(0) if left else ""
-                if did: urllib.request.urlopen(url.partition("?")[0] + did, data=b"token=" + re.search(r'name="token" value="([^"]+)"', page)[1].encode(), timeout=10).close()
-                urllib.request.urlopen(url.replace("closing", "agents"), timeout=10).close()   # another window's page, which keeps itself current, answers nothing
+                if did: opens(url.partition("?")[0] + did, data=b"token=" + re.search(r'name="token" value="([^"]+)"', page)[1].encode(), timeout=10).close()
+                opens(url.replace("closing", "agents"), timeout=10).close()   # another window's page, which keeps itself current, answers nothing
             with unittest.mock.patch.object(desktop.Shown, "work", lambda self: busy): self.started(lambda: desktop.run(self.home, port=0, show=show))
             return seen
         self.assertEqual(closed(busy=""), ["work"]); self.assertEqual(closed(), ["work", "closing"])
@@ -134,7 +134,7 @@ class Desktop(Fixture):
         page = ui.server(self.home, 0, window=shown); self.addCleanup(page.server_close); self.addCleanup(page.shutdown)
         threading.Thread(target=page.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         def ask(method, path, body=None, **headers):
-            asked = http.client.HTTPConnection("127.0.0.1", page.server_address[1], timeout=10); asked.request(method, path, body, headers); answer = asked.getresponse()
+            asked = http.client.HTTPConnection("127.0.0.1", page.server_address[1], timeout=10); asked.request(method, path, body, {"Cookie": f"nyx-{page.server_address[1]}={page.door}"} | headers); answer = asked.getresponse()
             return answer.status, answer.read().decode(), answer.headers["Content-Security-Policy"]
         status, body, policy = ask("GET", "/?view=closing"); token = re.search(r'name="token" value="([^"]+)"', body)[1]
         self.assertIn("Nothing is under way", body); self.assertNotIn("<script", body); self.assertEqual(policy, "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'")
@@ -191,7 +191,7 @@ class Desktop(Fixture):
         self.assertEqual(desktop.run(self.home, port=0, loop=False, show=lambda url, *a, **b: opened.append(url)), 0); self.assertEqual(len(opened), 1)
     def test_a_start_that_finds_a_window_closing_opens_its_own(self):
         there = desktop.Shown(self.home); self.addCleanup(there.end); there.ending = True; there.ready.set(); page = ui.server(self.home, 0, window=there); self.addCleanup(page.server_close); self.addCleanup(page.shutdown)
-        threading.Thread(target=page.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start(); self.assertIsNone(desktop.again(f"http://127.0.0.1:{page.server_address[1]}/", True))
+        threading.Thread(target=page.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start(); self.assertIsNone(desktop.again(page.opens, True))
     def test_where_the_page_is_in_the_default_browser_the_button_ends_it(self):
         shown = desktop.Shown(self.home)
         with unittest.mock.patch.object(desktop.webbrowser, "open"), contextlib.redirect_stdout(io.StringIO()):

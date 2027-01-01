@@ -58,7 +58,7 @@ class InBrowser(Kept):
     def setUp(self):
         Kept.setUp(self); self.server = ui.server(self.home, 0); self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown)
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start(); self.at = f"http://127.0.0.1:{self.server.server_address[1]}"
-        folder = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, folder, True); self.tab = Tab(folder); self.addCleanup(self.tab.close)
+        folder = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, folder, True); self.tab = Tab(folder); self.addCleanup(self.tab.close); self.tab.say("Page.navigate", url=self.server.opens); self.tab.until("location.search === '' && document.readyState === 'complete' && !!document.querySelector('header')")   # let in, as the window is
     BOX, ON = "document.querySelector('.mid > .ask textarea').value", "[...document.querySelectorAll('.typed .on')].map(one => one.value).join('|')"
 
     def test_the_arrows_move_through_the_commands_and_enter_tab_and_escape_do_as_they_say(self):
@@ -115,7 +115,7 @@ class InBrowser(Kept):
     def test_a_page_that_asks_for_itself_is_not_the_tab_that_was_opened_last(self):
         import urllib.request
         def at(path, **more):
-            with urllib.request.urlopen(urllib.request.Request(self.at + path, headers=more)) as answer: return answer.url
+            with urllib.request.urlopen(urllib.request.Request(self.at + path, headers={"Cookie": f"nyx-{self.server.server_address[1]}={self.server.door}"} | more)) as answer: return answer.url
         at("/?view=connections"); at("/?view=system", **{"X-Nyx-Look": "again"}); self.assertIn("view=connections", at("/?view=details")); at("/?view=system"); self.assertIn("view=system", at("/?view=details"))
     def test_what_was_unfolded_stays_when_something_over_it_goes_or_comes(self):
         tab, real = self.tab, ui.crew; over = [True]

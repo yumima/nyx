@@ -133,7 +133,7 @@ class Again(Base):
         plan = self.came_to_nothing(); server = ui.server(self.home, 0); port = server.server_address[1]
         self.addCleanup(server.server_close); self.addCleanup(server.shutdown); threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         def ask(method, path, **form):
-            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10); conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Content-Type": "application/x-www-form-urlencoded"})
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10); conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Cookie": f"nyx-{port}={server.door}", "Content-Type": "application/x-www-form-urlencoded"})
             answer = conn.getresponse(); body = answer.read().decode(); conn.close(); return answer.status, body, answer.getheader("Location") or ""
         body = ask("GET", "/?view=needs")[1]; self.assertIn('action="/again"', body); token = re.search(r'name="token" value="([^"]+)"', body).group(1)
         self.assertEqual(ask("POST", "/again", id=plan)[0], 403); self.assertIsNotNone(self.entry(plan))   # not without the page's token

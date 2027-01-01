@@ -37,7 +37,7 @@ class Preview(test_decide.Decide):
         for how, words in (({"who": ""}, "only the owner"), ({"who": "chief"}, "only the owner"), ({"commit": "main"}, "no commit"), ({"commit": "f" * 40}, "not there")): came = self.go(**how); self.assertEqual(came["result"], run.REFUSED); self.assertIn(words, came["reason"])
         service.stop(self.home, OWNER); self.assertIn("stopped", self.go()["reason"]); self.assertEqual(self.copies(), [])
     def test_its_own_program_is_started_only_where_its_programs_may_run(self):
-        port = self.free(); self.serves(f"exec {sys.executable} -m http.server {port} --bind 127.0.0.1", port); came = self.go(); self.assertEqual(came, service.answer(run.DONE, f"http://127.0.0.1:{port}/")); preview.stop(self.home, "example"); self.assertEqual(self.copies(), [])
+        port = self.free(); self.serves(f"exec {sys.executable} -m http.server {port} --bind 127.0.0.1", port); came = self.go(); self.assertEqual(came, service.answer(run.DONE, f"http://localhost:{port}/")); preview.stop(self.home, "example"); self.assertEqual(self.copies(), [])
         with self.assertRaises(OSError): self.read(f"http://127.0.0.1:{port}/")
         path = self.home.config / "host.toml"; path.write_text(path.read_text().replace('tests = "open"\n', "")); self.assertIn('tests = "open"', self.go()["reason"])
     def test_one_that_does_not_start_says_why_and_leaves_nothing(self):

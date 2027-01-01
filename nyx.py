@@ -92,7 +92,7 @@
   nyx session               the session, in this terminal: type what you want done, or / for its commands
   nyx session <application>   the session with that application chosen: its status, inbox, log, askings and agents alone
   nyx help [all]            the commands that set Nyx up and look after it; with all, this list
-  nyx ui [port]             the admin page, served to this computer only
+  nyx ui [port]             the admin page, for the browser you open its address with
   nyx api [port]            the queries as JSON over HTTP, read-only, to this computer only and to whoever names its token
   nyx desktop               the page in a window of its own with the loop behind it; --install puts its icon among your applications, on the desktop and in the dock
 
@@ -1675,7 +1675,7 @@ def command(home, name, rest, run, service):
     if name == "ui" and (not rest or len(rest) == 1 and rest[0].isdigit()):
         import desktop, ui
         made = ui.server(home, int(rest[0]) if rest else 8717)
-        print(f"http://127.0.0.1:{made.server_address[1]}  (this computer only; Ctrl-C ends it)", flush=True)
+        print(f"{made.opens}  (this computer only, and only the browser you open this address with; Ctrl-C ends it)", flush=True)
         try:
             with desktop.ended_by_signal(lambda: sys.exit(0)):
                 made.serve_forever()
