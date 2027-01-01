@@ -2,11 +2,11 @@
 """Walk every page of a Nyx in its real window, with real presses of the mouse on each link, fold and button, and tell what is wrong: a press that leads out of Nyx or nowhere,
 a thing that is covered, a page with no way back or wider than the window. python3 tests/walk.py <this folder> <address> <folder for photographs> <links|folds|buttons> <path>...
 Run by tests/test_window_walked.py, on a screen nobody sees. Buttons do what they say: only on sample data."""
-import ctypes, json, pathlib, re, sys, time, urllib.parse
+import ctypes, json, os, pathlib, re, sys, threading, time, traceback, urllib.parse
 sys.path.insert(0, sys.argv[1]); import desktop
 Gdk, GLib, Gtk, WebKit2 = desktop.toolkit()
 url, out, mode, starts = sys.argv[2], pathlib.Path(sys.argv[3]), sys.argv[4], sys.argv[5:]; url, _, door = url.partition("#"); opens = "/".join(url.split("/")[:3]) + "/?door=" + door   # the address that lets the window in
-out.mkdir(parents=True, exist_ok=True); LIMIT=time.monotonic()+float(__import__("os").environ.get("WALK","300"))
+out.mkdir(parents=True, exist_ok=True); WALK=float(os.environ.get("WALK","240")); LIMIT=time.monotonic()+WALK; FIRST=time.monotonic()+min(60,WALK)
 x11,xtst=ctypes.CDLL("libX11.so.6"),ctypes.CDLL("libXtst.so.6"); x11.XOpenDisplay.restype=ctypes.c_void_p; scr=ctypes.c_void_p(x11.XOpenDisplay(None))
 VIEW=[]; handed=[]; Gtk.show_uri_on_window=lambda w,a,t: handed.append(a)
 bad=[]; done={"pages":0,"links":0,"outs":0,"folds":0,"buttons":0}; log=open(out/"log","w")
@@ -35,7 +35,7 @@ def settle(view,least=.12):
     spin(least); end=time.monotonic()+15
     while view.is_loading() and time.monotonic()<end: spin(.02)
     spin(.05)
-def go(view,address): js(view,"sessionStorage.clear()"); view.load_uri(address); settle(view)
+def go(view,address): say("GO",address); js(view,"sessionStorage.clear()"); view.load_uri(address); settle(view)
 def shot(view,name):
     spin(.15); g=view.get_window(); Gdk.pixbuf_get_from_window(g,0,0,g.get_width(),g.get_height()).savev(str(out/f"{name}.png"),"png",[],[])
 def press(view,x,y):
@@ -120,11 +120,18 @@ def walk(view):
             if at["covered"]: fault("button covered",path,one["words"],(at or {}).get("over")); continue
             press(view,at["x"],at["y"]); settle(view,.5); done["buttons"]+=1; now=read(view,path+" -> ["+one["words"]+"]"); say("BUTTON",path,"|",one["words"],"|",one["action"],"->",short(now["where"])); shot(view,f"b{done['buttons']:02}")
     else: say("buttons not pressed:",sorted({o["words"] for _,_,o in later}))
+def ended():
+    print(json.dumps({"done":done,"handed":sorted(set(handed)),"bad":bad})); sys.stdout.flush(); os._exit(0)
+def cut():
+    say("STUCK in",*traceback.format_stack(sys._current_frames()[threading.main_thread().ident])); bad.append(("the walk was stuck in one step",)); ended()
 def begin():
     w=next(x for x in Gtk.Window.list_toplevels() if hasattr(x.get_child(),"get_uri"))
-    if w.get_child().is_loading() or not (w.get_child().get_uri() or "").startswith(url): return True
+    if w.get_child().is_loading() or not (w.get_child().get_uri() or "").startswith(url):
+        if time.monotonic()<FIRST: return True
+        say("FAULT the first page never loaded"); bad.append(("the first page never loaded",)); ended()   # not by fault(): there is no view yet to photograph
     try: spin(.5); walk(w.get_child())
     except Exception as err:
-        import traceback; say(traceback.format_exc()); bad.append(("the walk broke",repr(err)))
-    print(json.dumps({"done":done,"handed":sorted(set(handed)),"bad":bad})); sys.stdout.flush(); __import__("os")._exit(0)
-GLib.timeout_add(500,begin); desktop.web_view(opens,out/"profile",None)
+        say(traceback.format_exc()); bad.append(("the walk broke",repr(err)))
+    ended()
+late=threading.Timer(WALK+15,cut); late.daemon=True; late.start()
+say("BEGUN",mode,url); GLib.timeout_add(500,begin);desktop.web_view(opens,out/"profile",None)
