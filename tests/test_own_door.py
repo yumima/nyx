@@ -16,19 +16,25 @@ class OwnDoor(Fixture):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10); conn.request("GET" if form is None else "POST", path, None if form is None else urllib.parse.urlencode(form), {name.replace("_", "-"): one for name, one in headers.items()})
         answer = conn.getresponse(); body = answer.read().decode("utf-8", "replace"); conn.close(); return answer, body
     def test_who_comes_without_the_key_is_shown_nothing_and_changes_nothing(self):
-        came = self.ask(self.way)[0].headers["Set-Cookie"].partition(";")[0]; token = re.search(r'name="token" value="([^"]+)"', self.ask("/", Cookie=came)[1])[1]
-        for held in ({}, {"Cookie": f"nyx-{self.port}=guessed"}, {"Cookie": f"nyx-{self.port}="}, {"Cookie": "nyx-1=" + self.server.door}):
+        came, base = self.ask(self.way)[0].headers["Set-Cookie"].partition(";")[0], self.server.base; token = re.search(r'name="token" value="([^"]+)"', self.ask(base + "/", Cookie=came)[1])[1]
+        for below, held in (("", {}), ("", {"Cookie": came}), ("/guessed", {"Cookie": came}), (base, {}), (base, {"Cookie": f"nyx-{self.port}=guessed"}), (base, {"Cookie": f"nyx-{self.port}="}), (base, {"Cookie": "nyx-1=" + self.server.door})):   # the key alone, or the folder alone, is not enough
             for path in ("/", "/?only=example&view=launch", "/?view=system", "/chief?only=example", "/chief?only=example&part=talk", "/picture?app=example&name=x", "/out?to=https://example.com", "/voice", "/nothing", "/?door=guessed", "/?door="):
-                answer, body = self.ask(path, **held); self.assertEqual(answer.status, 403, path); self.assertNotIn("example", body); self.assertNotIn('name="token"', body); self.assertNotIn("Set-Cookie", answer.headers)
+                answer, body = self.ask(below + path, **held); self.assertEqual(answer.status, 403, path); self.assertNotIn("example", body); self.assertNotIn('name="token"', body); below or self.assertNotIn(base, body); self.assertNotIn("Set-Cookie", answer.headers)
             for path in ("/yes", "/merge", "/stop", "/chief-ask", "/close", "/keep", "/window", "/voice-say"):   # even with a token that was seen somewhere
-                answer, body = self.ask(path, {"token": token, "only": "example", "app": "example", "text": "half a thought"}, X_Nyx_Token=token, X_Nyx="alone", **held); self.assertEqual(answer.status, 403, path); self.assertNotIn(token, body)
-        self.assertEqual(self.ask("/stop", {"token": token, "app": "example"}, Cookie=came)[0].status, 303); self.assertTrue(list((self.home.config / "stopped").glob("*")))   # the same press, from the owner's browser
+                answer, body = self.ask(below + path, {"token": token, "only": "example", "app": "example", "text": "half a thought"}, X_Nyx_Token=token, X_Nyx="alone", **held); self.assertEqual(answer.status, 403, path); self.assertNotIn(token, body)
+        long = self.ask("/approve", {"text": "x" * 70000}); self.assertEqual((long[0].status, long[1]), (403, "refused"))
+        self.assertEqual(self.ask(base + "/stop", {"token": token, "app": "example"}, Cookie=came)[0].status, 303); self.assertTrue(list((self.home.config / "stopped").glob("*")))   # the same press, from the owner's browser
     def test_what_was_typed_on_a_page_of_an_earlier_start_is_given_back(self):
         self.assertIn("half a &lt;thought&gt;", self.ask("/chief-ask", {"token": "old", "only": "example", "text": "half a <thought>"})[1])
     def test_the_address_that_nyx_opens_lets_a_browser_in_and_the_key_leaves_it_at_once(self):
-        answer, _ = self.ask(self.way + "&view=work&only=example"); self.assertEqual((answer.status, answer.headers["Location"]), (303, "/?view=work&only=example"))
-        for words in ("HttpOnly", "SameSite=Strict", "Path=/"): self.assertIn(words, answer.headers["Set-Cookie"])
-        answer, body = self.ask("/", Cookie="other=1; " + answer.headers["Set-Cookie"].partition(";")[0]); self.assertEqual(answer.status, 200); self.assertNotIn(self.server.door, body)
+        answer, _ = self.ask(self.way + "&view=work&only=example"); self.assertEqual((answer.status, answer.headers["Location"]), (303, self.server.base + "/?view=work&only=example"))
+        for words in ("HttpOnly", "SameSite=Lax", f"Path={self.server.base}/;"): self.assertIn(words, answer.headers["Set-Cookie"])
+        answer, body = self.ask(self.server.base + "/", Cookie="other=1; " + answer.headers["Set-Cookie"].partition(";")[0]); self.assertEqual(answer.status, 200); self.assertNotIn(self.server.door, body)
+    def test_every_address_of_a_page_stands_below_the_folder_of_its_start(self):
+        for path in ("/", "/?only=example", "/?only=example&view=launch", "/?view=system", "/chief?only=example", "/chief?only=example&part=talk", "/nothing"):
+            body = self.ask(self.server.base + path, Cookie=f"nyx-{self.port}={self.server.door}")[1]; found = re.findall(r'(?:href|action|src)="(/[^"]*)"', body)
+            self.assertTrue(found, path); self.assertEqual([one for one in found if not one.startswith(self.server.base + "/")], [], path)
+        for script in ui.SOURCES: self.assertIsNone(re.search(r'(?:href|action|src)="/|fetch[(]"/', script))   # a script asks beside itself, and is sent as its hash says
     def test_the_note_of_a_window_is_read_by_its_owner_alone(self):
         found = []
         def show(url, folder, **more): found.extend((stat.S_IMODE(one.stat().st_mode), url in one.read_text()) for one in (self.home.data / "windows").iterdir() if one.name.isdigit())

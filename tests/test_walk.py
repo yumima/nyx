@@ -3,6 +3,7 @@
 import collections, html, html.parser, http.client, pathlib, re, sys, threading, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import desktop, run, service, ui
+from browser import Browser
 from test_one_application import ENGINES, Two
 
 LONG = "A title that goes on and on, " * 8 + "to its very end"
@@ -63,10 +64,10 @@ class Walk(Two):
         self.port = self.serve()
     def serve(self, window=None):
         made = ui.server(self.home, 0, *([window] if window else [])); self.addCleanup(made.server_close); self.addCleanup(made.shutdown)   # as `nyx ui` makes it
-        threading.Thread(target=made.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start(); self.doors = getattr(self, "doors", {}) | {made.server_address[1]: made.door}; return made.server_address[1]
+        threading.Thread(target=made.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start(); self.servers = getattr(self, "servers", {}) | {made.server_address[1]: made}; return made.server_address[1]
     def ask(self, path, form=None, port=None, host=None):
-        port = port or self.port; conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
-        conn.request("POST" if form else "GET", path, urllib.parse.urlencode(form) if form else None, {"Cookie": f"nyx-{port}={self.doors[port]}", "Host": host or f"127.0.0.1:{port}"})
+        port = port or self.port; conn = Browser(self.servers[port], timeout=30)
+        conn.request("POST" if form else "GET", path, urllib.parse.urlencode(form) if form else None, {"Host": host or f"127.0.0.1:{port}"})
         answer = conn.getresponse(); body = answer.read().decode(); conn.close()
         return (answer.status, body) if form or answer.status != 303 else self.ask(answer.headers["Location"], None, port, host)   # as a browser goes on
     def every_way(self, page, path):

@@ -395,7 +395,7 @@ In all of them the screen is built around one item at a time: what will happen, 
 
 - this computer's own address only, and callers from elsewhere refused;
 - it opens only to the browser its owner opened it with. Each start makes a key, and only the address that `nyx ui` prints, or that the window opens, carries it; the browser that comes with it is given a cookie, and the key leaves the address at once. Whoever asks without it is shown nothing of any application and no form token. This computer's own address is no proof: an engine with `network = "open"` reaches every port of this computer, and whoever reads the page could press its buttons. The note that lets `nyx desktop` find its open window holds that address, and only its owner can read it;
-- a change is shown running at `localhost` and never at `127.0.0.1`, where the page is: a browser sends a cookie to every port of one address, and an agent wrote what answers there. An application that its owner opens at another port of `127.0.0.1` in the same browser is sent it all the same; the window of `nyx desktop` opens nothing but Nyx;
+- a browser sends a cookie to every port of one address, and an agent can listen at one. So the whole page stands below a folder that is named anew at each start, the cookie is for that folder alone, and no page outside it is told its name (`Referrer-Policy: no-referrer`);
 - a command needs the page's own form token, and a request that the browser says came from the same page;
 - no access from other sites, no script but two of Nyx's own, that of an application's home and that of a page which keeps itself current, each named by its hash in the policy of its page and let ask this server and no other, nothing changed by merely opening an address.
 

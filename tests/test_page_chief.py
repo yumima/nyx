@@ -3,6 +3,7 @@
 import base64, errno, hashlib, html, http.client, pathlib, re, sqlite3, sys, threading, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import chief, desktop, engines, ledger, service, state, ui
+from browser import Browser
 import test_chief, test_ui
 
 helpers = lambda of: {name: value for name, value in vars(of).items() if not name.startswith(("test_", "__"))}
@@ -26,7 +27,7 @@ class PageChief(Fixture):
         if server.beside.busy(): chief.stop(self.home, "example")
         for one in server.beside.started: one.join(15)
     def headers(self, path):
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10); conn.request("GET", path, None, {"Cookie": f"nyx-{self.port}={self.server.door}"}); answer = conn.getresponse(); answer.read(); conn.close()
+        conn = Browser(self.server, timeout=10); conn.request("GET", path, None, {}); answer = conn.getresponse(); answer.read(); conn.close()
         return answer.getheader("X-Frame-Options"), answer.getheader("Content-Security-Policy")
     def send(self, text, path="/chief-ask", **more): return self.ask("POST", path, {"token": self.key(), "only": "example", "text": text, **more})
     def key(self): return re.search(r'name="token" value="([^"]+)"', self.ask("GET", HERE)[1])[1]

@@ -3,6 +3,7 @@
 import contextlib, http.client, io, os, pathlib, re, signal, socket, subprocess, sys, tempfile, threading, time, unittest, unittest.mock, urllib.request
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import desktop, run, service, state, ui
+from browser import Browser
 import test_path
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})
@@ -24,7 +25,7 @@ class Desktop(Fixture):
             with urllib.request.build_opener(urllib.request.HTTPCookieProcessor()).open(url, timeout=10) as answer: seen.append((url, answer.status, answer.read().decode()))
         self.assertEqual(desktop.run(self.home, port=0, loop=False, show=window), 0)
         (url, status, body), = seen
-        self.assertTrue(url.startswith("http://127.0.0.1:")); self.assertTrue(url.endswith("&view=work")); self.assertEqual(status, 200); self.assertIn("New task</a>", body); self.assertIn('action="/chief-ask"', body)
+        self.assertTrue(url.startswith("http://127.0.0.1:")); self.assertTrue(url.endswith("&view=work")); self.assertEqual(status, 200); self.assertIn("New task</a>", body); self.assertIn('/chief-ask"', body)
         with self.assertRaises(OSError): urllib.request.urlopen(url, timeout=2)   # the window is closed, and the page with it
     def test_a_computer_with_no_window_of_its_own_is_still_shown_the_first_that_opens(self):
         tried = []
@@ -120,7 +121,7 @@ class Desktop(Fixture):
                 with opens(url, timeout=10) as answer: page = answer.read().decode()
                 if seen[-1] == "closing": self.assertIn("A job is at work (example · notes). Closing Nyx ends it", page); self.assertIn("Keep Nyx open", page)
                 did = left.pop(0) if left else ""
-                if did: opens(url.partition("?")[0] + did, data=b"token=" + re.search(r'name="token" value="([^"]+)"', page)[1].encode(), timeout=10).close()
+                if did: opens(answer.url.partition("?")[0]+ did, data=b"token=" + re.search(r'name="token" value="([^"]+)"', page)[1].encode(), timeout=10).close()
                 opens(url.replace("closing", "agents"), timeout=10).close()   # another window's page, which keeps itself current, answers nothing
             with unittest.mock.patch.object(desktop.Shown, "work", lambda self: busy): self.started(lambda: desktop.run(self.home, port=0, show=show))
             return seen
@@ -134,7 +135,7 @@ class Desktop(Fixture):
         page = ui.server(self.home, 0, window=shown); self.addCleanup(page.server_close); self.addCleanup(page.shutdown)
         threading.Thread(target=page.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         def ask(method, path, body=None, **headers):
-            asked = http.client.HTTPConnection("127.0.0.1", page.server_address[1], timeout=10); asked.request(method, path, body, {"Cookie": f"nyx-{page.server_address[1]}={page.door}"} | headers); answer = asked.getresponse()
+            asked = Browser(page, timeout=10); asked.request(method, path, body, headers); answer = asked.getresponse()
             return answer.status, answer.read().decode(), answer.headers["Content-Security-Policy"]
         status, body, policy = ask("GET", "/?view=closing"); token = re.search(r'name="token" value="([^"]+)"', body)[1]
         self.assertIn("Nothing is under way", body); self.assertNotIn("<script", body); self.assertEqual(policy, "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'")

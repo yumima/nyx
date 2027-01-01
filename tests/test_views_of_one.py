@@ -3,6 +3,7 @@
 import http.client, pathlib, re, sys, threading, unittest, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import service, ui
+from browser import Browser
 from test_one_application import Two
 
 
@@ -13,8 +14,8 @@ class Views(Two):
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown)
     def ask(self, path):
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        conn.request("GET", path, None, {"Cookie": f"nyx-{self.port}={self.server.door}", "Host": f"127.0.0.1:{self.port}"})
+        conn = Browser(self.server, timeout=10)
+        conn.request("GET", path, None, {"Host": f"127.0.0.1:{self.port}"})
         answer = conn.getresponse(); body = answer.read().decode().replace("owner/example", "its repository"); conn.close()   # both applications of the fixture name that repository
         return answer.status, body
     def test_each_query_of_a_view_answers_for_the_named_application_alone_and_refuses_a_name_not_known(self):
@@ -50,8 +51,8 @@ class Views(Two):
         self.assertEqual((self.home.data / "ledger.jsonl").read_bytes(), before)
     def test_a_button_leads_back_to_the_chosen_application_and_one_off_the_list_and_halted_says_so(self):
         token = re.search(r'name="token" value="([^"]+)"', self.ask("/?view=pipeline")[1]).group(1)
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        conn.request("POST", "/run", urllib.parse.urlencode({"token": token, "app": "another", "job": "nothing", "only": "another"}), {"Cookie": f"nyx-{self.port}={self.server.door}", "Host": f"127.0.0.1:{self.port}", "Content-Type": "application/x-www-form-urlencoded"})
+        conn = Browser(self.server, timeout=10)
+        conn.request("POST", "/run", urllib.parse.urlencode({"token": token, "app": "another", "job": "nothing", "only": "another"}), {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/x-www-form-urlencoded"})
         answer = conn.getresponse(); answer.read(); conn.close()
         self.assertEqual(answer.status, 303); self.assertTrue(answer.getheader("Location").endswith("&only=another"), answer.getheader("Location"))
         service.stop(self.home, "the-owner", "another"); (self.home.config / "apps").write_text(f"{self.app}\n")

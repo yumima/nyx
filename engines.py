@@ -617,8 +617,8 @@ def repository(folder):
 
 
 def nyx_own():
-    """Nyx's own record and settings, where the owner keeps them outside the home folder: not there in a room."""
-    return [pathlib.Path(os.environ[name]).expanduser() for name in ("NYX_DATA", "NYX_CONFIG") if os.environ.get(name)]
+    """Nyx's own record and settings, wherever the owner keeps them, also behind a link: not there in a room."""
+    return [pathlib.Path(os.environ.get(name) or usual).expanduser().resolve() for name, usual in (("NYX_DATA", "~/.local/state/nyx"), ("NYX_CONFIG", "~/.config/nyx"))]
 
 
 STARTED, OVER = set(), threading.Event()   # the programs started here, and whether Nyx is being ended

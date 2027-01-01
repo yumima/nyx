@@ -4,6 +4,7 @@ import os, pathlib, re, shutil, subprocess, sys, tempfile, unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 import desktop, ui
+from browser import Browser
 from test_page_reads_once import Kept
 
 WINDOW = r'''
@@ -125,7 +126,7 @@ class HandedOut(Kept):
         import http.client, threading, html as text
         shown, asked = desktop.Shown(self.home), []; shown.out = asked.append; server = ui.server(self.home, 0, window=shown); self.addCleanup(server.server_close); self.addCleanup(server.shutdown); threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         def get(path):
-            there = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=20); there.request("GET", path, None, {"Cookie": f"nyx-{server.server_address[1]}={server.door}"}); answer = there.getresponse(); body = answer.read().decode(); there.close(); return answer.status, body
+            there = Browser(server, timeout=20); there.request("GET", path); answer = there.getresponse(); body = answer.read().decode(); there.close(); return answer.status, body
         self.record(lambda st: (st.add_item("gone", "example", "post", "outbox", {"text": "a post"}, ()), st.set_item("gone", "done", "posted", ref="https://social.example/@me/1")))
         self.assertIn('href="https://social.example/@me/1" target="_blank"', get("/?only=example&item=gone")[1]); shown.hands_out = True; body = get("/?only=example&item=gone")[1]; self.assertNotIn('target="_blank"', body)
         way = text.unescape(re.search(r'href="(/out[^"]*)"', body)[1]); self.assertEqual(get(way), (204, "")); self.assertEqual(asked, ["https://social.example/@me/1"])

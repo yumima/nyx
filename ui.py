@@ -2907,7 +2907,7 @@ const become = (now, next) => {   // makes one part of a page what the server sa
 };
 """
 SCRIPT = BECOME + """
-const form = document.querySelector('form[action="/chief-ask"]'), box = form.elements.text, line = document.createElement("p"), about = form.elements.about;
+const form = document.querySelector('form[action$="/chief-ask"]'), box = form.elements.text, line = document.createElement("p"), about = form.elements.about;
 const mine = "unsent " + form.elements.only.value + (about ? " " + (form.dataset.piece || about.value) : ""), says = "/ for commands";
 const parts = from => [".side", ".mid .work"].map(one => (from.querySelector(one) || {}).outerHTML).join(""); let was = parts(document);   // as the server wrote it, before anything here changes it
 const asked = async (where, how) => { const answer = await fetch(where, {cache: "no-store", ...how}); return new DOMParser().parseFromString(await answer.text(), "text/html"); };
@@ -2982,7 +2982,7 @@ const met = () => {   // once for each document the frame loads, which it does b
     sending--; if (by) by.disabled = false;
     const said = inside().querySelector(".top .said"); if (said) said.remove();
     if (!page || !page.querySelector(".top")) { line.textContent = "Nyx did not answer. Press it again."; return follow(); }
-    draw(page); follow(); if (to.pathname === "/chief-start") look();
+    draw(page); follow(); if (to.pathname.endsWith("/chief-start")) look();
   });
 };
 if (talk) talk.addEventListener("load", met);
@@ -3031,7 +3031,7 @@ for (const way of ways) way.addEventListener("click", event => {
   box.value = !box.value.trim() || begun.includes(box.value) ? way.textContent : box.value.trimEnd() + "\\n" + way.textContent;
   keep(box.value); box.focus();
 });
-const yes = () => document.querySelector('form[action="/approve-all"] button'), revise = () => document.querySelector(".revise");   // a plan is answered with a key as well, while nothing is typed: Escape leaves the field, a approves, s asks for changes
+const yes = () => document.querySelector('form[action$="/approve-all"] button'), revise = () => document.querySelector(".revise");   // a plan is answered with a key as well, while nothing is typed: Escape leaves the field, a approves, s asks for changes
 addEventListener("keydown", event => {
   if (!yes() || event.ctrlKey || event.metaKey || event.altKey || event.repeat || event.target.closest("input, textarea, select")) return;
   if (event.key === "a") yes().click();
@@ -3057,9 +3057,9 @@ const work = document.querySelector(".mid .work");
 try { const back = JSON.parse(store("back") || "null"); store("back", "null");   // loaded anew by itself: what was open and where it was read stay
   if (back && back.at === location.href) { for (const one of folds_()) if (back.open.includes(named(one))) one.open = true; if (work) work.scrollTop = back.top; } } catch {}
 const PARTS = [".side", ".mid .work", "aside"], about_ = from => (from.dataset.piece || "") + " " + !!from.elements.about + " " + !!from.elements.to;
-const alike = page => { const next = page.querySelector('form[action="/chief-ask"]'); return !!next && about_(next) === about_(form) && !!page.querySelector("iframe") === !!talk && PARTS.every(one => !page.querySelector(one) === !document.querySelector(one)); };
+const alike = page => { const next = page.querySelector('form[action$="/chief-ask"]'); return !!next && about_(next) === about_(form) && !!page.querySelector("iframe") === !!talk && PARTS.every(one => !page.querySelector(one) === !document.querySelector(one)); };
 const show = page => {   // the page is still about the same: only what differs is changed, and nothing is loaded
-  const low = live() && live().scrollTop + live().clientHeight >= live().scrollHeight - 4, next = page.querySelector('form[action="/chief-ask"]');
+  const low = live() && live().scrollTop + live().clientHeight >= live().scrollHeight - 4, next = page.querySelector('form[action$="/chief-ask"]');
   for (const one of document.querySelectorAll(".copies")) one.remove();
   for (const one of PARTS) if (document.querySelector(one)) become(document.querySelector(one), page.querySelector(one));
   for (const name of ["token", "about"]) if (form.elements[name]) form.elements[name].value = next.elements[name].value;
@@ -3081,7 +3081,7 @@ const look = async () => {
   if (starts || call && (call.speaking || call.hearing || call.words.length || plays)) return;   // nobody is cut off in the middle of a sentence
   store("back", JSON.stringify({at: location.href, open: folds_().filter(one => one.open).map(named), top: work ? work.scrollTop : 0})); location.reload();
 };
-if (form.dataset.stands && location.pathname === "/chief-ask") history.replaceState(null, "", "/chief?only=" + encodeURIComponent(form.elements.only.value));   // the page an answer brought has no address of its own to be asked for again
+if (form.dataset.stands && location.pathname.endsWith("/chief-ask")) history.replaceState(null, "", "chief?only=" + encodeURIComponent(form.elements.only.value));   // the page an answer brought has no address of its own to be asked for again
 looking = setTimeout(look, form.dataset.moving ? 5000 : 10000);
 box.addEventListener("keydown", event => {
   const taken = list.hidden || event.isComposing || event.keyCode === 229 ? null : typed.find(one => one.classList.contains("on"));
@@ -3106,8 +3106,8 @@ const send = async words => {   // the conversation is open: the words stand in 
   if (turns) { turns.prepend(mine); turns.scrollTop = 0; }
   talk.className = ""; const old = document.querySelector(".mid > .said"), first = document.querySelector(".mid .fresh"); if (old) old.remove(); if (first) first.hidden = true;
   sent = new AbortController(); sending++; let page = null;
-  try { page = await asked("/chief-ask", {method: "POST", body: given, signal: sent.signal}); } catch {}
-  sending--; const next = page && page.querySelector('form[action="/chief-ask"]');
+  try { page = await asked("chief-ask", {method: "POST", body: given, signal: sent.signal}); } catch {}
+  sending--; const next = page && page.querySelector('form[action$="/chief-ask"]');
   if (!next || next.elements.text.value) mine.remove();   // else it stands there until the conversation is drawn with it
   if (!next) {
     if (sent.signal.aborted) return;
@@ -3126,7 +3126,7 @@ form.addEventListener("submit", event => {
   const words = box.value.trim(), leaves = event.submitter && event.submitter.name === "leave";
   if (box.readOnly) return event.preventDefault();
   if (yes() && begins.test(words)) { event.preventDefault(); line.textContent = "That is said with a button: press " + yes().textContent + "."; yes().focus(); return; }   // the yes is to the tasks that stand here, and never read out of words
-  const stays = inside() && location.pathname === "/chief" && !leaves && !words.startsWith("/") && !form.elements.to;
+  const stays = inside() && location.pathname.endsWith("/chief") && !leaves && !words.startsWith("/") && !form.elements.to;
   if (stays) { event.preventDefault(); if (!words) return; send(box.value); }
   box.readOnly = true; list.hidden = true; line.textContent = "Sending. Escape opens the field again."; keep(""); if (stays) box.value = ""; });
 addEventListener("pageshow", event => { if (event.persisted) unlock(); });
@@ -3137,7 +3137,7 @@ let starts = false;   // it is being begun: the browser may be asking its owner 
 let call = null;   // the conversation: its microphone, what was heard and is not sent yet, and what is still to be read aloud
 let sounds = null, plays = null; const line_ = [];   // what plays, the sentence that is playing, and those that follow it
 const hush = () => { line_.length = 0; if (plays) { const one = plays; plays = null; one.stop(); } };
-const sound = async words => { const answer = await fetch("/voice-say", {method: "POST", headers: token_(), body: words}); if (!answer.ok) throw new Error(await answer.text()); return sounds.decodeAudioData(await answer.arrayBuffer()); };
+const sound = async words => { const answer = await fetch("voice-say", {method: "POST", headers: token_(), body: words}); if (!answer.ok) throw new Error(await answer.text()); return sounds.decodeAudioData(await answer.arrayBuffer()); };
 const plays_ = async () => {   // one after another; each is fetched while the one before it is heard
   if (plays || !line_.length) return;
   const mine = plays = {stop() {}}, next = line_.shift();
@@ -3161,7 +3161,7 @@ const heard_ = (mine, bytes) => {   // one after another, so that what was said 
   const before = mine.line, told = mine.told;
   mine.line = (async () => {
     try {
-      const answer = await fetch("/voice-hear", {method: "POST", headers: {...token_(), "Content-Type": "audio/wav"}, body: bytes}), words = (await answer.text()).trim(); await before;
+      const answer = await fetch("voice-hear", {method: "POST", headers: {...token_(), "Content-Type": "audio/wav"}, body: bytes}), words = (await answer.text()).trim(); await before;
       if (call !== mine) return;
       const echo = bare(words).split(" ").length > 2 && (" " + bare(told) + " ").includes(" " + bare(words) + " ");   // its own voice, come back through the room
       if (!answer.ok) mine.why = words; else if (bare(words) && !echo) { mine.why = ""; mine.words.push(words); if (mine.into && mine.turn) { mine.seen.add(mine.turn); mine.turn = ""; } }   // who speaks into an answer wants no more of it; what was not begun yet is still to be heard
@@ -3234,10 +3234,10 @@ const begins_ = async () => {
   };
   sounds.createMediaStreamSource(way).connect(ear); ear.connect(sounds.destination);   // it gives out nothing, and runs only where it is connected
   mine.beat = setInterval(() => goes(mine), 100); store("talking", "1"); talks.textContent = "End the talk"; talks.classList.add("on"); mutes.hidden = false; mutes.textContent = mine.muted ? "Unmute" : "Mute";
-  fetch("/voice-hear", {method: "POST", headers: {...token_(), "Content-Type": "audio/wav"}, body: wave([new Float32Array(16000)], 16000)}).catch(() => {});   // the model of speech is loaded while the first words are said
+  fetch("voice-hear", {method: "POST", headers: {...token_(), "Content-Type": "audio/wav"}, body: wave([new Float32Array(16000)], 16000)}).catch(() => {});   // the model of speech is loaded while the first words are said
 };
 const voices = async () => {
-  try { if ((await (await fetch("/voice")).text()) !== "on") return; } catch { return; }
+  try { if ((await (await fetch("voice")).text()) !== "on") return; } catch { return; }
   listens = true; dress();
   if (!navigator.mediaDevices || !window.AudioContext) return;
   for (const one of [mutes, talks]) { one.type = "button"; one.className = "talks"; } mutes.hidden = true; talks.textContent = "Talk"; talks.title = "Talk with your chief instead of typing";
@@ -3455,9 +3455,15 @@ def shut(words=""):
             f'<p>This page opens only from Nyx itself. Nothing was done. Open Nyx again, or the address that <code>nyx ui</code> printed.</p>{typed_}</section></html>')
 
 
-def handler(home, token, port, beside, window=None, door=""):
+def below(base, body):
+    """A page whose every own address stands below `base`. What anyone wrote is escaped, so a quotation mark is always the page's own."""
+    return re.sub(r'((?:href|action|src)=")/(?!/)', lambda found: f"{found[1]}{base}/", body)
+
+
+def handler(home, token, port, beside, window=None, door="", base=""):
     """`door` is the key of this start: the address that Nyx opens or prints carries it, and the browser that came with it is known from then on by a cookie. Any program of this computer can ask for the
-    page, one of an agent's too, and who reads it can press its buttons: so nobody else is shown anything."""
+    page, one of an agent's too, and who reads it can press its buttons: so nobody else is shown anything. A browser sends a cookie to every port of one address, and an agent can listen at one: so the
+    whole page stands below `base`, a folder whose name nobody else is told, and the cookie is for that folder alone."""
     known = f"nyx-{port}"
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -3467,7 +3473,9 @@ def handler(home, token, port, beside, window=None, door=""):
             """`framed` is for the conversation with the chief alone, which may stand in a frame of this page and no other. A page that holds that
             frame, and one that holds a script, are told by what `desk`, `conversation` and `renews` write: what anyone else wrote is escaped, and makes neither.
             `lasting` is for a file asked for by the mark of its content: a browser keeps that, and nothing else."""
-            data = (handed_out(body, token) if window and window.hands_out and kind.startswith("text/html") else body)
+            data = body
+            if self.inside and kind.startswith("text/html"):   # whoever asks from outside is not told its name
+                data = below(base, handed_out(body, token) if window and window.hands_out else body)
             data, body = (data, "") if isinstance(data, bytes) else (data.encode("utf-8"), body)
             self.send_response(code)
             for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "private, max-age=31536000, immutable" if lasting else "no-store"), ("X-Frame-Options", "SAMEORIGIN" if framed else "DENY"), ("X-Content-Type-Options", "nosniff"), ("Cross-Origin-Resource-Policy", "same-origin"),
@@ -3476,6 +3484,8 @@ def handler(home, token, port, beside, window=None, door=""):
                 self.send_header(name, value)
             if cookie:
                 self.send_header("Set-Cookie", cookie)
+            if location and location.startswith("/"):
+                location = base + location
             if location:   # after a button, back to the application that was chosen, where one was
                 self.send_header("Location", location + ("&" + urllib.parse.urlencode({"only": self.only}) if getattr(self, "only", "") else ""))
             self.end_headers()
@@ -3486,19 +3496,29 @@ def handler(home, token, port, beside, window=None, door=""):
             return self.client_address[0] in ("127.0.0.1", "::1") and self.headers.get("Host") in hosts
 
         def came_in(self):
-            """Is this the browser that the owner opened the page with?"""
+            """Is this the browser that the owner opened the page with, asking below the folder of this start?"""
+            if not self.inside:
+                return False
             held = [value for name, _, value in (one.strip().partition("=") for one in self.headers.get("Cookie", "").split(";")) if name == known]
             return any(secrets.compare_digest(value.encode(), door.encode()) for value in held)
 
+        inside = False
+
+        def entered(self):
+            """The address without the folder of this start, where it stands below it."""
+            self.inside = self.path.startswith(f"{base}/")
+            self.path = self.path[len(base):] if self.inside else self.path
+
         def do_GET(self):
+            self.entered()
             url = urllib.parse.urlsplit(self.path)
             if not self.local():
                 return self.send(403, "refused")
-            if url.path == "/" and (key := urllib.parse.parse_qs(url.query).get("door")):   # the key leaves the address at once, so that it is in no history and no copied link
+            if url.path == "/" and not self.inside and (key := urllib.parse.parse_qs(url.query).get("door")):   # the key leaves the address at once, so that it is in no history and no copied link
                 if not secrets.compare_digest(key[0].encode(), door.encode()):
                     return self.send(403, shut())
                 rest = urllib.parse.urlencode([one for one in urllib.parse.parse_qsl(url.query) if one[0] != "door"])
-                return self.send(303, "", location="/" + (f"?{rest}" if rest else ""), cookie=f"{known}={door}; Path=/; HttpOnly; SameSite=Strict")
+                return self.send(303, "", location="/" + (f"?{rest}" if rest else ""), cookie=f"{known}={door}; Path={base}/; HttpOnly; SameSite=Lax")
             if url.path in FILES:   # asked for by another mark, as by a page of another version, it is given and not kept
                 return self.send(200, *FILES[url.path], lasting=self.path == marked(url.path, FILES[url.path][0]))
             if not self.came_in():
@@ -3599,13 +3619,14 @@ def handler(home, token, port, beside, window=None, door=""):
             self.wfile.write(sound)
 
         def do_POST(self):
+            self.entered()
             if self.path in ("/voice-hear", "/voice-say"):
                 return self.voiced()
             try:
                 length = max(0, int(self.headers.get("Content-Length", 0)))
                 given = self.rfile.read(min(length, 16 * LONGEST_FORM))   # read past the limit, so that the browser hears the answer
                 if length > LONGEST_FORM:   # never cut and then kept
-                    return self.lost(413, "too long: nothing was changed", "") if self.local() else self.send(403, "refused")
+                    return self.lost(413, "too long: nothing was changed", "") if self.local() and self.came_in() else self.send(403, "refused")
                 form = {name: values[0] for name, values in urllib.parse.parse_qs(given.decode("utf-8")).items()}
             except ValueError:
                 form = {}
@@ -4145,7 +4166,7 @@ def server(home, port=8717, window=None):
     made.beside = Beside(home)   # whoever ends the server ends this too
     if window:
         window.beside = made.beside
-    made.door = secrets.token_urlsafe(32)
+    made.door, made.base = secrets.token_urlsafe(32), "/" + secrets.token_hex(16)
     made.opens = f"http://127.0.0.1:{made.server_address[1]}/?door={made.door}"   # the one address that lets a browser in
-    made.RequestHandlerClass = handler(home, secrets.token_urlsafe(32), made.server_address[1], made.beside, window, made.door)
+    made.RequestHandlerClass = handler(home, secrets.token_urlsafe(32), made.server_address[1], made.beside, window, made.door, made.base)
     return made

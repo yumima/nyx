@@ -194,6 +194,7 @@ def show(url, folder, views=(web_view, browser_window), stays=True, shown=None):
         shown.hands_out = False
         shown.opened(shut=shown.left.set)
     if stays:
+        url = url if sys.stdout.isatty() else url.partition("?")[0]   # what is not a terminal may be a log that others read, and the whole address lets a browser in
         print(f"{url}  (no window of its own could be opened; Ctrl-C ends it)", flush=True)
         try:
             (shown.left if shown else threading.Event()).wait()

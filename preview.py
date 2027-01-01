@@ -120,8 +120,6 @@ def start(home, app, commit, who):
             run.cleared(application.path, folder)
     with LOCK:
         if not mine["ended"]:
-            at = urllib.parse.urlsplit(url)   # under the other name of this computer: a browser sends the cookie that opens Nyx's page to every port of 127.0.0.1, and an agent wrote what answers here
-            url = at._replace(netloc=f"localhost:{at.port}").geturl() if at.hostname == "127.0.0.1" and at.port else url
             mine.update(stands="running", url=url, end=ends, over=over)
             timer.start()
             return service.answer(run.DONE, url)
