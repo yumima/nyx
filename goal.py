@@ -73,7 +73,7 @@ def due(home, st, application, ask, host):
     return merged if merged and merged[-1]["changed"] > time.time() - RECENT else []
 
 
-KEY_BEGINS, KEY_ENDS = r"-----BEGIN [^\n]{0,80}?PRIVATE KEY", r"-----END [^\n]{0,80}?PRIVATE KEY[^\n]*"
+KEY_BEGINS, KEY_ENDS = r"-----BEGIN [^\n]{0,80}?PRIVATE KEY", r"-----END (?:(?!-----BEGIN )[^\n]){0,80}?PRIVATE KEY(?:(?!-----BEGIN )[^\n])*"   # a last line ends where another key or a certificate begins on it
 SAID = "output (the end of it):\n"   # what run.results writes before a command's own words
 
 

@@ -36,7 +36,10 @@ class Failing(test_goal.Goal):
     def test_no_line_of_a_private_key_is_given(self):
         begins, ends, body = "-----BEGIN RSA PRIV""ATE KEY-----", "-----END RSA PRIV""ATE KEY-----", "MIIEbody1\nbody2"
         for words, left in ((f"FAIL: a\n{begins}\n{body}\n{ends}\nafter", ("FAIL: a", "after")), (f"FAIL: a\n{begins}\n{body}", ("FAIL: a",)), (f"{body}\n{ends}\nafter", ("after",)),
-                            (f"x = '{begins}\\n{body}\\n{ends}'\nafter", ("after",)), (f"{begins}\n{body}\n{ends}\nbetween\n{begins}\n{body}\n{ends}\nafter", ("between", "after"))):
+                            (f"x = '{begins}\\n{body}\\n{ends}'\nafter", ("after",)), (f"{begins}\n{body}\n{ends}\nbetween\n{begins}\n{body}\n{ends}\nafter", ("between", "after")),
+                            (f"FAIL: a\n{begins}\n{body}\n{ends}{begins}\n{body}\n{ends}\nafter", ("FAIL: a", "after")),
+                            (f"FAIL: a\n{begins}\n{body}\n-----END RSA PRI{begins}\n{body}", ("FAIL: a",)),
+                            (f"FAIL: a\n{begins}\n{body}\n-----END CERTIFICATE-----{begins}\n{body}", ("FAIL: a",))):
             with self.subTest(words):
                 kept = goal.unkeyed(f"$ sh t\nresult: failed\n{goal.SAID}{words}"); self.assertNotIn("body", kept); self.assertIn("$ sh t\nresult: failed", kept)
                 for one in left: self.assertIn(one, kept)
