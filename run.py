@@ -3029,7 +3029,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
     handing, handed = threading.Lock(), []
     def beside(one):
         def turn():
-            with gates.get(given_to[one["id"]][1], contextlib.nullcontext()):   # one handed over keeps to the number of the engine it goes to
+            name = given_to[one["id"]][1]
+            with gates.get(name, contextlib.nullcontext()), noted_engine(home, app, job_name, one["id"], name):   # one handed over keeps to the number of the engine it goes to
                 return task(one)
         try:
             try:
@@ -3335,20 +3336,33 @@ def noted(home, app, job):
             note.unlink(missing_ok=True)
 
 
+NOTING = threading.Lock()   # tasks beside each other write into one note
+
+
 @contextlib.contextmanager
-def noted_review(home, app, job, by):
-    """While another job reads what this one made, the note of this one names it, and since when. For show, like the note itself."""
-    note, whole = home.data / "now" / (state.lock_of(job_lock(app, job)) + ".json"), None
-    with contextlib.suppress(OSError, ValueError):
-        told = note.read_text()
-        note.write_text(json.dumps(json.loads(told) | {"review": by, "review since": time.time()}))
-        whole = told
+def added_to_note(home, app, job, add, take):
+    """While something more is known of a job at work, its note says it: `add` changes what the note holds, and `take` takes that out again. For show, like the note itself."""
+    note = home.data / "now" / (state.lock_of(job_lock(app, job)) + ".json")
+    def change(how):
+        with NOTING, contextlib.suppress(OSError, ValueError):
+            told = json.loads(note.read_text())
+            how(told)
+            note.write_text(json.dumps(told))
+    change(add)
     try:
         yield
     finally:
-        if whole is not None:
-            with contextlib.suppress(OSError):
-                note.write_text(whole)
+        change(take)
+
+
+def noted_review(home, app, job, by):
+    """While another job reads what this one made, the note of this one names it, and since when."""
+    return added_to_note(home, app, job, lambda told: told.update({"review": by, "review since": time.time()}), lambda told: [told.pop(name, None) for name in ("review", "review since")])
+
+
+def noted_engine(home, app, job, task, engine):
+    """While an engine does this task, the note of the job names it: a task may be the spare engine's, and two at a time may be of two."""
+    return added_to_note(home, app, job, lambda told: told.setdefault("with", {}).update({task: engine}), lambda told: told.get("with", {}).pop(task, None))
 
 
 def marked(do):

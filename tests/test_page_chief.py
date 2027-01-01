@@ -73,7 +73,7 @@ class PageChief(Fixture):
         with unittest.mock.patch.object(chief, "waiting", return_value=[]), unittest.mock.patch.object(chief, "begin", side_effect=chief.Refused("no such <engine>")): status, body, _, policy = self.send(words)
         self.assertEqual(status, 200); self.assertIn("no such &lt;engine&gt;", body); self.assertEqual(self.field(body), words); self.assertIn("frame-src 'self'", policy); self.assertIn('role="alert"', body)
         status, body, _, _ = self.ask("POST", "/chief-clear", {"token": self.key(), "only": "example"}); self.assertEqual(status, 200); self.assertIn("stop it first", body)
-        self.assertIn('content="5;url=/chief?only=example&amp;part=talk"', body)   # its own address can't be asked for again
+        self.assertIn('content="5;url=chief?only=example&amp;part=talk"', body)   # its own address can't be asked for again
         self.assertEqual(len(chief.turns(self.home, "example")), 1)
     def test_what_is_open_can_be_left_out_and_is_never_of_another_application(self):
         item = self.waiting(); body = self.ask("GET", f"{HERE}&about={item['id']}")[1]; self.assertIn("About: New in", body); self.assertIn(f'name="about" value="{item["id"]}"', body)

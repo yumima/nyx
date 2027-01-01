@@ -1805,7 +1805,7 @@ def under_way(home, one):
         st.db.close()
     config = service.settings(run.applications(home), app)
     makes = config["jobs"].get(one.who, {}).get("makes", ()) if config else ()
-    engine = by_engine(home, app, config, reads or one.who)
+    engine = by_engine(home, app, config, reads or one.who, () if reads else sorted({*(at_it.get("with") or {}).values()}))
     import decide   # here, not at the top: it reads the modules this one does
     chief = decide.chief_of(home.host(), app)
     does, then = ((f"is reading the change that {one.who} made", "Nothing to do now. What it finds wrong is told with the change.") if reads
@@ -1823,17 +1823,19 @@ def under_way(home, one):
             f'{f"<p>Now {e(held)}: it goes on by itself.</p>" if (held := service.no_room(home, app)) else ""}<p class="meta">{then}{f" Last time it took {took(before[-1])}." if before and not reads else ""}</p>{so_far(service.touched(home, app, name) if name else None, said)}</div>')
 
 
-def by_engine(home, app, config, job):
-    """Which engine does this job, as a person calls it, and whether it is on this computer; "" where that can't be told."""
+def by_engine(home, app, config, job, at_it=()):
+    """Which engine does this job, as a person calls it, and whether it is on this computer; "" where that can't be told. `at_it` names those that are at work on its tasks now, where that is known."""
     host = home.host() or {}
     if not config or job not in config["jobs"]:
         return ""
-    st = home.state()
-    try:
-        name = service.engine_of(engines.available(host, home), job, config, host, st, app)["engine"]
-    finally:
-        st.db.close()
-    return (spoken_of([name]) + (", on this computer" if host["engines"][name]["runs"] == "local" else "")) if name else ""
+    names = [name for name in at_it if name in host.get("engines", {})]
+    if not names:
+        st = home.state()
+        try:
+            names = [name for name in [service.engine_of(engines.available(host, home), job, config, host, st, app)["engine"]] if name]
+        finally:
+            st.db.close()
+    return " and ".join(spoken_of([name]) + (", on this computer" if host["engines"][name]["runs"] == "local" else "") for name in names)
 
 
 def so_far(files, said):

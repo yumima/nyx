@@ -498,7 +498,7 @@ def at_it_now(home):
         try:
             now = json.loads(note.read_text())
             if now["born"] is not None and run.born(now["pid"]) == now["born"]:   # a note left by a cycle that died says nothing about now
-                found.append({"app": str(now["app"]), "job": str(now["job"]), "since": float(now["since"]), "pid": int(now["pid"])} | ({"review": str(now["review"]), "review since": float(now["review since"])} if "review" in now else {}))
+                found.append({"app": str(now["app"]), "job": str(now["job"]), "since": float(now["since"]), "pid": int(now["pid"])} | ({"review": str(now["review"]), "review since": float(now["review since"])} if "review" in now else {}) | ({"with": {str(task): str(engine) for task, engine in now["with"].items()}} if isinstance(now.get("with"), dict) else {}))
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return sorted(found, key=lambda one: one["since"])
