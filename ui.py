@@ -1579,8 +1579,8 @@ def links_view(home, token, app, said=""):
         state_ = "connecting" if going.get("state") == "busy" else ("you post by hand" if one["by_hand"] else "not connected") if not accounts else "by hand" if one["by_hand"] else "connected" if all(each["ok"] for each in accounts) else "needs you"
         dot = {"connecting": "busy", "connected": "fine", "by hand": "fine", "needs you": "wrong"}.get(state_, "off")
         body = "".join(f'<p><a href="{e(each["place"])}"{OUT}>{e(each["place"])}</a><br><small class="meta">{e(each["said"])}</small></p><div class="both">'
-                       + (button("link-try", token, "Check it", "", f"Check {each['place']}", app=app, output=each["output"]) if each["key"] and each["ok"] else "")
-                       + (button("link-off", token, "Stop writing for it" if one["by_hand"] else "Disconnect", "", f"Disconnect {each['place']}", app=app, output=each["output"]) if each["ok"] else "") + "</div>" for each in accounts)
+                       + (button("link-try", token, "Check it", "", f"Check {each['place']}", app=app, output=each["output"], kind=each["kind"]) if each["held"] else "")
+                       + (button("link-off", token, "Stop writing for it" if one["by_hand"] else "Disconnect", "", f"Disconnect {each['place']}", app=app, output=each["output"], kind=each["kind"]) if each["held"] or one["by_hand"] else "") + "</div>" for each in accounts)
         if going.get("state") == "busy":
             body += f'<p>{e(going["said"])}.</p>' + (f'<p><a class="chip" href="{e(going["page"])}"{OUT}>Sign in at {e(one["title"])}</a></p>' if going["page"] else "")
         elif going.get("state") == "failed":
@@ -3871,7 +3871,7 @@ def handler(home, token, port, beside, window=None):
                 elif self.path == "/links":
                     result = links.choose(home, app, [name.removeprefix("net.") for name in form if name.startswith("net.")], who)
                 else:
-                    result = (links.tried if self.path == "/link-try" else links.off)(home, app, form.get("output", ""), who)
+                    result = (links.tried if self.path == "/link-try" else links.off)(home, app, form.get("output", ""), who, form.get("kind", ""))
                 said = result["reason"][:1].upper() + result["reason"][1:]
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "links", "said": (said + "." if said else "") if result["result"] == run.DONE else f"Not done: {result['reason']}"}))
             elif self.path == "/by-itself":   # its owner says what an account may post without their yes

@@ -471,11 +471,11 @@ def resettled(home, name, who, stage, change):
 
 
 def in_job(text, name, field, value):
-    """app.toml with one field of one job given another value; connect.Refused where it is not written as Nyx writes it."""
+    """app.toml with one field of one job given another value, and a comment behind it left there; connect.Refused where it is not written as Nyx writes it."""
     head = text.find(f"\n[jobs.{name}]\n")
     end = text.find("\n[", head + 1)
     block = text[head:end if end > 0 else len(text)]
-    made, times = re.subn(rf"(?m)^{field} = .*$", lambda _: f"{field} = {json.dumps(value)}", block, count=1)
+    made, times = re.subn(rf"(?m)^{field} = (?:\"[^\"\n]*\"|\[[^\]\n]*\]|[^#\n]*?)([ \t]*#.*)?$", lambda one: f"{field} = {json.dumps(value)}{one[1] or ''}", block, count=1)
     if head < 0 or not times:
         raise connect.Refused(f"its settings are not written as Nyx writes them: change {field} of the job {name} there by hand")
     return text[:head] + made + text[head + len(block):]
@@ -508,7 +508,8 @@ def posting(home, name, who, first=True):
         kept, wrong = nyx.load(dict(nyx.read_main(tree, branch).items()))
         if kept is None:
             raise connect.Refused(wrong[0])
-        made, theirs, wrong = service.account_files(files, kept["outputs"][called]["connector"], kept["outputs"][called]["location"])   # written anew into the settings as they are now, by the same fixed text
+        made, theirs, wrong = next((one for one in (service.account_files(files, kept["outputs"][called]["connector"], kept["outputs"][called]["location"], held) for held in ((), [one for one in keys.held(home, name) if one != f"{called}-key"])) if one[0] in (None, called)),
+                                   ("", None, ""))   # written anew into the settings as they are now, by the same fixed text
         if theirs is None or made != called:
             raise connect.Refused(wrong or f"the name {called} is taken in its settings")
         text = theirs["app.toml"].decode("utf-8")
@@ -546,8 +547,10 @@ def marketed(home, name, posts, who):
 def writes_to(text, config, name, strong):
     """app.toml with the job that writes posts writing for this output too, and the files it needs where it is new. Each post waits for a yes."""
     if "marketing" in config["jobs"]:
-        makes = [one for one in config["jobs"]["marketing"]["makes"] if one != "draft"]
-        return in_job(in_job(text, "marketing", "makes", [*makes, *([name] if name not in makes else [])]), "marketing", "mode", "approve" if config["jobs"]["marketing"]["mode"] != "alone" else "alone"), {}
+        makes = config["jobs"]["marketing"]["makes"]
+        if makes == ["draft"]:   # it had nowhere to post to
+            return in_job(in_job(text, "marketing", "makes", [name]), "marketing", "mode", "approve"), {}
+        return in_job(text, "marketing", "makes", [*makes, *([name] if name not in makes else [])]), {}   # in the mode its owner gave it
     return (text + job("marketing", "write posts about what this application can do", ["owner", "files"], [name], strong, "approve"),
             {"jobs/marketing.md": WRITER.encode("utf-8"), "cases/marketing.toml": CASES["marketing"].encode("utf-8")})
 
@@ -570,8 +573,9 @@ def unhanded(home, name, output, who):
         at = text.find(head)
         if at < 0 or config.get("outputs", {}).get(output, {}).get("connector") != nyx.BY_HAND:
             raise connect.Refused(f"the output {output} is not written as Nyx writes it: take it out there by hand")
-        end = text.find("\n[", at + 1)
-        text = text[:at] + (text[end:] if end > 0 else "\n")
+        lines = text[at + 1:].split("\n")
+        ends = next((number for number, line in enumerate(lines[1:], 1) if not re.match(r"[A-Za-z0-9_-]+ = ", line)), len(lines))   # its own lines and no other: a comment behind them may be of what follows
+        text = text[:at + 1] + "\n".join(lines[ends:]).lstrip("\n")
         for one, table in config["jobs"].items():
             if output in table["makes"]:
                 left = [each for each in table["makes"] if each != output]
@@ -580,10 +584,19 @@ def unhanded(home, name, output, who):
     return resettled(home, name, who, f"no posts for {output}", change)
 
 
-def read_first(home, name, network, handle, who):
-    """Name an account whose settings no branch is made for, such as one at TikTok: its figures alone, since no job makes what it takes as a post. Returns why not, or ""."""
+def read_first(home, name, network, handle, who, back=False):
+    """Name an account whose settings no branch is made for, such as one at TikTok: its figures alone, since no job makes what it takes as a post. With `back` they are taken out again. Returns why not, or ""."""
     def change(files, config):
-        row, called = connect.NETWORKS[network], service.account_name(config, files, network, keys.held(home, name))
+        row = connect.NETWORKS[network]
+        if back:
+            text = files["app.toml"].decode("utf-8")
+            for number in range(1, 100):
+                called = network if number == 1 else f"{network}-{number}"
+                tables, secret = row["tables"].format(name=called, handle=handle).partition("[outputs.")[0].strip("\n"), f'{called}-key = {json.dumps(row["key"])}\n'
+                if tables in text and secret in text:
+                    return {"app.toml": (text.replace(tables, "", 1).replace(secret, "", 1).rstrip("\n") + "\n").encode("utf-8")}
+            raise connect.Refused("they are not there")
+        called = service.account_name(config, files, network, keys.held(home, name))
         tables = row["tables"].format(name=called, handle=handle).partition("[outputs.")[0]
         text, secret = files["app.toml"].decode("utf-8"), f'{called}-key = {json.dumps(row["key"])}\n'
         head = service.SECRETS_HEAD.search(text)

@@ -25,7 +25,7 @@ class Account(Fixture):
         self.kept, self.asked, self.said = {}, [], []   # kept: in the place of this computer's own keeping of keys
         self.signs = {"bluesky": "name.example.com", "mastodon": "name"}
         self.notes = {}   # what a network's check says beside the name
-        for name, stand_in in (("put", lambda home, app, name, value: self.kept.__setitem__((app, name), value)), ("get", lambda home, app, name: self.kept.get((app, name))),
+        for name, stand_in in (("put", lambda home, app, name, value: self.kept.__setitem__((app, name), value)), ("get", lambda home, app, name: self.kept.get((app, name))), ("fetch", lambda home, app, name, fully=False: self.kept.get((app, name))),
                                ("held", lambda home, app: sorted(name for owner, name in self.kept if owner == app)), ("drop", lambda home, app, name: self.kept.pop((app, name), None) is not None)):
             patch = unittest.mock.patch.object(keys, name, stand_in); patch.start(); self.addCleanup(patch.stop)
         patch = unittest.mock.patch.object(connectors, "call", self.call); patch.start(); self.addCleanup(patch.stop)
