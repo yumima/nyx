@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Connecting an application's accounts on the page: by the owner alone, and what is typed is on no page and in no record."""
-import json, pathlib, sys, tomllib, unittest, unittest.mock
+import pathlib, sys, time, tomllib, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import connect, keys, links, nyx, opening, run, service, signin, ui
 import test_opening
@@ -70,18 +70,30 @@ class Links(test_opening.Opening):
             self.begin(network, address=address, key="another"); self.assertEqual(self.row(network)["going"], {}); self.assertEqual((self.config(), self.kept[f"{network}-key"]), (before, "another"))
     def test_one_account_is_connected_at_a_time(self):
         later = []; links.begin(self.home, "shop", "mastodon", {"address": HERE, "key": "k"}, self.owner, go=later.append)
-        for network in ("mastodon", "bluesky", "reddit"): self.assertIn("being connected now", self.begin(network)["reason"])
+        for network in ("mastodon", "bluesky", "reddit"): self.assertIn("is being connected for shop now", self.begin(network)["reason"])
         later[0](); self.assertEqual(self.begin("reddit")["result"], run.DONE); self.assertEqual(self.kept, {"mastodon-key": "k"})
     def test_what_was_being_tried_when_nyx_ended_stands_in_no_ones_way(self):
         with unittest.mock.patch.object(connect, "signed_in", side_effect=SystemExit), unittest.mock.patch.object(keys, "drop", lambda *args, **more: None):
             with self.assertRaises(SystemExit): self.begin()
-        (left,) = self.kept; self.assertRegex(left, "^mastodon-key-new-"); links.UNDER_WAY.clear(); self.begin(); self.assertEqual(self.kept, {"mastodon-key": "the-secret"}); self.assertEqual(self.row("mastodon")["accounts"][0]["ok"], True)
+        (left,) = self.kept; self.assertRegex(left, "^mastodon-key-new-"); links.UNDER_WAY.clear(); self.begin(); self.assertEqual(set(self.kept), {"mastodon-key", left})   # a young one may be tried in a terminal now
+        self.settled(("[secrets]\n", '[secrets]\nsite-new-0123456789abcdef = "a key like any other"\n')); self.kept["site-new-0123456789abcdef"] = "theirs"
+        with unittest.mock.patch.object(keys, "kept_at", return_value=time.time() - 2 * links.OLD): self.begin("bluesky", address="@shop")
+        with unittest.mock.patch.object(keys, "kept_at", return_value=time.time() - 2 * links.OLD): links.swept(self.home, "shop")
+        self.assertEqual(self.kept, {"mastodon-key": "the-secret", "site-new-0123456789abcdef": "theirs"}); self.assertEqual(self.row("mastodon")["accounts"][0]["ok"], True)
     def test_disconnecting_ends_the_older_leave_too(self):
         self.begin(); self.settled(('disclosure = "Drafted with AI, approved by a person."', 'disclosure = "Written with AI."\nalone = true')); self.host.write_text(connect.setting(self.host.read_text(), tomllib.loads(self.host.read_text()), "shop", "alone", "open"))
         self.assertEqual(links.off(self.home, "shop", "mastodon", self.owner)["result"], run.DONE); st = self.home.state(); self.assertEqual(run.autopost(self.home, st, "shop"), {"mastodon": {"off": True}}); st.db.close()
     def test_an_output_and_a_source_of_one_name_are_told_apart(self):
         self.begin(); self.settled(("[secrets]\n", '[secrets]\nother-key = "of another account"\n')); place = opening.place(self.home, "shop") / ".nyx/app.toml"; place.write_text(place.read_text() + '\n[sources.mastodon]\nconnector = "mastodon"\nlocation = "https://social.example/@rival"\nsecret = "other-key"\npersonal_data = true\n'); self.at(place.parents[1], "commit", "-qam", "one more"); self.assertIsNotNone(self.config()); self.kept["other-key"] = "theirs"
         self.assertEqual([(one["kind"], one["place"]) for one in self.row("mastodon")["accounts"]][:1], [("outputs", HERE)]); links.off(self.home, "shop", "mastodon", self.owner, "sources"); self.assertEqual(self.kept, {"mastodon-key": "the-secret"}); self.assertEqual(links.off(self.home, "shop", "mastodon", self.owner, "jobs")["result"], run.REFUSED)
+    def test_a_key_store_that_is_busy_is_told_and_leaves_nothing(self):
+        self.begin()
+        with unittest.mock.patch.object(connect, "signed_in", REAL), unittest.mock.patch.object(connect.connectors, "call", return_value={"as": "@shop"}), unittest.mock.patch.object(keys, "fetch", side_effect=keys.Unavailable("busy")):
+            result = links.tried(self.home, "shop", "mastodon", self.owner); self.assertEqual(result["result"], run.REFUSED); self.assertIn("can't be read now", result["reason"])
+    def test_taking_out_an_output_moves_no_line_into_another(self):
+        self.begin("reddit"); place = opening.place(self.home, "shop") / ".nyx/app.toml"; text = place.read_text(); head = text.index("[outputs.reddit]"); end = text.find("\n[", head); block = text[head:end if end > 0 else len(text)]
+        bare = "\n".join(line for line in block.split("\n") if not line.startswith("disclosure")).rstrip(); self.settled((block, '[outputs.log]\nconnector = "file"\nlocation = "log.jsonl"\nmax_a_day = 1\n\n' + bare + '\n\n# what is said\ndisclosure = "Posted from Reddit."\n\n# of the next table\n'))
+        before = self.config()["outputs"]["log"]; self.assertEqual(links.off(self.home, "shop", "reddit", self.owner)["result"], run.DONE); self.assertEqual(self.config()["outputs"]["log"], before); self.assertNotIn("reddit", self.config()["outputs"]); self.assertNotIn("Posted from Reddit", place.read_text())
     def test_a_key_that_may_still_be_there_is_not_called_deleted(self):
         self.begin()
         def drop(home, app, name, sure=False):
@@ -101,7 +113,7 @@ class Links(test_opening.Opening):
         self.assertEqual(self.row("mastodon")["accounts"][0]["said"], "read without a key"); self.assertNotIn("link-off", self.view()); self.assertEqual(links.off(self.home, "shop", "news", self.owner, "sources")["result"], run.REFUSED)
     def test_the_owners_own_mode_and_comments_stay(self):
         self.begin("reddit"); place = opening.place(self.home, "shop") / ".nyx/app.toml"; text = opening.in_job(place.read_text(), "marketing", "mode", "shadow"); self.assertEqual(text.count('mode = "shadow"'), 1); self.settled((place.read_text(), text.replace('mode = "shadow"', 'mode = "shadow"   # not yet').replace("[jobs.marketing]\n", "# mine, above\n[jobs.marketing]\n")))
-        self.begin(); job = self.config()["jobs"]["marketing"]; self.assertEqual((job["mode"], job["makes"]), ("shadow", ["reddit", "mastodon"])); self.assertIn("sends nothing", self.row("mastodon")["going"]["said"])
+        self.begin(); job = self.config()["jobs"]["marketing"]; self.assertEqual((job["mode"], job["makes"]), ("shadow", ["reddit", "mastodon"])); self.assertIn("sends nothing", self.row("mastodon")["note"]); self.assertIn("The marketing job stays in the mode you gave it, shadow", self.view())
         links.off(self.home, "shop", "reddit", self.owner); text = (opening.place(self.home, "shop") / ".nyx/app.toml").read_text(); self.assertIn("# mine, above\n[jobs.marketing]", text); self.assertIn('mode = "shadow"   # not yet', text)
     def test_a_server_that_answers_with_the_key_is_not_repeated(self):
         self.kept["k"] = "the-secret"; where = run.applications(self.home)["shop"].where(self.home)

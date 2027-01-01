@@ -741,7 +741,10 @@ def signed_in(where, table):
     if not isinstance(who, str) or not who.strip():
         raise Refused("the sign-in failed: the network did not say which account it is")
     plain = lambda text: "".join(letter for letter in text.strip() if letter.isprintable())[:300]
-    key = keys.fetch(where.home, where.app, table["secret"]) if "secret" in table else None
+    try:
+        key = keys.fetch(where.home, where.app, table["secret"]) if "secret" in table else None
+    except (keys.Unavailable, OSError, ValueError) as error:
+        raise Refused(f"the sign-in went well, and the key can't be read now: {type(error).__name__}") from None
     if key and any(len(part) >= 8 and part in f"{who} {note}" for part in connectors.pieces(key)):   # a name is told and kept: a server's answer puts no key there
         raise Refused("the sign-in failed: the network answered with the key in the place of a name")
     return plain(who), plain(note) if isinstance(note, str) else ""
@@ -914,9 +917,19 @@ def account(home, name, address, say=print, secret=None, open=None, ask=None):
         signed, note = signed_in(found.where(home), {"connector": network, "location": address, "secret": fresh, "max_a_day": 1})   # tried as the output it will be: the key must have the rights to post too
         if signed.lstrip("@").lower() != who.lower():
             raise Refused(f"the key signs in as {signed}, not as {who}")
-        value = keys.fetch(home, name, fresh)   # as it is now: a token that ends soon was renewed when it was tried
+        try:
+            value = keys.fetch(home, name, fresh)   # as it is now: a token that ends soon was renewed when it was tried
+        except (keys.Unavailable, OSError, ValueError) as error:
+            raise Refused(f"the key can't be read now: {type(error).__name__}") from None
         if value is None:
             raise Refused("the key was dropped while it was tried")
+        latest = run.applications(home).get(name)   # a sign-in takes minutes, and the settings may have changed since
+        if latest is None or latest.config is None:
+            raise Refused("its settings can't be used any more")
+        if latest.files != found.files:
+            found, (again, files, wrong) = latest, next((one for one in (service.account_files(latest.files, network, address, held) for held in ((), keys.held(home, name))) if one[0] in (None, called)), (None, None, f"the name {called} was taken meanwhile"))
+            if files is None:
+                raise Refused(wrong)
         try:
             commit, wrong = service.recorded_branch(home, found, files, {"app": name, "job": "nyx-connect", "stage": "account", "kind": network}, branch,
                                                     message=f"nyx: an account at {service.ACCOUNTS[network][0]}, for its owner to merge", base=found.files)
@@ -924,12 +937,20 @@ def account(home, name, address, say=print, secret=None, open=None, ask=None):
             raise Refused(f"nothing was committed: {type(error).__name__}") from None
         if commit is None:
             raise Refused(wrong)
+        mine = key not in keys.held(home, name)
         try:
+            if not mine:
+                raise Refused(f"a key named {key} was kept meanwhile, and it is left as it is; run this again")
             keys.put(home, name, key, value)
-        except (keys.Unavailable, OSError, ValueError) as error:
+        except BaseException as error:   # Ctrl-C too: the settings without their key would stand in the way of the next try
             with contextlib.suppress(OSError, subprocess.SubprocessError):
                 run.git(found.settled[0], "branch", "--quiet", "-D", branch)
-            raise Refused(f"the key can't be kept on this computer: {error}") from None
+            if mine:
+                with contextlib.suppress(keys.Unavailable, OSError, ValueError):
+                    keys.drop(home, name, key)
+            if isinstance(error, (keys.Unavailable, OSError, ValueError)):
+                raise Refused(f"the key can't be kept on this computer: {error}") from None
+            raise
     finally:
         with contextlib.suppress(keys.Unavailable, OSError, ValueError):
             keys.drop(home, name, fresh)
