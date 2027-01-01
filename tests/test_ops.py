@@ -380,6 +380,34 @@ class Commands(Fixture):
         self.assertEqual(service.demote(self.home, "example", "post", "auto", "", "the-owner")["result"], "refused")
         service.restore(self.home, "example", "post", "the-owner")
         st = self.home.state(); self.assertEqual(st.demoted("example"), {}); st.db.close()
+    def test_a_yes_for_later_outlasts_a_demotion(self):
+        item, later = self.waiting(), time.time() + 7200; id = item["id"]
+        stands = lambda: service.item(self.home, id)["status"]
+        look = lambda: run.cycle(self.home, {"plain": lambda *given: []})
+        self.assertEqual(service.approve(self.home, id, item["fingerprint"], "the-owner", later)["result"], "held")
+        for mode, words in (("draft", "drafts:"), ("shadow", "in shadow")):
+            with self.subTest(mode=mode):
+                service.demote(self.home, "example", "post", mode, "", "the-owner"); look(); look(); self.assertEqual((stands(), self.sent()), ("held", []))
+                self.assertEqual(len([line for line in service.log(self.home, limit=None) if line.get("stage") == "guard" and line.get("item") == id and words in line["reason"]]), 1)   # two looks, one line
+                self.assertEqual([one["id"] for one in service.inbox(self.home)], [id]); self.assertEqual(service.drafts(self.home), [])
+        service.stop(self.home, "the-owner"); look(); service.resume(self.home, "the-owner"); look(); self.assertEqual(stands(), "held")
+        with unittest.mock.patch.object(time, "time", lambda real=time.time: real() + 7300): look(); self.assertEqual((stands(), self.sent()), ("held", []))   # its time passes, and it is not sent
+        service.restore(self.home, "example", "post", "the-owner"); look(); self.assertEqual((stands(), self.sent()), ("held", []))
+        self.assertIn("approved for", service.item(self.home, id)["reason"])
+        with unittest.mock.patch.object(time, "time", lambda real=time.time: real() + 7300): look(); look()
+        self.assertEqual((stands(), len(self.sent())), ("done", 1))
+    def test_a_yes_to_another_way_out_is_asked_for_again_after_a_demotion(self):
+        item = self.waiting(); service.approve(self.home, item["id"], item["fingerprint"], "the-owner", time.time() + 7200)
+        service.demote(self.home, "example", "post", "draft", "", "the-owner")
+        path = self.app / ".nyx/app.toml"; path.write_text(path.read_text().replace("Drafted with AI, approved by a person.", "Drafted with AI.")); self.commit("another line")
+        look = lambda: run.cycle(self.home, {"plain": lambda *given: []})
+        look(); self.assertEqual(service.item(self.home, item["id"])["status"], "held")
+        service.restore(self.home, "example", "post", "the-owner"); look()
+        self.assertEqual((service.item(self.home, item["id"])["status"], self.sent()), ("waiting", []))
+    def test_what_has_no_yes_is_a_draft_once_its_job_is_demoted(self):
+        item = self.waiting(); st = self.home.state(); st.set_item(item["id"], "held", "stopped"); st.db.close()
+        service.demote(self.home, "example", "post", "shadow", "", "the-owner"); run.cycle(self.home, {"plain": lambda *given: []})
+        self.assertEqual(service.item(self.home, item["id"])["status"], "draft")
     def test_restore_is_for_named_people_and_real_jobs(self):
         service.demote(self.home, "example", "post", "shadow", "", "the-owner")
         for who, job in (("a-stranger", "post"), ("", "post"), (None, "post"), ("the-owner", "nothing")):

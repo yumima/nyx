@@ -35,6 +35,11 @@ class Campaign(test_opening.Opening):
     def test_it_goes_out_at_its_time_and_not_before(self):
         st, one = self.written(); item = one["posts"][0][0]; self.yes(st, item); self.assertEqual(self.carry(st, item)[0], run.HELD); self.act.assert_not_called()
         self.assertEqual(self.carry(st, item, self.starts + 60)[0], run.DONE); self.act.assert_called_once()
+    def test_a_post_with_its_yes_is_not_said_to_go_out_while_its_job_is_demoted(self):
+        st, one = self.written(); item = one["posts"][0][0]; self.yes(st, item); self.carry(st, item); self.assertIn("<small>goes out", ui.launch(self.home, "k", "shop"))
+        service.demote(self.home, "shop", "marketing", "draft", "", self.owner); self.assertEqual(self.carry(st, item)[0], run.HELD)
+        page = ui.launch(self.home, "k", "shop"); self.assertIn("kept while its job is in draft", page); self.assertNotIn("<small>goes out", page)
+        service.restore(self.home, "shop", "marketing", self.owner); self.carry(st, item); self.assertIn("<small>goes out", ui.launch(self.home, "k", "shop")); self.act.assert_not_called()
     def test_an_account_that_posts_by_itself_has_the_posts_of_an_occasion_wait(self):
         alone = {"autopost": {}, "alone": True, "earned": 99, "down": False}
         with unittest.mock.patch.object(run, "situation", lambda *args, real=run.situation: real(*args) | alone), unittest.mock.patch.dict(self.app.config["outputs"][self.called], alone=True, disclosure="Drafted with AI."), unittest.mock.patch.dict(self.app.config["jobs"]["marketing"], mode="alone"):
