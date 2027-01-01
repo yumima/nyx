@@ -22,10 +22,10 @@ class Steps(Fixture):
         away = unittest.mock.patch.dict(os.environ, HOME=str(self.root)); away.start(); self.addCleanup(away.stop)   # the real home folder is never looked through
         none = unittest.mock.patch("connect.models_here", return_value=[]); none.start(); self.addCleanup(none.stop)   # nor is a model that happens to run on this computer
         (self.home.config / "apps").write_text(""); self.host = self.home.config / "host.toml"
-        self.server = ui.server(self.home, 0); self.port = self.server.server_address[1]
+        self.server = self.first = ui.server(self.home, 0); self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     def tearDown(self):
-        self.server.shutdown(); self.server.server_close(); Fixture.tearDown(self)
+        self.first.shutdown(); self.first.server_close(); Fixture.tearDown(self)
     def ask(self, method, path, form=None, host=None):
         conn = Browser(self.server, timeout=10)
         conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Host": host or f"127.0.0.1:{self.port}", "Content-Type": "application/x-www-form-urlencoded"})

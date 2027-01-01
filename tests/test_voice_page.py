@@ -17,7 +17,7 @@ const world = (given = {}) => {
   class AC { sampleRate = 48000; state = "running"; destination = {}; async resume() {} async decodeAudioData(b) { return b; } createBufferSource() { return {connect() {}, stop() {}, start() { w.playing = this; }}; }
     createScriptProcessor() { return w.ear = {connect() {}, disconnect() {}}; } createMediaStreamSource() { return {connect: x => x}; } }
   const nav = {mediaDevices: {getUserMedia: async () => { if (w.gate) await w.gate; const t = {stopped: false, stop() { this.stopped = true; }}; w.tracks.push(t); return {getTracks: () => [t]}; }}};
-  const fetch = async (u, o) => { if (u === "/voice") return {text: async () => "on"}; if (u === "/voice-say") { w.said.push(o.body.trim()); return {ok: true, arrayBuffer: async () => o.body}; } if (o.body.byteLength === 32044) return {ok: true, text: async () => ""};
+  const fetch = async (u, o) => { if (u === "voice") return {text: async () => "on"}; if (u === "voice-say") { w.said.push(o.body.trim()); return {ok: true, arrayBuffer: async () => o.body}; } if (o.body.byteLength === 32044) return {ok: true, text: async () => ""};
     const words = w.hears.shift(); return {ok: true, text: async () => await words || ""}; };
   const D = class extends Date { static now() { return w.now; } };
   const f = new Function("form", "box", "line", "document", "store", "inside", "yes", "begins", "keep", "says", "window", "navigator", "AudioContext", "fetch", "Date", "setInterval", "clearInterval", "addEventListener", "sending", "flows", "dress", "setTimeout",
