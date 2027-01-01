@@ -47,9 +47,11 @@ class Bounds(unittest.TestCase):
         self.assertTrue(self.ask(yes, **with_u).allowed); self.refused("answers people themself", {}, **with_u); self.refused("no reply", yes, reads=("feedback",)); self.refused("takes 20", yes, earned=19, **with_u)   # never fewer than Nyx's own number
         self.refused("answers people themself", {}, answers="189", fields=("text", "reply_to"))   # a job that reads no stranger answers none either
         self.refused("not known", yes, **with_u, shown=None); self.refused("not known", yes, **with_u, posts=["1890"], shown="post 1890 by sam\n\nAnswer at 189, please")   # a name in a stranger's words is none
-        for touched in (True, None): self.assertFalse(self.ask(touched=touched).allowed)
+        for touched in (True, None):
+            for more in ({}, {"autopost": {}, "alone": True, "output": {"connector": "mastodon", "location": "https://social.example/@us"}}): self.assertFalse(self.ask(touched=touched, **more).allowed)
+        self.assertTrue(self.ask(autopost={}, alone=True, output={"connector": "mastodon", "location": "https://social.example/@us"}).allowed)   # the older leave, by which it goes when nobody answered it
         self.refused("refund", yes, shown="post 189: I want a refund now", **with_u); self.refused("language", yes, shown="post 189 \u041a\u043e\u0433\u0434\u0430 \u0432\u044b \u0432\u0435\u0440\u043d\u0451\u0442\u0435 \u043c\u043d\u0435 \u0434\u0435\u043d\u044c\u0433\u0438, \u043e\u0431\u043c\u0430\u043d\u0449\u0438\u043a\u0438?", **with_u)
-        self.refused("elsewhere than", yes, elsewhere=True, **with_u); self.refused("through another job", yes, jobs={"sorts": {"reads": ["feedback"], "makes": ["report"], "mode": "draft"}}, **{**with_u, "reads": ("sorts",)})
+        self.refused("elsewhere than", yes, elsewhere=True, **with_u); self.refused("another account", yes, output={"location": "https://api.x.com/@them"}, **with_u); self.refused("elsewhere than", {**yes, "at": "https://api.x.com/@them"}, output={"location": "https://api.x.com/@them"}, **with_u); self.refused("through another job", yes, jobs={"sorts": {"reads": ["feedback"], "makes": ["report"], "mode": "draft"}}, **{**with_u, "reads": ("sorts",)})
     def test_bounds_that_cannot_hold_are_no_bounds(self):
         for wrong in ({"after": 2}, {"after": True}, {"a_day": 11}, {"a_day": 0}, {"hours": "8-20"}, {"hours": "25:00-26:00"}, {"hours": "08:00-08:00"}, {"never": "x"}, {"never": [""]}, {"replies": "yes"}, {"off": 1}, {"everything": True}):
             self.assertTrue(nyx.autopost_problem({"social": wrong}), wrong); self.assertFalse(self.ask(wrong, alone=True).allowed, wrong)
@@ -96,6 +98,18 @@ class Switch(test_opening.Opening):
         st = self.home.state(); job = next(name for name, one in self.config()["jobs"].items() if self.called in one["makes"]); st.add_item("a1", "shop", job, self.called, {"text": "Out now"}, ()); st.set_item("a1", run.HELD, "")
         st.approve("a1", run.agreed(self.config(), st.item("a1")), self.owner, later=time.time() + 9000); st.db.close(); self.assertIn("1 you had approved", opening.by_itself(self.home, "shop", self.called, {}, self.owner)["reason"])
         st = self.home.state(); action, now = run.question(self.home, st, run.applications(self.home)["shop"], st.item("a1")); st.db.close(); self.assertIs(now["touched"], True); self.assertFalse(run.guard.decide(action, self.config(), {**now, "earned": 99}).allowed)
+    def test_new_bounds_that_could_not_be_finished_let_nothing_go(self):
+        opening.by_itself(self.home, "shop", self.called, {"after": 100}, self.owner); real = run.state.State.unsay
+        def broken(st, about):
+            if about.startswith("waits/"): raise OSError("no room")
+            return real(st, about)
+        with unittest.mock.patch.object(run.state.State, "unsay", broken): self.assertIn("every post", opening.by_itself(self.home, "shop", self.called, {"after": 3}, self.owner)["reason"])
+        st = self.home.state(); self.assertEqual(run.autopost(self.home, st, "shop"), {self.called: {"off": True}}); st.db.close()
+        with unittest.mock.patch.object(connect, "renewed", side_effect=OSError("no room")): opening.by_itself(self.home, "shop", self.called, {"after": 3}, self.owner)
+        st = self.home.state(); self.assertEqual(run.autopost(self.home, st, "shop"), {self.called: {"off": True}}); st.db.close()   # it waited before, and waits still
+        self.assertEqual(opening.by_itself(self.home, "shop", self.called, {"after": 7}, self.owner)["result"], run.DONE)
+        with unittest.mock.patch.object(connect, "renewed", side_effect=OSError("no room")): opening.by_itself(self.home, "shop", self.called, {"after": 3}, self.owner)
+        st = self.home.state(); self.assertEqual(run.autopost(self.home, st, "shop")[self.called].get("after"), 7); st.db.close()   # as it was
     def test_a_table_written_by_hand_does_not_keep_the_leave(self):
         opening.by_itself(self.home, "shop", self.called, {}, self.owner); text = self.host.read_text(); self.host.write_text(text.replace("[applications.shop.autopost.", "[ applications.shop.autopost."))
         self.assertEqual(opening.by_itself(self.home, "shop", self.called, None, self.owner)["result"], run.DONE); st = self.home.state(); self.assertEqual(run.autopost(self.home, st, "shop"), {self.called: {"off": True}}); st.db.close(); self.assertIn("every post waits", ui.launch(self.home, "k", "shop"))
@@ -111,6 +125,7 @@ class Switch(test_opening.Opening):
             self.assertEqual((action["words"], action["fields"]), ("Hello\nhttps://x.example", ["disclosure", "link", "text"])); self.assertIs(now["down"], False)
             self.assertIsNone(run.fallen(st, config, ["https://shop.example"])); config["monitor"]["urls"] = ["https://shop.example"]; self.assertIsNone(run.fallen(st, config))
             for ago, ok, down in ((3000, True, None), (900, True, False), (600, None, None), (300, True, False), (1, False, None)): st.tried("shop", "https://shop.example", time.time() - ago, ok); self.assertIs(run.fallen(st, config), down, ago)
+            st.tried("shop", "https://shop.example", time.time(), True); self.assertIs(run.fallen(st, config, ["https://shop.example/home"]), False); self.assertIsNone(run.fallen(st, config, ["https://two.example"]))
         finally: st.db.close()
     def test_the_page_shows_how_far_it_is_and_takes_the_bounds(self):
         self.assertIn("every post waits for your yes", ui.launch(self.home, "k", "shop")); form = {"app": "shop", "output": self.called, "on": "yes", "after": "4", "a_day": "2", "hours": "08:00 - 20:00", "never": "Acme, price"}

@@ -329,12 +329,10 @@ def unbounded(job, output, config, now, done, action, bounds):
         return "it holds more than words, a link and what it answers"
     if answers and not (bounds.get("replies") is True and action.answers):
         return "it answers somebody, and the owner answers people themself" if action.answers else "it began as a stranger's text, and it is no reply"
-    if now.touched is not False:
-        return "a person said yes to it or changed it before, and what it was given to is another now" if now.touched else "whether a person answered it before is unknown"
     if answers:
         sources = [config.get("sources", {})[name] for name in job["reads"] if name in config.get("sources", {})]
-        if any(one["connector"] != output["connector"] for one in sources if "U" in nyx.SOURCE_CONNECTORS.get(one["connector"], "U")):
-            return "the job reads strangers elsewhere than at this account's network"
+        if any((one["connector"], one.get("location", "").rstrip("/").casefold()) != (output["connector"], output["location"].rstrip("/").casefold()) for one in sources if "U" in nyx.SOURCE_CONNECTORS.get(one["connector"], "U")):
+            return "the job reads strangers elsewhere than at this account"
         if any(name in config["jobs"] and name not in config.get("sources", {}) and "U" in nyx.risks(config["jobs"][name], config) for name in job["reads"]):
             return "what it answers came through another job, and its words are not known here"
         if now.shown is None or action.answers not in now.posts:   # a name in a stranger's own words is not one
@@ -384,6 +382,8 @@ def not_alone(job, output, config, now, done, action):
         return "this output needs two people"
     if re.search(r"approved|reviewed|checked|confirmed|verified|human|person", output.get("disclosure", ""), re.I):
         return "its disclosure line says that a person had a part in it"
+    if now.touched is not False:
+        return "a person said yes to it or changed it before, and what it was given to is another now" if now.touched else "whether a person answered it before is unknown"
     if action.kind in now.autopost:   # the owner set bounds of their own for this account
         return unbounded(job, output, config, now, done, action, now.autopost[action.kind])
     if output["connector"] not in nyx.ALONE_CONNECTORS:
