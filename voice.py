@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Talking with the chief: what the owner says becomes words in the field, and an answer is read aloud. See docs/DESIGN.md, section 7.
 
-    voice.found(home)                 # the models of this computer that hear and speak
+    voice.listed(home)                # the models of this computer that could hear and speak
     voice.switch(home, "hearth", who) # the owner's switch; "" turns it off
     voice.heard(home, sound, kind)    # -> the words
     voice.spoken(home, text)          # -> the sound, a wav
@@ -51,17 +51,17 @@ def asked(url, body=None, kind="", patience=PATIENCE):
     return data
 
 
-def found(home):
-    """The listed models of this computer that say which voices they have. Each is asked, for a moment."""
-    able = []
-    for name, table in (home.host() or {}).get("engines", {}).items():
-        if base(table):
-            try:
-                if isinstance(json.loads(asked(base(table) + "voices", patience=2)).get("voices"), list):
-                    able.append(name)
-            except (Silent, ValueError, AttributeError):
-                pass
-    return able
+def listed(home):
+    """The models of this computer that could hear and speak, from the owner's settings alone: a page that is drawn asks none of them."""
+    return [name for name, table in (home.host() or {}).get("engines", {}).items() if isinstance(table, dict) and base(table)]
+
+
+def speaks(home, name):
+    """Does this model say which voices it has? It is asked, for a moment."""
+    try:
+        return isinstance(json.loads(asked(base(home.host()["engines"][name]) + "voices", patience=2)).get("voices"), list)
+    except (Silent, ValueError, AttributeError):
+        return False
 
 
 def on(home):
@@ -75,8 +75,8 @@ def switch(home, name, who):
     """The owner's switch, kept in host.toml. Returns service.answer's."""
     if not who or who != service.owner(home):
         return service.answer(run.REFUSED, "only the owner of this computer switches the voice on or off")
-    if name and name not in found(home):
-        return service.answer(run.REFUSED, f"{name} is no model of this computer that hears and speaks now")
+    if name and not (name in listed(home) and speaks(home, name)):
+        return service.answer(run.REFUSED, f"{name} does not hear and speak on this computer now")
     try:
         connect.renewed(home, lambda text, host: voiced(text, name))
     except (connect.Refused, service.state.Busy, OSError) as error:

@@ -2298,14 +2298,13 @@ def speaking(home, token):
     """The switch for talking with the chief, where a model of this computer hears and speaks."""
     import voice   # here, not at the top: it reads the modules this one does
     now = voice.on(home)
-    able = [now] if now else voice.found(home)
+    able = [now] if now else voice.listed(home)
     if not able:
-        return '<h3>Voice</h3><p class="meta">No model of this computer that hears and speaks is listed. Hearth does both: <code>nyx connect engine hearth</code></p>'
-    name = able[0]
-    words = (f"You can talk with your chief, and its answers are read aloud. {spoken_of([name])} does it on this computer." if now
-             else f"Talk with your chief instead of typing. {spoken_of([name])} would hear you and read the answers aloud, on this computer. Nothing said is kept as sound, and a yes stays a press.")
-    press = "Switch it off" if now else "Switch it on"
-    return f'<h3>Voice</h3><div class="switch"><p>{e(words)}</p>{button("voice", token, press, "", press + ": voice", name=name, on="no" if now else "yes")}</div>'
+        return '<h3>Voice</h3><p class="meta">No model of this computer is listed. Hearth does both: <code>nyx connect engine hearth</code></p>'
+    words = (f"You can talk with your chief, and its answers are read aloud. {spoken_of([now])} does it on this computer." if now
+             else "Talk with your chief instead of typing. A model of this computer hears you and reads the answers aloud. Nothing said is kept as sound, and a yes stays a press.")
+    press = lambda name: "Switch it off" if now else "Switch it on" if len(able) == 1 else f"Switch on with {name}"
+    return f'<h3>Voice</h3><div class="switch"><p>{e(words)}</p>{"".join(button("voice", token, press(name), "", press(name) + ": voice", name=name, on="no" if now else "yes") for name in able)}</div>'
 
 
 def connections(found):

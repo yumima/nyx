@@ -35,7 +35,7 @@ class Voice(Fixture):
         self.host.write_text(f'# mine\nowner = "the-owner"   # me\n\n[engines.near]\nkind = "model"\nruns = "local"\nurl = "{self.url}"\nmodel = "m"\n[engines.far]\nkind = "model"\nruns = "outside"\nmonthly_cap = 5\nurl = "https://example.invalid"\nmodel = "m"\n[engines.hand]\nkind = "coding"\nruns = "local"\ncommand = ["true"]\n')
         self.before = self.host.read_text()
     def test_only_the_owner_switches_it_and_only_to_what_hears_here(self):
-        self.assertEqual((voice.found(self.home), voice.on(self.home)), (["near"], ""))
+        self.assertEqual((voice.speaks(self.home, "near"), voice.on(self.home)), (True, ""))
         for name, who in (("near", "stranger"), ("near", nyx.CHIEF), ("near", ""), ("far", "the-owner"), ("hand", "the-owner"), ("none", "the-owner")): self.assertEqual(voice.switch(self.home, name, who)["result"], run.REFUSED, (name, who))
         self.assertEqual(self.host.read_text(), self.before)
         self.assertEqual(voice.switch(self.home, "near", "the-owner")["result"], run.DONE); self.assertEqual(voice.on(self.home), "near"); self.assertEqual(nyx.host_problems(tomllib.loads(self.host.read_text())), [])
@@ -71,7 +71,7 @@ class Voice(Fixture):
     def test_the_real_one_hears_what_it_said_itself(self):
         """With Hearth where it runs on this computer: what the stand-in repeats is what its writer believed."""
         self.host.write_text(self.before.replace(self.url, "http://127.0.0.1:11435"))
-        if voice.found(self.home) != ["near"]: self.skipTest("no Hearth runs on this computer")
+        if not voice.speaks(self.home, "near"): self.skipTest("no Hearth runs on this computer")
         voice.switch(self.home, "near", "the-owner")
         try: words = voice.heard(self.home, voice.spoken(self.home, "How many tasks are waiting?"), "audio/wav")
         except voice.Silent as error: self.skipTest(f"Hearth is busy: {error}")
