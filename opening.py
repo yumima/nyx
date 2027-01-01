@@ -434,9 +434,9 @@ def questions(home, target, goal, ask, say=print):
     return opened(home, target, goal, tests, leave, github, market, posts, team=team)
 
 
-def resettled(home, name, who, stage, change):
+def resettled(home, name, who, stage, change, did="switched on"):
     """Change the settings Nyx keeps for an application, on its owner's word, as one commit. `change` is given their files and what they read as, and returns
-    the files that are new or changed; connect.Refused where it can't. Returns why nothing was changed, or ""."""
+    the files that are new or changed; connect.Refused where it can't. `did` says in the history what was done. Returns why nothing was changed, or ""."""
     application = run.applications(home).get(name)
     if not who or who != service.owner(home):
         return "only the owner of this computer switches a job on"
@@ -461,8 +461,8 @@ def resettled(home, name, who, stage, change):
                 (kept / ".nyx" / path).parent.mkdir(parents=True, exist_ok=True)
                 (kept / ".nyx" / path).write_bytes(data)
             newapp.git(kept, "add", "--force", *(f".nyx/{path}" for path in new))
-            newapp.git(kept, "commit", "--quiet", "--no-gpg-sign", "--no-verify", "-m", f"nyx: its owner switched {stage} on")
-            run.record(home, app=name, job=stage, stage="switched on", result="done", by=who)
+            newapp.git(kept, "commit", "--quiet", "--no-gpg-sign", "--no-verify", "-m", f"nyx: its owner {did} {stage}")
+            run.record(home, app=name, job=stage, stage=did, result="done", by=who)
     except connect.Refused as error:
         return str(error)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
@@ -549,10 +549,16 @@ def writes_to(text, config, name, strong):
     if "marketing" in config["jobs"]:
         makes = config["jobs"]["marketing"]["makes"]
         if makes == ["draft"]:   # it had nowhere to post to
-            return in_job(in_job(text, "marketing", "makes", [name]), "marketing", "mode", "approve"), {}
+            text = in_job(text, "marketing", "makes", [name])
+            return in_job(text, "marketing", "mode", "approve") if config["jobs"]["marketing"]["mode"] == "draft" else text, {}
         return in_job(text, "marketing", "makes", [*makes, *([name] if name not in makes else [])]), {}   # in the mode its owner gave it
     return (text + job("marketing", "write posts about what this application can do", ["owner", "files"], [name], strong, "approve"),
             {"jobs/marketing.md": WRITER.encode("utf-8"), "cases/marketing.toml": CASES["marketing"].encode("utf-8")})
+
+
+def keeps(home, name):
+    """Does Nyx keep this application's settings, and not a repository of its owner's?"""
+    return nyx.settings_folder(run.applications(home)[name].path, home.config / "apps").resolve() == place(home, name).resolve()
 
 
 def handed(home, name, network, who):
@@ -574,14 +580,19 @@ def unhanded(home, name, output, who):
         if at < 0 or config.get("outputs", {}).get(output, {}).get("connector") != nyx.BY_HAND:
             raise connect.Refused(f"the output {output} is not written as Nyx writes it: take it out there by hand")
         lines = text[at + 1:].split("\n")
-        ends = next((number for number, line in enumerate(lines[1:], 1) if not re.match(r"[A-Za-z0-9_-]+ = ", line)), len(lines))   # its own lines and no other: a comment behind them may be of what follows
-        text = text[:at + 1] + "\n".join(lines[ends:]).lstrip("\n")
+        ends = next((number for number, line in enumerate(lines[1:], 1) if line.lstrip().startswith("[")), len(lines))
+        while ends > 1 and lines[ends - 1].lstrip().startswith("#"):   # a comment straight above the next table is of that one
+            ends -= 1
+        text = text[:at + 1] + "\n".join(lines[ends:])
         for one, table in config["jobs"].items():
             if output in table["makes"]:
                 left = [each for each in table["makes"] if each != output]
                 text = in_job(in_job(text, one, "makes", left or ["draft"]), one, "mode", table["mode"] if left else "draft")
+        rest = lambda table: {name: value for name, value in table.items() if name not in ("outputs", "jobs")} | {"outputs": {name: value for name, value in table.get("outputs", {}).items() if name != output}}
+        if rest(tomllib.loads(text)) != rest(tomllib.loads(files["app.toml"].decode("utf-8"))):   # read from what it says, never from how it looks
+            raise connect.Refused(f"something else would change with the output {output}: take it out there by hand")
         return {"app.toml": text.encode("utf-8")}
-    return resettled(home, name, who, f"no posts for {output}", change)
+    return resettled(home, name, who, f"posts for {output}", change, "switched off")
 
 
 def read_first(home, name, network, handle, who, back=False):
@@ -602,7 +613,7 @@ def read_first(home, name, network, handle, who, back=False):
         head = service.SECRETS_HEAD.search(text)
         text = text[:head.end()] + secret + text[head.end():] if head else text.rstrip("\n") + f"\n\n[secrets]\n{secret}"
         return {"app.toml": (text.rstrip("\n") + "\n\n" + tables).encode("utf-8")}
-    return resettled(home, name, who, f"the account at {network}", change)
+    return resettled(home, name, who, f"the account at {network}", change, "took out" if back else "named")
 
 
 LINES = ("Drafted with AI, approved by a person.", "Written with AI.")   # what Nyx writes under a post that had a yes, and under one of an account that posts by itself

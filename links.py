@@ -15,6 +15,7 @@ import json
 import re
 import secrets
 import threading
+import time
 
 import connect
 import keys
@@ -41,6 +42,7 @@ NEEDS = {   # what is said on the page where a terminal's words do not fit
     "tiktok": "You need an app of your own at https://developers.tiktok.com, with Login Kit for desktop, the rights user.info.basic, user.info.profile, user.info.stats and video.list, and with this redirect address, exactly: {redirect}",
 }
 TERMS = {"tiktok": "Nyx reads the account's figures here and posts nothing. TikTok must approve your app and these rights first"}
+OLD = 1200          # seconds after which a key that was being tried is tried by nobody
 LONGEST = 4000      # characters of one thing typed
 ORDER = (*nyx.NETWORKS_FIRST, "mastodon", "bluesky")
 UNDER_WAY = {}      # (application, network) -> {"state": "busy" | "failed" | "left", "said", "page"}: of this start of Nyx alone
@@ -77,9 +79,9 @@ def rows(home, app):
                 at.setdefault(network, []).append({"output": name, "kind": kind, "place": place, "key": secret, "held": secret in held, "ok": not lacks,
                                                    "said": lacks or ("connected" if secret else "you post there yourself" if kind == "outputs" else "read without a key")})
     signs.db.close()
-    going = {name: dict(one) for (at_, name), one in list(UNDER_WAY.items()) if at_ == app and not (one["state"] == "failed" and at.get(name) and all(each["ok"] for each in at[name]))}   # one that was connected since, as in a terminal, did not fail
+    going = {name: dict(one) for (at_, name), one in list(UNDER_WAY.items()) if at_ == app and not (one["state"] != "busy" and at.get(name) and all(each["ok"] for each in at[name]))}   # one that was connected since, as in a terminal, did not fail
     return [{"network": name, "title": TITLES.get(name, row["title"].removesuffix(", by hand")), "needs": NEEDS.get(name, row["needs"][:1].upper() + row["needs"][1:]).replace("{redirect}", signin.redirect()), "terms": TERMS.get(name, row["terms"]), "by_hand": row["connector"] == nyx.BY_HAND, "fields": FIELDS.get(name, ()),
-             "offered": name in chosen, "accounts": at.get(name, []), "going": going.get(name, {})}
+             "offered": name in chosen, "note": practises(home, app) if any(each["kind"] == "outputs" and each["ok"] and each["output"] in config["jobs"].get("marketing", {}).get("makes", ()) for each in at.get(name, [])) else "", "accounts": at.get(name, []), "going": going.get(name, {})}
             for name, row in sorted(connect.NETWORKS.items(), key=lambda one: ORDER.index(one[0]) if one[0] in ORDER else len(ORDER)) if name != "mail" and (name in chosen or name in at or name in going)]
 
 
@@ -116,12 +118,14 @@ def begin(home, app, network, given, who, go=lambda work: threading.Thread(targe
         return service.answer(run.REFUSED, "there is no such network, or the project's settings can't be used now")
     if stop := run.stopped(home, app):
         return service.answer(run.REFUSED, f"paused: {stop}")
-    busy = "another account is being connected now: finish that one first"   # each changes the same settings, and a sign-in comes back to one port
-    if any(one["state"] == "busy" for one in list(UNDER_WAY.values())):
-        return service.answer(run.REFUSED, busy)
+    def busy():
+        """Which one is being connected now, or "": each changes the same settings, and a sign-in comes back to one port."""
+        return next((f"{connect.NETWORKS[name]['title']} is being connected for {of} now: finish that first, or wait until it ends by itself, five minutes at most" for (of, name), one in list(UNDER_WAY.items()) if one["state"] == "busy"), "")
+    if why := busy():
+        return service.answer(run.REFUSED, why)
     if row["connector"] == nyx.BY_HAND:
         why = opening.handed(home, app, network, who)
-        return service.answer(run.REFUSED, why) if why else service.answer(run.DONE, practises(home, app) or "posts are written for it, and you post them yourself")
+        return service.answer(run.REFUSED, why) if why else service.answer(run.DONE, "; ".join(filter(None, ("posts are written for it, and you post them yourself", practises(home, app)))))
     given = clean(given)
     wanted = [name for name, _, _ in FIELDS[network] if name != "own"]
     if given is None or not all(given.get(name) for name in wanted):
@@ -134,8 +138,8 @@ def begin(home, app, network, given, who, go=lambda work: threading.Thread(targe
     if at[0] not in (None, network):
         return service.answer(run.REFUSED, f"that is an account at another network than {row['title']}")
     with GUARD:
-        if any(one["state"] == "busy" for one in UNDER_WAY.values()):
-            return service.answer(run.REFUSED, busy)
+        if why := busy():
+            return service.answer(run.REFUSED, why)
         mine = UNDER_WAY[(app, network)] = {"state": "busy", "said": "Trying it", "page": "", "address": given["address"]}
     def work():
         try:
@@ -164,13 +168,14 @@ def connected(home, app, network, address, given, who, mine):
             mine.update(page=line, said="Allow it at the service. Nyx waits five minutes")
     def secret(question):
         return given.get("key", "") if network not in renewal.SERVICES else given.get("own", "") if question.startswith("client secret") else given.get("client", "")
-    for left in [one for one in keys.held(home, app) if re.fullmatch(r".+-new-[0-9a-f]{16}", one)]:   # one that was being tried when Nyx ended: nobody uses it, and nothing else is under way
-        keys.drop(home, app, left)
+    swept(home, app)
     asked = connect.account_at(address)
     if asked[0] is None and (really := connect.network_of(asked[1])) != network:
         raise connect.Refused(f"that server is no {connect.NETWORKS[network]['title']} server")
     if waits := opening.account_ready(run.applications(home)[app])[1]:
-        raise connect.Refused(f"{waits} was connected and waits to be switched on, under Launch: do that first")
+        found = run.applications(home)[app]
+        raise connect.Refused(f"{waits} was connected and waits to be switched on, under Launch: do that first" if opening.keeps(home, app) else
+                              f"{waits} was connected, and its settings wait for your merge: merge the branch {service.account_waiting(*found.settled, found.config.get('outputs', {}))} in the project's own repository first")
     config = run.applications(home)[app].config
     named = lambda table: tuple(part.lower() for part in connect.named_by(service.state.account_of(table)) or ())
     there = next((table for table in (*config.get("outputs", {}).values(), *config.get("sources", {}).values())
@@ -183,24 +188,34 @@ def connected(home, app, network, address, given, who, mine):
             raise connect.Refused(why)
         try:
             connect.account(home, app, address, say=say, secret=secret, ask=lambda question: "n")
-        except BaseException:   # a name that was mistyped does not stay in the settings
-            opening.read_first(home, app, network, asked[2], who, back=True)
+        except Exception as error:   # a name that was mistyped does not stay in the settings
+            if why := opening.read_first(home, app, network, asked[2], who, back=True):
+                raise connect.Refused(f"{error if isinstance(error, connect.Refused) else type(error).__name__}; and what was added to the settings for it could not be taken out: {why}") from None
             raise
         return ""
     connect.account(home, app, address, say=say, secret=secret, ask=lambda question: "n")
     if there is not None or network not in service.ACCOUNTS:
         return ""
     application = run.applications(home)[app]
-    if nyx.settings_folder(application.path, home.config / "apps").resolve() != opening.place(home, app).resolve():
+    if not opening.keeps(home, app):
         return f"its key is kept. Its settings are on a branch of the project's own repository: merge {service.account_waiting(*application.settled, application.config.get('outputs', {}))} there"
     result = opening.posting(home, app, who, first=False)
-    return practises(home, app) if result["result"] == run.DONE else f"its key is kept, and its jobs are not switched on: {result['reason']}"
+    return "" if result["result"] == run.DONE else f"its key is kept, and its jobs are not switched on: {result['reason']}"
+
+
+def swept(home, app):
+    """Drop what was being tried as a key when Nyx ended. One that is young may be tried in a terminal now, and a name the settings hold is a key like any other."""
+    declared = run.applications(home)[app].config.get("secrets", {})
+    for name in keys.held(home, app):
+        if re.fullmatch(r".+-new-[0-9a-f]{16}", name) and name not in declared and (keys.kept_at(home, app, name) or time.time()) < time.time() - OLD:
+            keys.drop(home, app, name)
 
 
 def practises(home, app):
     """What is told of a marketing job that its owner keeps from posting, and that connecting leaves so; "" for any other."""
-    mode = run.applications(home)[app].config["jobs"].get("marketing", {}).get("mode")
-    return f"it is connected, and the marketing job stays in the mode you gave it, {mode}: it sends nothing" if mode in ("shadow", "draft") else ""
+    application = run.applications(home).get(app)
+    mode = (application.config if application is not None and application.config is not None else {"jobs": {}})["jobs"].get("marketing", {}).get("mode")
+    return f"the marketing job stays in the mode you gave it, {mode}, and sends nothing" if mode in ("shadow", "draft") else ""
 
 
 def rekeyed(home, app, table, value):
