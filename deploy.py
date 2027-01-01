@@ -123,6 +123,7 @@ def stands(home, st, application):
         base = next((one["commit"] for one in kept if one["came"] == LIVE), "")
         if base != newest:
             waiting = run.git(application.path, "log", "--format=%s", "--max-count=20", f"{base}..{newest}" if base else newest).splitlines()
+            waiting = [one for one in waiting if one != service.IDEA]   # the words it began with are nothing that goes live
             changed = run.git(application.path, "diff", "--name-only", base, newest).splitlines() if base else []
             touched = [name for name in changed if name in command.split() or name in ("package.json", "deploy.sh", "Makefile")]   # what the command itself may run
     except run.subprocess.SubprocessError:   # a commit that is gone

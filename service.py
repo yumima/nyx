@@ -247,6 +247,7 @@ def goals_short(home, app=None):
         st.db.close()
 
 
+IDEA = "What it is to be, in its owner's words"   # the first commit of a project that begins with an idea
 STATES = ("needs you", "working", "halted", "not usable", "idle")   # how an application stands, in the order they are listed
 
 
