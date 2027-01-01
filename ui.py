@@ -590,7 +590,7 @@ def needing(home, token, items, app=""):
     cards += "".join(f'<p><span class="dot wrong"></span><a href="{e("/?" + urllib.parse.urlencode({"only": name, "ask": id}))}">{cut(text, 120, coded)}</a><br><small>{e(name)} · Goal not reached yet</small></p>' for name, id, text in short)
     if not cards:
         work = ", ".join(f'{one["job"]} of {one["app"]} since {moment(one["since"], short=True)}' for one in service.doing(home) if not app or one["app"] == app)
-        cards = f'<h2>Nothing needs you</h2><p class="meta">{e("At work now: " + work if work else "Nothing is at work now")}.</p>'
+        cards = "<h2>Nothing needs you</h2>" + (f'<p class="meta">At work now: {e(work)}.</p>' if work else "")   # no job is not said to be nothing: the chief may be reading, or a goal being checked
     told = "<br>".join(e(line) for line in service.suggestion_lines(service.suggestions(home, app or None)))
     if cards.count('<section class="wanted">') + len(short) > 1:   # beside each other where the window is wide
         cards = f'<div class="cards">{cards}</div>'
