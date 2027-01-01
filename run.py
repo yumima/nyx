@@ -336,7 +336,9 @@ def fallen(st, config, own=()):
     app = config["name"]
     if any(one["job"] == nyx.MONITOR and one["content"].get("what") == "down" for one in st.items(WAITING, app=app)):
         return True
-    return None if any(st.last_try(app, address, time.time() - LATELY) is not True for address in {*config["monitor"]["urls"], *own}) else False
+    asked, host = config["monitor"]["urls"], lambda address: urllib.parse.urlsplit(address).netloc.casefold()
+    alone = [address for address in own if host(address) not in {host(one) for one in asked}]   # an address is known by what is asked at its host, such as its /health
+    return None if any(st.last_try(app, address, time.time() - LATELY) is not True for address in (*asked, *alone)) else False
 
 
 def autopost(home, st, app):

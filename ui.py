@@ -1546,6 +1546,7 @@ def let_post(home, token, app, application, output):
         for job in [job for job in opening.may_post(application)[output] if application.config["jobs"][job]["mode"] in ("approve", "alone")]:
             latest = next((makers.get(one["id"]) for one in sorted(st.items(app=app), key=lambda one: -one["changed"]) if one["job"] == job and one["kind"] == output and makers.get(one["id"])), None)
             rows.append((job, run.earned(st, application.config, job, latest, output) or 0 if latest else 0, "U" in nyx.risks(application.config["jobs"][job], application.config)))
+        unseen = bounds is not None and run.fallen(st, application.config, run.own_addresses(home.host(), app)) is None
     finally:
         st.db.close()
     after = set_.get("after", nyx.ALONE_AFTER)
@@ -1554,9 +1555,9 @@ def let_post(home, token, app, application, output):
               f'<label>At most this many a day<input type="number" name="a_day" min="{nyx.AUTO_A_DAY[0]}" max="{nyx.AUTO_A_DAY[1]}" value="{set_.get("a_day", nyx.ALONE_A_DAY)}" required></label>'
               f'<label>Only between <small>may stay empty</small><input type="text" name="hours" maxlength="11" placeholder="08:00-20:00" value="{e(set_.get("hours", ""))}"></label>'
               f'<label>Always ask me about <small>words, with commas between; money, law, health, children and threats always are</small><input type="text" name="never" maxlength="500" value="{e(", ".join(set_.get("never", [])))}"></label>'
-              f'<label class="tick"><input type="checkbox" name="replies" value="yes"{" checked" if set_.get("replies") else ""}><span>Answer people too <small>after {nyx.ALONE_AFTER} approved in a row at least, and never about the words above</small></span></label>')
+              f'<label class="tick"><input type="checkbox" name="replies" value="yes"{" checked" if set_.get("replies") else ""}><span>Answer people too <small>who write to this account, after {nyx.ALONE_AFTER} approved in a row at least, and never about the words above</small></span></label>')
     older = not off and grant.get("alone") == "open" and table.get("alone") is True
-    state_ = "on, within your bounds" if bounds is not None else "on, by the application's own settings" if older else "off: every post waits for your yes"
+    state_ = "waits: nothing has told lately that your address is up" if unseen else "on, within your bounds" if bounds is not None else "on, by the application's own settings" if older else "off: every post waits for your yes"
     return (f'<details class="let"><summary>{e(output)} posts by itself <small>{e(state_)}</small></summary><p class="meta">{e(table["location"])}. A post by itself links to your own addresses alone, names nobody, and waits for you while your application is down. One that you take back ends it until it is earned again.</p>{f"<ul class=meta>{counted}</ul>" if bounds is not None else ""}'
             f'<form class="how" method="post" action="/by-itself"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}"><input type="hidden" name="output" value="{e(output)}">{fields}<button name="on" value="yes">{"Save" if bounds is not None else "Let it post within these"}</button></form>'
             + (button("by-itself", token, "Ask me every time", "", f"{output}: ask me every time", app=app, output=output, on="no") if bounds is not None or older else "") + "</details>")

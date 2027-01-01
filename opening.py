@@ -626,8 +626,8 @@ def by_itself(home, name, output, bounds, who):
     jobs = [job for job in could or () if config["jobs"][job]["mode"] in ("approve", "alone")]   # one in shadow was let post nothing yet, and stays there
     if bounds is not None and not jobs:
         return service.answer(run.REFUSED, f"no job posts through {output} yet")
-    beside = {one for job in jobs for one in config["jobs"][job]["makes"] if one != output and config.get("outputs", {}).get(one, {}).get("alone") is True and one not in host["applications"].get(name, {}).get("autopost", {})}
-    if bounds is not None and beside and host["applications"].get(name, {}).get("alone") == "open":   # the mode is the job's, and would let those go too
+    beside = {one for job in jobs for one in config["jobs"][job]["makes"] if one != output and config.get("outputs", {}).get(one, {}).get("alone") is True and one not in host.get("applications", {}).get(name, {}).get("autopost", {})}
+    if bounds is not None and beside and host.get("applications", {}).get(name, {}).get("alone") == "open":   # the mode is the job's, and would let those go too
         return service.answer(run.REFUSED, f"its job also makes {', '.join(sorted(beside))}, which would then act without your yes too, and without bounds: set bounds there first, or give it a job of its own")
     mode, lines = ("alone", LINES) if bounds is not None else ("approve", LINES[::-1])
     jobs = [job for job in jobs if bounds is not None or not others & set(config["jobs"][job]["makes"])]   # a job that still posts by itself elsewhere keeps the mode for it
@@ -657,23 +657,33 @@ def by_itself(home, name, output, bounds, who):
         except (service.state.Busy, OSError, sqlite3.Error) as error:
             return type(error).__name__
         return ""
+    def back(why):
+        """Nothing was let: the record is as it was, or every post waits."""
+        return service.answer(run.REFUSED, why + ("; until that is done, every post waits" if not waited and said_so(False) else ""))
+    st = home.state()
+    try:
+        waited = output in st.waits_for_all(name)
+    finally:
+        st.db.close()
     if bounds is None:
         kept, left = said_so(True), write({"off": True})
         if kept and left:
             return service.answer(run.REFUSED, f"it still posts by itself: {left}; to stop it at once: nyx stop {name}")
-    elif why := write({"at": table["location"], **bounds}):
+    elif why := said_so(True):   # from here to the last step every post waits, so that no failure between them lets one go
         return service.answer(run.REFUSED, why)
+    elif why := write({"at": table["location"], **bounds}):
+        return back(why)
     why = "" if said or could is None else resettled(home, name, who, "posting by itself" if bounds is not None else "posting after a yes", change)
     if why and bounds is not None:   # the word is taken back: nothing stays let that the owner was told is not
         if undone := write(before):
-            why += f"; and host.toml could not be set back: {undone}"
-        return service.answer(run.REFUSED, why)
+            return service.answer(run.REFUSED, f"{why}; and host.toml could not be set back: {undone}, so every post waits")
+        return back(why)
     if bounds is not None and (why := said_so(False)):   # the last step: until it is done every post waits
         return service.answer(run.REFUSED, f"every post still waits: {why}")
     run.record(home, app=name, stage="by itself", result="on" if bounds is not None else "off", reason=f"{output}: {json.dumps(bounds, ensure_ascii=False)}" if bounds is not None else output, by=who)
     st = home.state()
     try:
-        again = 0 if said else sum(item["kind"] == output and item["id"] in st.approved() for item in st.items(run.HELD, app=name))
+        again = 0 if table.get("disclosure") != lines[0] else sum(item["kind"] == output and item["id"] in st.approved() for item in st.items(run.HELD, app=name))
     finally:
         st.db.close()
     more = f". {again} you had approved and {'is' if again == 1 else 'are'} not out yet {'waits' if again == 1 else 'wait'} for a new yes, since the line under {'it' if again == 1 else 'them'} changed" if again else ""
