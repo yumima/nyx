@@ -804,9 +804,9 @@ def changed(text):
 
 def makers(item):
     """Who makes a change: the engines whose work is in it, from Nyx's own record, and for which of the application's jobs."""
-    made = item.get("makers") or ["an engine that is not known"]
-    later = f', revised by <b>{e(spoken_of(made[1:]))}</b>' if made[1:] else ""
-    return f'<p class="meta makers">Made by <b>{e(spoken_of(made[:1]))}</b>{later} · {e(item["job"])}</p>'
+    made = item.get("makers")
+    later = f', revised by <b>{e(spoken_of(made[1:]))}</b>' if made and made[1:] else ""
+    return f'<p class="meta makers">Made by <b>{e(spoken_of(made[:1]) if made else "an engine that is not known")}</b>{later} · {e(item["job"])}</p>'
 
 
 def beside(change, shut, opens, shuts, by=""):
