@@ -3,6 +3,7 @@
 import contextlib, http.client, io, json, os, pathlib, re, sys, threading, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import api, engines, nyx, run, service, session, state, ui
+from browser import Browser
 import test_flow, test_withdraw
 
 Base = type("Base", (test_withdraw.Base,), {name: value for name, value in vars(test_withdraw.Withdraw).items() if not name.startswith("test_")})
@@ -133,7 +134,7 @@ class Again(Base):
         plan = self.came_to_nothing(); server = ui.server(self.home, 0); port = server.server_address[1]
         self.addCleanup(server.server_close); self.addCleanup(server.shutdown); threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         def ask(method, path, **form):
-            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10); conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Content-Type": "application/x-www-form-urlencoded"})
+            conn = Browser(server, timeout=10); conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Content-Type": "application/x-www-form-urlencoded"})
             answer = conn.getresponse(); body = answer.read().decode(); conn.close(); return answer.status, body, answer.getheader("Location") or ""
         body = ask("GET", "/?view=needs")[1]; self.assertIn('action="/again"', body); token = re.search(r'name="token" value="([^"]+)"', body).group(1)
         self.assertEqual(ask("POST", "/again", id=plan)[0], 403); self.assertIsNotNone(self.entry(plan))   # not without the page's token

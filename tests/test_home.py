@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """An application's home: its work on the left, what was chosen in the middle with the field always under it, a change beside it only where there is one."""
-import html, os, pathlib, re, sys, unittest, unittest.mock
+import html, os, pathlib, re, sys, types, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import chief, nyx, run, service, ui
 from test_page_reads_once import Kept
@@ -79,6 +79,11 @@ class Home(Kept):
             change = {"id": "c1", "kind": "pull-request", "status": run.REJECTED, "made": 3, "content": {"title": "task 1", "for": "p1"}, "reason": words}
             one = ui.Piece("t", "working", (0, 1), "fix", "", "", {}, {"id": "a", "state": "done"}, (*plans, change), True)
             self.assertIn(f"<small>{built} of 2 built</small>", ui.way_of(one)); self.assertRegex(ui.tasks_of(one, [], None, {})[0], f"task 1</b><small>{state}</small>")
+    def test_a_task_that_was_planned_anew_is_listed_once_where_the_old_one_stood(self):
+        made = lambda id, title, at, **more: {"id": id, "kind": "item", "job": "planner", "status": run.DONE, "reason": "", "content": {"title": title}, "made": at, **more}
+        items = [made("aaaaaaaa00", "first", 1, status=run.REPLACED, reason="item cccccccc takes its place"), made("bbbbbbbb00", "second", 2), made("cccccccc00", "first, better", 3)]
+        drawn, shown = ui.tasks_of(types.SimpleNamespace(ask={"id": "a"}, items=items, building=False), [], None, {})
+        self.assertEqual(re.findall(r"<b>(.*?)</b>", drawn), ["first, better", "second"]); self.assertEqual(shown, {one["id"] for one in items})
     def test_a_task_that_is_built_while_another_change_waits_is_of_the_same_work(self):
         self.keep("next-thing", "item", {"title": "next thing", "spec": "do `it`"}, run.DONE, "plan"); self.record(lambda st: st.note(run.state.action_id("example", "plan", "run", ["owner/example0"]), "made/next-thing", 1)); self.close("example-plan-0")
         with run.noted(self.home, "example", "fix"), unittest.mock.patch.object(service, "taker", lambda home, st, config, item: ("at work", "fix", "")):

@@ -247,6 +247,7 @@ def goals_short(home, app=None):
         st.db.close()
 
 
+IDEA = "What it is to be, in its owner's words"   # the first commit of a project that begins with an idea
 STATES = ("needs you", "working", "halted", "not usable", "idle")   # how an application stands, in the order they are listed
 
 
@@ -497,7 +498,7 @@ def at_it_now(home):
         try:
             now = json.loads(note.read_text())
             if now["born"] is not None and run.born(now["pid"]) == now["born"]:   # a note left by a cycle that died says nothing about now
-                found.append({"app": str(now["app"]), "job": str(now["job"]), "since": float(now["since"]), "pid": int(now["pid"])} | ({"review": str(now["review"]), "review since": float(now["review since"])} if "review" in now else {}))
+                found.append({"app": str(now["app"]), "job": str(now["job"]), "since": float(now["since"]), "pid": int(now["pid"])} | ({"review": str(now["review"]), "review since": float(now["review since"])} if "review" in now else {}) | ({"with": {str(task): str(engine) for task, engine in now["with"].items()}} if isinstance(now.get("with"), dict) else {}))
         except (OSError, ValueError, KeyError, TypeError):
             continue
     return sorted(found, key=lambda one: one["since"])
@@ -1187,7 +1188,7 @@ def needed(home, st, item, apps, known):
         return wants(True, first + unsure["ask"], [(one["label"], one["does"]) for one in unsure["answers"]], unsure["place"], note=note)
     import hearing   # here, not at the top: it reads modules that read this one
     if hearing.kept(st, item) and item["status"] in OPEN:
-        place = linked(config["outputs"].get(hearing.account(config, st.said_of(f"owners/{id}")), {}).get("location"))
+        place = written_at(st, config, item)
         return wants(True, "Will you answer this yourself?", [(MINE, "no job is given it or answers it"), (HAND_ON, "the jobs read it like any other post, and an answer they write still waits for your yes")], place, [place] if place else ())
     nothing = unbuilt(home, st, config, item)
     row = st.set_aside_as(id, nothing[0] if nothing else None)
@@ -1338,6 +1339,9 @@ def revision_needs(home, st, item, application, no):
     return None
 
 
+SURE = "Nyx checked: what they wrote about is in the version that is live, and asks again before this is sent."   # of a word Nyx drafted itself: nobody has to weigh it
+
+
 def effect_waits(home, st, item, apps, output, no, known):
     """The question of an effect that waits for a yes, with what each answer does as things stand now."""
     sent, call, application = sending(home, item, apps), calling(home, item, apps), apps[item["app"]]
@@ -1362,7 +1366,7 @@ def effect_waits(home, st, item, apps, output, no, known):
     import campaign   # here, not at the top: it reads this module
     if due := campaign.due(st, config, item):
         return wants(True, ask, [(APPROVE, f"{sends} on {datetime.datetime.fromtimestamp(due):%b %-d at %H:%M}, with the rest of its launch"), (LATER, f"{sends} by the first cycle after it"), *reword, no])
-    return wants(True, ask, [(NOW, goes), (LATER, f"{sends} by the first cycle after it"), *reword, no])
+    return wants(True, ask, [(NOW, goes), (LATER, f"{sends} by the first cycle after it"), *reword, no], note=SURE if st.said_of(f"mended/{item['id']}") is not None else "")
 
 
 def without(home, item):
@@ -1399,6 +1403,12 @@ def proposal_waits(home, st, item, application, no, known):
                      note=f"Your words brought no other plan: {row['why']}. This one still stands." if row and row["stands"] == "nothing" else "")
     if kind in nyx.PROPOSALS:
         thing, note = ("change", closely(home, st, application, item)) if kind == "pull-request" else ("issue", "")
+        if thing == "change" and "code_host" not in config and not merging.by_terminal(home, application, item):   # one press says yes to it and merges it
+            if after.waits == "later":
+                return wants(True, "Go on with this change? It can't be merged now.", [(APPROVE, f"your yes is kept, and you merge it once it can be: {after.reason}"), no], note=note)
+            if not after.allowed:
+                return wants(True, f"This can't be merged, whatever you answer: {after.reason}.", [no], note=note)
+            return wants(True, "Merge this change?", [(MERGE, f"it goes into {run.main_name(home, application)} as one commit under your name" + (", and is pushed to the project's remote" if application.ref.startswith("origin/") else "")), no], note=note)
         if "code_host" not in config:
             return wants(True, f"Go on with this {thing}? No code host is named for it.", [(APPROVE, "it stays a branch of the checkout, and you are shown the command that merges it" if thing == "change" else "it can be opened once a code host is named"), no], note=note)
         where, lacks = at_host(home, config), told_once(known, (item["app"], ""), lambda: codehost.lacking(home, application, home.host()))[1] or ("a plain git remote has no issues" if thing == "issue" and config["code_host"]["connector"] == "git" else "")
@@ -1481,6 +1491,12 @@ def instead_told(item):
     return [plain_line(f"{row['who']} asked for it another way") + (f": {plain_line(row['words'])}" if row["words"] else ""), stands]   # the words are emptied with the item's content
 
 
+def written_at(st, config, item):
+    """Where somebody wrote what is the owner's to answer, as far as it can be told; or else the account it was written to."""
+    import hearing   # here, not at the top: it reads modules that read this one
+    return hearing.post_of(item["content"].get("report", ""), linked(config.get("outputs", {}).get(hearing.account(config, st.said_of(f"owners/{item['id']}")), {}).get("location"))) or ""
+
+
 def came(home, did, id, said):
     """What came of an answer to one item, for the person who gave it: {"tone", "done", "next", "place", "undo",
     "anew", "item"}, `anew` being whether it can be asked for again. `did` is approve, reject, instead, again, edit, undo, judge, merge, posted, not-posted or posted-again, or busy when the record was in use; `said` is what the
@@ -1493,8 +1509,10 @@ def came(home, did, id, said):
         return {"tone": tone, "done": done, "next": then, "place": place, "undo": undo, "anew": anew, "item": found}
     if found is None:
         return told("bad", "Nothing was changed.", stops)
+    import hearing   # here, not at the top: it reads modules that read this one
     status, config, st = found["status"], settings(apps, found["app"]), home.state()
     try:
+        theirs = written_at(st, config or {}, found) if hearing.kept(st, found) else None
         stands = (run.last_round(st, found["id"]) or {}).get("stands")   # of a revision: made is not at the code host yet, and asked or handed is one that was dropped
         word = st.said_of(f"word/{found['id']}") if did in ("posted", "not-posted") and not (st.result(found["id"]) or {}).get("by_hand") else None   # what a person said of an effect that may have been sent, or may have been taken back
     finally:
@@ -1557,6 +1575,8 @@ def came(home, did, id, said):
         ready = stands == "made"
         reached = found["kind"] == "pull-request" and not ready and bool(found["ref"] or config and "code_host" not in config)   # it is where a person merges it: opened, pushed, or the branch it stays
         return told("good" if reached else "bad" if about["yours"] else "soon", f"Approved, and opened at {where}." if about["place"] and not ready else "Approved." if reached else "Your yes is kept." if did == "approve" else "It waits.", about["ask"], place)
+    if status == run.REJECTED and theirs is not None:   # the owner answers what somebody wrote: that is no refusal
+        return told("good", "It is yours to answer.", "No agent is given it or answers it.", theirs)
     if status == run.REJECTED:
         return told("good", "Rejected.", "Nothing is sent." if output else "Its branch is removed, and nothing more happens with it." if found["kind"] == "pull-request" else "Nothing more happens with it.")
     if status == run.LET_GO:
@@ -2209,9 +2229,33 @@ def back_by_chief(home, id, fingerprint, row):
             st.db.close()
 
 
+def yes_with_it(home, id, fingerprint, who):
+    """The yes that a merge holds, for a change that still waits for one: the owner says it to exactly what they were shown, and the guard is asked as for any other. None where the merge can go on, else the answer that says why not."""
+    st = home.state()
+    try:
+        found = st.find_item(id)
+        if found is None or found["kind"] != "pull-request" or found["status"] != run.WAITING or not who or who != owner(home):
+            return None   # `merge` itself says what is the matter
+        apps = run.applications(home)
+        config = settings(apps, found["app"])
+        if run.stopped(home, found["app"]) is not None:
+            return answer(run.REFUSED, "Nyx is stopped: let it run again first")
+        if config is None or "code_host" in config or all(option["label"] != MERGE for option in need(home, found, apps)["options"]):
+            return None
+    finally:
+        st.db.close()
+    said, st = approve(home, found["id"], fingerprint, who), home.state()
+    try:
+        return None if st.item(found["id"])["status"] == run.HELD else said
+    finally:
+        st.db.close()
+
+
 def merge(home, id, fingerprint, who, without=""):
     """The owner's press that merges one change they were shown: exactly that content, into the main branch of a project that
     names no code host. It is a person's alone: no job, no schedule and no engine comes here, and `merging` says how it is done."""
+    if (said := yes_with_it(home, id, fingerprint, who)) is not None:
+        return said
     with state.lock(home.data):
         st = home.state()
         try:
@@ -4150,7 +4194,7 @@ secret = "{name}-key"
 [outputs.{name}]
 connector = "{network}"
 location = "{address}"
-max_a_day = 3
+max_a_day = 12
 disclosure = "Drafted with AI, approved by a person."
 secret = "{name}-key"
 
@@ -4173,15 +4217,16 @@ schedule = "hourly"
 """
 ACCOUNT_POSTS = """# {name}-posts
 
-Write this week's posts for the application's own account at {title}, from the changes you are given.
+Write this week's post for the application's own account at {title}, from the changes you are given.
 
-For each change that a user would notice, make one `{name}` whose content has one field, `text`:
+Choose the one change that matters most to somebody who uses it, or has never heard of it, and make one `{name}` whose content has one field, `text`:
 
-- what changed, in one sentence a user would say, not a developer, and one concrete benefit;
-- at most {most} characters.
+- it starts with what the reader can do now, in words they would say themselves, and gives one concrete benefit;
+- it says what the application is in a few words, by its name, so that a stranger understands it, and ends with its address where you are told one;
+- at most {most} characters, in short sentences, with no dash between them.
 
 Say nothing the changes don't show, give no number that isn't written there, and never name or quote a customer.
-Make at most three, and none when nothing a user would notice changed.
+A mended fault, a small change of looks and what only its makers see make no post. Make none when nothing else changed.
 """
 ACCOUNT_REPLIES = """# {name}-replies
 

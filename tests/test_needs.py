@@ -196,7 +196,7 @@ class Shown(Kept):
         self.assertEqual(body.count('class="wanted"'), 1); self.assertLess(body.index("Post this to"), body.index("Goes on by itself (2)")); self.assertNotIn("<script", body.replace(f"<script>{ui.SCRIPT}</script>", "")); self.assertNotIn('class="flow"', body); self.assertNotIn("http-equiv", body)
         self.assertIn('class="wanted"', self.ask("GET", "/?only=example&view=needs")[1])   # with one application chosen, the same cards
     def test_with_nothing_to_answer_it_says_so_and_what_is_at_work(self):
-        body = self.ask("GET", "/?view=needs")[1]; self.assertIn("Nothing needs you", body); self.assertIn("Nothing is at work now", body)
+        body = self.ask("GET", "/?view=needs")[1]; self.assertIn("Nothing needs you", body); self.assertNotIn("At work now", body)
         with run.noted(self.home, "example", "notes"): self.assertIn("At work now: notes of example", self.ask("GET", "/?view=needs")[1])
     def test_an_items_page_begins_with_the_question_and_its_words_before_the_answers(self):
         item = self.waiting(); body = self.ask("GET", f"/?item={item['id']}")[1]

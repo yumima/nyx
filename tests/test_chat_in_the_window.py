@@ -40,7 +40,7 @@ class InTheWindow(test_page_chief.Fixture):
                     for name in [name for name in left if (signs / name).exists()]: left.pop(name)()
                     time.sleep(.05)
             beside = threading.Thread(target=owner, daemon=True); beside.start()
-            try: ran = subprocess.run(hidden(folder, sys.executable, str(ROOT / "tests/talk.py"), str(ROOT), f"http://127.0.0.1:{self.port}", str(signs)), capture_output=True, text=True, timeout=120)
+            try: ran = subprocess.run(hidden(folder, sys.executable, str(ROOT / "tests/talk.py"), str(ROOT), f"http://127.0.0.1:{self.port}{self.server.base}#{self.server.door}", str(signs)), capture_output=True, text=True, timeout=120)
             finally: over.set(); beside.join(10)
             saw = {one["at"]: one for one in map(json.loads, (line for line in ran.stdout.splitlines() if line.startswith("{")))}
             if (keep := __import__("os").environ.get("NYX_PHOTOGRAPHS")): __import__("shutil").copytree(signs, keep, dirs_exist_ok=True, ignore=__import__("shutil").ignore_patterns("profile"))

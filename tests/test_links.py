@@ -29,6 +29,8 @@ class Links(test_opening.Opening):
         self.signs = "@shop"; self.begin(); self.assertNotIn("the-secret", self.view())
         for place in (self.home.ledger, *pathlib.Path(self.home.config).rglob("*")):
             if place.is_file(): self.assertNotIn(b"the-secret", place.read_bytes(), place)
+    def test_a_key_is_typed_unseen_and_no_browser_offers_to_keep_it(self):
+        drawn = self.view(); self.assertIn('class=secret name="key"', drawn); self.assertNotIn('type="password"', drawn); self.assertIn("input.secret { -webkit-text-security: disc; }", ui.STYLE)   # a browser keeps what it takes for a password, at times outside this computer
     def test_an_error_is_told_without_its_words(self):
         with unittest.mock.patch.object(connect, "account", side_effect=ValueError("the-secret")): self.begin()
         self.assertEqual(self.row("mastodon")["going"]["said"], "it ended on ValueError"); self.assertNotIn("the-secret", self.view())

@@ -4,6 +4,7 @@ import os, pathlib, re, shutil, subprocess, sys, tempfile, unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 import desktop, ui
+from browser import Browser
 from test_page_reads_once import Kept
 
 WINDOW = r'''
@@ -116,7 +117,7 @@ class DefaultBrowser(unittest.TestCase):
     @unittest.skipUnless(next(filter(None, desktop.found_browsers()), None), "no browser of the Chrome family is installed")
     def test_a_browsers_window_asks_it_too_and_stays(self):
         """Its profile is Nyx's own, signed in to nothing: the link is opened by Nyx, not by it."""
-        words = SERVE.replace("X, down", "450, down") + "\nthreading.Timer(4, press).start(); print(desktop.show(f'http://127.0.0.1:{server.server_address[1]}/?only=example&item=gone', pathlib.Path(sys.argv[2]) / 'profile', views=(desktop.browser_window,), shown=shown), flush=True)\n"
+        words = SERVE.replace("X, down", "450, down") + "\nthreading.Timer(4, press).start(); print(desktop.show(server.opens + '&only=example&item=gone', pathlib.Path(sys.argv[2]) / 'profile', views=(desktop.browser_window,), shown=shown), flush=True)\n"
         given, done = self.opened(words); self.assertEqual(set(given), {"https://social.example/@me/1?a=1&b=2"}, done.stdout + done.stderr[-900:])
 
 
@@ -125,7 +126,7 @@ class HandedOut(Kept):
         import http.client, threading, html as text
         shown, asked = desktop.Shown(self.home), []; shown.out = asked.append; server = ui.server(self.home, 0, window=shown); self.addCleanup(server.server_close); self.addCleanup(server.shutdown); threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         def get(path):
-            there = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=20); there.request("GET", path); answer = there.getresponse(); body = answer.read().decode(); there.close(); return answer.status, body
+            there = Browser(server, timeout=20); there.request("GET", path); answer = there.getresponse(); body = answer.read().decode(); there.close(); return answer.status, body
         self.record(lambda st: (st.add_item("gone", "example", "post", "outbox", {"text": "a post"}, ()), st.set_item("gone", "done", "posted", ref="https://social.example/@me/1")))
         self.assertIn('href="https://social.example/@me/1" target="_blank"', get("/?only=example&item=gone")[1]); shown.hands_out = True; body = get("/?only=example&item=gone")[1]; self.assertNotIn('target="_blank"', body)
         way = text.unescape(re.search(r'href="(/out[^"]*)"', body)[1]); self.assertEqual(get(way), (204, "")); self.assertEqual(asked, ["https://social.example/@me/1"])

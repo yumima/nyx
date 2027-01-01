@@ -8,6 +8,7 @@
 Nothing here asks an engine. What is delicate is told by the guard's own words, and the word to a person is Nyx's, for the owner to change."""
 import re
 import subprocess
+import time
 
 import deploy
 import guard
@@ -16,9 +17,18 @@ import run
 import state
 
 THANKS = "Thank you for telling us. This is mended now, and the new version is live."
+GIVEN = "Thank you for the idea. You can use it now: it is in the new version, which is live."   # to who wished for something: nothing was broken
 DAILY = {"password", "dead", "death", "died", "kill", "child", "accident", "war "}   # of the guard's delicate words, those a fault is often told with: no answer to them goes alone, and the jobs still sort them
-GRAVE = ("kill myself", "kill me", "kill you", "kill your", "kill him", "kill her", "want to die", "end my life", "my child", "my kid", "death threat", "someone died", "somebody died")   # the same words, where no program is meant
+GRAVE = ("kill myself", "kill me", "kill you", "kill your", "kill him", "kill her", "want to die", "end my life", "my child", "my kid", "death threat", "someone died", "somebody died",
+         "ambulance", "lots of blood", "electric shock", "got hurt", "was hurt", "hurt myself", "concussion", "in hospital", "to hospital", "unconscious")   # the same words, where no program is meant
+LIMB = "wrist|arm|leg|ankle|elbow|shoulder|collarbone|rib|hip|jaw|tooth|bone|skull"
+PART = f"{LIMB}|back|neck|hand|finger|foot|toe|knee|nose|teeth|face|skin"
+BROKEN = re.compile(rf" (?:(?:broke|broken|breaking|fractured?|sprained|dislocated) (?:(?!on |in |for |by |with )\w+ ){{0,2}}(?:{LIMB})s?|(?:broke|broken|breaking|fractured?|sprained|dislocated|burned|burnt|injured|cut) (?:both )?(?:of )?(?:my|his|her|their|our) (?:\w+ )?(?:{PART})s?"
+                    rf"|(?:my|his|her|their) (?:\w+ )?(?:{PART})s? (?:is|are|was|were|got) (?:\w+ )?(?:broken|fractured|sprained|dislocated|burned|burnt|bleeding)|(?:was|got|am|is|are|were|been|badly|seriously) injured) "
+                    r"(?!buttons?|links?|menus?|builds?|devices?|end|ends|prints?|login|versions?|support|charts?|track\w*|fields?|icons?|pages?|screens?|api)")   # somebody, and no program
 WRITER = re.compile(r"(?:status|post|comment) \S+(?: on post \S+)? by ([^,\n]+)")   # the line Nyx's own connector puts above what somebody wrote
+UNNAMED = "someone"   # what the connectors write where the network gives no name: it says nothing of who it is
+RECENT = 14 * 86400   # seconds: what was written longer ago and led to nothing is not shown any more
 TOLD = 20        # words drafted for one release, at most
 KNOWN = 60       # titles of reports a job is shown, the newest
 LOOKS = 400      # commits of the main branch that are looked at for the one that brought a change
@@ -31,12 +41,22 @@ def account(config, source):
     return next((name for name, one in config.get("outputs", {}).items() if table and of(one) == of(table)), "")
 
 
+def post_of(text, account_):
+    """The address of a post as the line above it names it, where it is on the account's own server; else the account's."""
+    line = str(text).partition("\n")[0]
+    who = WRITER.match(line)
+    found = re.search(r"https://[^\s,]+", line[who.end():] if who else line)
+    host = lambda address: address.split("/")[2] if address.startswith("https://") else ""
+    return found[0] if found and host(account_) and host(found[0]) == host(account_) else account_
+
+
 def heavy(words):
     """The first delicate thing in these words that no trouble with a program is told with, or "". The line above them, with the name of whoever wrote it, is none of them."""
     head, parted, rest = words.partition("\n\n")
     words = rest if parted and run.POSTED.match(head) else words
     spaced = " " + re.sub(r"[\W_]+", " ", guard.plain(words)) + " "
-    return next((one.strip() for one in (*GRAVE, *nyx.DELICATE) if one not in DAILY and " " + one in spaced), "")
+    hurt = BROKEN.search(spaced)
+    return hurt[0].strip() if hurt else next((one.strip() for one in (*GRAVE, *nyx.DELICATE) if one not in DAILY and " " + one in spaced), "")
 
 
 def kept(st, item):
@@ -52,7 +72,8 @@ def owners(home, st, config, source, one):
         word = heavy(text) if isinstance(text, str) and account(config, source) else ""
         if not word:
             return False
-        content = {"title": f"Somebody wrote to you: it is about “{word}”", "report": text}
+        who = WRITER.match(text)
+        content = {"title": f"{who[1][:60] if who else 'Somebody'} wrote to you: it is about “{word}”", "report": text}
         with st.whole():
             st.say(f"owners/{id}", source)
             st.add_item(id, app, next(name for name, job in config["jobs"].items() if source in job["reads"]), "item", content, ("P", "U"))
@@ -90,6 +111,26 @@ def reports(st, config):
             if output and post:
                 found.append((item, output, post[1], shown[0], at))
     return found
+
+
+def unheard(st, config):
+    """What people wrote to its accounts that led to nothing: no answer, no report, and no word for the owner. [what a job was shown of it], the newest first, once every job that reads it has worked through it."""
+    app, found, led = config["name"], {}, set()
+    for run_, given, shown, at in st.given_since(app, time.time() - RECENT):
+        sources = [one.partition("/")[0] for one in given]
+        posts = [(source, match[1]) for source, text in zip(sources, shown) if account(config, source) and (match := run.POSTED.match(text))]
+        if len(given) != len(shown) or not posts:
+            continue
+        made = [item for item in map(st.item, st.made_by(run_)) if item]
+        if len(posts) == 1 and any(item["kind"] == "item" for item in made):   # of several it can't be told which one a report is of
+            led.add(posts[0])
+        led.update((source, item["content"].get("reply_to")) for item in made for source, _ in posts if item["kind"] == account(config, source))
+        for source, id, text in zip(sources, given, shown):
+            if account(config, source) and (match := run.POSTED.match(text)):
+                found[source, match[1]] = (max(at, found.get((source, match[1]), (0,))[0]), id, text)
+    readers = lambda source: [name for name, job in config["jobs"].items() if job["enabled"] and source in job["reads"]]
+    return [text for (source, post), (_, id, text) in sorted(found.items(), key=lambda one: one[1][0], reverse=True)
+            if (source, post) not in led and not any(st.unseen(app, job, [id]) for job in readers(source))]
 
 
 def brought(application, st, pull):
@@ -172,7 +213,7 @@ def look(home, app):
                     record.let_go(item)   # it is over: the same trouble told again is a report of its own
             for item, output, post, shown, brought_ in due:
                 who = WRITER.match(shown)
-                told_of = [f"thanked/{app}/{output}/{post}", *([f"thanked/{app}/{output}/{item['id']}/{who[1].casefold()}"] if who else [])]   # one word to one person, however many posts they wrote of it
+                told_of = [f"thanked/{app}/{output}/{post}", *([f"thanked/{app}/{output}/{item['id']}/{who[1].casefold()}"] if who and who[1] != UNNAMED else [])]   # one word to one person, however many posts they wrote of it
                 if len(told) == TOLD:
                     break
                 if any(st.said_of(one) is not None for one in told_of):
@@ -180,7 +221,7 @@ def look(home, app):
                 job = next((name for name, one in config["jobs"].items() if one["enabled"] and output in one["makes"] and one["mode"] not in ("shadow", "draft")), "")
                 if not job:
                     continue
-                content = {"text": THANKS, "reply_to": post}
+                content = {"text": GIVEN if item["content"].get("kind") == "wish" else THANKS, "reply_to": post}
                 id = state.action_id(app, job, output, content)
                 step = state.action_id(app, job, "run", [f"mended/{post}"])
                 with record.whole():

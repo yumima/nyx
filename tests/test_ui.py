@@ -2,6 +2,7 @@
 import http.client, json, os, pathlib, re, sys, threading, time, tomllib, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import engines, run, service, state, ui
+from browser import Browser
 import test_path
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})
@@ -18,7 +19,7 @@ class Page(Fixture):
         """What a button started beside the page has ended: it writes in folders that go when a test does."""
         for one in self.server.beside.started: one.join(60); self.assertFalse(one.is_alive(), "what the page started still runs")
     def ask(self, method, path, form=None, host=None):
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn = Browser(self.server, timeout=10)
         conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Host": host or f"127.0.0.1:{self.port}", "Content-Type": "application/x-www-form-urlencoded"})
         answer = conn.getresponse(); body = answer.read().decode(); conn.close()
         return answer.status, body, answer.getheader("Location") or "", answer.getheader("Content-Security-Policy") or ""
