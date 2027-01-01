@@ -49,6 +49,17 @@ class Merging(test_needs.Kept):
         self.assertEqual(run.git(self.app, "branch", "--list", "nyx/*"), ""); self.assertEqual(service.item(self.home, "1")["status"], run.DONE)
         self.assertEqual([line["by"] for line in service.log(self.home, limit=None) if line["stage"] == "merge"], ["the-owner"])
         self.assertEqual(self.merge(item)["result"], run.REFUSED)   # pressed twice: once is all
+    def theirs(self, **more):
+        """A change made from what a stranger wrote: it waits for a yes before all else."""
+        content = self.change(**more)["content"]; self.record(lambda st: (st.add_item("s1", "example", "fix", "pull-request", content, ("U",)), st.set_item("s1", run.WAITING, "a yes"))); return service.item(self.home, "s1")
+    def test_one_press_says_yes_to_what_a_stranger_asked_for_and_merges_it(self):
+        item = self.theirs(); self.assertEqual(self.labels(self.need(item)), ["Merge", "Reject"]); self.assertEqual(self.merge(item)["result"], run.DONE); self.assertTrue((self.app / "new.txt").exists())
+        self.assertEqual([(line["stage"], line["by"]) for line in service.log(self.home, limit=None) if line["stage"] in ("yes", "merge")], [("yes", "the-owner"), ("merge", "the-owner")])
+    def test_nobody_else_and_nothing_else_than_was_shown_is_merged_with_a_yes(self):
+        item = self.theirs()
+        for how in ({"who": "sam"}, {"who": ""}, {"who": "nyx"}, {"fingerprint": "0" * 16}):
+            before = self.at(); self.assertEqual(self.merge(item, **how)["result"], run.REFUSED, how); self.assertEqual((self.at(), service.item(self.home, "s1")["status"]), (before, run.WAITING))
+        self.assertEqual([line for line in service.log(self.home, limit=None) if line["stage"] == "yes"], [])
     def test_with_a_remote_it_is_pushed_and_the_folder_follows(self):
         far, item = self.remote(), self.change(); self.assertIn("pushed to the project's remote", self.need(item)["options"][0]["does"])
         self.assertEqual(self.merge(item)["result"], run.DONE); self.assertEqual(run.git(far, "rev-parse", self.main), self.at()); self.assertTrue((self.app / "new.txt").exists())

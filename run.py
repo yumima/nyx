@@ -3032,6 +3032,14 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 return task(one)
         try:
             try:
+                outcome, before = turn(), given_to[one["id"]][1]
+                if outcome["changed"] or revising is not None or behind[0] is None or before == behind[1] or stopped(home, app) is not None:
+                    return outcome
+                if most is not None and keep(lambda st: st.starts_since(app, "coding", day)) >= most:
+                    return outcome
+                keep(lambda st: st.turn(app, job_name, *maker_of(host, before), "nothing"))   # what the first can't do goes to the one behind it, once, under the same yes
+                keep(lambda _: handed_over(home, app, job_name, one, before, behind[1], outcome["cause"]))
+                given_to[one["id"]] = behind
                 return turn()
             except engines_module.Away as error:   # a server that is down keeps no work waiting where another engine stands behind it
                 before = given_to[one["id"]][1]

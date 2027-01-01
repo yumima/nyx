@@ -35,6 +35,13 @@ def account(config, source):
     return next((name for name, one in config.get("outputs", {}).items() if table and of(one) == of(table)), "")
 
 
+def post_of(text, account_):
+    """The address of a post as the line above it names it, where it is on the account's own server; else the account's."""
+    found = re.search(r"https://[^\s,]+", str(text).partition("\n")[0])
+    host = lambda address: address.split("/")[2] if address.startswith("https://") else ""
+    return found[0] if found and host(account_) and host(found[0]) == host(account_) else account_
+
+
 def heavy(words):
     """The first delicate thing in these words that no trouble with a program is told with, or "". The line above them, with the name of whoever wrote it, is none of them."""
     head, parted, rest = words.partition("\n\n")
@@ -57,7 +64,8 @@ def owners(home, st, config, source, one):
         word = heavy(text) if isinstance(text, str) and account(config, source) else ""
         if not word:
             return False
-        content = {"title": f"Somebody wrote to you: it is about “{word}”", "report": text}
+        who = WRITER.match(text)
+        content = {"title": f"{who[1][:60] if who else 'Somebody'} wrote to you: it is about “{word}”", "report": text}
         with st.whole():
             st.say(f"owners/{id}", source)
             st.add_item(id, app, next(name for name, job in config["jobs"].items() if source in job["reads"]), "item", content, ("P", "U"))

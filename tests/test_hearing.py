@@ -84,6 +84,9 @@ class Hearing(test_opening.Opening):
         self.st.step("one", "input", lambda: texts); self.st.step("one", "given", lambda: ids); self.st.step("one", "made/an-answer", lambda: True); self.st.add_item("an-answer", "shop", f"{self.called}-replies", self.called, {"text": "Yes", "reply_to": "31"}, ("P", "U"))
         self.st.saw("shop", f"{self.called}-replies", ids); self.assertEqual(told(), before)   # another job has yet to read them
         self.st.saw("shop", "feedback", ids); self.assertEqual(told(), ["Buy bikes here", *before]); self.assertIn("Buy bikes here", ui.passed_over(self.home, self.app.config)); self.assertNotIn("near me", ui.passed_over(self.home, self.app.config))
+    def test_the_way_to_a_post_leads_to_the_accounts_own_server_alone(self):
+        for line, wanted in (("status 1 by a, https://s.example/@a/1, public", "https://s.example/@a/1"), ("status 1 by a, https://evil.example/@a/1", "https://s.example/@me"), ("status 1 by a\n\nhttps://s.example/x", "https://s.example/@me")): self.assertEqual(hearing.post_of(line, "https://s.example/@me"), wanted)
+        self.assertEqual(hearing.post_of("status 1 by a, https://s.example/@a/1", ""), "")
     def test_what_waits_for_the_owner_stays_theirs_whatever_the_settings_say(self):
         self.sensed(); self.assertTrue(hearing.owners(self.home, self.st, {**self.app.config, "outputs": {}}, f"{self.called}-mentions", {"id": "13@1", "text": "x"}))
     def test_each_post_is_sorted_by_itself_beside_the_titles_there_are(self):

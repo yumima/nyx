@@ -1187,7 +1187,7 @@ def needed(home, st, item, apps, known):
         return wants(True, first + unsure["ask"], [(one["label"], one["does"]) for one in unsure["answers"]], unsure["place"], note=note)
     import hearing   # here, not at the top: it reads modules that read this one
     if hearing.kept(st, item) and item["status"] in OPEN:
-        place = linked(config["outputs"].get(hearing.account(config, st.said_of(f"owners/{id}")), {}).get("location"))
+        place = hearing.post_of(item["content"].get("report", ""), linked(config["outputs"].get(hearing.account(config, st.said_of(f"owners/{id}")), {}).get("location")))
         return wants(True, "Will you answer this yourself?", [(MINE, "no job is given it or answers it"), (HAND_ON, "the jobs read it like any other post, and an answer they write still waits for your yes")], place, [place] if place else ())
     nothing = unbuilt(home, st, config, item)
     row = st.set_aside_as(id, nothing[0] if nothing else None)
@@ -1399,6 +1399,8 @@ def proposal_waits(home, st, item, application, no, known):
                      note=f"Your words brought no other plan: {row['why']}. This one still stands." if row and row["stands"] == "nothing" else "")
     if kind in nyx.PROPOSALS:
         thing, note = ("change", closely(home, st, application, item)) if kind == "pull-request" else ("issue", "")
+        if thing == "change" and "code_host" not in config and not merging.by_terminal(home, application, item):   # one press says yes to it and merges it
+            return wants(True, "Merge this change?", [(MERGE, f"it goes into {run.main_name(home, application)} as one commit under your name" + (", and is pushed to the project's remote" if application.ref.startswith("origin/") else "") + paused), no], note=note)
         if "code_host" not in config:
             return wants(True, f"Go on with this {thing}? No code host is named for it.", [(APPROVE, "it stays a branch of the checkout, and you are shown the command that merges it" if thing == "change" else "it can be opened once a code host is named"), no], note=note)
         where, lacks = at_host(home, config), told_once(known, (item["app"], ""), lambda: codehost.lacking(home, application, home.host()))[1] or ("a plain git remote has no issues" if thing == "issue" and config["code_host"]["connector"] == "git" else "")
@@ -2209,9 +2211,31 @@ def back_by_chief(home, id, fingerprint, row):
             st.db.close()
 
 
+def yes_with_it(home, id, fingerprint, who):
+    """The yes that a merge holds, for a change that still waits for one: the owner says it to exactly what they were shown, and the guard is asked as for any other. None where the merge can go on, else the answer that says why not."""
+    st = home.state()
+    try:
+        found = st.find_item(id)
+        if found is None or found["kind"] != "pull-request" or found["status"] != run.WAITING or not who or who != owner(home):
+            return None   # `merge` itself says what is the matter
+        apps = run.applications(home)
+        config = settings(apps, found["app"])
+        if config is None or "code_host" in config or run.stopped(home, found["app"]) is not None or all(option["label"] != MERGE for option in need(home, found, apps)["options"]):
+            return None
+    finally:
+        st.db.close()
+    said, st = approve(home, found["id"], fingerprint, who), home.state()
+    try:
+        return None if st.item(found["id"])["status"] == run.HELD else said
+    finally:
+        st.db.close()
+
+
 def merge(home, id, fingerprint, who, without=""):
     """The owner's press that merges one change they were shown: exactly that content, into the main branch of a project that
     names no code host. It is a person's alone: no job, no schedule and no engine comes here, and `merging` says how it is done."""
+    if (said := yes_with_it(home, id, fingerprint, who)) is not None:
+        return said
     with state.lock(home.data):
         st = home.state()
         try:
