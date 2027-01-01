@@ -40,6 +40,10 @@ class Outage(test_deploy.Deploy):
         self.assertNotIn("shop.example.com answers.", drawn)   # that was so when it went live
         self.rises(); self.assertNotIn('role="alert"', ui.launch(self.home, "k", "example"))
 
+    def test_an_applications_home_begins_with_what_is_down(self):
+        self.assertEqual(ui.alarm(self.home, "k", "example"), ""); self.falls(); drawn = ui.page(self.home, "k", only="example", view="done")
+        self.assertLess(drawn.index("shop.example.com is down"), drawn.index("<h2>Done</h2>")); self.assertIn('<span class="dot working wrong">', drawn); self.rises(); self.assertEqual(ui.alarm(self.home, "k", "example"), "")
+
 
 for name in [name for name in dir(Outage) if name.startswith("test") and name not in vars(Outage)]: setattr(Outage, name, None)   # those of the class it stands on run there
 if __name__ == "__main__": unittest.main()

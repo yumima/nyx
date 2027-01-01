@@ -1486,6 +1486,21 @@ def went_down(token, app, out, can):
             + (button("deploy", token, f"Go back to {old['commit'][:7]}", "go", f"Put commit {old['commit'][:7]} of {app} live again", app=app, commit=old["commit"]) if old and can else "") + "</div>")
 
 
+def alarm(home, token, app):
+    """The same above whatever is open at an application's home: what is down comes before all that is done. "" while it answers, or where it can't be told."""
+    import deploy, outage   # here, not at the top: they read the modules this one does
+    application = run.applications(home).get(app)
+    if application is None or application.config is None:
+        return ""
+    st = home.state()
+    try:
+        out = outage.now(home, st, app)
+        at = deploy.stands(home, st, application) if out else None
+        return went_down(token, app, out, bool(at["command"]) and not at["runs"]) if out else ""
+    finally:
+        st.db.close()
+
+
 def staying(home, token, app):
     """Whether Nyx goes on while its window is closed, and the button that switches it."""
     import ops   # here, not at the top: only this needs it
@@ -1626,7 +1641,7 @@ def occasion(home, token, app, config):
             f'<form class="how" method="post" action="/occasion"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}"><label>What it is about<textarea name="about" maxlength="{campaign.ABOUT}" required rows="3"></textarea></label>'
             f'<label>When <input type="datetime-local" name="at" required value="{first:%Y-%m-%dT%H:%M}"></label><button>Write the posts</button></form></details>')
     waits = sum(item["status"] == run.WAITING for one in told for item, _ in one["posts"])
-    return f'<section class="part"><h3><span class="dot {"needs" if waits else "fine" if told else "off"}"></span>Launch day<small>{f"{waits} waiting for you" if waits else "planned" if told else "not planned"}</small></h3>{shown}{form}</section>'
+    return f'<section class="part"><h3><span class="dot {"needs" if waits else "fine" if told else "off"}"></span>Launch day<small>{f"{waits} waiting for you" if waits else "posted" if told and all(item["status"] == run.DONE for one in told for item, _ in one["posts"]) else "planned" if told else "not planned"}</small></h3>{shown}{form}</section>'
 
 
 def of_it(home, token, app):
@@ -1759,6 +1774,8 @@ def team_view(home, token, app, said=""):
 
 def brief(one):
     """How a piece of work stands, in a few words: what the owner is asked for, or who has it."""
+    if one.group == "done" and len(one.items) == 1 and one.items[0]["content"].keys() == {"title", "report"} and one.items[0]["status"] == run.REJECTED:
+        return one.how.replace(run.REJECTED, "answered by you", 1)
     if one.group != "needs":
         return f"{one.who} · {one.how}"
     waiting = [item for item in one.items if item["status"] in service.OPEN]
@@ -1968,9 +1985,9 @@ def side(token, now, inbox, chosen, app, found, work, on=""):
     application as service.projects tells of it, `work` what `pieces` tells, or None where it can't be read, and `on` the entry that is open: "new", "chief", "done" or a piece."""
     def to(**more): return e("/?" + urllib.parse.urlencode({"only": app, **more}))
     def entry(one):
-        small = brief(one)
+        small, down = brief(one), one.group == "working" and bool(one.items) and one.items[0]["job"] == service.nyx.MONITOR
         return (f'<a class="entry{" on" if one is on else ""}" href="{to(**one.where)}"><b title="{e(one.title)}">{coded(shortly(one.title, 56))}</b>'
-                f'<small title="{e(small)}"><span class="dot {one.group} {one.dot}"></span>{e(small)}</small></a>')
+                f'<small title="{e(small)}"><span class="dot {one.group} {"wrong" if down else one.dot}"></span>{e(small)}</small></a>')
     def group(name):
         mine = [one for one in work or () if one.group == name]
         listed = mine[:LATEST] if name == "done" else mine
@@ -2757,6 +2774,8 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
         fresh = view == "new" or view in ("", "work") and to and not said   # with nothing under way, a new task
         middle, named, on = "", ("New task" if fresh else "Chat", app), "new" if fresh else "chief"
     words = BEGINNINGS[int(begun) - 1] if begun in ("1", "2", "3") and not middle else ""
+    if middle and on != "launch":   # there it stands at its place
+        middle = alarm(home, token, app) + middle
     drawn = desk(named, side(token, now, inbox, app if only else "", app, found, work, on), f'<div class="work"><article>{middle}</article></div>' if middle else FRESH if on == "new" and to and not begun else conversation(home, app, said, anew=view == "new"),
                  field(token, app, open_, words, moving, one.key if one else "", view == "needs" and not only and len(found) > 1, cannot(home, app) if middle or on == "new" and (not to or begun) else "", to if on == "new" and not begun else ""), right)   # the conversation says it itself
     return keep_chosen(drawn, app) if only else drawn
