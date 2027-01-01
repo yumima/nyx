@@ -2698,7 +2698,7 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
         if item is None:
             id = (shown_first(one.items, inbox) or {}).get("id")
             item = service.item(home, id, shares=True) if id else None
-            if item and item["kind"] == "item" and not any(each["id"] == item["id"] and each["need"]["yours"] for each in inbox) and tasks_of(one, inbox, None, {})[0]:   # its tasks are approved: how they stand is what there is to see, and none of them is opened unasked
+            if item and (item["kind"] == "item" or item["status"] == run.DONE) and not any(each["id"] == item["id"] and each["need"]["yours"] for each in inbox) and tasks_of(one, inbox, None, {})[0]:   # its tasks are approved, or this one's change is merged: how they stand is what there is to see, and none of them is opened unasked
                 item = None
             if one.ask and one.group != "working" and not any(each["id"] in {mine["id"] for mine in one.items} for each in inbox) and result_of(home, token, one):   # its goal was looked at: that is what there is to see, not the last of its tasks
                 item = None

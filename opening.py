@@ -50,7 +50,7 @@ Make one item for each task, at most four, each a change that stands by itself a
 - `spec`: what to change, as steps in order: the file each step touches, what it does afterwards, the names to use, and what must stay as it is.
 - `done`: the finish line, a list of one to eight plain sentences that are true once the work is done, one line each, 300 characters at most.
 - `test`: the test that comes with it: its file, what it sets up and what it checks, so that it fails without the change.
-- `files`: every path the change touches, its test included, as a list of plain relative paths; a folder that gets several new files as `folder/*`.
+- `files`: every path the change touches, as a list of plain relative paths; a folder that gets several new files as `folder/*`. Its own test is among them, and so is each other test that expects what this change makes different, such as a sentence of the page, a call or an answer: also one that an earlier task of your plan brings. Say in `spec` what those tests expect from then on.
 - `after`: only for a task that needs the change of another item of this same answer in the main branch first: that item's `title`, letter for letter.
 - `risks`: what could go wrong or needs the owner's decision, in a sentence or two; "none seen" when there is none.
 
