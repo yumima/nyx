@@ -122,6 +122,7 @@ def heard(home, sound, kind):
 
 
 DIVIDER = re.compile(r"[-*_=~\s\u2013\u2014]+")   # a line drawn between two parts of an answer
+SENTENCE_END = re.compile(r"[.!?](?= )|[。！？]+[”’」』）)】》〉〕]*")   # Chinese and Japanese put no space after a sentence
 
 
 def aloud(text):
@@ -134,8 +135,8 @@ def aloud(text):
     if len(said) <= LONGEST_SAID:
         return said
     cut = said[:LONGEST_SAID]
-    end = max(cut.rfind(sign) for sign in (". ", "! ", "? "))
-    return (cut[:end + 1] if end > 0 else cut.rpartition(" ")[0] + ".") + " The rest is on the page."
+    end = max((one.end() for one in SENTENCE_END.finditer(said) if one.start() and one.end() <= LONGEST_SAID), default=0)
+    return (cut[:end] if end else re.sub(r" \S{0,40}\Z", "", cut) + ".") + " The rest is on the page."
 
 
 def spoken(home, text):
