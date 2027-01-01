@@ -84,7 +84,8 @@ def act(request):
     if one is not None:
         with common.before(common.bearer()):
             data, kind = common.form("file", one, description=one["shows"])
-            put = common.told(f"{root}/api/v2/media", "POST", data, {**common.bearer(), **kind})
+            with common.given():
+                put = common.told(f"{root}/api/v2/media", "POST", data, {**common.bearer(), **kind})
             for wait in (1, 2, 4, 8):   # a server may take a moment with it, and names no address until then
                 if put.get("url"):
                     break

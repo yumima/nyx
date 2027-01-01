@@ -119,6 +119,17 @@ def send(url, body, headers):
         raise
 
 
+@contextlib.contextmanager
+def given():
+    """A picture is put up within this. An account that was connected without leave for pictures is refused here, and says what helps."""
+    try:
+        yield
+    except urllib.error.HTTPError as error:
+        if error.code == 403:
+            raise Unfit("the network refused the picture: connect the account again, which asks for leave to put up pictures", True) from None
+        raise
+
+
 def picture(request):
     """The picture Nyx gives beside an effect's content, as {"data": its bytes, "type", "shows", "width", "height"}; None where the effect has none."""
     one = request.get("picture")

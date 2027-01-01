@@ -532,7 +532,7 @@ def carry(home, st, application, item):
     decision = guard.decide(action, config, now)
     status = DONE if decision.allowed else {"yes": WAITING, "later": HELD, "draft": DRAFT}.get(decision.waits, REFUSED)
     reason, ref = decision.reason, None
-    if status == WAITING and (why := st.said_of(f"anew/{id}")):
+    if status == WAITING and not st.approved_by(id, agreed(config, item)) and (why := st.said_of(f"anew/{id}")):
         reason = f"you are asked anew, since {why}"
     if st.news(f"guard/{id}", f"{decision.allowed}/{status}/{reason}/{state.digest(item['content'])}"):   # an item held for the same reason is recorded once
         record(home, app=app, job=job, stage="guard", item=id, kind=kind, result="allowed" if decision.allowed else status, reason=reason)
@@ -3666,6 +3666,15 @@ def broke(home, st, app, error):
                lambda content: f"Nyx could not finish its work on this application since {content['since']}: {cause}; its next cycle tries again")
 
 
+def sound(content):
+    """Can this be kept and sent as text? Half of a sign that takes two can't."""
+    try:
+        json.dumps(content, ensure_ascii=False).encode("utf-8")
+        return True
+    except (UnicodeEncodeError, TypeError, ValueError):
+        return False
+
+
 def propose(home, st, application, job_name, proposal, source="", maker=None):
     """Keep one proposal as an item and take it to the guard. A proposal of the wrong shape is dropped and recorded.
     `maker` is the engine and model it came from, as Nyx chose them; None where that is not known."""
@@ -3676,9 +3685,15 @@ def propose(home, st, application, job_name, proposal, source="", maker=None):
     if kind not in (*nyx.INSIDE, *nyx.PROPOSALS, *config.get("outputs", {})) or not isinstance(content, dict):
         record(home, app=app, job=job_name, stage="decide", result="dropped", reason="a proposal needs a kind this application has, and a content")
         return "dropped"   # the kind itself is not recorded: it is whatever the engine wrote
+    if not sound(content):
+        record(home, app=app, job=job_name, stage="decide", result="dropped", reason="it holds signs that are no text")
+        return "dropped"
+    if kind in config.get("outputs", {}) and isinstance(content.get("picture"), dict):   # what Nyx read of a picture stands in such a form, and an engine writes none
+        record(home, app=app, job=job_name, stage="decide", result="dropped", reason="its picture is not named by its name")
+        return "dropped"
     if config.get("outputs", {}).get(kind, {}).get("connector") in pictures.TAKE:
         try:
-            content = pictures.keep(home, application, content)
+            content = pictures.keep(home, application, content, config["outputs"][kind]["connector"])
         except pictures.Unusable as error:
             record(home, app=app, job=job_name, stage="decide", result="dropped", reason=f"its picture can't be used: {error}")
             return "dropped"
@@ -3717,6 +3732,9 @@ def propose(home, st, application, job_name, proposal, source="", maker=None):
     st.tell(id, marked(home, st, application, job_name))   # what its job was told then: a record is read by it, since a job with new instructions is not the job it was
     if key:
         st.found(app, job_name, key, id, source)
+    import campaign   # here, not at the top: it reads this module
+    if source and kind in config.get("outputs", {}) and campaign.writes(st, app, source):
+        st.say(f"anew/{id}", "")
     return carry(home, st, application, st.item(id))[0]
 
 

@@ -46,14 +46,8 @@ def plan(home, app, about, starts, who):
         return service.answer(run.REFUSED, f"say what it is about, in {ABOUT} characters at most")
     if starts is None or not time.time() < starts < time.time() + FURTHEST * 86400:
         return service.answer(run.REFUSED, f"its time is ahead of now, by {FURTHEST} days at most")
-    result = service.ask(home, app, "marketing", asking(about, outputs), who)
-    if result["result"] == "asked":
-        st = home.state()
-        try:
-            st.say(f"campaign/{app}/{result['reason']}", json.dumps({"about": about, "starts": starts, "outputs": list(outputs), "at": time.time()}))
-        finally:
-            st.db.close()
-    return result
+    return service.ask(home, app, "marketing", asking(about, outputs), who,
+                       also=lambda st, id: st.say(f"campaign/{app}/{id}", json.dumps({"about": about, "starts": starts, "outputs": list(outputs), "at": time.time()})))
 
 
 def kept(st, app):
@@ -62,20 +56,43 @@ def kept(st, app):
     return sorted(({"id": about.removeprefix(head), **json.loads(what)} for about, what in st.said_under(head)), key=lambda one: -one["at"])
 
 
+def run_for(app, one):
+    """The name of the run that writes the posts of one occasion."""
+    return state.action_id(app, "marketing", "run", [f"owner/{one['id']}"])
+
+
 def posts(st, app, one):
-    """The ids of the posts that were written for it, in the order of their accounts."""
-    return st.made_by(state.action_id(app, "marketing", "run", [f"owner/{one['id']}"]))
+    """The ids of the posts that were written for it."""
+    return st.made_by(run_for(app, one))
+
+
+def timed(st, app, one):
+    """Its posts in the order of their accounts, each with its time: [(the item, the time)]. A second one at an account comes SPACE after the first."""
+    times, listed = {}, []
+    for item in sorted((item for item in map(st.item, posts(st, app, one)) if item and item["kind"] in one["outputs"]), key=lambda item: one["outputs"].index(item["kind"])):
+        number = times[item["kind"]] = times.get(item["kind"], -1) + 1
+        listed.append((item, one["starts"] + number * SPACE))
+    return listed
+
+
+def writes(st, app, run):
+    """Does this run write the posts of an occasion? Each of them then waits for its own yes, also at an account that posts by itself."""
+    return any(run == run_for(app, one) for one in kept(st, app))
+
+
+def due(st, config, item):
+    """The time a post goes out at where its yes names none: that of its occasion, while it is ahead; 0 for any other, and for one a person posts by hand."""
+    if config.get("outputs", {}).get(item["kind"], {}).get("connector") in (None, nyx.BY_HAND):
+        return 0
+    return next((at for one in kept(st, config["name"]) for each, at in timed(st, config["name"], one) if each["id"] == item["id"] and at > time.time()), 0)
 
 
 def found(home, st, app):
     """Each that stands, the newest first, with its posts: {"id", "about", "starts", "posts": [(the item, its time)], "missing": the accounts nothing was written for}."""
     told = []
     for one in [one for one in kept(st, app) if one["at"] > time.time() - 2 * FURTHEST * 86400][:SHOWN]:
-        items, times, listed = [item for item in map(st.item, posts(st, app, one)) if item and item["kind"] in one["outputs"]], {}, []
-        for item in sorted(items, key=lambda item: one["outputs"].index(item["kind"])):
-            number = times[item["kind"]] = times.get(item["kind"], -1) + 1
-            listed.append((item, one["starts"] + number * SPACE))
-        told.append({**one, "posts": listed, "missing": [name for name in one["outputs"] if name not in times] if items else []})
+        listed = timed(st, app, one)
+        told.append({**one, "posts": listed, "missing": [name for name in one["outputs"] if name not in {item["kind"] for item, _ in listed}] if listed else []})
     return told
 
 
@@ -83,14 +100,16 @@ def held(home, st, config, item):
     """Why a post that was approved for a time, and whose time has come, is not sent now: ("wait", the reason) for one that goes out by itself later,
     ("ask", the reason) for one its owner is asked about anew, ("", "") for one that may go."""
     app, when = config["name"], st.not_before(item["id"], run.agreed(config, item))
-    if not when or config.get("outputs", {}).get(item["kind"], {}).get("connector") not in (*nyx.AUTO_CONNECTORS, "tiktok") or item["content"].get("reply_to"):
+    if not when:
         return "", ""
     mine = None
     for one in kept(st, app):
         others = posts(st, app, one)
         mine = one if item["id"] in others else mine
-        if item["id"] in others and (back := [other for other in map(st.item, others) if other and other["id"] != item["id"] and other["status"] == run.UNDONE and other["changed"] > yes_at(st, item["id"])]):
+        if item["id"] in others and (back := [other for other in map(st.item, others) if other and other["id"] != item["id"] and float(st.said_of(f"back/{other['id']}") or 0) > yes_at(st, item["id"])]):
             return "ask", f"another post of the same occasion, at {back[0]['kind']}, was taken back after you approved this one"
+    if mine is None and (config.get("outputs", {}).get(item["kind"], {}).get("connector") not in (*nyx.AUTO_CONNECTORS, "tiktok") or item["content"].get("reply_to")):
+        return "", ""   # a letter, or an answer to somebody
     late = mine is not None and time.time() - when > LATE   # an occasion is over; any other post is as good the day after
     if run.fallen(st, config, run.own_addresses(home.host(), app)) is True:
         return ("ask", "the application was down at its time") if late else ("wait", "the application is down: it is sent once it answers again")

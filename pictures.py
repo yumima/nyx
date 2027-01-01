@@ -3,10 +3,13 @@
 
 A job names a picture, by its path in the main branch or by the name of one Nyx took, and says in words what it shows. Nyx reads it itself and keeps
 a copy under the digest of its bytes; the item holds that digest, so a yes is to this very picture, and another one under the same name is not sent for it."""
+import contextlib
 import hashlib
+import os
 import pathlib
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import tempfile
@@ -15,8 +18,9 @@ import time
 import nyx
 import run
 
-TAKE = ("x", "bluesky", "mastodon", "facebook", nyx.BY_HAND)   # the outputs whose posts can have one
-MOST = 5_000_000       # bytes: the least that a network here which names a limit takes, but for Bluesky, whose connector holds to its own
+MOST = 5_000_000       # bytes: the least that a network here which names a limit takes, but for Bluesky
+TAKE = {"x": MOST, "bluesky": 1_000_000, "mastodon": MOST, "facebook": MOST, nyx.BY_HAND: MOST}   # the outputs whose posts can have one, and the bytes of the largest
+NO_LINK = ("facebook",)   # where a post with a picture has no link of its own
 SAYS = 1000            # characters of what it shows in words
 LISTED = 30            # as many as a job is told of
 LEAST = 320            # pixels across, for one that is offered: a smaller one is an icon
@@ -79,7 +83,7 @@ def found(home, application, name):
         raise Unusable(f"the main branch has no file {name[:200]}") from None
 
 
-def keep(home, application, content):
+def keep(home, application, content, connector):
     """A post's content with its picture read and kept: what a job named becomes {"name", "sha256", "type", "width", "height", "bytes", "shows"}. One without a picture
     comes back as it is. Raises Unusable."""
     if not content.get("picture"):
@@ -90,8 +94,10 @@ def keep(home, application, content):
     if len(shows) > SAYS:
         raise Unusable(f"what it shows is said in more than {SAYS} characters")
     data = found(home, application, content["picture"])
-    if len(data) > MOST:
-        raise Unusable(f"it is larger than {MOST // 1_000_000} MB")
+    if len(data) > TAKE[connector]:
+        raise Unusable(f"it is larger than the {TAKE[connector] // 1_000_000} MB that account takes")
+    if connector in NO_LINK and content.get("link"):
+        raise Unusable("a post with a picture there has no link of its own: the address goes into its text")
     type_, wide, high = kind(data)
     sha, folder = hashlib.sha256(data).hexdigest(), place(home, application.config["name"]) / "kept"
     folder.mkdir(parents=True, exist_ok=True)
@@ -155,7 +161,8 @@ def press(home, app, address, who, go):
 def of(item):
     """What an item holds of its picture, as `keep` wrote it; None for one without."""
     one = item["content"].get("picture") if isinstance(item["content"], dict) else None
-    return one if isinstance(one, dict) and isinstance(one.get("sha256"), str) else None
+    texts, numbers = ("name", "sha256", "type", "shows"), ("width", "height", "bytes")
+    return one if isinstance(one, dict) and all(isinstance(one.get(name), str) for name in texts) and all(type(one.get(name)) is int for name in numbers) else None
 
 
 def offered(home, application, job):
@@ -172,15 +179,18 @@ def offered(home, application, job):
         if len(names) >= LISTED:
             break
         try:
-            _, wide, high = kind(found(home, application, name))
+            data = found(home, application, name)
+            _, wide, high = kind(data)
         except (Unusable, struct.error):
             continue
         if wide >= LEAST:
-            names.append(f"{name}: {wide} by {high}, in the main branch")
+            names.append(f"{name}: {wide} by {high}, {max(1, len(data) // 1000)} kB, in the main branch")
     if not names:
         return ""
+    limits = "".join([f" At `{name}` it has at most {TAKE[table['connector']] // 1000} kB." for name, table in config["outputs"].items() if name in job["makes"] and TAKE.get(table["connector"], MOST) < MOST]
+                     + [f" At `{name}` a post with a picture has no field `link`: put the address in its text." for name, table in config["outputs"].items() if name in job["makes"] and table["connector"] in NO_LINK])
     return ("\n\nPictures. A post may have one of these, where it shows what the words are about. Put its name, exactly as it stands before the colon, in the field `picture`, and in the field `shows` "
-            "say in one sentence what can be seen on it, for those who can't see it. Say nothing of it that you were not told; where you don't know what it shows, leave both fields out.\n- " + "\n- ".join(names))
+            "say in one sentence what can be seen on it, for those who can't see it. Say nothing of it that you were not told; where you don't know what it shows, leave both fields out." + limits + "\n- " + "\n- ".join(names))
 
 
 def take(home, app, address, browsers=None):
@@ -191,13 +201,22 @@ def take(home, app, address, browsers=None):
         raise Unusable("no browser of the Chrome family is on this computer")
     if not re.match(r"https?://[^\s/]+", address or ""):
         raise Unusable("no address is named where it can be seen")
+    import monitor   # here, not at the top: it reads modules that read this one
+    if wrong := monitor.ask(address)[0]:
+        raise Unusable(f"the page does not answer as it should: {wrong}")
     folder = place(home, app)
     folder.mkdir(parents=True, exist_ok=True)
     profile = tempfile.mkdtemp(prefix="nyx-picture-")
     try:
         out = pathlib.Path(profile) / "page.png"
-        subprocess.run([path, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", f"--user-data-dir={profile}/profile",
-                        f"--window-size={WIDE},{HIGH}", "--virtual-time-budget=8000", f"--screenshot={out}", address], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=PATIENCE)
+        browser = subprocess.Popen([path, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", f"--user-data-dir={profile}/profile",
+                        f"--window-size={WIDE},{HIGH}", "--virtual-time-budget=8000", f"--screenshot={out}", address], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        try:
+            browser.wait(PATIENCE)
+        finally:   # it starts programs of its own, and they end with it
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(browser.pid, signal.SIGKILL)
+            browser.wait()
         data = out.read_bytes()
         kind(data)
     except subprocess.TimeoutExpired:

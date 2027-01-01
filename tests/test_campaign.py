@@ -19,6 +19,10 @@ class Campaign(test_opening.Opening):
         for kind in (self.called, "reddit"): run.propose(self.home, st, self.app, "marketing", {"kind": kind, "content": {"text": f"Out now, {kind}."}}, step)
         (one,) = campaign.found(self.home, st, "shop"); return st, one
     def yes(self, st, item, at=None): st.approve(item["id"], run.agreed(self.app.config, item), self.owner, later=self.starts if at is None else at)
+    def taken_back(self, item):
+        """Its owner presses it, and the network gives no answer: what they want holds all the same."""
+        st = self.home.state(); self.addCleanup(st.db.close); st.once(item["id"], "shop", "marketing", item["kind"], lambda: {"ref": "x", "undo": {"status": "1"}})
+        with unittest.mock.patch.dict(run.applications(self.home)["shop"].config["outputs"][item["kind"]]), unittest.mock.patch.object(connectors, "undo", side_effect=TimeoutError): self.assertEqual(service.undo(self.home, item["id"], self.owner)["result"], run.UNKNOWN)
     def carry(self, st, item, now=None):
         with unittest.mock.patch.object(time, "time", lambda real=time.time: (now or real())): return run.carry(self.home, st, self.app, st.item(item["id"]))
     def test_only_the_owner_plans_one_with_something_to_say_and_a_time_ahead(self):
@@ -31,16 +35,28 @@ class Campaign(test_opening.Opening):
     def test_it_goes_out_at_its_time_and_not_before(self):
         st, one = self.written(); item = one["posts"][0][0]; self.yes(st, item); self.assertEqual(self.carry(st, item)[0], run.HELD); self.act.assert_not_called()
         self.assertEqual(self.carry(st, item, self.starts + 60)[0], run.DONE); self.act.assert_called_once()
+    def test_an_account_that_posts_by_itself_has_the_posts_of_an_occasion_wait(self):
+        alone = {"autopost": {}, "alone": True, "earned": 99, "down": False}
+        with unittest.mock.patch.object(run, "situation", lambda *args, real=run.situation: real(*args) | alone), unittest.mock.patch.dict(self.app.config["outputs"][self.called], alone=True, disclosure="Drafted with AI."), unittest.mock.patch.dict(self.app.config["jobs"]["marketing"], mode="alone"):
+            st, one = self.written(); self.assertEqual({item["status"] for item, _ in one["posts"]}, {run.WAITING}); self.act.assert_not_called()
+            run.propose(self.home, st, self.app, "marketing", {"kind": self.called, "content": {"text": "An ordinary one."}}); self.act.assert_called_once()   # any other goes, so it is the occasion that holds them
+            run.propose(self.home, st, self.app, "marketing", {"kind": self.called, "content": {"text": "With one.", "picture": "x.png", "shows": "x"}}); self.act.assert_called_once()
+    def test_a_yes_that_names_no_time_is_for_the_time_of_the_occasion(self):
+        st, one = self.written(); item = service.shown(one["posts"][0][0]); result = service.approve(self.home, item["id"], item["fingerprint"], self.owner); self.assertEqual(result["result"], run.HELD); self.act.assert_not_called()
+        self.assertEqual(st.not_before(item["id"], run.agreed(self.app.config, item)), self.starts)
+    def test_a_post_whose_words_are_not_plain_is_shown_in_full_and_has_no_yes_there(self):
+        asked = self.plan()["reason"]; st = self.home.state(); self.addCleanup(st.db.close)
+        run.propose(self.home, st, self.app, "marketing", {"kind": self.called, "content": {"title": "x", "body": "hidden words"}}, state.action_id("shop", "marketing", "run", [f"owner/{asked}"])); page = ui.launch(self.home, "k", "shop"); self.assertIn("hidden words", page); self.assertNotIn("Approve for this time", page)
     def test_it_waits_while_the_application_is_down_and_is_asked_anew_once_that_was_long(self):
         st, one = self.written(); item = one["posts"][0][0]; self.yes(st, item)
         with unittest.mock.patch.object(run, "fallen", return_value=True):
             told = self.carry(st, item, self.starts + 60); self.assertEqual(told[0], run.HELD); self.assertIn("is down", told[1]); self.act.assert_not_called()
         self.assertEqual(self.carry(st, item, self.starts + 120)[0], run.DONE); st.db.close()
     def test_one_taken_back_has_the_others_asked_anew_and_never_sent_alone(self):
-        st, one = self.written(); item, other = (each for each, _ in one["posts"]); self.yes(st, item); st.set_item(other["id"], run.UNDONE, "taken back"); told = self.carry(st, item, self.starts + 60)
+        st, one = self.written(); other, item = (each for each, _ in one["posts"]); self.yes(st, item); st.set_item(other["id"], run.DONE, ""); self.taken_back(other); told = self.carry(st, item, self.starts + 60)
         self.assertEqual(told[0], run.WAITING); self.assertIn("was taken back", told[1]); self.act.assert_not_called(); self.assertIn("was taken back", self.carry(st, item, self.starts + 120)[1])
         action, now = run.question(self.home, st, self.app, st.item(item["id"])); self.assertIs(now["touched"], True)
-        self.yes(st, item, self.starts + 200); self.assertEqual(self.carry(st, item, self.starts + 300)[0], run.DONE)   # a new yes stands
+        self.yes(st, item, self.starts + 200); self.assertEqual(self.carry(st, item, self.starts + 300)[0], run.YOURS)   # a new yes stands: this one is posted by hand
     def test_one_long_past_is_asked_anew_and_any_other_post_is_not(self):
         st, one = self.written(); item = one["posts"][0][0]; self.yes(st, item); told = self.carry(st, item, self.starts + campaign.LATE + 60); self.assertEqual(told[0], run.WAITING); self.assertIn("long past", told[1])
         run.propose(self.home, st, self.app, "marketing", {"kind": self.called, "content": {"text": "Another."}}); lone = next(each for each in st.items(app="shop") if each["content"].get("text") == "Another."); self.yes(st, lone); self.assertEqual(self.carry(st, lone, self.starts + campaign.LATE + 60)[0], run.DONE)
