@@ -1498,7 +1498,7 @@ def launch(home, token, app, said=""):
     else:
         waits, out = sum(one["status"] in service.OPEN for one in posts), sum(one["status"] == run.DONE and one["kind"] != "draft" for one in posts)
         listed = "".join(f'<li><a href="/?item={e(one["id"])}"><span class="dot"></span><b>{cut(title_of(one), 120, coded) or e(one["kind"])}</b><small>{e(one["status"])}</small></a></li>' for one in posts[-3:][::-1])
-        market = part("fine" if job["enabled"] else "off", "Marketing", (f"{waits} waiting for you" if waits else f"{out} posted" if out else "on") if job["enabled"] else "switched off", f'<ul class="tasks">{listed}</ul>' if listed else '<p class="meta">Nothing is written yet.</p>')
+        market = part("fine" if job["enabled"] else "off", "Marketing", (f"{waits} waiting for you" if waits else f"{out} posted" if out else "on") if job["enabled"] else "switched off", f'<ul class="tasks">{listed}</ul>' if listed else '<p class="meta">Nothing is written yet.</p>' + (button("market-ask", token, "Write the first post", "go", f"Write the first post of {app}", app=app) if job["enabled"] else ""))
     could, let_ = opening.may_post(application), (home.host() or {}).get("applications", {}).get(app, {}).get("autopost", {})
     gone = "".join(f'<p class="meta">{e(output)} can&#x27;t post by itself now.</p>' + button("by-itself", token, "Ask me every time", "", f"{output}: ask me every time", app=app, output=output, on="no") for output, one in let_.items() if output not in could and not one.get("off"))
     market = market.removesuffix("</section>") + "".join(let_post(home, token, app, application, output) for output in opening.may_post(application)) + gone + "</section>"
@@ -1551,6 +1551,46 @@ def let_post(home, token, app, application, output):
     return (f'<details class="let"><summary>{e(output)} posts by itself <small>{e(state_)}</small></summary><p class="meta">{e(table["location"])}. A post by itself links to your own addresses alone, names nobody, and waits for you while your application is down. One that you take back ends it until it is earned again.</p>{f"<ul class=meta>{counted}</ul>" if bounds is not None else ""}'
             f'<form class="how" method="post" action="/by-itself"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}"><input type="hidden" name="output" value="{e(output)}">{fields}<button name="on" value="yes">{"Save" if bounds is not None else "Let it post within these"}</button></form>'
             + (button("by-itself", token, "Ask me every time", "", f"{output}: ask me every time", app=app, output=output, on="no") if bounds is not None or older else "") + "</details>")
+
+
+def links_view(home, token, app, said=""):
+    """Where an application is connected to, for its owner: each network with its account or the form that connects one, and the way to who builds it and who writes about it."""
+    import links   # here, not at the top: it reads the modules this one does
+    told = f'<div class="said" role="status">{e(said)}</div>' if said else ""
+    application = run.applications(home).get(app)
+    if application is None or application.config is None:
+        return '<h2>Connections</h2><p class="stopped">Its settings can&#x27;t be used now.</p>'
+    words = lambda text: re.sub(r"https://[^\s,;:()]*[^\s,;:().]", lambda one: f'<a href="{one[0]}"{OUT}>{one[0]}</a>', e(text))
+    found, hidden = links.rows(home, app), lambda **fields: "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in {"token": token, "app": app, **fields}.items())
+    drawn = ""
+    for one in found:
+        going, accounts = one["going"], one["accounts"]
+        state_ = "connecting" if going.get("state") == "busy" else "not connected" if not accounts else "by hand" if one["by_hand"] else "connected" if all(each["ok"] for each in accounts) else "needs you"
+        dot = {"connecting": "busy", "connected": "fine", "by hand": "fine", "needs you": "wrong"}.get(state_, "off")
+        body = "".join(f'<p><a href="{e(each["place"])}"{OUT}>{e(each["place"])}</a><br><small class="meta">{e(each["said"])}</small></p><div class="row">'
+                       + (button("link-try", token, "Check it", "", f"Check {each['place']}", app=app, output=each["output"]) if each["key"] and each["ok"] else "")
+                       + (button("link-off", token, "Disconnect", "", f"Disconnect {each['place']}", app=app, output=each["output"]) if each["ok"] else "") + "</div>" for each in accounts)
+        if going.get("state") == "busy":
+            body += f'<p>{e(going["said"])}.</p>' + (f'<p><a class="chip" href="{e(going["page"])}"{OUT}>Sign in at {e(one["title"])}</a></p>' if going["page"] else "")
+        elif going.get("state") == "failed":
+            body += f'<p class="stopped">Not connected: {e(going["said"])}</p>'
+        elif going.get("state") == "left":
+            body += f'<p class="meta">{e(going["said"][:1].upper() + going["said"][1:])}.</p>'
+        about = f'<p class="meta">{words(one["needs"])}</p>' + (f'<p class="meta">{words(one["terms"][:1].upper() + one["terms"][1:])}.</p>' if one["terms"] else "")
+        if going.get("state") != "busy" and (not accounts or not all(each["ok"] for each in accounts)):
+            if one["by_hand"]:
+                form_ = about + button("link", token, "Write posts for it", "", f"Write posts for {one['title']}", app=app, network=one["network"])
+            else:
+                fields = "".join(f'<label>{e(label)}<input type="{"password" if secret else "text"}" name="{name}" maxlength="{links.LONGEST}" autocomplete="off" spellcheck="false" autocapitalize="none"{"" if name == "own" and one["network"] == "x" else " required"}></label>' for name, label, secret in one["fields"])
+                form_ = about + f'<form class="how" method="post" action="/link" autocomplete="off">{hidden(network=one["network"])}{fields}<button>Connect</button></form>'
+            body += f'<details{" open" if going.get("state") == "failed" else ""}><summary>{"Connect it again" if accounts else "Connect"}</summary>{form_}</details>'
+        drawn += f'<section class="part"><h3><span class="dot {dot}"></span>{e(one["title"][:1].upper() + one["title"][1:])}<small>{e(state_)}</small></h3>{body}</section>'
+    import connect
+    ticks = "".join(f'<label class="tick"><input type="checkbox" name="net.{name}" value="yes"{" checked" if name in links.offered(home, app) else ""}><span>{e(row["title"][:1].upper() + row["title"][1:])}</span></label>' for name, row in connect.NETWORKS.items() if name != "mail")
+    to = lambda view: "/?" + urllib.parse.urlencode({"only": app, "view": view})
+    return (f'<h2>Connections</h2>{told}<p class="meta">A key you type here is kept encrypted on this computer, once the network says it belongs to the account. Each post waits for your yes until you say otherwise under <a href="{e(to("launch"))}">Launch</a>.</p>'
+            f'<div class="launch">{drawn}</div><details><summary>Choose the networks</summary><form class="how" method="post" action="/links">{hidden()}{ticks}<button>Save</button></form></details>'
+            f'<p class="meta">Which AI does which work is under <a href="{e(to("team"))}">Team</a>, where your users write and what is watched under <a href="{e(to("launch"))}">Launch</a>, and every AI of this computer under <a href="/?view=connections">Setup</a>.</p>')
 
 
 def team_view(home, token, app, said=""):
@@ -1779,6 +1819,7 @@ def at_work_now(home, app, one):
 
 PLUS = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>'
 ROCKET = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3.500M4 7.500l4-4 4 4M3 13.500h10"/></svg>'
+TIES = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.700 9.300a2.800 2.800 0 0 0 4 0l2-2a2.830 2.830 0 0 0-4-4l-.800.800M9.300 6.700a2.800 2.800 0 0 0-4 0l-2 2a2.830 2.830 0 0 0 4 4l.800-.800"/></svg>'
 PEOPLE = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8.200 5.500a2.200 2.200 0 1 1-4.400 0a2.200 2.200 0 0 1 4.400 0M2 13c.300-2.500 1.800-3.700 4-3.700s3.700 1.200 4 3.700M10.500 3.400a2.200 2.200 0 0 1 0 4.200M11.700 9.500c1.400.500 2.200 1.700 2.400 3.500"/></svg>'
 WORDS = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7.500h-6l-3 2.500v-2.500h-2z"/></svg>'
 
@@ -1803,7 +1844,7 @@ def side(token, now, inbox, chosen, app, found, work, on=""):
     mine = next((one for one in found if one["name"] == app), None)
     wrong = [] if work is None else [UNLISTED] if mine is None else [f"Paused: nothing is built, sent or asked. To go on, in a terminal: nyx resume {app}" if mine["stop"] and mine["name"] in now["alone"] and not now["stop"] else f'Paused: {mine["stop"]}' if mine["stop"] else "", mine["problem"], ALL_OFF if mine["on"] == 0 else ""]   # said only while it is so: nothing here goes on before that is mended
     return (f'<div class="side"><header>{brand(now, inbox, chosen)}</header><input type="checkbox" id="work" aria-label="Show the work"><label for="work">Work of {e(app)}</label><nav aria-label="Work">{choice(found, "", app, True)}{"".join(f"<p class=stopped>{e(line)}</p>" for line in wrong if line)}'
-            f'<a class="new{" on" if on == "new" else ""}" href="{to(view="new")}">{PLUS}New task</a><a class="talk{" on" if on == "chief" else ""}" href="{e(chief_at(app))}">{WORDS}Chat</a><a class="talk{" on" if on == "launch" else ""}" href="{to(view="launch")}">{ROCKET}Launch</a><a class="talk{" on" if on == "team" else ""}" href="{to(view="team")}">{PEOPLE}Team</a>{drawn}</nav><div class="foot">{DETAILS}{halting(token, now, app)}</div></div>')
+            f'<a class="new{" on" if on == "new" else ""}" href="{to(view="new")}">{PLUS}New task</a><a class="talk{" on" if on == "chief" else ""}" href="{e(chief_at(app))}">{WORDS}Chat</a><a class="talk{" on" if on == "launch" else ""}" href="{to(view="launch")}">{ROCKET}Launch</a><a class="talk{" on" if on == "links" else ""}" href="{to(view="links")}">{TIES}Connections</a><a class="talk{" on" if on == "team" else ""}" href="{to(view="team")}">{PEOPLE}Team</a>{drawn}</nav><div class="foot">{DETAILS}{halting(token, now, app)}</div></div>')
 
 
 def cannot(home, app):
@@ -2451,7 +2492,7 @@ def keep_chosen(drawn, only):
 
 HOOD = {"applications": "Projects", "pipeline": "Pipeline", "agents": "Agents", "changes": "Changes", "system": "System", "connections": "Setup"}   # what the details show, as the page's title calls it
 TABS = {"agents": "agents", "pipeline": "agents", "changes": "changes", "connections": "connections", "applications": "connections", "system": "connections"}   # the tab each of them stands under: three are enough to choose from, and the others are reached from within
-AT_HOME = ("needs", "work", "new", "done", "chief", "launch", "team")   # what an application's home is asked for by name; "work" is the home itself
+AT_HOME = ("needs", "work", "new", "done", "chief", "launch", "links", "team")   # what an application's home is asked for by name; "work" is the home itself
 
 
 def renews(seconds):
@@ -2565,6 +2606,9 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
         middle, named = (outcome(token, service.came(home, did, about, said), did) if said else "") + needing(home, token, [one for one in inbox if not only or one["app"] == only], only), ("Needs you", only)
     elif view == "launch":
         middle, named, on = launch(home, token, app, said), ("Launch", app), "launch"
+        moving = moving or 'class="dot busy"' in middle
+    elif view == "links":
+        middle, named, on = links_view(home, token, app, said), ("Connections", app), "links"
         moving = moving or 'class="dot busy"' in middle
     elif view == "team":
         middle, named, on = team_view(home, token, app, said), ("Team", app), "team"
@@ -3794,6 +3838,14 @@ def handler(home, token, port, beside, window=None):
                     with contextlib.suppress(RuntimeError):   # no thread can be started: the asking is kept, and the loop takes it up
                         self.take_up(app, "marketing")
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": "The first post is being written." if result["result"] == "asked" else f"{result['result']}: {result['reason']}"}))
+            elif self.path == "/market-ask":   # the first post of an account that is connected
+                import opening   # here, not at the top: it reads the modules this one does
+                app = form.get("app", "")
+                result = service.ask(home, app, "marketing", opening.FIRST_POST, who) if who else service.answer(run.REFUSED, "this computer has no owner yet")
+                if result["result"] == "asked":
+                    with contextlib.suppress(RuntimeError):   # no thread can be started: the asking is kept, and the loop takes it up
+                        self.take_up(app, "marketing")
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": "The first post is being written." if result["result"] == "asked" else f"{result['result']}: {result['reason']}"}))
             elif self.path == "/market-on":   # its owner lets the account that was connected in a terminal be posted from, each post after their yes
                 import opening   # here, not at the top: it reads the modules this one does
                 app = form.get("app", "")
@@ -3802,6 +3854,17 @@ def handler(home, token, port, beside, window=None):
                     with contextlib.suppress(RuntimeError):   # as above
                         self.take_up(app, "marketing")
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": "The first post is being written." if result["result"] == "asked" else f"{result['result']}: {result['reason']}"}))
+            elif self.path in ("/link", "/links", "/link-try", "/link-off"):   # its owner connects an account, chooses the networks, asks one or takes one away
+                import links   # here, not at the top: it reads the modules this one does
+                app = form.get("app", "")
+                if self.path == "/link":
+                    result = links.begin(home, app, form.get("network", ""), {name: form.get(name, "") for name in ("address", "client", "own", "key")}, who, go=beside.go)
+                elif self.path == "/links":
+                    result = links.choose(home, app, [name.removeprefix("net.") for name in form if name.startswith("net.")], who)
+                else:
+                    result = (links.tried if self.path == "/link-try" else links.off)(home, app, form.get("output", ""), who)
+                said = result["reason"][:1].upper() + result["reason"][1:]
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "links", "said": (said + "." if said else "") if result["result"] == run.DONE else f"Not done: {result['reason']}"}))
             elif self.path == "/by-itself":   # its owner says what an account may post without their yes
                 import opening   # here, not at the top: it reads the modules this one does
                 app, count, bounds = form.get("app", ""), lambda name: int(form[name]) if re.fullmatch("[0-9]{1,3}", form.get(name, "")) else -1, None

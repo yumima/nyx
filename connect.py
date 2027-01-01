@@ -658,6 +658,15 @@ location = "https://creator.xiaohongshu.com/publish/publish"
 max_a_day = 3
 disclosure = "Drafted with AI, approved by a person."
 """},
+    "youtube": {"title": "YouTube, by hand", "connector": nyx.BY_HAND, "does": ("post",),
+                "needs": "your own channel, signed in at https://studio.youtube.com; Nyx takes no key for it",
+                "terms": "videos a program uploads stay private until Google has checked that program: you upload the video yourself, and Nyx writes its title and description",
+                "asks": (), "tables": """[outputs.{name}]
+connector = "by-hand"
+location = "https://studio.youtube.com"
+max_a_day = 1
+disclosure = "Drafted with AI, approved by a person."
+"""},
     "reddit": {"title": "Reddit, by hand", "connector": nyx.BY_HAND, "does": ("post",),
                "needs": "your own account there, signed in at https://www.reddit.com; Nyx takes no key for it",
                "terms": "it takes no new programs at its interface since 31 October 2026: you post each text yourself, after your yes; many subreddits have rules on promotion, so read them first",

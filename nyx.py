@@ -133,6 +133,7 @@ SECRETS = {
 # A source carries U (text written by strangers) and P (private data). Nyx's own connectors are listed
 # here; a connector an application brings (./connectors/...) counts as both.
 SOURCE_CONNECTORS = {"folder": "U", "web": "U", "feed": "U", "github-issues": "U", "github-runs": "U", "mastodon": "U", "bluesky": "U", "x": "U", "tiktok": "U", "facebook": "U", "mail": "U", "mcp": "U", "s3": "U"}   # folder: files in a folder on this computer; the others: network/<name>.py
+NETWORKS_FIRST = ("x", "youtube", "reddit", "tiktok", "rednote", "facebook")   # what the page offers of connect.NETWORKS until the owner chooses others
 BY_HAND = "by-hand"   # the output a person carries out; Nyx hands the finished text over and sends nothing
 OUTPUT_CONNECTORS = ("file", "mastodon", "bluesky", "x", "facebook", "mail", "mcp", "tiktok", BY_HAND)   # Nyx's own connectors for effects. file: one line per effect, in a file on this computer; by-hand: no program; the others: network/<name>.py
 REACHES = {"https": 443, "imaps": 993, "smtps": 465}   # how a connector's location may begin, and the port it reaches when the location names none
@@ -659,10 +660,10 @@ def host_problems(host):
     # deploy = "<command>", address = "<address>": how the owner puts it live, and where it then is. Only their own press runs it.
     # watch = "<address>": the monitor asks it beside the addresses the application names itself; written once it was put live there.
     grants = host.get("applications", {})
-    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "approval", "alarm_to", "deploy", "address", "watch", "autopost"}
-                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("owner",) if name == "approval" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "alarm_to", "deploy", "address", "watch", "autopost"))
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "approval", "alarm_to", "deploy", "address", "watch", "autopost", "networks"}
+                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("owner",) if name == "approval" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "alarm_to", "deploy", "address", "watch", "autopost", "networks"))
                                          for grant in grants.values()):
-        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", approval = "owner", monthly_cap, suggestions, engines, spare, at_once, chief, alarm_to, deploy, address, watch, autopost, keeps, reads, and web and api, the addresses of its code host']
+        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", approval = "owner", monthly_cap, suggestions, engines, spare, at_once, chief, alarm_to, deploy, address, watch, autopost, networks, keeps, reads, and web and api, the addresses of its code host']
     for name, grant in grants.items():
         if "engines" in grant and (not isinstance(grant["engines"], dict) or not all(isinstance(engine, str) and engine for engine in grant["engines"].values())):
             return [f"applications.{name}.engines must be a table of job = the engine that does it"]
@@ -678,6 +679,8 @@ def host_problems(host):
             return [f"applications.{name}: address and watch must each be an http or https address, with no sign-in in it"]
         if "autopost" in grant and (wrong := autopost_problem(grant["autopost"])):
             return [f"applications.{name}.autopost{wrong}"]
+        if "networks" in grant and not (isinstance(grant["networks"], list) and all(isinstance(one, str) and re.fullmatch("[a-z]{1,20}", one) for one in grant["networks"])):
+            return [f"applications.{name}.networks must be a list of the networks its page offers"]
         if "alarm_to" in grant and not (isinstance(grant["alarm_to"], str) and re.fullmatch(r"[^\s@<>,;\"]+@[^\s@<>,;\"]+", grant["alarm_to"])):
             return [f"applications.{name}.alarm_to must be the one mail address an alarm goes to, and nothing beside it"]   # what stands there is not repeated: it is the owner's own
         if "monthly_cap" in grant and (type(grant["monthly_cap"]) is not int or grant["monthly_cap"] < 0):

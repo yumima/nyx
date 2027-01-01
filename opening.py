@@ -21,6 +21,7 @@ import codehost
 import connect
 import connectors
 import engines
+import keys
 import ledger
 import newapp
 import nyx
@@ -491,15 +492,15 @@ def account_ready(application):
         return "", ""
 
 
-def posting(home, name, who):
+def posting(home, name, who, first=True):
     """Switch on the account that `nyx connect account` prepared for an application Nyx keeps the settings of: its posts and its replies then wait for
-    their owner's yes, each in its exact words, and the first post is asked for. Returns service.answer's."""
+    their owner's yes, each in its exact words, and with `first` the first post is asked for. Returns service.answer's."""
     application = run.applications(home).get(name)
     called, _ = account_ready(application) if application is not None and application.config is not None else ("", "")
     if not called:
         return service.answer(run.REFUSED, f"no account waits to be switched on: nyx connect account {name} <address>")
     def change(files, config):
-        tree, new = application.settled[0], {}
+        tree = application.settled[0]
         branch = service.ACCOUNT_BRANCH + called
         if run.git(tree, "merge-base", branch, application.settled[1]) != run.git(tree, "rev-parse", f"{branch}^"):
             raise connect.Refused(f"the branch {branch} was not made from these settings")
@@ -512,16 +513,14 @@ def posting(home, name, who):
         text = theirs["app.toml"].decode("utf-8")
         for one in (f"{called}-posts", f"{called}-replies"):
             text = in_job(text, one, "mode", "approve")
-        if "marketing" in config["jobs"]:   # what it writes goes to the account from now on
-            text = in_job(in_job(text, "marketing", "makes", [called]), "marketing", "mode", "approve")
-        else:
-            text += job("marketing", "write posts about what this application can do", ["owner", "files"], [called], hands(home)["strong"], "approve")
-            new = {"jobs/marketing.md": WRITER.encode("utf-8"), "cases/marketing.toml": CASES["marketing"].encode("utf-8")}
+        text, new = writes_to(text, config, called, hands(home)["strong"])   # what it writes goes to the account too from now on
         return {**theirs, **new, "app.toml": text.encode("utf-8")}
     why = resettled(home, name, who, "marketing", change)
     if why:
         return service.answer(run.REFUSED, why)
     run.git(application.settled[0], "branch", "--quiet", "-D", service.ACCOUNT_BRANCH + called)   # what it held is in the main branch, and it would be offered again
+    if not first:
+        return service.answer(run.DONE, called)
     return service.ask(home, name, "marketing", FIRST_POST, who)
 
 
@@ -541,6 +540,55 @@ def marketed(home, name, posts, who):
         return {"app.toml": text.encode("utf-8"), "jobs/marketing.md": WRITER.encode("utf-8"), "cases/marketing.toml": CASES["marketing"].encode("utf-8")}
     why = resettled(home, name, who, "marketing", change)
     return service.answer(run.REFUSED, why) if why else service.ask(home, name, "marketing", FIRST_POST, who)
+
+
+def writes_to(text, config, name, strong):
+    """app.toml with the job that writes posts writing for this output too, and the files it needs where it is new. Each post waits for a yes."""
+    if "marketing" in config["jobs"]:
+        makes = [one for one in config["jobs"]["marketing"]["makes"] if one != "draft"]
+        return in_job(in_job(text, "marketing", "makes", [*makes, *([name] if name not in makes else [])]), "marketing", "mode", "approve" if config["jobs"]["marketing"]["mode"] != "alone" else "alone"), {}
+    return (text + job("marketing", "write posts about what this application can do", ["owner", "files"], [name], strong, "approve"),
+            {"jobs/marketing.md": WRITER.encode("utf-8"), "cases/marketing.toml": CASES["marketing"].encode("utf-8")})
+
+
+def handed(home, name, network, who):
+    """Have posts written for a network where a person posts them, as its fixed settings in connect.NETWORKS say. Returns why not, or ""."""
+    def change(files, config):
+        if network in config.get("outputs", {}):
+            raise connect.Refused(f"it has an output called {network} already")
+        text = files["app.toml"].decode("utf-8").rstrip("\n") + "\n\n" + connect.NETWORKS[network]["tables"].format(name=network)
+        text, new = writes_to(text, config, network, hands(home)["strong"])
+        return {**new, "app.toml": text.encode("utf-8")}
+    return resettled(home, name, who, f"posts for {network}", change)
+
+
+def unhanded(home, name, output, who):
+    """Take such an output out of the settings again. Returns why not, or ""."""
+    def change(files, config):
+        text, head = files["app.toml"].decode("utf-8"), f"\n[outputs.{connect.toml_key(output)}]\n"
+        at = text.find(head)
+        if at < 0 or config.get("outputs", {}).get(output, {}).get("connector") != nyx.BY_HAND:
+            raise connect.Refused(f"the output {output} is not written as Nyx writes it: take it out there by hand")
+        end = text.find("\n[", at + 1)
+        text = text[:at] + (text[end:] if end > 0 else "\n")
+        for one, table in config["jobs"].items():
+            if output in table["makes"]:
+                left = [each for each in table["makes"] if each != output]
+                text = in_job(in_job(text, one, "makes", left or ["draft"]), one, "mode", table["mode"] if left else "draft")
+        return {"app.toml": text.encode("utf-8")}
+    return resettled(home, name, who, f"no posts for {output}", change)
+
+
+def read_first(home, name, network, handle, who):
+    """Name an account whose settings no branch is made for, such as one at TikTok: its figures alone, since no job makes what it takes as a post. Returns why not, or ""."""
+    def change(files, config):
+        row, called = connect.NETWORKS[network], service.account_name(config, files, network, keys.held(home, name))
+        tables = row["tables"].format(name=called, handle=handle).partition("[outputs.")[0]
+        text, secret = files["app.toml"].decode("utf-8"), f'{called}-key = {json.dumps(row["key"])}\n'
+        head = service.SECRETS_HEAD.search(text)
+        text = text[:head.end()] + secret + text[head.end():] if head else text.rstrip("\n") + f"\n\n[secrets]\n{secret}"
+        return {"app.toml": (text.rstrip("\n") + "\n\n" + tables).encode("utf-8")}
+    return resettled(home, name, who, f"the account at {network}", change)
 
 
 LINES = ("Drafted with AI, approved by a person.", "Written with AI.")   # what Nyx writes under a post that had a yes, and under one of an account that posts by itself
