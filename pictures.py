@@ -116,6 +116,42 @@ def shown(home, app, sha):
         return None
 
 
+def latest(home, app, name):
+    """One Nyx took, by its name, as (its bytes, its type); None for any other."""
+    try:
+        data = (place(home, app) / name).read_bytes() if SHOT.fullmatch(name or "") else b""
+        return data, kind(data)[0]
+    except (OSError, Unusable):
+        return None
+
+
+TAKING = {}   # application -> "busy", or why the last one could not be taken: of this start of Nyx alone
+
+
+def press(home, app, address, who, go):
+    """Its owner has a picture taken of the live page. It is taken beside. Returns service.answer's."""
+    import service   # here, not at the top: it reads this module's neighbours
+    if not who or who != service.owner(home):
+        return service.answer(run.REFUSED, "only the owner of this computer has one taken")
+    if TAKING.get(app) == "busy":
+        return service.answer(run.REFUSED, "one is being taken")
+    TAKING[app] = "busy"
+    def work():
+        why = "it ended on an error"
+        try:
+            take(home, app, address)
+            why = ""
+        except Unusable as error:
+            why = str(error)
+        finally:
+            TAKING[app] = why
+    try:
+        go(work)
+    except RuntimeError:
+        TAKING[app] = "this computer can't start the work now"
+    return service.answer(run.DONE, "a picture is being taken")
+
+
 def of(item):
     """What an item holds of its picture, as `keep` wrote it; None for one without."""
     one = item["content"].get("picture") if isinstance(item["content"], dict) else None

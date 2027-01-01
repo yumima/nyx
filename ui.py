@@ -1509,7 +1509,7 @@ def launch(home, token, app, said=""):
         market = part("fine" if job["enabled"] else "off", "Marketing", (f"{waits} waiting for you" if waits else f"{out} posted" if out else "on") if job["enabled"] else "switched off", f'<ul class="tasks">{listed}</ul>' if listed else '<p class="meta">Nothing is written yet.</p>' + (button("market-ask", token, "Write the first post", "go", f"Write the first post of {app}", app=app) if job["enabled"] else ""))
     could, let_ = opening.may_post(application), bounds_of(home, app)
     gone = "".join(f'<p class="meta">{e(output)} can&#x27;t post by itself now.</p>' + button("by-itself", token, "Ask me every time", "", f"{output}: ask me every time", app=app, output=output, on="no") for output, one in let_.items() if output not in could and not one.get("off"))
-    market = market.removesuffix("</section>") + "".join(let_post(home, token, app, application, output) for output in opening.may_post(application)) + gone + "</section>"
+    market = market.removesuffix("</section>") + "".join(let_post(home, token, app, application, output) for output in opening.may_post(application)) + gone + (of_it(home, token, app) if at["address"] and now else "") + "</section>"
     # operations
     watched = service.addresses(home, app=app)
     rows = "".join(f'<li><span class="dot {"wrong" if one["down"] else "fine" if one["answered"] else "skip"}"></span><div><b>{e(one["address"])}</b><small>{e(service.uptime(one))}, last 7 days</small></div></li>' for one in watched)
@@ -1528,6 +1528,16 @@ def launch(home, token, app, said=""):
         users = part("off", "Your users", "off", f'<p class="meta">What users write is sorted into reports, and what they need is planned as work. Nothing of it is built or merged without your own yes.</p><form class="how" method="post" action="/listen"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}">{choose}'
                      + (f'<label class="tick"><input type="checkbox" name="leave" value="yes" required><span>{e(spoken_of(does["outside"]))} may read what they write <small>outside this computer, through your own sign-in</small></span></label>' if does["outside"] else "") + "<button>Turn it into work</button></form>")
     return f'<h2>Launch</h2>{told}<div class="launch">{live}{market}{ops_}{users}</div>'
+
+
+def of_it(home, token, app):
+    """The newest picture Nyx took of the live page, for a post to use, and the press that takes another."""
+    import pictures   # here, not at the top: it reads the modules this one does
+    names, taking = pictures.taken(home, app), pictures.TAKING.get(app, "")
+    last = f'<figure class="shot"><img src="/picture?{e(urllib.parse.urlencode({"app": app, "name": names[0]}))}" alt="The live page as it was when this was taken"><figcaption>{e(names[0])}</figcaption></figure>' if names else ""
+    told = "One is being taken." if taking == "busy" else f"The last one could not be taken: {taking}." if taking else ""
+    return (f'<details class="let"><summary>A picture of it <small>{"posts may use it" if names else "none yet"}</small></summary><p class="meta">A post can show the live page as it is now. Every post with a picture waits for your yes.</p>{last}'
+            + (f'<p class="meta">{e(told)}</p>' if told else "") + ("" if taking == "busy" else button("picture-take", token, "Take a picture of it", "", f"Take a picture of {app}", app=app)) + "</details>")
 
 
 def bounds_of(home, app):
@@ -3361,7 +3371,7 @@ def handler(home, token, port, beside, window=None):
             if url.path == "/picture":
                 import pictures   # here, not at the top: it reads the modules this one does
                 app, sha = (query.get(name, [""])[0] for name in ("app", "sha"))
-                one = pictures.shown(home, app, sha) if app in run.applications(home) else None
+                one = (pictures.latest(home, app, query["name"][0]) if "name" in query else pictures.shown(home, app, sha)) if app in run.applications(home) else None
                 return self.send(200, *one) if one else self.send(404, "not found")
             if url.path == "/favicon.ico":   # a browser asks for it by itself: nothing is read for that
                 return self.send(404, "not found")
@@ -3861,6 +3871,11 @@ def handler(home, token, port, beside, window=None):
                     with contextlib.suppress(RuntimeError):   # no thread can be started: the asking is kept, and the loop takes it up
                         self.take_up(app, "marketing")
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": "The first post is being written." if result["result"] == "asked" else f"{result['result']}: {result['reason']}"}))
+            elif self.path == "/picture-take":
+                import deploy, pictures   # here, not at the top: they read the modules this one does
+                app, application = form.get("app", ""), run.applications(home).get(form.get("app", ""))
+                result = service.answer(run.REFUSED, "there is no such project") if application is None else pictures.press(home, app, deploy.way(home.host(), app)[1], who, beside.go)
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": result["reason"][:1].upper() + result["reason"][1:]}))
             elif self.path == "/market-ask":   # the first post of an account that is connected
                 import opening   # here, not at the top: it reads the modules this one does
                 app = form.get("app", "")

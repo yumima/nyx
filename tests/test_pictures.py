@@ -2,7 +2,7 @@
 """The picture of a post: read by Nyx itself, kept as it was shown, sent as those very bytes, and never without a yes."""
 import base64, os, pathlib, struct, sys, time, unittest, unittest.mock, zlib
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connectors, opening, pictures, run, service, ui
+import connectors, desktop, opening, pictures, run, service, ui
 import test_network, test_opening
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_network.Network).items() if not name.startswith("test_")})
@@ -82,7 +82,7 @@ class Kept(test_opening.Opening):
             self.assertEqual(run.propose(self.home, st, self.app, job, {"kind": self.called, "content": {"text": "Out now.", "picture": "none.png", "shows": "x"}}), "dropped")
             run.propose(self.home, st, self.app, job, {"kind": self.called, "content": {"text": "Out now.", "picture": "media/list.png", "shows": "The list"}}); (item,) = [one for one in st.items(app="shop") if one["kind"] == self.called]; self.assertEqual(item["status"], run.WAITING, item["reason"]); act.assert_not_called()
             action, now = run.question(self.home, st, self.app, item); bounds = {self.called: {"at": where}}; config["jobs"][job]["mode"] = "alone"; told = run.guard.decide(action, config, {**now, "autopost": bounds, "earned": 99, "down": False}); self.assertFalse(told.allowed); self.assertIn("more than words", told.reason)
-            self.put("media/list.png", png(shade=99)); st.approve(item["id"], run.agreed(config, item), self.owner); run.carry(self.home, st, self.app, item); self.assertEqual(base64.b64decode(act.call_args[0][4]["data"]), png()); self.assertEqual(act.call_args[0][4]["shows"], "The list")
+            self.put("media/list.png", png(shade=99)); st.approve(item["id"], run.agreed(self.app.config, item), self.owner); told = run.carry(self.home, st, self.app, st.item(item["id"])); self.assertEqual(told[0], run.DONE, told); self.assertEqual(base64.b64decode(act.call_args[0][4]["data"]), png()); self.assertEqual(act.call_args[0][4]["shows"], "The list")
     def test_one_that_is_gone_is_not_sent(self):
         item = {"id": "a", "app": "shop", "content": self.keep(picture="media/list.png", shows="The list")}; self.assertEqual(pictures.of(item)["width"], 640); self.assertIsNone(pictures.of({"content": {"picture": "media/list.png"}}))
         (pictures.place(self.home, "shop") / "kept" / pictures.of(item)["sha256"]).unlink(); self.assertIsNone(pictures.shown(self.home, "shop", pictures.of(item)["sha256"]))
@@ -92,11 +92,21 @@ class Kept(test_opening.Opening):
         with unittest.mock.patch.object(ui.http.server.BaseHTTPRequestHandler, "send_response", lambda this, code, *more: answer.append(code) or real(this, code, *more)) if (real := ui.http.server.BaseHTTPRequestHandler.send_response) else None, self.assertRaises(UnicodeDecodeError): self.ask("GET", f"/picture?app=shop&sha={sha}")   # the bytes of a picture, and no words
         self.assertEqual(answer, [200])
         for query in (f"app=other&sha={sha}", "app=shop&sha=../app.toml", "app=../shop&sha=" + sha): self.assertEqual(self.ask("GET", "/picture?" + query)[0], 404, query)
+    def test_only_the_owner_has_one_taken_and_the_page_tells_of_it(self):
+        for who in ("", "nyx", "sam"): self.assertEqual(pictures.press(self.home, "shop", "https://shop.example", who, lambda work: self.fail("taken")), service.answer(run.REFUSED, "only the owner of this computer has one taken"))
+        self.addCleanup(pictures.TAKING.clear); later = []; pictures.press(self.home, "shop", "https://shop.example", self.owner, later.append); self.assertIn("is being taken", ui.of_it(self.home, "k", "shop")); self.assertEqual(pictures.press(self.home, "shop", "https://shop.example", self.owner, later.append)["result"], run.REFUSED)
+        with unittest.mock.patch.object(pictures, "take", side_effect=pictures.Unusable("no browser")): later[0]()
+        self.assertIn("could not be taken: no browser", ui.of_it(self.home, "k", "shop")); self.assertEqual(self.ask("POST", "/picture-take", {"app": "shop"})[0], 403)
+        for name in ("../../host.toml", "live-20260101-000000.png", ""): self.assertEqual(self.ask("GET", "/picture?app=shop&name=" + name)[0], 404)
     def test_a_picture_of_the_live_page_is_taken_with_a_browser_or_not_at_all(self):
         tool = pathlib.Path(self.home.data) / "browser"; tool.write_text(f"#!{sys.executable}\nimport sys, pathlib\nout = next(one.partition('=')[2] for one in sys.argv if one.startswith('--screenshot='))\npathlib.Path(out).write_bytes(bytes.fromhex('{png().hex()}'))\n"); tool.chmod(0o755)
         name = pictures.take(self.home, "shop", "https://shop.example", [None, str(tool)]); self.assertEqual(pictures.taken(self.home, "shop"), [name]); self.assertEqual(self.keep(picture=name, shows="The page")["picture"]["width"], 640)
         for address, browsers in (("https://shop.example", []), ("", [str(tool)]), ("file:///etc/passwd", [str(tool)]), ("https://shop.example", ["/bin/true"])):
             with self.assertRaises(pictures.Unusable): pictures.take(self.home, "shop", address, browsers)
+
+    @unittest.skipUnless(any(desktop.found_browsers()), "no browser of the Chrome family is here")
+    def test_the_real_browser_takes_one(self):
+        data = pictures.latest(self.home, "shop", pictures.take(self.home, "shop", f"http://127.0.0.1:{self.port}/"))[0]; self.assertEqual(pictures.kind(data), ("image/png", pictures.WIDE, pictures.HIGH)); self.assertGreater(len(data), 5000)   # a page with something on it
 
 
 for name in dir(test_opening.Opening):   # its stand-ins are wanted here, not its tests
