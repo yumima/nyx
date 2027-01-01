@@ -331,12 +331,22 @@ def own_addresses(host, app):
     return sorted({grant[field] for field in ("address", "watch") if isinstance(grant.get(field), str)})
 
 
-def fallen(st, config):
-    """Is an address of this application down now? None where that can't be told: one that did not answer lately, or was not asked. False too where it names none."""
+def fallen(st, config, own=()):
+    """Is an address of this application down now? None where that can't be told: one whose newest asking is old or came to nothing, or that is not asked at all. False too where it has none."""
     app = config["name"]
     if any(one["job"] == nyx.MONITOR and one["content"].get("what") == "down" for one in st.items(WAITING, app=app)):
         return True
-    return None if any(not st.tries(app, address, time.time() - LATELY)[0] for address in config["monitor"]["urls"]) else False
+    return None if any(st.last_try(app, address, time.time() - LATELY) is not True for address in {*config["monitor"]["urls"], *own}) else False
+
+
+def autopost(home, st, app):
+    """The bounds within which its owner lets each account of an application post without their yes, as host.toml holds them. Where they said since, on Nyx's page, that
+    every post waits, that stands whatever is written there."""
+    written = (home.host() or {}).get("applications", {}).get(app, {}).get("autopost", {})
+    return {**written, **{name: {"off": True} for name in st.waits_for_all(app)}}
+
+
+POSTED = re.compile(r"(?:post|status|comment) (\S+)(?= |,|\n|\Z)")   # how a network's connector begins what it read: with the post's own name, before any word of whoever wrote it
 
 
 LATELY = 1200   # seconds: the monitor asks every five minutes, and a round of it can take some
@@ -348,16 +358,18 @@ def situation(home, st, config, item):
     app, day = config["name"], datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
     anew = st.said_of(f"word/{item['id']}") == NOT_SENT   # it was tried before and itself ended the row: nothing earned since lets it go out alone, so the guard asks for a yes
     return {
-        "earned": None if item["kind"] not in config.get("outputs", {}) else 0 if anew else earned(st, config, item["job"], st.makers().get(item["id"]), item["kind"] if item["kind"] in (home.host() or {}).get("applications", {}).get(app, {}).get("autopost", {}) else None),   # of the engine that made this effect, not of the one chosen now
+        "earned": None if item["kind"] not in config.get("outputs", {}) else 0 if anew else earned(st, config, item["job"], st.makers().get(item["id"]), item["kind"] if item["kind"] in autopost(home, st, app) else None),   # of the engine that made this effect, not of the one chosen now
         "alone": (home.host() or {}).get("applications", {}).get(app, {}).get("alone") == "open",
         "plans": (home.host() or {}).get("applications", {}).get(app, {}).get("plans"),
         "chief": bool(decide.chief_of(home.host(), app)),
         "alarm_to": None if (host := home.host()) is None else host.get("applications", {}).get(app, {}).get("alarm_to", ""),   # None: the settings can't be read now, which is not the same as no address
         "alarms_today": st.alarms_since(day, app),
-        "autopost": (home.host() or {}).get("applications", {}).get(app, {}).get("autopost", {}) if item["kind"] in config.get("outputs", {}) else {},
+        "autopost": autopost(home, st, app) if item["kind"] in config.get("outputs", {}) else {},
+        "touched": item["id"] in st.approved() | st.edited(),
+        "posts": [found[1] for one in shown[0] if (found := POSTED.match(one))] if (shown := st.made_from(item["id"])) else [],
         "minute": (lambda at: at.hour * 60 + at.minute)(datetime.datetime.now()),
-        "down": fallen(st, config),
-        "shown": "\n".join(shown[0]) if (shown := st.made_from(item["id"])) else None,
+        "down": fallen(st, config, own_addresses(home.host(), app)),
+        "shown": "\n".join(shown[0]) if shown else None,
         "own": own_addresses(home.host(), app),
         "stop": stopped(home, app),
         "demoted": st.demoted(app),

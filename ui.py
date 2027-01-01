@@ -1499,7 +1499,7 @@ def launch(home, token, app, said=""):
         waits, out = sum(one["status"] in service.OPEN for one in posts), sum(one["status"] == run.DONE and one["kind"] != "draft" for one in posts)
         listed = "".join(f'<li><a href="/?item={e(one["id"])}"><span class="dot"></span><b>{cut(title_of(one), 120, coded) or e(one["kind"])}</b><small>{e(one["status"])}</small></a></li>' for one in posts[-3:][::-1])
         market = part("fine" if job["enabled"] else "off", "Marketing", (f"{waits} waiting for you" if waits else f"{out} posted" if out else "on") if job["enabled"] else "switched off", f'<ul class="tasks">{listed}</ul>' if listed else '<p class="meta">Nothing is written yet.</p>')
-    could, let_ = opening.may_post(application), (home.host() or {}).get("applications", {}).get(app, {}).get("autopost", {})
+    could, let_ = opening.may_post(application), bounds_of(home, app)
     gone = "".join(f'<p class="meta">{e(output)} can&#x27;t post by itself now.</p>' + button("by-itself", token, "Ask me every time", "", f"{output}: ask me every time", app=app, output=output, on="no") for output, one in let_.items() if output not in could and not one.get("off"))
     market = market.removesuffix("</section>") + "".join(let_post(home, token, app, application, output) for output in opening.may_post(application)) + gone + "</section>"
     # operations
@@ -1522,10 +1522,19 @@ def launch(home, token, app, said=""):
     return f'<h2>Launch</h2>{told}<div class="launch">{live}{market}{ops_}{users}</div>'
 
 
+def bounds_of(home, app):
+    """What each account of an application may post without a yes, as run.autopost tells it."""
+    st = home.state()
+    try:
+        return run.autopost(home, st, app)
+    finally:
+        st.db.close()
+
+
 def let_post(home, token, app, application, output):
     """What one account may post without a yes: the owner's own bounds, set with one press and taken back with another, and how far the jobs are from earning it."""
     import opening   # here, not at the top: it reads the modules this one does
-    nyx, bounds = service.nyx, (home.host() or {}).get("applications", {}).get(app, {}).get("autopost", {}).get(output)
+    nyx, bounds = service.nyx, bounds_of(home, app).get(output)
     grant, off = (home.host() or {}).get("applications", {}).get(app, {}), bool(bounds and bounds.get("off"))
     bounds = None if off else bounds
     table, set_ = application.config["outputs"][output], bounds or {}

@@ -380,7 +380,7 @@ def setting(text, host, app, key, value):
 
 
 def tabled(text, host, app, name, key, values):
-    """The text of host.toml with the table [applications.<app>.<name>.<key>] holding these values, or none of them where they are None; every other line, and every comment, as it is.
+    """The text of host.toml with the table [applications.<app>.<name>.<key>] holding these values, or none of them where they are None; every other line as it is, and every comment that has a line of its own.
     Refused where it is written in another way."""
     wanted = copy.deepcopy(host)
     tables = wanted.setdefault("applications", {}).setdefault(app, {}).setdefault(name, {})
