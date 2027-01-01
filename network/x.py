@@ -115,7 +115,8 @@ def put_up(root, one):
     """Give X a picture and what it shows in words; the name X gives it, "" for none. A picture no post uses is seen by nobody, so what fails here sent nothing."""
     if one is None:
         return ""
-    made = common.told(f"{root}/2/media/upload", "POST", {"media": base64.b64encode(one["data"]).decode(), "media_category": "tweet_image"}, common.bearer())["data"]["id"]
+    with common.given():
+        made = common.told(f"{root}/2/media/upload", "POST", {"media": base64.b64encode(one["data"]).decode(), "media_category": "tweet_image"}, common.bearer())["data"]["id"]
     common.told(f"{root}/2/media/metadata", "POST", {"id": str(made), "metadata": {"alt_text": {"text": one["shows"]}}}, common.bearer())
     return str(made)
 

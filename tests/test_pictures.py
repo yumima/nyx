@@ -54,7 +54,7 @@ class Kept(test_opening.Opening):
         self.put("media/list.png", png()); self.put("icon.png", png(64, 64)); self.put("notes.png", b"not a picture")
     def put(self, name, data):
         path = self.app.path / name; path.parent.mkdir(exist_ok=True); path.write_bytes(data); self.at(self.app.path, "add", "-A"); self.at(self.app.path, "commit", "-qm", name); self.app = run.applications(self.home)["shop"]
-    def keep(self, **content): return pictures.keep(self.home, self.app, {"text": "Out now.", **content})
+    def keep(self, connector="mastodon", **content): return pictures.keep(self.home, self.app, {"text": "Out now.", **content}, connector)
     def test_it_is_known_by_its_bytes(self):
         self.assertEqual(pictures.kind(png(640, 400)), ("image/png", 640, 400)); self.assertEqual(pictures.kind(JPEG), ("image/jpeg", 500, 300))
         for data in (b"", b"<svg onload=alert(1)>", b"GIF89a" + b"\0" * 40, png(0, 9), b"\xff\xd8\xff" + b"\0" * 20):
@@ -65,6 +65,12 @@ class Kept(test_opening.Opening):
         self.assertNotEqual(run.state.digest(one), run.state.digest({**one, "picture": second}))   # a yes to the one is none to the other
         (pictures.place(self.home, "shop") / "kept" / first["sha256"]).write_bytes(png(shade=9)); self.assertIsNone(pictures.shown(self.home, "shop", first["sha256"]))
         for sha in ("", "../../host.toml", "0" * 64): self.assertIsNone(pictures.shown(self.home, "shop", sha))
+    def test_what_an_account_does_not_take_is_refused_before_a_yes(self):
+        with unittest.mock.patch.dict(pictures.TAKE, bluesky=10), self.assertRaisesRegex(pictures.Unusable, "larger"): self.keep("bluesky", picture="media/list.png", shows="The list")
+        with self.assertRaisesRegex(pictures.Unusable, "no link"): self.keep("facebook", picture="media/list.png", shows="The list", link="https://shop.example")
+        for one in ({"sha256": "x"}, {"sha256": "x", "name": "n", "type": "image/png", "shows": "x", "width": "<b>", "height": 1, "bytes": 1}): self.assertIsNone(pictures.of({"content": {"picture": one}}))
+        st = self.home.state(); self.addCleanup(st.db.close)
+        for content in ({"text": "x", "picture": {"sha256": "x"}}, {"text": "half a sign \ud800"}): self.assertEqual(run.propose(self.home, st, self.app, "marketing", {"kind": self.called, "content": content}), "dropped")
     def test_what_is_no_picture_of_the_application_is_refused(self):
         secret = pathlib.Path(self.app.path).parent / "secret.png"; secret.write_bytes(png()); os.symlink(secret, self.app.path / "link.png"); self.at(self.app.path, "add", "-A"); self.at(self.app.path, "commit", "-qm", "link")
         for name in ("../secret.png", str(secret), "link.png", "notes.png", "none.png", ".nyx/app.toml", "media", "live-20260101-000000.png", ["media/list.png"], {"sha256": "0" * 64}, "media/list.png\n"):
@@ -81,13 +87,14 @@ class Kept(test_opening.Opening):
         with unittest.mock.patch.object(connectors, "not_ready", lambda *args: ""), unittest.mock.patch.object(connectors, "act", return_value={"ref": "https://social.example/1", "undo": {}}) as act:
             self.assertEqual(run.propose(self.home, st, self.app, job, {"kind": self.called, "content": {"text": "Out now.", "picture": "none.png", "shows": "x"}}), "dropped")
             run.propose(self.home, st, self.app, job, {"kind": self.called, "content": {"text": "Out now.", "picture": "media/list.png", "shows": "The list"}}); (item,) = [one for one in st.items(app="shop") if one["kind"] == self.called]; self.assertEqual(item["status"], run.WAITING, item["reason"]); act.assert_not_called()
-            action, now = run.question(self.home, st, self.app, item); bounds = {self.called: {"at": where}}; config["jobs"][job]["mode"] = "alone"; told = run.guard.decide(action, config, {**now, "autopost": bounds, "earned": 99, "down": False}); self.assertFalse(told.allowed); self.assertIn("more than words", told.reason)
+            action, now = run.question(self.home, st, self.app, item); bounds = {self.called: {"at": where}}; config["jobs"][job]["mode"] = "alone"; told = run.guard.decide(action, config, {**now, "autopost": bounds, "earned": 99, "down": False}); self.assertFalse(told.allowed); self.assertIn("has a picture", told.reason)
+            self.assertIn("has a picture", run.guard.decide(action, config, {**now, "autopost": {}, "alone": True, "earned": 99, "down": False}).reason)
             self.put("media/list.png", png(shade=99)); st.approve(item["id"], run.agreed(self.app.config, item), self.owner); told = run.carry(self.home, st, self.app, st.item(item["id"])); self.assertEqual(told[0], run.DONE, told); self.assertEqual(base64.b64decode(act.call_args[0][4]["data"]), png()); self.assertEqual(act.call_args[0][4]["shows"], "The list")
     def test_one_that_is_gone_is_not_sent(self):
         item = {"id": "a", "app": "shop", "content": self.keep(picture="media/list.png", shows="The list")}; self.assertEqual(pictures.of(item)["width"], 640); self.assertIsNone(pictures.of({"content": {"picture": "media/list.png"}}))
         (pictures.place(self.home, "shop") / "kept" / pictures.of(item)["sha256"]).unlink(); self.assertIsNone(pictures.shown(self.home, "shop", pictures.of(item)["sha256"]))
     def test_the_page_shows_the_kept_one_and_no_other_file(self):
-        sha = self.keep(picture="media/list.png", shows="A <b>list")["picture"]["sha256"]; drawn = ui.pictured({"app": "shop", "content": {"picture": {"sha256": sha, "name": "n", "shows": "A <b>list", "width": 640, "height": 400}}}); self.assertIn("A &lt;b&gt;list", drawn); self.assertNotIn("<b>list", drawn)
+        sha = self.keep(picture="media/list.png", shows="A <b>list")["picture"]["sha256"]; drawn = ui.pictured({"app": "shop", "content": {"picture": {"sha256": sha, "name": "n", "type": "image/png", "shows": "A <b>list", "width": 640, "height": 400, "bytes": 9}}}); self.assertIn("A &lt;b&gt;list", drawn); self.assertNotIn("<b>list", drawn)
         answer = []
         with unittest.mock.patch.object(ui.http.server.BaseHTTPRequestHandler, "send_response", lambda this, code, *more: answer.append(code) or real(this, code, *more)) if (real := ui.http.server.BaseHTTPRequestHandler.send_response) else None, self.assertRaises(UnicodeDecodeError): self.ask("GET", f"/picture?app=shop&sha={sha}")   # the bytes of a picture, and no words
         self.assertEqual(answer, [200])
@@ -100,6 +107,9 @@ class Kept(test_opening.Opening):
         for name in ("../../host.toml", "live-20260101-000000.png", ""): self.assertEqual(self.ask("GET", "/picture?app=shop&name=" + name)[0], 404)
     def test_a_picture_of_the_live_page_is_taken_with_a_browser_or_not_at_all(self):
         tool = pathlib.Path(self.home.data) / "browser"; tool.write_text(f"#!{sys.executable}\nimport sys, pathlib\nout = next(one.partition('=')[2] for one in sys.argv if one.startswith('--screenshot='))\npathlib.Path(out).write_bytes(bytes.fromhex('{png().hex()}'))\n"); tool.chmod(0o755)
+        import monitor
+        with unittest.mock.patch.object(monitor, "ask", return_value=("it answers 502", None)), self.assertRaisesRegex(pictures.Unusable, "502"): pictures.take(self.home, "shop", "https://shop.example", [None, str(tool)])
+        up = unittest.mock.patch.object(monitor, "ask", return_value=("", None)); up.start(); self.addCleanup(up.stop)
         name = pictures.take(self.home, "shop", "https://shop.example", [None, str(tool)]); self.assertEqual(pictures.taken(self.home, "shop"), [name]); self.assertEqual(self.keep(picture=name, shows="The page")["picture"]["width"], 640)
         for address, browsers in (("https://shop.example", []), ("", [str(tool)]), ("file:///etc/passwd", [str(tool)]), ("https://shop.example", ["/bin/true"])):
             with self.assertRaises(pictures.Unusable): pictures.take(self.home, "shop", address, browsers)

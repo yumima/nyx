@@ -1565,11 +1565,11 @@ def occasion(home, token, app, config):
             stands = f"goes out {when:%b %-d, %H:%M}" if item["status"] == run.HELD and times[item["id"]] else "yours to post" if item["status"] == run.YOURS else "posted" if item["status"] == run.DONE else f"for {when:%b %-d, %H:%M}" if item["status"] == run.WAITING else item["status"]
             yes = ""
             if item["status"] == run.WAITING:
-                fields = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("id", item["id"]), ("fingerprint", item["fingerprint"]), ("view", "launch"), ("of", app)))
+                hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("id", item["id"]), ("fingerprint", item["fingerprint"]), ("view", "launch"), ("of", app)))
                 time_ = "" if by_hand else f'<input type="hidden" name="timed" value="yes"><input type="datetime-local" name="at" required value="{f"{when:%Y-%m-%dT%H:%M}" if due else ""}" aria-label="When it goes out at {e(called_(item["kind"]))}">'
-                yes = f'<form class="later" method="post" action="/approve">{fields}{time_}<button class="go" aria-label="Approve the post for {e(called_(item["kind"]))}">{"Approve" if by_hand else "Approve for this time"}</button></form>'
+                yes = "" if sent is None and not by_hand else f'<form class="later" method="post" action="/approve">{hidden}{time_}<button class="go" aria-label="Approve the post for {e(called_(item["kind"]))}">{"Approve" if by_hand else "Approve for this time"}</button></form>'
             why = f'<p class="meta">{e(item["reason"])}</p>' if item["status"] not in (run.DONE, run.YOURS) and ("anew" in item["reason"] or item["status"] in (run.REFUSED, run.UNKNOWN) or "is down" in item["reason"]) else ""
-            rows += f'<details{" open" if item["status"] == run.WAITING else ""}><summary>{e(called_(item["kind"]))} <small>{e(stands)}</small></summary>{"".join(f"<h4>{e(name)}</h4><pre class='sent copy'>{e(words)}</pre>" for name, words in service.worded(config["outputs"][item["kind"]], {name: value for name, value in item["content"].items() if name != "picture"})) + pictured(item) if by_hand else letter(item, sent) if sent else ""}{why}{yes}<p><a href="/?item={e(item["id"])}">Change its words, or turn it down</a></p></details>'
+            rows += f'<details{" open" if item["status"] == run.WAITING else ""}><summary>{e(called_(item["kind"]))} <small>{e(stands)}</small></summary>{"".join(f"<h4>{e(name)}</h4><pre class='sent copy'>{e(words)}</pre>" for name, words in service.worded(config["outputs"][item["kind"]], {name: value for name, value in item["content"].items() if name != "picture"})) + pictured(item) if by_hand else letter(item, sent) if sent else fields(item["content"])}{why}{yes}<p><a href="/?item={e(item["id"])}">Change its words, or turn it down</a></p></details>'
         if not one["posts"]:
             rows = f'<p class="meta">{"Its posts are being written." if asked.get(one["id"]) in ("waiting", "working") else "No post came of it."}</p>'
         rows += f'<p class="meta">Nothing was written for {e(", ".join(map(called_, one["missing"])))}.</p>' if one["missing"] else ""
@@ -3392,7 +3392,7 @@ def handler(home, token, port, beside, window=None):
             data = (handed_out(body, token) if window and window.hands_out and kind.startswith("text/html") else body)
             data, body = (data, "") if isinstance(data, bytes) else (data.encode("utf-8"), body)
             self.send_response(code)
-            for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "private, max-age=31536000, immutable" if lasting else "no-store"), ("X-Frame-Options", "SAMEORIGIN" if framed else "DENY"),
+            for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "private, max-age=31536000, immutable" if lasting else "no-store"), ("X-Frame-Options", "SAMEORIGIN" if framed else "DENY"), ("X-Content-Type-Options", "nosniff"), ("Cross-Origin-Resource-Policy", "same-origin"),
                                 ("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'" + ("; frame-ancestors 'self'" if framed else "") + ("; frame-src 'self'" if '<iframe name="talk"' in body else "")
                                  + next((f"; script-src {source}; connect-src 'self'" for one, source in SOURCES.items() if f"<script>{one}</script>" in body), "")), ("Referrer-Policy", "no-referrer")):
                 self.send_header(name, value)

@@ -762,10 +762,10 @@ def once_id(app, once):
 
 
 @recorded
-def ask(home, app, job, text, who, once=""):
+def ask(home, app, job, text, who, once="", also=None):
     """Keep what the owner asks of a job, in their own words. The loop gives it to a job that makes no pull requests within a minute, and to another on its next run, like anything else it reads:
     what it makes of it goes to the guard and waits where every proposal waits. Only the owner of this computer asks.
-    `once` names what the asking comes of: one is kept for it and no second, and whoever asks again is given the first."""
+    `once` names what the asking comes of: one is kept for it and no second, and whoever asks again is given the first. `also(st, id)` keeps what belongs to it, in one piece with it."""
     text = text.strip()
     if not who or who != owner(home):
         return answer(run.REFUSED, "only the owner of this computer asks a job for work")
@@ -776,7 +776,10 @@ def ask(home, app, job, text, who, once=""):
     id = once_id(app, once) if once else state.digest([app, job, text, time.time()])[:16]
     st = home.state()
     try:
-        st.ask(id, app, job, text, who)   # one row and nothing else: it can be kept while a cycle runs
+        with st.whole() if also else contextlib.nullcontext():
+            st.ask(id, app, job, text, who)   # one row and nothing else: it can be kept while a cycle runs
+            if also:
+                also(st, id)
     except sqlite3.IntegrityError:   # the record holds one row for each id: it decides which of two presses was the first
         if not once or not any(one["id"] == id for one in st.asks(app=app)):   # another rule of the record refused it, and nothing was kept
             raise
@@ -1354,6 +1357,9 @@ def effect_waits(home, st, item, apps, output, no, known):
     lacks = told_once(known, (item["app"], item["kind"]), lambda: connectors.not_ready(application.where(home), output))
     goes = (f"{sends} once a second person says yes too" if output.get("approvals", 1) - len(said) > 1 else f"{sends} once you let Nyx run again" if run.stopped(home, item["app"]) is not None
             else f"{sends} tomorrow: today's limit is reached" if after.waits == "later" else f"your yes is kept, and {sends} once this is mended: {lacks}" if lacks else f"{sends} at once, exactly as shown")
+    import campaign   # here, not at the top: it reads this module
+    if due := campaign.due(st, config, item):
+        return wants(True, ask, [(APPROVE, f"{sends} at {datetime.datetime.fromtimestamp(due):%Y-%m-%d %H:%M}, the time of its occasion"), (LATER, f"{sends} by the first cycle after it"), *reword, no])
     return wants(True, ask, [(NOW, goes), (LATER, f"{sends} by the first cycle after it"), *reword, no])
 
 
@@ -1730,7 +1736,8 @@ def sending(home, item, apps=None):
     (content, words, told), mail, plain = disclosed(output, item["content"]), output["connector"] == "mail", lambda value: " ".join(str(value or "").split())
     most, long = WORDS_ALONE.get(output["connector"]), shared().weighed(words) if output["connector"] == "x" else len(words)
     ways = " as X counts them" if output["connector"] == "x" else ""
-    apart = {"text", "reply_to", "picture"} | ({"disclosure"} if told else set()) | ({"to", "subject"} if mail else set())
+    import pictures   # here, not at the top: it reads modules that read this one
+    apart = {"text", "reply_to"} | ({"picture"} if pictures.of(item) else set()) | ({"disclosure"} if told else set()) | ({"to", "subject"} if mail else set())
     return {"to": plain(content.get("to")) or "nobody" if mail else re.sub(r"//[^/@]*@", "//", output["location"]).split("?")[0],   # an address can carry a name and a password
             "reply_to": plain(content.get("reply_to")), "subject": plain(content.get("subject")) or "(no subject)" if mail else "", "words": words, "length": long, "most": most,
             "problem": f"a post there is at most {most} characters{ways}, and this one has {long} with its disclosure line" if most and long > most
@@ -1799,6 +1806,8 @@ def approve(home, id, fingerprint, who, later=None):
                 return answer(run.REFUSED, f"the settings of {found['app']} are not usable")
             if not who or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
+            import campaign   # here, not at the top: it reads this module
+            later = later or campaign.due(st, config, found) or None   # one of an occasion goes out at its time, unless another is named
             if who not in st.approved_by(found["id"], run.agreed(config, found)) or later is not None:   # one person's yes to one content is recorded once, and said again with a time it takes that time; the guard is asked each time
                 if later is not None and found["kind"] not in config.get("outputs", {}):
                     return answer(run.REFUSED, "a yes names a time only for an effect: this item takes effect nowhere outside")
@@ -3432,6 +3441,7 @@ def undo(home, id, who):
                 return answer(run.REFUSED, "a person posted this by hand, and Nyx can't take it back: take it down where it was posted")
             if output is None or result is None or result.get("undo") is None:
                 return answer(run.REFUSED, "this can't be taken back: nothing recorded says how")
+            st.say(f"back/{found['id']}", str(time.time()))   # that its owner wants it back holds whatever becomes of it
             try:
                 gone = connectors.undo(apps[found["app"]].where(home), output, result["undo"])
             except connectors.Ended as error:   # it was started, and what it did before it ended can't be told
