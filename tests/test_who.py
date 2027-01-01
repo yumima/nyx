@@ -32,7 +32,7 @@ class Shown(test_decide.Decide):
         self.record(note)
     def test_the_merge_names_all_that_made_it_and_the_page_shows_them_over_the_change(self):
         item = self.change(); self.by("1", ("hearth", "qwen4"), ("claude", "")); found = service.item(self.home, "1"); self.assertEqual(found["makers"], ["hearth (qwen4)", "claude"])
-        aside = ui.page(self.home, "t", chosen="1").split('<aside aria-label="The change"')[1]; self.assertIn("Made by <b>hearth (qwen4)</b>, revised by <b>claude</b> · fix", aside)
+        aside = ui.page(self.home, "t", chosen="1").split('<aside aria-label="The change"')[1]; self.assertIn("Made by <b>Hearth (qwen4)</b>, revised by <b>Claude</b> · fix", aside)
         self.assertEqual(self.merge(item)["result"], run.DONE); said = run.git(self.app, "log", "-1", "--format=%an|%(trailers:key=Co-Authored-By,valueonly,separator=%x2C)")
         self.assertEqual(said, "someone|hearth (qwen4) <hearth@localhost>,claude <claude@localhost>"); self.assertEqual(service.commits(self.home)[0]["with"], "hearth (qwen4), claude")
     def test_a_change_of_no_known_engine_says_so(self):

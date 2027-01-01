@@ -8,6 +8,7 @@ An engine here is any function (app, job, instructions, inputs) -> a list of pro
 only under a name the owner listed in host.toml, and only where the guard allows that engine for the job.
 Everything it returns is only a proposal: the guard decides, and Nyx's own record says who approved.
 """
+import base64
 import collections
 import concurrent.futures
 import contextlib
@@ -278,7 +279,8 @@ def earned(st, config, job, maker, kind=None):
         return None
     edited, approved, verdicts, doubted, count = st.edited(), st.approved(), st.verdicts(), st.doubted(), 0   # one that was doubted stands where it became so: an answer given late takes nothing from what came after it
     makers, maker = st.makers(), tuple(maker)
-    mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {}) and kind in (None, one["kind"])]
+    own = st.own_words()   # what Nyx wrote itself is nobody's work; one that may have been sent ends every row, whoever wrote it
+    mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {}) and kind in (None, one["kind"]) and (one["id"] not in own or one["status"] == UNKNOWN or one["id"] in doubted)]
     def stood(one):
         """When this one ends the row, or counts in it. One that was doubted does so where it became so, unless something
         else came of it later. One that was asked for again and judged wrong, whichever try that was
@@ -367,7 +369,7 @@ def situation(home, st, config, item):
         "alarm_to": None if (host := home.host()) is None else host.get("applications", {}).get(app, {}).get("alarm_to", ""),   # None: the settings can't be read now, which is not the same as no address
         "alarms_today": st.alarms_since(day, app),
         "autopost": autopost(home, st, app) if item["kind"] in config.get("outputs", {}) else {},
-        "touched": item["id"] in st.approved() | st.edited(),
+        "touched": item["id"] in st.approved() | st.edited() or st.said_of(f"anew/{item['id']}") is not None,
         "posts": [found[1] for one in shown[0] if (found := POSTED.match(one))] if (shown := st.made_from(item["id"])) else [],
         "minute": (lambda at: at.hour * 60 + at.minute)(datetime.datetime.now()),
         "down": fallen(st, config, own_addresses(home.host(), app)),
@@ -526,10 +528,23 @@ def carry(home, st, application, item):
                 drop_branch(application, branch)
             st.set_item(id, status, reason, None if stands == "closed" else at)   # without a reference it is looked for again, so one that is reopened is seen
             return status, reason
+    import campaign, hearing   # here, not at the top: they read this module
+    if hearing.kept(st, item):   # what somebody wrote: nothing is done with it but to let the jobs read it
+        said = sorted(set(st.approved_by(id, agreed(config, item))) & set(config["authority"]["people"]))
+        status, reason = (DONE, f"{said[0]} lets the jobs read it") if said else (WAITING, item["reason"])
+        st.set_item(id, status, reason)
+        return status, reason
+    if why := hearing.gone(home, st, application, id):
+        if st.news(f"guard/{id}", f"False/{HELD}/{why}/{state.digest(item['content'])}"):
+            record(home, app=app, job=job, stage="guard", item=id, kind=kind, result=HELD, reason=why)
+        st.set_item(id, HELD, why)
+        return HELD, why
     action, now = question(home, st, application, item)
     decision = guard.decide(action, config, now)
     status = DONE if decision.allowed else {"yes": WAITING, "later": HELD, "draft": DRAFT}.get(decision.waits, REFUSED)
     reason, ref = decision.reason, None
+    if status == WAITING and not st.approved_by(id, agreed(config, item)) and (why := st.said_of(f"anew/{id}")):
+        reason = why
     if st.news(f"guard/{id}", f"{decision.allowed}/{status}/{reason}/{state.digest(item['content'])}"):   # an item held for the same reason is recorded once
         record(home, app=app, job=job, stage="guard", item=id, kind=kind, result="allowed" if decision.allowed else status, reason=reason)
     output = config.get("outputs", {}).get(kind)
@@ -571,6 +586,12 @@ def carry(home, st, application, item):
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason)
     elif decision.allowed and output and st.not_before(id, agreed(config, item)) > time.time():   # a yes that names a time: each cycle asks the guard again, and the first one after that time carries it out
         status, reason = HELD, f"approved for {datetime.datetime.fromtimestamp(st.not_before(id, agreed(config, item))):%Y-%m-%d %H:%M}: it is carried out then, if the stop and the limits allow it then"
+    elif decision.allowed and output and (waits := campaign.held(home, st, config, item))[0]:   # its time came, and it is not the time for it
+        status, reason = (HELD, waits[1]) if waits[0] == "wait" else (WAITING, f"you are asked anew, since {waits[1]}")
+        if waits[0] == "ask":
+            st.unapprove(id, reason)
+        if st.news(f"act/{id}", reason):
+            record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason)
     elif decision.allowed and output and output["connector"] == nyx.BY_HAND:   # a person carries it out: handed over, and nothing is sent
         st.say(f"way/{id}", json.dumps(agreed(config, item)["way"]))
         st.once(id, app, job, kind, lambda: {"ref": "", "undo": None, "by_hand": True}, lambda id: state.ABSENT)   # the daily limit counts it from now. It does nothing outside, so one that was cut short is done again
@@ -581,10 +602,16 @@ def carry(home, st, application, item):
     elif decision.allowed and output and time.time() < float(st.said_of(f"later/{id}") or 0):   # the network did not take it a moment ago
         status, reason = HELD, item["reason"]
     elif decision.allowed and output:
-        content, said = put_to(item["content"], output), True
+        import pictures   # here, not at the top: it reads this module
+        content, said, one = put_to(item["content"], output), True, pictures.of(item)
         def sent():   # the way it goes out is kept as it goes: should it not be told whether it went, a person is shown these words and this place, whatever the settings say by then
             st.say(f"way/{id}", json.dumps(agreed(config, item)["way"]))
-            return connectors.act(where, output, tried_as(st, id), content)
+            if one is None:
+                return connectors.act(where, output, tried_as(st, id), content)
+            kept = pictures.shown(home, app, one["sha256"])
+            if kept is None:
+                raise connectors.NotSent("the picture that was approved is not on this computer any more")
+            return connectors.act(where, output, tried_as(st, id), content, {"data": base64.b64encode(kept[0]).decode(), **{name: one[name] for name in ("type", "shows", "width", "height")}})
         try:
             ref = st.once(id, app, job, kind, sent, lambda id: connectors.find(where, output, tried_as(st, id), content, st.started(id)))["ref"]
             reason = BY_ITSELF if decision.reason.startswith("alone: ") else "carried out"
@@ -1266,6 +1293,7 @@ def sense(application, home, job_name, st, asked=False, unread=None, just=None):
     """What a job could work on: a list of {id, ...}. Reading code means the main branch's current commit. A source that
     can't be read leaves the job its other readings, and is added to `unread` in words; a job whose other readings hold
     nothing is skipped, never "nothing new". With `just`, only those of a person's askings, and nothing else is read."""
+    import hearing   # here, not at the top: it reads this module
     found, unread, config = [], [] if unread is None else unread, application.config
     job = config["jobs"][job_name]
     for name in job["reads"] if just is None else ("owner",):
@@ -1282,13 +1310,13 @@ def sense(application, home, job_name, st, asked=False, unread=None, just=None):
             found += [{"id": f"owner/{one['id']}", "asked": one["text"], "by": one["who"]} for one in reversed(st.asks(config["name"], job_name))]
         elif name in config["jobs"] and name not in config.get("sources", {}):   # what another job made and Nyx kept
             found += [{"id": f"{name}/{one['id']}" + again(st, config["name"], one), "item": one["id"], "text": json.dumps(one["content"], ensure_ascii=False, sort_keys=True)}
-                      for one in st.items(DONE, app=config["name"]) if one["job"] == name and one["kind"] == "item"]
+                      for one in st.items(DONE, app=config["name"]) if one["job"] == name and one["kind"] == "item" and not hearing.kept(st, one)]
         else:
             items, why = source_read(application, home, job_name, st, name, asked)
             if items is None:
                 unread.append(f"source {name} can't be read: {why}")
             else:
-                found += [{"source": name, **one, "id": f"{name}/{one['id']}"} for one in items]
+                found += [{"source": name, **one, "id": f"{name}/{one['id']}"} for one in items if not hearing.owners(home, st, config, name, one)]
     if "pull-request" not in job["makes"]:   # a job that builds would take the words alone for its task
         found += [one for one in (asked_instead(st, row) for row in st.insteads(config["name"], job_name)) if one]
     if unread and not found:
@@ -1744,9 +1772,9 @@ def worked(home, st, application, job_name, engines, host, again, just=None, rea
     room = getattr(engine, "room", engines_module.ROOM)
     began, whole = time.time(), not any(isinstance(one.get("text"), str) and len(one["text"]) > room for one in new)   # an input that was cut was not looked at whole
     brief, made = cases.brief(config, job_name, files[f"jobs/{job_name}.md"].decode("utf-8", "replace")), []
-    import staff   # here, not at the top: it reads this module
+    import pictures, staff   # here, not at the top: they read this module
     learned = lambda name: remembered(home, host, name) + told(st, application, job_name, host, name) if name else ""   # each engine its own: what one on this computer is told may be what must not leave
-    brief += staff.told(host, config, job_name) + own_notes(files) + ("" if "pull-request" in job["makes"] else learned(chosen)) + cases.known(config, files, new)
+    brief += staff.told(host, config, job_name) + own_notes(files) + pictures.offered(home, application, job) + ("" if "pull-request" in job["makes"] else learned(chosen)) + cases.known(config, files, new)
     if unread:   # what is missing is unknown, and the engine must not take it for nothing
         brief += "\n\nNot read this time, so what it holds is unknown: " + "; ".join(unread) + "."
     if "pull-request" in job["makes"]:
@@ -1762,7 +1790,7 @@ def worked(home, st, application, job_name, engines, host, again, just=None, rea
             with outside(home, host, chosen):
                 try:
                     answer = engine(app, job_name, brief + wish(batch[0]) + (CHOICES if "asked" in batch[0] and planned(config, job_name) else "") + (PLANNED if before else ""),
-                                    [*(given(one) for one in batch), *([{"id": "earlier", "text": "\n".join(before)}] if before else [])])
+                                    [*(given(one) for one in batch), *([{"id": "earlier", "text": "\n".join(before)}] if before else []), *(hearing.standing(st, app, job_name) if by_one(batch[0]) and job.get("same") == ["title"] else [])])
                 except engines_module.CutOff as error:   # it was asked for a shorter one already: asked again at the next look it would keep all that comes after it waiting
                     answer = str(error)   # kept in the place of proposals, so that it is never taken for an answer that proposed nothing
         except Exception as error:
@@ -1774,9 +1802,13 @@ def worked(home, st, application, job_name, engines, host, again, just=None, rea
     own = git(application.path, "rev-parse", "HEAD") in (application.began, git(application.path, "rev-parse", application.ref)) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
     heard = cut = refused = 0   # refused: how many proposals could not be taken as they were written
     late, unheard, broken, slow = lambda one: f"late/{app}/{job_name}/{one['id']}", None, None, 0
+    import hearing   # here, not at the top: it reads this module
+    def by_one(one):
+        """Did somebody write this to an account they are answered at, or was it made of such a thing? Then who wrote it must be known of whatever comes of it."""
+        return "item" in job["makes"] and (bool(hearing.account(config, one.get("source"))) or "item" in one and "U" in st.item(one["item"])["marks"])
     askings = [next(batches([one], room))[0] for one in new if "asked" in one]; before = [one for one in askings if st.said_of(late(one))]
     for batch in [*([one] for one in askings if one not in before),
-                  *batches([one for one in new if "asked" not in one], room),   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
+                  *batches([one for one in new if "asked" not in one], room, by_one),   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
                   *([one] for one in before)]:   # one that ran out of time before stands behind all else, so that it keeps nothing waiting
         if slow > 1 and "asked" in batch[0] or broken and "asked" not in batch[0]:   # two out of time in one run point at the engine: the other askings are not given its whole time each, and stay for the next look
             continue
@@ -1802,6 +1834,7 @@ def worked(home, st, application, job_name, engines, host, again, just=None, rea
         # What it is shown is kept first, and as long as its answer: a wrong answer and its input make a case.
         st.step(state.action_id(app, job_name, "run", ids), "input", lambda: [one["text"] if isinstance(one.get("text"), str) else json.dumps({name: value for name, value in one.items() if name != "id"}, ensure_ascii=False, default=str) for one in batch])
         step = state.action_id(app, job_name, "run", ids)
+        st.step(step, "given", lambda: ids)   # which things these were, so that whoever wrote of one can be told what came of it
         if reached is not None:
             reached += ids
         try:
@@ -3154,11 +3187,14 @@ def added_paths(folder, base):
     return [path.decode("utf-8", "surrogateescape") for path in out.split(b"\0") if path]
 
 
-def batches(inputs, room):
+def batches(inputs, room, apart=lambda one: False):
     """The inputs in groups an engine can hold: at most BATCH of them, and no more text than there is room for.
-    One input longer than the room is cut, and says so."""
+    One input longer than the room is cut, and says so. One that is `apart` is a group by itself."""
     group, size = [], 0
     for one in inputs:
+        if apart(one):
+            yield from [group] if group else []
+            group, size = [], 0
         text = one.get("text")
         if isinstance(text, str) and len(text) > room:
             one = {**one, "text": text[:room] + "\n(cut here: the rest is longer than can be read at once)"}
@@ -3168,6 +3204,9 @@ def batches(inputs, room):
             group, size = [], 0
         group.append(one)
         size += length
+        if apart(one):
+            yield group
+            group, size = [], 0
     if group:
         yield group
 
@@ -3232,9 +3271,9 @@ def outcome(item, verdicts, against=()):
 def turned_bad(st, app, job):
     """Why a job's record says it should do nothing on its own any more, or None. Counted from people's word only, and
     only from verdicts given and things made since its demotion was last lifted, so the owner's restore is a fresh start."""
-    verdicts, against, since = st.verdicts(), st.against(), st.restored(app, job)
+    verdicts, against, since, own = st.verdicts(), st.against(), st.restored(app, job), st.own_words()
     judged = sorted((verdicts[item["id"]][3] if item["id"] in verdicts else item["made"], outcome(item, verdicts, against))   # a verdict by when it was given, anything else by when the thing was made
-                    for item in st.items(app=app) if item["job"] == job and outcome(item, verdicts, against) in ("right", "wrong"))
+                    for item in st.items(app=app) if item["job"] == job and item["id"] not in own and outcome(item, verdicts, against) in ("right", "wrong"))
     last = [word for at, word in judged if at > since][-LAST:]
     wrong = last.count("wrong")
     return f"its record: {wrong} of the last {len(last)} things people judged were wrong" if len(last) >= JUDGED and wrong >= WRONG * len(last) else None
@@ -3538,7 +3577,8 @@ def summary(st, application, now):
     Names from the application's own settings, numbers, and addresses at the code host: nothing a job read or wrote."""
     config = application.config
     app, items, verdicts, against, demoted = config["name"], st.items(app=config["name"]), st.verdicts(), st.against(), st.demoted(config["name"])
-    items = [item for item in items if item["job"] != nyx.MONITOR]   # that issue may be public, and what the monitor found waits for no yes
+    own = st.own_words()
+    items = [item for item in items if item["job"] != nyx.MONITOR and item["id"] not in own]   # that issue may be public, and what the monitor found waits for no yes
     cell = lambda text: " ".join(str(text).replace("|", "/").split())
     lines = [f"What Nyx is doing for {cell(app)}, as of {datetime.datetime.fromtimestamp(now):%Y-%m-%d}. Nyx keeps this text current from its own record. "
              "It is read-only: nothing written here changes anything in Nyx.", "", "| Job | Mode | Last run | Right | Wrong | Not judged | Open |", "|---|---|---|---|---|---|---|"]
@@ -3650,15 +3690,37 @@ def broke(home, st, app, error):
                lambda content: f"Nyx could not finish its work on this application since {content['since']}: {cause}; its next cycle tries again")
 
 
+def sound(content):
+    """Can this be kept and sent as text? Half of a sign that takes two can't."""
+    try:
+        json.dumps(content, ensure_ascii=False).encode("utf-8")
+        return True
+    except (UnicodeEncodeError, TypeError, ValueError):
+        return False
+
+
 def propose(home, st, application, job_name, proposal, source="", maker=None):
     """Keep one proposal as an item and take it to the guard. A proposal of the wrong shape is dropped and recorded.
     `maker` is the engine and model it came from, as Nyx chose them; None where that is not known."""
+    import pictures   # here, not at the top: it reads this module
     config = application.config
     app, job = config["name"], config["jobs"][job_name]
     kind, content = (proposal.get("kind"), proposal.get("content")) if isinstance(proposal, dict) else (None, None)
     if kind not in (*nyx.INSIDE, *nyx.PROPOSALS, *config.get("outputs", {})) or not isinstance(content, dict):
         record(home, app=app, job=job_name, stage="decide", result="dropped", reason="a proposal needs a kind this application has, and a content")
         return "dropped"   # the kind itself is not recorded: it is whatever the engine wrote
+    if not sound(content):
+        record(home, app=app, job=job_name, stage="decide", result="dropped", reason="it holds signs that are no text")
+        return "dropped"
+    if kind in config.get("outputs", {}) and isinstance(content.get("picture"), dict):   # what Nyx read of a picture stands in such a form, and an engine writes none
+        record(home, app=app, job=job_name, stage="decide", result="dropped", reason="its picture is not named by its name")
+        return "dropped"
+    if config.get("outputs", {}).get(kind, {}).get("connector") in pictures.TAKE:
+        try:
+            content = pictures.keep(home, application, content, config["outputs"][kind]["connector"])
+        except pictures.Unusable as error:
+            record(home, app=app, job=job_name, stage="decide", result="dropped", reason=f"its picture can't be used: {error}")
+            return "dropped"
     # An item keeps the marks of what it was made from: its job's reading, and the item it came from.
     parent = st.item(proposal["from"]) if isinstance(proposal.get("from"), str) else None
     marks = nyx.risks(job, config) | (set(parent["marks"]) if parent else set("UP") if "from" in proposal else set())
@@ -3694,6 +3756,9 @@ def propose(home, st, application, job_name, proposal, source="", maker=None):
     st.tell(id, marked(home, st, application, job_name))   # what its job was told then: a record is read by it, since a job with new instructions is not the job it was
     if key:
         st.found(app, job_name, key, id, source)
+    import campaign   # here, not at the top: it reads this module
+    if source and kind in config.get("outputs", {}) and campaign.writes(st, app, source):
+        st.say(f"anew/{id}", "")
     return carry(home, st, application, st.item(id))[0]
 
 

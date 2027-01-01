@@ -19,11 +19,12 @@ class Network(unittest.TestCase):
             def log_message(self, *args): pass
             def serve(self):
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-                test.asked.append((self.command, self.path, json.loads(body) if body else None, dict(self.headers)))
+                plain = not body or "json" in self.headers.get("Content-Type", "json")   # a picture is sent as its bytes, or in a form
+                test.asked.append((self.command, self.path, json.loads(body) if body and plain else body or None, dict(self.headers)))
                 answer = test.answers.get((self.command, self.path.split("?")[0]))
                 if answer is None:
                     self.send_response(404); self.end_headers(); return
-                data = answer(json.loads(body) if body else None) if callable(answer) else answer
+                data = answer(json.loads(body) if body and plain else body or None) if callable(answer) else answer
                 status, data, more = data if isinstance(data, tuple) else (200, data, {})
                 data = data.encode() if isinstance(data, str) else json.dumps(data).encode()
                 self.send_response(status)

@@ -47,9 +47,9 @@ class Kept(Fixture):
 class Need(Kept):
     def test_an_effect_that_waits_is_a_question_with_what_each_answer_does(self):
         found = self.need(self.keep("e1", "outbox", {"text": "Hello"}, run.WAITING))
-        self.assertEqual((found["yours"], found["ask"], found["place"]), (True, "Send this post to outbox.jsonl?", ""))
-        self.assertEqual({one["label"]: one["does"] for one in found["options"]}, {"Approve now": "it is sent at once, exactly as shown", "Approve for a time": "it is sent by the first cycle after it",
-                                                                                 "Change the words": "it waits again with the new words", "Reject": "nothing is sent"})
+        self.assertEqual((found["yours"], found["ask"], found["place"]), (True, "Post this to outbox.jsonl?", ""))
+        self.assertEqual({one["label"]: one["does"] for one in found["options"]}, {"Approve now": "it is sent at once, exactly as shown", "Choose a time": "it is sent by the first cycle after it",
+                                                                                 "Edit": "it waits again with the new words", "Reject": "nothing is sent"})
         service.stop(self.home, "the-owner"); self.assertEqual(self.need(service.item(self.home, "e1"))["options"][0]["does"], "it is sent once you let Nyx run again")
     def test_a_reply_names_who_wrote_the_post_from_the_connectors_own_line(self):
         self.settings(*MASTODON)
@@ -60,7 +60,7 @@ class Need(Kept):
     def test_an_effect_that_cant_be_sent_as_it_is_has_no_yes(self):
         self.settings(MASTODON[0], 'connector = "bluesky"\nlocation = "https://bsky.social/@me.example.com"')
         found = self.need(self.keep("e1", "outbox", {"text": "x" * 400}, run.WAITING))
-        self.assertTrue(found["yours"]); self.assertIn("at most 300 characters", found["ask"]); self.assertEqual(self.labels(found), ["Change the words", "Reject"])
+        self.assertTrue(found["yours"]); self.assertIn("at most 300 characters", found["ask"]); self.assertEqual(self.labels(found), ["Edit", "Reject"])
     def test_a_plan_says_who_takes_it_up(self):
         item = self.keep("i1", "item", {"title": "add it"}, run.WAITING, job="notes")
         found = self.need(item); self.assertEqual((found["yours"], self.labels(found)), (True, ["Approve", "Reject"])); self.assertIn("no job takes it up", found["options"][0]["does"])
@@ -192,15 +192,15 @@ class Shown(Kept):
         self.keep("e1", "outbox", {"text": "Hello"}, run.WAITING); self.assertTrue(service.report_lines(self.home)[0].endswith("Waiting for you: 1."))
     def test_the_view_has_a_card_for_each_and_the_rest_folded(self):
         self.three(); body = self.ask("GET", "/?view=needs")[1]
-        for text in ("Send this post to outbox.jsonl?", '<pre class="sent">Hello\n\nDrafted with AI, approved by a person.</pre>', 'aria-label="Approve now: Hello"', 'aria-label="Reject: Hello"', "Goes on by itself (2)", 'href="/?item=e1"'): self.assertIn(text, body)
-        self.assertEqual(body.count('class="wanted"'), 1); self.assertLess(body.index("Send this post"), body.index("Goes on by itself (2)")); self.assertNotIn("<script", body.replace(f"<script>{ui.SCRIPT}</script>", "")); self.assertNotIn('class="flow"', body); self.assertNotIn("http-equiv", body)
+        for text in ("Post this to outbox.jsonl?", '<pre class="sent">Hello\n\nDrafted with AI, approved by a person.</pre>', 'aria-label="Approve now: Hello"', 'aria-label="Reject: Hello"', "Goes on by itself (2)", 'href="/?item=e1"'): self.assertIn(text, body)
+        self.assertEqual(body.count('class="wanted"'), 1); self.assertLess(body.index("Post this to"), body.index("Goes on by itself (2)")); self.assertNotIn("<script", body.replace(f"<script>{ui.SCRIPT}</script>", "")); self.assertNotIn('class="flow"', body); self.assertNotIn("http-equiv", body)
         self.assertIn('class="wanted"', self.ask("GET", "/?only=example&view=needs")[1])   # with one application chosen, the same cards
     def test_with_nothing_to_answer_it_says_so_and_what_is_at_work(self):
         body = self.ask("GET", "/?view=needs")[1]; self.assertIn("Nothing needs you", body); self.assertIn("Nothing is at work now", body)
         with run.noted(self.home, "example", "notes"): self.assertIn("At work now: notes of example", self.ask("GET", "/?view=needs")[1])
-    def test_an_items_page_begins_with_the_question_and_its_answers(self):
+    def test_an_items_page_begins_with_the_question_and_its_words_before_the_answers(self):
         item = self.waiting(); body = self.ask("GET", f"/?item={item['id']}")[1]
-        places = [body.index(text) for text in ("<h2>Send this post to outbox.jsonl?</h2>", 'action="/approve"', '<pre class="sent">', "<summary>Technical details</summary>", "<summary>How Nyx got here</summary>")]; self.assertEqual(places, sorted(places))
+        places = [body.index(text) for text in ("<h2>Post this to outbox.jsonl?</h2>", '<pre class="sent">', 'action="/approve"', "<summary>Technical details</summary>", "<summary>How Nyx got here</summary>")]; self.assertEqual(places, sorted(places))
     def test_what_a_stranger_wrote_is_text_on_the_card_and_in_the_box(self):
         self.keep("e1", "outbox", {"text": '<b>Follow me</b><script>x()</script>"', "reply_to": '"><img src=x>'}, run.WAITING)
         for body in (self.ask("GET", "/?view=needs")[1], self.ask("GET", "/?item=e1")[1], self.answered("/reject", "e1")[1]):
@@ -249,8 +249,8 @@ class Shown(Kept):
         with contextlib.redirect_stdout(out), unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}): self.assertEqual(nyx.main(["inbox"]), 0)
         self.assertEqual([item["id"] for item in session.overview(self.home, said.append)][0], "e1")
         for text in (out.getvalue(), "\n".join(said)):
-            for words in ("Send this post to outbox.jsonl?", "Approve now: it is sent at once, exactly as shown", "This closes by itself when the address answers again."): self.assertIn(words, text)
-            self.assertLess(text.index("Send this post"), text.index("This closes by itself"))
+            for words in ("Post this to outbox.jsonl?", "Approve now: it is sent at once, exactly as shown", "This closes by itself when the address answers again."): self.assertIn(words, text)
+            self.assertLess(text.index("Post this to"), text.index("This closes by itself"))
         self.assertIn("1 waiting for you  ·  2 go on by themselves", said[0])
 
 

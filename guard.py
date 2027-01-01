@@ -374,6 +374,8 @@ def not_alone(job, output, config, now, done, action):
         return "the owner's bounds for its accounts can't be read"
     if now.autopost.get(action.kind, {}).get("off"):
         return "the owner has every post of this account wait for them"
+    if "picture" in (action.fields or ()):   # what it shows is a person's to judge
+        return "it has a picture"
     if "disclosure" in (action.fields or ()):   # a connector sends such a line, and only the output's own may stand there
         return "it brings a disclosure line of its own"
     if not now.alone and action.kind not in now.autopost:   # bounds of their own for an account let it post too

@@ -345,7 +345,7 @@ def graph(home, apps=None, listed=None, app=None):
     apps = chosen(home, app, apps)
     st, host, found = home.state(), home.host() or {}, []
     ready, listed = engines.available(host, home), {(one["app"], one["job"]): one for one in (jobs(home, apps) if listed is None else listed)}
-    open_items, record = [*st.items(*OPEN), *(item for item in st.items(run.UNKNOWN) if doubtful(item))], tally(st.items(), st.verdicts(), st.against())
+    open_items, record = [*st.items(*OPEN), *(item for item in st.items(run.UNKNOWN) if doubtful(item))], tally(st.items(), st.verdicts(), st.against(), st.own_words())
     at_work = {(one["app"], one["job"]) for one in doing(home)}
     for name, application in apps.items():
         config = application.config
@@ -762,10 +762,10 @@ def once_id(app, once):
 
 
 @recorded
-def ask(home, app, job, text, who, once=""):
+def ask(home, app, job, text, who, once="", also=None):
     """Keep what the owner asks of a job, in their own words. The loop gives it to a job that makes no pull requests within a minute, and to another on its next run, like anything else it reads:
     what it makes of it goes to the guard and waits where every proposal waits. Only the owner of this computer asks.
-    `once` names what the asking comes of: one is kept for it and no second, and whoever asks again is given the first."""
+    `once` names what the asking comes of: one is kept for it and no second, and whoever asks again is given the first. `also(st, id)` keeps what belongs to it, in one piece with it."""
     text = text.strip()
     if not who or who != owner(home):
         return answer(run.REFUSED, "only the owner of this computer asks a job for work")
@@ -776,7 +776,10 @@ def ask(home, app, job, text, who, once=""):
     id = once_id(app, once) if once else state.digest([app, job, text, time.time()])[:16]
     st = home.state()
     try:
-        st.ask(id, app, job, text, who)   # one row and nothing else: it can be kept while a cycle runs
+        with st.whole() if also else contextlib.nullcontext():
+            st.ask(id, app, job, text, who)   # one row and nothing else: it can be kept while a cycle runs
+            if also:
+                also(st, id)
     except sqlite3.IntegrityError:   # the record holds one row for each id: it decides which of two presses was the first
         if not once or not any(one["id"] == id for one in st.asks(app=app)):   # another rule of the record refused it, and nothing was kept
             raise
@@ -916,13 +919,14 @@ def doubt_lines(unsure):
 
 
 # What can be answered to an open item. An interface knows each answer by these words, and gives it its own form.
-APPROVE, NOW, LATER, REWORD, REJECT, THERE = "Approve", "Approve now", "Approve for a time", "Change the words", "Reject", "Open it there"
+APPROVE, NOW, LATER, REWORD, REJECT, THERE = "Approve", "Approve now", "Choose a time", "Edit", "Reject", "Open it there"
 REOPENED = "reopen it there, and Nyx goes on with it at its next look"   # what going there is for, where the pull request was closed
 AGAIN, WITHDRAW = "Build it again", "Withdraw this plan"   # the answers to a plan that a job took up and of which no change came
 MERGE_WITHOUT = "Merge without them"   # the owner's merge in spite of checks that never ran to an end, which are named
 FIX = "Have it fixed"   # the answer to a test that shows a fault: merged alone it would leave the main branch failing
 INSTEAD = "Do it this way instead"   # the answer to a waiting plan that is neither yes nor no: a person's own words, with which its job is asked again
-ANSWERS = (APPROVE, NOW, LATER, REWORD, REJECT, AGAIN, FIX, WITHDRAW, INSTEAD)   # what only a person the application names may say
+MINE, HAND_ON = "I answer it myself", "Let the jobs read it"   # to what somebody wrote that is the owner's
+ANSWERS = (APPROVE, NOW, LATER, REWORD, REJECT, AGAIN, FIX, WITHDRAW, INSTEAD, MINE, HAND_ON)   # what only a person the application names may say
 LET_GO, LETS_GO = "Let it go", "Nyx forgets it here; its branch and anything open at the code host stay as they are"   # the answer of the owner of this computer alone, to what an application no longer listed left behind
 MERGE = "Merge"   # the owner's own merge of a change that is a branch of the checkout, carried out by merging.py
 COMMAND, SETTING = "In a terminal", "In host.toml"   # what the owner types or writes themselves: what it `does` is that line
@@ -1181,6 +1185,10 @@ def needed(home, st, item, apps, known):
         return wants(True, f"{first}The settings of {app} can't be used now, and what it made is answered only once they can: {(application.problems or ['no reason is known'])[0]}", [(COMMAND, f"nyx check {shlex.quote(str(application.path))}")], note=note)
     if unsure:
         return wants(True, first + unsure["ask"], [(one["label"], one["does"]) for one in unsure["answers"]], unsure["place"], note=note)
+    import hearing   # here, not at the top: it reads modules that read this one
+    if hearing.kept(st, item) and item["status"] in OPEN:
+        place = linked(config["outputs"].get(hearing.account(config, st.said_of(f"owners/{id}")), {}).get("location"))
+        return wants(True, "Will you answer this yourself?", [(MINE, "no job is given it or answers it"), (HAND_ON, "the jobs read it like any other post, and an answer they write still waits for your yes")], place, [place] if place else ())
     nothing = unbuilt(home, st, config, item)
     row = st.set_aside_as(id, nothing[0] if nothing else None)
     another = [(COMMAND, f"nyx connect job {shlex.quote(app)} {shlex.quote(row['job'])} <engine>")] if row else []   # another engine has it taken up by itself
@@ -1342,13 +1350,18 @@ def effect_waits(home, st, item, apps, output, no, known):
     reword = [(REWORD, "it waits again with the new words")] if sent else []
     if sent and sent["problem"]:
         return wants(True, f"This can't be sent as it is: {sent['problem']}.", [*reword, no])
-    ask = (f"Is this right for you to post yourself at {host_of(output['location'])}?" if by_hand else f"Call the tool {call['tool']} at {call['at']}?" if call else f"Carry this out through {item['kind']}?" if sent is None else "Put this in your inbox in the TikTok app, as a draft you post yourself?" if output["connector"] == "tiktok" else f"Send this letter to {sent['to']}?" if output["connector"] == "mail"
-           else f"Send this reply to {answered_name(st, item, output, sent['reply_to'])}?" if sent["reply_to"] else f"Send this post to {host_of(sent['to'])}?")
+    ask = (f"Will you post this yourself at {host_of(output['location']).removeprefix('www.')}?" if by_hand else f"Call the tool {call['tool']} at {call['at']}?" if call else f"Carry this out through {item['kind']}?" if sent is None else "Put this in your inbox in the TikTok app, as a draft you post yourself?" if output["connector"] == "tiktok" else f"Send this letter to {sent['to']}?" if output["connector"] == "mail"
+           else f"Send this reply to {answered_name(st, item, output, sent['reply_to'])}?" if sent["reply_to"] else f"Post this to {NETWORK.get(output['connector']) or host_of(sent['to'])}?")
     if not after.allowed and after.waits in ("", "draft"):   # a yes would send nothing, so none is asked for
         return wants(True, f"This is not sent, whatever you answer: {after.reason}.", [no])
     lacks = told_once(known, (item["app"], item["kind"]), lambda: connectors.not_ready(application.where(home), output))
+    if "secret" in output and output["secret"] not in keys.held(home, item["app"]):
+        lacks = "the account is connected again, under Connections"
     goes = (f"{sends} once a second person says yes too" if output.get("approvals", 1) - len(said) > 1 else f"{sends} once you let Nyx run again" if run.stopped(home, item["app"]) is not None
-            else f"{sends} tomorrow: today's limit is reached" if after.waits == "later" else f"your yes is kept, and {sends} once this is mended: {lacks}" if lacks else f"{sends} at once, exactly as shown")
+            else f"{sends} tomorrow: today's limit is reached" if after.waits == "later" else f"your yes is kept, and {sends} once {lacks}" if lacks.startswith("the account is") else f"your yes is kept, and {sends} once this is mended: {lacks}" if lacks else f"{sends} at once, exactly as shown")
+    import campaign   # here, not at the top: it reads this module
+    if due := campaign.due(st, config, item):
+        return wants(True, ask, [(APPROVE, f"{sends} on {datetime.datetime.fromtimestamp(due):%b %-d at %H:%M}, with the rest of its launch"), (LATER, f"{sends} by the first cycle after it"), *reword, no])
     return wants(True, ask, [(NOW, goes), (LATER, f"{sends} by the first cycle after it"), *reword, no])
 
 
@@ -1684,7 +1697,8 @@ def effect(home, item):
 
 WORDS_ALONE = {"mastodon": None, "bluesky": 300, "x": 280, "mail": None}   # Nyx's own connectors that send words and nothing else of an effect, each with the most characters it takes; None where Nyx knows no number
 
-NAMES_WHOM = "The network tells only those a reply names. Where these words don't name whom they answer, “@” and that account's name is put before them; a reply to a private or direct post is sent as private or direct."
+NETWORK = {"x": "X", "mastodon": "Mastodon", "bluesky": "Bluesky", "facebook": "Facebook", "tiktok": "TikTok"}   # a network's own name, for the question before a post
+NAMES_WHOM = "Whom it answers is named in front where these words don't, and a reply to a private post stays private."
 
 
 ONE = re.compile(r"""[ \t]*(?:(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|[^"@<>,;\r\n]*)[ \t]*<[^\s"@<>,;]+@[^\s"@<>,;]+>|[^\s"@<>,;]+@[^\s"@<>,;]+)[ \t]*""")   # as in network/mail.py, which runs sealed and by itself
@@ -1725,7 +1739,8 @@ def sending(home, item, apps=None):
     (content, words, told), mail, plain = disclosed(output, item["content"]), output["connector"] == "mail", lambda value: " ".join(str(value or "").split())
     most, long = WORDS_ALONE.get(output["connector"]), shared().weighed(words) if output["connector"] == "x" else len(words)
     ways = " as X counts them" if output["connector"] == "x" else ""
-    apart = {"text", "reply_to"} | ({"disclosure"} if told else set()) | ({"to", "subject"} if mail else set())
+    import pictures   # here, not at the top: it reads modules that read this one
+    apart = {"text", "reply_to"} | ({"picture"} if pictures.of(item) else set()) | ({"disclosure"} if told else set()) | ({"to", "subject"} if mail else set())
     return {"to": plain(content.get("to")) or "nobody" if mail else re.sub(r"//[^/@]*@", "//", output["location"]).split("?")[0],   # an address can carry a name and a password
             "reply_to": plain(content.get("reply_to")), "subject": plain(content.get("subject")) or "(no subject)" if mail else "", "words": words, "length": long, "most": most,
             "problem": f"a post there is at most {most} characters{ways}, and this one has {long} with its disclosure line" if most and long > most
@@ -1794,6 +1809,8 @@ def approve(home, id, fingerprint, who, later=None):
                 return answer(run.REFUSED, f"the settings of {found['app']} are not usable")
             if not who or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
+            import campaign   # here, not at the top: it reads this module
+            later = later or campaign.due(st, config, found) or None   # one of an occasion goes out at its time, unless another is named
             if who not in st.approved_by(found["id"], run.agreed(config, found)) or later is not None:   # one person's yes to one content is recorded once, and said again with a time it takes that time; the guard is asked each time
                 if later is not None and found["kind"] not in config.get("outputs", {}):
                     return answer(run.REFUSED, "a yes names a time only for an effect: this item takes effect nowhere outside")
@@ -2633,6 +2650,8 @@ def worded(output, content):
         words = value if isinstance(value, str) else "\n".join(value) if isinstance(value, list) and all(isinstance(one, str) for one in value) else json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True)
         return "".join(letter for letter in words if letter in "\n\t" or unicodedata.category(letter) != "Cc")
     content, text = dict(content), content.get("text")
+    if isinstance(content.get("picture"), dict):   # shown beside the words; what it shows is posted with it
+        content |= {"picture": str(content["picture"].get("name")), "what the picture shows": str(content["picture"].get("shows"))}
     if isinstance(text, str) and text.strip():   # the very words the yes was given to
         content, content_text, told = disclosed(output, content)
         content = {name: value for name, value in content.items() if name != "disclosure" or not told} | {"text": content_text}
@@ -2977,7 +2996,7 @@ def judge(home, id, verdict, why, who):
             else:
                 st.lesson_dropped(found["id"])
             run.record(home, app=found["app"], job=found["job"], stage="verdict", item=found["id"], kind=found["kind"], result=verdict, by=who)
-            return answer(verdict, said(tally(st.items(app=found["app"]), st.verdicts(), st.against()).get((found["app"], found["job"]), {}), found["job"])
+            return answer(verdict, said(tally(st.items(app=found["app"]), st.verdicts(), st.against(), st.own_words()).get((found["app"], found["job"]), {}), found["job"])
                           + (f". Its reason waits as a lesson: nyx lesson {found['id'][:8]} tell" if why else ""))
         finally:
             st.db.close()
@@ -3216,15 +3235,15 @@ def better(found):
     return max(earlier, key=lambda one: share(one)[0] / share(one)[1], default=None)
 
 
-def tally(items, verdicts, against):
+def tally(items, verdicts, against, own=()):
     """What became of each job's work: {(app, job): {"right": n, "wrong": n, "refused": n, "open": n, "unjudged": n}}.
     A person's verdict counts first. Without one, only what a person already decided counts: a pull request that was
     merged and an effect a person approved were right; what a person rejected or took back was wrong. What the guard
     refused is counted as refused, what still waits as open, and everything else is not judged, which is neither. What
-    Nyx itself found is no job's work, and is passed over."""
+    Nyx itself found, and what it wrote in its `own` words, is no job's work, and is passed over."""
     found = {}
     for item in items:
-        if item["job"] == nyx.MONITOR:
+        if item["job"] == nyx.MONITOR or item["id"] in own:
             continue
         counts = found.setdefault((item["app"], item["job"]), dict.fromkeys(("right", "wrong", "refused", "open", "unjudged"), 0))
         word = run.outcome(item, verdicts, against)
@@ -3287,7 +3306,7 @@ def reviews(home, app=None):
 def records(home):
     """Every job's record: what became of what it made."""
     st = home.state()
-    found = tally(st.items(), st.verdicts(), st.against())
+    found = tally(st.items(), st.verdicts(), st.against(), st.own_words())
     st.db.close()
     return found
 
@@ -3425,6 +3444,7 @@ def undo(home, id, who):
                 return answer(run.REFUSED, "a person posted this by hand, and Nyx can't take it back: take it down where it was posted")
             if output is None or result is None or result.get("undo") is None:
                 return answer(run.REFUSED, "this can't be taken back: nothing recorded says how")
+            st.say(f"back/{found['id']}", str(time.time()))   # that its owner wants it back holds whatever becomes of it
             try:
                 gone = connectors.undo(apps[found["app"]].where(home), output, result["undo"])
             except connectors.Ended as error:   # it was started, and what it did before it ended can't be told

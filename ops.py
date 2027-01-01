@@ -946,7 +946,7 @@ OWN_REPOSITORY = re.compile(r"(?:https://github\.com/|ssh://git@github\.com/|git
 
 MADE = {   # every name Nyx writes in its two folders: where there is another, the folder is not Nyx's alone
     "config": re.compile(r"apps(?:\.new)?|host\.toml|\.host\..+|notes\.md(?:\.new)?|STOP|stopped|keys|projects|nyx\.service(?:\.old)?|" + re.escape(AGENT) + r"\.plist|\.DS_Store"),
-    "data": re.compile(r"state\.db(?:-journal|-wal|-shm)?|ledger\.jsonl(?:\.cut)?|lock|line|(?:loop|open)\.[0-9a-f]+|restart|api\.token|now|working|jobs|chief|goals|together|building|deploys|suggestions|windows|desktop|work|logs|files|checkouts|now\.json|\.?before-update\.tar\.gz.*|before-recover\..+|(?:trial|answer)\..+|[a-z]+\.log|\.DS_Store"),
+    "data": re.compile(r"state\.db(?:-journal|-wal|-shm)?|ledger\.jsonl(?:\.cut)?|lock|line|(?:loop|open)\.[0-9a-f]+|restart|api\.token|now|working|jobs|chief|goals|together|building|deploys|pictures|suggestions|windows|desktop|work|logs|files|checkouts|now\.json|\.?before-update\.tar\.gz.*|before-recover\..+|(?:trial|answer)\..+|[a-z]+\.log|\.DS_Store"),
 }
 
 

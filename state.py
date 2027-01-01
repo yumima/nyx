@@ -460,6 +460,10 @@ class State:
             return None
         return json.loads(shown[0]), [name[5:] for (name,) in self.db.execute("select name from steps where run = ? and name like 'made/%'", (row[0],))]
 
+    def runs_of(self, id):
+        """Every run that made an item or found it again, and when, the first one first: [(run, the time)]."""
+        return [tuple(row) for row in self.db.execute("select run, at from steps where name = ? order by at", (f"made/{id}",))]
+
     def run_of(self, id):
         """The first run that made an item, which is the one `made_from` tells of; None when it is not kept."""
         row = self.db.execute("select run from steps where name = ? order by at limit 1", (f"made/{id}",)).fetchone()
@@ -708,6 +712,10 @@ class State:
     def against(self):
         """The ids of the effects a person said no to, or wanted taken back, though it couldn't be told whether they are outside."""
         return {row[0] for row in self.db.execute("select substr(about, 9) from said where about like 'against/%'")}
+
+    def own_words(self):
+        """The ids of the effects whose words are Nyx's own, that something somebody wrote of is mended: no job made them, so they count for none."""
+        return {row[0] for row in self.db.execute("select substr(about, 8) from said where about like 'mended/%'")}
 
     def doubted(self):
         """{an effect's id: when it became one of which it couldn't be told}, for each a person answered or let go of since."""
@@ -1079,8 +1087,14 @@ class State:
         """Everyone who said yes to this action with this content; nobody when the content changed since."""
         return [row[0] for row in self.db.execute("select who from approvals where id = ? and content = ? order by who", (id, digest(content)))]
 
-    def unapprove(self, id):
-        """Every yes to this item counts no longer: what it was given to has changed around it, so a person is asked anew."""
+    def said_under(self, head):
+        """What was last said about each thing whose name begins so: [(the thing, what was said)]."""
+        return [tuple(row) for row in self.db.execute("select about, what from said where substr(about, 1, ?) = ?", (len(head), head))]
+
+    def unapprove(self, id, why=""):
+        """Every yes to this item counts no longer: what it was given to has changed around it, so a person is asked anew. With a `why`, which is told where they are asked, it never goes without them."""
+        if why:
+            self.say(f"anew/{id}", why)
         self.db.execute("delete from approvals where id = ?", (id,))
 
     def forget(self, before):

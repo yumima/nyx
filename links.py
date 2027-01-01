@@ -36,7 +36,7 @@ FIELDS = {   # what is asked for on the page, each: its name, its words, whether
 TITLES = {"facebook": "Facebook"}
 NEEDS = {   # what is said on the page where a terminal's words do not fit
     "facebook": "You need a Page access token of your own app at https://developers.facebook.com/apps, for this Page, with pages_read_engagement, pages_read_user_content, pages_manage_posts and pages_manage_engagement. One made from a long-lived user token does not run out within hours",
-    "mastodon": "You need an access token: on your server, under Preferences, Development, New application, with read:accounts, read:statuses, read:notifications and write:statuses",
+    "mastodon": "You need an access token: on your server, under Preferences, Development, New application, with read:accounts, read:statuses, read:notifications, write:statuses and write:media",
     "bluesky": "You need an app password, from https://bsky.app/settings/app-passwords. Never type the account's own password here",
     "x": "You need an app of your own at https://console.x.com, with OAuth 2.0 set up for reading and writing, and with this callback address, exactly: {redirect}",
     "tiktok": "You need an app of your own at https://developers.tiktok.com, with Login Kit for desktop, the rights user.info.basic, user.info.profile, user.info.stats and video.list, and with this redirect address, exactly: {redirect}",
