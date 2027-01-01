@@ -1338,6 +1338,9 @@ def revision_needs(home, st, item, application, no):
     return None
 
 
+SURE = "Nyx checked: what they wrote about is in the version that is live, and asks again before this is sent."   # of a word Nyx drafted itself: nobody has to weigh it
+
+
 def effect_waits(home, st, item, apps, output, no, known):
     """The question of an effect that waits for a yes, with what each answer does as things stand now."""
     sent, call, application = sending(home, item, apps), calling(home, item, apps), apps[item["app"]]
@@ -1362,7 +1365,7 @@ def effect_waits(home, st, item, apps, output, no, known):
     import campaign   # here, not at the top: it reads this module
     if due := campaign.due(st, config, item):
         return wants(True, ask, [(APPROVE, f"{sends} on {datetime.datetime.fromtimestamp(due):%b %-d at %H:%M}, with the rest of its launch"), (LATER, f"{sends} by the first cycle after it"), *reword, no])
-    return wants(True, ask, [(NOW, goes), (LATER, f"{sends} by the first cycle after it"), *reword, no])
+    return wants(True, ask, [(NOW, goes), (LATER, f"{sends} by the first cycle after it"), *reword, no], note=SURE if st.said_of(f"mended/{item['id']}") is not None else "")
 
 
 def without(home, item):

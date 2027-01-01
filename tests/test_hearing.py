@@ -2,7 +2,7 @@
 """What people write to an account: the delicate is the owner's, one trouble is one report, and who wrote of it hears once it is live."""
 import json, pathlib, subprocess, sys, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connectors, hearing, nyx, opening, run, service, state, ui
+import connectors, hearing, nyx, opening, run, service, state, suggest, ui
 import test_opening
 
 WROTE = [("status 11 by @ann", "The export does nothing on my phone"), ("status 12 by @ben", "Export is dead since Monday"), ("status 13 by @cy", "I want a refund or you hear from my lawyer")]
@@ -61,6 +61,9 @@ class Hearing(test_opening.Opening):
         for what in ({"commit": self.before}, {"back": True}, {"came": "failed"}, {"came": "does not answer"}): self.live(**what); self.assertEqual(hearing.look(self.home, "shop"), [], what); self.st.say("heard/shop", "")
         other = self.made("planner", f"feedback/{report}#1", "{}", "item", {"title": "And the rest of it", "why": "x"}); self.live(); self.assertEqual(hearing.look(self.home, "shop"), [])
         self.st.set_item(other, run.REPLACED, ""); self.st.say("heard/shop", ""); self.assertEqual(len(hearing.look(self.home, "shop")), 2)   # another stands in its place
+    def test_of_its_own_words_nyx_says_what_it_checked_and_asks_no_engine(self):
+        self.story(); self.live(); hearing.look(self.home, "shop"); apps = run.applications(self.home); item = service.item(self.home, self.words()[0]["id"]); need = service.need(self.home, item, apps)
+        self.assertEqual(need["note"], service.SURE); self.assertIsNone(suggest.of(self.home, item, apps, need)); self.assertTrue(suggest.left_to_you(item, need, apps["shop"]))
     def test_who_wished_for_something_is_not_told_that_it_was_mended(self):
         report, _, _ = self.story(); self.st.db.execute("update items set content = json_set(content, '$.kind', 'wish') where id = ?", (report,)); self.live(); self.assertEqual(len(hearing.look(self.home, "shop")), 2)
         self.assertEqual(len([one for one in self.st.items(app="shop") if one["content"].get("text") == hearing.GIVEN]), 2); self.assertEqual(self.words(), [])

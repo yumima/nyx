@@ -437,7 +437,7 @@ def suggested(one, quiet=False):
         said = (f'<p><b>{e("Suggested: " + label)}</b> <small>by {e(spoken_of([one["engine"]]))}</small></p>'
                 f'<details><summary>Why, and when this would be wrong</summary><p>Its reason: {coded(why)}</p><p>Wrong if, it says: {coded(suggest.says(one["wrong_if"]))}</p><p>{e("Then: " + one["then"])}</p><p class="meta">{e(one["measured"])}</p></details>')
     else:
-        begins = f"{one['engine']} can't tell; it lacks: " if one["came"] == suggest.UNTOLD else "No suggestion: "
+        begins = f"{spoken_of([one['engine']])} can't tell; it lacks: " if one["came"] == suggest.UNTOLD else "No suggestion: "
         said = f'<p>{coded(begins + (suggest.says(one["missing"]) if one["came"] == suggest.UNTOLD else one["missing"]))}</p>'
     return (f'<div class="suggested{"" if one["came"] == suggest.SUGGESTED else " none"}">{said}' + (f'<p class="meta">{e("It was shown only a part of: " + one["cut"])}</p>' if one["cut"] else "") + "</div>")
 
@@ -536,7 +536,7 @@ def two_lines(item, over=""):
     return ("" if over else f"<p><b>{cut(title_of(item), 120, coded) or e(item['kind'])}</b></p>") + (f"<p>{cut(more, 160, coded)}</p>" if more and more != " ".join(title.split()) else "")
 
 
-def noted(need): return f'<p class="closely">{coded(need["note"])}</p>' if need["note"] else ""
+def noted(need): return f'<p class="{"meta" if need["note"] == service.SURE else "closely"}">{coded(need["note"])}</p>' if need["note"] else ""
 
 
 def based(item):
