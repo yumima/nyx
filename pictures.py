@@ -184,12 +184,21 @@ def of(item):
     return one if isinstance(one, dict) and all(isinstance(one.get(name), str) for name in texts) and all(type(one.get(name)) is int for name in numbers) else None
 
 
+def shown_at(home, config, name):
+    """The address of the page that a picture Nyx took shows, behind a space; "" where it is not kept."""
+    try:
+        address = (place(home, config["name"]) / f"{name}.page").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return ""
+    return f" {address}" if address and address.isprintable() else ""
+
+
 def offered(home, application, job):
     """What a job that posts is told of the pictures it may use; "" where its posts can't have one."""
     config = application.config
     if not any(config.get("outputs", {}).get(one, {}).get("connector") in TAKE for one in job["makes"]):
         return ""
-    names = [f"{name}: Nyx's own picture of its live page, taken on {name[5:9]}-{name[9:11]}-{name[11:13]}" for name in taken(home, config["name"])[:3]]
+    names = [f"{name}: Nyx's own picture of its live page{shown_at(home, config, name)}, taken on {name[5:9]}-{name[9:11]}-{name[11:13]}" for name in taken(home, config["name"])[:3]]
     try:
         files = [one for one in run.git(application.path, "-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", application.ref).splitlines() if one.lower().endswith((".png", ".jpg", ".jpeg")) and not one.startswith(".nyx/")]
     except (subprocess.SubprocessError, OSError):
@@ -209,7 +218,7 @@ def offered(home, application, job):
     limits = "".join([f" At `{name}` it has at most {TAKE[table['connector']] // 1000} kB." for name, table in config["outputs"].items() if name in job["makes"] and TAKE.get(table["connector"], MOST) < MOST]
                      + [f" At `{name}` a post with a picture has no field `link`: put the address in its text." for name, table in config["outputs"].items() if name in job["makes"] and table["connector"] in NO_LINK])
     return ("\n\nPictures. A post may have one of these, where it shows what the words are about. Put its name, exactly as it stands before the colon, in the field `picture`, and in the field `shows` "
-            "say in one sentence what can be seen on it, for those who can't see it. Say nothing of it that you were not told; where you don't know what it shows, leave both fields out." + limits + "\n- " + "\n- ".join(names))
+            "say in one sentence what can be seen on it, for those who can't see it. What Nyx's own picture shows is the page it names, as the application's files and the owner describe that page: where the owner asks for that page to be shown, use the picture. Say nothing of it that you were not told; where you can't tell what one shows, leave both fields out." + limits + "\n- " + "\n- ".join(names))
 
 
 def take(home, app, address, browsers=None):
@@ -245,7 +254,9 @@ def take(home, app, address, browsers=None):
     finally:
         shutil.rmtree(profile, ignore_errors=True)
     name = f"live-{time.strftime('%Y%m%d-%H%M%S')}.png"
+    (folder / f"{name}.page").write_text(address, encoding="utf-8")   # first: a picture is never there without the page it shows
     (folder / name).write_bytes(data)
     for old in taken(home, app)[10:]:
         (folder / old).unlink(missing_ok=True)
+        (folder / f"{old}.page").unlink(missing_ok=True)
     return name

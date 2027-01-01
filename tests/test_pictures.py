@@ -116,7 +116,7 @@ class Kept(test_opening.Opening):
         import monitor
         with unittest.mock.patch.object(monitor, "ask", return_value=("it answers 502", None)), self.assertRaisesRegex(pictures.Unusable, "502"): pictures.take(self.home, "shop", "https://shop.example", [None, str(tool)])
         up = unittest.mock.patch.object(monitor, "ask", return_value=("", None)); up.start(); self.addCleanup(up.stop)
-        name = pictures.take(self.home, "shop", "https://shop.example", [None, str(tool)]); self.assertEqual(pictures.taken(self.home, "shop"), [name]); self.assertEqual(self.keep(picture=name, shows="The page")["picture"]["width"], 640)
+        name = pictures.take(self.home, "shop", "https://shop.example", [None, str(tool)]); self.assertEqual(pictures.taken(self.home, "shop"), [name]); self.assertIn(f"{name}: Nyx's own picture of its live page https://shop.example, taken on", pictures.offered(self.home, self.app, {"makes": [self.called]})); self.assertEqual(self.keep(picture=name, shows="The page")["picture"]["width"], 640)
         for address, browsers in (("https://shop.example", []), ("", [str(tool)]), ("file:///etc/passwd", [str(tool)]), ("https://shop.example", ["/bin/true"])):
             with self.assertRaises(pictures.Unusable): pictures.take(self.home, "shop", address, browsers)
 
