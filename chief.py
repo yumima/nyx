@@ -669,7 +669,7 @@ def waiting(home, app):
     for path in (home.data / "chief").glob(f"{state.lock_of(app)}.*.waits"):
         with contextlib.suppress(OSError, ValueError, TypeError):   # one that is taken up meanwhile is gone
             note = json.loads(path.read_text(encoding="utf-8"))
-            if isinstance(note, dict) and set(note) == {"id", "at", "words", "about", "why", "ended", "pid", "born"} and all(isinstance(note[name], str) for name in ("id", "words", "why", "ended")) and note_of(home, app, note["id"]) == path:
+            if isinstance(note, dict) and set(note) == {"id", "at", "words", "about", "why", "aloud", "ended", "pid", "born"} and all(isinstance(note[name], str) for name in ("id", "words", "why", "ended")) and note_of(home, app, note["id"]) == path:
                 if not note["ended"] and (note["born"] is None or run.born(note["pid"]) != note["born"]):
                     note["ended"] = "Nyx was closed before it was asked"
                 found.append(note)
@@ -693,11 +693,11 @@ def leave(home, app, id):
 
 class Later:
     """An asking that Nyx was too busy for, kept on the disk and tried again until it is begun, it is taken away, something stands in its way for good, or `PATIENT` is over."""
-    def __init__(self, home, app, words, about, why):
+    def __init__(self, home, app, words, about, why, aloud=False):
         words = cleaned(words).strip()
         if not words or len(words) > WORDS:
             raise Refused(f"an asking is some words, {WORDS} characters at most")
-        self.home, self.app, self.note = home, app, {"id": secrets.token_hex(8), "at": time.time(), "words": words, "about": about, "why": why, "ended": "", "pid": os.getpid(), "born": run.born(os.getpid())}
+        self.home, self.app, self.note = home, app, {"id": secrets.token_hex(8), "at": time.time(), "words": words, "about": about, "why": why, "aloud": aloud, "ended": "", "pid": os.getpid(), "born": run.born(os.getpid())}
         folder(home)
         keep(home, app, self.note)
 
@@ -718,7 +718,7 @@ class Later:
                     return None
                 if next((one["id"] for one in there if not one["ended"]), self.note["id"]) == self.note["id"]:   # each in its turn
                     try:
-                        asking = begin(self.home, self.app, self.note["words"], self.note["about"])
+                        asking = begin(self.home, self.app, self.note["words"], self.note["about"], self.note["aloud"])
                         leave(self.home, self.app, self.note["id"])
                         return asking
                     except Passing as error:

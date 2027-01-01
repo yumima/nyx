@@ -1587,7 +1587,8 @@ def looked_over(home, st, application, job_name, host, chosen, inputs, whole, be
     app, given_now = application.config["name"], {one["id"]: one for one in inputs}
     marks = {}
     def taker(one):
-        name = chosen(one)
+        return mark(chosen(one))
+    def mark(name):
         if name not in marks:
             marks[name] = taker_mark(home, st, application, job_name, host, name)
         return marks[name]
@@ -1603,6 +1604,8 @@ def looked_over(home, st, application, job_name, host, chosen, inputs, whole, be
                     st.unstuck(app, job_name, input)
             continue
         if (row["engine"], row["told"], row["task"]) == (*taker(given_now[input]), task_mark(given_now[input])):
+            continue
+        if behind and not row["aside"] and (row["engine"], row["told"], row["task"]) == (*mark(behind), task_mark(given_now[input])):   # the one behind had it because the first was away: its failures count on
             continue
         if item and item["job"] != nyx.MONITOR and (service.over(st, item) or item["content"].get("forgotten") is True):   # there is nothing to build, or nothing to build it from
             continue
@@ -2734,6 +2737,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         if not before["whole"] or before["failed"]:
             raise because(UNREADY if before["not_run"] else OWNERS, f"the main branch's own tests don't all pass, so nothing can be proved against them: {before['not_run'] or before['totals']}")
     width = min(max((host or {}).get("applications", {}).get(app, {}).get("at_once") or (host or {}).get("engines", {}).get(chosen, {}).get("at_once", 1), 1), nyx.TASKS_AT_ONCE)   # how many tasks are worked on at the same time: more than one only where the owner says so, for the application or for the engine
+    gates = {name: threading.Semaphore(entry["at_once"]) for name, entry in (host or {}).get("engines", {}).items() if entry.get("at_once")}
     checkout, testing, known = threading.Lock(), threading.Lock(), {}   # known: the main branch's own tests, run once for each of its commits that something is measured against
 
     def keep(do):
@@ -2953,18 +2957,23 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 "first": f"Changed beyond the files its task names: {listed(beyond)}.\n\n" if beyond else "The files its task names can't be read as a list of paths, so what it changed was not compared with them.\n\n" if "files" in plan and files is None else ""}
 
     def beside(one):
+        def turn():
+            with gates.get(given_to[one["id"]][1], contextlib.nullcontext()):   # one handed over keeps to the number of the engine it goes to
+                return task(one)
         try:
             try:
-                return task(one)
+                return turn()
             except engines_module.Away as error:   # a server that is down keeps no work waiting where another engine stands behind it
                 before = given_to[one["id"]][1]
                 if revising is not None or behind[0] is None or before == behind[1] or stopped(home, app) is not None:
                     raise
+                if most is not None and keep(lambda st: st.starts_since(app, "coding", day)) >= most:   # a try more is one of the day's number too
+                    raise
                 if getattr(error, "asked", False):
                     keep(lambda st: st.turn(app, job_name, *maker_of(host, before), "failed"))
-                keep(lambda _: handed_over(home, app, job_name, one, before, behind[1], AWAY))
+                keep(lambda _: handed_over(home, app, job_name, one, before, behind[1], str(error) if isinstance(error, engines_module.Broke) else AWAY))
                 given_to[one["id"]] = behind
-                return task(one)
+                return turn()
         except BaseException as error:   # kept for the cycle, which says it as a task alone would have
             return error
 

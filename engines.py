@@ -62,6 +62,10 @@ class Away(Failed):
     """What stopped the engine is no fault of its task, but of its address, its key or this computer."""
 
 
+class Broke(Away):
+    """The engine was reached, and no whole answer came of it."""
+
+
 class NotAsked(Failed):
     """What stopped the work was on this computer, before the engine was asked anything."""
 
@@ -242,7 +246,7 @@ def heard(response):
     words, end, counts, since = [], None, None, time.monotonic()
     for line in response:
         if time.monotonic() - since > LONGEST_ANSWER:
-            raise Away("the model was still writing when its time was over")
+            raise Broke("the model was still writing when its time was over")
         if not line.startswith(b"data:"):
             continue
         said = line[5:].strip()
@@ -251,15 +255,15 @@ def heard(response):
         try:
             piece = json.loads(said)
             if piece.get("error"):
-                raise Away("the model broke off with an error")
+                raise Broke("the model broke off with an error")
             counts = piece.get("usage") or counts
             for choice in (piece.get("choices") or [])[:1]:
                 words.append((choice.get("delta") or {}).get("content") or "")
                 end = choice.get("finish_reason") or end
         except (ValueError, AttributeError, TypeError):
-            raise Away("the model's answer was not in the form its request has") from None
+            raise Broke("the model's answer was not in the form its request has") from None
     if end is None:   # half an answer is none
-        raise Away("the model broke off in the middle of its answer")
+        raise Broke("the model broke off in the middle of its answer")
     return {"choices": [{"finish_reason": end, "message": {"content": "".join(words)}}], "usage": counts}
 
 
@@ -328,7 +332,7 @@ def model(setting, key=None):
                 raise CutOff(CUT, (first.get("message") or {}).get("content") or "")
             return first["message"]["content"] or ""
         except (KeyError, IndexError, TypeError, AttributeError):
-            raise Away("the model's answer was not in the form its request has") from None
+            raise Broke("the model's answer was not in the form its request has") from None
 
     once.meters = True   # it tells `used` how many tokens the address counted, where the address says
     engine = asking(once if local else patient(once), setting.get("room", ROOM))

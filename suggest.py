@@ -184,6 +184,8 @@ def decided(st, app):
             continue
         if id in verdicts:
             found[id] = ("yes" if verdicts[id][0] == "right" else "no", verdicts[id][3])
+        elif status == run.REJECTED and (str(item["reason"]).startswith(f"{service.SENT_BACK}:") or (st.instead(id) or {"who": ""})["who"] == nyx.CHIEF):   # the chief, or Nyx by what its review found, sent it back: no no of the owner's
+            continue
         elif status == run.REJECTED and item["reason"] == run.BEING_FIXED:   # over, and no no: what it showed was taken up
             continue
         elif status in (run.REJECTED, run.UNDONE) or id in against:

@@ -64,6 +64,17 @@ class Behind(Fixture):
         def away(app, job, brief, inputs, folder): self.worked.append("coder"); raise engines.Away("connection refused")
         self.happened({"plain": test_flow.analyst, "coder": away, "master": self.hand("master")}); self.assertEqual(self.worked, ["coder", "master"]); (pull,) = self.pulls(); self.assertEqual(self.made_by(pull), "master")
         (line,) = [one for one in service.log(self.home, limit=None) if one["stage"] == "hand over"]; self.assertIn(run.AWAY, line["reason"]); self.assertEqual(staff.records(self.home).get("coder", {}).get("handed over", 0), 0)   # no fault of its work
+    def test_what_the_second_fails_on_while_the_first_is_away_is_set_aside_too(self):
+        def away(app, job, brief, inputs, folder): self.worked.append("coder"); raise engines.Away("connection refused")
+        for _ in range(8): self.happened({"plain": test_flow.analyst, "coder": away, "master": self.hand("master", "fails")})
+        self.assertEqual(self.worked.count("master"), run.IN_A_ROW)
+    def test_a_hand_over_is_held_to_the_days_number(self):
+        settings = self.app / ".nyx/app.toml"; text = settings.read_text(); settings.write_text(text.replace("[limits]\n", "[limits]\ncoding_tasks_a_day = 1\n") if "[limits]\n" in text else text + "\n[limits]\ncoding_tasks_a_day = 1\n"); self.commit("one a day")
+        def away(app, job, brief, inputs, folder): self.worked.append("coder"); raise engines.Away("connection refused")
+        self.happened({"plain": test_flow.analyst, "coder": away, "master": self.hand("master")}); self.assertEqual(self.worked, ["coder"])
+    def test_one_that_was_reached_and_broke_off_is_said_to_have(self):
+        def broke(app, job, brief, inputs, folder): raise engines.Broke("the model broke off with an error")
+        self.happened({"plain": test_flow.analyst, "coder": broke, "master": self.hand("master")}); self.assertEqual(staff.records(self.home)["coder"]["handed over"], 1)
     def test_what_the_first_is_told_of_the_owner_never_reaches_one_outside_behind_it(self):
         host = self.home.config / "host.toml"; host.write_text(host.read_text().replace('[engines.master]\nkind = "coding"\nruns = "local"\n', '[engines.master]\nkind = "coding"\nruns = "outside"\nmonthly_cap = 9\n')); settings = self.app / ".nyx/app.toml"; settings.write_text(settings.read_text() + "\n[data]\ncode_may_leave = true\nbusiness_data_may_leave = true\n"); self.commit("it may leave")
         given, secret = {}, lambda home, host, name: f"\nPRIVATE NOTE for {name}" if run.near(host, name) else ""

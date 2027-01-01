@@ -2806,7 +2806,9 @@ addEventListener("keydown", event => {
   if (event.key === "a") yes().click();
   if (event.key === "s" && revise()) { event.preventDefault(); revise().open = true; revise().querySelector("textarea").focus(); }
 });
+let listens = false;   // whether what the chief says in short can be heard
 const dress = () => {   // what this script adds to a page, and adds again to a part of it that was changed
+  if (listens) for (const one of document.querySelectorAll(".in-short")) { if (one.querySelector(".hear")) continue; const press = document.createElement("button"); press.type = "button"; press.className = "hear"; press.textContent = "Listen"; press.addEventListener("click", () => plays ? hush() : aloud(one.dataset.says)); one.append(press); }
   if (yes()) yes().title = "a";
   if (revise()) revise().querySelector("summary").title = "s";
   for (const code of document.querySelectorAll(".typed-in code")) {   // a command the owner carries out: it is copied with a press; a click in it marks all of it, where a window has no clipboard
@@ -2845,6 +2847,7 @@ const look = async () => {
   if (used()) { if (!box.readOnly) line.textContent = "There is something new here. It is shown once you are done, or load the page again."; return; }
   if (alike(page)) { if (line.textContent.startsWith("There is something new")) line.textContent = says; return show(page); }
   if (box.value && Date.now() - wrote < 15000) return;
+  if (starts || call && (call.speaking || call.hearing || call.words.length || plays)) return;   // nobody is cut off in the middle of a sentence
   store("back", JSON.stringify({at: location.href, open: folds_().filter(one => one.open).map(named), top: work ? work.scrollTop : 0})); location.reload();
 };
 if (form.dataset.stands && location.pathname === "/chief-ask") history.replaceState(null, "", "/chief?only=" + encodeURIComponent(form.elements.only.value));   // the page an answer brought has no address of its own to be asked for again
@@ -2898,21 +2901,22 @@ form.addEventListener("submit", event => {
 addEventListener("pageshow", event => { if (event.persisted) unlock(); });
 // The voice, where its owner switched it on: a conversation, begun once and open until it is ended. What is said between two pauses goes the way of typed words,
 // the answer is read as it comes, sentence after sentence, and who speaks into it is heard. Words that were heard press nothing.
-const token_ = {"X-Nyx-Token": form.elements.token.value}, talks = document.createElement("button"), mutes = document.createElement("button");
+const token_ = () => ({"X-Nyx-Token": form.elements.token.value}), talks = document.createElement("button"), mutes = document.createElement("button");
+let starts = false;   // it is being begun: the browser may be asking its owner for the microphone
 let call = null;   // the conversation: its microphone, what was heard and is not sent yet, and what is still to be read aloud
 let sounds = null, plays = null; const line_ = [];   // what plays, the sentence that is playing, and those that follow it
 const hush = () => { line_.length = 0; if (plays) { const one = plays; plays = null; one.stop(); } };
-const sound = async words => { const answer = await fetch("/voice-say", {method: "POST", headers: token_, body: words}); if (!answer.ok) throw new Error(await answer.text()); return sounds.decodeAudioData(await answer.arrayBuffer()); };
+const sound = async words => { const answer = await fetch("/voice-say", {method: "POST", headers: token_(), body: words}); if (!answer.ok) throw new Error(await answer.text()); return sounds.decodeAudioData(await answer.arrayBuffer()); };
 const plays_ = async () => {   // one after another; each is fetched while the one before it is heard
   if (plays || !line_.length) return;
   const mine = plays = {stop() {}}, next = line_.shift();
   try {
-    const all = await next; if (plays !== mine) return;
+    const all = await next.sound; if (plays !== mine) return;
     const one = sounds.createBufferSource(); one.buffer = all; one.connect(sounds.destination); plays = one; if (sounds.state !== "running") await sounds.resume();
-    one.onended = () => { if (plays === one) { plays = null; if (call) call.quiet = Date.now(); plays_(); } }; one.start();
+    one.onended = () => { if (plays === one) { plays = null; if (call) { call.quiet = Date.now(); if (next.to) call.heard = next.to; } plays_(); } }; one.start();
   } catch (why) { if (plays === mine) plays = null; line.textContent = why.message || "It could not be read aloud."; plays_(); }
 };
-const aloud = words => { if (!words.trim()) return; if (!sounds) sounds = new AudioContext(); const one = sound(words); one.catch(() => {}); line_.push(one); plays_(); };
+const aloud = (words, to) => { if (!words.trim()) return; if (!sounds) sounds = new AudioContext(); const one = {sound: sound(words), to}; one.sound.catch(() => {}); line_.push(one); if (call) call.told = (call.told + " " + words).slice(-2000); plays_(); };
 const wave = (parts, rate) => {   // what was said as a wav of 16 bits, at a rate a model of speech takes
   const step = Math.max(1, Math.floor(rate / 16000)), from = new Float32Array(parts.reduce((sum, one) => sum + one.length, 0)); let at = 0; for (const one of parts) { from.set(one, at); at += one.length; }
   const count = Math.floor(from.length / step), view = new DataView(new ArrayBuffer(44 + 2 * count)), text = (at, words) => [...words].forEach((one, number) => view.setUint8(at + number, one.charCodeAt(0))), hz = Math.round(rate / step);
@@ -2920,15 +2924,23 @@ const wave = (parts, rate) => {   // what was said as a wav of 16 bits, at a rat
   for (let number = 0; number < count; number++) { let sum = 0; for (let each = 0; each < step; each++) sum += from[number * step + each]; view.setInt16(44 + 2 * number, Math.max(-1, Math.min(1, sum / step)) * 32767, true); }
   return view.buffer;
 };
-const heard_ = async (mine, bytes) => {
+const bare = words => words.toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+const heard_ = (mine, bytes) => {   // one after another, so that what was said first is sent first
   mine.hearing++;
-  try {
-    const answer = await fetch("/voice-hear", {method: "POST", headers: {...token_, "Content-Type": "audio/wav"}, body: bytes}), words = (await answer.text()).trim();
-    if (call !== mine) return;
-    if (!answer.ok) mine.why = words; else if (/[\\p{L}\\p{N}]/u.test(words)) { mine.why = ""; mine.words.push(words); }
-  } catch { mine.why = "Nyx did not answer."; } finally { mine.hearing--; }
+  const before = mine.line, told = mine.told;
+  mine.line = (async () => {
+    try {
+      const answer = await fetch("/voice-hear", {method: "POST", headers: {...token_(), "Content-Type": "audio/wav"}, body: bytes}), words = (await answer.text()).trim(); await before;
+      if (call !== mine) return;
+      const echo = bare(words).split(" ").length > 2 && (" " + bare(told) + " ").includes(" " + bare(words) + " ");   // its own voice, come back through the room
+      if (!answer.ok) mine.why = words; else if (bare(words) && !echo) { mine.why = ""; mine.words.push(words); if (mine.into && mine.turn) { mine.seen.add(mine.turn); mine.turn = ""; } }   // who speaks into an answer wants no more of it; what was not begun yet is still to be heard
+    } catch { mine.why = "Nyx did not answer."; } finally { mine.hearing--; }
+  })();
 };
-const ends = () => { const mine = call; if (!mine) return; call = null; clearInterval(mine.beat); hush(); for (const each of mine.way.getTracks()) each.stop(); mine.ear.disconnect(); store("talking", "0"); talks.textContent = "Talk"; talks.classList.remove("on"); mutes.hidden = true; if (!box.readOnly) line.textContent = says; };
+const keeps_ = () => { const mine = call; if (mine && mine.seen) store(spot_, JSON.stringify({seen: [...mine.seen].slice(-60), turn: mine.turn, heard: mine.heard, text: mine.text.slice(0, 40)})); };   // where the talk stands, for the next page of this window
+const ends = () => { starts = false; const mine = call; if (!mine) return; call = null; clearInterval(mine.beat); hush(); for (const each of mine.way.getTracks()) each.stop(); mine.ear.disconnect(); store("talking", "0"); store("muted", "0"); store(spot_, "null"); talks.textContent = "Talk"; talks.classList.remove("on"); mutes.hidden = true; if (!box.readOnly) line.textContent = says; };
+const draft_ = "draft " + form.elements.only.value, spot_ = "talk " + form.elements.only.value;
+const gives = () => { const left = store(draft_); if (left && !box.value && !box.readOnly && !sending) { box.value = left; keep(left); store(draft_, ""); } };   // what was half written when something was said comes back
 const spoken = turn => {   // the words of an answer as they stand now, a line for each of its parts, without what no ear wants
   const all = turn.querySelector(":scope > .theirs"); if (!all) return ""; const copy = all.cloneNode(true);
   for (const one of copy.querySelectorAll("pre, table")) one.remove();
@@ -2936,57 +2948,71 @@ const spoken = turn => {   // the words of an answer as they stand now, a line f
   return copy.textContent;
 };
 const goes = mine => {   // ten times a second: what was heard is sent, what is answered is read, and the line says whose turn it is
-  const body = inside(), turn = body && body.querySelector(".turns > .turn"), busy = !!(turn && turn.querySelector(".dot.busy")), now = Date.now();
-  if (body && turn && !sending && !mine.speaking) {
-    const over = !busy && !flows, all = over ? spoken(turn) : spoken(turn).trimEnd();   // the line that is being written has no end yet
-    if (mine.turn !== turn.id) { if (mine.asked || busy) { mine.turn = turn.id; mine.read = 0; } else { mine.turn = turn.id; mine.read = Infinity; } }   // what was answered before the conversation is not read again
-    if (mine.read < all.length) {
-      const rest = all.slice(mine.read), ends_ = over ? rest.length : Math.max(...[...rest.matchAll(/[.!?](?=\\s)|\\n(?=\\s*\\S)/g)].map(one => one.index + 1), 0);
-      if (ends_ && mine.read < 900) { aloud(rest.slice(0, ends_)); mine.read += ends_; if (mine.read >= 900 && !(over && ends_ === rest.length)) { aloud("The rest is on the page."); mine.read = Infinity; } }
+  const body = inside(), all_ = body ? [...body.querySelectorAll(".turns > .turn[id]")].reverse() : [], now = Date.now(), works = one => !!one.querySelector(".dot.busy"), answers = one => !!one.querySelector(":scope > .theirs");
+  if (body && !mine.seen && body.querySelector(".top")) {   // what was answered before the talk is not read; on another page of it, what was not heard yet is
+    let left = null; try { left = JSON.parse(store(spot_) || "null"); } catch {}
+    mine.seen = new Set(left ? left.seen : all_.filter(one => !works(one)).map(one => one.id)); if (left && left.turn) { mine.turn = left.turn; mine.read = mine.heard = left.heard; mine.text = left.text; }
+  }
+  if (mine.seen && !mine.speaking && !mine.hearing && !sending) {
+    const turn = all_.find(one => one.id === mine.turn) || all_.find(one => !mine.seen.has(one.id) && (works(one) || answers(one)));
+    if (turn) {
+      const over = !works(turn) && !(flows && flows.id === turn.id), all = over ? spoken(turn) : spoken(turn).trimEnd();   // the line that is being written has no end yet
+      if (mine.turn !== turn.id) { mine.turn = turn.id; mine.read = mine.heard = 0; mine.text = ""; }
+      if (!all.startsWith(mine.text) && !(mine.text.startsWith(all) && !over)) mine.read = mine.heard = 0;   // it says something else now: what it said before was on its way to this
+      if (mine.read < all.length) {
+        const rest = all.slice(mine.read), ends_ = over ? rest.length : Math.max(...[...rest.matchAll(/[.!?](?=\\s)|\\n(?=\\s*\\S)/g)].map(one => one.index + 1), 0);
+        if (ends_ && mine.read < 900) { mine.read += ends_; rest.slice(0, ends_).trim() ? aloud(rest.slice(0, ends_), mine.read) : 0; if (mine.read >= 900 && mine.read < all.length) aloud("The rest is on the page."); }
+      }
+      mine.text = all.slice(0, Math.min(40, mine.read));   // of what was read alone: the end of a line that is being written may still change
+      if (over && (mine.read >= all.length || mine.read >= 900) && !plays && !line_.length) { if (!all.trim()) aloud("That could not be answered. The page says why."); mine.seen.add(turn.id); mine.turn = ""; }
     }
-    if (over && turn.id === mine.turn) mine.asked = false;
   }
   if (mine.words.length && !mine.speaking && !mine.hearing && !box.readOnly && !sending) {
-    const words = mine.words.splice(0).join(" ");
+    const words = mine.words.splice(0).join(" "); mine.last = now;
     if (yes() && begins.test(words)) aloud("That is your yes, and it is a button: press " + yes().textContent + ".");   // a yes is pressed, and never read out of a voice
     else if (form.elements.to) { box.value = (box.value.trim() + " " + words).trim(); keep(box.value); }   // what begins work at once is sent by hand
-    else { mine.asked = true; mine.last = now; const typed_ = box.value; if (!form.elements.aloud) { const one = document.createElement("input"); one.type = "hidden"; one.name = "aloud"; form.append(one); } form.elements.aloud.value = "yes"; box.value = words; form.requestSubmit(); form.elements.aloud.value = ""; mine.typed = typed_.trim() ? typed_ : ""; }
+    else { if (box.value.trim()) store(draft_, box.value); if (!form.elements.aloud) { const one = document.createElement("input"); one.type = "hidden"; one.name = "aloud"; form.append(one); } form.elements.aloud.value = "yes"; box.value = words; form.requestSubmit(); form.elements.aloud.value = ""; }
   }
-  if (mine.typed && !box.readOnly && !sending) { if (!box.value) { box.value = mine.typed; keep(box.value); } mine.typed = ""; }
   if (now - Math.max(mine.last, mine.quiet) > 600000) { ends(); line.textContent = "The talk ended: nothing was said for ten minutes."; return; }
-  const says_ = mine.why || (mine.muted ? "Your microphone is off. The talk goes on." : mine.speaking ? "Listening to you" : mine.hearing ? "Understanding what you said" : plays || line_.length ? "Speaking. Talk to interrupt." : sending || busy ? "Thinking" : "Listening. Just talk.");
+  const says_ = mine.why || (mine.muted ? "Your microphone is off. The talk goes on." : mine.speaking ? "Listening to you" : mine.hearing ? "Understanding what you said" : plays || line_.length ? "Speaking. Talk to interrupt." : sending || all_.some(works) ? "Thinking" : "Listening. Just talk.");
   if (line.textContent !== says_) line.textContent = says_;
 };
 const begins_ = async () => {
-  if (!sounds) sounds = new AudioContext();
-  let way; try { way = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}}); } catch { line.textContent = "This window may not use the microphone. Allow it for this page, and press Talk again."; return; }
-  await sounds.resume();
-  const ear = sounds.createScriptProcessor(4096, 1, 1), mine = call = {way, ear, words: [], hearing: 0, speaking: false, muted: false, asked: store("asked aloud") === "1", turn: "", read: Infinity, last: Date.now(), quiet: 0, why: "", typed: ""};
-  const first = inside() && inside().querySelector(".turns > .turn"); if (first) { mine.turn = first.id; mine.read = mine.asked ? 0 : Infinity; } store("asked aloud", "0");
-  const each = 4096 / sounds.sampleRate * 1000; let kept_ = [], loud = 0, still_ = 0, floor = .004;   // the pieces kept, how long it is loud and how long it is quiet, in ms, and how loud this room is by itself
+  if (call || starts) return;
+  starts = true; talks.textContent = "End the talk"; line.textContent = "Waiting for the microphone";
+  let way = null; const off = words => { if (way) for (const each of way.getTracks()) each.stop(); if (starts) { starts = false; talks.textContent = "Talk"; line.textContent = words; } };
+  try {
+    if (!sounds) sounds = new AudioContext();
+    way = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}}); if (!starts) return off("");
+    await Promise.race([sounds.resume(), new Promise(done => setTimeout(done, 1500))]); if (!starts) return off("");
+    if (sounds.state !== "running") return off("Press Talk to go on talking.");   // the browser waits for a press
+  } catch { return off("This window may not use the microphone. Allow it for this page, and press Talk again."); }
+  starts = false;
+  const ear = sounds.createScriptProcessor(4096, 1, 1), mine = call = {way, ear, words: [], line: null, hearing: 0, speaking: false, muted: store("muted") === "1", seen: null, turn: "", text: "", read: 0, heard: 0, told: "", into: false, last: Date.now(), quiet: 0, why: ""};
+  const each = 4096 / sounds.sampleRate * 1000; let kept_ = [], loud = 0, still_ = 0, levels = [];   // the pieces kept, how long it is loud and how long it is quiet, in ms, and how loud it was of late
   ear.onaudioprocess = event => {
     if (call !== mine) return;
+    if (mine.muted) { kept_ = []; levels = []; loud = still_ = 0; mine.speaking = false; return; }
     const piece = new Float32Array(event.inputBuffer.getChannelData(0)); let sum = 0; for (const one of piece) sum += one * one;
-    const level = mine.muted ? 0 : Math.sqrt(sum / piece.length), over = level > Math.max(.01, floor * 3) * (plays ? 2 : 1);   // while it speaks itself, a little of that comes back
-    if (!mine.speaking && !over && !mine.muted) floor = floor * .95 + level * .05;
-    if (mine.muted) { kept_ = []; loud = 0; mine.speaking = false; return; }
+    const level = Math.sqrt(sum / piece.length); levels.push(level); if (levels.length * each > 5000) levels.shift();
+    const over = level > Math.max(.01, Math.min(...levels) * 2.5) * (plays ? 2 : 1);   // the quietest moment of the last seconds is what the room sounds like: nobody speaks that long without one. While Nyx speaks, a little of that comes back
     kept_.push(piece);
     if (over) { loud += each; still_ = 0; } else { still_ += each; if (!mine.speaking) loud = Math.max(0, loud - each); }
-    if (!mine.speaking) { while (kept_.length * each > 900) kept_.shift(); if (loud > (plays ? 330 : 160)) { mine.speaking = true; mine.last = Date.now(); hush(); mine.read = Infinity; } return; }   // what came just before it was sure is a part of it
+    if (!mine.speaking) { while (kept_.length * each > 900) kept_.shift(); if (loud > (plays ? 330 : 160)) { mine.speaking = true; mine.last = Date.now(); mine.into = !!(plays || line_.length || mine.heard); hush(); mine.read = mine.heard; } return; }   // what came just before it was sure is a part of it. Where it was no speech, the answer goes on with the sentence it broke off
     if (still_ > 1000 || kept_.length * each > 120000) { const all = kept_; kept_ = []; loud = still_ = 0; mine.speaking = false; mine.last = Date.now(); heard_(mine, wave(all, sounds.sampleRate)); }
   };
   sounds.createMediaStreamSource(way).connect(ear); ear.connect(sounds.destination);   // it gives out nothing, and runs only where it is connected
-  mine.beat = setInterval(() => goes(mine), 100); store("talking", "1"); talks.textContent = "End the talk"; talks.classList.add("on"); mutes.hidden = false; mutes.textContent = "Mute";
-  fetch("/voice-hear", {method: "POST", headers: {...token_, "Content-Type": "audio/wav"}, body: wave([new Float32Array(16000)], 16000)}).catch(() => {});   // the model of speech is loaded while the first words are said
+  mine.beat = setInterval(() => goes(mine), 100); store("talking", "1"); talks.textContent = "End the talk"; talks.classList.add("on"); mutes.hidden = false; mutes.textContent = mine.muted ? "Unmute" : "Mute";
+  fetch("/voice-hear", {method: "POST", headers: {...token_(), "Content-Type": "audio/wav"}, body: wave([new Float32Array(16000)], 16000)}).catch(() => {});   // the model of speech is loaded while the first words are said
 };
 const voices = async () => {
   try { if ((await (await fetch("/voice")).text()) !== "on") return; } catch { return; }
-  for (const one of document.querySelectorAll(".in-short")) { const press = document.createElement("button"); press.type = "button"; press.className = "hear"; press.textContent = "Listen"; press.addEventListener("click", () => plays ? hush() : aloud(one.dataset.says)); one.append(press); }
+  listens = true; dress();
   if (!navigator.mediaDevices || !window.AudioContext) return;
   for (const one of [mutes, talks]) { one.type = "button"; one.className = "talks"; } mutes.hidden = true; talks.textContent = "Talk"; talks.title = "Talk with your chief instead of typing";
-  talks.addEventListener("click", () => call ? ends() : begins_()); mutes.addEventListener("click", () => { if (call) { call.muted = !call.muted; mutes.textContent = call.muted ? "Unmute" : "Mute"; } });
+  talks.addEventListener("click", () => { if (starts) { starts = false; talks.textContent = "Talk"; line.textContent = says; } else call ? ends() : begins_(); }); mutes.addEventListener("click", () => { if (call) { call.muted = !call.muted; store("muted", call.muted ? "1" : "0"); mutes.textContent = call.muted ? "Unmute" : "Mute"; } });
   const sends = form.querySelector("button:not([type=button]):not([name=leave])"); sends.before(mutes, talks);
-  addEventListener("pagehide", () => { if (call) { store("talking", "1"); store("asked aloud", call.asked ? "1" : "0"); } });
+  addEventListener("pagehide", keeps_); setInterval(gives, 300);
   if (store("talking") === "1") begins_();   // the conversation goes on where its owner goes to another page of this window
 };
 voices();
@@ -3438,7 +3464,7 @@ def handler(home, token, port, beside, window=None):
             except state.Busy:
                 asking, why = None, "the record is in use on this computer"
             if asking is None:
-                beside.later(app, chief.Later(home, app, words, about, why))
+                beside.later(app, chief.Later(home, app, words, about, why, aloud))
             elif not beside.ask(app, asking):
                 raise chief.Refused(NOT_STARTED)
 
