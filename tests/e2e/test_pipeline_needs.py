@@ -20,6 +20,7 @@ class PipelineNeeds(world.World):
         self.nyx("ask", "shop", "planner", "the price should be 12"); (item,) = self.items("item"); short = item["id"][:8]
         said = self.nyx("inbox"); self.assertIn("needs you:", said); self.assertIn(short, said)
         _, ask = self.page(); self.assertEqual(self.due(ask), ([item["id"]], [item["id"]]))
+        self.assertIn('<span class="tag open">1 needs you</span>', ask("GET", "/?view=agents")[1].split("<h3>Agents</h3>")[1])
         self.nyx("approve", short, typed=["y"])
         for shown in self.due(ask): self.assertNotIn(item["id"], shown)
 

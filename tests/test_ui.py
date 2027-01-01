@@ -79,7 +79,7 @@ class Page(Fixture):
         self.waiting(); body = self.ask("GET", "/?view=pipeline")[1]
         self.assertIn('<a class="box" href="/?app=example&amp;box=job%2Fpost">', body); self.assertNotIn("<script", body)
         job = self.ask("GET", "/?app=example&box=job%2Fpost")[1]
-        for text in ('<a class="box on" href="/?app=example&amp;box=job%2Fpost">', "Its instructions, from the main branch", "What it last did", "<dt>record</dt>", "1 open"): self.assertIn(text, job)
+        for text in ('<a class="box on" href="/?app=example&amp;box=job%2Fpost">', "Its instructions, from the main branch", "What it last did", "<dt>record</dt>", "1 needs you"): self.assertIn(text, job)
         item = service.inbox(self.home)[0]; service.judge(self.home, item["id"], "wrong", "not what was asked", "the-owner")
         self.assertIn('<span class="tag wrong">wrong</span> not what was asked', self.ask("GET", "/?app=example&box=job%2Fpost")[1])   # which ones were wrong, and why
         self.assertIn("<dt>made by</dt><dd>post</dd>", self.ask("GET", "/?app=example&box=out%2Foutbox")[1])
@@ -91,7 +91,7 @@ class Page(Fixture):
         for text in ("what is involved, and where", f"127.0.0.1:{self.port}" if hasattr(self, "port") else "127.0.0.1:", "Owner: the-owner", "example", "ledger verified", 'http-equiv="refresh"'): self.assertIn(text, system)
         self.assertNotIn("<script", system.replace(f"<script>{ui.RENEWS}</script>", ""))   # but the page's own
         agents = self.ask("GET", "/?view=agents")[1]
-        for text in ('class="agent"', "What they last did", "1 open", "box=job%2Fpost"): self.assertIn(text, agents)
+        for text in ('class="agent"', "What they last did", "1 needs you", "box=job%2Fpost"): self.assertIn(text, agents)
         self.assertNotIn('http-equiv="refresh"', self.ask("GET", "/")[1])                                     # nothing reloads under a person who is typing
         note = {"pid": os.getpid(), "born": run.born(os.getpid()), "app": "example", "job": "post", "since": 1.0}
         (self.home.data / "now").mkdir(exist_ok=True); (self.home.data / "now/example.json").write_text(json.dumps(note))
