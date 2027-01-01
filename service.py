@@ -919,7 +919,7 @@ def doubt_lines(unsure):
 
 
 # What can be answered to an open item. An interface knows each answer by these words, and gives it its own form.
-APPROVE, NOW, LATER, REWORD, REJECT, THERE = "Approve", "Approve now", "Approve for a time", "Change the words", "Reject", "Open it there"
+APPROVE, NOW, LATER, REWORD, REJECT, THERE = "Approve", "Approve now", "Choose a time", "Edit", "Reject", "Open it there"
 REOPENED = "reopen it there, and Nyx goes on with it at its next look"   # what going there is for, where the pull request was closed
 AGAIN, WITHDRAW = "Build it again", "Withdraw this plan"   # the answers to a plan that a job took up and of which no change came
 MERGE_WITHOUT = "Merge without them"   # the owner's merge in spite of checks that never ran to an end, which are named
@@ -1188,7 +1188,7 @@ def needed(home, st, item, apps, known):
     import hearing   # here, not at the top: it reads modules that read this one
     if hearing.kept(st, item) and item["status"] in OPEN:
         place = linked(config["outputs"].get(hearing.account(config, st.said_of(f"owners/{id}")), {}).get("location"))
-        return wants(True, "Somebody wrote this to your account. Will you answer it?", [(MINE, "no job is given it or answers it"), (HAND_ON, "the jobs read it like any other post, and an answer they write still waits for your yes")], place, [place] if place else ())
+        return wants(True, "Will you answer this yourself?", [(MINE, "no job is given it or answers it"), (HAND_ON, "the jobs read it like any other post, and an answer they write still waits for your yes")], place, [place] if place else ())
     nothing = unbuilt(home, st, config, item)
     row = st.set_aside_as(id, nothing[0] if nothing else None)
     another = [(COMMAND, f"nyx connect job {shlex.quote(app)} {shlex.quote(row['job'])} <engine>")] if row else []   # another engine has it taken up by itself
@@ -1350,16 +1350,18 @@ def effect_waits(home, st, item, apps, output, no, known):
     reword = [(REWORD, "it waits again with the new words")] if sent else []
     if sent and sent["problem"]:
         return wants(True, f"This can't be sent as it is: {sent['problem']}.", [*reword, no])
-    ask = (f"Is this right for you to post yourself at {host_of(output['location'])}?" if by_hand else f"Call the tool {call['tool']} at {call['at']}?" if call else f"Carry this out through {item['kind']}?" if sent is None else "Put this in your inbox in the TikTok app, as a draft you post yourself?" if output["connector"] == "tiktok" else f"Send this letter to {sent['to']}?" if output["connector"] == "mail"
-           else f"Send this reply to {answered_name(st, item, output, sent['reply_to'])}?" if sent["reply_to"] else f"Send this post to {host_of(sent['to'])}?")
+    ask = (f"Will you post this yourself at {host_of(output['location']).removeprefix('www.')}?" if by_hand else f"Call the tool {call['tool']} at {call['at']}?" if call else f"Carry this out through {item['kind']}?" if sent is None else "Put this in your inbox in the TikTok app, as a draft you post yourself?" if output["connector"] == "tiktok" else f"Send this letter to {sent['to']}?" if output["connector"] == "mail"
+           else f"Send this reply to {answered_name(st, item, output, sent['reply_to'])}?" if sent["reply_to"] else f"Post this to {NETWORK.get(output['connector']) or host_of(sent['to'])}?")
     if not after.allowed and after.waits in ("", "draft"):   # a yes would send nothing, so none is asked for
         return wants(True, f"This is not sent, whatever you answer: {after.reason}.", [no])
     lacks = told_once(known, (item["app"], item["kind"]), lambda: connectors.not_ready(application.where(home), output))
+    if "secret" in output and output["secret"] not in keys.held(home, item["app"]):
+        lacks = "the account is connected again, under Connections"
     goes = (f"{sends} once a second person says yes too" if output.get("approvals", 1) - len(said) > 1 else f"{sends} once you let Nyx run again" if run.stopped(home, item["app"]) is not None
-            else f"{sends} tomorrow: today's limit is reached" if after.waits == "later" else f"your yes is kept, and {sends} once this is mended: {lacks}" if lacks else f"{sends} at once, exactly as shown")
+            else f"{sends} tomorrow: today's limit is reached" if after.waits == "later" else f"your yes is kept, and {sends} once {lacks}" if lacks.startswith("the account is") else f"your yes is kept, and {sends} once this is mended: {lacks}" if lacks else f"{sends} at once, exactly as shown")
     import campaign   # here, not at the top: it reads this module
     if due := campaign.due(st, config, item):
-        return wants(True, ask, [(APPROVE, f"{sends} at {datetime.datetime.fromtimestamp(due):%Y-%m-%d %H:%M}, the time of its occasion"), (LATER, f"{sends} by the first cycle after it"), *reword, no])
+        return wants(True, ask, [(APPROVE, f"{sends} on {datetime.datetime.fromtimestamp(due):%b %-d at %H:%M}, with the rest of its launch"), (LATER, f"{sends} by the first cycle after it"), *reword, no])
     return wants(True, ask, [(NOW, goes), (LATER, f"{sends} by the first cycle after it"), *reword, no])
 
 
@@ -1695,7 +1697,8 @@ def effect(home, item):
 
 WORDS_ALONE = {"mastodon": None, "bluesky": 300, "x": 280, "mail": None}   # Nyx's own connectors that send words and nothing else of an effect, each with the most characters it takes; None where Nyx knows no number
 
-NAMES_WHOM = "The network tells only those a reply names. Where these words don't name whom they answer, “@” and that account's name is put before them; a reply to a private or direct post is sent as private or direct."
+NETWORK = {"x": "X", "mastodon": "Mastodon", "bluesky": "Bluesky", "facebook": "Facebook", "tiktok": "TikTok"}   # a network's own name, for the question before a post
+NAMES_WHOM = "Whom it answers is named in front where these words don't, and a reply to a private post stays private."
 
 
 ONE = re.compile(r"""[ \t]*(?:(?:"(?:[^"\\\r\n]|\\[^\r\n])*"|[^"@<>,;\r\n]*)[ \t]*<[^\s"@<>,;]+@[^\s"@<>,;]+>|[^\s"@<>,;]+@[^\s"@<>,;]+)[ \t]*""")   # as in network/mail.py, which runs sealed and by itself
