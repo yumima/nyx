@@ -419,6 +419,10 @@ def stands_now(home, app):
         group.append(what)
     if short := service.goals_short(home, app):
         told["goals not reached, which need the owner"] = [{"number": f"owner/{one['id']}", "title": service.plain_line(one["text"])[:200]} for one in short]
+    queued = service.waits(home, app)
+    if queued:   # what is planned and not begun, which no piece above says: the owner asks how much is left
+        told["planned, each built once the one before it is merged"] = {"how many": len(queued), "the first": [{"number": one["id"][:8], "title": "not told: words of others or private data went into it" if one["marks"] and not nyx.own_alone(one["marks"], config)
+                                                                                                                 else service.plain_line(service.title(one))[:200]} for one in queued[:LISTED]]}
     now = service.status(home, app)
     about = now["applications"].get(app, {})
     return {"read at": time.strftime("%Y-%m-%d %H:%M"), "stopped": now["stop"] or now["alone"].get(app) or "no", "at work now": [{"job": one["job"], "since": time.strftime("%H:%M", time.localtime(one["since"]))} for one in service.doing(home) if one["app"] == app],

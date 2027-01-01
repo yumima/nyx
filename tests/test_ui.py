@@ -198,6 +198,8 @@ class Page(Fixture):
     def test_it_can_stop_and_demote_and_never_the_reverse(self):
         item = self.waiting(); token = self.token()
         self.assertEqual(self.ask("POST", "/demote", {"token": token, "app": "example", "job": "post"})[0], 303)
+        self.assertIn("Pause example", self.ask("GET", "/")[1]); self.assertIn("Pause all projects", self.ask("GET", "/?view=system")[1])
+        self.assertEqual(self.ask("POST", "/stop", {"token": token, "app": "example"})[0], 303); self.assertTrue(self.home.stop_of("example").exists()); self.assertFalse(self.home.stop_file.exists())   # one alone
         self.assertEqual(self.ask("POST", "/stop", {"token": token})[0], 303)
         for path in ("/resume", "/restore"):
             self.assertEqual(self.ask("POST", path, {"token": token, "app": "example", "job": "post"})[0], 404)
@@ -220,9 +222,9 @@ class Page(Fixture):
         settings = self.app / ".nyx/app.toml"; settings.write_text(settings.read_text().replace("enabled = true", "enabled = false")); self.commit("off")
         for path in ("/", "/?only=example"): self.assertIn("no job is switched on: enabled = true", self.ask("GET", path)[1])
     def test_an_application_halted_alone_is_not_shown_as_running(self):
-        self.assertNotIn("Halted", self.ask("GET", "/")[1]); self.assertIn("not stopped", self.ask("GET", "/?view=system")[1])
+        self.assertNotIn("Paused", self.ask("GET", "/")[1]); self.assertIn("not stopped", self.ask("GET", "/?view=system")[1])
         service.stop(self.home, "the-owner", "example")
-        self.assertIn("Halted alone: example", self.ask("GET", "/")[1]); self.assertIn("<p class=stopped>Halted: ", self.ask("GET", "/")[1]); self.assertIn("halted alone: example", self.ask("GET", "/?view=system")[1])
+        self.assertIn("<p class=stopped>Paused: ", self.ask("GET", "/")[1]); self.assertIn("halted alone: example", self.ask("GET", "/?view=system")[1])
     def test_what_a_job_or_a_stranger_wrote_is_shown_as_text(self):
         nasty = '<script>alert(1)</script><img src=x onerror=alert(1)>"'
         run.cycle(self.home, {"plain": lambda app, job, *a: [{"kind": "outbox", "content": {"text": nasty}}] if job == "post" else []})

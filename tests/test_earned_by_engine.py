@@ -5,7 +5,7 @@ sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Pa
 import nyx, run, service
 import test_path
 
-ALONE = test_path.APP.replace('mode = "approve"', 'mode = "alone"').replace("max_a_day = 2", "max_a_day = 9\nalone = true")
+ALONE = test_path.APP.replace('mode = "approve"', 'mode = "alone"').replace("max_a_day = 2", "max_a_day = 9\nalone = true").replace("Drafted with AI, approved by a person.", "Drafted with AI.")
 HOST = '''owner = "the-owner"
 [engines.plain]
 kind = "model"

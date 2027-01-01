@@ -266,9 +266,9 @@ def due(schedule, last, now, ok=True):
     return last < start.timestamp()
 
 
-def earned(st, config, job, maker):
+def earned(st, config, job, maker, kind=None):
     """How many of the latest effects in a row that one engine and model made for a job a person said yes to exactly as
-    they were made. `maker` is that engine and model, the pair `st.makers()` keeps. Where it is None or names no model, it
+    they were made; with `kind`, of those through that output alone. `maker` is that engine and model, the pair `st.makers()` keeps. Where it is None or names no model, it
     can't be told whose work this is, and the answer is None: unknown. One that was rejected, changed before its yes,
     taken back or judged wrong ends the row of the engine and model that made it, and every row where that is not known.
     One not taken by the network, or of which it can't be told whether it happened, ends every row, for that is no
@@ -278,7 +278,7 @@ def earned(st, config, job, maker):
         return None
     edited, approved, verdicts, doubted, count = st.edited(), st.approved(), st.verdicts(), st.doubted(), 0   # one that was doubted stands where it became so: an answer given late takes nothing from what came after it
     makers, maker = st.makers(), tuple(maker)
-    mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {})]
+    mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {}) and kind in (None, one["kind"])]
     def stood(one):
         """When this one ends the row, or counts in it. One that was doubted does so where it became so, unless something
         else came of it later. One that was asked for again and judged wrong, whichever try that was
@@ -325,18 +325,54 @@ def tried_as(st, id):
     return id if again is None else state.action_id(id, "try", again)
 
 
+def own_addresses(host, app):
+    """Where an application is, by the word of the owner of this computer: an application's own settings add nothing here, since a post may lead there without a yes."""
+    grant = (host or {}).get("applications", {}).get(app, {})
+    return sorted({grant[field] for field in ("address", "watch") if isinstance(grant.get(field), str)})
+
+
+def fallen(st, config, own=()):
+    """Is an address of this application down now? None where that can't be told: one whose newest asking is old or came to nothing, or that is not asked at all. False too where it has none."""
+    app = config["name"]
+    if any(one["job"] == nyx.MONITOR and one["content"].get("what") == "down" for one in st.items(WAITING, app=app)):
+        return True
+    asked, host = config["monitor"]["urls"], lambda address: urllib.parse.urlsplit(address).netloc.casefold()
+    alone = [address for address in own if host(address) not in {host(one) for one in asked}]   # an address is known by what is asked at its host, such as its /health
+    return None if any(st.last_try(app, address, time.time() - LATELY) is not True for address in (*asked, *alone)) else False
+
+
+def autopost(home, st, app):
+    """The bounds within which its owner lets each account of an application post without their yes, as host.toml holds them. Where they said since, on Nyx's page, that
+    every post waits, that stands whatever is written there."""
+    written = (home.host() or {}).get("applications", {}).get(app, {}).get("autopost", {})
+    return {**written, **{name: {"off": True} for name in st.waits_for_all(app)}}
+
+
+POSTED = re.compile(r"(?:post|status|comment) (\S+)(?= |,|\n|\Z)")   # how a network's connector begins what it read: with the post's own name, before any word of whoever wrote it
+
+
+LATELY = 1200   # seconds: the monitor asks every five minutes, and a round of it can take some
+
+
 def situation(home, st, config, item):
     """What only this computer knows, for the guard."""
     import decide   # here, not at the top: it reads this module
     app, day = config["name"], datetime.datetime.combine(datetime.date.today(), datetime.time()).timestamp()
     anew = st.said_of(f"word/{item['id']}") == NOT_SENT   # it was tried before and itself ended the row: nothing earned since lets it go out alone, so the guard asks for a yes
     return {
-        "earned": None if item["kind"] not in config.get("outputs", {}) else 0 if anew else earned(st, config, item["job"], st.makers().get(item["id"])),   # of the engine that made this effect, not of the one chosen now
+        "earned": None if item["kind"] not in config.get("outputs", {}) else 0 if anew else earned(st, config, item["job"], st.makers().get(item["id"]), item["kind"] if item["kind"] in autopost(home, st, app) else None),   # of the engine that made this effect, not of the one chosen now
         "alone": (home.host() or {}).get("applications", {}).get(app, {}).get("alone") == "open",
         "plans": (home.host() or {}).get("applications", {}).get(app, {}).get("plans"),
         "chief": bool(decide.chief_of(home.host(), app)),
         "alarm_to": None if (host := home.host()) is None else host.get("applications", {}).get(app, {}).get("alarm_to", ""),   # None: the settings can't be read now, which is not the same as no address
         "alarms_today": st.alarms_since(day, app),
+        "autopost": autopost(home, st, app) if item["kind"] in config.get("outputs", {}) else {},
+        "touched": item["id"] in st.approved() | st.edited(),
+        "posts": [found[1] for one in shown[0] if (found := POSTED.match(one))] if (shown := st.made_from(item["id"])) else [],
+        "minute": (lambda at: at.hour * 60 + at.minute)(datetime.datetime.now()),
+        "down": fallen(st, config, own_addresses(home.host(), app)),
+        "shown": "\n".join(shown[0]) if shown else None,
+        "own": own_addresses(home.host(), app),
         "stop": stopped(home, app),
         "demoted": st.demoted(app),
         "approved_by": st.approved_by(item["id"], agreed(config, item)),
@@ -351,7 +387,8 @@ def question(home, st, application, item):
     """What the guard is asked about one item, as things stand now: (the action, the situation). Read and never changed, so
     an interface can say beforehand what an answer would do, by the same rules that decide it."""
     config, app, kind = application.config, item["app"], item["kind"]
-    action, now = {"job": item["job"], "kind": kind, "id": item["id"], "to": item["content"].get("to")}, situation(home, st, config, item)
+    action, now = {"job": item["job"], "kind": kind, "id": item["id"], "to": item["content"].get("to"), "fields": list(item["content"]), "answers": item["content"].get("reply_to"),
+                   "words": "\n".join(str(item["content"][field]) for field in ("title", "text", "link") if field in item["content"]) if isinstance(item["content"].get("text"), str) else None}, situation(home, st, config, item)
     if kind == "pull-request":   # what it changes is read with git, never taken from what an engine said
         branch = item["content"].get("branch")
         paths = changing(home, application, branch) if isinstance(branch, str) and guard.BRANCH.fullmatch(branch) else None

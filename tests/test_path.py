@@ -87,7 +87,7 @@ class Path(unittest.TestCase):
 
     def test_a_job_that_earned_it_carries_out_alone_and_one_taken_back_ends_that(self):
         (self.home.config / "host.toml").write_text(NAMED)
-        alone = APP.replace('mode = "approve"', 'mode = "alone"').replace("max_a_day = 2", "max_a_day = 5\nalone = true")
+        alone = APP.replace('mode = "approve"', 'mode = "alone"').replace("max_a_day = 2", "max_a_day = 5\nalone = true").replace("Drafted with AI, approved by a person.", "Drafted with AI.")
         (self.app / ".nyx/app.toml").write_text(alone); self.commit("alone")
         def change(n): (self.app / "note.txt").write_text(str(n)); self.commit(f"change {n}"); run.cycle(self.home, ENGINES)
         def earned():
@@ -112,7 +112,7 @@ class Path(unittest.TestCase):
             change(5); self.assertIn("0 of the job's latest effects in a row", service.inbox(self.home)[0]["reason"])   # taken back: it waits for a yes again
     def test_a_network_that_refuses_ends_acting_alone_so_nothing_is_tried_past_the_limits(self):
         (self.home.config / "host.toml").write_text(NAMED)
-        (self.app / ".nyx/app.toml").write_text(APP.replace('mode = "approve"', 'mode = "alone"').replace("max_a_day = 2", "max_a_day = 5\nalone = true")); self.commit("alone")
+        (self.app / ".nyx/app.toml").write_text(APP.replace('mode = "approve"', 'mode = "alone"').replace("max_a_day = 2", "max_a_day = 5\nalone = true").replace("Drafted with AI, approved by a person.", "Drafted with AI.")); self.commit("alone")
         def change(n): (self.app / "note.txt").write_text(str(n)); self.commit(f"change {n}"); run.cycle(self.home, ENGINES)
         with unittest.mock.patch.object(nyx, "ALONE_AFTER", 1):
             self.assertEqual(self.yes(self.waiting())["result"], "done")
