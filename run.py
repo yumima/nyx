@@ -1772,9 +1772,9 @@ def worked(home, st, application, job_name, engines, host, again, just=None, rea
     room = getattr(engine, "room", engines_module.ROOM)
     began, whole = time.time(), not any(isinstance(one.get("text"), str) and len(one["text"]) > room for one in new)   # an input that was cut was not looked at whole
     brief, made = cases.brief(config, job_name, files[f"jobs/{job_name}.md"].decode("utf-8", "replace")), []
-    import pictures, staff   # here, not at the top: they read this module
+    import deploy, pictures, staff   # here, not at the top: they read this module
     learned = lambda name: remembered(home, host, name) + told(st, application, job_name, host, name) if name else ""   # each engine its own: what one on this computer is told may be what must not leave
-    brief += staff.told(host, config, job_name) + own_notes(files) + pictures.offered(home, application, job) + ("" if "pull-request" in job["makes"] else learned(chosen)) + cases.known(config, files, new)
+    brief += staff.told(host, config, job_name) + own_notes(files) + deploy.told(home, config, job) + pictures.offered(home, application, job) + ("" if "pull-request" in job["makes"] else learned(chosen)) + cases.known(config, files, new)
     if unread:   # what is missing is unknown, and the engine must not take it for nothing
         brief += "\n\nNot read this time, so what it holds is unknown: " + "; ".join(unread) + "."
     if "pull-request" in job["makes"]:

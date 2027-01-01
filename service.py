@@ -4173,15 +4173,16 @@ schedule = "hourly"
 """
 ACCOUNT_POSTS = """# {name}-posts
 
-Write this week's posts for the application's own account at {title}, from the changes you are given.
+Write this week's post for the application's own account at {title}, from the changes you are given.
 
-For each change that a user would notice, make one `{name}` whose content has one field, `text`:
+Choose the one change that matters most to somebody who uses it, or has never heard of it, and make one `{name}` whose content has one field, `text`:
 
-- what changed, in one sentence a user would say, not a developer, and one concrete benefit;
-- at most {most} characters.
+- it starts with what the reader can do now, in words they would say themselves, and gives one concrete benefit;
+- it says what the application is in a few words, by its name, so that a stranger understands it, and ends with its address where you are told one;
+- at most {most} characters, in short sentences, with no dash between them.
 
 Say nothing the changes don't show, give no number that isn't written there, and never name or quote a customer.
-Make at most three, and none when nothing a user would notice changed.
+A mended fault, a small change of looks and what only its makers see make no post. Make none when nothing else changed.
 """
 ACCOUNT_REPLIES = """# {name}-replies
 

@@ -14,6 +14,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import textwrap
 import tempfile
 import tomllib
 import unicodedata
@@ -243,7 +244,7 @@ def files_of(seen, owner, goal, tests, strong, leave, github, market, posts, fre
             "# They are kept on this computer alone. A change counts once it is committed here.\n"
             f"name = {said(seen['name'])}\nrepo = {said(seen['repo'] or 'local/' + seen['name'])}\n"
             'visibility = "private"   # so that the code leaves this computer only where [data] says so\n'
-            f"about = {said(' '.join(goal.splitlines()[0].split())[:200])}\n\n[authority]\npeople = [{said(owner)}]\n"
+            f"about = {said(textwrap.shorten(goal.splitlines()[0], 200, placeholder='…'))}\n\n[authority]\npeople = [{said(owner)}]\n"
             + ("\n[data]\ncode_may_leave = true   # its owner said so when they opened it\n" if leave else "")
             + ('\n[code_host]\nconnector = "github"   # with this computer\'s own sign-in\n' if github else "")
             + f"\n[build]\nprepare = []\nblocked_hosts = []\n\n[tests]\non_commit = {said(tests)}\nnightly = []\nweekly = []\n\n[monitor]\nurls = []\n\n[paths]\nrefused = []\nto_authority = []\n"

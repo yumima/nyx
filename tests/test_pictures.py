@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The picture of a post: read by Nyx itself, kept as it was shown, sent as those very bytes, and never without a yes."""
-import base64, os, pathlib, struct, sys, time, unittest, unittest.mock, zlib
+import base64, os, pathlib, struct, sys, time, types, unittest, unittest.mock, zlib
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connectors, desktop, opening, pictures, run, service, ui
+import connectors, deploy, desktop, opening, pictures, run, service, ui
 import test_network, test_opening
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_network.Network).items() if not name.startswith("test_")})
@@ -21,6 +21,10 @@ class Networks(Fixture):
     """Each network is given the picture and its words first, and then the post that names it."""
     def act(self, name, at, picture=SENT, fails=False, **content): return self.ask(name, {"do": "act", "location": self.root + at, "id": "a1", "content": {"text": "Out now.", "picture": {"sha256": "x"}, **content}, **({"picture": picture} if picture else {})}, fails=fails)
     def sent(self): return [(path, body, headers) for method, path, body, headers in self.asked if method == "POST"]
+    def test_a_job_that_posts_is_told_the_name_and_the_address_and_no_other_job_is(self):
+        home = types.SimpleNamespace(host=lambda: {"applications": {"shop": {"address": "https://shop.example"}}}); config = {"name": "shop", "outputs": {"posts": {}}}
+        self.assertIn("https://shop.example", deploy.told(home, config, {"makes": ["posts"]})); self.assertEqual(deploy.told(home, config, {"makes": ["item"]}), "")
+        self.assertNotIn("http", deploy.told(types.SimpleNamespace(host=lambda: None), config, {"makes": ["posts"]}))
     def test_x(self):
         self.answers |= {("GET", "/2/users/me"): {"data": {"id": "100", "username": "acme"}}, ("POST", "/2/media/upload"): {"data": {"id": "77"}}, ("POST", "/2/media/metadata"): {"data": {"id": "77"}}, ("POST", "/2/tweets"): {"data": {"id": "500"}}}
         self.assertTrue(self.act("x", "/@acme")["done"]); upload, words, post = self.sent()
@@ -100,6 +104,8 @@ class Kept(test_opening.Opening):
         self.assertEqual(answer, [200])
         for query in (f"app=other&sha={sha}", "app=shop&sha=../app.toml", "app=../shop&sha=" + sha): self.assertEqual(self.ask("GET", "/picture?" + query)[0], 404, query)
     def test_only_the_owner_has_one_taken_and_the_page_tells_of_it(self):
+        for page in ("//other.example/x", "https://other.example", "http://shop.example/", "javascript:x()", "/a b", "\\\\other.example", "/\n"): self.assertEqual(pictures.press(self.home, "shop", "https://shop.example", self.owner, lambda work: self.fail("taken"), page if page != "/\n" else "/\nx")["result"], run.REFUSED, page)
+        for page, whole in (("", "https://shop.example"), ("/#sample", "https://shop.example/#sample"), ("?day=1", "https://shop.example?day=1"), ("about", "https://shop.example/about")): self.assertEqual(pictures.page_of("https://shop.example", page), whole)
         for who in ("", "nyx", "sam"): self.assertEqual(pictures.press(self.home, "shop", "https://shop.example", who, lambda work: self.fail("taken")), service.answer(run.REFUSED, "only the owner of this computer has one taken"))
         self.addCleanup(pictures.TAKING.clear); later = []; pictures.press(self.home, "shop", "https://shop.example", self.owner, later.append); self.assertIn("is being taken", ui.of_it(self.home, "k", "shop")); self.assertEqual(pictures.press(self.home, "shop", "https://shop.example", self.owner, later.append)["result"], run.REFUSED)
         with unittest.mock.patch.object(pictures, "take", side_effect=pictures.Unusable("no browser")): later[0]()

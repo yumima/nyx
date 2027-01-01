@@ -79,6 +79,14 @@ def set_up(home, app, command, address, who):
     return service.answer(run.DONE, "nothing was run yet")
 
 
+def told(home, config, job):
+    """What a job that posts is told of the application: its name, and the address people use it at, where one is live; "" for any other job."""
+    if not set(job["makes"]) & set(config.get("outputs", {})):
+        return ""
+    address = way(home.host(), config["name"])[1]
+    return f"\n\nThe application's name is {config['name']}." + (f" People use it at {address}, and a post may link there." if address else "")
+
+
 def history(home, st, app):
     """What was put live and what came of each, the newest first. One that was begun and is at work no more ended nobody knows how."""
     kept = json.loads(st.said_of(f"deploys/{app}") or "[]")

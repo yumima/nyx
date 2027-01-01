@@ -14,6 +14,7 @@ import struct
 import subprocess
 import tempfile
 import time
+import urllib.parse
 
 import nyx
 import run
@@ -134,11 +135,29 @@ def latest(home, app, name):
 TAKING = {}   # application -> "busy", or why the last one could not be taken: of this start of Nyx alone
 
 
-def press(home, app, address, who, go):
-    """Its owner has a picture taken of the live page. It is taken beside. Returns service.answer's."""
+def page_of(address, page):
+    """The address of one page of what is live, as its owner typed it, such as `/#sample`; the live address itself for "". Raises Unusable for anything that is not there."""
+    page = page.strip() if isinstance(page, str) else ""
+    try:
+        if not page or not address:
+            return address
+        whole = urllib.parse.urljoin(address, page)
+        if len(page) > 500 or any(ord(one) <= 32 or ord(one) == 127 or one == "\\" for one in page) or urllib.parse.urlsplit(whole)[:2] != urllib.parse.urlsplit(address)[:2]:
+            raise ValueError
+    except ValueError:
+        raise Unusable("that is no page of its live address") from None
+    return whole
+
+
+def press(home, app, address, who, go, page=""):
+    """Its owner has a picture taken of the live page, or of the `page` of it that they name. It is taken beside. Returns service.answer's."""
     import service   # here, not at the top: it reads this module's neighbours
     if not who or who != service.owner(home):
         return service.answer(run.REFUSED, "only the owner of this computer has one taken")
+    try:
+        address = page_of(address, page)
+    except Unusable as error:
+        return service.answer(run.REFUSED, str(error))
     if TAKING.get(app) == "busy":
         return service.answer(run.REFUSED, "one is being taken")
     TAKING[app] = "busy"
