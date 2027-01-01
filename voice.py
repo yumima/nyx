@@ -121,13 +121,16 @@ def heard(home, sound, kind):
     return service.plain_line(words).lstrip("/ ")
 
 
+DIVIDER = re.compile(r"[-*_=~\s\u2013\u2014]+")   # a line drawn between two parts of an answer
+
+
 def aloud(text):
     """What of an answer is read: its sentences, without code, addresses, tables and signs, and no more than an ear can hold."""
     text = re.sub(r"```.*?(```|\Z)", " ", text, flags=re.S)
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"https?://\S+", "a link", text)
     lines = [re.sub(r"^\s*(#+|[-*]|\d+[.)]|>)\s+", "", line).strip() for line in text.splitlines() if not line.lstrip().startswith("|")]
-    said = " ".join(line if line[-1:] in ".!?:;," else line + "." for line in (re.sub(r"[`*_]", "", one) for one in lines) if line)
+    said = " ".join(line if line[-1:] in ".!?:;," else line + "." for line in (re.sub(r"[`*_]", "", one) for one in lines if not DIVIDER.fullmatch(one)) if line)
     if len(said) <= LONGEST_SAID:
         return said
     cut = said[:LONGEST_SAID]
