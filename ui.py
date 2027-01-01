@@ -171,7 +171,7 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .in-short { margin: .6rem 0 .9rem; padding: .7rem .9rem; border-left: 3px solid var(--ink); background: var(--card); border-radius: var(--r-m); } .in-short b { display: block; font-size: .8rem; } .in-short small { opacity: .65; }
 .staff label { display: block; margin: .9rem 0 0; } .staff label small { display: block; opacity: .7; } .staff select { display: block; width: 100%; margin: .35rem 0; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); color: var(--ink); font: inherit; } .staff .only { margin: .35rem 0; }
 .mid > .ask button.talks { border-color: var(--line); background: none; color: inherit; font-weight: normal; } .mid > .ask button.talks:not([hidden]) ~ button { margin-left: .5rem; } .in-short .hear { float: right; padding: .1rem .7rem; }
-.setup .later { margin: 0; padding: 0; } .launch { margin-top: 1.25rem; } .part h3, .result h3 { color: var(--ink); } .how label.tick { flex-direction: row; display: flex; align-items: baseline; gap: .5rem; } .let small { color: var(--soft); } .how input:not([type=checkbox]) { width: 100%; box-sizing: border-box; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--paper); color: inherit; font: inherit; } .begin > ul.rows-of { padding: 0; margin-inline: auto; } .part { margin: 0 0 1rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .part h3 { display: flex; align-items: center; gap: .6rem; margin: 0 0 .5rem; font-size: 1rem; } .part h3 small { margin-left: auto; color: var(--soft); font-weight: 400; } .part p, .part li { overflow-wrap: anywhere; } .part ul:not(.rows-of, .tasks) { margin: .25rem 0 .75rem; padding-left: 1.1rem; } .part ul:has(> li > div) { list-style: none; padding: 0; } .part li:has(> div) { display: flex; gap: .6rem; align-items: baseline; } .part li div small { display: block; color: var(--soft); } .how { display: flex; flex-direction: column; gap: .75rem; margin: .5rem 0; } .how label { display: flex; flex-direction: column; gap: .3rem; font-weight: 500; } .how label small { color: var(--soft); font-weight: 400; } .how button { align-self: flex-start; } h3.or { margin: 2.25rem auto .75rem; font-size: 1rem; } a.go { display: inline-block; padding: .5rem 1rem; border-radius: var(--r-s); background: var(--ink); color: var(--paper); text-decoration: none; } .result { margin: 0 0 1.5rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .result h3 { margin: 0 0 .5rem; font-size: 1.1rem; } .result ul { list-style: none; margin: 0 0 .75rem; padding: 0; } .result li { display: flex; gap: .6rem; align-items: baseline; padding: .5rem 0; border-top: 1px solid var(--line); } .result li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .result li div small { display: block; color: var(--soft); } .result p { margin: .35rem 0; overflow-wrap: anywhere; } .result form { margin-top: .75rem; } .way-of { display: flex; list-style: none; margin: 1.1rem 0 1.75rem; padding: 0; font-size: var(--t-s); color: var(--soft); } .way-of li { flex: 1; position: relative; padding-top: 1.1rem; } .way-of li:last-child { flex: none; } .way-of li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 0; box-sizing: border-box; width: .625rem; height: .625rem; border-radius: 50%; background: var(--paper); border: 1.5px solid var(--wire); } .way-of li:not(:last-child)::after { content: ""; position: absolute; left: .875rem; right: .25rem; top: .28rem; height: 1.5px; background: var(--line); } .way-of li.past::before { background: var(--ok); border-color: var(--ok); } .way-of li.past::after { background: var(--ok); } .way-of li.now::before { background: var(--tint); border-color: var(--tint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tint) 14%, transparent); } .way-of li.busy::before { animation: beat 1.2s ease-in-out infinite; } .way-of strong { font-weight: 500; } .at-it { margin: 0 0 1.25rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--band); } .at-it p { margin: 0; } .at-it p + p { margin: .2rem 0 0; } .at-it .step { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; } .at-it p.files { margin-top: .5rem; font-size: .875rem; } .at-it details { margin-top: .5rem; } .at-it pre { margin: .4rem 0 0; max-height: 20rem; } .way-of li.now strong { color: var(--ink); font-weight: 600; } .way-of small { display: block; font-size: var(--t-s); }
+.setup .later { margin: 0; padding: 0; } .launch { margin-top: 1.25rem; } .part h3, .result h3 { color: var(--ink); } .how label.tick { flex-direction: row; display: flex; align-items: baseline; gap: .5rem; } .let small { color: var(--soft); } .both { display: flex; flex-wrap: wrap; gap: .5rem; } .how input:not([type=checkbox]) { width: 100%; box-sizing: border-box; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--paper); color: inherit; font: inherit; } .begin > ul.rows-of { padding: 0; margin-inline: auto; } .part { margin: 0 0 1rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .part h3 { display: flex; align-items: center; gap: .6rem; margin: 0 0 .5rem; font-size: 1rem; } .part h3 small { margin-left: auto; color: var(--soft); font-weight: 400; } .part p, .part li { overflow-wrap: anywhere; } .part ul:not(.rows-of, .tasks) { margin: .25rem 0 .75rem; padding-left: 1.1rem; } .part ul:has(> li > div) { list-style: none; padding: 0; } .part li:has(> div) { display: flex; gap: .6rem; align-items: baseline; } .part li div small { display: block; color: var(--soft); } .how { display: flex; flex-direction: column; gap: .75rem; margin: .5rem 0; } .how label { display: flex; flex-direction: column; gap: .3rem; font-weight: 500; } .how label small { color: var(--soft); font-weight: 400; } .how button { align-self: flex-start; } h3.or { margin: 2.25rem auto .75rem; font-size: 1rem; } a.go { display: inline-block; padding: .5rem 1rem; border-radius: var(--r-s); background: var(--ink); color: var(--paper); text-decoration: none; } .result { margin: 0 0 1.5rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .result h3 { margin: 0 0 .5rem; font-size: 1.1rem; } .result ul { list-style: none; margin: 0 0 .75rem; padding: 0; } .result li { display: flex; gap: .6rem; align-items: baseline; padding: .5rem 0; border-top: 1px solid var(--line); } .result li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .result li div small { display: block; color: var(--soft); } .result p { margin: .35rem 0; overflow-wrap: anywhere; } .result form { margin-top: .75rem; } .way-of { display: flex; list-style: none; margin: 1.1rem 0 1.75rem; padding: 0; font-size: var(--t-s); color: var(--soft); } .way-of li { flex: 1; position: relative; padding-top: 1.1rem; } .way-of li:last-child { flex: none; } .way-of li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 0; box-sizing: border-box; width: .625rem; height: .625rem; border-radius: 50%; background: var(--paper); border: 1.5px solid var(--wire); } .way-of li:not(:last-child)::after { content: ""; position: absolute; left: .875rem; right: .25rem; top: .28rem; height: 1.5px; background: var(--line); } .way-of li.past::before { background: var(--ok); border-color: var(--ok); } .way-of li.past::after { background: var(--ok); } .way-of li.now::before { background: var(--tint); border-color: var(--tint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tint) 14%, transparent); } .way-of li.busy::before { animation: beat 1.2s ease-in-out infinite; } .way-of strong { font-weight: 500; } .at-it { margin: 0 0 1.25rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--band); } .at-it p { margin: 0; } .at-it p + p { margin: .2rem 0 0; } .at-it .step { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; } .at-it p.files { margin-top: .5rem; font-size: .875rem; } .at-it details { margin-top: .5rem; } .at-it pre { margin: .4rem 0 0; max-height: 20rem; } .way-of li.now strong { color: var(--ink); font-weight: 600; } .way-of small { display: block; font-size: var(--t-s); }
 .tasks { list-style: none; margin: 0 0 1rem; padding: 0; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); overflow: hidden; } .tasks > li + li { border-top: 1px solid var(--line); } .tasks > li > a, .tasks > li > details > summary { display: grid; grid-template-columns: 1.1rem minmax(0, 1fr) auto; align-items: baseline; gap: 0 .6rem; padding: .65rem 1rem; color: inherit; text-decoration: none; } .tasks > li > a:hover, .tasks > li > details > summary:hover { background: var(--band); } .tasks > li > details > summary { list-style: none; } .tasks > li > details > summary::-webkit-details-marker { display: none; } .tasks details { margin: 0; } .tasks .dot { align-self: center; margin: 0; } .tasks .no { color: var(--soft); font-variant-numeric: tabular-nums; } .tasks b { font-weight: 500; } .tasks small { color: var(--soft); } .tasks > li > details > summary small, .tasks small.held { grid-column: 2; } .tasks > li > details > summary::after { content: ""; grid-column: 3; grid-row: 1; align-self: center; padding: .17rem; border: solid var(--wire); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); } .tasks .task { padding: 0 1rem 1rem 2.7rem; } .tasks > li.on > a { background: var(--band); } .tasks > li.over { color: var(--soft); }
 .task h4 { margin: .9rem 0 .15rem; font-size: var(--t-s); font-weight: 500; color: var(--soft); } .task p { margin: 0; white-space: pre-wrap; } .task ul { margin: 0; padding-left: 1.1rem; } .task code { padding: 0 .25rem; border-radius: .25rem; background: var(--band); font-size: var(--t-s); }
 .choose { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .5rem; margin: 0 0 1.25rem; } .choose details { margin: 0; } .choose details[open] { flex: 1 0 100%; } .choose summary, .way summary { padding: .45rem 1rem; min-height: 2.25rem; border-radius: var(--r-s); border: 1px solid var(--line); list-style: none; width: fit-content; } .choose button, .choose summary, .way button, .way summary { line-height: 1.5; font-size: var(--t-m); } .choose summary::-webkit-details-marker, .way summary::-webkit-details-marker { display: none; } .choose .ask textarea, .way .ask textarea { min-height: 5rem; } .choose details[open] > summary, .way details[open] > summary { margin-bottom: .6rem; background: var(--pill); }
@@ -1494,11 +1494,11 @@ def launch(home, token, app, said=""):
     elif job is None:
         market = part("off", "Marketing", "off", f'<p class="meta">An agent writes posts from what the application can do. Each one waits for your yes.</p><form class="how" method="post" action="/market"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}">'
                       '<label>Your account <small>may stay empty: then posts are drafts</small><input type="text" name="posts" maxlength="150" spellcheck="false" autocapitalize="none" placeholder="https://x.com/name"></label><button>Write the first post</button></form>'
-                      f'<p class="meta">Here you post them yourself. To have Nyx send them after your yes, connect the account in a terminal: <code>nyx connect account {e(app)} &lt;address&gt;</code></p>')
+                      f'<p class="meta">Here you post them yourself. To have Nyx send them after your yes, connect the account under <a href="/?{e(urllib.parse.urlencode({"only": app, "view": "links"}))}">Connections</a>.</p>')
     else:
         waits, out = sum(one["status"] in service.OPEN for one in posts), sum(one["status"] == run.DONE and one["kind"] != "draft" for one in posts)
         listed = "".join(f'<li><a href="/?item={e(one["id"])}"><span class="dot"></span><b>{cut(title_of(one), 120, coded) or e(one["kind"])}</b><small>{e(one["status"])}</small></a></li>' for one in posts[-3:][::-1])
-        market = part("fine" if job["enabled"] else "off", "Marketing", (f"{waits} waiting for you" if waits else f"{out} posted" if out else "on") if job["enabled"] else "switched off", f'<ul class="tasks">{listed}</ul>' if listed else '<p class="meta">Nothing is written yet.</p>')
+        market = part("fine" if job["enabled"] else "off", "Marketing", (f"{waits} waiting for you" if waits else f"{out} posted" if out else "on") if job["enabled"] else "switched off", f'<ul class="tasks">{listed}</ul>' if listed else '<p class="meta">Nothing is written yet.</p>' + (button("market-ask", token, "Write the first post", "go", f"Write the first post of {app}", app=app) if job["enabled"] else ""))
     could, let_ = opening.may_post(application), bounds_of(home, app)
     gone = "".join(f'<p class="meta">{e(output)} can&#x27;t post by itself now.</p>' + button("by-itself", token, "Ask me every time", "", f"{output}: ask me every time", app=app, output=output, on="no") for output, one in let_.items() if output not in could and not one.get("off"))
     market = market.removesuffix("</section>") + "".join(let_post(home, token, app, application, output) for output in opening.may_post(application)) + gone + "</section>"
@@ -1561,6 +1561,48 @@ def let_post(home, token, app, application, output):
     return (f'<details class="let"><summary>{e(output)} posts by itself <small>{e(state_)}</small></summary><p class="meta">{e(table["location"])}. A post by itself links to your own addresses alone, names nobody, and waits for you while your application is down. One that you take back ends it until it is earned again.</p>{f"<ul class=meta>{counted}</ul>" if bounds is not None else ""}'
             f'<form class="how" method="post" action="/by-itself"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}"><input type="hidden" name="output" value="{e(output)}">{fields}<button name="on" value="yes">{"Save" if bounds is not None else "Let it post within these"}</button></form>'
             + (button("by-itself", token, "Ask me every time", "", f"{output}: ask me every time", app=app, output=output, on="no") if bounds is not None or older else "") + "</details>")
+
+
+def links_view(home, token, app, said=""):
+    """Where an application is connected to, for its owner: each network with its account or the form that connects one, and the way to who builds it and who writes about it."""
+    import connect   # here, not at the top: they read the modules this one does
+    import links
+    told = f'<div class="said" role="status">{e(said)}</div>' if said else ""
+    application = run.applications(home).get(app)
+    if application is None or application.config is None:
+        return '<h2>Connections</h2><p class="stopped">Its settings can&#x27;t be used now.</p>'
+    words = lambda text: re.sub(r"https://[^\s,;:()]*[^\s,;:().]|http://127[0-9.:]+/nyx", lambda one: f'<a href="{one[0]}"{OUT}>{one[0]}</a>' if one[0].startswith("https") else f"<code>{one[0]}</code>", e(text))
+    found, hidden = links.rows(home, app), lambda **fields: "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in {"token": token, "app": app, **fields}.items())
+    drawn = ""
+    for one in found:
+        going, accounts = one["going"], one["accounts"]
+        state_ = "connecting" if going.get("state") == "busy" else ("you post by hand" if one["by_hand"] else "not connected") if not accounts else "by hand" if one["by_hand"] else "connected" if all(each["ok"] for each in accounts) else "needs you"
+        dot = {"connecting": "busy", "connected": "fine", "by hand": "fine", "needs you": "wrong"}.get(state_, "off")
+        body = "".join(f'<p><a href="{e(each["place"])}"{OUT}>{e(each["place"])}</a><br><small class="meta">{e(each["said"])}</small></p><div class="both">'
+                       + (button("link-try", token, "Check it", "", f"Check {each['place']}", app=app, output=each["output"], kind=each["kind"]) if each["held"] else "")
+                       + (button("link-off", token, "Stop writing for it" if one["by_hand"] else "Disconnect", "", f"Disconnect {each['place']}", app=app, output=each["output"], kind=each["kind"]) if each["held"] or one["by_hand"] else "") + "</div>" for each in accounts)
+        if one["note"]:
+            body += f'<p class="meta">{e(one["note"][:1].upper() + one["note"][1:])}.</p>'
+        if going.get("state") == "busy":
+            body += f'<p>{e(going["said"])}.</p>' + (f'<p><a class="chip" href="{e(going["page"])}"{OUT}>Sign in at {e(one["title"])}</a></p>' if going["page"] else "")
+        elif going.get("state") == "failed":
+            body += f'<p class="stopped">Not connected: {e(going["said"])}</p>'
+        elif going.get("state") == "left":
+            body += f'<p class="meta">{e(going["said"][:1].upper() + going["said"][1:])}.</p>'
+        about = f'<p class="meta">{words(one["needs"])}.</p>' + (f'<p class="meta">{words(one["terms"][:1].upper() + one["terms"][1:])}.</p>' if one["terms"] else "")
+        if going.get("state") != "busy" and (not accounts or not all(each["ok"] for each in accounts)):
+            if one["by_hand"]:
+                form_ = about + button("link", token, "Write posts for it", "", f"Write posts for {one['title']}", app=app, network=one["network"])
+            else:
+                fields = "".join(f'<label>{e(label)}<input type="{"password" if secret else "text"}" name="{name}" maxlength="{links.LONGEST}" autocomplete="off" spellcheck="false" autocapitalize="none" value="{"" if secret else e(going.get("address", ""))}"{"" if name == "own" and one["network"] == "x" else " required"}></label>' for name, label, secret in one["fields"])
+                form_ = about + f'<form class="how" method="post" action="/link" autocomplete="off">{hidden(network=one["network"])}{fields}<button>Connect</button></form>'
+            body += f'<details{" open" if going.get("state") == "failed" else ""}><summary>{"Connect it again" if accounts else "Set it up" if one["by_hand"] else "Connect"}</summary>{form_}</details>'
+        drawn += f'<section class="part"><h3><span class="dot {dot}"></span>{e(one["title"][:1].upper() + one["title"][1:])}<small>{e(state_)}</small></h3>{body}</section>'
+    ticks = "".join(f'<label class="tick"><input type="checkbox" name="net.{name}" value="yes"{" checked" if name in links.offered(home, app) else ""}><span>{e(links.TITLES.get(name, connect.NETWORKS[name]["title"]))}</span></label>' for name in links.ORDER)
+    to = lambda view: "/?" + urllib.parse.urlencode({"only": app, "view": view})
+    return (f'<h2>Connections</h2>{told}<p class="meta">A key you type here is kept encrypted on this computer, once the network says it belongs to the account. Each post waits for your yes until you say otherwise under <a href="{e(to("launch"))}">Launch</a>.</p>'
+            f'<div class="launch">{drawn}</div><details><summary>Choose the networks</summary><form class="how" method="post" action="/links">{hidden()}{ticks}<button>Save</button></form></details>'
+            f'<p class="meta">Which AI does which work is under <a href="{e(to("team"))}">Team</a>, where your users write and what is watched under <a href="{e(to("launch"))}">Launch</a>, and every AI of this computer under <a href="/?view=connections">Setup</a>.</p>')
 
 
 def team_view(home, token, app, said=""):
@@ -1789,6 +1831,7 @@ def at_work_now(home, app, one):
 
 PLUS = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>'
 ROCKET = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3.500M4 7.500l4-4 4 4M3 13.500h10"/></svg>'
+TIES = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.700 9.300a2.800 2.800 0 0 0 4 0l2-2a2.830 2.830 0 0 0-4-4l-.800.800M9.300 6.700a2.800 2.800 0 0 0-4 0l-2 2a2.830 2.830 0 0 0 4 4l.800-.800"/></svg>'
 PEOPLE = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8.200 5.500a2.200 2.200 0 1 1-4.400 0a2.200 2.200 0 0 1 4.400 0M2 13c.300-2.500 1.800-3.700 4-3.700s3.700 1.200 4 3.700M10.500 3.400a2.200 2.200 0 0 1 0 4.200M11.700 9.500c1.400.500 2.200 1.700 2.400 3.500"/></svg>'
 WORDS = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7.500h-6l-3 2.500v-2.500h-2z"/></svg>'
 
@@ -1813,7 +1856,7 @@ def side(token, now, inbox, chosen, app, found, work, on=""):
     mine = next((one for one in found if one["name"] == app), None)
     wrong = [] if work is None else [UNLISTED] if mine is None else [f"Paused: nothing is built, sent or asked. To go on, in a terminal: nyx resume {app}" if mine["stop"] and mine["name"] in now["alone"] and not now["stop"] else f'Paused: {mine["stop"]}' if mine["stop"] else "", mine["problem"], ALL_OFF if mine["on"] == 0 else ""]   # said only while it is so: nothing here goes on before that is mended
     return (f'<div class="side"><header>{brand(now, inbox, chosen)}</header><input type="checkbox" id="work" aria-label="Show the work"><label for="work">Work of {e(app)}</label><nav aria-label="Work">{choice(found, "", app, True)}{"".join(f"<p class=stopped>{e(line)}</p>" for line in wrong if line)}'
-            f'<a class="new{" on" if on == "new" else ""}" href="{to(view="new")}">{PLUS}New task</a><a class="talk{" on" if on == "chief" else ""}" href="{e(chief_at(app))}">{WORDS}Chat</a><a class="talk{" on" if on == "launch" else ""}" href="{to(view="launch")}">{ROCKET}Launch</a><a class="talk{" on" if on == "team" else ""}" href="{to(view="team")}">{PEOPLE}Team</a>{drawn}</nav><div class="foot">{DETAILS}{halting(token, now, app)}</div></div>')
+            f'<a class="new{" on" if on == "new" else ""}" href="{to(view="new")}">{PLUS}New task</a><a class="talk{" on" if on == "chief" else ""}" href="{e(chief_at(app))}">{WORDS}Chat</a><a class="talk{" on" if on == "launch" else ""}" href="{to(view="launch")}">{ROCKET}Launch</a><a class="talk{" on" if on == "links" else ""}" href="{to(view="links")}">{TIES}Connections</a><a class="talk{" on" if on == "team" else ""}" href="{to(view="team")}">{PEOPLE}Team</a>{drawn}</nav><div class="foot">{DETAILS}{halting(token, now, app)}</div></div>')
 
 
 def cannot(home, app):
@@ -2460,7 +2503,7 @@ def keep_chosen(drawn, only):
 
 HOOD = {"applications": "Projects", "pipeline": "Pipeline", "agents": "Agents", "changes": "Changes", "system": "System", "connections": "Setup"}   # what the details show, as the page's title calls it
 TABS = {"agents": "agents", "pipeline": "agents", "changes": "changes", "connections": "connections", "applications": "connections", "system": "connections"}   # the tab each of them stands under: three are enough to choose from, and the others are reached from within
-AT_HOME = ("needs", "work", "new", "done", "chief", "launch", "team")   # what an application's home is asked for by name; "work" is the home itself
+AT_HOME = ("needs", "work", "new", "done", "chief", "launch", "links", "team")   # what an application's home is asked for by name; "work" is the home itself
 
 
 def renews(seconds):
@@ -2574,6 +2617,9 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
         middle, named = (outcome(token, service.came(home, did, about, said), did) if said else "") + needing(home, token, [one for one in inbox if not only or one["app"] == only], only), ("Needs you", only)
     elif view == "launch":
         middle, named, on = launch(home, token, app, said), ("Launch", app), "launch"
+        moving = moving or 'class="dot busy"' in middle
+    elif view == "links":
+        middle, named, on = links_view(home, token, app, said), ("Connections", app), "links"
         moving = moving or 'class="dot busy"' in middle
     elif view == "team":
         middle, named, on = team_view(home, token, app, said), ("Team", app), "team"
@@ -3803,6 +3849,14 @@ def handler(home, token, port, beside, window=None):
                     with contextlib.suppress(RuntimeError):   # no thread can be started: the asking is kept, and the loop takes it up
                         self.take_up(app, "marketing")
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": "The first post is being written." if result["result"] == "asked" else f"{result['result']}: {result['reason']}"}))
+            elif self.path == "/market-ask":   # the first post of an account that is connected
+                import opening   # here, not at the top: it reads the modules this one does
+                app = form.get("app", "")
+                result = service.ask(home, app, "marketing", opening.FIRST_POST, who) if who else service.answer(run.REFUSED, "this computer has no owner yet")
+                if result["result"] == "asked":
+                    with contextlib.suppress(RuntimeError):   # no thread can be started: the asking is kept, and the loop takes it up
+                        self.take_up(app, "marketing")
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": "The first post is being written." if result["result"] == "asked" else f"{result['result']}: {result['reason']}"}))
             elif self.path == "/market-on":   # its owner lets the account that was connected in a terminal be posted from, each post after their yes
                 import opening   # here, not at the top: it reads the modules this one does
                 app = form.get("app", "")
@@ -3811,6 +3865,17 @@ def handler(home, token, port, beside, window=None):
                     with contextlib.suppress(RuntimeError):   # as above
                         self.take_up(app, "marketing")
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": "The first post is being written." if result["result"] == "asked" else f"{result['result']}: {result['reason']}"}))
+            elif self.path in ("/link", "/links", "/link-try", "/link-off"):   # its owner connects an account, chooses the networks, asks one or takes one away
+                import links   # here, not at the top: it reads the modules this one does
+                app = form.get("app", "")
+                if self.path == "/link":
+                    result = links.begin(home, app, form.get("network", ""), {name: form.get(name, "") for name in ("address", "client", "own", "key")}, who, go=beside.go)
+                elif self.path == "/links":
+                    result = links.choose(home, app, [name.removeprefix("net.") for name in form if name.startswith("net.")], who)
+                else:
+                    result = (links.tried if self.path == "/link-try" else links.off)(home, app, form.get("output", ""), who, form.get("kind", ""))
+                said = result["reason"][:1].upper() + result["reason"][1:]
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "links", "said": (said + "." if said else "") if result["result"] == run.DONE else f"Not done: {result['reason']}"}))
             elif self.path == "/by-itself":   # its owner says what an account may post without their yes
                 import opening   # here, not at the top: it reads the modules this one does
                 app, count, bounds = form.get("app", ""), lambda name: int(form[name]) if re.fullmatch("[0-9]{1,3}", form.get(name, "")) else -1, None

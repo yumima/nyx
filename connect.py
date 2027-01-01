@@ -658,6 +658,15 @@ location = "https://creator.xiaohongshu.com/publish/publish"
 max_a_day = 3
 disclosure = "Drafted with AI, approved by a person."
 """},
+    "youtube": {"title": "YouTube, by hand", "connector": nyx.BY_HAND, "does": ("post",),
+                "needs": "your own channel, signed in at https://studio.youtube.com; Nyx takes no key for it",
+                "terms": "videos a program uploads stay private until Google has checked that program: you upload the video yourself, and Nyx writes its title and description",
+                "asks": (), "tables": """[outputs.{name}]
+connector = "by-hand"
+location = "https://studio.youtube.com"
+max_a_day = 1
+disclosure = "Drafted with AI, approved by a person."
+"""},
     "reddit": {"title": "Reddit, by hand", "connector": nyx.BY_HAND, "does": ("post",),
                "needs": "your own account there, signed in at https://www.reddit.com; Nyx takes no key for it",
                "terms": "it takes no new programs at its interface since 31 October 2026: you post each text yourself, after your yes; many subreddits have rules on promotion, so read them first",
@@ -732,6 +741,12 @@ def signed_in(where, table):
     if not isinstance(who, str) or not who.strip():
         raise Refused("the sign-in failed: the network did not say which account it is")
     plain = lambda text: "".join(letter for letter in text.strip() if letter.isprintable())[:300]
+    try:
+        key = keys.fetch(where.home, where.app, table["secret"]) if "secret" in table else None
+    except (keys.Unavailable, OSError, ValueError) as error:
+        raise Refused(f"the sign-in went well, and the key can't be read now: {type(error).__name__}") from None
+    if key and any(len(part) >= 8 and part in f"{who} {note}" for part in connectors.pieces(key)):   # a name is told and kept: a server's answer puts no key there
+        raise Refused("the sign-in failed: the network answered with the key in the place of a name")
     return plain(who), plain(note) if isinstance(note, str) else ""
 
 
@@ -893,15 +908,28 @@ def account(home, name, address, say=print, secret=None, open=None, ask=None):
     halted()   # one put on while the key was typed
     if key in keys.held(home, name) or service.branch_there(found.settled[0], branch):
         raise Refused(f"another run connected {called} while the key was typed; run this again for one more account")
-    done = False
-    try:   # the connector reads its key from where keys are kept: it is there for the sign-in, and stays only when everything went well
+    fresh = f"{key}-new-{secrets.token_hex(8)}"   # until it is known to be this account's, it has a name that no settings hold
+    try:   # the connector reads its key from where keys are kept
         try:
-            keys.put(home, name, key, value)
+            keys.put(home, name, fresh, value)
         except (keys.Unavailable, OSError, ValueError) as error:
             raise Refused(f"the key can't be kept on this computer: {error}") from None
-        signed, note = signed_in(found.where(home), {"connector": network, "location": address, "secret": key, "max_a_day": 1})   # tried as the output it will be: the key must have the rights to post too
+        signed, note = signed_in(found.where(home), {"connector": network, "location": address, "secret": fresh, "max_a_day": 1})   # tried as the output it will be: the key must have the rights to post too
         if signed.lstrip("@").lower() != who.lower():
             raise Refused(f"the key signs in as {signed}, not as {who}")
+        try:
+            value = keys.fetch(home, name, fresh)   # as it is now: a token that ends soon was renewed when it was tried
+        except (keys.Unavailable, OSError, ValueError) as error:
+            raise Refused(f"the key can't be read now: {type(error).__name__}") from None
+        if value is None:
+            raise Refused("the key was dropped while it was tried")
+        latest = run.applications(home).get(name)   # a sign-in takes minutes, and the settings may have changed since
+        if latest is None or latest.config is None:
+            raise Refused("its settings can't be used any more")
+        if latest.files != found.files:
+            found, (again, files, wrong) = latest, next((one for one in (service.account_files(latest.files, network, address, held) for held in ((), keys.held(home, name))) if one[0] in (None, called)), (None, None, f"the name {called} was taken meanwhile"))
+            if files is None:
+                raise Refused(wrong)
         try:
             commit, wrong = service.recorded_branch(home, found, files, {"app": name, "job": "nyx-connect", "stage": "account", "kind": network}, branch,
                                                     message=f"nyx: an account at {service.ACCOUNTS[network][0]}, for its owner to merge", base=found.files)
@@ -909,11 +937,23 @@ def account(home, name, address, say=print, secret=None, open=None, ask=None):
             raise Refused(f"nothing was committed: {type(error).__name__}") from None
         if commit is None:
             raise Refused(wrong)
-        done = True
+        mine = key not in keys.held(home, name)
+        try:
+            if not mine:
+                raise Refused(f"a key named {key} was kept meanwhile, and it is left as it is; run this again")
+            keys.put(home, name, key, value)
+        except BaseException as error:   # Ctrl-C too: the settings without their key would stand in the way of the next try
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                run.git(found.settled[0], "branch", "--quiet", "-D", branch)
+            if mine:
+                with contextlib.suppress(keys.Unavailable, OSError, ValueError):
+                    keys.drop(home, name, key)
+            if isinstance(error, (keys.Unavailable, OSError, ValueError)):
+                raise Refused(f"the key can't be kept on this computer: {error}") from None
+            raise
     finally:
-        if not done:
-            with contextlib.suppress(keys.Unavailable, OSError, ValueError):
-                keys.drop(home, name, key)
+        with contextlib.suppress(keys.Unavailable, OSError, ValueError):
+            keys.drop(home, name, fresh)
     noted(home, name, [("key_changed", key), ("signed_in", {"connector": network, "location": address, "secret": key}, signed)])
     first = f"connected: it signs in as {signed}{f' ({note})' if note else ''}; its key is kept, encrypted for this computer and this account"
     import opening   # here, not at the top: it reads this module

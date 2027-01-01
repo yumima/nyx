@@ -22,6 +22,7 @@ import codehost
 import connect
 import connectors
 import engines
+import keys
 import ledger
 import newapp
 import nyx
@@ -433,9 +434,9 @@ def questions(home, target, goal, ask, say=print):
     return opened(home, target, goal, tests, leave, github, market, posts, team=team)
 
 
-def resettled(home, name, who, stage, change):
+def resettled(home, name, who, stage, change, did="switched on"):
     """Change the settings Nyx keeps for an application, on its owner's word, as one commit. `change` is given their files and what they read as, and returns
-    the files that are new or changed; connect.Refused where it can't. Returns why nothing was changed, or ""."""
+    the files that are new or changed; connect.Refused where it can't. `did` says in the history what was done. Returns why nothing was changed, or ""."""
     application = run.applications(home).get(name)
     if not who or who != service.owner(home):
         return "only the owner of this computer switches a job on"
@@ -460,8 +461,8 @@ def resettled(home, name, who, stage, change):
                 (kept / ".nyx" / path).parent.mkdir(parents=True, exist_ok=True)
                 (kept / ".nyx" / path).write_bytes(data)
             newapp.git(kept, "add", "--force", *(f".nyx/{path}" for path in new))
-            newapp.git(kept, "commit", "--quiet", "--no-gpg-sign", "--no-verify", "-m", f"nyx: its owner switched {stage} on")
-            run.record(home, app=name, job=stage, stage="switched on", result="done", by=who)
+            newapp.git(kept, "commit", "--quiet", "--no-gpg-sign", "--no-verify", "-m", f"nyx: its owner {did} {stage}")
+            run.record(home, app=name, job=stage, stage=did, result="done", by=who)
     except connect.Refused as error:
         return str(error)
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
@@ -470,11 +471,11 @@ def resettled(home, name, who, stage, change):
 
 
 def in_job(text, name, field, value):
-    """app.toml with one field of one job given another value; connect.Refused where it is not written as Nyx writes it."""
+    """app.toml with one field of one job given another value, and a comment behind it left there; connect.Refused where it is not written as Nyx writes it."""
     head = text.find(f"\n[jobs.{name}]\n")
     end = text.find("\n[", head + 1)
     block = text[head:end if end > 0 else len(text)]
-    made, times = re.subn(rf"(?m)^{field} = .*$", lambda _: f"{field} = {json.dumps(value)}", block, count=1)
+    made, times = re.subn(rf"(?m)^{field} = (?:\"[^\"\n]*\"|\[[^\]\n]*\]|[^#\n]*?)([ \t]*#.*)?$", lambda one: f"{field} = {json.dumps(value)}{one[1] or ''}", block, count=1)
     if head < 0 or not times:
         raise connect.Refused(f"its settings are not written as Nyx writes them: change {field} of the job {name} there by hand")
     return text[:head] + made + text[head + len(block):]
@@ -492,37 +493,36 @@ def account_ready(application):
         return "", ""
 
 
-def posting(home, name, who):
+def posting(home, name, who, first=True):
     """Switch on the account that `nyx connect account` prepared for an application Nyx keeps the settings of: its posts and its replies then wait for
-    their owner's yes, each in its exact words, and the first post is asked for. Returns service.answer's."""
+    their owner's yes, each in its exact words, and with `first` the first post is asked for. Returns service.answer's."""
     application = run.applications(home).get(name)
     called, _ = account_ready(application) if application is not None and application.config is not None else ("", "")
     if not called:
         return service.answer(run.REFUSED, f"no account waits to be switched on: nyx connect account {name} <address>")
     def change(files, config):
-        tree, new = application.settled[0], {}
+        tree = application.settled[0]
         branch = service.ACCOUNT_BRANCH + called
         if run.git(tree, "merge-base", branch, application.settled[1]) != run.git(tree, "rev-parse", f"{branch}^"):
             raise connect.Refused(f"the branch {branch} was not made from these settings")
         kept, wrong = nyx.load(dict(nyx.read_main(tree, branch).items()))
         if kept is None:
             raise connect.Refused(wrong[0])
-        made, theirs, wrong = service.account_files(files, kept["outputs"][called]["connector"], kept["outputs"][called]["location"])   # written anew into the settings as they are now, by the same fixed text
+        made, theirs, wrong = next((one for one in (service.account_files(files, kept["outputs"][called]["connector"], kept["outputs"][called]["location"], held) for held in ((), [one for one in keys.held(home, name) if one != f"{called}-key"])) if one[0] in (None, called)),
+                                   ("", None, ""))   # written anew into the settings as they are now, by the same fixed text
         if theirs is None or made != called:
             raise connect.Refused(wrong or f"the name {called} is taken in its settings")
         text = theirs["app.toml"].decode("utf-8")
         for one in (f"{called}-posts", f"{called}-replies"):
             text = in_job(text, one, "mode", "approve")
-        if "marketing" in config["jobs"]:   # what it writes goes to the account from now on
-            text = in_job(in_job(text, "marketing", "makes", [called]), "marketing", "mode", "approve")
-        else:
-            text += job("marketing", "write posts about what this application can do", ["owner", "files"], [called], hands(home)["strong"], "approve")
-            new = {"jobs/marketing.md": WRITER.encode("utf-8"), "cases/marketing.toml": CASES["marketing"].encode("utf-8")}
+        text, new = writes_to(text, config, called, hands(home)["strong"])   # what it writes goes to the account too from now on
         return {**theirs, **new, "app.toml": text.encode("utf-8")}
     why = resettled(home, name, who, "marketing", change)
     if why:
         return service.answer(run.REFUSED, why)
     run.git(application.settled[0], "branch", "--quiet", "-D", service.ACCOUNT_BRANCH + called)   # what it held is in the main branch, and it would be offered again
+    if not first:
+        return service.answer(run.DONE, called)
     return service.ask(home, name, "marketing", FIRST_POST, who)
 
 
@@ -542,6 +542,78 @@ def marketed(home, name, posts, who):
         return {"app.toml": text.encode("utf-8"), "jobs/marketing.md": WRITER.encode("utf-8"), "cases/marketing.toml": CASES["marketing"].encode("utf-8")}
     why = resettled(home, name, who, "marketing", change)
     return service.answer(run.REFUSED, why) if why else service.ask(home, name, "marketing", FIRST_POST, who)
+
+
+def writes_to(text, config, name, strong):
+    """app.toml with the job that writes posts writing for this output too, and the files it needs where it is new. Each post waits for a yes."""
+    if "marketing" in config["jobs"]:
+        makes = config["jobs"]["marketing"]["makes"]
+        if makes == ["draft"]:   # it had nowhere to post to
+            text = in_job(text, "marketing", "makes", [name])
+            return in_job(text, "marketing", "mode", "approve") if config["jobs"]["marketing"]["mode"] == "draft" else text, {}
+        return in_job(text, "marketing", "makes", [*makes, *([name] if name not in makes else [])]), {}   # in the mode its owner gave it
+    return (text + job("marketing", "write posts about what this application can do", ["owner", "files"], [name], strong, "approve"),
+            {"jobs/marketing.md": WRITER.encode("utf-8"), "cases/marketing.toml": CASES["marketing"].encode("utf-8")})
+
+
+def keeps(home, name):
+    """Does Nyx keep this application's settings, and not a repository of its owner's?"""
+    return nyx.settings_folder(run.applications(home)[name].path, home.config / "apps").resolve() == place(home, name).resolve()
+
+
+def handed(home, name, network, who):
+    """Have posts written for a network where a person posts them, as its fixed settings in connect.NETWORKS say. Returns why not, or ""."""
+    def change(files, config):
+        if network in config.get("outputs", {}):
+            raise connect.Refused(f"it has an output called {network} already")
+        text = files["app.toml"].decode("utf-8").rstrip("\n") + "\n\n" + connect.NETWORKS[network]["tables"].format(name=network)
+        text, new = writes_to(text, config, network, hands(home)["strong"])
+        return {**new, "app.toml": text.encode("utf-8")}
+    return resettled(home, name, who, f"posts for {network}", change)
+
+
+def unhanded(home, name, output, who):
+    """Take such an output out of the settings again. Returns why not, or ""."""
+    def change(files, config):
+        text, head = files["app.toml"].decode("utf-8"), f"\n[outputs.{connect.toml_key(output)}]\n"
+        at = text.find(head)
+        if at < 0 or config.get("outputs", {}).get(output, {}).get("connector") != nyx.BY_HAND:
+            raise connect.Refused(f"the output {output} is not written as Nyx writes it: take it out there by hand")
+        lines = text[at + 1:].split("\n")
+        ends = next((number for number, line in enumerate(lines[1:], 1) if line.lstrip().startswith("[")), len(lines))
+        while ends > 1 and lines[ends - 1].lstrip().startswith("#"):   # a comment straight above the next table is of that one
+            ends -= 1
+        text = text[:at + 1] + "\n".join(lines[ends:])
+        for one, table in config["jobs"].items():
+            if output in table["makes"]:
+                left = [each for each in table["makes"] if each != output]
+                text = in_job(in_job(text, one, "makes", left or ["draft"]), one, "mode", table["mode"] if left else "draft")
+        rest = lambda table: {name: value for name, value in table.items() if name not in ("outputs", "jobs")} | {"outputs": {name: value for name, value in table.get("outputs", {}).items() if name != output}}
+        if rest(tomllib.loads(text)) != rest(tomllib.loads(files["app.toml"].decode("utf-8"))):   # read from what it says, never from how it looks
+            raise connect.Refused(f"something else would change with the output {output}: take it out there by hand")
+        return {"app.toml": text.encode("utf-8")}
+    return resettled(home, name, who, f"posts for {output}", change, "switched off")
+
+
+def read_first(home, name, network, handle, who, back=False):
+    """Name an account whose settings no branch is made for, such as one at TikTok: its figures alone, since no job makes what it takes as a post. With `back` they are taken out again. Returns why not, or ""."""
+    def change(files, config):
+        row = connect.NETWORKS[network]
+        if back:
+            text = files["app.toml"].decode("utf-8")
+            for number in range(1, 100):
+                called = network if number == 1 else f"{network}-{number}"
+                tables, secret = row["tables"].format(name=called, handle=handle).partition("[outputs.")[0].strip("\n"), f'{called}-key = {json.dumps(row["key"])}\n'
+                if tables in text and secret in text:
+                    return {"app.toml": (text.replace(tables, "", 1).replace(secret, "", 1).rstrip("\n") + "\n").encode("utf-8")}
+            raise connect.Refused("they are not there")
+        called = service.account_name(config, files, network, keys.held(home, name))
+        tables = row["tables"].format(name=called, handle=handle).partition("[outputs.")[0]
+        text, secret = files["app.toml"].decode("utf-8"), f'{called}-key = {json.dumps(row["key"])}\n'
+        head = service.SECRETS_HEAD.search(text)
+        text = text[:head.end()] + secret + text[head.end():] if head else text.rstrip("\n") + f"\n\n[secrets]\n{secret}"
+        return {"app.toml": (text.rstrip("\n") + "\n\n" + tables).encode("utf-8")}
+    return resettled(home, name, who, f"the account at {network}", change, "took out" if back else "named")
 
 
 LINES = ("Drafted with AI, approved by a person.", "Written with AI.")   # what Nyx writes under a post that had a yes, and under one of an account that posts by itself
