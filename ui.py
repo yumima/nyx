@@ -1842,10 +1842,18 @@ def way_of(one, chief=False):
 
 def tasks_of(one, inbox, item, waits):
     """The tasks of an asking, each with how it stands: (what is drawn, the ids it tells of). `waits` says of a task what it waits for. A task whose change is there leads to that. ("", set()) where it has fewer than two."""
-    plans = sorted((each for each in one.items if each["kind"] == "item"), key=lambda each: (each["made"], each["id"]))
+    plans, place, over = [], {}, set()
+    for each in sorted((each for each in one.items if each["kind"] == "item"), key=lambda each: (each["made"], each["id"])):
+        at = place.get(each["id"][:8], (each["made"], each["id"]))
+        if each["status"] == run.REPLACED:   # the one that was made in its stead stands where it stood
+            place[each["reason"].removeprefix("item ").partition(" ")[0]] = at
+            over.add(each["id"])
+        else:
+            plans.append((at, each))
+    plans = [each for _, each in sorted(plans, key=lambda one: one[0])]
     if not one.ask or len(plans) < 2:
         return "", set()
-    yours, rows, shown = {each["id"] for each in inbox if each["need"]["yours"]}, [], set()
+    yours, rows, shown = {each["id"] for each in inbox if each["need"]["yours"]}, [], over
     building = next((each["id"] for each in plans if each["status"] == run.DONE and not waits.get(each["id"]) and not made_of(each, one.items)), "") if one.building else ""   # they are taken in their order
     for plan in plans:
         change = max(made_of(plan, one.items), key=lambda each: each["made"], default=None)
