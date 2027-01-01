@@ -34,7 +34,7 @@ class Guided(Fixture):
         self.assertIn("connected: it signs in as name.example.com", self.shown()); self.assertNotIn("the-key", self.shown())
     def test_the_lines_shown_for_any_other_are_usable_and_nothing_is_changed(self):
         for network, answers, places in (("mail", ("6", "imap.example.com", "smtp.example.com"), (("sources", "mail-mentions"), ("outputs", "mail"))),
-                                         ("rednote", ("7",), (("outputs", "rednote"),)), ("reddit", ("8",), (("outputs", "reddit"),))):
+                                         ("rednote", ("7",), (("outputs", "rednote"),)), ("youtube", ("8",), (("outputs", "youtube"),)), ("reddit", ("9",), (("outputs", "reddit"),))):
             with self.subTest(network):
                 self.said.clear()
                 self.assertEqual(self.guided(*answers), 0)
@@ -105,12 +105,12 @@ class Guided(Fixture):
         self.assertNotEqual(connect.place("https://graph.facebook.com/1000"), connect.place("https://graph.facebook.com/1000/figures"))
     def test_one_place_by_hand_is_not_another(self):
         (self.app / ".nyx/app.toml").write_text(APP + '[outputs.rednote]\nconnector = "by-hand"\nlocation = "https://creator.xiaohongshu.com/publish/publish"\nmax_a_day = 1\n'); self.commit("by hand")
-        self.guided("8"); self.assertIn("[outputs.reddit]", self.shown()); self.said.clear(); self.guided("7"); self.assertIn("names it already", self.shown())
+        self.guided("9"); self.assertIn("[outputs.reddit]", self.shown()); self.said.clear(); self.guided("7"); self.assertIn("names it already", self.shown())
     def test_an_answer_that_does_not_fit_is_refused(self):
         for answers in (("3", "my page"), ("4", "no server")):
             with self.subTest(answers), self.assertRaisesRegex(connect.Refused, "is not what was asked for"): self.guided(*answers)
     def test_a_choice_that_is_not_in_the_list_is_refused(self):
-        for choice in ("0", "9", "x", ""):
+        for choice in ("0", "10", "x", ""):
             with self.subTest(choice), self.assertRaisesRegex(connect.Refused, "no number of the list"): self.guided(choice)
         self.assertEqual(self.asked, [])
     def test_one_that_is_named_already_has_its_key_asked_for_and_tried(self):
