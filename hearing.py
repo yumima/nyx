@@ -27,6 +27,7 @@ BROKEN = re.compile(rf" (?:(?:broke|broken|breaking|fractured?|sprained|dislocat
                     rf"|(?:my|his|her|their) (?:\w+ )?(?:{PART})s? (?:is|are|was|were|got) (?:\w+ )?(?:broken|fractured|sprained|dislocated|burned|burnt|bleeding)|(?:was|got|am|is|are|were|been|badly|seriously) injured) "
                     r"(?!buttons?|links?|menus?|builds?|devices?|end|ends|prints?|login|versions?|support|charts?|track\w*|fields?|icons?|pages?|screens?|api)")   # somebody, and no program
 WRITER = re.compile(r"(?:status|post|comment) \S+(?: on post \S+)? by ([^,\n]+)")   # the line Nyx's own connector puts above what somebody wrote
+UNNAMED = "someone"   # what the connectors write where the network gives no name: it says nothing of who it is
 RECENT = 14 * 86400   # seconds: what was written longer ago and led to nothing is not shown any more
 TOLD = 20        # words drafted for one release, at most
 KNOWN = 60       # titles of reports a job is shown, the newest
@@ -212,7 +213,7 @@ def look(home, app):
                     record.let_go(item)   # it is over: the same trouble told again is a report of its own
             for item, output, post, shown, brought_ in due:
                 who = WRITER.match(shown)
-                told_of = [f"thanked/{app}/{output}/{post}", *([f"thanked/{app}/{output}/{item['id']}/{who[1].casefold()}"] if who else [])]   # one word to one person, however many posts they wrote of it
+                told_of = [f"thanked/{app}/{output}/{post}", *([f"thanked/{app}/{output}/{item['id']}/{who[1].casefold()}"] if who and who[1] != UNNAMED else [])]   # one word to one person, however many posts they wrote of it
                 if len(told) == TOLD:
                     break
                 if any(st.said_of(one) is not None for one in told_of):

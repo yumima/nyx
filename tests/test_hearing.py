@@ -56,6 +56,13 @@ class Hearing(test_opening.Opening):
         self.assertIn("The export does nothing on my phone", ui.page(self.home, "k", chosen=next(one["id"] for one in self.words() if one["content"]["reply_to"] == "11")))
         for one in self.words(): self.assertIs(run.question(self.home, self.st, self.app, one)[1]["touched"], True); self.assertEqual(run.carry(self.home, self.st, self.app, one)[0], run.WAITING)
         self.st.say("heard/shop", ""); self.assertEqual(hearing.look(self.home, "shop"), [])   # nobody hears twice
+    def test_each_whose_name_the_network_did_not_give_hears_of_it(self):   # two without a name are not one person, and two posts under one name are
+        for names, told in (((hearing.UNNAMED,) * 2, {"11", "12"}), (("ann", "Ann"), {"11"})):
+            with self.subTest(names=names):
+                self.setUp(); self.wrote = [(f"post {post} by {name}, https://social.example/i/{post}", f"The export does nothing ({post})") for post, name in zip(("11", "12"), names)]
+                self.story(); self.live(); hearing.look(self.home, "shop"); self.assertEqual({one["content"]["reply_to"] for one in self.words()}, told)
+    def test_the_connectors_write_that_word_where_no_name_is_given(self):
+        for name in ("x", "facebook"): self.assertIn(f"'{hearing.UNNAMED}'", (pathlib.Path(hearing.__file__).parent / "network" / f"{name}.py").read_text())
     def test_nobody_hears_of_what_is_not_mended_or_not_live(self):
         report, task, pull = self.story()
         for what in ({"commit": self.before}, {"back": True}, {"came": "failed"}, {"came": "does not answer"}): self.live(**what); self.assertEqual(hearing.look(self.home, "shop"), [], what); self.st.say("heard/shop", "")
