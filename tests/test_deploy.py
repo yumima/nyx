@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """An application goes live on its owner's press alone: exactly the commit they saw, after its tests, and what came of it is never told better than it is."""
-import pathlib, re, sys, unittest, unittest.mock
+import pathlib, re, subprocess, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import decide, deploy, nyx, run, service, state, ui
 import test_decide
@@ -18,6 +18,8 @@ class Deploy(test_decide.Decide):
     def ran(self): return self.out.read_text().split() if self.out.exists() else []
     def held_to(self, command): self.settings("on_commit = []", f"on_commit = [{command!r}]")
 
+    def test_the_words_it_began_with_are_not_told_as_something_that_goes_live(self):
+        before = self.stands()["waiting"]; self.assertTrue(before); subprocess.run(["git", "-C", str(self.app), "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", service.IDEA], check=True); self.assertEqual(self.stands()["waiting"], before)
     def test_the_owners_press_puts_exactly_that_commit_live_and_it_is_watched_from_then_on(self):
         self.assertEqual(self.up()["result"], run.DONE); self.assertEqual(self.ran(), []); self.assertNotIn(URL, run.applications(self.home)["example"].config["monitor"]["urls"])
         self.assertEqual(self.go()["result"], deploy.LIVE); self.assertEqual(self.ran(), [self.at()]); found = self.stands(); self.assertEqual((found["live"]["commit"], found["waiting"]), (self.at(), []))

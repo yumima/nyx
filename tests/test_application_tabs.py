@@ -3,6 +3,7 @@
 import html, http.client, pathlib, re, shutil, subprocess, sys, threading, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import run, service, ui
+from browser import Browser
 from test_one_application import ENGINES, Two
 
 VIEWS = ("needs", "work", "pipeline", "system", "agents", "changes", "connections")
@@ -15,7 +16,7 @@ class Tabs(Two):
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown)
     def ask(self, method, path, form=None):
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn = Browser(self.server, timeout=10)
         conn.request(method, path, urllib.parse.urlencode(form) if form is not None else None, {"Host": f"127.0.0.1:{self.port}", **({"Content-Type": "application/x-www-form-urlencoded"} if form is not None else {})})
         answer = conn.getresponse(); body = answer.read().decode().replace("owner/example", "its repository"); conn.close()   # both applications of the fixture name that repository
         return answer.status, body, answer.getheader("Location") or ""

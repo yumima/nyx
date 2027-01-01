@@ -3,6 +3,7 @@
 import html, http.client, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time, tomllib, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import connect, desktop, engines, keys, nyx, ops, service, state, ui
+from browser import Browser
 import test_draft, test_path, test_survey
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})   # its set-up, without its tests
@@ -21,12 +22,12 @@ class Steps(Fixture):
         away = unittest.mock.patch.dict(os.environ, HOME=str(self.root)); away.start(); self.addCleanup(away.stop)   # the real home folder is never looked through
         none = unittest.mock.patch("connect.models_here", return_value=[]); none.start(); self.addCleanup(none.stop)   # nor is a model that happens to run on this computer
         (self.home.config / "apps").write_text(""); self.host = self.home.config / "host.toml"
-        self.server = ui.server(self.home, 0); self.port = self.server.server_address[1]
+        self.server = self.first = ui.server(self.home, 0); self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     def tearDown(self):
-        self.server.shutdown(); self.server.server_close(); Fixture.tearDown(self)
+        self.first.shutdown(); self.first.server_close(); Fixture.tearDown(self)
     def ask(self, method, path, form=None, host=None):
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn = Browser(self.server, timeout=10)
         conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Host": host or f"127.0.0.1:{self.port}", "Content-Type": "application/x-www-form-urlencoded"})
         answer = conn.getresponse(); body = answer.read().decode(); conn.close()
         return answer.status, body, answer.getheader("Location") or ""
@@ -146,12 +147,12 @@ class Steps(Fixture):
             for ends in ("nyx ui", "nyx desktop"):
                 engines.OVER.clear(); there.clear()
                 def press(server):
-                    self.port = server.server_address[1]; self.press("/begin-engine", engine="claude-code"); self.assertTrue(there.wait(5))
+                    self.server, self.port = server, server.server_address[1]; self.press("/begin-engine", engine="claude-code"); self.assertTrue(there.wait(5))
                 with self.subTest(ends=ends):
                     if ends == "nyx desktop":
                         real, made = ui.server, []
                         with unittest.mock.patch.object(ui, "server", lambda *asked, **more: made.append(real(*asked, **more)) or made[-1]):
-                            desktop.run(self.home, 0, loop=False, show=lambda *asked, **more: press(made[-1]))
+                            desktop.run(self.home, loop=False, show=lambda *asked, **more: press(made[-1]))
                     else:
                         real = ui.server(self.home, 0); serve = real.serve_forever
                         def interrupted():
@@ -341,7 +342,7 @@ class Steps(Fixture):
     def test_the_step_is_read_from_what_is_there_and_not_from_memory(self):
         bare = self.bare()
         def anew():
-            server = ui.server(self.home, 0); self.port = server.server_address[1]
+            server = self.server = ui.server(self.home, 0); self.port = server.server_address[1]
             threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start(); self.addCleanup(server.server_close); self.addCleanup(server.shutdown)
         with self.model():
             self.added(project=str(bare)); self.went("/survey", bare)

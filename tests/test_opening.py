@@ -59,6 +59,8 @@ class Opening(test_first_steps.Steps):
     def named(self): return unittest.mock.patch.dict(os.environ, {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@localhost", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@localhost"})
     def begun(self, idea="A page that tracks my reading list", **more):
         with self.named(): return opening.begun(self.home, idea, **{"where": str(self.root / "code"), "leave": True, **more})
+    def test_a_name_its_owner_begins_with_is_its_name(self):
+        for idea, name in (("Homewind: a web page for cyclists", "homewind"), ("Wind Rider 2: bikes", "wind-rider-2"), ("My goal: a page for cats", "goal-page-cats"), ("A page that says: hello", "page-says-hello")): self.assertEqual(opening.titled(idea), name)
     def test_an_idea_alone_becomes_a_project_with_its_plan_asked(self):
         done = self.begun(); folder = self.root / "code" / "page-tracks-reading"; self.assertEqual(done["app"], "page-tracks-reading", done); self.assertIn("reading list", (folder / "README.md").read_text()); self.assertEqual(self.at(folder, "log", "--format=%s").splitlines(), ["What it is to be, in its owner's words"]); self.assertFalse((folder / ".nyx").exists())
         application = run.applications(self.home)[done["app"]]; self.assertEqual(application.config["tests"]["on_commit"], ["sh test.sh"]); self.assertIn("walking skeleton", application.files["jobs/planner.md"].decode() if isinstance(application.files["jobs/planner.md"], bytes) else application.files["jobs/planner.md"]); self.assertEqual([one["text"] for one in service.asks(self.home, app=done["app"])], ["A page that tracks my reading list"])

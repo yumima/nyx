@@ -3,6 +3,7 @@
 import contextlib, http.client, http.server, io, json, pathlib, sys, threading, tomllib, unittest, wave
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import nyx, run, service, ui, voice
+from browser import Browser
 import test_first_steps
 
 
@@ -61,7 +62,7 @@ class Voice(Fixture):
         voice.switch(self.home, "near", "the-owner"); self.assertTrue(voice.spoken(self.home, "Hello").startswith(b"RIFF")); self.assertEqual(json.loads(self.near.asked[-1][2])["input"], "Hello.")
     def test_the_page_takes_sound_only_with_its_own_key(self):
         def post(path, body, **headers):
-            conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=20); conn.request("POST", path, body, {"Host": f"127.0.0.1:{self.port}", **headers}); answer = conn.getresponse(); found = answer.status, answer.read(); conn.close(); return found
+            conn = Browser(self.server, timeout=20); conn.request("POST", path, body, {"Host": f"127.0.0.1:{self.port}", **headers}); answer = conn.getresponse(); found = answer.status, answer.read(); conn.close(); return found
         voice.switch(self.home, "near", "the-owner"); key = self.token(); self.assertEqual(self.ask("GET", "/voice")[1], "on")
         for headers in ({}, {"X-Nyx-Token": "wrong"}, {"X-Nyx-Token": key, "Host": "evil.example"}): self.assertEqual(post("/voice-hear", b"abc", **{"Content-Type": "audio/webm", **headers})[0], 403)
         self.assertEqual(self.near.asked, []); self.assertEqual(post("/voice-hear", b"abc", **{"Content-Type": "audio/webm", "X-Nyx-Token": key}), (200, b"stop everything")); self.assertEqual(post("/voice-say", b"Hi", **{"X-Nyx-Token": key})[1][:4], b"RIFF")

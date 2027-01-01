@@ -3,6 +3,7 @@
 import http.client, pathlib, sys, threading, unittest, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import service, ui
+from browser import Browser
 from test_one_application import Two
 
 
@@ -13,7 +14,7 @@ class Shown(Two):
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown)
     def ask(self, path):
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn = Browser(self.server, timeout=10)
         conn.request("GET", path, None, {"Host": f"127.0.0.1:{self.port}"})
         answer = conn.getresponse(); body = answer.read().decode(); conn.close()
         return answer.status, body

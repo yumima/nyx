@@ -32,10 +32,11 @@ class Suggested(unittest.TestCase):
 
 class Behind(Fixture):
     def setUp(self):
-        super().setUp(); self.worked = []; (self.home.config / "host.toml").write_text(BEHIND)
+        super().setUp(); self.worked, self.named = [], []; (self.home.config / "host.toml").write_text(BEHIND)
     def hand(self, name, does="writes"):
         def engine(app, job, brief, inputs, folder):
-            self.worked.append(name)
+            self.worked.append(name); fresh = run.Home(self.home.config, self.home.data)
+            self.named.append(ui.under_way(fresh, ui.Piece("t", "working", (0, 1), "fix", "", "", {}, {"app": "example"})))   # what the page says at this moment
             if does == "fails": raise engines.Failed("it gave up")
             if does == "nothing": return "nothing to do"
             (pathlib.Path(folder) / "fixed.txt").write_text(f"{name} {len(self.worked)}\n"); return "done"
@@ -54,6 +55,12 @@ class Behind(Fixture):
     def test_what_comes_to_nothing_with_the_first_goes_to_the_second_at_once_and_once_alone(self):
         self.go("nothing"); self.assertEqual(self.worked, ["coder", "master"]); (pull,) = self.pulls(); self.assertEqual(self.made_by(pull), "master")
         (line,) = [one for one in service.log(self.home, limit=None) if one["stage"] == "hand over"]; self.assertIn("it changed no file", line["reason"])
+    def test_the_page_names_the_engine_that_is_at_the_task_and_not_the_jobs_first(self):
+        self.go("nothing"); self.assertEqual(self.worked, ["coder", "master"])
+        for name, told in zip(("Coder", "Master"), self.named, strict=True): self.assertIn(f"<b>fix</b> ({name}, on this computer) is building", told)
+        with run.noted(self.home, "example", "fix"):
+            with run.noted_engine(self.home, "example", "fix", "a", "coder"), run.noted_engine(self.home, "example", "fix", "b", "master"): self.assertEqual(service.at_it_now(self.home)[0]["with"], {"a": "coder", "b": "master"})
+            self.assertEqual(service.at_it_now(self.home)[0]["with"], {})
     def test_what_came_to_nothing_with_both_waits_and_is_the_second_ones_the_next_time(self):
         self.go("nothing", "nothing"); self.assertEqual(self.worked, ["coder", "master"]); self.assertEqual(self.pulls(), [])
         st = self.home.state(); (item,) = [one for one in st.items() if one["kind"] == "item"]; st.db.close(); self.worked.clear()

@@ -410,7 +410,7 @@ def room(command, folder, reads=(), ports=(), network=False, hidden=(), writes=(
             words = ["bwrap", "--unshare-all", *(["--share-net"] if network else []), "--die-with-parent",
                      "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", str(home)]
             # Where a person's other things are, and where the services of this computer listen: a socket there is a way out.
-            for gone in ("/run", "/root", "/mnt", "/media", *map(str, hidden)):
+            for gone in ("/run", "/root", "/mnt", "/media", "/var/log", *map(str, hidden)):
                 if os.path.isdir(gone) and not os.path.islink(gone):
                     words += ["--tmpfs", gone]
             if network and os.path.isdir("/run/systemd/resolve"):   # how names are looked up, where that is kept under /run

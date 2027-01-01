@@ -782,7 +782,10 @@ FILLER = {"a", "an", "the", "that", "which", "for", "of", "to", "and", "with", "
 
 
 def titled(idea):
-    """A folder's name from the words of an idea: the first few that say something."""
+    """A folder's name from the words of an idea: the name its owner begins with, such as "Homewind: a page for cyclists", or else the first few words that say something."""
+    named, colon, _ = idea.strip().partition(":")
+    if colon and re.fullmatch(r"[A-Z0-9][^\s.,;!?/]*( [^\s.,;!?/]+){0,2}", named) and named.split()[-1].casefold() not in FILLER | {"idea", "goal", "task", "project"}:
+        idea = named
     words = re.findall(r"[a-z0-9]+", unicodedata.normalize("NFKD", idea.lower()).encode("ascii", "ignore").decode())
     return "-".join([one for one in words if one not in FILLER][:3])[:40].strip("-") or "new-project"
 
@@ -816,7 +819,7 @@ def begun(home, idea, name="", where="", leave=False, market=False, posts="", mi
         folder = parent / name
         if wrong := "a name is one plain word, with dashes" if folder.parent != parent else newapp.unfit(home, folder):
             return refused(wrong)
-        newapp.placed(home, folder, {"README.md": f"# {name}\n\n{idea}\n".encode("utf-8")}, owner, under="", first="What it is to be, in its owner's words")
+        newapp.placed(home, folder, {"README.md": f"# {name}\n\n{idea}\n".encode("utf-8")}, owner, under="", first=service.IDEA)
     except subprocess.CalledProcessError as error:
         return refused("git does not know your name here, which its first commit carries: set user.name and user.email" if "tell me who you are" in str(error.stderr) else "git could not make its first commit. Nothing was made")
     except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
